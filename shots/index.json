@@ -1719,15 +1719,15 @@
         "file": "shots/ci/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 78778,
-        "sha256": "b44940174bfcb0964f2f7febc52e0b8957d27ab8fab0f408112fa20dd24c0c1b"
+        "bytes": 56186,
+        "sha256": "db4745c1ed88757f036b7b9e25e5b95378b3a595f4fc2ea856605c7d1a79cf5d"
       },
       "ios": {
         "file": "shots/ci/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 58994,
-        "sha256": "ffc5cacfbf94ee2406bfadca241a498ad9f9e603b4c98b9e805b64e7c3188502"
+        "bytes": 54520,
+        "sha256": "ad04db5c31aa85b968d1c32c81c43e0706af17f3c4e0f595d25d647327994f6d"
       },
       "web": {
         "file": "shots/ci/web.webp",
@@ -1756,8 +1756,8 @@
         "file": "shots/ci-run/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 73348,
-        "sha256": "9738426e68bdb37598cab75be7428714f8c4de05c810d643ec2d254b9aa47be4"
+        "bytes": 73678,
+        "sha256": "6887dd58ac73d93150358d4640953ab3a38d822b27c2715e7a985177871b0398"
       },
       "ios": {
         "file": "shots/ci-run/ios.webp",
@@ -6878,15 +6878,15 @@
         "file": "shots/repo-runs/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 47682,
-        "sha256": "8caf03cc839fdcb2d55138fc30149648587fbbd06ec9c59a56341a0ddc03c53d"
+        "bytes": 34354,
+        "sha256": "feb7a22f2b9efab5780975a9efc46a6a82f7db828eda303b7377d3687f78e318"
       },
       "ios": {
         "file": "shots/repo-runs/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 33738,
-        "sha256": "709736c7a21cc8c030f3b1ebebdf0662d07e6f6696c7ceaa8855a61d3362987d"
+        "bytes": 55354,
+        "sha256": "a354bc8796eea7c8a66bd470b1610d4a498f49651ac1278fbfd938e2ab7e92b8"
       },
       "web": {
         "file": "shots/repo-runs/web.webp",
