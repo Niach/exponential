@@ -3,6 +3,7 @@ package com.exponential.app.ui.settings
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.components.PinnedScaffold
+import com.exponential.app.ui.components.pageEnd
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -67,7 +68,8 @@ fun AboutScreen(
                     .padding(padding)
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .pageEnd(),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {

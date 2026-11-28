@@ -106,7 +106,8 @@ import com.exponential.app.ui.components.PhoneDock
 import com.exponential.app.ui.components.PhoneMoreMenu
 import com.exponential.app.ui.components.PhoneNewMenu
 import com.exponential.app.ui.components.ToastHost
-import com.exponential.app.ui.components.aboveDock
+import com.exponential.app.ui.components.DockClearance
+import com.exponential.app.ui.components.LocalDockClearance
 import com.exponential.app.ui.components.BlockingOverlayHost
 import com.exponential.app.ui.components.Toaster
 import com.exponential.app.ui.icons.ExpIcons
@@ -1600,10 +1601,17 @@ private fun NavHostController.openMoreItem(item: String, marker: TabSwitchMarker
     }
 }
 
-/** A page the docked bar stands on, its content kept above the bar. */
+/**
+ * A page the docked bar stands on (#EXP-2217): it runs under the glass to the
+ * screen's foot, and its scroll ends [DockClearance] lower ([pageEnd]) so the
+ * last row scrolls clear of the raised Assistant disc. None while the keyboard
+ * hides the bar.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Docked(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().aboveDock()) { content() }
+    val clearance = if (WindowInsets.isImeVisible) 0.dp else DockClearance
+    CompositionLocalProvider(LocalDockClearance provides clearance) { content() }
 }
 
 /** A team settings category, or the Teams page while the team is unknown. */

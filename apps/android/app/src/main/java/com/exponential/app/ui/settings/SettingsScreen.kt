@@ -54,6 +54,7 @@ import com.exponential.app.ui.components.picker.PickerMode
 import com.exponential.app.data.chatstore.ChatStoreSettings
 import com.exponential.app.data.chatstore.KeepToolSteps
 import com.exponential.app.ui.components.SectionHeader
+import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.gettingstarted.GettingStartedCopy
 import com.exponential.app.ui.gettingstarted.GettingStartedSheet
 import com.exponential.app.ui.gettingstarted.GettingStartedViewModel
@@ -491,6 +492,7 @@ fun TeamSettingsRootScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
+                .pageEnd()
                 .testTag(com.exponential.app.ui.teams.TeamsTestIds.TEAM_SETTINGS),
         ) {
             Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
@@ -538,7 +540,8 @@ fun SecuritySettingsScreen(
                 .padding(padding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .pageEnd(),
         ) {
             if (account?.token != null) {
                 LaunchedEffect(account.id, account.token) { viewModel.loadMethods(account.id) }

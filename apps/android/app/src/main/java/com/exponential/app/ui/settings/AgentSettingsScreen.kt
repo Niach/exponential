@@ -89,6 +89,7 @@ import com.exponential.app.domain.agentSkillsValue
 import com.exponential.app.ui.components.PickerValueRow
 import com.exponential.app.ui.components.toPickerAccount
 import com.exponential.app.ui.components.toPickerDevice
+import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.parseColor
 import com.exponential.app.ui.theme.DesignTokens
@@ -349,7 +350,8 @@ fun AgentsSettingsScreen(
                 .padding(padding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(16.dp)
+                .pageEnd(),
         )
     }
 }
@@ -755,7 +757,8 @@ internal fun AgentSettingsContent(
         modifier = modifier
             .testTag(AgentSettings.TEST_ID_PAGE)
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 8.dp),
+            .padding(vertical = 8.dp)
+            .pageEnd(),
     ) {
         // ── identity ─────────────────────────────────────────────────────
         OptionGroup {

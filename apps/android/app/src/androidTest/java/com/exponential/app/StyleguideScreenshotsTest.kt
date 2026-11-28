@@ -41,6 +41,7 @@ import com.exponential.app.domain.AgentHome
 import com.exponential.app.domain.AppExport
 import com.exponential.app.domain.AppRecords
 import com.exponential.app.domain.Apps
+import com.exponential.app.domain.AgentComposerPrompt
 import com.exponential.app.domain.AgentSettings
 import com.exponential.app.domain.ComposerAgentRow
 import com.exponential.app.domain.ComposerMenu
@@ -945,10 +946,18 @@ class StyleguideScreenshotsTest {
         step("chat") {
             openNewChat()
             flow.waitFor(hasTestTag("agent-composer"), NAV_TIMEOUT)
-            // EXP-827: the submit is the round send glyph, so its contract label
-            // ("Start chat") is its NAME — still the proof that the composer
-            // resolved its subject.
-            flow.waitFor(hasContentDescription("Start chat"), NAV_TIMEOUT)
+            // S-3 (composer-home.json `agentRow`, iOS parity): the agent row
+            // stands over the card with the viewer's Assistant preselected:
+            // that is sg_chat. EXP-827: the submit is the round send glyph, so
+            // its contract label (an agent's "Send") is its NAME, the proof
+            // the composer resolved its recipient ("Start chat" is the
+            // Temporary session's, checked below).
+            flow.waitFor(
+                hasTestTag(ComposerAgentRow.TEST_ID_LABEL) and
+                    hasText(ComposerAgentRow.COPY_TO.replace("{name}", AgentSettings.Assistant.NAME)),
+                SYNC_TIMEOUT,
+            )
+            flow.waitFor(hasContentDescription(AgentComposerPrompt.AGENT_SUBMIT), NAV_TIMEOUT)
             // The machine pool resolves after the page; the options pills are
             // the demo machine's, so the shot must not precede them.
             flow.waitForGone(hasText("No desktop online", substring = true), NETWORK_TIMEOUT)
@@ -1019,6 +1028,8 @@ class StyleguideScreenshotsTest {
                 hasTestTag(ComposerAgentRow.TEST_ID_LABEL) and hasText(ComposerAgentRow.COPY_TEMPORARY),
                 NAV_TIMEOUT,
             )
+            // The submit label proves the composer resolved its subject (a chat).
+            flow.waitFor(hasContentDescription(AgentComposerPrompt.submitTitle(AgentComposerPrompt.Subject.None)), NAV_TIMEOUT)
             flow.waitForGone(hasText("No desktop online", substring = true), NETWORK_TIMEOUT)
             composeRule.onNode(hasTestTag(ComposerMenu.PLUS_TEST_ID)).performClick()
             flow.waitFor(hasTestTag(ComposerMenu.MENU_TEST_ID), NAV_TIMEOUT)
@@ -1344,9 +1355,15 @@ class StyleguideScreenshotsTest {
                 flow.waitForGone(hasTestTag("app-menu-sheet"), NAV_TIMEOUT)
                 composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Versions))).performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.VERSIONS), NAV_TIMEOUT)
-                flow.waitFor(hasText("Migrating records", substring = true), SYNC_TIMEOUT)
-                flow.settle()
-                flow.screenshot("sg_app-versions-sweep")
+                // #EXP-2222: the seeded sweep is superseded by the server's
+                // watchdog about a minute after the server starts, so a late walk finds no
+                // line: that costs this one shot, never the ones after it.
+                if (flow.waitForOptional(hasText(Apps.Copy.MIGRATING, substring = true), SYNC_TIMEOUT)) {
+                    flow.settle()
+                    flow.screenshot("sg_app-versions-sweep")
+                } else {
+                    failedSteps += "rich-apps: no \"${Apps.Copy.MIGRATING}\" line for sg_app-versions-sweep (#EXP-2222)"
+                }
                 composeRule.onAllNodes(hasTestTag(Apps.TestIds.VERSION_PREVIEW))[0].performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.VIEWING), NAV_TIMEOUT)
                 flow.settle(longer = true)
