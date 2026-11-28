@@ -193,17 +193,26 @@ public enum CiPageView {
     // MARK: - Pull requests
 
     /// One PR (or branch): its rolled-up status, the deciding run's line
-    /// and, wide, the merge queue pill; a press opens that run (#EXP-2214: no
-    /// folded runs, genUI's foldable Row drops its leading and trailing slots).
+    /// and, wide, the merge queue pill; a press opens that run, and its runs
+    /// fold under it as compact rows (#EXP-2216).
     private static func subjectRow(_ row: CiPage.SubjectRow, phone: Bool) -> CardJSON {
         let id = "\(CiPage.TestIds.prRow).\(row.id)"
         var props: [String: CardJSON] = [
             "title": .string(row.title),
             "subtitle": .string(phone ? row.phoneSubtitle : row.subtitle),
             "pressable": .bool(true),
+            "open": .bool(false),
         ]
         if let identifier = row.identifier { props["identifier"] = .string(identifier) }
         if phone { props["meta"] = .string(row.meta) }
+        let runs = row.runs.map { run in
+            node(
+                "\(id).run.\(run.id)", "Row",
+                props: ["title": .string(run.workflow), "meta": .string(run.phoneMeta), "density": .string("compact"), "pressable": .bool(true)],
+                slots: ["leading": glyph("\(id).run.\(run.id).glyph", run.glyph.rawValue, run.tone)],
+                on: openRun(run.id)
+            )
+        }
         var slots: [String: CardJSON] = ["leading": glyph("\(id).glyph", row.glyph.rawValue, row.tone)]
         if !phone {
             var trailing = [node("\(id).meta", "Text", props: ["text": .string(row.meta), "variant": .string("muted")])]
@@ -212,7 +221,7 @@ public enum CiPageView {
             }
             slots["trailing"] = hstack("\(id).trailing", trailing)
         }
-        return node(id, "Row", props: props, slots: slots, on: openRun(row.runId))
+        return node(id, "Row", props: props, children: runs, slots: slots, on: openRun(row.runId))
     }
 
     private static func subjectSections(_ id: String, _ groups: [CiPage.SubjectGroup], phone: Bool, empty: String) -> CardJSON {
