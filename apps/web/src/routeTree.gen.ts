@@ -96,6 +96,8 @@ import { Route as ApiShapesIssueStatusesRouteImport } from './routes/api/shapes/
 import { Route as ApiShapesIssueSubscribersRouteImport } from './routes/api/shapes/issue-subscribers'
 import { Route as ApiShapesIssuesRouteImport } from './routes/api/shapes/issues'
 import { Route as ApiShapesLabelsRouteImport } from './routes/api/shapes/labels'
+import { Route as ApiShapesMergeTrainEventsRouteImport } from './routes/api/shapes/merge-train-events'
+import { Route as ApiShapesMergeTrainsRouteImport } from './routes/api/shapes/merge-trains'
 import { Route as ApiShapesMessagesRouteImport } from './routes/api/shapes/messages'
 import { Route as ApiShapesNotificationsRouteImport } from './routes/api/shapes/notifications'
 import { Route as ApiShapesPromptsRouteImport } from './routes/api/shapes/prompts'
@@ -643,6 +645,17 @@ const ApiShapesIssuesRoute = ApiShapesIssuesRouteImport.update({
 const ApiShapesLabelsRoute = ApiShapesLabelsRouteImport.update({
   id: '/api/shapes/labels',
   path: '/api/shapes/labels',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiShapesMergeTrainEventsRoute =
+  ApiShapesMergeTrainEventsRouteImport.update({
+    id: '/api/shapes/merge-train-events',
+    path: '/api/shapes/merge-train-events',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiShapesMergeTrainsRoute = ApiShapesMergeTrainsRouteImport.update({
+  id: '/api/shapes/merge-trains',
+  path: '/api/shapes/merge-trains',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiShapesMessagesRoute = ApiShapesMessagesRouteImport.update({
@@ -1277,6 +1290,8 @@ export interface FileRoutesByFullPath {
   '/api/shapes/issue-subscribers': typeof ApiShapesIssueSubscribersRoute
   '/api/shapes/issues': typeof ApiShapesIssuesRoute
   '/api/shapes/labels': typeof ApiShapesLabelsRoute
+  '/api/shapes/merge-train-events': typeof ApiShapesMergeTrainEventsRoute
+  '/api/shapes/merge-trains': typeof ApiShapesMergeTrainsRoute
   '/api/shapes/messages': typeof ApiShapesMessagesRoute
   '/api/shapes/notifications': typeof ApiShapesNotificationsRoute
   '/api/shapes/prompts': typeof ApiShapesPromptsRoute
@@ -1461,6 +1476,8 @@ export interface FileRoutesByTo {
   '/api/shapes/issue-subscribers': typeof ApiShapesIssueSubscribersRoute
   '/api/shapes/issues': typeof ApiShapesIssuesRoute
   '/api/shapes/labels': typeof ApiShapesLabelsRoute
+  '/api/shapes/merge-train-events': typeof ApiShapesMergeTrainEventsRoute
+  '/api/shapes/merge-trains': typeof ApiShapesMergeTrainsRoute
   '/api/shapes/messages': typeof ApiShapesMessagesRoute
   '/api/shapes/notifications': typeof ApiShapesNotificationsRoute
   '/api/shapes/prompts': typeof ApiShapesPromptsRoute
@@ -1652,6 +1669,8 @@ export interface FileRoutesById {
   '/api/shapes/issue-subscribers': typeof ApiShapesIssueSubscribersRoute
   '/api/shapes/issues': typeof ApiShapesIssuesRoute
   '/api/shapes/labels': typeof ApiShapesLabelsRoute
+  '/api/shapes/merge-train-events': typeof ApiShapesMergeTrainEventsRoute
+  '/api/shapes/merge-trains': typeof ApiShapesMergeTrainsRoute
   '/api/shapes/messages': typeof ApiShapesMessagesRoute
   '/api/shapes/notifications': typeof ApiShapesNotificationsRoute
   '/api/shapes/prompts': typeof ApiShapesPromptsRoute
@@ -1842,6 +1861,8 @@ export interface FileRouteTypes {
     | '/api/shapes/issue-subscribers'
     | '/api/shapes/issues'
     | '/api/shapes/labels'
+    | '/api/shapes/merge-train-events'
+    | '/api/shapes/merge-trains'
     | '/api/shapes/messages'
     | '/api/shapes/notifications'
     | '/api/shapes/prompts'
@@ -2026,6 +2047,8 @@ export interface FileRouteTypes {
     | '/api/shapes/issue-subscribers'
     | '/api/shapes/issues'
     | '/api/shapes/labels'
+    | '/api/shapes/merge-train-events'
+    | '/api/shapes/merge-trains'
     | '/api/shapes/messages'
     | '/api/shapes/notifications'
     | '/api/shapes/prompts'
@@ -2216,6 +2239,8 @@ export interface FileRouteTypes {
     | '/api/shapes/issue-subscribers'
     | '/api/shapes/issues'
     | '/api/shapes/labels'
+    | '/api/shapes/merge-train-events'
+    | '/api/shapes/merge-trains'
     | '/api/shapes/messages'
     | '/api/shapes/notifications'
     | '/api/shapes/prompts'
@@ -2383,6 +2408,8 @@ export interface RootRouteChildren {
   ApiShapesIssueSubscribersRoute: typeof ApiShapesIssueSubscribersRoute
   ApiShapesIssuesRoute: typeof ApiShapesIssuesRoute
   ApiShapesLabelsRoute: typeof ApiShapesLabelsRoute
+  ApiShapesMergeTrainEventsRoute: typeof ApiShapesMergeTrainEventsRoute
+  ApiShapesMergeTrainsRoute: typeof ApiShapesMergeTrainsRoute
   ApiShapesMessagesRoute: typeof ApiShapesMessagesRoute
   ApiShapesNotificationsRoute: typeof ApiShapesNotificationsRoute
   ApiShapesPromptsRoute: typeof ApiShapesPromptsRoute
@@ -3035,6 +3062,20 @@ declare module '@tanstack/react-router' {
       path: '/api/shapes/labels'
       fullPath: '/api/shapes/labels'
       preLoaderRoute: typeof ApiShapesLabelsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shapes/merge-train-events': {
+      id: '/api/shapes/merge-train-events'
+      path: '/api/shapes/merge-train-events'
+      fullPath: '/api/shapes/merge-train-events'
+      preLoaderRoute: typeof ApiShapesMergeTrainEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shapes/merge-trains': {
+      id: '/api/shapes/merge-trains'
+      path: '/api/shapes/merge-trains'
+      fullPath: '/api/shapes/merge-trains'
+      preLoaderRoute: typeof ApiShapesMergeTrainsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/shapes/messages': {
@@ -4060,6 +4101,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiShapesIssueSubscribersRoute: ApiShapesIssueSubscribersRoute,
   ApiShapesIssuesRoute: ApiShapesIssuesRoute,
   ApiShapesLabelsRoute: ApiShapesLabelsRoute,
+  ApiShapesMergeTrainEventsRoute: ApiShapesMergeTrainEventsRoute,
+  ApiShapesMergeTrainsRoute: ApiShapesMergeTrainsRoute,
   ApiShapesMessagesRoute: ApiShapesMessagesRoute,
   ApiShapesNotificationsRoute: ApiShapesNotificationsRoute,
   ApiShapesPromptsRoute: ApiShapesPromptsRoute,
@@ -4107,3 +4150,13 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.tsx'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

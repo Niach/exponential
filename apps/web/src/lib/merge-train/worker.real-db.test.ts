@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import type { TrainCheck, TrainPipelineInputs, TrainPipelineOutcome, TrainPipelineUnit } from "@exp/domain-contract/merge-train"
 import { db } from "@/db/connection"
-import { agents, boards, ciJobs, ciRuns, devices, mergeTrains, messages, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
+import { agents, boards, ciJobs, ciRuns, devices, mergeTrainEvents, mergeTrains, messages, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb, retryingConflict } from "@/test/real-db"
 import { inSession } from "@/lib/sessions/messages"
 import { partialForgeForTests, type Forge } from "@/lib/ecode/forge"
@@ -1235,5 +1235,105 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     await worker.resumePullRequest(a)
     await worker.drainMergeTrainEdges()
     expect((await worker.queueReport(a))).toMatchObject({ holdReason: null, attempts: 0 })
+  })
+})
+
+// #EXP-2214 (ci-page.json MERGE QUEUE TAB): the worker writes the queue's
+// history (`merge_train_events`) on every landing, bounce, hold, Merge now
+// and Resume, and a CI run on a train ref names its train.
+describe.skipIf(!ready.ok)(`#EXP-2214: the merge queue's history`, () => {
+  const events = (repoId: string) =>
+    db.select().from(mergeTrainEvents).where(eq(mergeTrainEvents.repositoryId, repoId)).orderBy(asc(mergeTrainEvents.createdAt), asc(mergeTrainEvents.id))
+
+  it(`a landing records each PR with the commit it put on the base and its train`, async () => {
+    const w = await world()
+    const a = await w.pr(1101)
+    const b = await w.pr(1102)
+    await w.idle()
+    await pass(w.repoId, 2)
+    const [d] = fake.dispatches
+    const head = `train-${d!.inputs.train_id.slice(0, 8)}`
+    const rows = await events(w.repoId)
+    expect(rows.map((e) => [e.pullRequestId, e.kind, e.sha, e.mergeTrainId, e.base, e.teamId])).toEqual([
+      [a, `landed`, head, d!.inputs.train_id, `main`, w.teamId],
+      [b, `landed`, head, d!.inputs.train_id, `main`, w.teamId],
+    ])
+  })
+
+  it(`a red train sends the culprit back with its red check and the job that failed in OUR run of that train`, async () => {
+    const w = await world()
+    const a = await w.pr(1201)
+    await w.idle()
+    fake.judge = () => ({ red: true })
+    await pass(w.repoId, 2) // dispatch, then red: the one re-run is dispatched
+    expect(fake.dispatches).toHaveLength(2)
+    const rerun = fake.dispatches[1]!.inputs.train_id
+    // Our CI's run of the re-run (as the pipeline would start it on exp-train/<id>).
+    const [run] = await db
+      .insert(ciRuns)
+      .values({ teamId: w.teamId, repositoryId: w.repoId, number: 1, name: `gate`, sha: `train-${rerun.slice(0, 8)}`, ref: `exp-train/${rerun}`, trigger: `merge_train`, state: `failure`, mergeTrainId: rerun })
+      .returning({ id: ciRuns.id })
+    const [green] = await db
+      .insert(ciJobs)
+      .values({ teamId: w.teamId, runId: run!.id, key: `lint`, check: `lint`, position: 0, status: `completed`, conclusion: `success`, spec: {} as never })
+      .returning({ id: ciJobs.id })
+    const [red] = await db
+      .insert(ciJobs)
+      .values({ teamId: w.teamId, runId: run!.id, key: `gate`, check: `gate`, position: 1, status: `completed`, conclusion: `failure`, spec: {} as never })
+      .returning({ id: ciJobs.id })
+    expect(green).toBeDefined()
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `failing`, mergeAttempts: 1 })
+    const rows = await events(w.repoId)
+    expect(rows.map((e) => [e.kind, e.checks, e.attempt, e.ciJobId, e.jobUrl, e.mergeTrainId, e.files, e.sha])).toEqual([
+      [`failing`, [`gate`], 1, red!.id, null, rerun, [], null],
+    ])
+  })
+
+  it(`a conflict records its files and the bounce count`, async () => {
+    const w = await world()
+    const a = await w.pr(1301)
+    const b = await w.pr(1302)
+    await w.idle()
+    fake.judge = () => ({ conflicts: [1302] })
+    await pass(w.repoId, 2)
+    const rows = await events(w.repoId)
+    expect(rows.map((e) => [e.pullRequestId, e.kind, e.files, e.attempt])).toEqual([
+      [b, `conflict`, [`src/a.ts`], 1],
+      [a, `landed`, [], 0],
+    ])
+  })
+
+  it(`a person's Hold, their Resume and a Merge now are recorded with who pressed it; readiness writes nothing`, async () => {
+    const w = await world()
+    const a = await w.pr(1401)
+    await pass(w.repoId) // readiness only (the opener's session works): no row
+    expect(await events(w.repoId)).toEqual([])
+    await worker.holdPullRequest(a)
+    await worker.resumePullRequest(a)
+    await worker.mergeNowPullRequest(a, { by: w.owner })
+    const rows = await events(w.repoId)
+    expect(rows.map((e) => [e.kind, e.reason, e.byUserId])).toEqual([
+      [`held`, `person`, null],
+      [`resumed`, null, null],
+      [`merge_now`, null, w.owner],
+    ])
+  })
+
+  it(`a run on a train ref names its train; another repository's or a stale ref names none`, async () => {
+    const { linkedTrainId, trainIdOfRef } = await import(`@/lib/merge-train/commit-checks`)
+    const w = await world()
+    const other = await world()
+    const [train] = await db
+      .insert(mergeTrains)
+      .values({ teamId: w.teamId, repositoryId: w.repoId, base: `main`, units: [] })
+      .returning({ id: mergeTrains.id })
+    expect(trainIdOfRef(`exp-train/${train!.id}`)).toBe(train!.id)
+    expect(trainIdOfRef(`exp/APP-1`)).toBeNull()
+    expect(trainIdOfRef(`exp-train/not-a-uuid`)).toBeNull()
+    expect(await linkedTrainId(w.repoId, `exp-train/${train!.id}`)).toBe(train!.id)
+    expect(await linkedTrainId(other.repoId, `exp-train/${train!.id}`)).toBeNull()
+    expect(await linkedTrainId(w.repoId, `exp-train/${crypto.randomUUID()}`)).toBeNull()
+    expect(await linkedTrainId(w.repoId, `main`)).toBeNull()
   })
 })
