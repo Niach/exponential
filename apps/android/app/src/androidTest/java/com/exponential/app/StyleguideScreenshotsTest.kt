@@ -1078,11 +1078,11 @@ class StyleguideScreenshotsTest {
             check(chipLefts == chipLefts.sorted()) { "chips out of pick order: $CHAT_ISSUE_IDENTS" }
             flow.settle()
             flow.screenshot("sg_chat-issues")
-            // A tab now (Back would leave the app): the Team tab's Devices row
-            // returns.
-            openDevices()
+            // New › Chat PUSHED the page over the tab, which shows no bar:
+            // Back returns to the tab (nothing was sent).
+            backToTabs()
             flow.waitForGone(hasTestTag("agent-page"), NAV_TIMEOUT)
-            flow.waitFor(hasText(DEMO_DEVICE_NAME, substring = true), SYNC_TIMEOUT)
+            flow.waitFor(hasTestTag(Chats.TestIds.TAB_MORE), NAV_TIMEOUT)
             flow.settle(longer = true)
         }
 
