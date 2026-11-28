@@ -34,6 +34,32 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Agent views match**: generated views and their controls on phones draw Inter as well.`,
   },
   {
+    id: `2026-11-28-ede-taskbar-ungrouped`,
+    date: `2026-11-28`,
+    title: `One taskbar button per window, if you like`,
+    summary: `Exponential Desktop: System Settings › Panel can turn off "Group windows by application" to give every window its own taskbar button, a raised window stops flashing at once, and hovering an app with no windows shows no empty preview.`,
+    body: `- **Group windows by application**: switch it off in System Settings › Panel and each window gets its own button, next to its app's other windows; a pinned app without a window keeps its launcher. The choice is remembered.
+- **Flashing stops when you answer**: when one of an app's windows comes to the front, its taskbar button stops flashing, as in Cinnamon.
+- **No empty previews**: hovering an app whose windows are not open (yet) shows no blank thumbnail box.`,
+  },
+  {
+    id: `2026-11-28-readable-computer-use-steps`,
+    date: `2026-11-28`,
+    title: `Readable computer-use steps`,
+    summary: `A computer-use session's steps now read as words everywhere you see them: "Taking screenshot", "Typed", "Clicked" instead of tool names like mcp__computer__type.`,
+    body: `- **Readable steps**: screenshots, clicks, typing, keys, scrolling, dragging, windows, the clipboard and app launches each read as a short caption, in the tense the step is in.
+- **Everywhere**: the computer-use tray, the session area and the transcript on the web, desktop, iPhone and Android read the same words.`,
+  },
+  {
+    id: `2026-11-28-desktop-cli-0-14-188`,
+    date: `2026-11-28`,
+    title: `Quiet check-ins on your machines, and the same ⌘ everywhere`,
+    summary: `Desktop and CLI 0.14.188: agents on your computers and servers end a quiet check-in right away, and shortcut keys draw their symbols from one bundled font.`,
+    body: `- **Quiet check-ins stay quiet on your machines**: the desktop app and the CLI end an agent's turn as soon as it has nothing to say, with no repeated tries. See "Quiet check-ins stay quiet" below.
+- **The same key symbols everywhere**: ⌘, ⌥, ⇧ and the arrows in shortcut keys draw from one bundled font instead of whatever the system has.
+- **Everything from 0.14.187**: the AppImage on Ubuntu 22.04 and other older Linux systems.`,
+  },
+  {
     id: `2026-11-28-genui-event-args`,
     date: `2026-11-28`,
     title: `Menus and toggles in agent views answer right`,
