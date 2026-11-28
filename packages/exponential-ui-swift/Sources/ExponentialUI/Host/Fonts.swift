@@ -1,6 +1,7 @@
 import CoreText
 import SwiftUI
 import ExponentialUICore
+import ExponentialUIPrimitives
 
 #if canImport(UIKit)
 import UIKit
@@ -103,6 +104,10 @@ public enum ExponentialUIFonts {
 
     /// `font` with the italic trait (unchanged when the family has none).
     static func italicized(_ font: PlatformFont, size: CGFloat) -> PlatformFont {
+        // #EXP-2221: a bundled Inter face = its italic (`InterFont.face`).
+        if let inter = InterFont.style(of: font as CTFont) {
+            return InterFont.ctFont(weight: inter.weight, size: size, italic: true) as PlatformFont
+        }
         #if canImport(UIKit)
         return font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.traitItalic)).map { UIFont(descriptor: $0, size: size) } ?? font
         #else

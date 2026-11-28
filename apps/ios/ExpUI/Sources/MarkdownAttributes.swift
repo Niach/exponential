@@ -2,6 +2,7 @@ import ExpCore
 import Foundation
 import SwiftUI
 import UIKit
+internal import ExponentialUIPrimitives
 
 extension NSAttributedString.Key {
     public static let markdownHeadingLevel = NSAttributedString.Key("exp.markdownHeadingLevel")
@@ -234,6 +235,8 @@ public enum MarkdownStyle {
 
 /// Returns `font` with the bold trait added.
 public func expBoldFont(_ font: PlatformFont) -> PlatformFont {
+    // #EXP-2221: Inter's bold keeps the run's italic (a slanted bold).
+    if let inter = InterFont.style(of: font as CTFont) { return .inter(size: font.pointSize, weight: .bold, italic: inter.italic) }
     let descriptor = font.fontDescriptor
     var traits = descriptor.symbolicTraits
     traits.insert(.traitBold)
@@ -243,6 +246,8 @@ public func expBoldFont(_ font: PlatformFont) -> PlatformFont {
 
 /// Returns `font` with the italic trait added.
 public func expItalicFont(_ font: PlatformFont) -> PlatformFont {
+    // #EXP-2221: Inter's italic = Inter-Italic, a heavier run its face slanted.
+    if let inter = InterFont.style(of: font as CTFont) { return .inter(size: font.pointSize, cssWeight: inter.weight, italic: true) }
     let descriptor = font.fontDescriptor
     var traits = descriptor.symbolicTraits
     traits.insert(.traitItalic)
@@ -250,16 +255,11 @@ public func expItalicFont(_ font: PlatformFont) -> PlatformFont {
     return PlatformFont(descriptor: newDescriptor, size: font.pointSize)
 }
 
-/// #EXP-2215: a face with exactly `traits` at `size`: Inter's when the four
-/// bundled faces have it (bold or not), else the system font's (Inter ships
-/// no italic: an italic run reads in the system italic), so the serializer,
-/// which reads `*` / `**` off the traits, never loses a mark.
+/// #EXP-2215: Inter with exactly `traits`' bold / italic marks at `size`
+/// (#EXP-2221: the bundled italic, a bold italic the bold face slanted), so
+/// the serializer, which reads `*` / `**` off the font, never loses a mark.
 public func expFont(traits: UIFontDescriptor.SymbolicTraits, size: CGFloat) -> PlatformFont? {
-    let marks = traits.intersection([.traitBold, .traitItalic])
-    if let inter = UIFont.inter(size: size).fontDescriptor.withSymbolicTraits(marks) {
-        return PlatformFont(descriptor: inter, size: size)
-    }
-    return PlatformFont.systemFont(ofSize: size).fontDescriptor.withSymbolicTraits(marks).map { PlatformFont(descriptor: $0, size: size) }
+    .inter(size: size, weight: traits.contains(.traitBold) ? .bold : .regular, italic: traits.contains(.traitItalic))
 }
 
 public func expFontHasBold(_ font: PlatformFont?) -> Bool {
@@ -269,5 +269,6 @@ public func expFontHasBold(_ font: PlatformFont?) -> Bool {
 
 public func expFontHasItalic(_ font: PlatformFont?) -> Bool {
     guard let font else { return false }
-    return font.fontDescriptor.symbolicTraits.contains(.traitItalic)
+    // #EXP-2221: a slanted Inter face carries no italic trait.
+    return InterFont.isItalic(font as CTFont)
 }

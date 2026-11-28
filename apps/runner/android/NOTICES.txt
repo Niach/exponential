@@ -4189,7 +4189,8 @@ desktop runner embed the TTFs in their binaries; the website self-hosts woff2
 subsets. genUI's renderers (web, SwiftUI, Compose, gpui) bundle Inter Symbols,
 a subset of Inter to the keyboard symbols, as the fallback after every theme
 font. The iOS and Android apps draw their text in Inter: their genUI SDKs
-(SwiftUI, Compose) bundle its Regular, Medium, SemiBold and Bold faces.
+(SwiftUI, Compose) bundle its Regular, Medium, SemiBold, Bold and Italic
+faces.
 
 ..............................................................................
 SIL Open Font License 1.1 — Inter

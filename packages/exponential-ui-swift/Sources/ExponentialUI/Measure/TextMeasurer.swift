@@ -192,6 +192,12 @@ public enum TextFonts {
         return (set?.defaultFamily, false, false)
     }
 
+    /// The installed set's faces of a family, nil without one.
+    static func installedFaces(of family: String) -> [Face]? {
+        lock.lock(); defer { lock.unlock() }
+        return installed?.faces[family]
+    }
+
     /// The faces of a family (the installed set's, else CoreText's).
     static func faces(of family: String) -> [Face] {
         lock.lock()
@@ -238,7 +244,12 @@ public enum TextFonts {
         lock.unlock()
         let (resolved, mono, serif) = resolve(family)
         var font: CTFont
-        if let resolved, let face = match(faces(of: resolved), weight: weight, italic: italic) {
+        if italic, resolved == InterFont.family, installedFaces(of: InterFont.family) == nil {
+            // #EXP-2221: the bundled Inter's italic = `Inter-Italic` under
+            // 500, else the weight's face slanted (`InterFont.face`), never
+            // the 400 italic for a bold run.
+            font = InterFont.ctFont(weight: weight, size: size, italic: true)
+        } else if let resolved, let face = match(faces(of: resolved), weight: weight, italic: italic) {
             var descriptor = face.descriptor
             // A variable face paints the requested weight itself (CSS), not
             // its nearest named instance.
@@ -472,13 +483,18 @@ public enum TextShaper {
 
     /// Greedy line breaking at `wrap` (nil = the hard breaks only); each
     /// line without its hanging spaces. The lines a painter draws verbatim.
-    public static func lines(_ text: String, _ ts: TextStyle, wrap: CGFloat?) -> [String] {
+    /// `anywhere` = CSS `overflow-wrap: anywhere` (a Table cell, #EXP-2220):
+    /// a segment wider than a whole line breaks between its graphemes, the
+    /// last piece then sharing its line with what follows.
+    public static func lines(_ text: String, _ ts: TextStyle, wrap: CGFloat?, anywhere: Bool = false) -> [String] {
         guard let limit = wrap else { return hardLines(text).map(hang) }
         var lines: [String] = []
         var line = ""
         var lineFull: CGFloat = 0
         var open = false
-        for s in segments(text) {
+        var pieces = segments(text)
+        if anywhere { pieces = pieces.flatMap { split($0, ts, limit: limit) } }
+        for s in pieces {
             let full = width(s.text, ts)
             let trimmedText = hang(s.text)
             let trimmed = trimmedText.count == s.text.count ? full : width(trimmedText, ts)
@@ -499,6 +515,25 @@ public enum TextShaper {
         }
         if open || lines.isEmpty { lines.append(hang(line)) }
         return lines
+    }
+
+    /// A segment wider than `limit` (its hanging spaces aside) as pieces
+    /// that each fit, cut between graphemes (at least one per piece); the
+    /// spaces and the hard break stay on the last piece.
+    static func split(_ s: Segment, _ ts: TextStyle, limit: CGFloat) -> [Segment] {
+        let word = hang(s.text)
+        guard word.count > 1, width(word, ts) > limit + 0.5 else { return [s] }
+        var out: [Segment] = []
+        var piece = ""
+        for c in word {
+            if !piece.isEmpty, width(piece + String(c), ts) > limit + 0.5 {
+                out.append(Segment(text: piece, hard: false))
+                piece = ""
+            }
+            piece.append(c)
+        }
+        out.append(Segment(text: piece + s.text.dropFirst(word.count), hard: s.hard))
+        return out
     }
 
     /// The height of `attributed` (rich runs) wrapped at `wrap` (nil = no

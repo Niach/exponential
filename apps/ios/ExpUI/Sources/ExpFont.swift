@@ -43,13 +43,15 @@ public enum ExpType {
 
 extension Font {
     /// Inter at a text style's token size, scaling with Dynamic Type.
-    public static func exp(_ style: Font.TextStyle, weight: Font.Weight? = nil) -> Font {
-        .inter(size: ExpType.size(style), weight: weight ?? (style == .headline ? .semibold : .regular), relativeTo: style)
+    /// `italic` = the bundled Inter-Italic, a heavier weight its face
+    /// slanted (#EXP-2221; `.italic()` alone only finds the regular italic).
+    public static func exp(_ style: Font.TextStyle, weight: Font.Weight? = nil, italic: Bool = false) -> Font {
+        .inter(size: ExpType.size(style), weight: weight ?? (style == .headline ? .semibold : .regular), italic: italic, relativeTo: style)
     }
 
     /// Inter at a fixed size (the `.system(size:weight:)` it replaces).
-    public static func exp(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .inter(size: size, weight: weight)
+    public static func exp(size: CGFloat, weight: Font.Weight = .regular, italic: Bool = false) -> Font {
+        .inter(size: size, weight: weight, italic: italic)
     }
 
     public static var expLargeTitle: Font { exp(.largeTitle) }
@@ -72,9 +74,16 @@ extension UIFont {
         PlatformInter.font(size: ExpType.size(style), weight: weight, relativeTo: ExpType.uiStyle(style))
     }
 
-    /// Inter at a fixed size (the `.system(size:)` it replaces did not scale).
-    public static func inter(size: CGFloat, weight: UIFont.Weight = .regular) -> UIFont {
-        PlatformInter.font(size: size, weight: weight)
+    /// Inter at a fixed size (the `.system(size:)` it replaces did not scale);
+    /// `italic` as `InterFont.face` (#EXP-2221).
+    public static func inter(size: CGFloat, weight: UIFont.Weight = .regular, italic: Bool = false) -> UIFont {
+        PlatformInter.font(size: size, weight: weight, italic: italic)
+    }
+
+    /// Inter at a CSS weight (400…700).
+    static func inter(size: CGFloat, cssWeight: Int, italic: Bool = false) -> UIFont {
+        let weight: UIFont.Weight = cssWeight >= 700 ? .bold : cssWeight >= 600 ? .semibold : cssWeight >= 500 ? .medium : .regular
+        return PlatformInter.font(size: size, weight: weight, italic: italic)
     }
 }
 

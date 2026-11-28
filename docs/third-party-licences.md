@@ -733,10 +733,15 @@ beside the Inter Symbols faces:
 | where | the faces | the licence |
 |---|---|---|
 | `ui-compose` (AAR; the Android app through it) | `src/main/res/font/inter_{regular,medium,semibold,bold}.ttf` | `ui-compose/OFL-Inter.txt` (`META-INF/OFL-Inter.txt` in the AAR) |
-| `ExponentialUIPrimitives` (SwiftPM; `ExponentialUI` and the iOS app, its share extension included, through it) | `Sources/ExponentialUIPrimitives/Resources/Fonts/Inter-{Regular,Medium,SemiBold,Bold}.ttf` | a copy of `OFL-Inter.txt` in the same resource folder |
+| `ExponentialUIPrimitives` (SwiftPM; `ExponentialUI` and the iOS app, its share extension included, through it) | `Sources/ExponentialUIPrimitives/Resources/Fonts/Inter-{Regular,Medium,SemiBold,Bold,Italic}.ttf` | a copy of `OFL-Inter.txt` in the same resource folder |
 
 The curated supplement's `Inter` entry already lists `ios` and `android`, so
 both apps' `NOTICES.txt` reproduce Inter's OFL unchanged.
+
+**The italic (#EXP-2221).** The SDKs add `Inter-Italic.ttf`, the regular-weight
+italic, again the unmodified file of `apps/desktop/assets/fonts/` (the only
+italic face the desktop ships), under the same OFL text beside it. Heavier
+italics are the upright faces slanted at draw time; no further face ships.
 
 ## Semantic issue search: the embedding model and its runtime (#NEW-134, 2026-11-24)
 
