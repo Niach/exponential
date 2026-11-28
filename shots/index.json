@@ -1733,15 +1733,15 @@
         "file": "shots/ci/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 82638,
-        "sha256": "dcf5f17be6a7812723d8afc9465a286e74e68281b65f9e9f0e09c1fceaa988d0"
+        "bytes": 68688,
+        "sha256": "0b5441a948518cb4a08fd36747086e18a9daa32c5a38e2e725a10e6e2302ab91"
       },
       "web-mobile": {
         "file": "shots/ci/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 57804,
-        "sha256": "156421e59d2ad202a55e6a8b9eecf71078758aab9637c7f343371bc48ab24243"
+        "bytes": 53324,
+        "sha256": "3125855d044d527ffcae7c2f1dad2bfe1b4cd1a55118797dfd64f8cfdedc5217"
       }
     },
     "ci-run": {
@@ -1770,15 +1770,15 @@
         "file": "shots/ci-run/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 76048,
-        "sha256": "c4c4b2951f945bfdcebbe825e62e01ad3051639b8e560505cca92587e69e63b7"
+        "bytes": 73440,
+        "sha256": "aded10f35d29a6a8e4733be07972bcc25a8c766c5c0e6b585d020103a6f72475"
       },
       "web-mobile": {
         "file": "shots/ci-run/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 31250,
-        "sha256": "44b998112720a548801111163b13138f485e49ba1e32f2988cdc15e43802c3f9"
+        "bytes": 31374,
+        "sha256": "105f06d812541db5ce929972a40329673e589344dea6e29cccdb9855c0882515"
       }
     },
     "code-block": {
@@ -6892,15 +6892,15 @@
         "file": "shots/repo-runs/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 65640,
-        "sha256": "c2bae6e9a827da4955a823453fb36e32e177d155eaa76a2d37b96ba1659e13a2"
+        "bytes": 47734,
+        "sha256": "47c85f44ef599b3136c52d1bbe6d79f30b0b6ec2ae93bf6cf1090732e2153c64"
       },
       "web-mobile": {
         "file": "shots/repo-runs/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 37816,
-        "sha256": "1ba132af7d632a26dd3def60529bbb988cee33f71edf432f680e2889ea9cf38c"
+        "bytes": 24114,
+        "sha256": "96be8e72540d70160f70fd19b2c91f5bbf2317ce2e0a1daa99d31b769510b69b"
       }
     },
     "results-tab": {
