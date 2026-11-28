@@ -281,6 +281,11 @@ fn expand_template(tpl: &MacroTemplate, exp: &mut Expansion, ctx: &ExprContext, 
         Decided::Bool(true) => None,
         Decided::Dynamic(v) => Some(v),
     };
+    // #EXP-2216: a `$wrap` that decides false leaves the part out; its built
+    // children take its place (ids as if they were the parent's own parts).
+    if tpl.wrap.is_some() && matches!(decide(tpl.wrap.as_ref(), None, ctx), Decided::Bool(false)) {
+        return build_node(tpl, exp, ctx, parent_id.to_string(), None).children;
+    }
     let id = if tpl.part == "root" { exp.source.id.clone() } else { format!("{parent_id}.{}", tpl.part) };
     vec![build_node(tpl, exp, ctx, id, visible)]
 }

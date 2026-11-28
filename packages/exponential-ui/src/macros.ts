@@ -192,6 +192,9 @@ function expandTemplate(
   }
   const decided = decideConditions(tpl, ctx)
   if (decided === false) return []
+  // #EXP-2216: a `$wrap` that decides false leaves the part out; its built
+  // children take its place (ids as if they were the parent's own parts).
+  if (tpl.$wrap !== undefined && decideConditions({ $if: tpl.$wrap }, ctx) === false) return buildNode(tpl, exp, ctx, parentId, undefined).children
   const visible = decided === true ? undefined : decided
   const id = tpl.part === `root` ? exp.source.id : `${parentId}.${tpl.part}`
   return [buildNode(tpl, exp, ctx, id, visible)]

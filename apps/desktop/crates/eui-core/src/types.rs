@@ -436,6 +436,10 @@ pub struct MacroTemplate {
     pub if_: Option<Value>,
     #[serde(default, rename = "$any", skip_serializing_if = "Option::is_none")]
     pub any: Option<Vec<Value>>,
+    /// #EXP-2216: decided false = the part is left out and its built
+    /// children take its place (in a slot, the first one).
+    #[serde(default, rename = "$wrap", skip_serializing_if = "Option::is_none")]
+    pub wrap: Option<Value>,
     #[serde(default, rename = "$each", skip_serializing_if = "Option::is_none")]
     pub each: Option<Value>,
     #[serde(default, rename = "$as", skip_serializing_if = "Option::is_none")]

@@ -155,6 +155,9 @@ export interface MacroTemplate {
   slots?: Record<string, string | MacroTemplate>
   $if?: unknown
   $any?: unknown[]
+  /** #EXP-2216: decided false = the part is left out and its built children
+   *  take its place (in a slot, the first one). */
+  $wrap?: unknown
   /** An expression over the props, or (EXP-1760) a literal list (a picker's default set). */
   $each?: string | unknown[]
   $as?: string
