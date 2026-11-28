@@ -13,4 +13,18 @@ final class InterFallbackTests: XCTestCase {
         }
         XCTAssertEqual(TextFonts.resolve("Inter, system-ui").family, "Inter")
     }
+
+    /// #EXP-2221: genUI's italic Inter = Inter-Italic at 400, the weight's
+    /// face slanted above (a bold italic stays bold, measured as bold).
+    func testItalicInterIsTheItalicFaceElseTheWeightSlanted() {
+        TextFonts.install(nil)
+        let regular = TextFonts.font(family: "Inter", weight: 400, size: 14, italic: true)
+        XCTAssertEqual(CTFontCopyPostScriptName(regular) as String, "Inter-Italic")
+        let bold = TextFonts.font(family: "Inter", weight: 700, size: 14, italic: true)
+        XCTAssertEqual(CTFontCopyPostScriptName(bold) as String, "Inter-Bold")
+        XCTAssertNotEqual(CTFontGetMatrix(bold).c, 0)
+        let painted = TextLabel.italicFont(TextFonts.platformFont(family: "Inter", weight: 600, size: 14))
+        XCTAssertEqual(CTFontCopyPostScriptName(painted as CTFont) as String, "Inter-SemiBold")
+        XCTAssertNotEqual(CTFontGetMatrix(painted as CTFont).c, 0)
+    }
 }

@@ -107,10 +107,14 @@ ScrollView { ExponentialSurface(model: model) }    // as wide as its container, 
 - **Fonts.** `ExponentialUI.registerFont(at:)` registers a file a theme
   names; a missing family falls back to the system font, but `Inter` (the
   `exponential` theme's sans) falls back to the faces `ExponentialUIPrimitives`
-  bundles (400, 500, 600, 700; `OFL-Inter.txt` beside them). Draw your own
-  text in that same copy with `Font.inter(size:weight:relativeTo:)`
-  (= `ExponentialUI.interFont`) or `PlatformInter.font(size:weight:relativeTo:)`
-  and bundle no second one. Every font cascades to the bundled
+  bundles (400, 500, 600, 700 and the 400 italic; `OFL-Inter.txt` beside
+  them). Draw your own text in that same copy with
+  `Font.inter(size:weight:italic:relativeTo:)` (= `ExponentialUI.interFont`)
+  or `PlatformInter.font(size:weight:italic:relativeTo:)` and bundle no second
+  one. Italic under 500 is the italic face (SwiftUI's `.italic()` finds it
+  too); a heavier italic is that weight's face slanted at the italic's angle
+  (`InterFont.face`), so pass `italic: true` there: `.italic()` on a bold
+  Inter stays upright. Every font cascades to the bundled
   `Inter Symbols` (key symbols such as ⌘) first.
   `ui-serif` (`type.family.serif`) is the system serif (New York,
   `.withDesign(.serif)`), measured and painted with the same face.

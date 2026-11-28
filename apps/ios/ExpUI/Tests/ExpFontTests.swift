@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import XCTest
+import CoreText
 @testable import ExpUI
 
 /// #EXP-2215: every text style is Inter on the shared token scale (web's
@@ -31,9 +32,30 @@ final class ExpFontTests: XCTestCase {
         let bold = expBoldFont(body)
         XCTAssertTrue(expFontHasBold(bold))
         XCTAssertEqual(bold.familyName, "Inter")
-        // Inter ships no italic: the run reads in the system italic, its
-        // trait (the serializer's `*`) kept.
-        XCTAssertTrue(expFontHasItalic(expItalicFont(body)))
-        XCTAssertTrue(expFontHasItalic(expItalicFont(bold)) && expFontHasBold(expItalicFont(bold)))
+        // #EXP-2221: italic = the bundled Inter-Italic; a bold italic = the
+        // bold face slanted, both still read as `*` by the serializer.
+        let italic = expItalicFont(body)
+        XCTAssertEqual(italic.fontName, "Inter-Italic")
+        XCTAssertEqual(italic.pointSize, body.pointSize)
+        XCTAssertTrue(expFontHasItalic(italic) && !expFontHasBold(italic))
+        for boldItalic in [expItalicFont(bold), expBoldFont(italic)] {
+            XCTAssertEqual(boldItalic.fontName, "Inter-Bold")
+            XCTAssertNotEqual(CTFontGetMatrix(boldItalic as CTFont).c, 0)
+            XCTAssertTrue(expFontHasItalic(boldItalic) && expFontHasBold(boldItalic))
+        }
+        XCTAssertEqual(expFont(traits: [.traitItalic], size: 14)?.fontName, "Inter-Italic")
+    }
+
+    /// #EXP-2221: toggling marks off an Inter run rebuilds the right face.
+    func testMarksComeOffInterRuns() {
+        let boldItalic = expItalicFont(expBoldFont(MarkdownStyle.bodyFont))
+        let text = NSMutableAttributedString(string: "word", attributes: [.font: boldItalic])
+        let all = NSRange(location: 0, length: text.length)
+        MarkdownFormatOps.setItalic(false, in: text, range: all)
+        let bold = text.attribute(.font, at: 0, effectiveRange: nil) as! UIFont
+        XCTAssertEqual(bold.fontName, "Inter-Bold")
+        XCTAssertFalse(expFontHasItalic(bold))
+        MarkdownFormatOps.setItalic(true, in: text, range: all)
+        XCTAssertTrue(MarkdownFormatOps.isItalic(text, range: all))
     }
 }

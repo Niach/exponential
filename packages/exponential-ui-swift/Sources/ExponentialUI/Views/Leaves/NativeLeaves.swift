@@ -304,9 +304,12 @@ struct TableCellLeaf: View {
             default:
                 // EXP-1548: the lines as measured (wrapped; one with an
                 // ellipsis in a `truncate` column), centred in the row like
-                // gpui and the web's `align-items: center`.
+                // gpui and the web's `align-items: center`. #EXP-2220: a
+                // word wider than the column breaks inside (the web's
+                // `overflow-wrap: anywhere`), never an ellipsis; the core's
+                // frames stay as measured.
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(TextLeaf.shown(text(value), cx.textStyle, width: cx.inner.width, clamp: cx.node.lines).enumerated()), id: \.offset) { _, line in
+                    ForEach(Array(TextLeaf.shown(text(value), cx.textStyle, width: cx.inner.width, clamp: cx.node.lines, anywhere: true).enumerated()), id: \.offset) { _, line in
                         TextLabel(line, cx.textStyle, color: cx.ink, align: textAlign, lines: 1)
                             .frame(width: cx.inner.width, height: cx.textStyle.lineHeight)
                     }
