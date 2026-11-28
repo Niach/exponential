@@ -2,7 +2,7 @@
 import { afterAll, describe, expect, it } from "vitest"
 import { asc, eq } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { ciJobs, ciRuns, devices, repositories, teamMembers, teams, users } from "@/db/schema"
+import { ciJobs, ciRuns, devices, mergeTrains, repositories, teamMembers, teams, users } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 
 // #EXP-2172: GitHub Actions runs land in ci_runs / ci_jobs (provider
@@ -110,6 +110,16 @@ describe.skipIf(!ready.ok)(`GitHub Actions ingest`, { timeout: 30_000 }, () => {
     // An attempt-1 job arriving late changes nothing.
     await gh.ingestWorkflowJob({ fullName: f.fullName, installationId: null, job: { ...job, id: 79, name: `lint`, run_attempt: 1, status: `completed`, conclusion: `success` } })
     expect(await db.select().from(ciJobs).where(eq(ciJobs.runId, runId!))).toHaveLength(1)
+  })
+
+  it(`#EXP-2214: a push to a train ref is a merge queue run naming its train`, async () => {
+    const f = await fixture()
+    const [train] = await db.insert(mergeTrains).values({ teamId: f.teamId, repositoryId: f.repositoryId, base: `main`, units: [] }).returning({ id: mergeTrains.id })
+    const [runId] = await gh.ingestWorkflowRun({ fullName: f.fullName, installationId: null, run: { ...RUN, id: 9_000_101, head_branch: `exp-train/${train!.id}` } })
+    expect((await db.select().from(ciRuns).where(eq(ciRuns.id, runId!)))[0]).toMatchObject({ trigger: `merge_train`, mergeTrainId: train!.id })
+    // A plain push stays a push with no train.
+    const [plain] = await gh.ingestWorkflowRun({ fullName: f.fullName, installationId: null, run: { ...RUN, id: 9_000_102 } })
+    expect((await db.select().from(ciRuns).where(eq(ciRuns.id, plain!)))[0]).toMatchObject({ trigger: `push`, mergeTrainId: null })
   })
 
   it(`keeps our run numbers our own beside GitHub's`, async () => {
