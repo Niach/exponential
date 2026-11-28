@@ -18201,12 +18201,92 @@
                 "id": "specimen_row_case_9_label",
                 "component": "Text",
                 "props": {
+                  "text": "children · slots",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c9_pr",
+                "component": "Row",
+                "props": {
+                  "title": "Fix the merge queue",
+                  "subtitle": "#3700",
+                  "open": true,
+                  "pressable": true
+                },
+                "slots": {
+                  "leading": {
+                    "id": "c9_pr_status",
+                    "component": "Icon",
+                    "props": {
+                      "name": "pr-open",
+                      "size": "sm",
+                      "tone": "success"
+                    }
+                  },
+                  "trailing": {
+                    "id": "c9_pr_meta",
+                    "component": "Stack",
+                    "props": {
+                      "direction": "horizontal",
+                      "gap": "sm",
+                      "align": "center"
+                    },
+                    "children": [
+                      {
+                        "id": "c9_pr_age",
+                        "component": "Text",
+                        "props": {
+                          "text": "2h",
+                          "variant": "muted"
+                        }
+                      },
+                      {
+                        "id": "c9_pr_ci",
+                        "component": "Chip",
+                        "props": {
+                          "label": "CI passed",
+                          "tone": "success"
+                        }
+                      }
+                    ]
+                  }
+                },
+                "children": [
+                  {
+                    "id": "c9_pr_run",
+                    "component": "Row",
+                    "props": {
+                      "title": "gate",
+                      "subtitle": "4m 12s",
+                      "icon": "ci-passed",
+                      "density": "compact",
+                      "pressable": true
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "specimen_row_case_10",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_row_case_10_label",
+                "component": "Text",
+                "props": {
                   "text": "highlight · current",
                   "variant": "caption"
                 }
               },
               {
-                "id": "c9_hit",
+                "id": "c10_hit",
                 "component": "Row",
                 "props": {
                   "title": "Printer offline after update",

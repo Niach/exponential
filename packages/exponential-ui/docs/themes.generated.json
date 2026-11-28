@@ -4433,6 +4433,7 @@
         "count",
         "group",
         "head",
+        "trail",
         "fold",
         "foldIcon",
         "children"
