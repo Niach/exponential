@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Inter's italic (#EXP-2221): `res/font/inter_italic.ttf` (the desktop's `Inter-Italic.ttf`, regular weight) joins the bundled family, so an italic run draws Inter's own italic instead of a slanted upright face; a heavier italic synthesizes its weight from it.
 - Inter bundled (#EXP-2215): `res/font/inter_{regular,medium,semibold,bold}.ttf` (rsms/inter 4.001, SIL OFL 1.1, the desktop's files): a theme's `Inter` that the host did not register resolves to them instead of Roboto, and `ExponentialUi.inter` is the same family for the host's own text.
 - Through the core (#EDE-264, #EDE-270): a function call's args read the event's payload (`fn(value=$value)` on a Menu `select`), and a Toggle with only `on.change` takes the tap; `MenuPreviewTest.eventArgsCases` replays `interactions-round1.json` `eventArgs`.
 - `Inter Symbols` (the core's `fonts/inter-symbols.json`): the AAR bundles the four faces (`res/font/inter_symbols_*.ttf`, `OFL-Inter.txt`); a key symbol the theme family lacks measures and paints in them, right after the family and ahead of the platform fallback.

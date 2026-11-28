@@ -732,11 +732,13 @@ beside the Inter Symbols faces:
 
 | where | the faces | the licence |
 |---|---|---|
-| `ui-compose` (AAR; the Android app through it) | `src/main/res/font/inter_{regular,medium,semibold,bold}.ttf` | `ui-compose/OFL-Inter.txt` (`META-INF/OFL-Inter.txt` in the AAR) |
+| `ui-compose` (AAR; the Android app through it) | `src/main/res/font/inter_{regular,medium,semibold,bold}.ttf`, and `inter_italic.ttf` (#EXP-2221) | `ui-compose/OFL-Inter.txt` (`META-INF/OFL-Inter.txt` in the AAR) |
 | `ExponentialUIPrimitives` (SwiftPM; `ExponentialUI` and the iOS app, its share extension included, through it) | `Sources/ExponentialUIPrimitives/Resources/Fonts/Inter-{Regular,Medium,SemiBold,Bold}.ttf` | a copy of `OFL-Inter.txt` in the same resource folder |
 
 The curated supplement's `Inter` entry already lists `ios` and `android`, so
 both apps' `NOTICES.txt` reproduce Inter's OFL unchanged.
+
+Since #EXP-2221 both SDKs also bundle Inter's Regular italic (`Inter-Italic.ttf`, the desktop's file), so italic text draws Inter's own italic.
 
 ## Semantic issue search: the embedding model and its runtime (#NEW-134, 2026-11-24)
 
