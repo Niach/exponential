@@ -32,6 +32,7 @@ import com.exponential.app.domain.NotificationDelivery
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.SwitchRow
+import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.theme.AppBackground
 import com.exponential.app.ui.theme.glassGroup
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -157,7 +158,8 @@ fun NotificationSettingsContent(
                     .padding(padding)
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .pageEnd(),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 groups.forEach { group ->

@@ -295,8 +295,8 @@
         "file": "shots/app-csv-import/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 31150,
-        "sha256": "9544e82d9983cd720bf2d059cf74806961e72adac66d68db82c166f97591f095"
+        "bytes": 32206,
+        "sha256": "2889672768aa0ce1b9a2fb4277c15135cc5d0e5c6add30cf66b121285f761725"
       },
       "desktop": {
         "file": "shots/app-csv-import/desktop.webp",
@@ -623,8 +623,8 @@
         "file": "shots/app-record-history/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 24810,
-        "sha256": "eb1f8634324393b4e0da5dec1195ab3fbecd43c18c3a1f98f8ff05d55ecc5ede"
+        "bytes": 22630,
+        "sha256": "3aed6c875dde7fe17f0be19b39d1b2f4faeae20790b123f4a6285434ee3223d8"
       },
       "desktop": {
         "file": "shots/app-record-history/desktop.webp",
@@ -697,8 +697,8 @@
         "file": "shots/app-record-undo/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 13924,
-        "sha256": "8a3ad7256e315ba2df42e36d1bb255175824280f5c5a8bc5454e2120c82c7efc"
+        "bytes": 12490,
+        "sha256": "68c89c5c5f5b88e10669c104a22a3d821ab6453c71f340a360122cc84f578acb"
       },
       "desktop": {
         "file": "shots/app-record-undo/desktop.webp",
@@ -919,8 +919,8 @@
         "file": "shots/app-version-preview/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 17332,
-        "sha256": "0992e9ad0656a944e320d4dbe7797f647806d164b3f6039e33ef96e38f885ba1"
+        "bytes": 21208,
+        "sha256": "2c70c0ae45241f93b0d20f79d3b72c7903b088593826d04bbfdd3fa83a7111b9"
       },
       "desktop": {
         "file": "shots/app-version-preview/desktop.webp",
@@ -993,8 +993,8 @@
         "file": "shots/app-versions-sweep/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 22592,
-        "sha256": "b470cdcfb747824be5669fa6ebcb9bb5f31c2d33bd2eb86a25705bf4ea28b919"
+        "bytes": 29334,
+        "sha256": "9744959e06b3c20a901fa2ff79a88f70a6449d3d8707107c0a6645e284b2bd52"
       },
       "desktop": {
         "file": "shots/app-versions-sweep/desktop.webp",
@@ -1282,8 +1282,8 @@
         "file": "shots/chat/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 18856,
-        "sha256": "e937d8f35b38bf18faf4af18e19d98c4e87cfbecadb0aff229df2b82e2585c99"
+        "bytes": 15080,
+        "sha256": "4b0025cfa2e76ee9a79cac66f9cbd982ae8a1ccc06e81bf3a473395419329f20"
       },
       "desktop": {
         "file": "shots/chat/desktop.webp",
@@ -1379,8 +1379,8 @@
         "file": "shots/chat-issues/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 28354,
-        "sha256": "84c962760230a087da0b7c5ecc8931174a6afec8043dc49ae7c2dc82512983ea"
+        "bytes": 24866,
+        "sha256": "2cd14c6e333a12a07e8d0cdfe2a7f0998fadb816ca82d269380c7a0bc3f8f740"
       },
       "desktop": {
         "file": "shots/chat-issues/desktop.webp",
@@ -1892,8 +1892,8 @@
         "file": "shots/composer-menu/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 23428,
-        "sha256": "b861efea1fd2f35896b4adb074927a6268a607dfc9154e687b8af00576a9306a"
+        "bytes": 23986,
+        "sha256": "708105eac28de70b6dc09fe0e3af63d0b9f5de1c73ea27c6e24ade5b32880c5b"
       },
       "desktop": {
         "file": "shots/composer-menu/desktop.webp",
@@ -1952,8 +1952,8 @@
         "file": "shots/composer-slash-menu/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 19240,
-        "sha256": "8c9ba59edd8bbe508353b91e21aa01dca4d3a10dd05a309e9eb4fbc3a5aaddab"
+        "bytes": 13554,
+        "sha256": "14c88ccee688f7e22430ee00529338e5749c1ed4560093d11a412055ea50580e"
       },
       "desktop": {
         "file": "shots/composer-slash-menu/desktop.webp",
@@ -5862,8 +5862,8 @@
         "file": "shots/invite-accept/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 11114,
-        "sha256": "ea2f2f526cd80dde56841da0fb75e345a5bba3ebaadc27f06acc66d7204e0ded"
+        "bytes": 11338,
+        "sha256": "6acf81de3de80d10f1f53d4fdddde2dfe912a38a07dd3919f54acb61ab7199a4"
       },
       "desktop": {
         "file": "shots/invite-accept/desktop.webp",
@@ -6400,8 +6400,8 @@
         "file": "shots/onboarding-devices/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 41490,
-        "sha256": "05dd4068cfed4d9b52e10d14dbb07b4ac00b5682c6d2ea2f5d62cf567f7b0afb"
+        "bytes": 42632,
+        "sha256": "46e62767096938d4d522ccff6683ab052d6d7425b3c309e4f9197f97b31e3ad0"
       },
       "desktop": {
         "file": "shots/onboarding-devices/desktop.webp",
@@ -6437,8 +6437,8 @@
         "file": "shots/onboarding-invite/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 13202,
-        "sha256": "07fdd861b2429e1e410b3911efcbb86f9481518a9d93cb39e88f1dffa56edff4"
+        "bytes": 13114,
+        "sha256": "a263e816e251a4d766360fa526ad777d9afd9fa4f2c03f2bc2a385aa833a8794"
       },
       "desktop": {
         "file": "shots/onboarding-invite/desktop.webp",
@@ -6596,8 +6596,8 @@
         "file": "shots/phone-tab-bar/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 36388,
-        "sha256": "290c1639feaf789093e7ddf4400fe8f7f1e76bdf63c39c636548db9af3273e7a"
+        "bytes": 39192,
+        "sha256": "69f6265e1d7929495aec85d002f92c0bdbacb9b96f9ec16f01a2f53ffced09d1"
       },
       "desktop": {
         "file": "shots/phone-tab-bar/desktop.webp",
@@ -7146,8 +7146,8 @@
         "file": "shots/search-list/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 35148,
-        "sha256": "cf3a7a120b79f320cbea9e665d6d7eb14240175f2014dff5ab36c4927596611e"
+        "bytes": 34982,
+        "sha256": "1ae04a8c9ef524502395bfe81598895a4379ffb1060079cbef45b9926e4b8359"
       },
       "desktop": {
         "file": "shots/search-list/desktop.webp",
@@ -7451,8 +7451,8 @@
         "file": "shots/settings-assistant-meeting/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 35430,
-        "sha256": "404af24e935503d4c024bce96f8b8fb968c3c71c161dd108b4b609204ba15bb4"
+        "bytes": 34830,
+        "sha256": "a2d26af6d21e8e4afe2e6dc4a841cba6dfaa14c98269cecd79b8f2ba16644f93"
       },
       "desktop": {
         "file": "shots/settings-assistant-meeting/desktop.webp",
@@ -7693,8 +7693,8 @@
         "file": "shots/settings-members/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 40832,
-        "sha256": "29e77f73c37b5a32f69f977f7661589ffbda25fcf9c208f7f3bba640799dd089"
+        "bytes": 41576,
+        "sha256": "51c6722fde7e6b6847f979440a8c39a279808299c96c4758b2f8f08d0c9129fe"
       },
       "desktop": {
         "file": "shots/settings-members/desktop.webp",

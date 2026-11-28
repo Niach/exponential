@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.exponential.app.domain.ThirdPartyNotices
 import com.exponential.app.ui.components.EmptyState
+import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.theme.AppBackground
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassRow
@@ -108,7 +109,7 @@ fun ThirdPartyLicensesScreen(
                 is ThirdPartyLicensesViewModel.State.Ready ->
                     LazyColumn(
                         modifier = Modifier.padding(padding).fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
+                        contentPadding = PaddingValues(16.dp).pageEnd(),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         item {

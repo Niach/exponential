@@ -77,6 +77,7 @@ import com.exponential.app.ui.components.SkeletonRows
 import com.exponential.app.ui.components.picker.Picker
 import com.exponential.app.ui.components.picker.PickerItem
 import com.exponential.app.ui.components.picker.PickerMode
+import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.issue.compactRelativeTime
 import com.exponential.app.ui.parseColor
@@ -109,6 +110,7 @@ private fun McpPageScaffold(title: String, onBack: () -> Unit, testTag: String, 
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
+                .pageEnd()
                 .testTag(testTag),
             verticalArrangement = Arrangement.spacedBy(24.dp),
             content = content,

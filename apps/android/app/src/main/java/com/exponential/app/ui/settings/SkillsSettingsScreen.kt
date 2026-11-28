@@ -50,6 +50,7 @@ import com.exponential.app.ui.components.GroupDivider
 import com.exponential.app.ui.components.PillSize
 import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.SkeletonRows
+import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassGroup
@@ -86,6 +87,7 @@ private fun SkillsPageScaffold(title: String, onBack: () -> Unit, testTag: Strin
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
+                .pageEnd()
                 .testTag(testTag),
         ) { content() }
     }

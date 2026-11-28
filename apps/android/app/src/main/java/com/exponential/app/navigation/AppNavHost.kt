@@ -45,6 +45,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -106,7 +108,8 @@ import com.exponential.app.ui.components.PhoneDock
 import com.exponential.app.ui.components.PhoneMoreMenu
 import com.exponential.app.ui.components.PhoneNewMenu
 import com.exponential.app.ui.components.ToastHost
-import com.exponential.app.ui.components.aboveDock
+import com.exponential.app.ui.components.DockClearance
+import com.exponential.app.ui.components.LocalDockClearance
 import com.exponential.app.ui.components.BlockingOverlayHost
 import com.exponential.app.ui.components.Toaster
 import com.exponential.app.ui.icons.ExpIcons
@@ -258,7 +261,12 @@ fun AppNavHost() {
         // received before login resumes once the token lands (token is a key).
         if (state.token == null) return@LaunchedEffect
         // A cold start's push for the Assistant lands on its tab too.
-        AssistantTab.ref = withTimeoutOrNull(ASSISTANT_WAIT_MS) { viewModel.assistantNow() }
+        val assistantRef = withTimeoutOrNull(ASSISTANT_WAIT_MS) { viewModel.assistantNow() }
+        // The navigation below moves NavBackStackEntry lifecycles, which only
+        // the main thread may do: come back to it whatever thread ended the
+        // wait (a Compose UI test's effect context resumes on that thread,
+        // the styleguide walk's invite link crashed on it).
+        withContext(Dispatchers.Main.immediate) { AssistantTab.ref = assistantRef }
         when (target) {
             // A real push, never launchSingleTop (EXP-528): single top REPLACES
             // the top entry and the replacement keeps its id, so its
@@ -1596,10 +1604,17 @@ private fun NavHostController.openMoreItem(item: String, marker: TabSwitchMarker
     }
 }
 
-/** A page the docked bar stands on, its content kept above the bar. */
+/**
+ * A page the docked bar stands on (#EXP-2217): it runs under the glass to the
+ * screen's foot, and its scroll ends [DockClearance] lower ([pageEnd]) so the
+ * last row scrolls clear of the raised Assistant disc. None while the keyboard
+ * hides the bar.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Docked(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().aboveDock()) { content() }
+    val clearance = if (WindowInsets.isImeVisible) 0.dp else DockClearance
+    CompositionLocalProvider(LocalDockClearance provides clearance) { content() }
 }
 
 /** A team settings category, or the Teams page while the team is unknown. */
