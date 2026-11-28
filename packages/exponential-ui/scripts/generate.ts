@@ -1110,6 +1110,16 @@ const foldChildren = (selected?: string): NestedNode[] => [
   { id: `statuses`, component: `Row`, props: { title: `Statuses`, icon: `settings-statuses`, density: `compact`, pressable: true, ...(selected === `statuses` ? { selected: true } : {}) } },
 ]
 const FOLD_ON = { press: { event: { name: `select`, context: { page: `issues` } } }, change: { event: { name: `fold` } } }
+/** #EXP-2216: a foldable parent keeps the author's slots: the leading Icon
+ *  ahead of the title, the trailing Text + Chip ahead of the fold chevron. */
+const foldSlotsRow = (pressable: boolean): NestedNode => ({
+  id: `pr`, component: `Row`, props: { title: `Fix the merge queue`, subtitle: `#3700`, open: true, ...(pressable ? { pressable: true } : {}) },
+  slots: {
+    leading: { id: `pr_status`, component: `Icon`, props: { name: `pr-open`, size: `sm`, tone: `success` } },
+    trailing: { id: `pr_meta`, component: `Stack`, props: { direction: `horizontal`, gap: `sm`, align: `center` }, children: [{ id: `pr_age`, component: `Text`, props: { text: `2h`, variant: `muted` } }, { id: `pr_ci`, component: `Chip`, props: { label: `CI passed`, tone: `success` } }] },
+  },
+  children: [{ id: `pr_run`, component: `Row`, props: { title: `gate`, subtitle: `4m 12s`, icon: `ci-passed`, density: `compact`, pressable: true } }],
+})
 const foldRow = (open: unknown, extra: Partial<NestedNode> = {}): NestedNode => ({ id: `issues`, component: `Row`, props: { title: `Issues`, icon: `settings-issues`, density: `compact`, open }, on: FOLD_ON, children: foldChildren(`statuses`), ...extra })
 /** VAPP-163: cases a specimen shows AFTER its generated ones (past the cap),
  *  each pinning a cross-renderer drift the spezl drafts found: a styled
@@ -1509,6 +1519,8 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
   Row: [
     { label: `children · closed`, node: { id: `device`, component: `Row`, props: { title: `This device`, icon: `ui-device`, density: `compact`, pressable: true, open: false }, children: [{ id: `tools`, component: `Row`, props: { title: `Tools`, icon: `settings-tools`, density: `compact`, pressable: true } }] } },
     { label: `children · open`, node: { id: `issues`, component: `Row`, props: { title: `Issues`, icon: `settings-issues`, density: `compact`, pressable: true, open: true }, children: foldChildren(`statuses`) } },
+    // #EXP-2216: a foldable parent keeps its leading and trailing slots.
+    { label: `children · slots`, node: foldSlotsRow(true) },
 
     // #EDE-95: a search result row: the term in title and subtitle; matches
     // number title first, so `current: 1` is the subtitle's first.
@@ -2337,6 +2349,9 @@ function foldCases(): ComponentCase[] {
     { name: `Row/fold:plain-open`, node: { ...foldRow(true), on: { change: FOLD_ON.change } } },
     { name: `Row/fold:bound`, node: foldRow({ "@path": `/open` }) },
     { name: `Row/fold:rtl`, node: { ...foldRow(true), style: { direction: `rtl` } } },
+    // #EXP-2216: the author's leading + trailing slots survive the fold.
+    { name: `Row/fold:slots`, node: foldSlotsRow(true) },
+    { name: `Row/fold:plain-slots`, node: foldSlotsRow(false) },
   ]
 }
 

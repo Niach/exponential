@@ -208,8 +208,8 @@ export interface MacroDef {
   /** #VAPP-284: other roots, tried in order: the first whose `$if` holds
    *  (decided at expansion: a bound condition never picks one) replaces
    *  `root`, and its root part keeps the author's id whatever it is named.
-   *  The conditions also see `{childCount}` and `{slotCount}` (the author's
-   *  children and slots). */
+   *  The conditions also see `{childCount}`, `{slotCount}` (the author's
+   *  children and slots) and `{hasSlot.<name>}` (true per author slot). */
   alternatives?: readonly { $if: unknown; root: MacroTemplate }[]
   /** #EXP-1760: parts of the ROOT native the macro styles too (an
    *  IconPicker's Popover `content`): `<Macro>/<part>` layers over
