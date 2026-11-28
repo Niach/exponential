@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-28-inter-on-phones",
+    date: "2026-11-28",
+    title: "Inter on iPhone and Android",
+    summary: "The iOS and Android apps now draw their text in Inter at the same sizes and spacing as the web and desktop apps, and agent views on phones use it too.",
+    body: r##"- **One typeface everywhere**: iPhone and Android switch from the system font to Inter, the face of the web and desktop apps.
+- **The same type scale**: body, labels, captions and titles use the shared sizes with the web's letter spacing, and Dynamic Type still scales them on iPhone.
+- **Agent views match**: generated views and their controls on phones draw Inter as well."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_394: ChangelogEntry = ChangelogEntry {
     id: "2026-11-28-lighter-linux-desktop",
     date: "2026-11-28",
     title: "Lighter desktop app on Linux",

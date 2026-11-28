@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-11-28-inter-on-phones`,
+    date: `2026-11-28`,
+    title: `Inter on iPhone and Android`,
+    summary: `The iOS and Android apps now draw their text in Inter at the same sizes and spacing as the web and desktop apps, and agent views on phones use it too.`,
+    body: `- **One typeface everywhere**: iPhone and Android switch from the system font to Inter, the face of the web and desktop apps.
+- **The same type scale**: body, labels, captions and titles use the shared sizes with the web's letter spacing, and Dynamic Type still scales them on iPhone.
+- **Agent views match**: generated views and their controls on phones draw Inter as well.`,
+  },
+  {
     id: `2026-11-28-lighter-linux-desktop`,
     date: `2026-11-28`,
     title: `Lighter desktop app on Linux`,
