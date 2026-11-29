@@ -3,7 +3,7 @@
 //! disabled with the reason as the description. The composer and an
 //! action's trigger form pick one.
 
-use gpui::AnyElement;
+use gpui::{AnyElement, IntoElement as _};
 
 use crate::icons::device_icon;
 
@@ -22,6 +22,8 @@ pub(crate) struct DevicePickerDevice {
     /// A muted reason under the name (`Offline`).
     pub description: Option<String>,
     pub disabled: bool,
+    /// #EXP-2231: THE sandbox badge of a shared device, on the name's line.
+    pub badge: Option<domain::device_sandbox::SandboxBadge>,
 }
 
 pub(crate) fn device_items(devices: &[DevicePickerDevice]) -> Vec<PickerItem<String>> {
@@ -38,6 +40,9 @@ pub(crate) fn device_items(devices: &[DevicePickerDevice]) -> Vec<PickerItem<Str
                 )));
             if let Some(description) = &device.description {
                 item = item.description(description.clone());
+            }
+            if let Some(badge) = device.badge {
+                item = item.hint(move |cx| crate::device_sandbox::sandbox_tag(badge, cx).into_any_element());
             }
             item
         })

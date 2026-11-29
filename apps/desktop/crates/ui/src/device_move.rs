@@ -552,6 +552,8 @@ fn move_picker(
             server: false,
             description: row.reason.map(str::to_string),
             disabled: row.reason.is_some(),
+            // #EXP-2231: THE sandbox badge of a shared device.
+            badge: crate::device_sandbox::device_id_badge(&row.device_id, cx),
         })
         .collect();
     let session_id = session.id.clone();

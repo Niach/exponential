@@ -1,0 +1,372 @@
+//! #EXP-2231 (`fixtures/device-sandbox.json`, UI ×4; web
+//! `components/devices/device-sandbox.tsx`): the sandbox for shared team
+//! devices on the desktop. THE tag on every card / row of a shared device
+//! (the `Shared` tag's look: quiet with the shield when sandboxed, the
+//! warning tone else), the Sandbox group of a server's Device settings (the
+//! toggle, the allowed hosts while on, the off confirm), the first-share
+//! confirm, a team owner's on switch and the session header's chip. Every
+//! string is the fixture's.
+
+use std::rc::Rc;
+
+use eui_gpui::host::ActionEvent;
+use eui_gpui::view::SurfaceView;
+use gpui::{div, prelude::*, px, AnyElement, App, Context, Div, Entity, SharedString, WeakEntity, Window};
+use gpui_component::{h_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _};
+use serde_json::{json, Value};
+
+use domain::device_sandbox::{self as model, SandboxBadge, DEVICE_SANDBOX};
+use domain::rows::DeviceRow;
+
+use crate::icons::ExpIcon;
+use crate::native_dialog::{self, AlertSpec};
+use crate::surface;
+
+/// The ids the tests and captures address.
+pub(crate) const TOGGLE_ID: &str = "device-settings-sandbox";
+pub(crate) const HOSTS_ID: &str = "device-sandbox-hosts";
+const HOSTS_EVENT: &str = "sandbox-hosts";
+const HOSTS_PATH: &str = "/hosts";
+
+/// THE tag frame: the card's `Shared` tag (hairline, small radius, xs
+/// text), muted; [`sandbox_tag`] tints it.
+pub(crate) fn tag_frame(cx: &App) -> Div {
+    div()
+        .flex_shrink_0()
+        .px_1()
+        .rounded(px(theme::tokens::radius::SM))
+        .border_1()
+        .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+}
+
+/// THE badge (`badgeCases`): quiet with the `shield-check` mark when
+/// sandboxed, the warning tone (yellow text and border) else.
+pub(crate) fn sandbox_tag(badge: SandboxBadge, cx: &App) -> Div {
+    let yellow = theme::tokens::YELLOW.to_hsla();
+    let tag = tag_frame(cx).flex().items_center().gap_0p5().whitespace_nowrap();
+    let tag = if badge.warning() { tag.border_color(yellow.opacity(0.4)).text_color(yellow) } else { tag };
+    tag.when(badge == SandboxBadge::Sandboxed, |tag| tag.child(Icon::from(ExpIcon::ShieldCheck).xsmall().flex_shrink_0()))
+        .child(badge.label())
+}
+
+/// The viewer's user id (empty = signed out).
+fn me(cx: &App) -> String {
+    crate::queries::active_account(cx).map(|account| account.user_id).unwrap_or_default()
+}
+
+/// THE badge of a synced row as the signed-in viewer sees it.
+pub(crate) fn row_badge(row: &DeviceRow, cx: &App) -> Option<SandboxBadge> {
+    model::device_badge(row, &me(cx))
+}
+
+/// THE badge of the machine `device_id` (the steer id; the viewer's own row
+/// of it first, else any synced one); `None` = unshared or not synced.
+pub(crate) fn device_id_badge(device_id: &str, cx: &App) -> Option<SandboxBadge> {
+    let store = sync::Store::try_global(cx)?;
+    let me = me(cx);
+    let devices = store.collections().devices.read(cx);
+    let rows: Vec<&DeviceRow> = devices.iter().filter(|row| row.device_id.as_deref() == Some(device_id) && !row.is_space()).collect();
+    let row = rows.iter().find(|row| row.user_id.as_deref() == Some(me.as_str())).or_else(|| rows.first())?;
+    model::device_badge(row, &me)
+}
+
+/// THE session's chip: THE tag one size up (the shield, then
+/// `copy.sessionChip`); `narrow` (a short header) = the shield alone, the
+/// text its hover hint, so the title keeps its room.
+pub(crate) fn session_chip(device: &str, narrow: bool, cx: &App) -> AnyElement {
+    let text = SharedString::from(model::session_chip(device));
+    let hint = text.clone();
+    let shield = Icon::from(ExpIcon::ShieldCheck).small().flex_shrink_0();
+    let chip = h_flex()
+        .id("session-sandbox-chip")
+        .flex_shrink_0()
+        .items_center()
+        .gap_1()
+        .text_sm()
+        .whitespace_nowrap()
+        .text_color(cx.theme().muted_foreground)
+        .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx));
+    if narrow {
+        return chip.child(shield).into_any_element();
+    }
+    chip.px_1p5()
+        .py_0p5()
+        .rounded(px(theme::tokens::radius::SM))
+        .border_1()
+        .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
+        .child(shield)
+        .child(text)
+        .into_any_element()
+}
+
+/// The chip of a session row (`sessions.sandboxed`), its device's label;
+/// `None` = not sandboxed.
+pub(crate) fn row_session_chip(row: Option<&domain::rows::SessionRow>, narrow: bool, cx: &App) -> Option<AnyElement> {
+    let row = row.filter(|row| row.sandboxed)?;
+    let device = row
+        .device_id
+        .as_deref()
+        .and_then(|id| crate::entity_preview::find_device(id, cx))
+        .and_then(|device| device.label)
+        .unwrap_or_default();
+    Some(session_chip(&device, narrow, cx))
+}
+
+/// A header is short below this width (web's `md`): the chip shrinks to its shield.
+pub(crate) const NARROW_HEADER_PX: f32 = 768.;
+
+/// Whether `window`'s header is short.
+pub(crate) fn narrow(window: &Window) -> bool {
+    window.viewport_size().width < px(NARROW_HEADER_PX)
+}
+
+/// The first-share confirm (`copy.share*`, {team}).
+pub(crate) fn share_alert(team: &str, on_share: impl Fn(&mut App) + 'static) -> AlertSpec {
+    let copy = &DEVICE_SANDBOX.copy;
+    AlertSpec::new(copy.toggle.clone(), copy.share_body.clone(), copy.share_confirm.clone())
+        .question(model::share_title(team))
+        .on_ok(move |_, cx| {
+            on_share(cx);
+            true
+        })
+}
+
+/// Turning it off: THE destructive confirm (`copy.off*`).
+pub(crate) fn off_alert(on_off: impl Fn(&mut App) + 'static) -> AlertSpec {
+    let copy = &DEVICE_SANDBOX.copy;
+    AlertSpec::new(copy.toggle.clone(), copy.off_body.clone(), copy.off_confirm.clone())
+        .question(copy.off_title.clone())
+        .ok_variant(gpui_component::button::ButtonVariant::Danger)
+        .on_ok(move |_, cx| {
+            on_off(cx);
+            true
+        })
+}
+
+/// `devices.setSandbox` off the foreground; a refusal is the `Couldn't
+/// update the sandbox` toast. `done` runs once it landed or failed.
+pub(crate) fn set_sandbox(device_id: String, sandbox: bool, row_id: Option<String>, done: impl FnOnce(&mut App) + 'static, cx: &mut App) {
+    let Some(trpc) = crate::queries::trpc_client(cx) else {
+        done(cx);
+        return;
+    };
+    cx.spawn(async move |cx| {
+        let result = cx
+            .background_executor()
+            .spawn(async move { api::devices::set_sandbox(&trpc, &device_id, sandbox, row_id.as_deref()) })
+            .await;
+        let _ = cx.update(|cx| {
+            if let Err(err) = result {
+                crate::action_error::failed_action_err("update", "the sandbox", &err, cx);
+            }
+            done(cx);
+        });
+    })
+    .detach();
+}
+
+/// The hosts field's document: THE ChipInput (`copy.hosts`), then the
+/// inline refusal (`copy.hostInvalid`) under it, like the runner's labels.
+pub(crate) fn hosts_tree(disabled: bool, refused: bool) -> Value {
+    let copy = &DEVICE_SANDBOX.copy;
+    let mut children = vec![json!({
+        "id": HOSTS_ID,
+        "component": "ChipInput",
+        "props": {
+            "label": copy.hosts,
+            "name": HOSTS_ID,
+            "values": {"@path": HOSTS_PATH},
+            "placeholder": copy.hosts_placeholder,
+            "max": DEVICE_SANDBOX.max_hosts,
+            "disabled": disabled,
+        },
+        "on": {"change": {"event": {"name": HOSTS_EVENT}}},
+    })];
+    if refused {
+        children.push(json!({
+            "id": "device-sandbox-hosts-error",
+            "component": "Text",
+            "props": {"text": copy.host_invalid, "variant": "caption", "tone": "danger"},
+        }));
+    }
+    json!({
+        "id": "device-sandbox-hosts-field",
+        "component": "Stack",
+        "props": {"direction": "vertical", "gap": "xs", "align": "stretch"},
+        "children": children,
+    })
+}
+
+/// What the Sandbox group shows.
+#[derive(Clone, PartialEq)]
+pub(crate) struct SandboxInput {
+    /// The steer id (`devices.device_id`) the writes name.
+    pub device_id: String,
+    /// A team owner's write names the ROW (several accounts may share one
+    /// machine id); the owner's own needs none.
+    pub row_id: Option<String>,
+    pub checked: bool,
+    pub badge: Option<SandboxBadge>,
+    pub hosts: Vec<String>,
+    /// The device's owner: turns it off and edits the hosts.
+    pub owner: bool,
+    /// An owner of a team it is shared with: turns it on only.
+    pub team_owner: bool,
+    /// A specimen: writes stay local.
+    pub specimen: bool,
+    /// The specimen's refused state (the field keeps its own after that).
+    pub refused: bool,
+}
+
+/// The Sandbox group of a device (Device settings under Sharing; a team
+/// owner's device page while it is off).
+pub(crate) struct SandboxSection {
+    input: Option<SandboxInput>,
+    /// The switch as last written here, until the row echoes it.
+    pending: Option<bool>,
+    busy: bool,
+    refused: bool,
+    hosts: Entity<SurfaceView>,
+    last_tree: Value,
+    last_hosts: Value,
+}
+
+impl SandboxSection {
+    pub(crate) fn new(surface_id: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let weak = cx.entity().downgrade();
+        let on_action: Rc<dyn Fn(ActionEvent, &mut App)> = Rc::new(move |event, cx| {
+            let _ = weak.update(cx, |this, cx| this.on_hosts(event, cx));
+        });
+        let hosts = crate::ci_run::mount(surface_id, on_action, window, cx);
+        Self { input: None, pending: None, busy: false, refused: false, hosts, last_tree: Value::Null, last_hosts: Value::Null }
+    }
+
+    /// The device to show (every render of the host).
+    pub(crate) fn set_input(&mut self, input: SandboxInput, cx: &mut Context<Self>) {
+        if self.input.as_ref() == Some(&input) {
+            return;
+        }
+        if self.pending == Some(input.checked) {
+            self.pending = None;
+        }
+        if self.input.is_none() {
+            self.refused = input.refused;
+        }
+        self.input = Some(input);
+        cx.notify();
+    }
+
+    fn checked(&self) -> bool {
+        self.pending.or_else(|| self.input.as_ref().map(|input| input.checked)).unwrap_or(false)
+    }
+
+    fn write(&mut self, sandbox: bool, cx: &mut Context<Self>) {
+        let Some(input) = self.input.clone() else { return };
+        if self.busy {
+            return;
+        }
+        self.pending = Some(sandbox);
+        cx.notify();
+        if input.specimen {
+            return;
+        }
+        self.busy = true;
+        let view: WeakEntity<Self> = cx.entity().downgrade();
+        let row_id = input.team_owner.then_some(input.row_id).flatten();
+        set_sandbox(
+            input.device_id,
+            sandbox,
+            row_id,
+            move |cx| {
+                let _ = view.update(cx, |this, cx| {
+                    this.busy = false;
+                    cx.notify();
+                });
+            },
+            cx,
+        );
+    }
+
+    /// The switch moved: on at once, off behind THE destructive confirm.
+    fn toggle(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if next {
+            self.write(true, cx);
+            return;
+        }
+        let view = cx.entity().downgrade();
+        native_dialog::open_alert(
+            window,
+            cx,
+            off_alert(move |cx| {
+                let _ = view.update(cx, |this, cx| this.write(false, cx));
+            }),
+        );
+    }
+
+    fn on_hosts(&mut self, event: ActionEvent, cx: &mut Context<Self>) {
+        let Some(input) = self.input.clone() else { return };
+        if event.name != HOSTS_EVENT || !input.owner {
+            return;
+        }
+        let Some(values) = event.context["values"].as_array() else { return };
+        let entries: Vec<String> = values.iter().map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string())).collect();
+        let (hosts, refused) = model::sandbox_hosts_from(&entries);
+        self.refused = refused;
+        // The stored list goes back into the field: a refused entry leaves it.
+        crate::ci_run::set_data(&self.hosts, HOSTS_PATH, json!(hosts), cx);
+        cx.notify();
+        if hosts == input.hosts || input.specimen {
+            return;
+        }
+        let Some(trpc) = crate::queries::trpc_client(cx) else { return };
+        let device_id = input.device_id.clone();
+        cx.spawn(async move |_, cx| {
+            let result = cx.background_executor().spawn(async move { api::devices::set_sandbox_hosts(&trpc, &device_id, &hosts) }).await;
+            if let Err(err) = result {
+                let _ = cx.update(|cx| crate::action_error::failed_action_err("save", "the allowed hosts", &err, cx));
+            }
+        })
+        .detach();
+    }
+}
+
+impl Render for SandboxSection {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _span = tracing::trace_span!("render", view = "SandboxSection").entered();
+        let Some(input) = self.input.clone() else { return div().id("device-sandbox") };
+        let checked = self.checked();
+        let may_toggle = input.owner || (input.team_owner && !checked);
+        let switch = crate::controls::web_switch(TOGGLE_ID)
+            .checked(checked)
+            .disabled(!may_toggle || self.busy)
+            .on_click(cx.listener(|this, next: &bool, window, cx| this.toggle(*next, window, cx)))
+            .into_any_element();
+        // The switch says on or off; the badge speaks only when the
+        // sandbox cannot run here.
+        let unavailable = input.badge.filter(|badge| *badge == SandboxBadge::Unavailable);
+        let toggle = surface::glass_row_shell()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_2()
+                    .child(div().text_sm().text_color(cx.theme().foreground).child(DEVICE_SANDBOX.copy.toggle.clone()))
+                    .children(unavailable.map(|badge| sandbox_tag(badge, cx))),
+            )
+            .child(switch);
+        let mut rows = vec![toggle];
+        if checked && input.owner {
+            crate::ci_run::show(&self.hosts, &mut self.last_tree, hosts_tree(self.busy, self.refused), cx);
+            let data = json!(input.hosts);
+            if data != self.last_hosts {
+                self.last_hosts = data.clone();
+                crate::ci_run::set_data(&self.hosts, HOSTS_PATH, data, cx);
+            }
+            rows.push(div().w_full().min_w_0().px_4().py_3().child(self.hosts.clone()));
+        }
+        div().id("device-sandbox").w_full().min_w_0().child(surface::glass_group_rows(rows))
+    }
+}
