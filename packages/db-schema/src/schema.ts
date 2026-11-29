@@ -1660,6 +1660,18 @@ export const devices = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::uuid[]`),
+    // #EXP-2231 (fixtures/device-sandbox.json): teammates' sessions here run
+    // in the sandbox. Synced. The first share turns it on (while
+    // `sandbox_decided_at` is null); the owner may turn it off.
+    sandbox: boolean().notNull().default(false),
+    // SERVER-ONLY (shape-excluded): when the owner (or the first share)
+    // decided the sandbox; null = never.
+    sandboxDecidedAt: timestamp(`sandbox_decided_at`, { withTimezone: true }),
+    // Synced: the owner's `host:port` allowlist on the local network.
+    sandboxHosts: text(`sandbox_hosts`)
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     // #EXP-2161: set = this row is a member SPACE (`device_id` =
     // `space-<uuid>`, `user_id` = the member): the host's devices row and the
     // team it was picked through. Never a device of the person's lists.
@@ -2356,6 +2368,9 @@ export const sessions = pgTable(
     endedAt: timestamp(`ended_at`, { withTimezone: true }),
     // ── visibility ── (stamped at creation, never changes)
     shared: boolean().notNull().default(false),
+    // #EXP-2231 (device-sandbox.json): runs in its device's sandbox, decided
+    // at start (the device's sandbox on and the tree not its owner's). Synced.
+    sandboxed: boolean().notNull().default(false),
     // ── chat facets (roots) ──
     // Set by a person or the agent; NULL = derived for display
     // (session-title.json). On a child: the CLI's auto-name (EXP-905).
