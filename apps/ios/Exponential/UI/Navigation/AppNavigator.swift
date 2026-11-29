@@ -834,8 +834,9 @@ struct MainNavigator: View {
         .onChange(of: teamState.boards.map(\.id)) { _, _ in
             if deps.deepLinkBus.pendingLaunch == .shortcut(.newIssue) { openLaunch() }
         }
-        // A team was deleted in-app (EXP-43): back to the Teams list so no
-        // pushed view (its page, its settings) still targets it.
+        // A team was deleted (EXP-43) or left (#FEED-328) in-app: back to
+        // the Teams list so no pushed view (its page, its settings) still
+        // targets it.
         .onReceive(NotificationCenter.default.publisher(for: .teamDeleted)) { _ in
             savedPaths = [:]
             tab = .teams
@@ -1934,8 +1935,8 @@ extension Notification.Name {
     /// A sign-in method was linked outside the in-app auth sheet (EXP-1126)
     /// — the account's Sign-in methods section refetches.
     static let signInMethodsChanged = Notification.Name("signInMethodsChanged")
-    /// A team was deleted in-app (EXP-43) — MainNavigator pops to root so
-    /// no pushed view still targets the deleted team.
+    /// A team was deleted (EXP-43) or left (#FEED-328) in-app —
+    /// MainNavigator pops to root so no pushed view still targets it.
     static let teamDeleted = Notification.Name("teamDeleted")
 }
 
