@@ -70,6 +70,9 @@ export async function createEcodeRepository(
       private: true,
       description: input.description?.trim() || null,
       sync: input.mirrorUrl ? { mode: `mirror`, url: input.mirrorUrl } : { mode: `none` },
+      // #EXP-2192: the creator is its sharer (manages it alongside owners),
+      // as a GitHub connect makes the connector (EXP-557).
+      sharedByUserId: userId,
     })
     .onConflictDoNothing()
     .returning()

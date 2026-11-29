@@ -12,7 +12,7 @@ vi.mock(`@/db/connection`, () => ({ db: {} }))
 const startRun = vi.fn(async (_args: unknown) => ({ started: true as const, runId: `run-1` }))
 vi.mock(`@/lib/ci/runs`, () => ({ startRun }))
 
-const { compose, dispatchEcodeTrain, readEcodeTrain } = await import(`@/lib/ci/train`)
+const { compose, dispatchEcodeTrain, readEcodeTrain, releaseEcodeTrains } = await import(`@/lib/ci/train`)
 
 const BASE = `b`.repeat(40)
 const HEAD = `h`.repeat(40)
@@ -116,6 +116,29 @@ describe(`the ecode merge train`, () => {
     expect(await dispatchEcodeTrain(host({ pipeline: null }).fake, repo, inputs([]))).toMatchObject({ ok: false, missing: true })
     const pushOnly = JSON.stringify({ version: 1, on: { push: {} }, jobs: {} })
     expect(await dispatchEcodeTrain(host({ pipeline: pushOnly }).fake, repo, inputs([]))).toMatchObject({ ok: false, missing: true })
+  })
+
+  // #EXP-2192: three landings left three `exp-train/<id>` refs on dogfood.
+  it(`releases every train ref but the live trains', with no event (no CI, no mirror push)`, async () => {
+    const branches: Record<string, string> = { main: BASE, "exp/DOG-1": HEAD, "exp-train/done": HEAD, "exp-train/red": BASE, "exp-train/live": HEAD }
+    const moves: BranchMove[][] = []
+    const publish = vi.fn()
+    const fake = {
+      branches: async () => ({ ...branches }),
+      async moveBranches(_repo: unknown, list: BranchMove[]) {
+        moves.push(list)
+        for (const move of list) delete branches[move.branch]
+        return true
+      },
+      publish,
+    } as unknown as EcodeHost
+    expect(await releaseEcodeTrains(fake, repo, [`live`])).toEqual([`exp-train/done`, `exp-train/red`])
+    expect(moves).toEqual([[{ branch: `exp-train/done`, expected: HEAD, sha: null }], [{ branch: `exp-train/red`, expected: BASE, sha: null }]])
+    expect(Object.keys(branches)).toEqual([`main`, `exp/DOG-1`, `exp-train/live`])
+    expect(publish).not.toHaveBeenCalled()
+    // Nothing left to release: no ref moves.
+    expect(await releaseEcodeTrains(fake, repo, [`live`])).toEqual([])
+    expect(moves).toHaveLength(2)
   })
 
   it(`reads the outcome off the train row once composed`, () => {

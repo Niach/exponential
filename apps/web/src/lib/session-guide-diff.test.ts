@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { guideDiffPrUrl, loadGuideDiff } from "./session-guide-diff"
+import { partialForgeForTests, setForgeForTests, type ForgeFile } from "@/lib/ecode/forge"
 
 const h = vi.hoisted(() => ({
   fetchPullFiles: vi.fn(
@@ -9,6 +10,15 @@ const h = vi.hoisted(() => ({
         previous_filename?: string
       }>
   ),
+}))
+const rows = vi.hoisted(() => ({ provider: `github` as string }))
+vi.mock(`@/lib/ecode/provider-config`, async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ecode/provider-config")>()),
+  forgeRepoOf: async (repo: { id?: string | null; fullName: string }) => ({
+    id: repo.id ?? ``,
+    fullName: repo.fullName,
+    ...(rows.provider === `ecode` ? { provider: `ecode` } : {}),
+  }),
 }))
 vi.mock(`@/lib/integrations/github-pr`, () => ({ fetchPullFiles: h.fetchPullFiles }))
 vi.mock(`@/lib/integrations/github-app`, () => ({
@@ -58,5 +68,20 @@ describe(`loadGuideDiff on a PR`, () => {
     for (const call of h.fetchPullFiles.mock.calls) {
       expect(call).toEqual([`o/r`, 7, `tok`, undefined, { fresh: true }])
     }
+  })
+
+  // #EXP-2192: a hosted PR's files come from eCode's forge, not GitHub's 404.
+  it(`a hosted repo's PR reads its files on eCode's forge`, async () => {
+    rows.provider = `ecode`
+    const files = vi.fn(async (..._args: unknown[]): Promise<ForgeFile[]> => [{ path: `sum.sh`, previousPath: null, change: `modified`, additions: 1, deletions: 0, patch: null }])
+    setForgeForTests((repo) => (repo.provider === `ecode` ? partialForgeForTests({ kind: `ecode`, files }) : null))
+    h.fetchPullFiles.mockClear()
+    const run = { prUrl: `https://exp.example/t/team/repos/app/pulls/4`, branch: `exp/DOG-1`, boardId: `b1` }
+    const read = await loadGuideDiff(run, null)
+    setForgeForTests(null)
+    rows.provider = `github`
+    expect(read).toEqual([{ path: `sum.sh`, previousPath: null }])
+    expect(files).toHaveBeenCalledWith(expect.objectContaining({ provider: `ecode` }), 4, { fresh: true })
+    expect(h.fetchPullFiles).not.toHaveBeenCalled()
   })
 })

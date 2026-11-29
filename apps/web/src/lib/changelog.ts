@@ -35,6 +35,16 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **See CI pass**: a chat on a hosted repository without CI proposes a starter pipeline in its pull request.`,
   },
   {
+    id: `2026-11-29-hosted-repos-cleaner-trains`,
+    date: `2026-11-29`,
+    title: `Hosted repositories: tidier merge queue, one CI run per landing`,
+    summary: `A landing on a hosted repository runs CI once, leaves no merge queue branch behind, and its pull request replies show your own CI's checks.`,
+    body: `- **One CI run per landing**: a pull request the merge queue lands no longer runs CI a second time on the default branch when the queue already tested that commit.
+- **No leftover branches**: the merge queue deletes its \`exp-train/…\` branch once a batch lands or stops.
+- **Checks on hosted pull requests**: agents read your own CI's checks on a hosted pull request instead of a note about GitHub.
+- **Repository sharer**: whoever creates a hosted repository can manage it, as with a connected GitHub repository.`,
+  },
+  {
     id: `2026-11-29-apps-and-cards-a2ui-1`,
     date: `2026-11-29`,
     title: `Apps and cards speak A2UI 1.0`,

@@ -18,10 +18,14 @@ export interface GuideDiffRun {
 }
 
 const PR_URL = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/
+// #EXP-2192: a hosted PR's page, `/t/<team>/repos/<name>/pulls/<n>`.
+const ECODE_PR_URL = /\/t\/([^/]+)\/repos\/([^/]+)\/pulls\/(\d+)$/
 
 function parsePrUrl(url: string | null | undefined): { repo: string; number: number } | null {
   const match = url?.match(PR_URL)
-  return match ? { repo: match[1]!, number: Number(match[2]) } : null
+  if (match) return { repo: match[1]!, number: Number(match[2]) }
+  const hosted = url?.match(ECODE_PR_URL)
+  return hosted ? { repo: `${hosted[1]}/${hosted[2]}`, number: Number(hosted[3]) } : null
 }
 
 /** The PR the check reads: the topic's when it sits in the run's PR
@@ -45,7 +49,8 @@ export async function loadGuideDiff(
       // and pushed seconds ago must not be told they are still missing.
       // #EXP-1614: through the repo's forge.
       const { forgeFor } = await import(`@/lib/ecode/forge`)
-      const at = { id: ``, fullName: pr.repo }
+      const { forgeRepoOf } = await import(`@/lib/ecode/provider-config`)
+      const at = await forgeRepoOf({ fullName: pr.repo })
       const files = await (await forgeFor(at)).files(at, pr.number, { fresh: true })
       return files.map((file) => ({ path: file.path, previousPath: file.previousPath }))
     }
@@ -54,7 +59,8 @@ export async function loadGuideDiff(
     const repo = await resolveBoardRepository(run.boardId)
     if (!repo) return null
     const { forgeFor } = await import(`@/lib/ecode/forge`)
-    const at = { id: repo.repositoryId, fullName: repo.fullName, installationId: repo.installationId }
+    const { forgeRepoOf } = await import(`@/lib/ecode/provider-config`)
+    const at = await forgeRepoOf({ id: repo.repositoryId, fullName: repo.fullName })
     const files = await (await forgeFor(at)).branchFiles(at, { base: repo.defaultBranch, branch: run.branch })
     if (!files) return null
     return files.map((file) => ({ path: file.path, previousPath: file.previousPath }))
