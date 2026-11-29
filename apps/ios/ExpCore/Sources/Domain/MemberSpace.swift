@@ -150,7 +150,8 @@ public extension MemberSpace {
             launchDefaultsUpdatedAt: space.launchDefaultsUpdatedAt, agentAccounts: host.agentAccounts,
             agentUsage: host.agentUsage, agentUsageAt: host.agentUsageAt, doctor: space.doctor, runner: space.runner,
             activeSessions: space.activeSessions, lastSeenAt: space.lastSeenAt, sharedTeamIds: [],
-            spaceHostId: space.spaceHostId, spaceTeamId: space.spaceTeamId, isDefault: false,
+            spaceHostId: space.spaceHostId, spaceTeamId: space.spaceTeamId, sandbox: space.sandbox,
+            sandboxHosts: space.sandboxHosts, isDefault: false,
             updateRequestedAt: nil, createdAt: space.createdAt, updatedAt: space.updatedAt
         )
         return SteerDevice(entity: merged, now: now, currentUserId: me)

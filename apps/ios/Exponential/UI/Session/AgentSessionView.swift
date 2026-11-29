@@ -406,7 +406,12 @@ struct AgentSessionView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             // #EXP-2168: the title LEFT, after THE round back.
-            .detailHeaderTitle("\(model?.chatTitle ?? "")|\(model?.title ?? session.title ?? "")") { headerTitle }
+            .detailHeaderTitle("\(model?.chatTitle ?? "")|\(model?.title ?? session.title ?? "")|\(sandboxKey)") { headerTitle }
+    }
+
+    /// #EXP-2231: the header redraws when the chip's device label lands.
+    private var sandboxKey: String {
+        (model?.session ?? session).sandboxed ? (model?.hostDevice.label ?? "") : "-"
     }
 
     private var headerTitle: some View {
@@ -430,12 +435,18 @@ struct AgentSessionView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("session-back")
             }
-            Text(model?.title ?? session.title ?? SessionTitle.Copy.untitled)
-                .font(.expHeadline)
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .accessibilityIdentifier("session-title")
+            HStack(spacing: 6) {
+                Text(model?.title ?? session.title ?? SessionTitle.Copy.untitled)
+                    .font(.expHeadline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .accessibilityIdentifier("session-title")
+                // #EXP-2231: a sandboxed session says so, with its device.
+                if (model?.session ?? session).sandboxed {
+                    SandboxSessionChip(device: model?.hostDevice.label)
+                }
+            }
         }
     }
 

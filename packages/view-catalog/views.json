@@ -1431,6 +1431,14 @@
         },
         "settleMs": 800
       },
+      "ios": {
+        "shot": "sg_device-sandbox",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_device-sandbox",
+        "lane": "styleguide"
+      },
       "notes": {
         "web": "The DEV-ONLY `?dev=device-sandbox`: the fixture's states side by side (live: Device settings of a server, the Devices page cards, the device pickers, the session header).",
         "web-mobile": "Inherits web.",

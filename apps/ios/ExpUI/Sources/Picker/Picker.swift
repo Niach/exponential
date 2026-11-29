@@ -67,6 +67,9 @@ public struct PickerItem<Value: Hashable>: Identifiable, Sendable where Value: S
     /// team's devices in Runs on). Rows without one come first, unheaded
     /// (web `PickerItem.section`).
     public let section: String?
+    /// #EXP-2231: THE tag after the label on the row's line (web
+    /// `PickerItem.hint`: a shared device's sandbox badge).
+    public let tag: PickerTag?
 
     public init(
         value: Value,
@@ -82,9 +85,11 @@ public struct PickerItem<Value: Hashable>: Identifiable, Sendable where Value: S
         depth: Int = 0,
         group: PickerGroup? = nil,
         parent: Value? = nil,
-        section: String? = nil
+        section: String? = nil,
+        tag: PickerTag? = nil
     ) {
         self.section = section
+        self.tag = tag
         self.depth = depth
         self.group = group
         self.parent = parent
@@ -128,6 +133,24 @@ public struct PickerItem<Value: Hashable>: Identifiable, Sendable where Value: S
     }
 }
 
+/// #EXP-2231: THE tag a row carries after its label (`DeviceTag`).
+public struct PickerTag: Hashable, Sendable {
+    public let text: String
+    public let icon: String?
+    public let warning: Bool
+
+    public init(text: String, icon: String? = nil, warning: Bool = false) {
+        self.text = text
+        self.icon = icon
+        self.warning = warning
+    }
+
+    /// A shared device's sandbox badge (nil = none).
+    public static func sandbox(_ badge: (badge: DeviceSandbox.Badge, tone: DeviceSandbox.Tone)?) -> PickerTag? {
+        badge.map { PickerTag(text: $0.badge.text, icon: $0.badge == .sandboxed ? SandboxBadgeTag.shield : nil, warning: $0.tone == .warning) }
+    }
+}
+
 /// #EXP-1832: a folder row's state (sidebar-folders.json `rows`): its item
 /// count and whether it is open.
 public struct PickerGroup: Hashable, Sendable {
@@ -152,7 +175,7 @@ public enum PickerFolders {
                     value: item.value, label: item.label, icon: item.icon, color: item.color,
                     description: item.description, disabled: item.disabled, keywords: item.keywords,
                     checked: item.checked, identifier: item.identifier, brand: item.brand,
-                    section: item.section
+                    section: item.section, tag: item.tag
                 )
             }
         }
@@ -652,6 +675,7 @@ public struct GlassPicker<Value: Hashable & Sendable, Trigger: View>: View {
             hasher.combine(item.label)
             hasher.combine(item.description)
             hasher.combine(item.group)
+            hasher.combine(item.tag)
         }
         return hasher.finalize()
     }
@@ -1088,6 +1112,9 @@ public struct GlassPickerSheetRow<Value: Hashable & Sendable>: View {
                             .white.opacity(item.disabled ? TextOpacity.quaternary : TextOpacity.primary)
                         )
                         .lineLimit(1)
+                    if let tag = item.tag {
+                        DeviceTag(tag.text, icon: tag.icon, tone: tag.warning ? .warning : .muted)
+                    }
                 }
                 if let description = item.description, !description.isEmpty {
                     Text(description)

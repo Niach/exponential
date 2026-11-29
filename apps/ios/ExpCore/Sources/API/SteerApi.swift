@@ -388,6 +388,10 @@ public struct SteerDevice: Sendable, Identifiable {
     /// #EXP-2161 (member-space.json): the teams whose members may run their
     /// Assistant here (a subset of `sharedTeamIds`; empty = none).
     public let assistantTeamIds: [String]
+    /// #EXP-2231 (device-sandbox.json): teammates' sessions run sandboxed
+    /// here, and the owner's LAN allowlist.
+    public let sandbox: Bool
+    public let sandboxHosts: [String]
     /// EXP-432: set ONLY on a teammate's shared row — the machine's owner.
     /// Absent on the caller's own rows, which is exactly what `isMine` reads.
     public let owner: DeviceOwner?
@@ -443,6 +447,8 @@ public struct SteerDevice: Sendable, Identifiable {
         updateBlocked: Bool? = nil,
         sharedTeamIds: [String] = [],
         assistantTeamIds: [String] = [],
+        sandbox: Bool = false,
+        sandboxHosts: [String] = [],
         owner: DeviceOwner? = nil,
         isDefault: Bool? = nil,
         agentAccounts: [String: AgentAccount]? = nil,
@@ -470,6 +476,8 @@ public struct SteerDevice: Sendable, Identifiable {
         self.updateBlocked = updateBlocked
         self.sharedTeamIds = sharedTeamIds
         self.assistantTeamIds = assistantTeamIds
+        self.sandbox = sandbox
+        self.sandboxHosts = sandboxHosts
         self.owner = owner
         self.isDefault = isDefault
         self.agentAccounts = agentAccounts

@@ -150,7 +150,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v108_sidebar_layout", "v109_agent_voice", "v110_session_watching",
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
-             "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue"]
+             "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
+             "v120_device_sandbox"]
         )
     }
 
@@ -222,7 +223,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v108_sidebar_layout", "v109_agent_voice", "v110_session_watching",
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
-             "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue"]
+             "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
+             "v120_device_sandbox"]
         )
     }
 
@@ -766,7 +768,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v108_sidebar_layout", "v109_agent_voice", "v110_session_watching",
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
-             "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue"]
+             "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
+             "v120_device_sandbox"]
         )
         let teamIdColumn = try pool.read { db in
             try db.columns(in: "notifications").first { $0.name == "team_id" }
@@ -886,7 +889,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v108_sidebar_layout", "v109_agent_voice", "v110_session_watching",
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
-             "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue"]
+             "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
+             "v120_device_sandbox"]
         )
         let emailColumn = try pool.read { db in
             try db.columns(in: "team_invites").first { $0.name == "email" }
@@ -4219,6 +4223,39 @@ final class DatabaseMigrationTests: XCTestCase {
         let storedJob = try XCTUnwrap(try pool.read { db in try CiJobEntity.fetchOne(db, key: "gj1") })
         XCTAssertEqual(storedJob.provider, "github")
         XCTAssertEqual(storedJob.externalId, "5")
+    }
+
+    // #EXP-2231: v120 adds `devices.sandbox` + `sandbox_hosts` and
+    // `sessions.sandboxed`, resetting ONLY those two cursors; wire rows
+    // (`t` booleans, the `{a,b}` literal) decode.
+    func testDeviceSandboxAdded() throws {
+        let pool = try makePool("exp2231-device-sandbox")
+        let migrator = DatabaseManager.makeMigrator()
+        try migrator.migrate(pool, upTo: "v119_merge_queue")
+        try pool.write { db in
+            for shape in ["devices", "sessions", "ci-runs"] {
+                try db.execute(sql: """
+                    INSERT OR REPLACE INTO "electric_offsets" ("shape", "handle", "offset", "needs_refetch", "is_live")
+                    VALUES (?, 'h', '5_0', 0, 1)
+                    """, arguments: [shape])
+            }
+        }
+        XCTAssertFalse(try columnNames(pool, "devices").contains("sandbox"))
+        XCTAssertNoThrow(try migrator.migrate(pool, upTo: "v120_device_sandbox"))
+        XCTAssertTrue(try columnNames(pool, "devices").isSuperset(of: ["sandbox", "sandbox_hosts"]))
+        XCTAssertTrue(try columnNames(pool, "sessions").contains("sandboxed"))
+        try pool.read { db in
+            let reset = try String.fetchAll(
+                db,
+                sql: "SELECT \"shape\" FROM \"electric_offsets\" WHERE \"offset\" = '-1' ORDER BY \"shape\""
+            )
+            XCTAssertEqual(reset, ["devices", "sessions"])
+        }
+        XCTAssertNoThrow(try DatabaseManager.runMigrations(on: pool))
+        let session = try JSONDecoder().decode(SessionEntity.self, from: Data("""
+            {"id":"s1","team_id":"t","user_id":"u","device_id":"d","root_id":"s1","depth":"0","status":"running","sandboxed":"t","created_at":"x","updated_at":"x"}
+            """.utf8))
+        XCTAssertTrue(session.sandboxed)
     }
 
     // #EXP-2214: v119 adds `ci_runs.merge_train_id` (resetting ONLY the
