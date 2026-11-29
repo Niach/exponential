@@ -9,6 +9,7 @@ on one disk. On 2026-11-12 GlitchTip's debug-file uploads filled it to 100%
 | Upload only what symbolication reads: an ELF with DWARF goes up as its zlib-compressed debug sections (`objcopy --only-keep-debug --compress-debug-sections=zlib`, same build-id, identical lookups in GlitchTip's `symbolic`) | `.github/scripts/glitchtip-debug-files.sh` | every upload |
 | Delete upload chunks an hour after the upload (GlitchTip waits 24 h) | Coolify service `glitchtip` → scheduled task `glitchtip-chunks`: `python /ops/glitchtip_maintenance.py chunks` in `worker` | hourly, :07 |
 | Keep desktop, CLI, iOS and Android debug files of versions at or above `CLIENT_MIN_VERSION_*` (`/api/version`) and of the last 2 releases; eDE the newest 3 per family. Unknown files stay; a missing floor refuses the run (#EXP-2147, the rules are the script's docstring) | scheduled task `glitchtip-dif-retention`: `GLITCHTIP_DIF_KEEP=3 python /ops/glitchtip_maintenance.py retention --apply` | daily, 03:40 UTC |
+| Proguard mappings keep a `kind` (#ERR-24: GlitchTip 6.2.6 stores proguard rows without one, and its resolver's `exclude(data__kind__in=…)` then drops every mapping) | scheduled task `glitchtip-proguard-kind` in `postgres`: `UPDATE difs_debuginformationfile SET data = data \|\| '{"kind":"mapping"}' WHERE data->>'symbol_type'='proguard' AND NOT (data ? 'kind')` | every 5 min |
 | Alert at 80% used | Coolify → server `hetzner-1`: disk-usage notification threshold 80, checked `*/10 * * * *`, mailed to the team's members | every 10 min, at most one mail a day |
 | Build cache ≤ 5 GB, dangling images; first aid at 90% (chunks now, unused images > 1 day, journal to 100 MB) | `disk-keeper.sh`, root systemd timer `exp-disk-keeper` (`install-disk-keeper.sh`) | every 15 min |
 | Journal ≤ 200 MB | `/etc/systemd/journald.conf.d/exp-size.conf` (`install-disk-keeper.sh`) | always |
@@ -21,7 +22,18 @@ as a bind in the service compose). To change it: edit it here, update the
 storage's content in Coolify (Service → worker → Storages, or `coolify service
 storage update`), restart the service. Coolify's storages API answered 200 but
 kept the old `content` on 2026-11-25: check the host file's sha256 after every
-GlitchTip redeploy. Without `--apply` it only prints what
+GlitchTip redeploy.
+
+GlitchTip's `web` has `mem_limit: 2048m` (#ERR-24): the Android upload
+(`sentry-cli upload-proguard`, the legacy `POST files/dsyms/`) parses the
+whole R8 mapping inside the web process, ~920 MB RSS for the 190 MB 0.14.161
+mapping. At 896m every Android upload from 2026-11-25 on killed the granian
+worker (Cloudflare 502, the release went on without its mapping). The chunked
+path is no way out: GlitchTip's assemble only opens native archives. A
+release whose mapping failed is backfilled with Actions → `glitchtip-symbols`
+(product `android`, the tag, and the `SENTRY_PROGUARD_UUID` from its log).
+
+Without `--apply` it only prints what
 it would delete:
 
 ```
