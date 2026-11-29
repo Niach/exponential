@@ -97,7 +97,7 @@ fn text(value: Option<&Value>) -> Option<String> {
 }
 
 fn bind(name: &str) -> Value {
-    json!({ "path": format!("/{FORM_KEY}/{name}") })
+    json!({ "@path": format!("/{FORM_KEY}/{name}") })
 }
 
 fn kind(property: &Value) -> &str {
@@ -322,6 +322,7 @@ pub fn elicitation_card(request: &Value) -> Option<Value> {
                 "custom": false,
                 "multi": false,
                 "surface": {
+                    "version": "1.0",
                     "root": { "id": "root", "component": "Stack", "props": { "direction": "vertical", "gap": "sm" }, "children": children },
                     "data": {},
                 },
@@ -347,6 +348,7 @@ pub fn elicitation_card(request: &Value) -> Option<Value> {
                 "custom": false,
                 "multi": false,
                 "surface": {
+                    "version": "1.0",
                     "root": { "id": "root", "component": "Stack", "props": { "direction": "vertical", "gap": "md" }, "children": children },
                     "data": { FORM_KEY: values },
                 },

@@ -208,8 +208,8 @@ pub(crate) fn elicitation_card(
         .w_full()
         .min_w_0()
         .children(question.map(|question| crate::steer_viewer::ask_body_text(cx).child(question)))
-        .when(facts.surface.is_some(), |column| {
-            column.child(crate::plan_card::surface_frame(message_id, false, !interactive, cx))
+        .when_some(facts.surface, |column, surface| {
+            column.child(crate::plan_card::surface_frame(message_id, surface, false, !interactive, cx))
         })
         .child(controls);
     let card = crate::steer_viewer::ask_card_chrome_with(false, None, Some(server_label(&elicitation.server, meta)), None, dismiss, column, cx);

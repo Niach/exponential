@@ -164,6 +164,7 @@
         "custom": false,
         "multi": false,
         "surface": {
+          "version": "1.0",
           "root": {
             "id": "root",
             "component": "Stack",
@@ -180,7 +181,7 @@
                   "name": "title",
                   "type": "text",
                   "value": {
-                    "path": "/form/title"
+                    "@path": "/form/title"
                   }
                 }
               },
@@ -201,7 +202,7 @@
                     }
                   ],
                   "value": {
-                    "path": "/form/team"
+                    "@path": "/form/team"
                   }
                 }
               },
@@ -226,7 +227,7 @@
                     }
                   ],
                   "value": {
-                    "path": "/form/labels"
+                    "@path": "/form/labels"
                   },
                   "multiple": true
                 }
@@ -238,7 +239,7 @@
                   "label": "Estimate",
                   "name": "estimate",
                   "value": {
-                    "path": "/form/estimate"
+                    "@path": "/form/estimate"
                   },
                   "min": 1,
                   "max": 8,
@@ -253,7 +254,7 @@
                   "label": "points",
                   "name": "points",
                   "value": {
-                    "path": "/form/points"
+                    "@path": "/form/points"
                   },
                   "placeholder": "Confidence"
                 }
@@ -265,7 +266,7 @@
                   "label": "Due",
                   "name": "due",
                   "value": {
-                    "path": "/form/due"
+                    "@path": "/form/due"
                   }
                 }
               },
@@ -277,7 +278,7 @@
                   "name": "email",
                   "type": "email",
                   "value": {
-                    "path": "/form/email"
+                    "@path": "/form/email"
                   },
                   "placeholder": "Who reported it"
                 }
@@ -290,7 +291,7 @@
                   "name": "link",
                   "type": "url",
                   "value": {
-                    "path": "/form/link"
+                    "@path": "/form/link"
                   }
                 }
               },
@@ -301,7 +302,7 @@
                   "label": "Notify the team",
                   "name": "notify",
                   "checked": {
-                    "path": "/form/notify"
+                    "@path": "/form/notify"
                   },
                   "description": "Posts in the team channel."
                 }
@@ -372,6 +373,7 @@
         "custom": false,
         "multi": false,
         "surface": {
+          "version": "1.0",
           "root": {
             "id": "root",
             "component": "Stack",
@@ -387,7 +389,7 @@
                   "label": "agree",
                   "name": "agree",
                   "checked": {
-                    "path": "/form/agree"
+                    "@path": "/form/agree"
                   }
                 }
               },
@@ -408,7 +410,7 @@
                     }
                   ],
                   "value": {
-                    "path": "/form/size"
+                    "@path": "/form/size"
                   }
                 }
               }
@@ -448,6 +450,7 @@
         "custom": false,
         "multi": false,
         "surface": {
+          "version": "1.0",
           "root": {
             "id": "root",
             "component": "Stack",
@@ -503,6 +506,7 @@
         "custom": false,
         "multi": false,
         "surface": {
+          "version": "1.0",
           "root": {
             "id": "root",
             "component": "Stack",

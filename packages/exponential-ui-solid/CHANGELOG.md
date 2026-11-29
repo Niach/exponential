@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- **Breaking:** the A2UI 1.0 flag day (#VAPP-289): `createSurface` takes 1.0 messages only; a 0.9 message is refused (`INVALID_MESSAGE`).
 - An action's relative paths read the event's payload first (#EDE-264, React's rule): `on={select: fn(value=$value)}` passes the picked value to the function; `fixtures/interactions-round1.json` `eventArgs` (`event-args.test.tsx`).
 - `Inter Symbols` after every theme family (React's, from the shared web recipes).
 - Select option `section` (#EXP-2161), React's. Fix: the plain popup's option `hint` showed only on the chosen row (React's shows it on every row).
