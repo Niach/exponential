@@ -5,6 +5,8 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- `flattenSurface` / `defineSurface` carry a node's `@checks`, `@accessibility`, `@metadata` and `@catalogId` from node level (beside `props`, round 9 §5.1) onto the flat entry's `@` keys (#VAPP-308): in 0.22.0 the fixtures' node-level checks (`dashboard.json` `invite_email`, `kitchen-sink.json`) were dropped. A bare `props.checks` is no longer renamed: it stays a bare `checks` key, which the reducer refuses (`write @checks`). The typed factories take `"@checks"` in their third argument. `fixtures/flatten.json`, replayed by TS and eui-core.
+
 ## 0.22.0 (2026-11-29)
 
 - **Breaking and wire changes in 0.22.0** (the full entries are below):
