@@ -28,12 +28,18 @@ pub(crate) const HOSTS_ID: &str = "device-sandbox-hosts";
 const HOSTS_EVENT: &str = "sandbox-hosts";
 const HOSTS_PATH: &str = "/hosts";
 
-/// THE tag frame: the card's `Shared` tag (hairline, small radius, xs
-/// text), muted; [`sandbox_tag`] tints it.
+/// THE tag frame, ONE size everywhere (web `DEVICE_TAG_CLASS`: the card's
+/// `Shared` tag, the badge and the session chip): hairline, small radius, 20
+/// high, xs text, 6 horizontal padding, 4 gap, muted; [`sandbox_tag`] tints it.
 pub(crate) fn tag_frame(cx: &App) -> Div {
     div()
         .flex_shrink_0()
-        .px_1()
+        .flex()
+        .items_center()
+        .gap_1()
+        .h_5()
+        .px_1p5()
+        .whitespace_nowrap()
         .rounded(px(theme::tokens::radius::SM))
         .border_1()
         .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
@@ -45,7 +51,7 @@ pub(crate) fn tag_frame(cx: &App) -> Div {
 /// sandboxed, the warning tone (yellow text and border) else.
 pub(crate) fn sandbox_tag(badge: SandboxBadge, cx: &App) -> Div {
     let yellow = theme::tokens::YELLOW.to_hsla();
-    let tag = tag_frame(cx).flex().items_center().gap_0p5().whitespace_nowrap();
+    let tag = tag_frame(cx);
     let tag = if badge.warning() { tag.border_color(yellow.opacity(0.4)).text_color(yellow) } else { tag };
     tag.when(badge == SandboxBadge::Sandboxed, |tag| tag.child(Icon::from(ExpIcon::ShieldCheck).xsmall().flex_shrink_0()))
         .child(badge.label())
@@ -72,33 +78,21 @@ pub(crate) fn device_id_badge(device_id: &str, cx: &App) -> Option<SandboxBadge>
     model::device_badge(row, &me)
 }
 
-/// THE session's chip: THE tag one size up (the shield, then
+/// THE session's chip: THE tag, same size (the shield, then
 /// `copy.sessionChip`); `narrow` (a short header) = the shield alone, the
 /// text its hover hint, so the title keeps its room.
 pub(crate) fn session_chip(device: &str, narrow: bool, cx: &App) -> AnyElement {
     let text = SharedString::from(model::session_chip(device));
     let hint = text.clone();
-    let shield = Icon::from(ExpIcon::ShieldCheck).small().flex_shrink_0();
-    let chip = h_flex()
+    let shield = Icon::from(ExpIcon::ShieldCheck).xsmall().flex_shrink_0();
+    let chip = tag_frame(cx)
         .id("session-sandbox-chip")
-        .flex_shrink_0()
-        .items_center()
-        .gap_1()
-        .text_sm()
-        .whitespace_nowrap()
-        .text_color(cx.theme().muted_foreground)
         .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx));
     if narrow {
-        return chip.child(shield).into_any_element();
+        // Web `max-md:border-transparent max-md:px-0`.
+        return chip.px_0().border_color(gpui::transparent_black()).child(shield).into_any_element();
     }
-    chip.px_1p5()
-        .py_0p5()
-        .rounded(px(theme::tokens::radius::SM))
-        .border_1()
-        .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
-        .child(shield)
-        .child(text)
-        .into_any_element()
+    chip.child(shield).child(text).into_any_element()
 }
 
 /// The chip of a session row (`sessions.sandboxed`), its device's label;

@@ -350,6 +350,7 @@ mod tests {
     #[test]
     fn the_copy_parses() {
         assert_eq!(DEVICE_SANDBOX.copy.toggle, "Sandbox");
+        assert_eq!(DEVICE_SANDBOX.copy.doctor_label, "Sandbox support");
         assert_eq!(SandboxBadge::FullAccess.label(), "Full access");
         assert_eq!(session_chip("mint"), "Sandboxed on mint");
         assert_eq!(share_title("Acme"), "Share with Acme?");

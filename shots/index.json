@@ -2084,6 +2084,13 @@
         "bytes": 42942,
         "sha256": "43c2d110eea2fd583f28227d67399fb03f34e8a32a9588c2cc680f62384b6936"
       },
+      "desktop": {
+        "file": "shots/device-sandbox/desktop.webp",
+        "width": 1800,
+        "height": 1419,
+        "bytes": 47534,
+        "sha256": "ce283e84578fee164ac2bbd8d3def552ee3ae6c0d06d7ae7790827dbfc37a5a2"
+      },
       "ios": {
         "file": "shots/device-sandbox/ios.webp",
         "width": 828,
