@@ -6831,7 +6831,9 @@
     {
       "component": "AudioPlayer",
       "part": "controls",
-      "props": {},
+      "props": {
+        "size": "default"
+      },
       "visuals": {
         "neutral": {
           "light": {
@@ -6885,8 +6887,67 @@
     },
     {
       "component": "AudioPlayer",
+      "part": "controls",
+      "props": {
+        "size": "compact"
+      },
+      "visuals": {
+        "neutral": {
+          "light": {
+            "default": {
+              "height": 32
+            }
+          },
+          "dark": {
+            "default": {
+              "height": 32
+            }
+          }
+        },
+        "exponential": {
+          "light": {
+            "default": {
+              "height": 24
+            }
+          },
+          "dark": {
+            "default": {
+              "height": 24
+            }
+          }
+        },
+        "playful": {
+          "light": {
+            "default": {
+              "height": 32
+            }
+          },
+          "dark": {
+            "default": {
+              "height": 32
+            }
+          }
+        },
+        "orange": {
+          "light": {
+            "default": {
+              "height": 24
+            }
+          },
+          "dark": {
+            "default": {
+              "height": 24
+            }
+          }
+        }
+      }
+    },
+    {
+      "component": "AudioPlayer",
       "part": "track",
-      "props": {},
+      "props": {
+        "size": "default"
+      },
       "visuals": {
         "neutral": {
           "light": {

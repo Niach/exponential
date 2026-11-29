@@ -78,6 +78,8 @@ export interface SourceAttachment {
   sizeBytes: number
   width: number | null
   height: number | null
+  /** FEED-324: audio/video length (finalize probes it); null when unknown. */
+  durationMs?: number | null
   createdAt: string
 }
 
@@ -338,6 +340,7 @@ export function attachmentsValue(store: SourceStore, params: Record<string, stri
       url: `/api/attachments/${a.id}`,
       width: a.width,
       height: a.height,
+      durationMs: a.durationMs ?? null,
       uploader: a.uploaderId,
       uploaderName: userName(store, a.uploaderId),
       createdAt: a.createdAt,

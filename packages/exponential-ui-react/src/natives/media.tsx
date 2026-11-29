@@ -144,32 +144,50 @@ export function VideoNative({ node, props, rootProps }: NativeProps) {
 
 /** AudioPlayer (×4 since EXP-1556): the title over a bar of the round
  *  play/pause button, the progress track and `position / duration`, as
- *  desktop, iOS and Android draw it; a hidden `<audio>` plays. */
-export function AudioFace({ host, t, rootProps, part, src, durationMs: given, title = ``, peaks }: MediaFaceProps & { title?: string; peaks?: unknown }) {
+ *  desktop, iOS and Android draw it; a hidden `<audio>` plays. #FEED-324:
+ *  `startMs` = the clock's first position and where the first play starts
+ *  (later plays resume); `size: compact` = the bar's play button + clock
+ *  only, fit to its content (a Row's trailing slot), the title its name. */
+export function AudioFace({ host, t, rootProps, part, src, durationMs: given, title = ``, peaks, startMs = 0, compact = false }: MediaFaceProps & { title?: string; peaks?: unknown; startMs?: number; compact?: boolean }) {
   const url = useMediaSrc(host, src, `stream`)
   const audio = useRef<HTMLAudioElement>(null)
+  const start = Number.isFinite(startMs) && startMs > 0 ? startMs : 0
   const [playing, setPlaying] = useState(false)
-  const [position, setPosition] = useState(0)
+  const [position, setPosition] = useState(start)
   const [loadedMs, setLoadedMs] = useState<number | null>(null)
-  const durationMs = given ?? loadedMs ?? 0
+  // The first play seeks to `startMs`; a new source or offset starts over.
+  const seeded = useRef(false)
+  useEffect(() => {
+    seeded.current = false
+    setPosition(start)
+  }, [url, start])
+  const durationMs = (given !== undefined && given > 0 ? given : loadedMs) ?? 0
   const Glyph = playing ? CHROME.pause : CHROME.play
   const toggle = () => {
     const el = audio.current
     if (!el) return
-    if (el.paused) void el.play()?.catch(() => setPlaying(false))
-    else el.pause()
+    if (el.paused) {
+      if (!seeded.current) {
+        seeded.current = true
+        if (start > 0) el.currentTime = start / 1000
+      }
+      void el.play()?.catch(() => setPlaying(false))
+    } else el.pause()
   }
   return (
     <div {...rootProps} style={mergeStyle(rootProps, { flexDirection: `column`, gap: `var(--xui-spacing-xs)` })}>
-      {title ? <span {...(part(`track`) as Record<string, string>)}>{title}</span> : null}
+      {title && !compact ? <span {...(part(`track`) as Record<string, string>)}>{title}</span> : null}
       <div {...(part(`controls`) as Record<string, string>)} data-duration-ms={given}>
-        <button type="button" className="xui-media-play" data-size="sm" aria-label={t(playing ? `pause` : `play`)} disabled={!url} onClick={toggle}>
+        <button type="button" className="xui-media-play" data-size="sm" aria-label={compact && title ? `${t(playing ? `pause` : `play`)} ${title}` : t(playing ? `pause` : `play`)} disabled={!url} onClick={toggle}>
           <Glyph aria-hidden="true" />
         </button>
-        {Array.isArray(peaks) && peaks.length > 0 ? (
+        {compact ? null : Array.isArray(peaks) && peaks.length > 0 ? (
           <AudioWave peaks={peaks} progress={durationMs > 0 ? position / durationMs : 0} onSeek={(f) => {
             const el = audio.current
-            if (el && durationMs > 0) el.currentTime = (f * durationMs) / 1000
+            if (!el || durationMs <= 0) return
+            seeded.current = true
+            el.currentTime = (f * durationMs) / 1000
+            setPosition(f * durationMs)
           }} />
         ) : (
           <span className="xui-audio-progress" aria-hidden="true">
@@ -186,7 +204,7 @@ export function AudioFace({ host, t, rootProps, part, src, durationMs: given, ti
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
-        onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime * 1000)}
+        onTimeUpdate={(e) => { if (seeded.current) setPosition(e.currentTarget.currentTime * 1000) }}
         onLoadedMetadata={(e) => setLoadedMs(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration * 1000 : null)}
       />
     </div>
@@ -220,7 +238,7 @@ function AudioWave({ peaks, progress, onSeek }: { peaks: unknown[]; progress: nu
 export function AudioPlayerNative({ node, props, rootProps }: NativeProps) {
   const ctx = useSurfaceContext()
   const part = useParts(node, props)
-  return <AudioFace host={ctx.host} t={ctx.t} rootProps={rootProps as Record<string, unknown>} part={part as PartOf} src={str(props.src)} title={str(props.title)} durationMs={props.durationMs !== undefined ? num(props.durationMs) : undefined} peaks={props.peaks} />
+  return <AudioFace host={ctx.host} t={ctx.t} rootProps={rootProps as Record<string, unknown>} part={part as PartOf} src={str(props.src)} title={str(props.title)} durationMs={props.durationMs !== undefined && props.durationMs !== null ? num(props.durationMs) : undefined} peaks={props.peaks} startMs={num(props.startMs, 0)} compact={str(props.size) === `compact`} />
 }
 
 /** #EXP-1629 (fixtures/avatar.json): the hue key (#EXP-1754: the seed, a

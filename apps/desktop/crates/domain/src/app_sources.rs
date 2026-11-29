@@ -121,6 +121,9 @@ pub struct SourceAttachment {
     pub size_bytes: i64,
     pub width: Option<i64>,
     pub height: Option<i64>,
+    /// FEED-324: audio/video length (finalize probes it); None when unknown.
+    #[serde(default)]
+    pub duration_ms: Option<i64>,
     pub created_at: String,
 }
 
@@ -575,6 +578,7 @@ pub fn attachments_value(store: &SourceStore, params: &Params) -> Value {
                 "url": format!("/api/attachments/{}", a.id),
                 "width": a.width,
                 "height": a.height,
+                "durationMs": a.duration_ms,
                 "uploader": a.uploader_id,
                 "uploaderName": user_name(&users, a.uploader_id.as_deref()),
                 "createdAt": a.created_at,

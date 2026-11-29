@@ -3658,6 +3658,30 @@
       }
     },
     {
+      "name": "AudioPlayer/size=default",
+      "node": {
+        "id": "audio_player",
+        "component": "AudioPlayer",
+        "props": {
+          "src": "https://example.com/track.mp3",
+          "title": "Episode 12",
+          "size": "default"
+        }
+      }
+    },
+    {
+      "name": "AudioPlayer/size=compact",
+      "node": {
+        "id": "audio_player",
+        "component": "AudioPlayer",
+        "props": {
+          "src": "https://example.com/track.mp3",
+          "title": "Episode 12",
+          "size": "compact"
+        }
+      }
+    },
+    {
       "name": "Avatar/example",
       "node": {
         "id": "avatar",

@@ -4789,6 +4789,14 @@
           "style": {
             "height": "$control.row"
           }
+        },
+        {
+          "when": {
+            "size": "compact"
+          },
+          "style": {
+            "height": "$control.buttonSm"
+          }
         }
       ],
       "track": [

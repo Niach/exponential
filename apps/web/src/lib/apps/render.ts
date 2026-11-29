@@ -174,6 +174,7 @@ export async function serverSourceStore(teamId: string, viewerId: string, wanted
       sizeBytes: r.sizeBytes,
       width: r.width,
       height: r.height,
+      durationMs: r.durationMs ?? null,
       createdAt: iso(r.createdAt)!,
     })),
     issueEvents: e.map((r) => ({ id: r.id, issueId: r.issueId, actorUserId: r.actorUserId, createdAt: iso(r.createdAt)! })),

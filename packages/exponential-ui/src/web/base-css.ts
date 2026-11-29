@@ -164,6 +164,8 @@ button:where([data-xui-part],.xui-calendar-nav,.xui-table-sort,.xui-carousel-nav
 .xui-media-play[data-size="sm"]>svg{width:14px;height:14px}
 .xui-video-duration{position:absolute;bottom:6px;inset-inline-end:8px;padding:0 6px;border-radius:4px;background-color:#00000099;color:#ffffff;font-size:12px;line-height:18px;font-variant-numeric:tabular-nums}
 .xui-AudioPlayer-controls{display:flex;flex-direction:row;align-items:center;gap:8px;width:100%;flex-shrink:0;padding:0 8px;border-radius:9999px;background-color:var(--xui-color-muted)}
+[data-xui-c="AudioPlayer"][data-r-size="compact"].xui-el{width:fit-content;max-width:100%;flex:none}
+.xui-AudioPlayer-controls[data-r-size="compact"]{width:auto;padding:0 10px 0 2px}
 .xui-audio-progress{flex:1 1 0;height:4px;border-radius:9999px;overflow:hidden;background-color:color-mix(in srgb,var(--xui-color-mutedForeground) 35%,transparent)}
 .xui-audio-progress>span{display:block;height:100%;background-color:var(--xui-color-foreground)}
 .xui-audio-wave{flex:1 1 0;min-width:0;height:24px;display:flex;align-items:center;cursor:pointer;touch-action:none}
