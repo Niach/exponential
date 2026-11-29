@@ -2945,6 +2945,11 @@ export const appVersions = pgTable(
     migrationError: text(`migration_error`),
     // Who published it (the sweep's history events are theirs).
     migrationBy: text(`migration_by`).references(() => users.id, { onDelete: `set null` }),
+    // #EXP-2222: a SEEDED sweep the watchdog never advances or supersedes (the
+    // capture seed's "Migrating records 12 of 40", `app-versions-sweep`), so
+    // every platform's walk finds it whenever it reaches the Versions tab.
+    // Server-only; nothing but seed-screenshots.ts sets it.
+    migrationPinned: boolean(`migration_pinned`).notNull().default(false),
   },
   (table) => [
     unique().on(table.appId, table.number),

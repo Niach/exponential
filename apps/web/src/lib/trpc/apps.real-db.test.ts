@@ -406,6 +406,24 @@ describe.skipIf(!ready.ok)(`apps router (real db)`, () => {
     expect(after.every((r) => r.schemaVersion === published && typeof (r.data as { hours?: unknown }).hours === `number`)).toBe(true)
   })
 
+  // #EXP-2222: the capture seed's sweep on an unpublished version is PINNED:
+  // the watchdog's tick leaves it running at its numbers, where an unpinned one
+  // on a version that is not the published one is superseded.
+  it(`a pinned running sweep is never advanced or superseded`, async () => {
+    const { runRecordSweeps } = await import(`@/lib/apps/record-sweep`)
+    const w = await world()
+    const created = await caller(w.owner).create({ teamId: w.teamId, name: `Pinned`, package: RECORDS_PACKAGE })
+    const id = created.app.id
+    const ahead = await caller(w.owner).upsertPackage({ id, package: { ...RECORDS_PACKAGE, version: `1.1.0` } })
+    const row = and(eq(appVersions.appId, id), eq(appVersions.number, ahead.version))
+    await db.update(appVersions).set({ migrationState: `running`, migrationTotal: 40, migrationDone: 12, migrationPinned: true }).where(row)
+    await runRecordSweeps()
+    expect((await db.select().from(appVersions).where(row))[0]).toMatchObject({ migrationState: `running`, migrationTotal: 40, migrationDone: 12 })
+    await db.update(appVersions).set({ migrationPinned: false }).where(row)
+    await runRecordSweeps({ appId: id })
+    expect((await db.select().from(appVersions).where(row))[0]!.migrationState).toBe(`superseded`)
+  })
+
   // Release train 2026-10-25: a patch merges onto the row locked in its own
   // transaction, so concurrent patches of different fields both land.
   it(`records: concurrent patches of one record never lose a field`, async () => {

@@ -3275,7 +3275,7 @@
       "web": {
         "route": "/t/$teamSlug/app-editor/team-dashboard?tab=versions",
         "anchor": {
-          "testId": "app-editor-versions",
+          "text": "Migrating records",
           "timeoutMs": 30000
         },
         "settleMs": 800

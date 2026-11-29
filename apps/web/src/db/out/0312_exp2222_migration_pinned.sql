@@ -1,0 +1,1 @@
+ALTER TABLE "app_versions" ADD COLUMN "migration_pinned" boolean DEFAULT false NOT NULL;
