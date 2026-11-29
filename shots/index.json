@@ -27,15 +27,15 @@
         "file": "shots/add-server/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 30270,
-        "sha256": "3b1b32c776b8009e28553b4032fab5b921e74db49266cf9d1c3eb1add6d92188"
+        "bytes": 37268,
+        "sha256": "f0f9d63da049819b1d03c730afcc25d39186b068c263fada9dc7bdb79ae888ba"
       },
       "web-mobile": {
         "file": "shots/add-server/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 35268,
-        "sha256": "1f8588be07f8222ff61926152db5fcab4717daee62ea2e3027c5dfd3bb376daf"
+        "bytes": 47232,
+        "sha256": "ca9c060ef84ca6be5334692eaa14a42c93c277d205868a737316348c4e0dff36"
       }
     },
     "agent-channel": {
@@ -5728,15 +5728,15 @@
         "file": "shots/getting-started/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 22976,
-        "sha256": "c17d8bebc2a031e0193a68d6ee533b942a85e54c8b77d7c0c53819e7d53af86f"
+        "bytes": 26740,
+        "sha256": "60a37f480661aa0c2ae670a724f5109cbcd34a82055aa72cf49682de822847e3"
       },
       "web-mobile": {
         "file": "shots/getting-started/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 20276,
-        "sha256": "be234dbdb1734380293effd23e5e8d92a30256b9be04f99684fb317512905799"
+        "bytes": 24714,
+        "sha256": "6067e7d2998a1d6d993d8b0fec972e591277a3a433e5ea20b110b87ac03de639"
       }
     },
     "inbox": {
