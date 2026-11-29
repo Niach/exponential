@@ -2538,7 +2538,7 @@ fn inline_code(id: SharedString, chip: &InlineChip, href: Option<String>, (x, to
     let code = &p.styles.inline_code;
     let type_ = code.spec(spec, None);
     let color = if href.is_some() { colors.link } else { colors.ink };
-    let font = Font { family: p.mono.clone(), features: Default::default(), fallbacks: Some(crate::measure::mono_chain()), weight: FontWeight(type_.weight as f32), style: FontStyle::Normal };
+    let font = crate::measure::without_ligatures(Font { family: p.mono.clone(), features: Default::default(), fallbacks: Some(crate::measure::mono_chain()), weight: FontWeight(type_.weight as f32), style: FontStyle::Normal });
     let body = Font { family: p.family.clone(), features: Default::default(), fallbacks: Some(crate::measure::chain_for(&p.family)), weight: FontWeight(spec.weight as f32), style: FontStyle::Normal };
     let (ascent, descent, baseline) = p.text_system.as_ref().map_or((type_.size, type_.size * 0.25, spec.line_height * 0.75), |ts| {
         let (mono, base) = (ts.resolve_font(&font), ts.resolve_font(&body));

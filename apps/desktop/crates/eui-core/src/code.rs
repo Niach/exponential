@@ -72,6 +72,12 @@ struct Defaults {
 struct CodeFile {
     defaults: Defaults,
     languages: IndexMap<String, LanguageSpec>,
+    /// #EXP-2224: file extension → language.
+    #[serde(default)]
+    extensions: std::collections::HashMap<String, String>,
+    /// #EXP-2224: whole file name (lower case) → language.
+    #[serde(default)]
+    filenames: std::collections::HashMap<String, String>,
 }
 
 static CODE: LazyLock<CodeFile> = LazyLock::new(|| serde_json::from_str(g::CODE_JSON).expect("code.json"));
@@ -83,6 +89,40 @@ pub fn code_language_names() -> Vec<&'static str> {
 
 pub fn language(name: &str) -> Option<&'static LanguageSpec> {
     CODE.languages.get(name)
+}
+
+/// #EXP-2224 (catalog/code.json `$comment`, fixtures/code-language.json):
+/// the language a file path is coloured in: its last segment lower-cased in
+/// `filenames`, else its extension in `extensions`, else the part before its
+/// first `.` in `filenames` (`Dockerfile.dev`), else `plain`. Port of
+/// src/code.ts `codeLanguageForPath`.
+pub fn code_language_for_path(path: &str) -> &'static str {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or("").to_lowercase();
+    if name.is_empty() {
+        return "plain";
+    }
+    if let Some(l) = CODE.filenames.get(&name) {
+        return l.as_str();
+    }
+    if let Some(dot) = name.rfind('.').filter(|d| *d > 0) {
+        if let Some(l) = CODE.extensions.get(&name[dot + 1..]) {
+            return l.as_str();
+        }
+        let stem = &name[..name.find('.').unwrap_or(name.len())];
+        if let Some(l) = CODE.filenames.get(stem) {
+            return l.as_str();
+        }
+    }
+    "plain"
+}
+
+/// #EXP-2224: a CodeBlock's language: `language` when set (a non-empty
+/// string), else from its `title`'s path.
+pub fn code_block_language(language: Option<&str>, title: Option<&str>) -> String {
+    match language.filter(|l| !l.is_empty()) {
+        Some(l) => l.to_string(),
+        None => title.map_or("plain", code_language_for_path).to_string(),
+    }
 }
 
 /// #VAPP-258 (`fixtures/markdown-render.json`): the language a Markdown

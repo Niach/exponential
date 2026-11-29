@@ -12,7 +12,8 @@
 // compares the same boxes.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
-import { elementScale } from "@exponential_app/eui/web"
+import { fuzzyRanges, fuzzyRuns } from "@exponential_app/eui"
+import { elementScale, reactCss, textRunsPaint } from "@exponential_app/eui/web"
 import { useSurfaceContext } from "../context"
 import { DEBOUNCE_MS } from "../inputs"
 import { IconGlyph } from "../icons"
@@ -30,6 +31,33 @@ export interface SearchItem {
   iconColor?: string
   detail?: string
   disabled?: boolean
+}
+
+/** #EXP-2224 (fixtures/search-match.json): does a SearchList row match the
+ *  query FUZZILY (label or identifier)? The core's `search_matches_fuzzy`. */
+export function searchMatchesFuzzy(item: Pick<SearchItem, `label` | `identifier`>, query: string): boolean {
+  return fuzzyRanges(str(item.label), query) !== null || (str(item.identifier) !== `` && fuzzyRanges(str(item.identifier), query) !== null)
+}
+
+/** #EXP-2224: the label with its fuzzy marks (Text runs, `mark: highlight`). */
+function MarkedLabel({ label, query }: { label: string; query: string }) {
+  const ctx = useSurfaceContext()
+  const runs = fuzzyRuns(label, query)
+  const paint = runs ? textRunsPaint({ theme: ctx.theme, scope: ctx.compiled.scope, props: { runs }, fontSize: 14, lineHeight: 20, href: () => undefined }) : null
+  if (!paint) return <>{label}</>
+  return (
+    <>
+      {paint.runs.map((run, i) =>
+        run.css.length ? (
+          <span key={i} style={reactCss(run.css)}>
+            {run.text}
+          </span>
+        ) : (
+          run.text
+        )
+      )}
+    </>
+  )
 }
 
 /** Does a row match the query (case-insensitive, label or identifier)?
@@ -66,7 +94,6 @@ export interface SearchBodyProps {
 
 export function SearchBody({ part, owner, suffix, rows, query, onQuery, placeholder, emptyText, maxRows, showCount, picked, onPick, autoFocus, leaveBubbles, rowPart, renderRow }: SearchBodyProps) {
   const ctx = useSurfaceContext()
-  void owner
   const listId = useId()
   const [active, setActive] = useState(0)
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -173,7 +200,7 @@ export function SearchBody({ part, owner, suffix, rows, query, onQuery, placehol
                       </span>
                     ) : null}
                     {str(item.identifier) ? <span {...(part.at(`identifier`, index) as Record<string, string>)}>{str(item.identifier)}</span> : null}
-                    <span {...(part.at(`label`, index) as Record<string, string>)}>{str(item.label)}</span>
+                    <span {...(part.at(`label`, index) as Record<string, string>)}>{owner === `SearchList` ? <MarkedLabel label={str(item.label)} query={query} /> : str(item.label)}</span>
                     {picked !== undefined && picked !== `` && item.value === picked ? (
                       <span {...(part.at(`check`, index) as Record<string, string>)} aria-hidden="true">
                         <BuiltinIcon slot="SearchList.check" />
@@ -192,7 +219,8 @@ export function SearchBody({ part, owner, suffix, rows, query, onQuery, placehol
   )
 }
 
-/** SearchList: the field filters the rows locally (label or identifier)
+/** SearchList: the field filters the rows locally (#EXP-2224: fuzzily, label
+ *  or identifier, the label marking its matched characters)
  *  unless the host searches itself (`on.search`, its rows arrive through
  *  the bound `items`); `search {query}` fires 150 ms after the last
  *  keystroke; a pick writes the bound `value` and fires `select {value}`. */
@@ -210,7 +238,7 @@ export function SearchListNative({ node, props, rootProps, emit, scope }: Native
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query])
-  const rows = items.map((item, index) => ({ index, item })).filter(({ item }) => hostSearches || searchMatches(item, query))
+  const rows = items.map((item, index) => ({ index, item })).filter(({ item }) => hostSearches || searchMatchesFuzzy(item, query))
   const maxRows = Math.max(1, Math.floor(num(props.maxRows, 8)))
   return (
     <div {...(rootProps as Record<string, unknown>)}>

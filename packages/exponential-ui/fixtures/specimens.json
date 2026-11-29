@@ -3651,19 +3651,57 @@
                     {
                       "start": 1,
                       "author": "Ada Lovelace",
-                      "age": "3 weeks ago"
+                      "age": "3w",
+                      "message": "Merge train: batch the queue",
+                      "commit": "9f1c2ab",
+                      "seed": "u-ada"
                     },
                     {
                       "start": 9,
                       "author": "Grace Hopper",
-                      "age": "2 days ago"
+                      "age": "2d",
+                      "message": "Bisect a red batch",
+                      "commit": "4e7d019",
+                      "seed": "u-grace"
                     },
                     {
                       "start": 15,
                       "author": "Ada Lovelace",
-                      "age": "5 hours ago"
+                      "age": "5h",
+                      "message": "Retry the left half once",
+                      "commit": "c03b8f2",
+                      "seed": "u-ada"
                     }
                   ]
+                }
+              }
+            ]
+          },
+          {
+            "id": "specimen_code_block_case_8",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_code_block_case_8_label",
+                "component": "Text",
+                "props": {
+                  "text": "header · false, language from title",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c8_code_block_file",
+                "component": "CodeBlock",
+                "props": {
+                  "title": "cmd/pack/main.go",
+                  "header": false,
+                  "lineNumbers": true,
+                  "code": "package main\n\n// Main opens one pack and prints its objects.\nfunc main() {\n\tr, err := pack.Open(\"objects/pack/a1.pack\")\n\tif err != nil && r == nil {\n\t\tlog.Fatal(err)\n\t}\n\tfmt.Println(r.Count(), \"objects\")\n}"
                 }
               }
             ]
@@ -10627,6 +10665,75 @@
             ]
           },
           {
+            "id": "specimen_table_case_5",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_table_case_5_label",
+                "component": "Text",
+                "props": {
+                  "text": "header · false",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c5_files",
+                "component": "Table",
+                "props": {
+                  "header": false,
+                  "columns": [
+                    {
+                      "key": "name",
+                      "label": "Name"
+                    },
+                    {
+                      "key": "message",
+                      "label": "Last commit",
+                      "truncate": true
+                    },
+                    {
+                      "key": "age",
+                      "label": "Age",
+                      "align": "end"
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "id": "src",
+                      "name": "src",
+                      "message": "Pack reader: range reads over the cache",
+                      "age": "2h"
+                    },
+                    {
+                      "id": "cargo",
+                      "name": "Cargo.toml",
+                      "message": "Bump the pack crate",
+                      "age": "3w"
+                    },
+                    {
+                      "id": "readme",
+                      "name": "README.md",
+                      "message": "Document the mirror",
+                      "age": "1mo"
+                    }
+                  ]
+                },
+                "on": {
+                  "rowPress": {
+                    "event": {
+                      "name": "open"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
             "id": "specimen_table_state_0",
             "component": "Stack",
             "props": {
@@ -16384,6 +16491,54 @@
                       "value": "exp-15",
                       "identifier": "EXP-15",
                       "icon": "status-done"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "id": "specimen_search_list_case_1",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_search_list_case_1_label",
+                "component": "Text",
+                "props": {
+                  "text": "query · fuzzy marks",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c1_go_to_file",
+                "component": "SearchList",
+                "props": {
+                  "query": "pread",
+                  "items": [
+                    {
+                      "label": "src/pack/reader.ts",
+                      "value": "src/pack/reader.ts",
+                      "icon": "file"
+                    },
+                    {
+                      "label": "src/pack/reader.test.ts",
+                      "value": "src/pack/reader.test.ts",
+                      "icon": "file"
+                    },
+                    {
+                      "label": "crates/pack/src/reader.rs",
+                      "value": "crates/pack/src/reader.rs",
+                      "icon": "file"
+                    },
+                    {
+                      "label": "docs/intro.md",
+                      "value": "docs/intro.md",
+                      "icon": "file"
                     }
                   ]
                 }

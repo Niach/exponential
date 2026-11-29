@@ -61,7 +61,7 @@
     "TimePicker": { "parts": ["root", "label", "trigger", "placeholder", "list", "item"], "props": ["disabled"] },
     "FileUpload": { "parts": ["root", "label", "dropzone", "icon", "hint", "file", "fileName", "fileMeta", "remove", "description", "error", "title", "browse", "fileIcon"], "props": ["multiple", "disabled"] },
     "QrScanner": { "parts": ["root", "viewfinder", "feed", "corner", "scanLine", "placeholder", "placeholderIcon", "hint"], "props": ["disabled"] },
-    "CodeBlock": { "parts": ["root", "header", "title", "copy", "gutter", "line", "lineNumber", "token", "body", "code", "blame", "blameAuthor", "blameAge"], "props": ["lineNumbers", "wrap", "kind", "variant", "size"] },
+    "CodeBlock": { "parts": ["root", "header", "title", "copy", "gutter", "line", "lineNumber", "token", "body", "code", "blame", "blameAvatar", "blameAuthor", "blameAge"], "props": ["lineNumbers", "wrap", "kind", "variant", "size"] },
     "LogLines": { "parts": ["root", "toolbar", "search", "count", "prev", "next", "follow", "timestamps", "body", "section", "chevron", "sectionIcon", "sectionTitle", "sectionMeta", "line", "gutter", "time", "code", "token", "match"], "props": ["status", "kind", "open"] },
     "JobGraph": { "parts": ["root", "stage", "node", "icon", "name", "meta", "edge", "row", "chevron"], "props": ["status"] },
     "Composer": { "parts": ["root", "field", "placeholder", "attachment", "send", "sendIcon"], "props": ["attachments", "busy", "layout"] },

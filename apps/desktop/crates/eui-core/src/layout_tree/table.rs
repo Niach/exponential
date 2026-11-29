@@ -296,36 +296,39 @@ impl Builder<'_, '_> {
         let striped = bool_prop(&owner.props, "striped");
 
         let min_width = Self::table_min_width(&columns, multiple, self.ctx.checkbox);
-        let header = self.part(&owner, "header", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 0, "minWidth": min_width}), json!({}));
-        if multiple {
-            let all = !rows.is_empty() && order.iter().all(|&i| selected.contains(&key_of(i)));
-            let label = self.string("selectAll");
-            let c = self.part_in(header, &owner, "checkbox", "Checkbox", NodeKind::Leaf, json!({"flexShrink": 0}), json!({"checked": all, "label": label, "header": true}), ".header");
-            self.nodes[c as usize].pressable = true;
-            if all {
-                self.add_state(c, "checked");
+        // #EXP-2224 `header: false`: no column header row.
+        if owner.props.get("header").and_then(Value::as_bool).unwrap_or(true) {
+            let header = self.part(&owner, "header", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 0, "minWidth": min_width}), json!({}));
+            if multiple {
+                let all = !rows.is_empty() && order.iter().all(|&i| selected.contains(&key_of(i)));
+                let label = self.string("selectAll");
+                let c = self.part_in(header, &owner, "checkbox", "Checkbox", NodeKind::Leaf, json!({"flexShrink": 0}), json!({"checked": all, "label": label, "header": true}), ".header");
+                self.nodes[c as usize].pressable = true;
+                if all {
+                    self.add_state(c, "checked");
+                }
             }
-        }
-        let sort_key = sort.as_ref().and_then(|s| s.get("key")).map(js);
-        let sort_dir = sort.as_ref().and_then(|s| s.get("direction")).and_then(Value::as_str).unwrap_or("asc").to_string();
-        for (c, col) in columns.iter().enumerate() {
-            let key = col.get("key").map(js).unwrap_or_default();
-            let label = col.get("label").map(js).unwrap_or_default();
-            let sortable = col.get("sortable").and_then(Value::as_bool).unwrap_or(false);
-            let align = col.get("align").and_then(Value::as_str).unwrap_or("start").to_string();
-            let sorted = sort_key.as_deref() == Some(key.as_str());
-            let mut props = json!({"text": label, "key": key, "sortable": sortable, "align": align, "lines": 1});
-            if sorted {
-                props["sort"] = json!(sort_dir);
-                props["sortIcon"] = json!(super::builtin_icon(&format!("Table.sortIcon.{sort_dir}")));
-            }
-            let mut style = Self::column_style(col);
-            style["textAlign"] = json!(align);
-            let h = self.part_in(header, &owner, "headerCell", "Text", NodeKind::Leaf, style, props, &format!(".{c}"));
-            self.query_prop(h, "align", json!(align));
-            self.nodes[h as usize].pressable = sortable;
-            if sorted {
-                self.add_state(h, "selected");
+            let sort_key = sort.as_ref().and_then(|s| s.get("key")).map(js);
+            let sort_dir = sort.as_ref().and_then(|s| s.get("direction")).and_then(Value::as_str).unwrap_or("asc").to_string();
+            for (c, col) in columns.iter().enumerate() {
+                let key = col.get("key").map(js).unwrap_or_default();
+                let label = col.get("label").map(js).unwrap_or_default();
+                let sortable = col.get("sortable").and_then(Value::as_bool).unwrap_or(false);
+                let align = col.get("align").and_then(Value::as_str).unwrap_or("start").to_string();
+                let sorted = sort_key.as_deref() == Some(key.as_str());
+                let mut props = json!({"text": label, "key": key, "sortable": sortable, "align": align, "lines": 1});
+                if sorted {
+                    props["sort"] = json!(sort_dir);
+                    props["sortIcon"] = json!(super::builtin_icon(&format!("Table.sortIcon.{sort_dir}")));
+                }
+                let mut style = Self::column_style(col);
+                style["textAlign"] = json!(align);
+                let h = self.part_in(header, &owner, "headerCell", "Text", NodeKind::Leaf, style, props, &format!(".{c}"));
+                self.query_prop(h, "align", json!(align));
+                self.nodes[h as usize].pressable = sortable;
+                if sorted {
+                    self.add_state(h, "selected");
+                }
             }
         }
 

@@ -9,28 +9,34 @@
 // without its escapes. #EXP-1804: `follow` keeps a scrolling block at its
 // bottom while `code` grows (a live log) until the person scrolls up; back
 // at the bottom, it follows again. #EXP-2204 (docs/ci-components-contract.md
-// §6): `anchors`, the `selection` shading, `gutter: blame`, the window of a
+// §6): `anchors`, the `selection` shading, `gutter: blame` (#EXP-2224:
+// avatar, message, age; below `sm` avatar + age), the window of a
 // self-scrolling block past `windowThreshold` lines (React's, element for
 // element).
 
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, untrack, type Component, type JSX } from "solid-js"
-import { blameBlocks, codeText, extendLineAnchor, parseLineAnchor, resolveRecipe, tokenizeCode, WINDOW_THRESHOLD } from "@exponential_app/eui"
+import { blameBlocks, codeBlockLanguage, codeText, extendLineAnchor, parseLineAnchor, resolveRecipe, tokenizeCode, WINDOW_THRESHOLD } from "@exponential_app/eui"
 import { CI_FOLLOW_SLACK as FOLLOW_SLACK, LOG_VIEW, ciOffsets, ciRevealOffset, ciSized, ciWindow } from "@exponential_app/eui/web"
 import { useSurfaceContext } from "../context"
 import type { NativeProps } from "../node-view"
 import { createBoundState } from "./bound"
+import { avatarInitials } from "@exponential_app/eui/web/primitives"
+import { avatarTint } from "./media"
 import { arr, bool, BuiltinIcon, css, num, objects, parts, str } from "./shared"
 
 export function CodeBlockNative(props: NativeProps): JSX.Element {
   const ctx = useSurfaceContext()
   const part = parts(props)
   const code = () => str(props.props.code)
-  const language = () => str(props.props.language, `plain`)
+  // #EXP-2224: no `language` = the `title`'s extension.
+  const language = () => codeBlockLanguage(props.props.language, props.props.title)
   const lines = createMemo(() => tokenizeCode(code(), language()))
   const highlight = createMemo(() => new Set(arr<unknown>(props.props.highlight).map((v) => num(v))))
   const anchors = () => bool(props.props.anchors)
   const numbers = () => bool(props.props.lineNumbers) || anchors()
   const copyable = () => props.props.copyable !== false
+  // #EXP-2224 `header: false`: no header line (a host draws its own bar).
+  const headerOn = () => props.props.header !== false
   const title = () => str(props.props.title)
   // Round 2 (§7 CodeBlock): an untitled block names its language in the
   // header (`ts`; none for `plain`); the region's name stays `codeBlock`.
@@ -46,7 +52,9 @@ export function CodeBlockNative(props: NativeProps): JSX.Element {
   )
   const range = createMemo(() => parseLineAnchor(selection()))
   const blameOn = () => props.props.gutter === `blame`
-  const blame = () => objects<{ author?: unknown; age?: unknown }>(props.props.blame)
+  const blame = () => objects<{ author?: unknown; age?: unknown; message?: unknown; commit?: unknown; seed?: unknown }>(props.props.blame)
+  // #EXP-2224: below `sm` the compact column (avatar + age).
+  const blameCompact = () => blameOn() && ctx.breakpoint === null
   const blameLines = createMemo(() => (blameOn() ? blameBlocks(arr<unknown>(props.props.blame), lines().length) : null))
   // The window (uniform lines: `wrap` off only) of a block that scrolls itself.
   const lineH = () => {
@@ -140,7 +148,7 @@ export function CodeBlockNative(props: NativeProps): JSX.Element {
   const codeClass = () => `${part(`code`).class as string} xui-codeblock-text`
   return (
     <div {...props.rootProps} role="region" aria-label={title() || ctx.t(`codeBlock`)} data-language={language()}>
-      <Show when={heading() || copyable()}>
+      <Show when={headerOn() && (heading() || copyable())}>
         <div {...part(`header`)}>
           <Show when={heading()} fallback={<span class="xui-codeblock-spacer" />}>
             <span {...part(`title`)}>{heading()}</span>
@@ -174,10 +182,22 @@ export function CodeBlockNative(props: NativeProps): JSX.Element {
                 return (
                   <span {...part.at(`line`, i, selected() && `selected`)} data-line={n}>
                     <Show when={b()}>
-                      <span {...part.at(`blame`, i)} data-border={b()!.border ? `` : undefined}>
+                      <span {...part.at(`blame`, i)} data-border={b()!.border ? `` : undefined} data-compact={blameCompact() ? `true` : undefined}>
                         <Show when={who()}>
-                          <span {...part(`blameAuthor`)}>{str(who()!.author)}</span>
-                          <span {...part(`blameAge`)}>{str(who()!.age)}</span>
+                          <span {...part.at(`blameAvatar`, i)} role="img" aria-label={str(who()!.author) || undefined}>
+                            <span class="xui-codeblock-avatar" style={(() => {
+                              const tint = avatarTint(str(who()!.seed), str(who()!.author))
+                              return tint ? css(tint) : undefined
+                            })()}>
+                              {avatarInitials(str(who()!.author))}
+                            </span>
+                          </span>
+                          <Show when={!blameCompact()}>
+                            <span {...part.at(`blameAuthor`, i)} data-commit={str(who()!.commit) || undefined}>
+                              {str(who()!.message) || str(who()!.author)}
+                            </span>
+                          </Show>
+                          <span {...part.at(`blameAge`, i)}>{str(who()!.age)}</span>
                         </Show>
                       </span>
                     </Show>

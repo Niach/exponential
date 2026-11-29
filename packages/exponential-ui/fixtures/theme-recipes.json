@@ -4306,6 +4306,66 @@
     },
     {
       "component": "CodeBlock",
+      "part": "blameAvatar",
+      "props": {
+        "lineNumbers": true,
+        "wrap": false,
+        "variant": "default",
+        "size": "default"
+      },
+      "visuals": {
+        "neutral": {
+          "light": {
+            "default": {
+              "borderRadius": 9999
+            }
+          },
+          "dark": {
+            "default": {
+              "borderRadius": 9999
+            }
+          }
+        },
+        "exponential": {
+          "light": {
+            "default": {
+              "borderRadius": 9999
+            }
+          },
+          "dark": {
+            "default": {
+              "borderRadius": 9999
+            }
+          }
+        },
+        "playful": {
+          "light": {
+            "default": {
+              "borderRadius": 9999
+            }
+          },
+          "dark": {
+            "default": {
+              "borderRadius": 9999
+            }
+          }
+        },
+        "orange": {
+          "light": {
+            "default": {
+              "borderRadius": 9999
+            }
+          },
+          "dark": {
+            "default": {
+              "borderRadius": 9999
+            }
+          }
+        }
+      }
+    },
+    {
+      "component": "CodeBlock",
       "part": "blameAuthor",
       "props": {
         "lineNumbers": true,

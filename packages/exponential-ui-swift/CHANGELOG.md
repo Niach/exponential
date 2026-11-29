@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Through the core (#EXP-2224): CodeBlock `header: false`, the language from the title, the blame avatar + message (compact below `sm`), Table `header: false`, SearchList's marked label (Text runs on a part).
 - Inter italic (#EXP-2221): `ExponentialUIPrimitives` bundles `Inter-Italic` (400, desktop's file) beside the four faces. Italic Inter under weight 500 is that face (genUI Text and runs, `Font.inter(…, italic:)`, `PlatformInter.font(…, italic:)`, SwiftUI's `.italic()`); a heavier italic is the weight's own face slanted at Inter-Italic's angle (`InterFont.face` / `ctFont` / `isItalic`), never the 400 italic, so a bold italic stays bold and keeps its measured advances.
 - Table cells (#EXP-2220): a word wider than its column breaks inside the word, like the web's `overflow-wrap: anywhere` and Compose, instead of an ellipsis (`TextShaper.lines(…, anywhere:)`, painting only: the core's frames are unchanged); a `truncate` column still truncates.
 - Inter (#EXP-2215): `ExponentialUIPrimitives` bundles Inter Regular / Medium / SemiBold / Bold (`Resources/Fonts`, the files desktop and the conformance set use, `OFL-Inter.txt` beside them). A theme's `Inter` the host never registered resolves to them (it was the system font), and `Font.inter(size:weight:relativeTo:)` / `ExponentialUI.interFont` / `PlatformInter.font` give a host's own text the same copy (`InterFontTests`).

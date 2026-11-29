@@ -12,27 +12,33 @@
 // follows again. #EXP-2204 (docs/ci-components-contract.md §6): `anchors`
 // (pressable line numbers: `L12`, shift = the range, written to a bound
 // `selection` + `select`), the `selection` shading, `gutter: blame` (the
-// author column of `blameBlocks`), the window of a self-scrolling block
+// author column of `blameBlocks`; #EXP-2224: avatar, message, age; below
+// `sm` avatar + age), the window of a self-scrolling block
 // past `windowThreshold` lines; the header stays pinned above the body.
 
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
-import { blameBlocks, codeText, extendLineAnchor, parseLineAnchor, resolveRecipe, tokenizeCode, WINDOW_THRESHOLD } from "@exponential_app/eui"
+import { blameBlocks, codeBlockLanguage, codeText, extendLineAnchor, parseLineAnchor, resolveRecipe, tokenizeCode, WINDOW_THRESHOLD } from "@exponential_app/eui"
 import { CI_FOLLOW_SLACK as FOLLOW_SLACK, LOG_VIEW, ciOffsets, ciRevealOffset, ciSized, ciWindow } from "@exponential_app/eui/web"
 import { useSurfaceContext } from "../context"
 import type { NativeProps } from "../node-view"
 import { useBoundState } from "./bound"
+import { avatarInitials } from "@exponential_app/eui/web/primitives"
+import { avatarTint } from "./media"
 import { arr, bool, BuiltinIcon, num, objects, str, useParts } from "./shared"
 
 export function CodeBlockNative({ node, props, rootProps, domId, emit, scope, theme, mode }: NativeProps) {
   const ctx = useSurfaceContext()
   const part = useParts(node, props)
   const code = str(props.code)
-  const language = str(props.language, `plain`)
+  // #EXP-2224: no `language` = the `title`'s extension.
+  const language = codeBlockLanguage(props.language, props.title)
   const lines = useMemo(() => tokenizeCode(code, language), [code, language])
   const highlight = new Set(arr<unknown>(props.highlight).map((v) => num(v)))
   const anchors = bool(props.anchors)
   const numbers = bool(props.lineNumbers) || anchors
   const copyable = props.copyable !== false
+  // #EXP-2224 `header: false`: no header line (a host draws its own bar).
+  const headerOn = props.header !== false
   const title = str(props.title)
   // Round 2 (§7 CodeBlock): an untitled block names its language in the
   // header (`ts`; none for `plain`); the region's name stays `codeBlock`.
@@ -43,7 +49,9 @@ export function CodeBlockNative({ node, props, rootProps, domId, emit, scope, th
   const [selection, setSelection] = useBoundState<string>(node, scope, `selection`, str(props.selection))
   const range = parseLineAnchor(selection)
   const blameOn = props.gutter === `blame`
-  const blame = objects<{ author?: unknown; age?: unknown }>(props.blame)
+  const blame = objects<{ author?: unknown; age?: unknown; message?: unknown; commit?: unknown; seed?: unknown }>(props.blame)
+  // #EXP-2224: below `sm` the compact column (avatar + age).
+  const blameCompact = blameOn && ctx.breakpoint === null
   const blameLines = useMemo(() => (blameOn ? blameBlocks(arr<unknown>(props.blame), lines.length) : null), [blameOn, props.blame, lines.length])
   // The window (uniform lines: `wrap` off only) of a block that scrolls itself.
   const lineH = (() => {
@@ -125,11 +133,20 @@ export function CodeBlockNative({ node, props, rootProps, domId, emit, scope, th
     shown.push(
       <span key={i} {...(part.at(`line`, i, selected && `selected`) as Record<string, string>)} data-line={n}>
         {b ? (
-          <span {...(part.at(`blame`, i) as Record<string, string>)} data-border={b.border ? `` : undefined}>
+          <span {...(part.at(`blame`, i) as Record<string, string>)} data-border={b.border ? `` : undefined} data-compact={blameCompact ? `true` : undefined}>
             {who ? (
               <>
-                <span {...(part(`blameAuthor`) as Record<string, string>)}>{str(who.author)}</span>
-                <span {...(part(`blameAge`) as Record<string, string>)}>{str(who.age)}</span>
+                <span {...(part.at(`blameAvatar`, i) as Record<string, string>)} role="img" aria-label={str(who.author) || undefined}>
+                  <span className="xui-codeblock-avatar" style={avatarTint(str(who.seed), str(who.author))}>
+                    {avatarInitials(str(who.author))}
+                  </span>
+                </span>
+                {blameCompact ? null : (
+                  <span {...(part.at(`blameAuthor`, i) as Record<string, string>)} data-commit={str(who.commit) || undefined}>
+                    {str(who.message) || str(who.author)}
+                  </span>
+                )}
+                <span {...(part.at(`blameAge`, i) as Record<string, string>)}>{str(who.age)}</span>
               </>
             ) : null}
           </span>
@@ -161,7 +178,7 @@ export function CodeBlockNative({ node, props, rootProps, domId, emit, scope, th
   }
   return (
     <div {...(rootProps as Record<string, unknown>)} role="region" aria-label={title || ctx.t(`codeBlock`)} data-language={language}>
-      {heading || copyable ? (
+      {headerOn && (heading || copyable) ? (
         <div {...(part(`header`) as Record<string, string>)}>
           {heading ? <span {...(part(`title`) as Record<string, string>)}>{heading}</span> : <span className="xui-codeblock-spacer" />}
           {copyable ? (

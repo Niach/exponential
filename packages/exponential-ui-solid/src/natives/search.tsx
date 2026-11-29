@@ -12,14 +12,15 @@
 // layout tree (`<id>.head`, `<id>.item.<i>`, …).
 
 import { For, Show, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, untrack, type Component, type JSX } from "solid-js"
-import { elementScale } from "@exponential_app/eui/web"
+import { fuzzyRuns } from "@exponential_app/eui"
+import { elementScale, solidCss, textRunsPaint } from "@exponential_app/eui/web"
 import { useSurfaceContext } from "../context"
 import { DEBOUNCE_MS } from "../inputs"
 import { IconGlyph } from "../icons"
 import type { NativeProps } from "../node-view"
 import { createBoundState } from "./bound"
 import { bool, BuiltinIcon, css, num, objects, parts, str, type Attrs, type PartFn } from "./shared"
-import { searchMatches } from "../behaviors"
+import { searchMatchesFuzzy } from "../behaviors"
 
 export interface SearchItem {
   label: string
@@ -34,6 +35,20 @@ export interface SearchItem {
 }
 
 /** React's `SearchBodyProps` (live getters on Solid: never destructure). */
+/** #EXP-2224: the label with its fuzzy marks (Text runs, `mark: highlight`). */
+function MarkedLabel(props: { label: string; query: string }): JSX.Element {
+  const ctx = useSurfaceContext()
+  const paint = createMemo(() => {
+    const runs = fuzzyRuns(props.label, props.query)
+    return runs ? textRunsPaint({ theme: ctx.theme, scope: ctx.compiled.scope, props: { runs }, fontSize: 14, lineHeight: 20, href: () => undefined }) : null
+  })
+  return (
+    <Show when={paint()} fallback={props.label}>
+      <For each={paint()!.runs}>{(run) => (run.css.length ? <span style={solidCss(run.css)}>{run.text}</span> : run.text)}</For>
+    </Show>
+  )
+}
+
 export interface SearchBodyProps {
   part: PartFn
   /** Whose body this is (a SearchList, or a Menu's searchable submenu). */
@@ -191,7 +206,7 @@ export function SearchBody(props: SearchBodyProps): JSX.Element {
                       <Show when={str(item().identifier)}>
                         <span {...props.part.at(`identifier`, index)}>{str(item().identifier)}</span>
                       </Show>
-                      <span {...props.part.at(`label`, index)}>{str(item().label)}</span>
+                      <span {...props.part.at(`label`, index)}>{props.owner === `SearchList` ? <MarkedLabel label={str(item().label)} query={props.query} /> : str(item().label)}</span>
                       <Show when={props.picked !== undefined && props.picked !== `` && item().value === props.picked}>
                         <span {...props.part.at(`check`, index)} aria-hidden="true">
                           <BuiltinIcon slot="SearchList.check" />
@@ -244,7 +259,7 @@ export function SearchListNative(props: NativeProps): JSX.Element {
       onCleanup(() => clearTimeout(t))
     })
   )
-  const rows = createMemo(() => items().map((item, index) => ({ index, item })).filter(({ item }) => hostSearches() || searchMatches(item, query())))
+  const rows = createMemo(() => items().map((item, index) => ({ index, item })).filter(({ item }) => hostSearches() || searchMatchesFuzzy(item, query())))
   const maxRows = () => Math.max(1, Math.floor(num(props.props.maxRows, 8)))
   return (
     <div {...props.rootProps}>

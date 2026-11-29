@@ -2233,14 +2233,31 @@
             "sql",
             "yaml",
             "markdown",
-            "ansi"
+            "ansi",
+            "go",
+            "java",
+            "c",
+            "cpp",
+            "csharp",
+            "ruby",
+            "php",
+            "lua",
+            "scss",
+            "xml",
+            "toml",
+            "dockerfile",
+            "diff"
           ],
-          "description": "Syntax colouring.",
-          "default": "plain"
+          "description": "Syntax colouring; unset = from `title`'s extension, else plain."
         },
         "title": {
           "type": "string",
           "description": "Header line (a file name)."
+        },
+        "header": {
+          "type": "boolean",
+          "description": "false = no header line (title, copy).",
+          "default": true
         },
         "lineNumbers": {
           "type": "boolean",
@@ -2331,7 +2348,7 @@
               "$ref": "common_types.json#/$defs/FunctionCall"
             }
           ],
-          "description": "By start line."
+          "description": "By start line; below `sm` age + avatar only."
         },
         "on": {
           "$ref": "#/$defs/On_CodeBlock"
@@ -8535,7 +8552,7 @@
     },
     "SearchList": {
       "type": "object",
-      "description": "Search field over rows: typing filters, arrows move, Enter picks.",
+      "description": "Search field over rows: typing filters (fuzzy), matched characters marked, arrows move, Enter picks.",
       "properties": {
         "component": {
           "const": "SearchList"
@@ -22753,11 +22770,23 @@
         },
         "author": {
           "type": "string",
-          "description": "Commit author."
+          "description": "Commit author (avatar name)."
         },
         "age": {
           "type": "string",
           "description": "Muted age (`3d`)."
+        },
+        "message": {
+          "type": "string",
+          "description": "Commit summary line."
+        },
+        "commit": {
+          "type": "string",
+          "description": "Commit sha."
+        },
+        "seed": {
+          "type": "string",
+          "description": "Avatar hue seed."
         }
       },
       "required": [

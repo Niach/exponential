@@ -2550,17 +2550,26 @@
         {
           "start": 1,
           "author": "Ada Lovelace",
-          "age": "3 weeks ago"
+          "age": "3w",
+          "message": "Merge train: batch the queue",
+          "commit": "9f1c2ab",
+          "seed": "u-ada"
         },
         {
           "start": 9,
           "author": "Grace Hopper",
-          "age": "2 days ago"
+          "age": "2d",
+          "message": "Bisect a red batch",
+          "commit": "4e7d019",
+          "seed": "u-grace"
         },
         {
           "start": 15,
           "author": "Ada Lovelace",
-          "age": "5 hours ago"
+          "age": "5h",
+          "message": "Retry the left half once",
+          "commit": "c03b8f2",
+          "seed": "u-ada"
         }
       ],
       "lineCount": 21,

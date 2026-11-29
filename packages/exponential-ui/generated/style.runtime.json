@@ -941,6 +941,8 @@
     "rowHeight": 40
   },
   "codeBlock": {
-    "blameWidth": 200
+    "blameWidth": 320,
+    "blameCompactWidth": 72,
+    "blameAvatar": 20
   }
 }

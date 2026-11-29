@@ -1753,6 +1753,40 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
   }, {
     label: `totals · dd.MM.yy · EUR`,
     node: { id: `totals`, component: `Table`, props: totalsTableProps() },
+  }, {
+    // #EXP-2224: the code view's file table: no column header row, plain names, the whole row pressable.
+    label: `header · false`,
+    node: {
+      id: `files`,
+      component: `Table`,
+      props: {
+        header: false,
+        columns: [{ key: `name`, label: `Name` }, { key: `message`, label: `Last commit`, truncate: true }, { key: `age`, label: `Age`, align: `end` }],
+        rows: [
+          { id: `src`, name: `src`, message: `Pack reader: range reads over the cache`, age: `2h` },
+          { id: `cargo`, name: `Cargo.toml`, message: `Bump the pack crate`, age: `3w` },
+          { id: `readme`, name: `README.md`, message: `Document the mirror`, age: `1mo` },
+        ],
+      },
+      on: { rowPress: { event: { name: `open` } } },
+    },
+  }],
+  // #EXP-2224: the code view's Go to file: fuzzy rows, the matched characters marked.
+  SearchList: [{
+    label: `query · fuzzy marks`,
+    node: {
+      id: `go_to_file`,
+      component: `SearchList`,
+      props: {
+        query: `pread`,
+        items: [
+          { label: `src/pack/reader.ts`, value: `src/pack/reader.ts`, icon: `file` },
+          { label: `src/pack/reader.test.ts`, value: `src/pack/reader.test.ts`, icon: `file` },
+          { label: `crates/pack/src/reader.rs`, value: `crates/pack/src/reader.rs`, icon: `file` },
+          { label: `docs/intro.md`, value: `docs/intro.md`, icon: `file` },
+        ],
+      },
+    },
   }],
   // FEED-202: the Autotax Expenses screen: column objects, search, the
   // receipt_status filter and the totals row.

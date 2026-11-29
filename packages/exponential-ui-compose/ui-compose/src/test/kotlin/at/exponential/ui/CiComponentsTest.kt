@@ -230,8 +230,8 @@ class CiComponentsTest {
         m.setNested(JsonValue.Obj(mapOf("id" to JsonValue.Str("root"), "component" to JsonValue.Str("Box"), "style" to JsonValue.parse("""{"display":"flex","flexDirection":"column","gap":16,"padding":12}"""), "children" to JsonValue.Arr(picked + wrap))).json)
         show(m)
         save("android-code-block.png")
-        // The blame column names its first block's author.
-        assertTrue(m.nodes.any { it.part == "blameAuthor" && it.props["text"]?.string == "Ada Lovelace" })
+        // The blame column's first block: the author's avatar (#EXP-2224: compact at a phone's width).
+        assertTrue(m.nodes.any { it.part == "blameAvatar" && it.props["name"]?.string == "Ada Lovelace" })
         // L9-L11 are selected (the `line` part's selected state).
         val selected = m.nodes.filter { it.ownerComponent == "CodeBlock" && it.part == "line" && it.props["selected"]?.bool == true }
         assertEquals(3, selected.size)
@@ -240,5 +240,49 @@ class CiComponentsTest {
         compose.waitForIdle()
         val anchor = host.actions.lastOrNull { it.name == "anchor" }
         assertEquals("L3", anchor?.let { payload(it)["anchor"]?.string })
+    }
+
+    /** #EXP-2224: the node with [id] anywhere under [v]. */
+    private fun find(v: JsonValue, id: String): JsonValue? = when (v) {
+        is JsonValue.Obj -> if (v.v["id"]?.string == id) v else v.v.values.firstNotNullOfOrNull { find(it, id) }
+        is JsonValue.Arr -> v.v.firstNotNullOfOrNull { find(it, id) }
+        else -> null
+    }
+
+    /**
+     * #EXP-2224: the code view's pieces at a phone's width (below `sm`): the
+     * compact blame column (avatar + age), a CodeBlock without its header
+     * (the language from its title), the header-less file Table and the
+     * Go to file SearchList with its marked label. The PNG
+     * (`snapshots/images/ci/code-view.png`) is the Android picture.
+     */
+    @Test
+    fun theCodeViewPiecesPaintAtAPhoneWidth() {
+        val m = model(CiHost())
+        val nodes = listOf(
+            "exponential-ui-code-block" to "c7_code_block_blame",
+            "exponential-ui-code-block" to "c8_code_block_file",
+            "exponential-ui-table" to "c5_files",
+            "exponential-ui-search-list" to "c1_go_to_file",
+        ).map { (s, id) -> find(specimen(s), id)!!.json }
+        m.setNested("""{"id":"root","component":"Box","style":{"display":"flex","flexDirection":"column","gap":16,"padding":12},"children":[${nodes.joinToString(",")}]}""")
+        show(m)
+        val parts = m.nodes.filter { it.ownerComponent == "CodeBlock" }.mapNotNull { it.part }.toSet()
+        assertTrue("avatar: $parts", "blameAvatar" in parts)
+        assertTrue("compact: no message below sm", "blameAuthor" !in parts)
+        assertEquals(1, m.nodes.count { it.ownerComponent == "CodeBlock" && it.part == "header" })
+        assertEquals(0, m.nodes.count { it.ownerComponent == "Table" && it.part == "header" })
+        val label = m.nodes.first { it.ownerComponent == "SearchList" && it.part == "label" }
+        assertTrue("marked label", label.props["runs"] != null)
+        save("android-code-view.png")
+        val file = File("src/test/snapshots/images/ci/code-view.png")
+        file.parentFile.mkdirs()
+        compose.onNodeWithTag("shot").captureRoboImage(
+            file.path,
+            RoborazziOptions(
+                taskType = if (recording || !file.exists()) RoborazziTaskType.Record else RoborazziTaskType.Verify,
+                compareOptions = RoborazziOptions.CompareOptions(resultValidator = ThresholdValidator(0.005f)),
+            ),
+        )
     }
 }

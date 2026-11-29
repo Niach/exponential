@@ -6404,6 +6404,13 @@
               }
             }
           ],
+          "blameAvatar": [
+            {
+              "style": {
+                "borderRadius": "$radius.full"
+              }
+            }
+          ],
           "blameAuthor": [
             {
               "style": {
@@ -17478,6 +17485,13 @@
               }
             }
           ],
+          "blameAvatar": [
+            {
+              "style": {
+                "borderRadius": "$radius.full"
+              }
+            }
+          ],
           "blameAuthor": [
             {
               "style": {
@@ -27953,6 +27967,13 @@
                 "borderColor": "$color.border",
                 "fontFamily": "$type.family.sans",
                 "fontSize": "$type.size.xs"
+              }
+            }
+          ],
+          "blameAvatar": [
+            {
+              "style": {
+                "borderRadius": "$radius.full"
               }
             }
           ],
@@ -39122,6 +39143,13 @@
                 "borderColor": "$color.border",
                 "fontFamily": "$type.family.sans",
                 "fontSize": "$type.size.xs"
+              }
+            }
+          ],
+          "blameAvatar": [
+            {
+              "style": {
+                "borderRadius": "$radius.full"
               }
             }
           ],

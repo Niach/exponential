@@ -235,7 +235,9 @@ describe(`CodeBlock anchors, blame, window`, () => {
     const m = mount({ id: `c`, component: `CodeBlock`, props: { code: CODE, language: `ts`, gutter: `blame`, blame: [{ start: 5, author: `Grace`, age: `2d` }, { start: 1, author: `Ada`, age: `3w` }] } } as unknown as NestedNode)
     const blame = m.qa(`.xui-CodeBlock-blame`)
     expect(blame).toHaveLength(12)
-    expect(blame.map((b) => b.textContent)).toEqual([`Ada3w`, ``, ``, ``, `Grace2d`, ``, ``, ``, ``, ``, ``, ``])
+    // #EXP-2224: a surface below `sm` draws the compact column: avatar initials + age.
+    expect(blame.map((b) => b.textContent)).toEqual([`AD3w`, ``, ``, ``, `GR2d`, ``, ``, ``, ``, ``, ``, ``])
+    expect(blame[0]!.getAttribute(`data-compact`)).toBe(`true`)
     expect(blame.map((b) => b.hasAttribute(`data-border`))).toEqual([false, false, false, false, true, false, false, false, false, false, false, false])
     // `gutter` alone shows no numbers (lineNumbers decides).
     expect(m.q(`.xui-CodeBlock-lineNumber`)).toBeNull()

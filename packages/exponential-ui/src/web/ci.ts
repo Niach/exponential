@@ -13,7 +13,7 @@ import { stripAnsi, virtualWindow, WINDOW_OVERSCAN, type LogMatch, type WindowRa
 /** style.json `logView` (px / lines). */
 export const LOG_VIEW: Readonly<{ searchWidth: number; indent: number; maxLines: number }> = styleJson.logView
 /** style.json `codeBlock` (px). */
-export const CODE_BLOCK_GEOMETRY: Readonly<{ blameWidth: number }> = styleJson.codeBlock
+export const CODE_BLOCK_GEOMETRY: Readonly<{ blameWidth: number; blameCompactWidth: number; blameAvatar: number }> = styleJson.codeBlock
 
 /** Pixels from the bottom that still count as "at the bottom" (sub-pixel
  *  scroll positions, a zoomed page): Follow and the CodeBlock follow. */

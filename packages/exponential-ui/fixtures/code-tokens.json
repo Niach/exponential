@@ -1988,6 +1988,1494 @@
           }
         ]
       ]
+    },
+    {
+      "name": "go: keywords, builtin types, raw strings",
+      "language": "go",
+      "code": "package main\n\n// Answer is the answer.\nfunc Answer(q string) (int, error) {\n\treturn 42, nil // `raw`\n}",
+      "expected": [
+        [
+          {
+            "kind": "keyword",
+            "text": "package"
+          },
+          {
+            "kind": "plain",
+            "text": " main"
+          }
+        ],
+        [],
+        [
+          {
+            "kind": "comment",
+            "text": "// Answer is the answer."
+          }
+        ],
+        [
+          {
+            "kind": "keyword",
+            "text": "func"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "function",
+            "text": "Answer"
+          },
+          {
+            "kind": "punctuation",
+            "text": "("
+          },
+          {
+            "kind": "plain",
+            "text": "q "
+          },
+          {
+            "kind": "type",
+            "text": "string"
+          },
+          {
+            "kind": "punctuation",
+            "text": ")"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "("
+          },
+          {
+            "kind": "type",
+            "text": "int"
+          },
+          {
+            "kind": "punctuation",
+            "text": ","
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "type",
+            "text": "error"
+          },
+          {
+            "kind": "punctuation",
+            "text": ")"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "{"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "\t"
+          },
+          {
+            "kind": "keyword",
+            "text": "return"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "number",
+            "text": "42"
+          },
+          {
+            "kind": "punctuation",
+            "text": ","
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "nil"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "comment",
+            "text": "// `raw`"
+          }
+        ],
+        [
+          {
+            "kind": "punctuation",
+            "text": "}"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "java: types, annotations, strings",
+      "language": "java",
+      "code": "public final class Reader {\n  private static int count = 0;\n  @Override public String toString() { return \"Reader\"; }\n}",
+      "expected": [
+        [
+          {
+            "kind": "keyword",
+            "text": "public"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "final"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "class"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "type",
+            "text": "Reader"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "{"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "keyword",
+            "text": "private"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "static"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "type",
+            "text": "int"
+          },
+          {
+            "kind": "plain",
+            "text": " count "
+          },
+          {
+            "kind": "operator",
+            "text": "="
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "number",
+            "text": "0"
+          },
+          {
+            "kind": "punctuation",
+            "text": ";"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "operator",
+            "text": "@"
+          },
+          {
+            "kind": "type",
+            "text": "Override"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "public"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "type",
+            "text": "String"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "function",
+            "text": "toString"
+          },
+          {
+            "kind": "punctuation",
+            "text": "()"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "{"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "return"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "string",
+            "text": "\"Reader\""
+          },
+          {
+            "kind": "punctuation",
+            "text": ";"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "}"
+          }
+        ],
+        [
+          {
+            "kind": "punctuation",
+            "text": "}"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "c: a preprocessor line, types",
+      "language": "c",
+      "code": "#include <stdio.h>\nint main(void) {\n  size_t n = sizeof(int); /* bytes */\n  return 0;\n}",
+      "expected": [
+        [
+          {
+            "kind": "keyword",
+            "text": "#include <stdio.h>"
+          }
+        ],
+        [
+          {
+            "kind": "type",
+            "text": "int"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "function",
+            "text": "main"
+          },
+          {
+            "kind": "punctuation",
+            "text": "("
+          },
+          {
+            "kind": "type",
+            "text": "void"
+          },
+          {
+            "kind": "punctuation",
+            "text": ")"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "{"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "type",
+            "text": "size_t"
+          },
+          {
+            "kind": "plain",
+            "text": " n "
+          },
+          {
+            "kind": "operator",
+            "text": "="
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "sizeof"
+          },
+          {
+            "kind": "punctuation",
+            "text": "("
+          },
+          {
+            "kind": "type",
+            "text": "int"
+          },
+          {
+            "kind": "punctuation",
+            "text": ");"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "comment",
+            "text": "/* bytes */"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "keyword",
+            "text": "return"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "number",
+            "text": "0"
+          },
+          {
+            "kind": "punctuation",
+            "text": ";"
+          }
+        ],
+        [
+          {
+            "kind": "punctuation",
+            "text": "}"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "cpp: namespaces, templates, nullptr",
+      "language": "cpp",
+      "code": "namespace pack {\ntemplate <typename T> class Reader final {\n  T* head = nullptr;\n};\n}",
+      "expected": [
+        [
+          {
+            "kind": "keyword",
+            "text": "namespace"
+          },
+          {
+            "kind": "plain",
+            "text": " pack "
+          },
+          {
+            "kind": "punctuation",
+            "text": "{"
+          }
+        ],
+        [
+          {
+            "kind": "keyword",
+            "text": "template"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "operator",
+            "text": "<"
+          },
+          {
+            "kind": "keyword",
+            "text": "typename"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "type",
+            "text": "T"
+          },
+          {
+            "kind": "operator",
+            "text": ">"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "class"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "type",
+            "text": "Reader"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "final"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "{"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "type",
+            "text": "T"
+          },
+          {
+            "kind": "operator",
+            "text": "*"
+          },
+          {
+            "kind": "plain",
+            "text": " head "
+          },
+          {
+            "kind": "operator",
+            "text": "="
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "nullptr"
+          },
+          {
+            "kind": "punctuation",
+            "text": ";"
+          }
+        ],
+        [
+          {
+            "kind": "punctuation",
+            "text": "};"
+          }
+        ],
+        [
+          {
+            "kind": "punctuation",
+            "text": "}"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "csharp: properties and records",
+      "language": "csharp",
+      "code": "public record Pack(string Id) {\n  public int Size { get; init; }\n  // a comment\n}",
+      "expected": [
+        [
+          {
+            "kind": "keyword",
+            "text": "public"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "record"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "function",
+            "text": "Pack"
+          },
+          {
+            "kind": "punctuation",
+            "text": "("
+          },
+          {
+            "kind": "type",
+            "text": "string"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "type",
+            "text": "Id"
+          },
+          {
+            "kind": "punctuation",
+            "text": ")"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "{"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "keyword",
+            "text": "public"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "type",
+            "text": "int"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "type",
+            "text": "Size"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "{"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "get"
+          },
+          {
+            "kind": "punctuation",
+            "text": ";"
+          },
+          {
+            "kind": "plain",
+            "text": " init"
+          },
+          {
+            "kind": "punctuation",
+            "text": ";"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "}"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "comment",
+            "text": "// a comment"
+          }
+        ],
+        [
+          {
+            "kind": "punctuation",
+            "text": "}"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "ruby: def, symbols, nil",
+      "language": "ruby",
+      "code": "class Reader < Base\n  def read(oid) # one object\n    return nil unless oid\n  end\nend",
+      "expected": [
+        [
+          {
+            "kind": "keyword",
+            "text": "class"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "type",
+            "text": "Reader"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "operator",
+            "text": "<"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "type",
+            "text": "Base"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "keyword",
+            "text": "def"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "function",
+            "text": "read"
+          },
+          {
+            "kind": "punctuation",
+            "text": "("
+          },
+          {
+            "kind": "plain",
+            "text": "oid"
+          },
+          {
+            "kind": "punctuation",
+            "text": ")"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "comment",
+            "text": "# one object"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "    "
+          },
+          {
+            "kind": "keyword",
+            "text": "return"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "nil"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "unless"
+          },
+          {
+            "kind": "plain",
+            "text": " oid"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "keyword",
+            "text": "end"
+          }
+        ],
+        [
+          {
+            "kind": "keyword",
+            "text": "end"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "php: variables, both comments",
+      "language": "php",
+      "code": "<?php\nfunction read($id) { // a\n  # b\n  return \"pack $id\";\n}",
+      "expected": [
+        [
+          {
+            "kind": "operator",
+            "text": "<?"
+          },
+          {
+            "kind": "plain",
+            "text": "php"
+          }
+        ],
+        [
+          {
+            "kind": "keyword",
+            "text": "function"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "function",
+            "text": "read"
+          },
+          {
+            "kind": "punctuation",
+            "text": "("
+          },
+          {
+            "kind": "plain",
+            "text": "$id"
+          },
+          {
+            "kind": "punctuation",
+            "text": ")"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "{"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "comment",
+            "text": "// a"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "comment",
+            "text": "# b"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "keyword",
+            "text": "return"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "string",
+            "text": "\"pack $id\""
+          },
+          {
+            "kind": "punctuation",
+            "text": ";"
+          }
+        ],
+        [
+          {
+            "kind": "punctuation",
+            "text": "}"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "lua: local, line comments",
+      "language": "lua",
+      "code": "-- a reader\nlocal function read(id)\n  if id == nil then return false end\nend",
+      "expected": [
+        [
+          {
+            "kind": "comment",
+            "text": "-- a reader"
+          }
+        ],
+        [
+          {
+            "kind": "keyword",
+            "text": "local"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "function"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "function",
+            "text": "read"
+          },
+          {
+            "kind": "punctuation",
+            "text": "("
+          },
+          {
+            "kind": "plain",
+            "text": "id"
+          },
+          {
+            "kind": "punctuation",
+            "text": ")"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "keyword",
+            "text": "if"
+          },
+          {
+            "kind": "plain",
+            "text": " id "
+          },
+          {
+            "kind": "operator",
+            "text": "=="
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "nil"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "then"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "return"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "false"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "end"
+          }
+        ],
+        [
+          {
+            "kind": "keyword",
+            "text": "end"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "scss: variables, mixins, nesting",
+      "language": "scss",
+      "code": "$gap: 8px;\n@mixin card { padding: $gap; }\n.list { @include card; // nested\n  color: red; }",
+      "expected": [
+        [
+          {
+            "kind": "property",
+            "text": "$gap"
+          },
+          {
+            "kind": "operator",
+            "text": ":"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "number",
+            "text": "8px"
+          },
+          {
+            "kind": "punctuation",
+            "text": ";"
+          }
+        ],
+        [
+          {
+            "kind": "keyword",
+            "text": "@mixin"
+          },
+          {
+            "kind": "plain",
+            "text": " card "
+          },
+          {
+            "kind": "punctuation",
+            "text": "{"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "property",
+            "text": "padding"
+          },
+          {
+            "kind": "operator",
+            "text": ":"
+          },
+          {
+            "kind": "plain",
+            "text": " $gap"
+          },
+          {
+            "kind": "punctuation",
+            "text": ";"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "}"
+          }
+        ],
+        [
+          {
+            "kind": "punctuation",
+            "text": "."
+          },
+          {
+            "kind": "property",
+            "text": "list"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "{"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "@include"
+          },
+          {
+            "kind": "plain",
+            "text": " card"
+          },
+          {
+            "kind": "punctuation",
+            "text": ";"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "comment",
+            "text": "// nested"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "property",
+            "text": "color"
+          },
+          {
+            "kind": "operator",
+            "text": ":"
+          },
+          {
+            "kind": "plain",
+            "text": " red"
+          },
+          {
+            "kind": "punctuation",
+            "text": ";"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "}"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "xml: tags, attributes, comments",
+      "language": "xml",
+      "code": "<?xml version=\"1.0\"?>\n<!-- a pom -->\n<project id=\"a\">\n  <name>engine</name>\n</project>",
+      "expected": [
+        [
+          {
+            "kind": "plain",
+            "text": "<?xml version=\"1.0\"?>"
+          }
+        ],
+        [
+          {
+            "kind": "comment",
+            "text": "<!-- a pom -->"
+          }
+        ],
+        [
+          {
+            "kind": "punctuation",
+            "text": "<"
+          },
+          {
+            "kind": "tag",
+            "text": "project"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "attribute",
+            "text": "id"
+          },
+          {
+            "kind": "operator",
+            "text": "="
+          },
+          {
+            "kind": "string",
+            "text": "\"a\""
+          },
+          {
+            "kind": "punctuation",
+            "text": ">"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "  "
+          },
+          {
+            "kind": "punctuation",
+            "text": "<"
+          },
+          {
+            "kind": "tag",
+            "text": "name"
+          },
+          {
+            "kind": "punctuation",
+            "text": ">"
+          },
+          {
+            "kind": "plain",
+            "text": "engine"
+          },
+          {
+            "kind": "punctuation",
+            "text": "</"
+          },
+          {
+            "kind": "tag",
+            "text": "name"
+          },
+          {
+            "kind": "punctuation",
+            "text": ">"
+          }
+        ],
+        [
+          {
+            "kind": "punctuation",
+            "text": "</"
+          },
+          {
+            "kind": "tag",
+            "text": "project"
+          },
+          {
+            "kind": "punctuation",
+            "text": ">"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "toml: tables, keys, strings",
+      "language": "toml",
+      "code": "[package]\nname = \"engine\" # the crate\nedition = 2021\npublish = false",
+      "expected": [
+        [
+          {
+            "kind": "type",
+            "text": "[package]"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "name "
+          },
+          {
+            "kind": "operator",
+            "text": "="
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "string",
+            "text": "\"engine\""
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "comment",
+            "text": "# the crate"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "edition "
+          },
+          {
+            "kind": "operator",
+            "text": "="
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "number",
+            "text": "2021"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": "publish "
+          },
+          {
+            "kind": "operator",
+            "text": "="
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "false"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "dockerfile: instructions in any case",
+      "language": "dockerfile",
+      "code": "FROM oven/bun:1 AS build\nWORKDIR /app\n# deps first\nRUN bun install\ncopy . .",
+      "expected": [
+        [
+          {
+            "kind": "keyword",
+            "text": "FROM"
+          },
+          {
+            "kind": "plain",
+            "text": " oven"
+          },
+          {
+            "kind": "operator",
+            "text": "/"
+          },
+          {
+            "kind": "plain",
+            "text": "bun"
+          },
+          {
+            "kind": "operator",
+            "text": ":"
+          },
+          {
+            "kind": "number",
+            "text": "1"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "keyword",
+            "text": "AS"
+          },
+          {
+            "kind": "plain",
+            "text": " build"
+          }
+        ],
+        [
+          {
+            "kind": "keyword",
+            "text": "WORKDIR"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "operator",
+            "text": "/"
+          },
+          {
+            "kind": "plain",
+            "text": "app"
+          }
+        ],
+        [
+          {
+            "kind": "comment",
+            "text": "# deps first"
+          }
+        ],
+        [
+          {
+            "kind": "keyword",
+            "text": "RUN"
+          },
+          {
+            "kind": "plain",
+            "text": " bun install"
+          }
+        ],
+        [
+          {
+            "kind": "keyword",
+            "text": "copy"
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "."
+          },
+          {
+            "kind": "plain",
+            "text": " "
+          },
+          {
+            "kind": "punctuation",
+            "text": "."
+          }
+        ]
+      ]
+    },
+    {
+      "name": "diff: added, removed, hunks",
+      "language": "diff",
+      "code": "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-old\n+new\n same",
+      "expected": [
+        [
+          {
+            "kind": "keyword",
+            "text": "diff --git a/x b/x"
+          }
+        ],
+        [
+          {
+            "kind": "keyword",
+            "text": "--- a/x"
+          }
+        ],
+        [
+          {
+            "kind": "keyword",
+            "text": "+++ b/x"
+          }
+        ],
+        [
+          {
+            "kind": "comment",
+            "text": "@@ -1,2 +1,2 @@"
+          }
+        ],
+        [
+          {
+            "kind": "error",
+            "text": "-old"
+          }
+        ],
+        [
+          {
+            "kind": "success",
+            "text": "+new"
+          }
+        ],
+        [
+          {
+            "kind": "plain",
+            "text": " same"
+          }
+        ]
+      ]
     }
   ]
 }

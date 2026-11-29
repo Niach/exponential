@@ -32,7 +32,7 @@
 // | `bubble-input.tsx` | Radix's `BubbleInput`/`BubbleSelect` + `isFormControl` |
 // | `slider.ts` | Radix `Slider`'s maths + keys |
 // | `image-loading-status.ts` | Radix Avatar's `useImageLoadingStatus` |
-// | `search-match.ts` | the core's `search_matches` |
+// | `search-match.ts` | the core's `search_matches`, `search_matches_fuzzy` |
 
 export * from "./style-writer"
 export * from "./portal"

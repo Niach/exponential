@@ -24,7 +24,8 @@ impl Builder<'_, '_> {
         self.style_default(index, &[("display", json!("flex")), ("flexDirection", json!("column"))]);
         self.nodes[index as usize].kind = NodeKind::Container;
         let code = str_prop(&owner.props, "code").unwrap_or("").to_string();
-        let language = str_prop(&owner.props, "language").unwrap_or("plain").to_string();
+        // #EXP-2224: no `language` = the `title`'s extension.
+        let language = crate::code::code_block_language(str_prop(&owner.props, "language"), str_prop(&owner.props, "title"));
         // #EXP-2204: `anchors` turns the numbers on and makes them pressable.
         let anchors = bool_prop(&owner.props, "anchors");
         let numbers = bool_prop(&owner.props, "lineNumbers") || anchors;
@@ -41,7 +42,9 @@ impl Builder<'_, '_> {
         // none for `plain`), so a header never stands empty beside the copy
         // button. The region's name stays `$string.codeBlock`.
         let heading = title.clone().or_else(|| (language != "plain" && !language.is_empty()).then(|| language.clone()));
-        if heading.is_some() || copyable {
+        // #EXP-2224 `header: false`: no header line (a host draws its own bar).
+        let header_on = owner.props.get("header").and_then(Value::as_bool).unwrap_or(true);
+        if header_on && (heading.is_some() || copyable) {
             let header = self.part(&owner, "header", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "justifyContent": "space-between", "gap": "$spacing.sm"}), json!({}));
             if let Some(t) = &heading {
                 let n = self.text_part(header, &owner, "title", t, "caption", "");
@@ -77,7 +80,13 @@ impl Builder<'_, '_> {
         let lines = tokenize_code(&code, &language);
         let digits = lines.len().to_string().len();
         let blocks = blame.as_ref().map(|b| crate::ci_log::blame_blocks(Some(b), lines.len()));
-        let blame_width = crate::ci_log::CODE_BLAME_WIDTH;
+        // #EXP-2224: below `sm` the compact column (avatar + age); a
+        // breakpoint change rebuilds.
+        let compact = blame.is_some() && self.ctx.breakpoint.is_none();
+        if blame.is_some() {
+            self.responsive = true;
+        }
+        let blame_width = if compact { crate::ci_log::CODE_BLAME_COMPACT_WIDTH } else { crate::ci_log::CODE_BLAME_WIDTH };
         for (i, tokens) in lines.iter().enumerate() {
             let suffix = format!(".{i}");
             let text: String = tokens.iter().map(|t| t.text.as_str()).collect();
@@ -103,14 +112,26 @@ impl Builder<'_, '_> {
             // `CodeBlock/blame` borderColor).
             if let Some(blocks) = &blocks {
                 let at = blocks[i];
-                let cell = self.part_in(row, &owner, "blame", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "width": blame_width, "flexShrink": 0, "minWidth": 0}), json!({"block": at.block, "first": at.first}), &suffix);
+                let cell = self.part_in(row, &owner, "blame", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "width": blame_width, "flexShrink": 0, "minWidth": 0}), json!({"block": at.block, "first": at.first, "compact": compact}), &suffix);
                 if at.first && at.block >= 0 {
+                    // #EXP-2224: GitHub's blame: avatar, the commit's message
+                    // (else the author) truncated, the age end-aligned; below
+                    // `sm` the avatar and the age only.
                     let entry = blame.as_ref().and_then(|b| b.get(at.block as usize)).cloned().unwrap_or(Value::Null);
-                    let author = entry.get("author").and_then(Value::as_str).unwrap_or("").to_string();
-                    let age = entry.get("age").and_then(Value::as_str).unwrap_or("").to_string();
-                    let a = self.part_in(cell, &owner, "blameAuthor", "Text", NodeKind::Leaf, json!({"flexGrow": 1, "flexShrink": 1, "minWidth": 0}), json!({"text": author, "lines": 1, "truncate": "end"}), &suffix);
-                    let _ = a;
-                    self.part_in(cell, &owner, "blameAge", "Text", NodeKind::Leaf, json!({"flexShrink": 0, "textAlign": "end"}), json!({"text": age, "lines": 1}), &suffix);
+                    let field = |k: &str| entry.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                    let (author, age, message, seed, commit) = (field("author"), field("age"), field("message"), field("seed"), field("commit"));
+                    let side = crate::ci_log::CODE_BLAME_AVATAR;
+                    let av = self.part_in(cell, &owner, "blameAvatar", "Avatar", NodeKind::Leaf, json!({"flexShrink": 0, "width": side, "height": side}), json!({"name": author, "seed": seed, "size": "sm"}), &suffix);
+                    self.default_a11y(av, "label", json!(author));
+                    if !compact {
+                        let text = if message.is_empty() { author.clone() } else { message };
+                        self.part_in(cell, &owner, "blameAuthor", "Text", NodeKind::Leaf, json!({"flexGrow": 1, "flexShrink": 1, "minWidth": 0}), json!({"text": text, "lines": 1, "truncate": "end", "commit": commit}), &suffix);
+                    }
+                    let mut age_style = json!({"flexShrink": 0, "textAlign": "end"});
+                    if compact {
+                        age_style["flexGrow"] = json!(1);
+                    }
+                    self.part_in(cell, &owner, "blameAge", "Text", NodeKind::Leaf, age_style, json!({"text": age, "lines": 1}), &suffix);
                 }
                 if at.border {
                     self.nodes[row as usize].props.insert("blameBorder".into(), Value::Bool(true));
