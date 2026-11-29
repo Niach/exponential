@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 
 #if canImport(UIKit)
@@ -22,7 +23,7 @@ struct TextLabel: UIViewRepresentable {
         var source = NSAttributedString()
         var wantedLines = 0
         var wantedBreak: NSLineBreakMode = .byWordWrapping
-        private var fitted: (source: NSAttributedString, mode: NSLineBreakMode)?
+        private var fitted: (source: NSAttributedString, mode: NSLineBreakMode, width: CGFloat)?
 
         override func layoutSubviews() {
             super.layoutSubviews()
@@ -33,12 +34,20 @@ struct TextLabel: UIViewRepresentable {
         func fitBreak() {
             let scale = window?.screen.scale ?? traitCollection.displayScale
             let fits = wantedBreak == .byTruncatingTail && TextLabel.fitsOneLine(source, width: bounds.width, scale: scale)
-            let mode: NSLineBreakMode = fits ? .byClipping : wantedBreak
-            if fitted?.source !== source || fitted?.mode != mode {
-                fitted = (source, mode)
-                attributedText = TextLabel.breaking(source, mode)
+            // #EXP-2227 (#EXP-2173 done-when): ONE truncated line cuts like
+            // CSS `text-overflow: ellipsis` and Compose: the longest start
+            // that fits with the `…`, its trailing space kept ("7m …").
+            // TextKit's own tail cut drops that space ("7m…") and cuts
+            // elsewhere, so a CI row's duration read differently on iOS.
+            let cut = !fits && wantedBreak == .byTruncatingTail && wantedLines == 1 && bounds.width > 0
+                && !source.string.contains(where: TextShaper.isNewline)
+            let mode: NSLineBreakMode = fits || cut ? .byClipping : wantedBreak
+            let width = cut ? bounds.width + 2 / max(scale, 1) : 0
+            if fitted?.source !== source || fitted?.mode != mode || fitted?.width != width {
+                fitted = (source, mode, width)
+                attributedText = cut ? TextLabel.breaking(TextLabel.tailCut(source, width: width), mode) : TextLabel.breaking(source, mode)
             }
-            let lines = fits ? 1 : wantedLines
+            let lines = fits || cut ? 1 : wantedLines
             if numberOfLines != lines { numberOfLines = lines }
             if lineBreakMode != mode { lineBreakMode = mode }
         }
@@ -291,6 +300,39 @@ extension TextLabel {
     static func fitsOneLine(_ text: NSAttributedString, width: CGFloat, scale: CGFloat) -> Bool {
         guard text.length > 0, !text.string.contains(where: TextShaper.isNewline) else { return false }
         return TextShaper.lineWidth(text) <= width + 2 / max(scale, 1) + 0.001
+    }
+
+    /// #EXP-2227: `text` cut to ONE line of `width` the way CSS
+    /// `text-overflow: ellipsis` cuts: the longest start (whole grapheme
+    /// clusters, trailing spaces kept) whose width with a `…` in the cut's
+    /// own attributes fits; nothing fits = the `…` alone. A fitting text
+    /// comes back as it is.
+    static func tailCut(_ text: NSAttributedString, width: CGFloat) -> NSAttributedString {
+        if TextShaper.lineWidth(text) <= width + 0.001 { return text }
+        let ns = text.string as NSString
+        var ends: [Int] = []
+        var i = 0
+        while i < ns.length {
+            i = NSMaxRange(ns.rangeOfComposedCharacterSequence(at: i))
+            ends.append(i)
+        }
+        func candidate(_ end: Int) -> NSAttributedString {
+            let out = NSMutableAttributedString(attributedString: text.attributedSubstring(from: NSRange(location: 0, length: end)))
+            let attrs = text.length > 0 ? text.attributes(at: max(0, min(end, text.length) - 1), effectiveRange: nil) : [:]
+            out.append(NSAttributedString(string: "\u{2026}", attributes: attrs))
+            return out
+        }
+        // CSS measures the kept spaces too: the line's full advance.
+        func advance(_ a: NSAttributedString) -> CGFloat {
+            let line = CTLineCreateWithAttributedString(a)
+            return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        }
+        var lo = 0, hi = ends.count - 1, best = -1
+        while lo <= hi {
+            let mid = (lo + hi) / 2
+            if advance(candidate(ends[mid])) <= width + 0.001 { best = mid; lo = mid + 1 } else { hi = mid - 1 }
+        }
+        return candidate(best >= 0 ? ends[best] : 0)
     }
 
     /// `text` with every paragraph's break mode set to `mode` (TextKit

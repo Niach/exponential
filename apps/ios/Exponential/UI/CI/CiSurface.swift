@@ -32,6 +32,11 @@ struct CiSurface: View {
     let tree: CardJSON
     var data: [String: CardJSON] = [:]
     var handle: CiSurfaceHandle?
+    /// #EXP-2227: the request a picture loads with (the Code tab's `rawUrl`
+    /// with the session's auth); nil = the default media policy.
+    var media: ((String) -> URLRequest?)? = nil
+    /// The media policy `media`'s requests pass (the instance's own host).
+    var mediaOptions: MediaOptions? = nil
     let onAction: (String, [String: CardJSON]?, [String: CardJSON]?) -> Void
 
     @State private var own = CiSurfaceHandle()
@@ -58,15 +63,18 @@ struct CiSurface: View {
     private func build() {
         guard model == nil else { return }
         let target = box
-        let host = ClosureHost(
-            icons: { name, size in
-                guard let resolved = AppIcons.conceptOrName(name) else { return nil }
-                return AnyView(AppIcon(resolved, size: size))
-            },
-            actions: { event in
-                target.onAction(event.name, event.context.cardObject, event.payload?.cardObject)
-            }
-        )
+        let icons: (String, CGFloat) -> AnyView? = { name, size in
+            guard let resolved = AppIcons.conceptOrName(name) else { return nil }
+            return AnyView(AppIcon(resolved, size: size))
+        }
+        let actions: (SurfaceActionEvent) -> Void = { event in
+            target.onAction(event.name, event.context.cardObject, event.payload?.cardObject)
+        }
+        let host: HostPlugin = if let media {
+            MediaSurfaceHost(icons: icons, actions: actions, media: media, mediaOptions: mediaOptions)
+        } else {
+            ClosureHost(icons: icons, actions: actions)
+        }
         guard let next = try? SurfaceModel(
             id: surfaceId,
             options: SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .dark),
@@ -79,4 +87,28 @@ struct CiSurface: View {
         target.model = next
         model = next
     }
+}
+
+/// #EXP-2227: a surface host whose pictures load through `media` (an
+/// authed request for the instance's own raw endpoint).
+@MainActor
+private final class MediaSurfaceHost: HostPlugin {
+    let icons: (String, CGFloat) -> AnyView?
+    let actions: (SurfaceActionEvent) -> Void
+    let media: (String) -> URLRequest?
+    let mediaOptions: MediaOptions?
+
+    init(
+        icons: @escaping (String, CGFloat) -> AnyView?, actions: @escaping (SurfaceActionEvent) -> Void,
+        media: @escaping (String) -> URLRequest?, mediaOptions: MediaOptions?
+    ) {
+        self.icons = icons
+        self.actions = actions
+        self.media = media
+        self.mediaOptions = mediaOptions
+    }
+
+    func icon(_ name: String, size: CGFloat) -> AnyView? { icons(name, size) }
+    func onAction(_ event: SurfaceActionEvent) { actions(event) }
+    func mediaRequest(_ src: String) -> URLRequest? { media(src) }
 }

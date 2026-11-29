@@ -10,11 +10,13 @@ public enum RepoPage {
     // MARK: - Copy and tabs (fixture `copy` / `tabs`)
 
     public enum Tab: String, CaseIterable, Sendable {
-        case pulls, runs, branches, settings
+        case code, pulls, commits, runs, branches, settings
 
         public var label: String {
             switch self {
+            case .code: "Code"
             case .pulls: "Pull requests"
+            case .commits: "Commits"
             case .runs: "Runs"
             case .branches: "Branches"
             case .settings: "Settings"
@@ -23,7 +25,7 @@ public enum RepoPage {
     }
 
     /// `tabs`, in order.
-    public static let tabs: [Tab] = [.pulls, .runs, .branches, .settings]
+    public static let tabs: [Tab] = [.code, .pulls, .commits, .runs, .branches, .settings]
 
     public enum Copy {
         public enum Provider {
@@ -282,9 +284,12 @@ public enum RepoPage {
         return "success"
     }
 
-    /// The tab a route's `tab` param opens (unknown = pulls).
-    public static func tab(_ param: String?) -> Tab {
-        param.flatMap(Tab.init(rawValue:)) ?? .pulls
+    /// The tab a route's `tab` param opens: a known tab, else Code, except
+    /// Pull requests when the repository has no commit (#EXP-2227;
+    /// `hasCommits` nil = not known yet).
+    public static func tab(_ param: String?, hasCommits: Bool? = nil) -> Tab {
+        if let tab = param.flatMap(Tab.init(rawValue:)) { return tab }
+        return hasCommits == false ? .pulls : .code
     }
 }
 

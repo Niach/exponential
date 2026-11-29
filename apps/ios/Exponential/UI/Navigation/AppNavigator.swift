@@ -104,7 +104,14 @@ enum AppRoute: Hashable {
     /// #EXP-1616 (repo-page.json): Settings › Repositories › a repo's page.
     /// #EXP-2171: also a Teams tab repository row (`tab` = its menu's Pull
     /// requests, Runs or Settings).
-    case repo(accountId: String, teamId: String, repositoryId: String, isOwner: Bool, tab: RepoPage.Tab = .pulls)
+    /// #EXP-2227: `tab` nil = `RepoPage.tab(nil, hasCommits)` (Code once a
+    /// commit exists).
+    case repo(accountId: String, teamId: String, repositoryId: String, isOwner: Bool, tab: RepoPage.Tab? = nil)
+    /// #EXP-2227 (code-view.json): phones' drill-down from the Code tab: a
+    /// folder, a file or Go to file as its own page.
+    case repoCode(accountId: String, repo: RepoCodeRepo, route: CodeView.Route)
+    /// #EXP-2227: History of a path opened from a pushed Code page.
+    case repoCommits(accountId: String, repo: RepoCodeRepo, ref: String, path: String)
     /// #EXP-2171 (repo-page.json NEW › REPOSITORY): New › Repository's page.
     case newRepository(accountId: String, teamId: String)
     case invite(token: String)
@@ -120,7 +127,7 @@ enum AppRoute: Hashable {
     var phonePage: Chats.Shell.Page? {
         switch self {
         case .board: .board
-        case .teamSettings, .teamSettingsSection, .prompt, .skill, .mcpActivity, .repo: .teamSettings
+        case .teamSettings, .teamSettingsSection, .prompt, .skill, .mcpActivity, .repo, .repoCode, .repoCommits: .teamSettings
         case .devices: .devices
         case .serverDetail, .voiceSettings, .notificationSettings, .securitySettings, .assistantSettings,
              .syncDebug, .about, .thirdPartyLicenses: .settingsPage
@@ -1572,7 +1579,13 @@ extension MainNavigator {
                 .environment(\.accountId, accountId)
         case let .repo(accountId, teamId, repositoryId, isOwner, tab):
             RepoPageView(teamId: teamId, repositoryId: repositoryId, isOwner: isOwner, initialTab: tab)
-                .id("\(repositoryId)/\(tab.rawValue)")
+                .id("\(repositoryId)/\(tab?.rawValue ?? "")")
+                .environment(\.accountId, accountId)
+        case let .repoCode(accountId, repo, route):
+            RepoCodeScreen(repo: repo, route: route)
+                .environment(\.accountId, accountId)
+        case let .repoCommits(accountId, repo, ref, path):
+            RepoCommitsScreen(repo: repo, ref: ref, path: path)
                 .environment(\.accountId, accountId)
         case let .newRepository(accountId, teamId):
             NewRepositoryPage(teamId: teamId) { createdId in
