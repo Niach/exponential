@@ -223,9 +223,10 @@ mod linux {
             return;
         }
         println!("probe ... ok");
-        let tests: [(&str, fn()); 6] = [
+        let tests: [(&str, fn()); 7] = [
             ("nothing_of_the_owner_is_reachable", nothing_of_the_owner_is_reachable),
             ("the_network_is_public_plus_the_allowed_hosts", the_network_is_public_plus_the_allowed_hosts),
+            ("the_mcp_stand_in_reaches_its_named_ports_alone", the_mcp_stand_in_reaches_its_named_ports_alone),
             ("the_acp_pipes_work_and_a_signal_ends_it", the_acp_pipes_work_and_a_signal_ends_it),
             ("a_bind_of_the_home_is_refused", a_bind_of_the_home_is_refused),
             ("a_link_is_never_bound", a_link_is_never_bound),
@@ -303,6 +304,28 @@ mod linux {
         checked(&out, &err, code);
     }
 
+    /// The device's MCP gateway at [`member_space::net::LOOPBACK_ADDR`]: the
+    /// ports the session's MCP URLs name, on the host's loopback, and nothing
+    /// else of the host (another loopback port, a LAN address) at any address.
+    fn the_mcp_stand_in_reaches_its_named_ports_alone() {
+        let world = World::new("mcp");
+        let (own, gateway) = lan();
+        let named = answering("127.0.0.1:0");
+        let other = answering("127.0.0.1:0");
+        let wide = answering("0.0.0.0:0");
+        // Named too, but listening on the LAN address alone.
+        let lan_only = answering(&format!("{own}:0"));
+        let mut plan = world.plan();
+        plan.loopback = vec![named, lan_only];
+        let args: Vec<String> = ["mcp", &named.to_string(), &other.to_string(), &wide.to_string(), &lan_only.to_string(), &own.to_string(), &gateway.to_string()]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let spec = world.spec(&plan, &args);
+        let (code, out, err) = finish(launch(&spec, "ping\n"));
+        checked(&out, &err, code);
+    }
+
     fn the_acp_pipes_work_and_a_signal_ends_it() {
         let world = World::new("pipes");
         let spec = world.spec(&world.plan(), &["echo".to_string()]);
@@ -366,6 +389,7 @@ mod linux {
         match args[0].as_str() {
             "files" => files(&args[1..]),
             "net" => net(&args[1..]),
+            "mcp" => mcp(&args[1..]),
             "echo" => echo(),
             other => panic!("{other}"),
         }
@@ -523,6 +547,31 @@ mod linux {
             check(&format!("{what} ({addr})"), !hello(addr));
         }
         check("a LAN name does not resolve", ("nas.local", 80).to_socket_addrs().is_err());
+        println!("done");
+    }
+
+    fn mcp(args: &[String]) {
+        use member_space::net::{DNS_ADDR, INSTANCE_ADDR, LOOPBACK_ADDR, SPACE_ADDR};
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+        let port = |at: usize| -> u16 { args[at].parse().unwrap() };
+        let (named, other, wide, lan_only) = (port(0), port(1), port(2), port(3));
+        let own: Ipv4Addr = args[4].parse().unwrap();
+        let gateway: Ipv4Addr = args[5].parse().unwrap();
+        check("a named port is reachable through the stand-in", hello((LOOPBACK_ADDR, named).into()));
+        check("the named port is the stand-in's alone (127.0.0.1)", !hello(([127, 0, 0, 1], named).into()));
+        let everywhere = [LOOPBACK_ADDR, Ipv4Addr::LOCALHOST, Ipv4Addr::UNSPECIFIED, SPACE_ADDR, DNS_ADDR, INSTANCE_ADDR, own, gateway];
+        for (what, port) in [("another loopback port", other), ("a port open on every address", wide)] {
+            for ip in everywhere {
+                check(&format!("{what} through {ip}:{port}"), !hello((ip, port).into()));
+            }
+        }
+        check("a named port on the LAN address alone, through the stand-in", !hello((LOOPBACK_ADDR, lan_only).into()));
+        check("a named port on the LAN address alone, at that address", !hello((own, lan_only).into()));
+        check("the stand-in over UDP", std::net::UdpSocket::bind("0.0.0.0:0").is_ok_and(|socket| {
+            let _ = socket.set_read_timeout(Some(Duration::from_secs(2)));
+            socket.send_to(b"x", (LOOPBACK_ADDR, named)).is_ok() && socket.recv(&mut [0u8; 8]).is_err()
+        }));
         println!("done");
     }
 
