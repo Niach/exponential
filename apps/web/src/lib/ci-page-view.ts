@@ -172,9 +172,9 @@ const filtered = (filter: CiRunFilter) => filter.status !== `all` || filter.repo
 // ── Pull requests ─────────────────────────────────────────────────────────
 
 /** One PR (or branch): its rolled-up status, the deciding run's line and,
- *  wide, the merge queue pill; a press opens that run. (#EXP-2214: the runs
- *  do not fold under it: genUI's foldable Row drops its leading and trailing
- *  slots, see the issue filed for it.) */
+ *  wide, the merge queue pill; a press opens that run, and its runs fold
+ *  under it as compact rows (#EXP-2216: a foldable Row keeps its leading and
+ *  trailing slots). */
 function subjectRow(row: CiSubjectRow, phone: boolean): NestedNode {
   const id = `${CI_PAGE_TEST_IDS.prRow}.${row.id}`
   const trailing: NestedNode | null = phone
@@ -192,11 +192,19 @@ function subjectRow(row: CiSubjectRow, phone: boolean): NestedNode {
       subtitle: phone ? row.phoneSubtitle : row.subtitle,
       ...(phone ? { meta: row.meta } : {}),
       pressable: true,
+      open: false,
     },
     slots: {
       leading: { id: `${id}.glyph`, component: `Icon`, props: { name: row.glyph, tone: row.tone, size: `sm` } },
       ...(trailing ? { trailing } : {}),
     },
+    children: row.runs.map((run) => ({
+      id: `${id}.run.${run.id}`,
+      component: `Row`,
+      props: { title: run.workflow, meta: run.phoneMeta, density: `compact`, pressable: true },
+      slots: { leading: { id: `${id}.run.${run.id}.glyph`, component: `Icon`, props: { name: run.glyph, tone: run.tone, size: `sm` } } },
+      on: openRun(run.id),
+    })),
     on: openRun(row.runId),
   }
 }

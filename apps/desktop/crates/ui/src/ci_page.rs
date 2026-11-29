@@ -204,11 +204,11 @@ fn filtered(filter: &CiRunFilter) -> bool {
 // ── Pull requests ─────────────────────────────────────────────────────────
 
 /// One PR (or branch): its rolled-up status, the deciding run's line and,
-/// wide, the merge queue pill; a press opens that run (#EXP-2214: no folded
-/// runs, genUI's foldable Row drops its leading and trailing slots).
+/// wide, the merge queue pill; a press opens that run, and its runs fold
+/// under it as compact rows (#EXP-2216).
 fn subject_row(row: &CiSubjectRow, phone: bool) -> Value {
     let id = format!("{}.{}", model::test_id("prRow"), row.id);
-    let mut props = json!({"title": row.title, "subtitle": if phone { &row.phone_subtitle } else { &row.subtitle }, "pressable": true});
+    let mut props = json!({"title": row.title, "subtitle": if phone { &row.phone_subtitle } else { &row.subtitle }, "pressable": true, "open": false});
     if let Some(identifier) = &row.identifier {
         props["identifier"] = json!(identifier);
     }
@@ -223,7 +223,20 @@ fn subject_row(row: &CiSubjectRow, phone: bool) -> Value {
         }
         slots["trailing"] = hstack(&format!("{id}.trailing"), trailing);
     }
-    json!({"id": id, "component": "Row", "props": props, "slots": slots, "on": open_run(&row.run_id)})
+    let runs: Vec<Value> = row
+        .runs
+        .iter()
+        .map(|run| {
+            json!({
+                "id": format!("{id}.run.{}", run.id),
+                "component": "Row",
+                "props": {"title": run.workflow, "meta": run.phone_meta, "density": "compact", "pressable": true},
+                "slots": {"leading": glyph(&format!("{id}.run.{}.glyph", run.id), run.glyph, run.tone)},
+                "on": open_run(&run.id),
+            })
+        })
+        .collect();
+    json!({"id": id, "component": "Row", "props": props, "slots": slots, "children": runs, "on": open_run(&row.run_id)})
 }
 
 fn subject_sections(id: &str, groups: &[CiSubjectGroup], phone: bool, empty: &str) -> Value {

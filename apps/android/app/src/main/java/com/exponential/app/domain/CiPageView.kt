@@ -196,8 +196,8 @@ object CiPageView {
     // ── Pull requests ─────────────────────────────────────────────────
 
     /** One PR (or branch): its rolled-up status, the deciding run's line
-     *  and, wide, the merge queue pill; a press opens that run (#EXP-2214:
-     *  the runs do not fold under it, genUI's foldable Row drops its slots). */
+     *  and, wide, the merge queue pill; a press opens that run, and its runs
+     *  fold under it as compact rows (#EXP-2216). */
     private fun subjectRow(row: CiPage.SubjectRow, phone: Boolean): JsonObject {
         val id = "${ids.PR_ROW}.${row.id}"
         val trailing = if (phone) {
@@ -217,6 +217,17 @@ object CiPageView {
             put("subtitle", if (phone) row.phoneSubtitle else row.subtitle)
             if (phone) put("meta", row.meta)
             put("pressable", true)
+            put("open", false)
+        }, children = row.runs.map { run ->
+            node("$id.run.${run.id}", "Row", {
+                put("title", run.workflow)
+                put("meta", run.phoneMeta)
+                put("density", "compact")
+                put("pressable", true)
+            }) {
+                putJsonObject("slots") { put("leading", icon("$id.run.${run.id}.glyph", run.glyph.wire, run.tone)) }
+                openRun(run.id)
+            }
         }) {
             putJsonObject("slots") {
                 put("leading", icon("$id.glyph", row.glyph.wire, row.tone))
