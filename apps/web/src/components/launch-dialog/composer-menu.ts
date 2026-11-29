@@ -78,15 +78,16 @@ export function computerUseOffered(
 }
 /** #FEED-316 (`computerUse.sendCases`): the `computerUse` key a send
  *  carries. A Temporary session's start only ever opts out (omitted =
- *  follows the switch); a message to an agent carries the turn's pick both
- *  ways; no row = no key. */
+ *  follows the switch); a message to an agent carries its pick only where
+ *  it differs from the conversation's `seed`; no row = no key. */
 export function computerUseSendKey(
   target: `temporary` | `agent`,
   offered: boolean,
-  on: boolean
+  on: boolean,
+  seed: boolean | null = null
 ): boolean | undefined {
   if (!offered) return undefined
-  if (target === `agent`) return on
+  if (target === `agent`) return on === (seed ?? false) ? undefined : on
   return on ? undefined : false
 }
 

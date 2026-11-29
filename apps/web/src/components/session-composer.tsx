@@ -331,17 +331,20 @@ function useAgentMcpPick({
 
 /** #FEED-316 (composer-menu.json `conditions.computerUsePick`): an agent
  *  chat's Computer use toggle, offered off the agent's device (its
- *  conversation's, else the agent row's). It starts ON for each chat; every
- *  send carries the pick (`computerUseSendKey`), the turn's, which the roots
- *  the agent starts for it inherit. null off an agent chat. */
+ *  conversation's, else the agent row's), seeded from the conversation's
+ *  `computerUse` (none yet = off); a pick that differs rides the next send
+ *  (`computerUseSendKey`) and the roots the agent then starts inherit it.
+ *  null off an agent chat. */
 function useAgentComputerUse({
   enabled,
   deviceId,
   chatKey,
+  seed,
 }: {
   enabled: boolean
   deviceId: string | null
   chatKey: string | null
+  seed: boolean
 }): { binding: ComposerComputerUseBinding; sendKey: boolean | undefined } | null {
   const lookup = enabled ? deviceId : null
   const { data: rows } = useLiveQuery(
@@ -351,13 +354,16 @@ function useAgentComputerUse({
         : undefined,
     [lookup]
   )
-  const [on, setOn] = useState(true)
-  useEffect(() => setOn(true), [chatKey])
+  const [picked, setPicked] = useState<boolean | null>(null)
+  useEffect(() => setPicked(null), [chatKey])
+  // A sent pick the synced row now holds is the seed again.
+  useEffect(() => setPicked((current) => (current === seed ? null : current)), [seed])
   if (!enabled) return null
   const available = ((rows ?? []) as Parameters<typeof computerUseOffered>[0][]).some((row) => computerUseOffered(row))
+  const on = picked ?? seed
   return {
-    binding: { on, available, onChange: setOn },
-    sendKey: computerUseSendKey(`agent`, available, on),
+    binding: { on, available, onChange: setPicked },
+    sendKey: computerUseSendKey(`agent`, available, on, seed),
   }
 }
 
@@ -545,6 +551,7 @@ export function SessionComposer({
     enabled: surface === `agent`,
     deviceId: row?.deviceId ?? chatAgent?.deviceId ?? null,
     chatKey: sessionId ?? agentRowId,
+    seed: row?.computerUse ?? false,
   })
   // A picked prompt's body (`prompts.get`, the only body path) REPLACES the
   // `/name` draft the menu was open on, to be edited and sent.

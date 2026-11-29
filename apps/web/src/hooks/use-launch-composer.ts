@@ -26,7 +26,7 @@ import {
   type ComposerAgentRowState,
 } from "@exp/domain-contract/composer-agent-row"
 import { issueCollection, sessionCollection } from "@/lib/collections"
-import { useTeamAgentRows } from "@/hooks/use-agent-row"
+import { useMyAgentConversation, useTeamAgentRows } from "@/hooks/use-agent-row"
 import {
   chatRepoOptions,
   defaultChatRepoId,
@@ -633,14 +633,22 @@ export function useLaunchComposer({
   })
   const { device } = launch
   // #FEED-316 (composer-menu.json `conditions.computerUsePick`): a message to
-  // an agent carries THE toggle's pick, offered off the agent's own device;
-  // it starts ON whenever the recipient changes.
+  // an agent carries THE toggle's pick, offered off the agent's own device,
+  // seeded from the viewer's conversation with it (none yet = off); only a
+  // pick that differs from the seed rides.
   const recipientDevice = recipient?.deviceId
     ? (devices ?? []).find((candidate) => candidate.deviceId === recipient.deviceId)
     : undefined
   const agentComputerUseAvailable = computerUseOffered(recipientDevice)
-  const [agentComputerUse, setAgentComputerUse] = useState(true)
-  useEffect(() => setAgentComputerUse(true), [recipient?.id])
+  const agentChat = useMyAgentConversation(recipient?.id ?? null, me)
+  const agentComputerUseSeed = agentChat?.computerUse ?? false
+  const [agentComputerUsePick, setAgentComputerUse] = useState<boolean | null>(null)
+  useEffect(() => setAgentComputerUse(null), [recipient?.id])
+  useEffect(
+    () => setAgentComputerUse((current) => (current === agentComputerUseSeed ? null : current)),
+    [agentComputerUseSeed]
+  )
+  const agentComputerUse = agentComputerUsePick ?? agentComputerUseSeed
   // EXP-836: a play button can name a machine the composer cannot start on.
   const deviceRequestNote = useMemo(() => {
     const requested = launch.unavailableRequestId
@@ -818,7 +826,7 @@ export function useLaunchComposer({
         repoId,
         issuesRepoId: spansRepos ? repoId : undefined,
         agentId: recipient?.id ?? null,
-        agentComputerUse: computerUseSendKey(`agent`, agentComputerUseAvailable, agentComputerUse),
+        agentComputerUse: computerUseSendKey(`agent`, agentComputerUseAvailable, agentComputerUse, agentComputerUseSeed),
         issueIdentifiers: checkedIssues.map((issue) => issue.identifier),
         ...(toAssistant && teams
           ? { scopeTeamIds: teams.picked }

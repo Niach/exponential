@@ -160,6 +160,6 @@ describe.each(fixture.computerUse.offered)(`computerUse.offered: $name`, (row) =
 // #FEED-316: the key a send carries (composer-menu.json `computerUse.sendCases`).
 describe.each(fixture.computerUse.sendCases)(`computerUse.sendCases: $name`, (row) => {
   it(`carries ${String(row.expected)}`, () => {
-    expect(computerUseSendKey(row.target as `temporary` | `agent`, row.offered, row.on) ?? null).toBe(row.expected)
+    expect(computerUseSendKey(row.target as `temporary` | `agent`, row.offered, row.on, row.seed) ?? null).toBe(row.expected)
   })
 })
