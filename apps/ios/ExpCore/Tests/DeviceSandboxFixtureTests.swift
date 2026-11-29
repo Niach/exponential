@@ -28,7 +28,7 @@ final class DeviceSandboxFixtureTests: XCTestCase {
         let copy = try XCTUnwrap(f["copy"] as? Object)
         let c = DeviceSandbox.Copy.self
         let ours: [String: String] = [
-            "toggle": c.toggle, "hosts": c.hosts, "hostsPlaceholder": c.hostsPlaceholder, "hostInvalid": c.hostInvalid,
+            "toggle": c.toggle, "doctorLabel": c.doctorLabel, "hosts": c.hosts, "hostsPlaceholder": c.hostsPlaceholder, "hostInvalid": c.hostInvalid,
             "sessionChip": c.sessionChip, "offTitle": c.offTitle, "offBody": c.offBody, "offConfirm": c.offConfirm,
             "shareTitle": c.shareTitle, "shareBody": c.shareBody, "shareConfirm": c.shareConfirm, "unavailable": c.unavailable,
             "computerUseOff": c.computerUseOff, "noToken": c.noToken, "rolloutTitle": c.rolloutTitle, "rolloutBody": c.rolloutBody,
@@ -42,7 +42,8 @@ final class DeviceSandboxFixtureTests: XCTestCase {
         XCTAssertEqual(DeviceSandbox.Copy.sessionChip(device: "unraid"), "Sandboxed on unraid")
         XCTAssertEqual(DeviceSandbox.sharePrompt(team: "Acme").title, "Share with Acme?")
         XCTAssertEqual(DeviceSandbox.offPrompt().actions.last?.role, .destructive)
-        XCTAssertEqual(DeviceReadiness.labels[DeviceSandbox.doctorKey], DeviceSandbox.Copy.toggle)
+        XCTAssertEqual(DeviceReadiness.labels[DeviceSandbox.doctorKey], DeviceSandbox.Copy.doctorLabel)
+        XCTAssertEqual(DeviceSandbox.Copy.doctorLabel, "Sandbox support")
     }
 
     func testSandboxedCases() throws {

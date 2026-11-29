@@ -16,6 +16,8 @@ public enum DeviceSandbox {
     /// Fixture `copy`.
     public enum Copy {
         public static let toggle = "Sandbox"
+        /// The doctor row of `doctorKey` (device-doctor.json `labels.sandbox`).
+        public static let doctorLabel = "Sandbox support"
         public static let hosts = "Allowed hosts"
         public static let hostsPlaceholder = "host:port"
         public static let hostInvalid = "Use host:port on the local network"

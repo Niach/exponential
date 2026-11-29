@@ -2,24 +2,19 @@ import ExpCore
 import SwiftUI
 
 // THE tag of a device card (web my-machines.tsx `Shared`, device-sandbox.tsx
-// `TAG_CLASS`): a hairline border, 10pt text, a small radius, never a filled
-// pill. #EXP-2231 (device-sandbox.json UI ×4): the sandbox badge wears it,
-// muted with the shield when sandboxed, the warning tone else; the session
-// header's chip is the same look one size up.
+// `DEVICE_TAG_CLASS`): a hairline border, a small radius, never a filled
+// pill. #EXP-2231 (device-sandbox.json THE BADGE): ONE size everywhere (web
+// `h-5 text-xs`, 12pt icons): the Shared tag, the sandbox badge (muted with
+// the shield when sandboxed, the warning tone else) and the session header's
+// chip all wear it.
 
 public enum DeviceTagTokens {
-    public static let height: CGFloat = 16
-    public static let font: CGFloat = 10
-    public static let icon: CGFloat = 10
+    public static let height: CGFloat = 20
+    public static let font: CGFloat = 12
+    public static let icon: CGFloat = 12
     public static let radius: CGFloat = 4
-    public static let hPadding: CGFloat = 4
-    public static let gap: CGFloat = 2
-    /// The session chip: one size up (web `h-5 text-xs`, a 14pt shield).
-    public static let chipHeight: CGFloat = 20
-    public static let chipFont: CGFloat = 12
-    public static let chipIcon: CGFloat = 14
-    public static let chipHPadding: CGFloat = 6
-    public static let chipGap: CGFloat = 4
+    public static let hPadding: CGFloat = 6
+    public static let gap: CGFloat = 4
 }
 
 public struct DeviceTag: View {
@@ -91,7 +86,7 @@ public struct SandboxBadgeTag: View {
     }
 }
 
-/// #EXP-2231: a sandboxed session's header chip: THE tag one size up, the
+/// #EXP-2231: a sandboxed session's header chip: THE tag, same size, the
 /// shield then `copy.sessionChip`. `compact` (a phone's short header) shows
 /// only the shield, the text its accessibility label, so the title keeps its
 /// room.
@@ -111,18 +106,18 @@ public struct SandboxSessionChip: View {
 
     public var body: some View {
         let text = DeviceSandbox.Copy.sessionChip(device: device)
-        HStack(spacing: DeviceTagTokens.chipGap) {
-            AppIcon(DeviceSandbox.shieldIcon, size: DeviceTagTokens.chipIcon)
+        HStack(spacing: DeviceTagTokens.gap) {
+            AppIcon(DeviceSandbox.shieldIcon, size: DeviceTagTokens.icon)
             if !compact {
                 Text(text)
-                    .font(.exp(size: DeviceTagTokens.chipFont))
+                    .font(.exp(size: DeviceTagTokens.font))
                     .lineLimit(1)
             }
         }
         .fixedSize()
         .foregroundStyle(DeviceTag.foreground(.muted))
-        .padding(.horizontal, compact ? 0 : DeviceTagTokens.chipHPadding)
-        .frame(height: DeviceTagTokens.chipHeight)
+        .padding(.horizontal, compact ? 0 : DeviceTagTokens.hPadding)
+        .frame(height: DeviceTagTokens.height)
         .overlay(
             RoundedRectangle(cornerRadius: DeviceTagTokens.radius)
                 .strokeBorder(compact ? Color.clear : DeviceTag.border(.muted), lineWidth: 1)

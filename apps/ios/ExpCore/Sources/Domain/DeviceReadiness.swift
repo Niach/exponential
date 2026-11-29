@@ -181,7 +181,7 @@ public enum DeviceReadiness {
         "wake": "Wake word",
         "disk": "Disk",
         "member_space": "Members' Assistants",
-        "sandbox": "Sandbox",
+        "sandbox": DeviceSandbox.Copy.doctorLabel,
     ]
 
     /// Fixture `states`; an unknown state is a muted dash.
