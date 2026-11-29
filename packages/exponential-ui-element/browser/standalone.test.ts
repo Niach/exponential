@@ -37,7 +37,7 @@ const page = \`<!doctype html><html lang="en"><head><meta charset="utf-8"><title
   el.apply({ version: "1.0", createSurface: { surfaceId: "s1", catalogId: "https://ui.exponential.at/catalogs/core/v1" } })
   el.apply({ version: "1.0", updateComponents: { surfaceId: "s1", components: [
     { id: "root", component: "Box", children: ["hi", "go", "docs", "router", "js", "cam"] },
-    { id: "hi", component: "Text", text: { path: "/name" } },
+    { id: "hi", component: "Text", text: { "@path": "/name" } },
     { id: "go", component: "Button", label: "Go" },
     { id: "docs", component: "Link", label: "Docs", href: "https://ui.exponential.at/docs", external: true },
     { id: "router", component: "Link", label: "Router", href: "http://192.168.1.1/admin", external: true },
