@@ -7,7 +7,7 @@ import fixture from "../fixtures/repo-page.json" with { type: "json" }
 
 export const REPO_PAGE_COPY = fixture.copy
 export const REPO_TABS = fixture.tabs as ReadonlyArray<{ id: RepoTab; label: string }>
-export type RepoTab = `pulls` | `runs` | `branches` | `settings`
+export type RepoTab = `code` | `pulls` | `commits` | `runs` | `branches` | `settings`
 
 export interface RepoPr {
   id: string
@@ -118,7 +118,10 @@ export function repoChecksRollup(prs: readonly RepoPr[]): string | null {
   return `success`
 }
 
-/** The tab a route's `tab` search param opens (unknown = pulls). */
-export function repoTab(param: string | null | undefined): RepoTab {
-  return REPO_TABS.some((tab) => tab.id === param) ? (param as RepoTab) : `pulls`
+/** The tab a route's `tab` search param opens: a known tab, else Code,
+ *  except Pull requests when the repository has no commit (#EXP-2227;
+ *  `hasCommits` null = not known yet). */
+export function repoTab(param: string | null | undefined, hasCommits: boolean | null = null): RepoTab {
+  if (REPO_TABS.some((tab) => tab.id === param)) return param as RepoTab
+  return hasCommits === false ? `pulls` : `code`
 }
