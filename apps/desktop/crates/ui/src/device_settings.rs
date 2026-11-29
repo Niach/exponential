@@ -497,6 +497,8 @@ impl DeviceSettingsView {
                 is_default: None,
                 update_requested_at: None,
                 runner: None,
+                sandbox: false,
+                sandbox_hosts: Vec::new(),
                 created_at: None,
                 updated_at: None,
             });

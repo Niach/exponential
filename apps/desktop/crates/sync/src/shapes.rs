@@ -492,6 +492,9 @@ pub const SHAPES: [ShapeSpec; 40] = [
             // #EXP-1943: a call session's call (the call card + call view;
             // jsonb, null = not a call). `heal_missing_columns` ALTERs it on.
             "voice_call",
+            // #EXP-2231 (device-sandbox.json): runs in its device's sandbox
+            // (decided at start). `heal_missing_columns` ALTERs it on.
+            "sandboxed",
             "created_at",
             "updated_at",
         ],
@@ -724,6 +727,11 @@ pub const SHAPES: [ShapeSpec; 40] = [
             // #EXP-1617: the CI runner settings ({enabled, labels, slots,
             // timeoutMin}, NULL = not a runner); healed onto old stores.
             "runner",
+            // #EXP-2231 (device-sandbox.json): the sandbox switch and the
+            // owner's host allowlist (`sandbox_decided_at` stays server-only);
+            // `heal_missing_columns` ALTERs them onto existing store tables.
+            "sandbox",
+            "sandbox_hosts",
             "created_at",
             "updated_at",
         ],
@@ -1509,6 +1517,8 @@ mod tests {
                 "is_default",
                 "update_requested_at",
                 "runner",
+                "sandbox",
+                "sandbox_hosts",
                 "created_at",
                 "updated_at",
             ]
