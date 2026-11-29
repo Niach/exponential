@@ -267,7 +267,10 @@ export async function githubFetch(
   const method = (init.method ?? `GET`).toUpperCase()
   const budgetKey = githubBudgetKey(tokenFromHeaders(init.headers))
   const conditional = method === `GET` && init.body === undefined
-  const etagKey = `${budgetKey}|${init.headers?.[`x-github-api-version`] ?? ``}|${url}`
+  // #EXP-2225: the media type is part of the answer (JSON contents vs raw
+  // bytes of the same URL), and only JSON bodies are kept for a 304: a
+  // binary body read as text would come back corrupted.
+  const etagKey = `${budgetKey}|${init.headers?.[`x-github-api-version`] ?? ``}|${init.headers?.accept ?? ``}|${url}`
 
   for (let attempt = 0; ; attempt++) {
     const cached = conditional ? etagGet(etagKey) : undefined
@@ -293,7 +296,8 @@ export async function githubFetch(
     if (verdict.kind === `ok`) {
       if (conditional && res.status === 200) {
         const etag = header(res, `etag`)
-        if (etag && typeof res.clone === `function`) {
+        const textual = !/raw|\.sha\b/i.test(init.headers?.accept ?? ``)
+        if (etag && textual && typeof res.clone === `function`) {
           const body = await peekText(res)
           etagSet(etagKey, { etag, body, headers: [...res.headers.entries()] })
         }

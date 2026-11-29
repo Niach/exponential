@@ -49,6 +49,7 @@ import {
   type ForgeRepo,
 } from "@/lib/ecode/forge"
 import { checkFromGithubStatus } from "@/lib/ecode/github-status"
+import { createGithubCodeReads } from "@/lib/ecode/forge-github-code"
 
 /** The pipeline's workflow file (#EXP-1708 ships it into the repo). */
 export const GITHUB_TRAIN_WORKFLOW = `train.yml`
@@ -69,6 +70,7 @@ export function setGithubForgeDepsForTests(next: {
   tokenFor = next
     ? async () => next.token ?? null
     : resolveToken
+  githubCodeReads.resetForTests()
 }
 
 /** The stub behind the `integrations/github-pr` calls (tests only). */
@@ -145,7 +147,7 @@ export function forgeFileOf(file: PullFile): ForgeFile {
 async function call(
   repo: ForgeRepo,
   path: string,
-  init: { method?: string; body?: unknown } = {}
+  init: { method?: string; body?: unknown; accept?: string } = {}
 ): Promise<{ res: Response; token: string | null }> {
   const token = await tokenOf(repo)
   const res = await githubFetch(
@@ -157,6 +159,7 @@ async function call(
         // (GITHUB_TOKEN), like every github-pr read.
         ...githubApiHeaders(token || ((init.method ?? `GET`) === `GET` ? process.env.GITHUB_TOKEN : undefined) || undefined),
         ...(init.body !== undefined ? { "content-type": `application/json` } : {}),
+        ...(init.accept ? { accept: init.accept } : {}),
       },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
     },
@@ -164,6 +167,27 @@ async function call(
   )
   return { res, token }
 }
+
+/** #EXP-2225: the code reads over the same transport (GraphQL POSTs are
+ *  reads too: they fall back to GITHUB_TOKEN like a GET). */
+export const githubCodeReads = createGithubCodeReads({
+  call: async (repo, path, init = {}) => {
+    if (path === `/graphql`) {
+      const token = (await tokenOf(repo)) || process.env.GITHUB_TOKEN
+      if (!token) throw new ForgeError(403, `The GitHub App has no access to ${repo.fullName}`)
+      return githubFetch(
+        path,
+        {
+          method: `POST`,
+          headers: { ...githubApiHeaders(token), "content-type": `application/json` },
+          body: JSON.stringify(init.body),
+        },
+        deps
+      )
+    }
+    return (await call(repo, path, init)).res
+  },
+})
 
 function branchPath(branch: string): string {
   return branch.split(`/`).map(encodeURIComponent).join(`/`)
@@ -193,6 +217,7 @@ export const githubForge: Forge & {
 } = {
   kind: `github`,
   capabilities: capabilityValues.filter((capability) => supports(`github`, capability)),
+  ...githubCodeReads,
 
   async openPullRequest(repo, { head, base, title, body, draft }) {
     const token = await requireToken(repo)

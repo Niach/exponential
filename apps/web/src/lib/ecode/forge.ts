@@ -12,6 +12,16 @@ import type {
   TrainPipelineOutcome,
 } from "@exp/domain-contract/merge-train"
 import type { Capability, ForgeReason, Mergeability, Provider } from "@exp/ecode"
+import type {
+  CodeBlame,
+  CodeFiles,
+  CodeLastCommits,
+  CodeLog,
+  CodeRefs,
+  CodeTree,
+  ForgeBlob,
+  ObjectSha,
+} from "@/lib/ecode/code-types"
 
 /** The repository a forge call is about (a `repositories` row). */
 export interface ForgeRepo {
@@ -235,6 +245,39 @@ export interface Forge {
   /** Close a PR whose commits landed through the train, with a comment
    *  naming the commit (the forge shows Closed; Exponential shows Merged). */
   closeAsLanded(repo: ForgeRepo, args: { number: number; sha: string; base: string }): Promise<void>
+  // ── code reads (#EXP-2225 GitHub, #EXP-2226 eCode; types: code-types.ts) ──
+  // Every read takes a COMMIT sha (`resolveRef` first): its answer is then
+  // immutable and `code-reads.ts` caches it by object sha. Membership is the
+  // caller's (resolveTeamAccess); a forge never sees a ref name it must trust.
+  /** The repo's branches and tags. */
+  refs(repo: ForgeRepo): Promise<CodeRefs>
+  /** A branch, tag or (abbreviated) sha → its commit sha, null = no such ref. */
+  resolveRef(repo: ForgeRepo, ref: string): Promise<ObjectSha | null>
+  /** The entries directly in folder `path` ('' = root), null = no such folder. */
+  tree(repo: ForgeRepo, args: { commit: ObjectSha; path: string }): Promise<CodeTree | null>
+  /** Every file path at `commit` (Go to file; tRPC `repositories.files`). */
+  listPaths(repo: ForgeRepo, args: { commit: ObjectSha }): Promise<CodeFiles>
+  /** A file's bytes (any content, not only UTF-8), null = no such file.
+   *  `sha`/`size` = the entry as `tree` listed it (lets the forge fetch by
+   *  object id); above `CODE_BLOB_MAX_BYTES` throws ForgeError 413. */
+  blob(
+    repo: ForgeRepo,
+    args: { commit: ObjectSha; path: string; sha?: ObjectSha | null; size?: number | null }
+  ): Promise<ForgeBlob | null>
+  /** The last commit touching each of `entries` (names in folder `path`) and
+   *  the folder itself, at `commit`. GitHub: ONE batched call per folder. */
+  lastCommits(
+    repo: ForgeRepo,
+    args: { commit: ObjectSha; path: string; entries: readonly string[] }
+  ): Promise<CodeLastCommits>
+  /** The commits touching `path` ('' = the whole repo), newest first. */
+  log(
+    repo: ForgeRepo,
+    args: { commit: ObjectSha; path: string; cursor?: string | null; limit: number }
+  ): Promise<CodeLog>
+  /** A file's blame at `commit`, null = no such file. */
+  blame(repo: ForgeRepo, args: { commit: ObjectSha; path: string }): Promise<CodeBlame | null>
+
   /** A repo without the pipeline: the forge's own squash merge, one PR at a
    *  time (serialized, untested, unresolved). `expectedHead` guards a push. */
   squashMerge(
