@@ -477,6 +477,7 @@ export function formatMigrationReport(report: MigrationReport): string {
     line(header),
     ...rows.map(line),
     `Electric re-sends ${report.electric.rows} rows, ${report.electric.bytes} bytes${report.mode === `dry-run` ? ` (on --apply)` : ``}`,
+    ...Object.entries(report.columns).filter(([, c]) => !c.synced).map(([name]) => `  ${name}: not synced (outside its shape's column allowlist): Electric re-sends nothing for it`),
     ...failures,
   ].join(`\n`)
 }

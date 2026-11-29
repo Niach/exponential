@@ -13,7 +13,7 @@ import fixture from "./fixture.json"
 
 vi.mock(`@/db/connection`, () => ({ db: {} }))
 
-const { upgradeGrants, stagedV09, upgradePackageFile, upgradeStoredCard, upgradeStoredPackage, upgradeTriggers } = await import(`@/lib/apps/a2ui10-migrate`)
+const { formatMigrationReport, upgradeGrants, stagedV09, upgradePackageFile, upgradeStoredCard, upgradeStoredPackage, upgradeTriggers } = await import(`@/lib/apps/a2ui10-migrate`)
 const { APP_CATALOG_IDS, appExtension, appPackageIssues, linkableScreens, migratedPackageIssues } = await import(`@/lib/apps/package`)
 const { guestPackage } = await import(`@/lib/apps/share-links`)
 
@@ -250,5 +250,14 @@ describe(`upgradePackageFile (§18.1)`, () => {
     const bare = await upgradePackageFile(fixture.packages.fieldVisits)
     expect(bare).toMatchObject({ status: `unsigned`, resigned: false })
     expect(bare.file!.formatVersion).toBe(6)
+  })
+})
+
+describe(`formatMigrationReport`, () => {
+  it(`names a column no client syncs: Electric re-sends nothing for it`, () => {
+    const column = (synced: boolean) => ({ total: 1, alreadyV10: 0, toRewrite: 1, rewritten: 0, sealedSkipped: 0, heldBack: 0, failed: [], unloadable: [], testsAlreadyFailing: [], overCap: [], conflicted: [], bytes: 10, synced })
+    const text = formatMigrationReport({ mode: `dry-run`, batchSize: 200, startedAt: ``, finishedAt: ``, ok: true, columns: { "apps.package": column(true), "app_versions.package": column(false) }, electric: { rows: 1, bytes: 10 } })
+    expect(text).toContain(`app_versions.package: not synced (outside its shape's column allowlist): Electric re-sends nothing for it`)
+    expect(text).not.toContain(`apps.package: not synced`)
   })
 })
