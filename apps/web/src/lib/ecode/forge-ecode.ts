@@ -34,6 +34,7 @@ import {
   type ForgePullRequest,
   type ForgeRepo,
 } from "@/lib/ecode/forge"
+import { ecodeCodeReads } from "@/lib/ecode/forge-ecode-code"
 
 /** A PR as eCode's forge holds it (a `pull_requests` row of an ecode repo). */
 export interface EcodePr {
@@ -189,6 +190,7 @@ function unwrap<K extends EcodeJob[`op`]>(outcome: EcodeJobOutcome<K>): EcodeJob
 
 /** eCode's forge over `host`. */
 export function createEcodeForge(host: EcodeHost): Forge {
+  const code = ecodeCodeReads({ defaultBranch: (repo) => host.defaultBranch(repo) })
   async function livePr(repo: ForgeRepo, number: number): Promise<{ pr: EcodePr; prs: EcodePr[] }> {
     const prs = await host.prs(repo)
     const pr = prs.find((candidate) => candidate.number === number) ?? refuse(`pr`, `Pull request #${number} not found`)
@@ -501,31 +503,31 @@ export function createEcodeForge(host: EcodeHost): Forge {
       }
     },
 
-    // #EXP-2226 fills these from the packs (no device online); until then
-    // the Code tab answers "unsupported" for exp:// repos.
-    async refs() {
-      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    // #EXP-2226: the code reads, served from the packs by the server (no
+    // device online): `forge-ecode-code.ts`.
+    async refs(repo) {
+      return code.refs(repo)
     },
-    async resolveRef() {
-      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    async resolveRef(repo, ref) {
+      return code.resolveRef(repo, ref)
     },
-    async tree() {
-      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    async tree(repo, args) {
+      return code.tree(repo, args)
     },
-    async listPaths() {
-      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    async listPaths(repo, args) {
+      return code.listPaths(repo, args)
     },
-    async blob() {
-      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    async blob(repo, args) {
+      return code.blob(repo, args)
     },
-    async lastCommits() {
-      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    async lastCommits(repo, args) {
+      return code.lastCommits(repo, args)
     },
-    async log() {
-      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    async log(repo, args) {
+      return code.log(repo, args)
     },
-    async blame() {
-      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    async blame(repo, args) {
+      return code.blame(repo, args)
     },
 
     async squashMerge(repo, { number, title, expectedHead }): Promise<DirectMergeResult> {

@@ -18,6 +18,7 @@ import {
   varchar,
   boolean,
   date,
+  customType,
 } from "drizzle-orm/pg-core"
 import { sql, type InferSelectModel } from "drizzle-orm"
 import { createSchemaFactory } from "drizzle-zod"
@@ -4146,6 +4147,78 @@ export const repoPacks = pgTable(
     index(`idx_repo_packs_repo`).on(table.repositoryId, table.kind, table.seq),
     index(`idx_repo_packs_team`).on(table.teamId),
   ]
+)
+
+// #EXP-2226 (SERVER-ONLY, never a shape): bytes as Postgres `bytea`.
+const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
+  dataType: () => `bytea`,
+})
+
+// #EXP-2226 (SERVER-ONLY): the server's own index of one pack
+// (`lib/ecode/code/pack.ts` `serializeIndex`: every object's sha, byte span,
+// type, delta base and size), built once from the pack's bytes with the
+// trailer and every object's sha checked. Code reads range-read the pack
+// through it; no device. Goes with its pack (cascade).
+export const repoPackIndexes = pgTable(`repo_pack_indexes`, {
+  packId: uuid(`pack_id`)
+    .primaryKey()
+    .references(() => repoPacks.id, { onDelete: `cascade` }),
+  repositoryId: uuid(`repository_id`)
+    .notNull()
+    .references(() => repositories.id, { onDelete: `cascade` }),
+  objects: integer().notNull(),
+  data: bytea().notNull(),
+  createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+})
+
+// #EXP-2226 (SERVER-ONLY): every commit of an `ecode` repo, written at push
+// (`lib/ecode/code/commit-index.ts`), so the Code tab's last commit per
+// entry and a path's History are ONE query over these rows, never a walk
+// through the objects. A row exists only once all its ancestors have one
+// (written parents first). `paths` = the files the commit changed (a merge:
+// only those differing from EVERY parent, git's history simplification);
+// `paths_truncated` = more than the cap (it counts as touching every path).
+export const repoCommits = pgTable(
+  `repo_commits`,
+  {
+    repositoryId: uuid(`repository_id`)
+      .notNull()
+      .references(() => repositories.id, { onDelete: `cascade` }),
+    sha: varchar({ length: 64 }).notNull(),
+    parents: text().array().notNull(),
+    tree: varchar({ length: 64 }).notNull(),
+    authorName: text(`author_name`).notNull(),
+    authorEmail: text(`author_email`).notNull(),
+    authoredAt: timestamp(`authored_at`, { withTimezone: true }).notNull(),
+    committedAt: timestamp(`committed_at`, { withTimezone: true }).notNull(),
+    /** The message's first line. */
+    message: text().notNull(),
+    paths: text().array().notNull(),
+    pathsTruncated: boolean(`paths_truncated`).notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.repositoryId, table.sha] }),
+    index(`idx_repo_commits_time`).on(table.repositoryId, table.committedAt),
+  ]
+)
+
+// #EXP-2226 (SERVER-ONLY): a file's blame, computed lazily by the server
+// (`lib/ecode/code/blame.ts`) and kept by blob and by the last commit that
+// touched the path (every later commit's blame of the same file is the
+// same answer). `ranges` = [startLine, endLine, commit sha] (1-based).
+export const repoBlames = pgTable(
+  `repo_blames`,
+  {
+    repositoryId: uuid(`repository_id`)
+      .notNull()
+      .references(() => repositories.id, { onDelete: `cascade` }),
+    blobSha: varchar(`blob_sha`, { length: 64 }).notNull(),
+    commitSha: varchar(`commit_sha`, { length: 64 }).notNull(),
+    path: text().notNull(),
+    ranges: jsonb().$type<Array<[number, number, string]>>().notNull(),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.repositoryId, table.blobSha, table.commitSha, table.path] })]
 )
 
 // EXP-792: team MCP servers a coding run may connect to besides Exponential's
