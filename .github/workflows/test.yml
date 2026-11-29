@@ -376,6 +376,10 @@ jobs:
       # flaky under load (the_sweep_skips_a_download_in_progress_elsewhere).
       # #EXP-1950: the facade's wrap_sig_fixture replays wrap-signature.json
       # (the step after it: the push-only build, where it fails closed).
+      # #EXP-2181: ci-runner's sandbox proof (tests/sandbox_hides_data_dir.rs:
+      # a job cannot read the app's data dir; where the machine has no
+      # unprivileged user namespaces it proves the runner refuses the job).
+      # Its helper binary comes in through CARGO_BIN_EXE_ci-sandbox-helper.
       # #EXP-76: ONE invocation, ONE feature set, so every crate builds once;
       # eagent, coding, ui and enet-core stay lib-only. None of these crates has a doc test.
       - name: eCore, Engine, coding and UI tests
@@ -388,7 +392,7 @@ jobs:
           cargo nextest run --locked --no-fail-fast
           -p ecore -p ecode-core -p ecode -p eengine -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle
           -p eagent -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p git-remote-exp -p eui-shot -p updater
-          -p epilot -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk
+          -p epilot -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner
           --features eengine/sqlite,eengine/hub,eengine-ffi/hub,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
           -E 'kind(lib) | not (package(eagent) | package(coding) | package(ui) | package(enet-core) | package(steer) | (package(exponential-net-ffi) & binary(facade)) | test(the_sweep_skips_a_download_in_progress_elsewhere))'
       # #EXP-1950: the push-only facade (the iOS Notification Service

@@ -25,6 +25,7 @@ import {
 } from "@/db/schema"
 import type { Context } from "@/lib/trpc"
 import { forgeFor, type ForgePullRequest } from "@/lib/ecode/forge"
+import { forgeRepoOf } from "@/lib/ecode/provider-config"
 
 type ReadDb = Pick<Context[`db`], `select`>
 
@@ -396,8 +397,8 @@ export async function awaitRebaseOffMergedBranch(
     token: string
   }
 ): Promise<void> {
-  // #EXP-1614: through the repo's forge.
-  const at = { id: ``, fullName: opts.repoFullName, token: opts.token }
+  // #EXP-1614: through the repo's forge (#EXP-2192: its row's provider picks it).
+  const at = await forgeRepoOf({ fullName: opts.repoFullName }, opts.token)
   const forge = await forgeFor(at)
   let pull: ForgePullRequest | null = null
   for (const delay of [0, ...REBASE_SETTLE_MS]) {

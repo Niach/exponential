@@ -12,6 +12,10 @@ const store = vi.hoisted(() => ({
     checksState: `none`,
     fullName: `o/r`,
     installationId: 7,
+    provider: `github`,
+    repositoryId: `r1`,
+    headSha: null as string | null,
+    ciConfig: null,
   },
   token: `tok` as string | null,
   isChecks: (_table: unknown): boolean => false,
@@ -33,6 +37,13 @@ vi.mock(`@/db/connection`, () => ({
 }))
 vi.mock(`@/lib/trpc`, () => ({ generateTxId: vi.fn() }))
 vi.mock(`@/lib/sessions/messages`, () => ({ insertMessage: vi.fn(), inSession: vi.fn() }))
+const own = vi.hoisted(() => ({ checks: [] as unknown[], calls: [] as string[] }))
+vi.mock(`@/lib/ci/own-checks`, () => ({
+  ownPullRequestChecks: async (_id: string, sha: string) => {
+    own.calls.push(sha)
+    return own.checks
+  },
+}))
 vi.mock(`@/lib/integrations/github-app`, () => ({
   githubApiHeaders: () => ({}),
   resolveRepoInstallationToken: async () => store.token,
@@ -40,6 +51,7 @@ vi.mock(`@/lib/integrations/github-app`, () => ({
 
 import { pullRequestChecks } from "@/db/schema"
 import { resetGithubClientForTests } from "@/lib/integrations/github-client"
+import { partialForgeForTests, setForgeForTests } from "@/lib/ecode/forge"
 import { pullRequestChecksBrief, repairPullRequestChecks, resetPrChecksForTests } from "@/lib/integrations/pr-checks"
 
 function github(status: number, body: unknown) {
@@ -56,6 +68,9 @@ describe(`#FEED-198: a PR with no checks says why`, () => {
     resetPrChecksForTests()
     store.token = `tok`
     store.isChecks = (table) => table === pullRequestChecks
+    store.pr.provider = `github`
+    own.checks = []
+    own.calls = []
   })
 
   it(`GitHub refuses the read: no_permission, the fix in the note`, async () => {
@@ -103,5 +118,20 @@ describe(`#FEED-198: a PR with no checks says why`, () => {
     })
     await repairPullRequestChecks(`p1`, Date.now() + 120_000)
     expect((await pullRequestChecksBrief(`p1`, { repair: false })).unknown).toBeUndefined()
+  })
+
+  // #EXP-2192: a hosted PR's reply said "No GitHub App installation reaches
+  // this repo" though our CI's checks at its head were green.
+  it(`a hosted PR reads our own CI's checks: never not_installed, GitHub never asked`, async () => {
+    store.pr.provider = `ecode`
+    store.token = null
+    setForgeForTests(() => partialForgeForTests({ kind: `ecode`, readBranch: async () => `sha1`, requiredChecks: async () => [`test`] }))
+    const reply = github(200, {})
+    const brief = await pullRequestChecksBrief(`p1`)
+    expect(brief.unknown).toBeUndefined()
+    expect(brief.note).toBeUndefined()
+    expect(own.calls).toEqual([`sha1`])
+    expect(reply).not.toHaveBeenCalled()
+    setForgeForTests(null)
   })
 })

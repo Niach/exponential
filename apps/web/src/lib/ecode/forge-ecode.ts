@@ -463,6 +463,10 @@ export function createEcodeForge(host: EcodeHost): Forge {
       const { readEcodeTrain } = await import(`@/lib/ci/train`)
       return readEcodeTrain(runRef)
     },
+    async releasePipelines(repo, live) {
+      const { releaseEcodeTrains } = await import(`@/lib/ci/train`)
+      await releaseEcodeTrains(host, repo, live)
+    },
 
     checksAt: (repo, sha) => host.checksAt(repo, sha),
 
