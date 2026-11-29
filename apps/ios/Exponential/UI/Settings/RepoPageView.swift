@@ -332,7 +332,7 @@ private struct RepoBranchesTab: View {
 // MARK: - Settings
 
 /// `SettingsRow`s: provider, default branch (owners), the clone URL,
-/// backups newest first with Restore… (owners), the mirror (owners).
+/// backups newest first with Restore… (owners), the sync (#EXP-2176, owners).
 private struct RepoSettingsTab: View {
     let repo: TeamRepo
     let isOwner: Bool
@@ -347,7 +347,6 @@ private struct RepoSettingsTab: View {
     @Environment(\.toaster) private var toaster
     @State private var settings: EcodeRepoSettings?
     @State private var branches: [String] = []
-    @State private var mirrorUrl = ""
     @State private var busy = false
     @State private var restoreTarget: EcodeRepoSettings.Backup?
     @State private var confirmRemove = false
@@ -362,7 +361,13 @@ private struct RepoSettingsTab: View {
                     generalSection
                     if repo.isEcode, let settings {
                         backupsSection(settings)
-                        mirrorSection(settings)
+                        RepoSyncSection(
+                            sync: settings.sync,
+                            empty: branches.isEmpty,
+                            isOwner: isOwner,
+                            busy: busy,
+                            onSave: saveSync
+                        )
                     }
                     // #EXP-1617: the CI section, after the repo's own rows.
                     RepoCiLive(model: ci, repositoryId: repo.id, provider: repo.provider, manager: ciManager)
@@ -502,51 +507,11 @@ private struct RepoSettingsTab: View {
         }
     }
 
-    private func mirrorSection(_ settings: EcodeRepoSettings) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            GlassSectionBand(RepoPage.Copy.Settings.mirror)
-            VStack(spacing: 0) {
-                GlassToggleRow(
-                    RepoPage.Copy.Add.mirror,
-                    isOn: Binding(
-                        get: { settings.mirrorEnabled },
-                        set: { enabled in saveMirror(enabled: enabled) }
-                    )
-                )
-                .disabled(!isOwner || busy || mirrorUrl.trimmingCharacters(in: .whitespaces).isEmpty)
-                .settingsRowPadding()
-                HStack(spacing: 12) {
-                    Text(RepoPage.Copy.Settings.mirrorUrl)
-                        .foregroundStyle(.white)
-                        .fixedSize()
-                    GlassTextField(
-                        "https://github.com/owner/name",
-                        text: $mirrorUrl,
-                        bordered: false,
-                        accessibilityIdentifier: "repo-mirror-url",
-                        foreground: .white.opacity(TextOpacity.secondary)
-                    )
-                    .multilineTextAlignment(.trailing)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .disabled(!isOwner || busy)
-                    .onSubmit {
-                        let trimmed = mirrorUrl.trimmingCharacters(in: .whitespaces)
-                        if trimmed != (settings.mirrorUrl ?? "") { saveMirror(enabled: settings.mirrorEnabled) }
-                    }
-                }
-                .settingsRowPadding()
-            }
-            .glassSection()
-        }
-    }
-
-    private func saveMirror(enabled: Bool) {
-        let trimmed = mirrorUrl.trimmingCharacters(in: .whitespaces)
-        act(verb: "save", thing: "the mirror") {
-            try await deps.repositoriesApi.setMirror(
-                accountId: accountId, repositoryId: repo.id, mirrorUrl: trimmed.isEmpty ? nil : trimmed, enabled: enabled
+    /// `repositories.setSync`; a failure toasts with Retry, a success reloads.
+    private func saveSync(_ mode: RepoPage.SyncMode, _ url: String?, _ token: String?) {
+        act(verb: "save", thing: "the sync") {
+            try await deps.repositoriesApi.setSync(
+                accountId: accountId, repositoryId: repo.id, mode: mode, url: url, token: token
             )
         }
     }
@@ -560,7 +525,6 @@ private struct RepoSettingsTab: View {
             async let list = deps.repositoriesApi.branches(accountId: accountId, repositoryId: repo.id)
             let (loadedSettings, loadedBranches) = try await (next, list)
             settings = loadedSettings
-            mirrorUrl = loadedSettings.mirrorUrl ?? ""
             branches = loadedBranches.map(\.name)
         } catch {
             toaster.error(
@@ -618,6 +582,141 @@ private struct RepoSettingsTab: View {
         if bytes < 1024 { return "\(bytes) B" }
         if bytes < 1024 * 1024 { return String(format: "%.1f KB", Double(bytes) / 1024) }
         return String(format: "%.1f MB", Double(bytes) / (1024 * 1024))
+    }
+}
+
+/// #EXP-2176 SYNC (repo-page.json): a `Section` titled `copy.settings.sync`,
+/// written by owners, read by members: the mode `Select` over
+/// `syncModes` (a mode other than Off needs a URL), the URL (saved on
+/// submit or focus loss; empty = Off), the deploy token when
+/// `syncNeedsToken` (never read back; empty keeps it), Last synced while
+/// the mode is not Off, and the error `Alert` of a failed sync. Also the
+/// `sg_repo-ci` specimen's section.
+struct RepoSyncSection: View {
+    let sync: EcodeRepoSettings.Sync
+    /// The repository has no branch (Import once is offered).
+    let empty: Bool
+    let isOwner: Bool
+    let busy: Bool
+    /// (mode, url, token): a nil token keeps the stored one.
+    let onSave: (RepoPage.SyncMode, String?, String?) -> Void
+
+    private enum Field: Hashable { case url, token }
+
+    @State private var url = ""
+    @State private var token = ""
+    @FocusState private var focused: Field?
+
+    private typealias C = RepoPage.Copy
+
+    private var trimmedUrl: String { url.trimmingCharacters(in: .whitespaces) }
+    private var enabled: Bool { isOwner && !busy }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            GlassSectionBand(C.Settings.sync)
+            VStack(spacing: 0) {
+                GlassPickerRow(
+                    C.Settings.syncMode,
+                    selection: Binding(
+                        get: { sync.mode },
+                        set: { mode in
+                            guard mode != sync.mode, mode == .none || !trimmedUrl.isEmpty else { return }
+                            onSave(mode, trimmedUrl.isEmpty ? nil : trimmedUrl, nil)
+                        }
+                    ),
+                    options: RepoPage.syncModes(mode: sync.mode, empty: empty),
+                    label: C.Sync.label,
+                    enabled: enabled
+                )
+                .settingsRowPadding()
+                .accessibilityIdentifier("repo-sync-mode")
+                inputRow(
+                    C.Settings.syncUrl, text: $url, placeholder: "https://github.com/owner/name",
+                    field: .url, id: "repo-sync-url"
+                )
+                if RepoPage.syncNeedsToken(url) {
+                    inputRow(
+                        C.Settings.syncToken, text: $token, placeholder: sync.hasToken ? C.Sync.tokenSaved : "",
+                        field: .token, id: "repo-sync-token", secure: true
+                    )
+                }
+                if sync.mode != .none {
+                    HStack(spacing: 12) {
+                        Text(C.Settings.lastSynced)
+                            .foregroundStyle(.white)
+                        Spacer(minLength: 8)
+                        Text(sync.lastSyncedAt.map { RelativeTime.compact(wire: $0) } ?? C.Sync.never)
+                            .font(.expCaption)
+                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .fixedSize()
+                    }
+                    .settingsRowPadding()
+                    .accessibilityIdentifier("repo-sync-last")
+                }
+            }
+            .glassSection()
+            if let error = sync.lastError, !error.isEmpty {
+                // The genUI `Alert{type: error}` (web `Alert variant=destructive`).
+                CiSurface(
+                    surfaceId: "repo-sync-error",
+                    tree: .object([
+                        "id": .string("repo-sync-error"),
+                        "component": .string("Alert"),
+                        "props": .object([
+                            "type": .string("error"), "title": .string(C.Sync.failed), "message": .string(error),
+                        ]),
+                    ])
+                ) { _, _, _ in }
+                .padding(.top, 8)
+                .accessibilityIdentifier("repo-sync-error")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("repo-sync")
+        .onAppear { url = sync.url ?? "" }
+        .onChange(of: sync.url) { _, next in url = next ?? "" }
+        .onChange(of: focused) { old, new in
+            if old == .url, new != .url { commitUrl() }
+            if old == .token, new != .token { commitToken() }
+        }
+    }
+
+    private func inputRow(
+        _ label: String, text: Binding<String>, placeholder: String, field: Field, id: String, secure: Bool = false
+    ) -> some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .foregroundStyle(.white)
+                .fixedSize()
+            GlassTextField(
+                placeholder, text: text, isSecure: secure, bordered: false, accessibilityIdentifier: id,
+                foreground: .white.opacity(TextOpacity.secondary)
+            )
+            .multilineTextAlignment(.trailing)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(secure ? .default : .URL)
+            .submitLabel(.done)
+            .focused($focused, equals: field)
+            .disabled(!enabled)
+            .onSubmit { field == .url ? commitUrl() : commitToken() }
+        }
+        .settingsRowPadding()
+    }
+
+    /// An unchanged URL sends nothing; an empty one turns the sync Off.
+    private func commitUrl() {
+        guard trimmedUrl != (sync.url ?? "") else { return }
+        onSave(trimmedUrl.isEmpty ? .none : sync.mode, trimmedUrl.isEmpty ? nil : trimmedUrl, nil)
+    }
+
+    /// Written, never read back; an empty field keeps the stored token.
+    private func commitToken() {
+        let value = token.trimmingCharacters(in: .whitespaces)
+        guard !value.isEmpty else { return }
+        token = ""
+        onSave(sync.mode, trimmedUrl.isEmpty ? nil : trimmedUrl, value)
     }
 }
 

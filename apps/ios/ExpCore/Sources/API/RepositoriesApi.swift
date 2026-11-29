@@ -86,6 +86,13 @@ public struct RepoBranches: Decodable, Sendable {
     }
 }
 
+/// #EXP-2176 a repository's GitHub sync mode (repo-page.json `copy.sync`;
+/// `RepoPage.SyncMode`). Declared here: the share extension compiles this
+/// file without the repo page's domain.
+public enum RepoSyncMode: String, CaseIterable, Sendable {
+    case none, mirror, `import`
+}
+
 /// #EXP-1616 `repositories.settings`: an Exponential repo's Settings tab.
 public struct EcodeRepoSettings: Decodable, Sendable, Equatable {
     public struct Backup: Decodable, Sendable, Equatable, Identifiable {
@@ -114,6 +121,39 @@ public struct EcodeRepoSettings: Decodable, Sendable, Equatable {
         enum CodingKeys: String, CodingKey { case id, createdAt, bytes, refs }
     }
 
+    /// #EXP-2176 `sync`: the GitHub sync (Off | Mirror to GitHub | Import
+    /// once). Older servers omit it = derived from the legacy mirror.
+    public struct Sync: Decodable, Sendable, Equatable {
+        public let mode: RepoSyncMode
+        public let url: String?
+        /// ISO-8601 wire timestamp of the last good sync.
+        public let lastSyncedAt: String?
+        public let lastError: String?
+        /// A deploy token is stored (never read back).
+        public let hasToken: Bool
+
+        public init(
+            mode: RepoSyncMode, url: String?, lastSyncedAt: String? = nil, lastError: String? = nil, hasToken: Bool = false
+        ) {
+            self.mode = mode
+            self.url = url
+            self.lastSyncedAt = lastSyncedAt
+            self.lastError = lastError
+            self.hasToken = hasToken
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            mode = (try? c.decodeIfPresent(String.self, forKey: .mode)).flatMap { $0 }.flatMap(RepoSyncMode.init(rawValue:)) ?? .none
+            url = (try? c.decodeIfPresent(String.self, forKey: .url)) ?? nil
+            lastSyncedAt = (try? c.decodeIfPresent(String.self, forKey: .lastSyncedAt)) ?? nil
+            lastError = (try? c.decodeIfPresent(String.self, forKey: .lastError)) ?? nil
+            hasToken = (try? c.decode(Bool.self, forKey: .hasToken)) ?? false
+        }
+
+        enum CodingKeys: String, CodingKey { case mode, url, lastSyncedAt, lastError, hasToken }
+    }
+
     public let id: String
     public let fullName: String
     /// The clone URL, `exp://<team>/<name>`.
@@ -121,8 +161,23 @@ public struct EcodeRepoSettings: Decodable, Sendable, Equatable {
     public let defaultBranch: String
     public let mirrorUrl: String?
     public let mirrorEnabled: Bool
+    /// #EXP-2176.
+    public let sync: Sync
     /// Newest first.
     public let backups: [Backup]
+
+    public init(
+        id: String, fullName: String, remoteUrl: String?, defaultBranch: String, sync: Sync, backups: [Backup]
+    ) {
+        self.id = id
+        self.fullName = fullName
+        self.remoteUrl = remoteUrl
+        self.defaultBranch = defaultBranch
+        self.mirrorUrl = sync.mode == .mirror ? sync.url : nil
+        self.mirrorEnabled = sync.mode == .mirror
+        self.sync = sync
+        self.backups = backups.sorted { $0.createdAt > $1.createdAt }
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -132,11 +187,13 @@ public struct EcodeRepoSettings: Decodable, Sendable, Equatable {
         defaultBranch = (try? c.decode(String.self, forKey: .defaultBranch)) ?? "main"
         mirrorUrl = try? c.decodeIfPresent(String.self, forKey: .mirrorUrl)
         mirrorEnabled = (try? c.decode(Bool.self, forKey: .mirrorEnabled)) ?? false
+        sync = (try? c.decode(Sync.self, forKey: .sync))
+            ?? Sync(mode: mirrorEnabled ? .mirror : .none, url: mirrorUrl)
         let rows = (try? c.decode([Backup].self, forKey: .backups)) ?? []
         backups = rows.sorted { $0.createdAt > $1.createdAt }
     }
 
-    enum CodingKeys: String, CodingKey { case id, fullName, remoteUrl, defaultBranch, mirrorUrl, mirrorEnabled, backups }
+    enum CodingKeys: String, CodingKey { case id, fullName, remoteUrl, defaultBranch, mirrorUrl, mirrorEnabled, sync, backups }
 }
 
 /// #EXP-1616 `repositories.branches`: an Exponential repo's branch heads.
@@ -152,7 +209,30 @@ public struct EcodeBranch: Decodable, Sendable, Equatable {
 
 private struct EcodeBranches: Decodable { let branches: [EcodeBranch] }
 
-/// `repositories.create {teamId, name, defaultBranch?, mirrorUrl?}`.
+/// #EXP-2176 `repositories.create`'s `sync {mode: mirror | import, url, token?}`.
+public struct RepoCreateSync: Encodable, Sendable, Equatable {
+    public let mode: RepoSyncMode
+    public let url: String
+    /// Omitted when nil (only a non-GitHub host needs one).
+    public let token: String?
+
+    public init(mode: RepoSyncMode, url: String, token: String? = nil) {
+        self.mode = mode
+        self.url = url
+        self.token = token
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(mode.rawValue, forKey: .mode)
+        try c.encode(url, forKey: .url)
+        try c.encodeIfPresent(token, forKey: .token)
+    }
+
+    enum CodingKeys: String, CodingKey { case mode, url, token }
+}
+
+/// `repositories.create {teamId, name, defaultBranch?, mirrorUrl?, sync?}`.
 private struct CreateRepoInput: Encodable {
     let teamId: String
     let name: String
@@ -160,17 +240,42 @@ private struct CreateRepoInput: Encodable {
     let mirrorUrl: String?
     /// #EXP-2171 (New › Repository): omitted when nil.
     let description: String?
+    /// #EXP-2176: omitted when nil; replaces `mirrorUrl` when sent.
+    let sync: RepoCreateSync?
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(teamId, forKey: .teamId)
         try c.encode(name, forKey: .name)
         try c.encode(defaultBranch, forKey: .defaultBranch)
-        try c.encode(mirrorUrl, forKey: .mirrorUrl)
+        if let sync {
+            try c.encode(sync, forKey: .sync)
+        } else {
+            try c.encode(mirrorUrl, forKey: .mirrorUrl)
+        }
         try c.encodeIfPresent(description, forKey: .description)
     }
 
-    enum CodingKeys: String, CodingKey { case teamId, name, defaultBranch, mirrorUrl, description }
+    enum CodingKeys: String, CodingKey { case teamId, name, defaultBranch, mirrorUrl, description, sync }
+}
+
+/// #EXP-2176 `repositories.setSync`: `url: nil` is an explicit null; a nil
+/// `token` is omitted (keeps the stored one).
+private struct SetSyncInput: Encodable {
+    let repositoryId: String
+    let mode: RepoSyncMode
+    let url: String?
+    let token: String?
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(repositoryId, forKey: .repositoryId)
+        try c.encode(mode.rawValue, forKey: .mode)
+        try c.encode(url, forKey: .url)
+        try c.encodeIfPresent(token, forKey: .token)
+    }
+
+    enum CodingKeys: String, CodingKey { case repositoryId, mode, url, token }
 }
 
 /// `repositories.setMirror`: `mirrorUrl: nil` is sent as an explicit null.
@@ -300,13 +405,15 @@ public final class RepositoriesApi: Sendable {
         name: String,
         defaultBranch: String,
         mirrorUrl: String?,
-        description: String? = nil
+        description: String? = nil,
+        sync: RepoCreateSync? = nil
     ) async throws -> String? {
         let result: AddRepoResult = try await trpc.mutation(
             accountId: accountId,
             path: "repositories.create",
             input: CreateRepoInput(
-                teamId: teamId, name: name, defaultBranch: defaultBranch, mirrorUrl: mirrorUrl, description: description
+                teamId: teamId, name: name, defaultBranch: defaultBranch, mirrorUrl: mirrorUrl, description: description,
+                sync: sync
             )
         )
         return result.repository?.id
@@ -337,6 +444,18 @@ public final class RepositoriesApi: Sendable {
             accountId: accountId,
             path: "repositories.setMirror",
             input: SetMirrorInput(repositoryId: repositoryId, mirrorUrl: mirrorUrl, enabled: enabled)
+        )
+    }
+
+    /// #EXP-2176 owners: the GitHub sync (`none` stops it). A nil `token`
+    /// keeps the stored deploy token.
+    public func setSync(
+        accountId: String, repositoryId: String, mode: RepoSyncMode, url: String?, token: String? = nil
+    ) async throws {
+        try await trpc.mutationVoid(
+            accountId: accountId,
+            path: "repositories.setSync",
+            input: SetSyncInput(repositoryId: repositoryId, mode: mode, url: url, token: token)
         )
     }
 

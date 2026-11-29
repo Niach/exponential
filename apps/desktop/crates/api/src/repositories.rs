@@ -400,6 +400,27 @@ struct CreateInput<'a> {
     /// #EXP-2171: New › Repository's optional description.
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<&'a str>,
+    /// #EXP-2176: New › Repository's Sync with GitHub (mirror | import).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sync: Option<&'a CreateSync>,
+}
+
+/// #EXP-2176 `repositories.create`'s `sync`: Mirror to GitHub from the
+/// start, or Import once into the new, empty repository.
+#[derive(Clone, Serialize, PartialEq)]
+pub struct CreateSync {
+    /// `mirror` | `import`.
+    pub mode: String,
+    pub url: String,
+    /// The deploy token a non-GitHub remote needs (`None` = none).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+impl std::fmt::Debug for CreateSync {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreateSync").field("mode", &self.mode).field("url", &self.url).field("token", &self.token.as_ref().map(|_| "<redacted>")).finish()
+    }
 }
 
 /// `repositories.create` — mutation (owner-gated). The server's refusal
@@ -411,8 +432,11 @@ pub fn create(
     default_branch: Option<&str>,
     mirror_url: Option<&str>,
     description: Option<&str>,
+    sync: Option<&CreateSync>,
 ) -> Result<AddedRepository, ApiError> {
-    trpc.mutation("repositories.create", &CreateInput { team_id, name, default_branch, mirror_url, description })
+    // #EXP-2176: a sync replaces the legacy mirror URL.
+    let mirror_url = if sync.is_some() { None } else { mirror_url };
+    trpc.mutation("repositories.create", &CreateInput { team_id, name, default_branch, mirror_url, description, sync })
 }
 
 /// One bundle backup of an eCode repo (`repositories.settings`).
@@ -446,6 +470,38 @@ pub struct RepoSettings {
     pub mirror_enabled: bool,
     #[serde(default)]
     pub backups: Vec<RepoBackup>,
+    /// #EXP-2176: the GitHub sync (absent from older servers = Off).
+    #[serde(default)]
+    pub sync: RepoSync,
+}
+
+/// #EXP-2176 `repositories.settings`' `sync` (and `setSync`'s answer): the
+/// mode, the other side, the last outcome; the token is never read back.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoSync {
+    /// `none` | `mirror` | `import`.
+    #[serde(default = "sync_off")]
+    pub mode: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    /// ISO timestamp of the last good sync.
+    #[serde(default)]
+    pub last_synced_at: Option<String>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+    #[serde(default)]
+    pub has_token: bool,
+}
+
+fn sync_off() -> String {
+    "none".into()
+}
+
+impl Default for RepoSync {
+    fn default() -> Self {
+        Self { mode: sync_off(), url: None, last_synced_at: None, last_error: None, has_token: false }
+    }
 }
 
 /// One branch head of an eCode repo (`repositories.branches`).
@@ -480,17 +536,19 @@ pub fn branch_heads(trpc: &TrpcClient, repository_id: &str) -> Result<Vec<RepoBr
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SetMirrorInput<'a> {
+struct SetSyncInput<'a> {
     repository_id: &'a str,
-    mirror_url: Option<&'a str>,
-    enabled: bool,
+    mode: &'a str,
+    url: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token: Option<&'a str>,
 }
 
-/// `repositories.setMirror` — mutation (owners): the optional mirror pushed
-/// after each landing. `None` / blank clears it.
-pub fn set_mirror(trpc: &TrpcClient, repository_id: &str, mirror_url: Option<&str>, enabled: bool) -> Result<(), ApiError> {
-    let _: serde_json::Value = trpc.mutation("repositories.setMirror", &SetMirrorInput { repository_id, mirror_url, enabled })?;
-    Ok(())
+/// #EXP-2176 `repositories.setSync` — mutation (owners): Off, Mirror to
+/// GitHub or Import once, its URL (`None` clears it) and, for a non-GitHub
+/// remote, the deploy token (`None` keeps the stored one).
+pub fn set_sync(trpc: &TrpcClient, repository_id: &str, mode: &str, url: Option<&str>, token: Option<&str>) -> Result<RepoSync, ApiError> {
+    trpc.mutation("repositories.setSync", &SetSyncInput { repository_id, mode, url, token })
 }
 
 #[derive(Serialize)]

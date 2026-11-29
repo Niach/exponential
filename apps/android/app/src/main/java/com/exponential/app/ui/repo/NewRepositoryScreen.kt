@@ -14,12 +14,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -31,6 +33,7 @@ import at.exponential.ui.primitives.ChoiceTiles
 import at.exponential.ui.primitives.ChoiceTilesStyle
 import at.exponential.ui.primitives.LocalPrimitiveTokens
 import com.exponential.app.data.api.CiApi
+import com.exponential.app.data.api.RepoSyncInput
 import com.exponential.app.data.api.RepositoriesApi
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.auth.AuthRepository
@@ -62,10 +65,26 @@ data class NewRepositoryForm(
     val defaultBranch: String = RepoPage.ADD_BRANCHES.first(),
     /** On by default: our CI (`ci.setRepoConfig {enabled: true}`). */
     val runCi: Boolean = true,
-    val mirror: Boolean = false,
-    val mirrorUrl: String = "",
+    /** #EXP-2176 Sync with GitHub: `none` | `mirror` | `import`. */
+    val syncMode: String = RepoPage.SYNC_NONE,
+    val syncUrl: String = "",
+    /** A non-GitHub host's deploy token (repo-page.json SYNC). */
+    val syncToken: String = "",
 ) {
-    val valid: Boolean get() = RepoPage.isValidName(name) && (!mirror || mirrorUrl.trim().startsWith("https://"))
+    val syncing: Boolean get() = syncMode != RepoPage.SYNC_NONE
+    val valid: Boolean get() = RepoPage.isValidName(name) && (!syncing || syncUrl.trim().startsWith("https://"))
+
+    /** `repositories.create`'s `sync`; null = Off. */
+    val sync: RepoSyncInput?
+        get() = if (!syncing) {
+            null
+        } else {
+            RepoSyncInput(
+                mode = syncMode,
+                url = syncUrl.trim(),
+                token = syncToken.trim().takeIf { it.isNotEmpty() && RepoPage.syncNeedsToken(syncUrl) },
+            )
+        }
 }
 
 /**
@@ -105,7 +124,8 @@ class NewRepositoryViewModel @Inject constructor(
                     form.name,
                     form.description.trim().ifEmpty { null },
                     form.defaultBranch,
-                    if (form.mirror) form.mirrorUrl.trim() else null,
+                    mirrorUrl = null,
+                    sync = form.sync,
                 )
                 // The repository exists either way: a refused CI switch is
                 // its own toast, the page still opens.
@@ -136,7 +156,8 @@ class NewRepositoryViewModel @Inject constructor(
  * #EXP-2171 (repo-page.json NEW › REPOSITORY): ONE pushed page titled
  * `copy.new.title`: `ChoiceTiles` Host on Exponential (first, preselected) |
  * Link from GitHub. Hosted = Name, Description, Default branch, Run CI,
- * Mirror to GitHub revealing its URL, then Create repository. GitHub = the
+ * Sync with GitHub (#EXP-2176: Off | Mirror to GitHub | Import once)
+ * revealing its URL and, off GitHub, the token, then Create repository. GitHub = the
  * connect list (the repository picker; Connect GitHub without a connection).
  */
 @Composable
@@ -181,9 +202,11 @@ fun NewRepositoryPage(
     var description by rememberSaveable { mutableStateOf("") }
     var branch by rememberSaveable { mutableStateOf(RepoPage.ADD_BRANCHES.first()) }
     var runCi by rememberSaveable { mutableStateOf(true) }
-    var mirror by rememberSaveable { mutableStateOf(false) }
-    var mirrorUrl by rememberSaveable { mutableStateOf("") }
-    val form = NewRepositoryForm(name, description, branch, runCi, mirror, mirrorUrl)
+    var syncMode by rememberSaveable { mutableStateOf(RepoPage.SYNC_NONE) }
+    var syncUrl by rememberSaveable { mutableStateOf("") }
+    // The token is never saved into the instance state.
+    var syncToken by remember { mutableStateOf("") }
+    val form = NewRepositoryForm(name, description, branch, runCi, syncMode, syncUrl, syncToken)
     val create = { onCreate(form) }
 
     val tiles = @Composable {
@@ -252,23 +275,38 @@ fun NewRepositoryPage(
                     modifier = Modifier.testTag("new-repo-run-ci"),
                 )
                 GroupDivider()
-                SwitchRow(
-                    title = RepoPage.Copy.Add.MIRROR,
-                    checked = mirror,
-                    onCheckedChange = { mirror = it },
-                    modifier = Modifier.testTag("new-repo-mirror"),
+                PickerRow(
+                    label = RepoPage.Copy.New.SYNC,
+                    value = RepoPage.Copy.Sync.label(syncMode),
+                    options = RepoPage.syncModes(RepoPage.SYNC_NONE, empty = true),
+                    selected = syncMode,
+                    optionLabel = { RepoPage.Copy.Sync.label(it) },
+                    onSelect = { syncMode = it },
+                    modifier = Modifier.testTag("new-repo-sync"),
                 )
-                if (mirror) {
+                if (form.syncing) {
                     GroupDivider()
                     TextFieldRow(
-                        label = RepoPage.Copy.Add.MIRROR_URL,
-                        value = mirrorUrl,
-                        onValueChange = { mirrorUrl = it.take(400) },
+                        label = RepoPage.Copy.Settings.SYNC_URL,
+                        value = syncUrl,
+                        onValueChange = { syncUrl = it.take(400) },
                         placeholder = "https://github.com/owner/name",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { create() }),
-                        modifier = Modifier.testTag("new-repo-mirror-url"),
+                        modifier = Modifier.testTag("new-repo-sync-url"),
                     )
+                    if (RepoPage.syncNeedsToken(syncUrl)) {
+                        GroupDivider()
+                        TextFieldRow(
+                            label = RepoPage.Copy.Settings.SYNC_TOKEN,
+                            value = syncToken,
+                            onValueChange = { syncToken = it.take(4096) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { create() }),
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.testTag("new-repo-sync-token"),
+                        )
+                    }
                 }
             }
             GlassSubmitButton(

@@ -6,8 +6,9 @@ import SwiftUI
 /// `/t/$teamSlug/new/repository`): the Settings › Repositories Add sheet's
 /// choice as a pushed page. `ChoiceTiles` Host on Exponential (first,
 /// preselected) | Link from GitHub. Hosted: Name, Description, Default
-/// branch, Run CI (on), Mirror to GitHub revealing its URL, then Create
-/// repository (`repositories.create`, then `ci.setRepoConfig {enabled}`
+/// branch, Run CI (on), Sync with GitHub (#EXP-2176: Off | Mirror to GitHub
+/// | Import once) revealing its URL and, off GitHub, the deploy token, then
+/// Create repository (`repositories.create {sync}`, then `ci.setRepoConfig {enabled}`
 /// while Run CI is on). GitHub: today's connect + picker flow
 /// (`repositories.add`). A created repository opens its page; a failure is a
 /// toast, an invalid name inline.
@@ -26,8 +27,9 @@ struct NewRepositoryPage: View {
     @State private var summary = ""
     @State private var branch = RepoPage.addBranches[0]
     @State private var runCi = true
-    @State private var mirror = false
-    @State private var mirrorUrl = ""
+    @State private var syncMode: RepoPage.SyncMode = .none
+    @State private var syncUrl = ""
+    @State private var syncToken = ""
     @State private var pending = false
     @State private var picking = false
     /// The GitHub repository the picker linked: its page opens once the sheet is gone.
@@ -38,7 +40,17 @@ struct NewRepositoryPage: View {
     private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
     private var nameInvalid: Bool { !trimmedName.isEmpty && !RepoPage.validName(trimmedName) }
     private var valid: Bool {
-        RepoPage.validName(trimmedName) && (!mirror || mirrorUrl.trimmingCharacters(in: .whitespaces).hasPrefix("https://"))
+        RepoPage.validName(trimmedName) && (syncMode == .none || trimmedSyncUrl.hasPrefix("https://"))
+    }
+    private var trimmedSyncUrl: String { syncUrl.trimmingCharacters(in: .whitespaces) }
+    /// The create's `sync` (nil = Off); the token only where the host needs it.
+    private var sync: RepoCreateSync? {
+        guard syncMode != .none else { return nil }
+        let token = syncToken.trimmingCharacters(in: .whitespaces)
+        return RepoCreateSync(
+            mode: syncMode, url: trimmedSyncUrl,
+            token: token.isEmpty || !RepoPage.syncNeedsToken(trimmedSyncUrl) ? nil : token
+        )
     }
 
     var body: some View {
@@ -116,14 +128,20 @@ struct NewRepositoryPage: View {
                 GlassToggleRow(C.New.runCi, isOn: $runCi)
                     .formRowPadding()
                     .accessibilityIdentifier("new-repo-run-ci")
-                GlassToggleRow(C.Add.mirror, isOn: $mirror)
-                    .formRowPadding()
-                    .accessibilityIdentifier("new-repo-mirror")
-                if mirror {
+                GlassPickerRow(
+                    C.New.sync, selection: $syncMode,
+                    options: RepoPage.syncModes(mode: .none, empty: true), label: C.Sync.label
+                )
+                .formRowPadding()
+                .accessibilityIdentifier("new-repo-sync")
+                if syncMode != .none {
                     field(
-                        C.Add.mirrorUrl, text: $mirrorUrl, placeholder: "https://github.com/owner/name",
-                        id: "new-repo-mirror-url", url: true
+                        C.Settings.syncUrl, text: $syncUrl, placeholder: "https://github.com/owner/name",
+                        id: "new-repo-sync-url", url: true
                     )
+                    if RepoPage.syncNeedsToken(syncUrl) {
+                        field(C.Settings.syncToken, text: $syncToken, placeholder: "", id: "new-repo-sync-token", secure: true)
+                    }
                 }
             }
             .glassSection()
@@ -140,14 +158,15 @@ struct NewRepositoryPage: View {
     }
 
     private func field(
-        _ label: String, text: Binding<String>, placeholder: String, id: String, url: Bool = false, invalid: Bool = false
+        _ label: String, text: Binding<String>, placeholder: String, id: String, url: Bool = false, invalid: Bool = false,
+        secure: Bool = false
     ) -> some View {
         HStack(spacing: 12) {
             Text(label)
                 .foregroundStyle(.white)
                 .fixedSize()
             GlassTextField(
-                placeholder, text: text, bordered: false, accessibilityIdentifier: id,
+                placeholder, text: text, isSecure: secure, bordered: false, accessibilityIdentifier: id,
                 foreground: invalid ? DesignTokens.Semantic.red : .white.opacity(TextOpacity.secondary)
             )
             .multilineTextAlignment(.trailing)
@@ -187,8 +206,9 @@ struct NewRepositoryPage: View {
                     teamId: teamId,
                     name: trimmedName,
                     defaultBranch: branch,
-                    mirrorUrl: mirror ? mirrorUrl.trimmingCharacters(in: .whitespaces) : nil,
-                    description: trimmedSummary.isEmpty ? nil : trimmedSummary
+                    mirrorUrl: nil,
+                    description: trimmedSummary.isEmpty ? nil : trimmedSummary,
+                    sync: sync
                 )
                 RepositoryDirectory.invalidate(accountId: accountId, teamId: teamId)
                 guard let id else { return }
