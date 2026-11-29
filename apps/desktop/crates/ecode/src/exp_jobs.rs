@@ -13,8 +13,8 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use crate::exp_git::{git_at, mirror_refs, scratch, ExpGit};
-use crate::{Credentials, Error, GitRemote, Identity, LocalRepo, Result};
+use crate::exp_git::{git_at, mirror_refs, scratch, ExpGit, RefPush};
+use crate::{Credentials, Error, GitRemote, Identity, LocalRepo, Remote, Result};
 
 /// The committer of the commits a job makes (squash, rebase).
 fn job_identity() -> Identity {
@@ -132,6 +132,7 @@ pub fn run_job(git: &ExpGit, cache: &Path, args: &Value) -> Result<Value> {
         "restore" => restore(git, arg(args, "bundle")?),
         "repack" => repack(git, cache),
         "mirror" => mirror(&repo, &refs, args),
+        "import" => import(git, cache, &refs, args),
         other => Err(Error::Invalid(format!("unknown eCode job `{other}`"))),
     }
 }
@@ -267,14 +268,137 @@ fn repack(git: &ExpGit, cache: &Path) -> Result<Value> {
 
 /// Every branch and tag to the mirror, forced and pruned: the mirror equals
 /// the bucket (a branch deleted here, a merged head included, goes there).
+/// #EXP-2176: the merge train's `exp-train/*` stay here; an EMPTY repository
+/// pushes nothing (a prune would wipe the other side).
 fn mirror(repo: &LocalRepo, refs: &BTreeMap<String, String>, args: &Value) -> Result<Value> {
-    let url = arg(args, "url")?;
-    let pushed = refs.keys().filter(|name| name.starts_with("refs/heads/") || name.starts_with("refs/tags/")).count();
-    match (args["username"].as_str(), args["token"].as_str()) {
-        (Some(username), Some(token)) => GitRemote::new(Credentials::new(url, username, token, None)?)?.push_mirror(&repo.git_dir())?,
-        _ => GitRemote::anonymous(url).push_mirror(&repo.git_dir())?,
+    let pushed = refs.keys().filter(|name| mirrored(name)).count();
+    if pushed == 0 {
+        return Ok(json!({ "pushed": 0, "skipped": "empty repository" }));
     }
+    sync_remote(args)?.push_mirror(&repo.git_dir())?;
     Ok(json!({ "pushed": pushed }))
+}
+
+/// A branch or tag a mirror or import carries (`MIRROR_EXCLUDED` aside).
+fn mirrored(name: &str) -> bool {
+    (name.starts_with("refs/heads/") || name.starts_with("refs/tags/"))
+        && !crate::MIRROR_EXCLUDED.iter().any(|pattern| name.starts_with(pattern.trim_end_matches('*')))
+}
+
+/// The job's other side: its url with the job's credentials, or anonymous.
+fn sync_remote(args: &Value) -> Result<GitRemote<Credentials>> {
+    let url = arg(args, "url")?;
+    match (args["username"].as_str(), args["token"].as_str()) {
+        (Some(username), Some(token)) => GitRemote::new(Credentials::new(url, username, token, None)?),
+        _ => Ok(GitRemote::anonymous(url)),
+    }
+}
+
+/// The server refuses one upload past 2 GB (`MAX_UPLOAD_BYTES`); an import
+/// keeps each pack well under it.
+pub const IMPORT_STEP_BYTES: u64 = 1536 * 1024 * 1024;
+/// Ref updates per push (the server takes at most 500).
+const IMPORT_BATCH: usize = 200;
+const IMPORTED: &str = "refs/import/";
+
+/// #EXP-2176: Import once. The other remote's branches and tags come into
+/// the job cache (under `refs/import/`), then go into this EMPTY repository:
+/// the default branch first, stepped along its first-parent history when
+/// the objects pass `step_bytes` so no one pack passes the upload cap, then
+/// the other refs in batches (each pack holds only what the earlier pushes
+/// lack). Answers `{head, refs, steps}`; the server makes `head` the
+/// repository's default branch.
+fn import(git: &ExpGit, cache: &Path, refs: &BTreeMap<String, String>, args: &Value) -> Result<Value> {
+    import_with(git, cache, refs, args, IMPORT_STEP_BYTES)
+}
+
+pub fn import_with(git: &ExpGit, cache: &Path, refs: &BTreeMap<String, String>, args: &Value, step_bytes: u64) -> Result<Value> {
+    if refs.keys().any(|name| mirrored(name)) {
+        return Err(Error::Invalid("only an empty repository can import".into()));
+    }
+    let remote = sync_remote(args)?;
+    let remote_head = remote.head_branch(cache).ok().flatten();
+    let mut specs = vec![format!("+refs/heads/*:{IMPORTED}heads/*"), format!("+refs/tags/*:{IMPORTED}tags/*")];
+    specs.extend(crate::MIRROR_EXCLUDED.iter().map(|pattern| format!("^{pattern}")));
+    let spec_refs: Vec<&str> = specs.iter().map(String::as_str).collect();
+    let result = (|| {
+        remote.fetch(cache, &spec_refs)?;
+        let listed = git_at(cache).args(["for-each-ref", "--format=%(refname) %(objectname)", IMPORTED]).run()?;
+        let imported: BTreeMap<String, String> = listed
+            .lines()
+            .filter_map(|line| {
+                let (name, sha) = line.split_once(' ')?;
+                Some((format!("refs/{}", name.strip_prefix(IMPORTED)?), sha.to_string()))
+            })
+            .filter(|(name, _)| mirrored(name))
+            .collect();
+        if imported.is_empty() {
+            return Ok(json!({ "head": Value::Null, "refs": 0, "steps": 0 }));
+        }
+        let head = remote_head
+            .filter(|branch| imported.contains_key(&format!("refs/heads/{branch}")))
+            .or_else(|| ["main", "master"].into_iter().find(|b| imported.contains_key(&format!("refs/heads/{b}"))).map(str::to_string))
+            .or_else(|| imported.keys().find_map(|name| name.strip_prefix("refs/heads/").map(str::to_string)));
+        let push = |updates: Vec<RefPush>| -> Result<()> {
+            for (dst, outcome) in git.push(cache, &updates)? {
+                if let Err(why) = outcome {
+                    return Err(Error::Invalid(format!("importing {dst}: {why}")));
+                }
+            }
+            Ok(())
+        };
+        let mut steps = 0;
+        let mut rest: Vec<(String, String)> = imported.clone().into_iter().collect();
+        if let Some(branch) = &head {
+            let dst = format!("refs/heads/{branch}");
+            let tip = imported[&dst].clone();
+            let parts = pack_bytes(cache).div_ceil(step_bytes.max(1)).max(1) as usize;
+            let line = if parts > 1 { first_parents(cache, &tip)? } else { Vec::new() };
+            for k in 1..parts.min(line.len().max(1)) {
+                let sha = line[(line.len() * k / parts).saturating_sub(1)].clone();
+                push(vec![RefPush { src: Some(sha), dst: dst.clone(), force: true }])?;
+                steps += 1;
+            }
+            push(vec![RefPush { src: Some(tip), dst: dst.clone(), force: true }])?;
+            steps += 1;
+            rest.retain(|(name, _)| *name != dst);
+        }
+        for batch in rest.chunks(IMPORT_BATCH) {
+            push(batch.iter().map(|(dst, sha)| RefPush { src: Some(sha.clone()), dst: dst.clone(), force: true }).collect())?;
+            steps += 1;
+        }
+        // Every object is here already: the next job's fetch skips the packs this pushed.
+        git.skip_fetched(cache)?;
+        Ok(json!({ "head": head, "refs": imported.len(), "steps": steps }))
+    })();
+    let _ = drop_imported(cache);
+    result
+}
+
+/// The bytes of the cache's objects, packed and loose (`git count-objects`).
+fn pack_bytes(cache: &Path) -> u64 {
+    let out = git_at(cache).args(["count-objects", "-v"]).run().unwrap_or_default();
+    let kib = |key: &str| out.lines().find_map(|line| line.strip_prefix(key)?.trim().parse::<u64>().ok()).unwrap_or(0);
+    (kib("size: ") + kib("size-pack: ")) * 1024
+}
+
+/// `tip`'s first-parent history, oldest first.
+fn first_parents(cache: &Path, tip: &str) -> Result<Vec<String>> {
+    let out = git_at(cache).args(["rev-list", "--first-parent", "--reverse", tip]).run()?;
+    Ok(out.lines().map(str::to_string).collect())
+}
+
+fn drop_imported(cache: &Path) -> Result<()> {
+    let listed = git_at(cache).args(["for-each-ref", "--format=%(refname)", IMPORTED]).run()?;
+    let script: String = listed.lines().filter(|n| !n.is_empty()).map(|name| format!("delete {name}\n")).collect();
+    if script.is_empty() {
+        return Ok(());
+    }
+    let input = scratch("import-refs");
+    std::fs::write(&input, script).map_err(|e| Error::git("update-ref", e))?;
+    let deleted = git_at(cache).args(["update-ref", "--stdin"]).run_files(Some(&input), None);
+    let _ = std::fs::remove_file(&input);
+    deleted
 }
 
 /// The answer a job row carries: `{ok, result}` or `{ok: false, reason, message}`.

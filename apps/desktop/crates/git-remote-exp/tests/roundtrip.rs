@@ -344,3 +344,93 @@ fn clone_fetch_push_jobs_and_a_restored_backup() {
     assert_eq!(std::fs::read_to_string(restored.join("b.txt")).unwrap(), "topic\n");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// #EXP-2176: Import once from another remote into an EMPTY repository (the
+/// default branch stepped along its history, as a big repository's would be
+/// to stay under the upload cap; branches and tags; the merge train's refs
+/// never), then the mirror back out without the train's refs.
+#[test]
+fn import_once_then_mirror_without_the_train() {
+    if !ecode::git_available() {
+        eprintln!("skipped: no git");
+        return;
+    }
+    let root = tempdir("import");
+    let server = Server::start(&root);
+    let url = "exp://team/app";
+
+    // The other side: a bare repo with history, a branch, a tag and a train ref.
+    let work = root.join("upstream-work");
+    std::fs::create_dir_all(&work).unwrap();
+    ok(&work, &["init", "-q", "-b", "main"], &server.url);
+    let mut tips = Vec::new();
+    for n in 0..6 {
+        tips.push(commit(&work, &server.url, "a.txt", &format!("line {n}\n")));
+    }
+    ok(&work, &["checkout", "-q", "-b", "dev"], &server.url);
+    let dev = commit(&work, &server.url, "d.txt", "dev\n");
+    ok(&work, &["checkout", "-q", "main"], &server.url);
+    ok(&work, &["tag", "-a", "v1", "-m", "v1"], &server.url);
+    ok(&work, &["branch", "exp-train/t1", "dev"], &server.url);
+    let upstream = root.join("upstream.git");
+    ok(&root, &["clone", "-q", "--bare", work.to_str().unwrap(), upstream.to_str().unwrap()], &server.url);
+    let up = upstream.to_str().unwrap().to_string();
+
+    let remote = ecode::exp_git::ExpGit::new(&server.url, "expg_test").unwrap();
+    let cache = root.join("cache.git");
+    let (_, refs) = ecode::exp_jobs::sync_cache(&remote, &cache).unwrap();
+    // A step of one byte: the default branch goes up in several pushes.
+    let imported = ecode::exp_jobs::import_with(&remote, &cache, &refs, &json!({ "op": "import", "url": up }), 1).unwrap();
+    assert_eq!(imported["head"], "main", "{imported}");
+    assert_eq!(imported["refs"], 3, "{imported}");
+    assert!(imported["steps"].as_u64().unwrap() > 2, "stepped: {imported}");
+    {
+        let s = server.state.lock().unwrap();
+        assert_eq!(s.refs.get("refs/heads/main"), tips.last());
+        assert_eq!(s.refs.get("refs/heads/dev"), Some(&dev));
+        assert!(s.refs.contains_key("refs/tags/v1"));
+        assert!(!s.refs.contains_key("refs/heads/exp-train/t1"), "the train's ref stays out");
+        assert!(s.packs.len() > 2, "one pack per step");
+    }
+    let clone = root.join("clone");
+    ok(&root, &["clone", "-q", url, clone.to_str().unwrap()], &server.url);
+    ok(&clone, &["fsck", "--full", "--strict"], &server.url);
+    assert_eq!(std::fs::read_to_string(clone.join("a.txt")).unwrap(), "line 5\n");
+    // A second import is refused: the repository is no longer empty.
+    let again = ecode::exp_jobs::run_job(&remote, &cache, &json!({ "op": "import", "url": up }));
+    assert!(again.is_err(), "{again:?}");
+
+    // The mirror out: the train's ref is neither pushed nor pruned.
+    server.state.lock().unwrap().refs.insert("refs/heads/exp-train/t2".into(), dev.clone());
+    let mirror = root.join("mirror.git");
+    ok(&root, &["init", "-q", "--bare", mirror.to_str().unwrap()], &server.url);
+    ok(&work, &["push", "-q", mirror.to_str().unwrap(), "dev:refs/heads/exp-train/old"], &server.url);
+    let pushed = ecode::exp_jobs::run_job(&remote, &cache, &json!({ "op": "mirror", "url": mirror.to_str().unwrap() })).unwrap();
+    assert_eq!(pushed["pushed"], 3, "{pushed}");
+    assert_eq!(ok(&mirror, &["rev-parse", "main"], &server.url), *tips.last().unwrap());
+    assert!(!git(&mirror, &["rev-parse", "--verify", "refs/heads/exp-train/t2"], &server.url).0, "never pushed");
+    assert!(git(&mirror, &["rev-parse", "--verify", "refs/heads/exp-train/old"], &server.url).0, "never pruned");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// #EXP-2176: an empty repository mirrors nothing (a prune would wipe the other side).
+#[test]
+fn an_empty_repository_never_prunes_its_mirror() {
+    if !ecode::git_available() {
+        eprintln!("skipped: no git");
+        return;
+    }
+    let root = tempdir("empty-mirror");
+    let server = Server::start(&root);
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    ok(&work, &["init", "-q", "-b", "main"], &server.url);
+    let c1 = commit(&work, &server.url, "a.txt", "one\n");
+    let mirror = root.join("mirror.git");
+    ok(&root, &["clone", "-q", "--bare", work.to_str().unwrap(), mirror.to_str().unwrap()], &server.url);
+    let remote = ecode::exp_git::ExpGit::new(&server.url, "expg_test").unwrap();
+    let out = ecode::exp_jobs::run_job(&remote, &root.join("cache.git"), &json!({ "op": "mirror", "url": mirror.to_str().unwrap() })).unwrap();
+    assert_eq!(out["pushed"], 0);
+    assert_eq!(ok(&mirror, &["rev-parse", "main"], &server.url), c1);
+    let _ = std::fs::remove_dir_all(&root);
+}

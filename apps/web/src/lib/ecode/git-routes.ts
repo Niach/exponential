@@ -194,6 +194,9 @@ const routes: Record<string, Partial<Record<`GET` | `POST`, Handler>>> = {
       const input = await body(request, z.object({ pack: z.string(), refs: refsSchema }))
       const key = ownedKey(caller, input.pack, `pack`)
       await replaceRepository({ teamId: caller.repo.teamId, repositoryId: caller.repo.id, pack: { key, bytes: await storedBytes(key) }, refs: input.refs })
+      // #EXP-2176: a restore moves every ref; the mirror follows.
+      const { noteRefChangeLater } = await import(`@/lib/ecode/sync`)
+      noteRefChangeLater(caller.repo.id, `all`)
       return { ok: true }
     },
   },
@@ -211,6 +214,9 @@ async function afterPush(caller: Caller, updates: RefUpdate[]): Promise<void> {
         : { kind: `pushed` as const, branch: u.ref.slice(HEADS.length), sha: u.new }
     )
   await pgEcodeHost.publish(repo, events).catch((err: unknown) => console.error(`[ecode] push events failed`, err))
+  // #EXP-2176: every pushed branch or tag reaches the mirror.
+  const { noteRefChangeLater } = await import(`@/lib/ecode/sync`)
+  noteRefChangeLater(caller.repo.id, updates.map((u) => u.ref))
   // #EXP-2226: the code reads' pack index and `repo_commits`, off the push's path.
   void import(`@/lib/ecode/code/object-store`)
     .then(({ indexAfterPush }) => indexAfterPush(caller.repo.id))

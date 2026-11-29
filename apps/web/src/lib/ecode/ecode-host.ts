@@ -3,7 +3,8 @@
 // the ecode repo; the bus is pr-sync's writers, the same ones GitHub's
 // webhooks call (so issue status, wake-ups, the `pr.*` events and the merge
 // train behave exactly as with GitHub); git jobs go to a team device
-// (`jobs.ts`); a landing queues the bundle backup and the mirror push.
+// (`jobs.ts`); a landing queues the bundle backup, every ref move the
+// mirror push (#EXP-2176, `sync.ts`).
 import { and, eq, sql } from "drizzle-orm"
 import type { TrainCheck } from "@exp/domain-contract/merge-train"
 import { db } from "@/db/connection"
@@ -12,6 +13,7 @@ import type { ForgeCredentials, ForgeRepo } from "@/lib/ecode/forge"
 import type { EcodeEvent, EcodeHost, EcodePr } from "@/lib/ecode/forge-ecode"
 import { HEADS, compareAndSwapRefs, listRefs } from "@/lib/ecode/git-store"
 import { queueMaintenance, runJob } from "@/lib/ecode/jobs"
+import { noteRefChangeLater } from "@/lib/ecode/sync"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 
 interface RepoFacts {
@@ -56,24 +58,6 @@ async function rowId(repo: ForgeRepo, number: number): Promise<string | null> {
   return row?.id ?? null
 }
 
-/** The mirror (#EXP-2171: `repositories.sync`, mode `mirror` with a URL). */
-export function mirrorOf(sync: RepositorySync | null | undefined): { url: string } | null {
-  const url = sync?.url?.trim() ?? ``
-  return url && sync?.mode === `mirror` ? { url } : null
-}
-
-/** The mirror push (every branch and tag, forced, pruned), when the repo
- *  has a mirror; best effort, one pending per repo. */
-function queueMirror(repo: ForgeRepo): void {
-  void (async () => {
-    const repoFacts = await facts(repo)
-    const mirror = mirrorOf(repoFacts.sync)
-    if (!mirror) return
-    const { mirrorJob } = await import(`@/lib/ecode/mirror`)
-    await queueMaintenance(repoFacts, await mirrorJob(mirror.url))
-  })().catch((err: unknown) => console.error(`[ecode] queuing the mirror of ${repo.fullName} failed`, err))
-}
-
 export const pgEcodeHost: EcodeHost = {
   async branches(repo) {
     const refs = await listRefs(repo.id)
@@ -82,11 +66,16 @@ export const pgEcodeHost: EcodeHost = {
     return out
   },
 
-  moveBranches(repo, moves) {
-    return compareAndSwapRefs(
+  async moveBranches(repo, moves) {
+    const refs = moves.map((m) => `${HEADS}${m.branch}`)
+    const moved = await compareAndSwapRefs(
       repo.id,
-      moves.map((m) => ({ ref: `${HEADS}${m.branch}`, old: m.expected, new: m.sha }))
+      moves.map((m, i) => ({ ref: refs[i]!, old: m.expected, new: m.sha }))
     )
+    // #EXP-2176: every ref change reaches the mirror (a landing, a deleted
+    // or rebased branch; the train's `exp-train/*` never).
+    if (moved) noteRefChangeLater(repo.id, refs)
+    return moved
   },
 
   async nextNumber(repo) {
@@ -208,9 +197,6 @@ export const pgEcodeHost: EcodeHost = {
           break
       }
     }
-    // A branch deleted here (a push, a merged head, deleteBranch) is
-    // deleted on the mirror too: its push prunes (#EXP-1616).
-    if (events.some((event) => event.kind === `branch_deleted`)) queueMirror(repo)
   },
 
   async job(repo, job) {
@@ -219,12 +205,11 @@ export const pgEcodeHost: EcodeHost = {
   },
 
   landed(repo) {
-    // A bundle snapshot per landing, then the mirror push (best effort;
-    // a device runs both when one is online).
+    // A bundle snapshot per landing (best effort; a device runs it when one
+    // is online). The mirror push came with the landing's ref move.
     void (async () => {
       await queueMaintenance(await facts(repo), { op: `backup` })
     })().catch((err: unknown) => console.error(`[ecode] queuing the backup of ${repo.fullName} failed`, err))
-    queueMirror(repo)
   },
 
   async defaultBranch(repo) {

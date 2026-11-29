@@ -98,6 +98,7 @@ export interface WatchdogRun {
   commitChecksPruned: number
   /** #EXP-1616: eCode uploads never committed, swept from the bucket. */
   ecodeUploadsSwept: number
+  ecodeSyncsQueued: number
 }
 
 const LIVE = [`running`, `idle`] as const
@@ -912,6 +913,14 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> 
       .then((m) => m.sweepOrphanUploads(now))
       .catch((err) => {
         console.error(`[watchdog] eCode upload sweep failed`, err)
+        return 0
+      }),
+    // #EXP-2176: mirrors behind their repository (no device took the
+    // push, or a failed one past its pause) are queued; dead jobs withdrawn.
+    ecodeSyncsQueued: await import(`@/lib/ecode/sync`)
+      .then((m) => m.sweepSync(now))
+      .catch((err) => {
+        console.error(`[watchdog] eCode sync sweep failed`, err)
         return 0
       }),
     prsReconciled: await import(`@/lib/integrations/pr-reconcile`)
