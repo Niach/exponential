@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 use serde_json::Value;
 
 use crate::pr_checks::{check_duration_of, check_glyph, format_check_duration, is_failing, CheckGlyph, CheckTone};
-use crate::rows::{CiJobRow, CiRunRow};
+use crate::rows::{CiJobRow, CiRunRow, DeviceRow};
 
 const CI_RUN_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/ci-run.json");
 const RUNNER_SETTINGS_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/runner-settings.json");
@@ -701,6 +701,50 @@ pub fn runner_notice(client: &str, caps: &[String], kind: Option<&str>, platform
     }
 }
 
+/// #EXP-2175 (`onboarding`): one runner switch of the device-setup block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunnerOnboardingRow {
+    /// The device ROW's id.
+    pub device_id: String,
+    /// The device's label.
+    pub title: String,
+    /// `unsupported` or `update` (never `phone`).
+    pub notice: Option<RunnerNotice>,
+    pub checked: bool,
+    /// A notice while off.
+    pub disabled: bool,
+}
+
+/// `onboarding.label`.
+pub fn runner_onboarding_label() -> &'static str {
+    text_at(&RUNNER_SETTINGS["onboarding"], "label")
+}
+
+/// `runnerOnboardingRows`: one row per desktop or server device, in order.
+pub fn runner_onboarding_rows(devices: &[DeviceRow]) -> Vec<RunnerOnboardingRow> {
+    devices
+        .iter()
+        .filter(|device| matches!(device.kind.as_deref(), Some("desktop" | "server")))
+        .map(|device| {
+            let notice = if runner_unsupported(device.kind.as_deref(), device.platform.as_deref()) {
+                Some(RunnerNotice::Unsupported)
+            } else if device.cap_ids().iter().any(|cap| cap == "ci-runner") {
+                None
+            } else {
+                Some(RunnerNotice::Update)
+            };
+            let checked = device.runner.as_ref().and_then(|runner| runner.get("enabled")).and_then(Value::as_bool) == Some(true);
+            RunnerOnboardingRow {
+                device_id: device.id.clone(),
+                title: device.label.clone().unwrap_or_default(),
+                notice,
+                checked,
+                disabled: notice.is_some() && !checked,
+            }
+        })
+        .collect()
+}
+
 /// `osLabel`: the OS label a runner always has.
 pub fn runner_os_label(platform: Option<&str>) -> Option<&'static str> {
     match platform? {
@@ -1064,6 +1108,44 @@ mod tests {
             let got: Vec<Value> = runner_recent_jobs(case["deviceId"].as_str().unwrap(), &fixture_runner_jobs(&case["jobs"]), now(case))
                 .iter()
                 .map(row_json)
+                .collect();
+            assert_eq!(Value::Array(got), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn onboarding_rows_match_the_fixture() {
+        let onboarding = &runner()["onboarding"];
+        assert_eq!(runner_onboarding_label(), onboarding["label"].as_str().unwrap());
+        for case in onboarding["cases"].as_array().unwrap() {
+            let devices: Vec<DeviceRow> = case["devices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|device| {
+                    serde_json::from_value(json!({
+                        "id": device["id"],
+                        "device_id": device["id"],
+                        "label": device["label"],
+                        "kind": device["kind"],
+                        "platform": device["platform"],
+                        "caps": device["caps"],
+                        "runner": device["runner"],
+                    }))
+                    .unwrap()
+                })
+                .collect();
+            let got: Vec<Value> = runner_onboarding_rows(&devices)
+                .iter()
+                .map(|row| {
+                    json!({
+                        "deviceId": row.device_id,
+                        "title": row.title,
+                        "notice": row.notice.map(|notice| notice.id()),
+                        "checked": row.checked,
+                        "disabled": row.disabled,
+                    })
+                })
                 .collect();
             assert_eq!(Value::Array(got), case["expected"], "{}", case["name"]);
         }

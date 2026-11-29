@@ -84,12 +84,12 @@ struct BoardPageView: View {
         .onChange(of: board?.teamId) { _, teamId in
             drafts?.teamId = teamId
         }
-        // The GitHub install state is a server-only read (§refreshGithubStatus)
+        // The GitHub install state is a server-only read (§refresh, with `hasCode`)
         // — a transient failure at bind would otherwise leave the step
         // "available" for the whole session, and connecting the App happens
         // out in Safari anyway, so re-read it on every foreground.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { gettingStarted.refreshGithubStatus() }
+            if phase == .active { gettingStarted.refresh() }
         }
         .task(id: "\(accountId)/\(board?.teamId ?? "")") {
             guard let teamId = board?.teamId else {

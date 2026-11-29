@@ -16,6 +16,7 @@ import {
   issues,
   boards,
   pullRequests,
+  repoRefs,
   repositories,
   users,
 } from "@/db/schema"
@@ -1002,6 +1003,27 @@ export const repositoriesRouter = router({
           githubDefaultBranch: updated.defaultBranch,
         },
       }
+    }),
+
+  // #EXP-2175 (getting-started.json `push`): whether the team has code: a
+  // linked GitHub repository, or a hosted one holding a ref. One cheap
+  // existence query (never `list`, which heals against GitHub).
+  hasCode: authedProcedure
+    .input(z.object({ teamId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      await assertTeamMember(ctx.session.user.id, input.teamId)
+      const [row] = await ctx.db
+        .select({ id: repositories.id })
+        .from(repositories)
+        .where(
+          and(
+            eq(repositories.teamId, input.teamId),
+            isNull(repositories.archivedAt),
+            sql`(${repositories.provider} = 'github' OR EXISTS (SELECT 1 FROM ${repoRefs} WHERE ${repoRefs.repositoryId} = ${repositories.id}))`
+          )
+        )
+        .limit(1)
+      return { hasCode: row !== undefined }
     }),
 
   // #EXP-1616 (eCode's own git): an owner creates an EMPTY repo on the
