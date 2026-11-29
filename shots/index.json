@@ -5721,8 +5721,8 @@
         "file": "shots/getting-started/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 20336,
-        "sha256": "2a78db72eb09d2d685986d889c9360ba49d7d132c19cf00b280028eb7a49273f"
+        "bytes": 24204,
+        "sha256": "d1a26f2fb290652737c75635b080d3d8437cdd1ebe859dc633c791ca44363951"
       },
       "web": {
         "file": "shots/getting-started/web.webp",
