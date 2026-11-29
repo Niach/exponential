@@ -14,7 +14,8 @@ export const MCP_APP_MAX_BYTES = {
   issues: 1_350_000,
   inbox: 1_350_000,
   devices: 700_000,
-  genui: 2_000_000,
+  // #EXP-2224: the code view's genUI pieces (+~5 KB with code.json packed).
+  genui: 2_020_000,
 } as const
 
 /** The big tables (`packages/<file>`) a document carries gzipped, unpacked
@@ -22,6 +23,8 @@ export const MCP_APP_MAX_BYTES = {
  *  network). Everything else stays plain code. */
 const PACKED = [
   `exponential-ui/catalog/macros.json`,
+  // #EXP-2224: the tokenizer table (13 more languages, `extensions`, `filenames`).
+  `exponential-ui/catalog/code.json`,
   `exponential-ui/generated/core.runtime.json`,
   `exponential-ui/themes/exponential.theme.json`,
   `exponential-ui/themes/neutral.theme.json`,
