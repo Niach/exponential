@@ -1070,60 +1070,109 @@ pub fn video(cx: &LeafCx, play: MediaPlay) -> AnyElement {
     out.into_any_element()
 }
 
-/// `AudioPlayer`: the title line over a controls bar. Like `Video`, the
-/// play press hands the policed src to the system player (its controls
-/// play, pause and seek); the bar stays `0:00 / durationMs`.
-pub fn audio(cx: &LeafCx, play: MediaPlay) -> AnyElement {
+/// An AudioPlayer's press, seek and state (#FEED-323: with the `audio`
+/// feature it plays inline, else the press hands the src to the system
+/// player and `state` stays `None`).
+#[derive(Clone, Default)]
+pub struct AudioControls {
+    /// `None` = no src or a DENIED one: the control is inert.
+    pub press: MediaPlay,
+    pub seek: Option<Rc<dyn Fn(f32, &mut App)>>,
+    pub state: Option<AudioState>,
+    /// #FEED-324 `startMs`: the clock before the first play.
+    pub start_ms: f64,
+    /// The `mediaFailed` string.
+    pub failed_label: String,
+}
+
+/// What an inline player shows (`crate::audio::Snapshot`, renderer-neutral).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AudioState {
+    pub playing: bool,
+    pub opening: bool,
+    pub position_ms: f64,
+    pub duration_ms: Option<f64>,
+    pub failed: bool,
+}
+
+/// #FEED-324 `size: compact`: the clock's reserved text (catalog: the given
+/// length twice, else `00:00 / 00:00`), so the pill keeps its width while
+/// the position ticks.
+pub fn audio_compact_clock(duration_ms: Option<f64>) -> String {
+    match duration_ms.filter(|d| *d > 0.0) {
+        Some(d) => {
+            let t = fmt_duration(d);
+            format!("{t} / {t}")
+        }
+        None => "00:00 / 00:00".into(),
+    }
+}
+
+/// `AudioPlayer`: the title line over a controls bar: the round play/pause
+/// (a spinner while the source opens), the track (or `peaks`) filled to the
+/// position (a press seeks), `position / length`; a failure reads
+/// `mediaFailed` in the destructive colour. #FEED-324: `startMs` is the
+/// clock before the first play; `size: compact` = the play control and the
+/// clock only, the pill sized to them (a Row's trailing slot).
+pub fn audio(cx: &LeafCx, controls: AudioControls) -> AnyElement {
     let title = cx.str("title");
+    let compact = cx.str("size") == "compact";
     let gap = spacing(cx.theme, "xs");
     let muted = cx.theme_color("muted").unwrap_or(cx.ink.opacity(0.1));
     let muted_fg = cx.theme_color("mutedForeground").unwrap_or(cx.ink.opacity(0.6));
     let track = cx.part("AudioPlayer", "track", &[]);
-    let duration = cx.num("durationMs").map(fmt_duration).unwrap_or_else(|| "0:00".into());
+    let state = controls.state.unwrap_or_default();
+    let given = cx.num("durationMs").filter(|d| d.is_finite() && *d > 0.0);
+    let length = state.duration_ms.or(given).unwrap_or(0.0);
+    let position = if controls.state.is_some() { state.position_ms } else { controls.start_ms };
+    let progress = if length > 0.0 { (position / length).clamp(0.0, 1.0) } else { 0.0 };
     let mut col = cx.content().flex().flex_col().gap(px(gap));
-    if !title.is_empty() {
+    if !title.is_empty() && !compact {
         col = col.child(aligned(div().truncate(), cx.align()).text_color(track.color.unwrap_or(cx.ink)).child(SharedString::from(title.to_string())));
     }
     // The controls row: `AudioPlayer/controls` height, else `$control.row`.
     let row_h = px_prop(&cx.part_props("AudioPlayer", "controls", &[]), "height").unwrap_or_else(|| control(cx.theme, "row", 40.0));
-    col.child(
-        cx.row(div())
-            .h(px(row_h))
-            .flex_none()
-            .w_full()
-            .rounded(px(row_h / 2.0))
-            .bg(muted)
-            .items_center()
-            .gap(px(8.0))
-            .px(px(8.0))
-            .child(play_control(format!("{}.play", cx.node.id), 28.0, div().bg(cx.ink).child(icons::glyph(Glyph::Play, 14.0, cx.theme_color("background").unwrap_or(gpui::white()))), play))
-            .child(waveform_or_track(cx, muted_fg))
-            .child(div().text_size(px(12.0)).text_color(muted_fg).child(SharedString::from(format!("0:00 / {duration}")))),
-    )
-    .into_any_element()
+    let glyph_ink = cx.theme_color("background").unwrap_or(gpui::white());
+    let id = format!("{}.play", cx.node.id);
+    let glyph = if state.opening {
+        spinner_glyph(SharedString::from(format!("{id}.spin")), 14.0, glyph_ink)
+    } else {
+        icons::glyph(if state.playing { Glyph::Pause } else { Glyph::Play }, 14.0, glyph_ink).into_any_element()
+    };
+    let press = if state.opening { None } else { controls.press.clone() };
+    let clock = if state.failed {
+        div().text_size(px(12.0)).text_color(cx.theme_color("destructive").unwrap_or(muted_fg)).child(SharedString::from(controls.failed_label.clone()))
+    } else {
+        div().text_size(px(12.0)).text_color(muted_fg).child(SharedString::from(format!("{} / {}", fmt_duration(position), fmt_duration(length))))
+    };
+    let mut row = cx.row(div()).h(px(row_h)).flex_none().rounded(px(row_h / 2.0)).bg(muted).items_center().gap(px(8.0));
+    row = if compact { row.pl(px(2.0)).pr(px(10.0)) } else { row.w_full().px(px(8.0)) };
+    row = row.child(play_control(id, 28.0, div().bg(cx.ink).child(glyph), press));
+    if !compact {
+        row = row.child(waveform_or_track(cx, muted_fg, progress, controls.seek.clone()));
+    }
+    col.child(row.child(clock.whitespace_nowrap())).into_any_element()
 }
 
-/// The controls row's middle: the plain 4 px track, or (Group D,
-/// fixtures/data-viz.json) the `peaks` waveform bars, none played (the
-/// system player owns the position here).
-fn waveform_or_track(cx: &LeafCx, muted_fg: Hsla) -> AnyElement {
+/// The controls row's middle: the plain 4 px track filled to `progress`,
+/// or (Group D, fixtures/data-viz.json) the `peaks` waveform bars, the
+/// played ones in the ink; a press seeks to x / width (mirrored in RTL).
+fn waveform_or_track(cx: &LeafCx, muted_fg: Hsla, progress: f64, seek: Option<Rc<dyn Fn(f32, &mut App)>>) -> AnyElement {
     let peaks = cx.node.props.get("peaks").cloned();
-    if !peaks.as_ref().and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
-        return div().flex_1().h(px(4.0)).rounded_full().bg(muted_fg.opacity(0.35)).into_any_element();
-    }
     let rtl = cx.rtl;
     let unplayed = muted_fg.opacity(0.35);
     let played = cx.ink;
-    div()
-        .flex_1()
-        .min_w_0()
-        .h(px(eui_core::data_viz::WAVEFORM_HEIGHT as f32))
-        .child(
+    let body = if !peaks.as_ref().and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+        let fill = div().h(px(4.0)).rounded_full().bg(cx.ink).w(gpui::relative(progress as f32));
+        let bar = div().flex_1().h(px(4.0)).rounded_full().bg(unplayed).flex();
+        if rtl { bar.flex_row_reverse() } else { bar }.child(fill)
+    } else {
+        div().flex_1().min_w_0().h(px(eui_core::data_viz::WAVEFORM_HEIGHT as f32)).child(
             canvas(
                 |_, _, _| {},
                 move |bounds, _, window, _| {
                     let w = f32::from(bounds.size.width);
-                    for bar in eui_core::data_viz::waveform_bars(w as f64, peaks.as_ref(), None) {
+                    for bar in eui_core::data_viz::waveform_bars(w as f64, peaks.as_ref(), Some(progress)) {
                         let x = if rtl { w - bar.x as f32 - bar.width as f32 } else { bar.x as f32 };
                         let b = Bounds::new(point(bounds.origin.x + px(x), bounds.origin.y + px(bar.y as f32)), gpui::size(px(bar.width as f32), px(bar.height as f32)));
                         window.paint_quad(gpui::fill(b, if bar.played { played } else { unplayed }).corner_radii(px(bar.width as f32 / 2.0)));
@@ -1132,6 +1181,23 @@ fn waveform_or_track(cx: &LeafCx, muted_fg: Hsla) -> AnyElement {
             )
             .size_full(),
         )
+    };
+    let Some(seek) = seek else { return body.into_any_element() };
+    // A press on the track (or the waveform) seeks; the track's own bounds come from the event.
+    let wrap = div().flex_1().min_w_0().h_full().flex().items_center().id(SharedString::from(format!("{}.seek", cx.node.id))).cursor_pointer();
+    let bounds = std::rc::Rc::new(std::cell::Cell::new(None::<Bounds<gpui::Pixels>>));
+    let measured = bounds.clone();
+    wrap.relative()
+        .child(body)
+        .child(canvas(move |b, _, _| measured.set(Some(b)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+        .on_mouse_down(gpui::MouseButton::Left, move |e, _, cx| {
+            let Some(b) = bounds.get() else { return };
+            let w = f32::from(b.size.width);
+            let x = f32::from(e.position.x - b.origin.x);
+            let at = eui_core::data_viz::seek_fraction(if rtl { (w - x) as f64 } else { x as f64 }, w as f64) as f32;
+            cx.stop_propagation();
+            seek(at, cx);
+        })
         .into_any_element()
 }
 

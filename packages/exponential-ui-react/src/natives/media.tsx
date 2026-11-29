@@ -11,7 +11,7 @@ import { NodeView, mergeStyle, withClass } from "../node-view"
 import { MEDIA_ASPECT_RATIO, MEDIA_INTRINSIC_WIDTH, seekFraction, waveformBars, WAVEFORM } from "@exponential_app/eui"
 import { useElementSize } from "../platform"
 import type { UiNode } from "@exponential_app/eui"
-import { imageSourceOf, mediaClock, type ImageSourceVerdict } from "@exponential_app/eui/web"
+import { audioClockReserve, imageSourceOf, mediaClock, type ImageSourceVerdict } from "@exponential_app/eui/web"
 import { AVATAR_PALETTE, avatarFallbackColors, avatarHueIndex, avatarHueKey, avatarInitials } from "@exponential_app/eui/web/primitives"
 
 /** The media box's intrinsic width (catalog/layout.json
@@ -155,11 +155,14 @@ export function AudioFace({ host, t, rootProps, part, src, durationMs: given, ti
   const [playing, setPlaying] = useState(false)
   const [position, setPosition] = useState(start)
   const [loadedMs, setLoadedMs] = useState<number | null>(null)
+  // #FEED-323: a source that fails reads `mediaFailed`, never silence; a press retries.
+  const [failed, setFailed] = useState(false)
   // The first play seeks to `startMs`; a new source or offset starts over.
   const seeded = useRef(false)
   useEffect(() => {
     seeded.current = false
     setPosition(start)
+    setFailed(false)
   }, [url, start])
   const durationMs = (given !== undefined && given > 0 ? given : loadedMs) ?? 0
   const Glyph = playing ? CHROME.pause : CHROME.play
@@ -167,6 +170,10 @@ export function AudioFace({ host, t, rootProps, part, src, durationMs: given, ti
     const el = audio.current
     if (!el) return
     if (el.paused) {
+      if (failed) {
+        setFailed(false)
+        el.load()
+      }
       if (!seeded.current) {
         seeded.current = true
         if (start > 0) el.currentTime = start / 1000
@@ -194,7 +201,15 @@ export function AudioFace({ host, t, rootProps, part, src, durationMs: given, ti
             <span style={{ width: `${durationMs > 0 ? Math.min(100, (position / durationMs) * 100) : 0}%` }} />
           </span>
         )}
-        <span className="xui-audio-clock">{`${mediaClock(position)} / ${mediaClock(durationMs)}`}</span>
+        {failed ? (
+          <span className="xui-audio-clock" data-failed="">{t(`mediaFailed`)}</span>
+        ) : compact ? (
+          <span className="xui-audio-clock" data-reserve={audioClockReserve(given)}>
+            <span>{`${mediaClock(position)} / ${mediaClock(durationMs)}`}</span>
+          </span>
+        ) : (
+          <span className="xui-audio-clock">{`${mediaClock(position)} / ${mediaClock(durationMs)}`}</span>
+        )}
       </div>
       <audio
         ref={audio}
@@ -204,6 +219,10 @@ export function AudioFace({ host, t, rootProps, part, src, durationMs: given, ti
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
+        onError={() => {
+          setPlaying(false)
+          if (url) setFailed(true)
+        }}
         onTimeUpdate={(e) => { if (seeded.current) setPosition(e.currentTarget.currentTime * 1000) }}
         onLoadedMetadata={(e) => setLoadedMs(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration * 1000 : null)}
       />

@@ -1460,12 +1460,22 @@ impl<'a> GpuiMeasure<'a> {
                 // row of `AudioPlayer/controls` height (`$control.row`).
                 let track = if title.is_empty() { 0.0 } else { ts.line_height + spacing(self.theme, "xs") };
                 let controls = px_prop(&self.part("AudioPlayer", "controls", props, &[]), "height").unwrap_or_else(|| control(self.theme, "row", 40.0));
-                let w = match inner {
-                    None => 300.0,
-                    Some(x) if x <= 0.0 => 160.0,
-                    Some(x) => x,
-                };
-                plain((w, track + controls))
+                // #FEED-324 `size: compact`: the play control and the clock
+                // only, sized to them: 2 + 28 + 8 + the clock's reserved
+                // text (12 px) + 10; no title line.
+                if str_prop(props, "size") == "compact" {
+                    let clock = crate::paint::natives::audio_compact_clock(num_prop(props, "durationMs"));
+                    let small = TextStyle { font_size: 12.0, line_height: 16.0, font_weight: 400, ..ts.clone() };
+                    let w = 2.0 + 28.0 + 8.0 + self.line(&clock, &small).ceil() + 10.0;
+                    plain((inner.filter(|x| *x > 0.0).map_or(w, |x| w.min(x)), controls))
+                } else {
+                    let w = match inner {
+                        None => 300.0,
+                        Some(x) if x <= 0.0 => 160.0,
+                        Some(x) => x,
+                    };
+                    plain((w, track + controls))
+                }
             }
             ("Spinner", _) => plain((20.0, 20.0)),
             ("Ring", _) => plain((32.0, 32.0)),

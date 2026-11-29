@@ -9,7 +9,7 @@ import { For, Show, createComputed, createRenderEffect, createEffect, createMemo
 import { MEDIA_ASPECT_RATIO, MEDIA_INTRINSIC_WIDTH, seekFraction, waveformBars, WAVEFORM } from "@exponential_app/eui"
 import { createElementSize } from "../platform"
 import type { UiNode } from "@exponential_app/eui"
-import { imageSourceOf, mediaClock, type ImageSourceVerdict } from "@exponential_app/eui/web"
+import { imageSourceOf, audioClockReserve, mediaClock, type ImageSourceVerdict } from "@exponential_app/eui/web"
 import { AVATAR_PALETTE, avatarFallbackColors, avatarHueIndex, avatarHueKey, avatarInitials } from "@exponential_app/eui/web/primitives"
 import { useSurfaceContext } from "../context"
 import { CHROME, IconGlyph, PaintIcon } from "../icons"
@@ -216,11 +216,14 @@ export function AudioPlayerNative(props: NativeProps): JSX.Element {
   const [playing, setPlaying] = createSignal(false)
   const [position, setPosition] = createSignal(start())
   const [loadedMs, setLoadedMs] = createSignal<number | null>(null)
+  // #FEED-323: a source that fails reads `mediaFailed`, never silence; a press retries.
+  const [failed, setFailed] = createSignal(false)
   // The first play seeks to `startMs`; a new source or offset starts over.
   let seeded = false
   createComputed(on([url, start], ([, s]) => {
     seeded = false
     setPosition(s)
+    setFailed(false)
   }))
   const given = () => (props.props.durationMs !== undefined && props.props.durationMs !== null ? num(props.props.durationMs) : undefined)
   const durationMs = () => {
@@ -230,6 +233,10 @@ export function AudioPlayerNative(props: NativeProps): JSX.Element {
   const toggle = () => {
     if (!audio) return
     if (audio.paused) {
+      if (failed()) {
+        setFailed(false)
+        audio.load()
+      }
       if (!seeded) {
         seeded = true
         if (start() > 0) audio.currentTime = start() / 1000
@@ -267,7 +274,20 @@ export function AudioPlayerNative(props: NativeProps): JSX.Element {
             }} />
           </Show>
         </Show>
-        <span class="xui-audio-clock">{`${mediaClock(position())} / ${mediaClock(durationMs())}`}</span>
+        <Show
+          when={!failed()}
+          fallback={
+            <span class="xui-audio-clock" data-failed="">
+              {ctx.t(`mediaFailed`)}
+            </span>
+          }
+        >
+          <Show when={compact()} fallback={<span class="xui-audio-clock">{`${mediaClock(position())} / ${mediaClock(durationMs())}`}</span>}>
+            <span class="xui-audio-clock" data-reserve={audioClockReserve(given())}>
+              <span>{`${mediaClock(position())} / ${mediaClock(durationMs())}`}</span>
+            </span>
+          </Show>
+        </Show>
       </div>
       <audio
         ref={audio}
@@ -277,6 +297,10 @@ export function AudioPlayerNative(props: NativeProps): JSX.Element {
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
+        onError={() => {
+          setPlaying(false)
+          if (url()) setFailed(true)
+        }}
         onTimeUpdate={(e) => { if (seeded) setPosition(e.currentTarget.currentTime * 1000) }}
         onLoadedMetadata={(e) => setLoadedMs(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration * 1000 : null)}
       />

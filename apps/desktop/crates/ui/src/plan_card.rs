@@ -508,8 +508,10 @@ impl HostPlugin for CardSurfaceHost {
         crate::image_actions::eui_image_menu(target, picture)
     }
 
-    /// Sandbox: a `Video` / `AudioPlayer` press plays nothing — web's host
-    /// is inert too. The default would hand an agent-authored attachment
+    /// #FEED-323: an `AudioPlayer` plays INLINE (eui-gpui's `audio`
+    /// feature: streamed with the bearer, decoded, the default output), as on
+    /// web, iOS and Android. Only a `Video` press reaches here, and it stays
+    /// in the app: the default would hand an agent-authored attachment
     /// (fetched with the bearer token) to the system opener.
     fn open_media_file(&self, _path: &std::path::Path, _cx: &mut App) {}
 

@@ -2,6 +2,7 @@ package at.exponential.ui.compose
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +60,10 @@ sealed interface PlaybackSource {
         suspend fun resolve(request: MediaRequest, limits: MediaLimits = MediaLimits.contract, police: (String) -> MediaRequest? = { null }): PlaybackSource? =
             when (val source = of(request)) {
                 is Stream -> withContext(Dispatchers.IO) {
-                    runCatching { LeafImages.resolveStream(request, limits, police) }.getOrNull()
+                    // #FEED-323: a refused probe is logged, never silent.
+                    runCatching { LeafImages.resolveStream(request, limits, police) }
+                        .onFailure { Log.w(MediaPlayback.TAG, "stream probe failed for ${request.url}: $it") }
+                        .getOrNull()
                 }?.let { Stream(it.url, it.headers) }
                 else -> source
             }
@@ -214,6 +218,10 @@ class MediaPlayback(private val context: Context) {
     var durationMs by mutableStateOf<Long?>(null)
         private set
 
+    /** #FEED-323: why the last open or playback failed (null = none): the leaf shows it instead of going silent. */
+    var error by mutableStateOf<String?>(null)
+        private set
+
     /** The request playback opened. */
     var opened: MediaRequest? = null
         private set
@@ -251,6 +259,8 @@ class MediaPlayback(private val context: Context) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            Log.w(TAG, "playback failed for ${openedUri}: ${error.errorCodeName}", error)
+            this@MediaPlayback.error = error.errorCodeName
             playing = false
         }
     }
@@ -264,6 +274,7 @@ class MediaPlayback(private val context: Context) {
         muted: Boolean = false,
         limits: MediaLimits = MediaLimits.contract,
         police: (String) -> MediaRequest? = { null },
+        startMs: Long = 0,
     ) {
         if (request == null) return stop()
         val current = player
@@ -279,10 +290,11 @@ class MediaPlayback(private val context: Context) {
         }
         stop()
         opened = request
+        error = null
         loading = true
         val gen = generation
         coroutineScope {
-            val task = async { open(gen, request, muted, limits, police) }
+            val task = async { open(gen, request, muted, limits, police, startMs) }
             opening = task
             try {
                 awaitQuietly(task)
@@ -304,7 +316,7 @@ class MediaPlayback(private val context: Context) {
         }
     }
 
-    private suspend fun open(gen: Int, request: MediaRequest, muted: Boolean, limits: MediaLimits, police: (String) -> MediaRequest?) {
+    private suspend fun open(gen: Int, request: MediaRequest, muted: Boolean, limits: MediaLimits, police: (String) -> MediaRequest?, startMs: Long) {
         when (val source = PlaybackSource.resolve(request, limits, police)) {
             is PlaybackSource.Stream -> withContext(Dispatchers.Main.immediate) {
                 if (gen != generation) return@withContext
@@ -315,16 +327,20 @@ class MediaPlayback(private val context: Context) {
                     .setConnectTimeoutMs(limits.timeoutMs.toInt())
                     .setReadTimeoutMs(limits.timeoutMs.toInt())
                 val pinned = DataSource.Factory { PinnedDataSource(http.createDataSource(), uri) }
-                install(ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(pinned)), uri, muted)
+                install(ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(pinned)), uri, muted, startMs)
                 openedStream = source
             }
             is PlaybackSource.File -> {
-                val f = MediaFiles.acquire(context, source.request, police) ?: return
+                val f = MediaFiles.acquire(context, source.request, police) ?: run {
+                    Log.w(TAG, "media file fetch failed")
+                    withContext(Dispatchers.Main.immediate) { if (gen == generation) error = "fetch" }
+                    return
+                }
                 var held = false
                 try {
                     withContext(Dispatchers.Main.immediate) {
                         if (gen != generation) return@withContext
-                        install(ExoPlayer.Builder(context), Uri.fromFile(f), muted)
+                        install(ExoPlayer.Builder(context), Uri.fromFile(f), muted, startMs)
                         file = f
                         held = true
                     }
@@ -332,15 +348,16 @@ class MediaPlayback(private val context: Context) {
                     if (!held) MediaFiles.release(f)
                 }
             }
-            null -> {}
+            null -> withContext(Dispatchers.Main.immediate) { if (gen == generation) error = "source" }
         }
     }
 
-    private fun install(builder: ExoPlayer.Builder, uri: Uri, muted: Boolean) {
+    /** [startMs] (#FEED-324 `startMs`): where the first play starts. */
+    private fun install(builder: ExoPlayer.Builder, uri: Uri, muted: Boolean, startMs: Long = 0) {
         val exo = builder.build().apply {
             if (muted) volume = 0f
             addListener(listener)
-            setMediaItem(MediaItem.fromUri(uri))
+            setMediaItem(MediaItem.fromUri(uri), startMs.coerceAtLeast(0))
             prepare()
             play()
         }
@@ -393,5 +410,10 @@ class MediaPlayback(private val context: Context) {
         playing = false
         positionMs = 0
         durationMs = null
+        error = null
+    }
+
+    companion object {
+        internal const val TAG = "ExponentialUIMedia"
     }
 }
