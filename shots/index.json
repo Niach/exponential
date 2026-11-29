@@ -2083,6 +2083,20 @@
         "height": 1800,
         "bytes": 52682,
         "sha256": "f004a6c756bab136b0b1da99352c8d0f6cb06ade962dd13f0017b8d85f7cae22"
+      },
+      "web": {
+        "file": "shots/device-sandbox/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 61970,
+        "sha256": "d5dd83c556259365292ae0e3482f8d26bfd5d74875c25baefdae5881769cf239"
+      },
+      "web-mobile": {
+        "file": "shots/device-sandbox/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 46772,
+        "sha256": "3e08b572a2cc26c1ad28a77b30208e49421dc8d2aa2a11adc1f2cf1677f20111"
       }
     },
     "dock-card": {
