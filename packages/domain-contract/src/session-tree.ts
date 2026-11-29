@@ -12,7 +12,7 @@ import chatFixture from "../fixtures/session-chat.json" with { type: "json" }
 import listFixture from "../fixtures/chat-list.json" with { type: "json" }
 import chats from "../fixtures/chats.json" with { type: "json" }
 import mergeTrainFixture from "../fixtures/merge-train.json" with { type: "json" }
-import { sessionTitle, sessionTitles } from "./session-title"
+import { sessionTitles, titleIndex } from "./session-title"
 import { pictureFor, type CardSurface, type PlanCardPicture } from "./plan-card"
 import { chatTimeLabel, commandDivider } from "./chats"
 import type { LockedReason } from "./sealed-content"
@@ -1695,17 +1695,25 @@ export function partitionChats(input: {
     running: [],
     recent: [],
   }
+  // #PERF-26: titles from one index, activity parsed once per row.
+  const titles = titleIndex(input.sessionIssues, input.issues, input.messages)
+  const activityMs = new Map<string, number>()
   for (const root of roots) {
     const tree = byRoot.get(root.id) ?? [root]
     const live = tree.filter((s) => s.status !== `ended`)
     const needsYou = live.some(sessionAsks)
     const running = live.some((s) => s.status === `queued` || s.busy)
     const wall = treeWall(tree)
-    const activity = tree.reduce(
-      (latest, s) => ((ms(s.updatedAt) ?? 0) > (ms(latest) ?? 0) ? s.updatedAt : latest),
-      root.updatedAt
-    )
-    const title = sessionTitle(root, input.sessionIssues, input.issues, input.messages)
+    let activity = root.updatedAt
+    let activityAt = ms(activity) ?? 0
+    for (const s of tree) {
+      const at = ms(s.updatedAt) ?? 0
+      if (at > activityAt) {
+        activity = s.updatedAt
+        activityAt = at
+      }
+    }
+    const title = titles.title(root)
     const row: ChatsListRow = {
       sessionId: root.id,
       teamId: root.teamId,
@@ -1724,10 +1732,12 @@ export function partitionChats(input: {
     // child sessions, only the root ones'): a row is a ROOT, never a child;
     // the tree's state (needs you, working, unread) rolls up into it.
     buckets[needsYou ? `needs_you` : running ? `running` : `recent`].push(row)
+    activityMs.set(root.id, activityAt)
   }
   const sorted = (rows: ChatsListRow[]) =>
     rows.sort(
-      (a, b) => (ms(b.activityAt) ?? 0) - (ms(a.activityAt) ?? 0) || (a.sessionId < b.sessionId ? -1 : 1)
+      (a, b) =>
+        activityMs.get(b.sessionId)! - activityMs.get(a.sessionId)! || (a.sessionId < b.sessionId ? -1 : 1)
     )
   // NEW-1: Recent = every tree active in the last `recent.hours`, filled
   // up to the last `recent.max` by activity. Ended trees stay openable.
@@ -1736,7 +1746,7 @@ export function partitionChats(input: {
   const recent = sorted(buckets.recent).filter(
     (row, index) =>
       index < recentRules.max ||
-      (at !== null && at - (ms(row.activityAt) ?? 0) <= recentRules.hours * 60 * 60 * 1000)
+      (at !== null && at - activityMs.get(row.sessionId)! <= recentRules.hours * 60 * 60 * 1000)
   )
   return (Object.keys(buckets) as ChatsListGroup[`key`][])
     .map((key) => ({

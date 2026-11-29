@@ -38,6 +38,7 @@ import { MobileChromeProvider } from "@/hooks/use-mobile-chrome"
 import { useSteerSessionReaper } from "@/hooks/use-steer-session-reaper"
 import { useKeyHolder } from "@/lib/enet/use-key-holder"
 import { MemberNeedsYouProvider } from "@/hooks/use-app-icon-badge"
+import { TeamSessionsProvider } from "@/hooks/use-session-tree"
 import { useWebInstall } from "@/lib/enet/use-web-install"
 import { startChatStore, stopChatStore } from "@/lib/chat-store/client"
 import {
@@ -154,11 +155,18 @@ export function AppLayout({ teamSlug, user }: AppLayoutProps) {
     [isMobile, teamsKey]
   )
   const tabTeamIds = useMemo(() => tabTeams.map((row) => row.id), [tabTeams])
+  // #PERF-26: every member team's sessions, read ONCE for every list below.
+  const sessionTeamIds = useMemo(
+    () => [...new Set([...myTeams.map((row) => row.id), ...(team ? [team.id] : [])])],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [teamsKey, team?.id]
+  )
   const { boards: tabBoards } = useBoardsForTeams(tabTeamIds)
 
   return (
     // #FEED-232 / #PERF-13: the OS app icon's count, and the ONE Needs you
     // count the sidebar and the team page read.
+    <TeamSessionsProvider teamIds={sessionTeamIds}>
     <MemberNeedsYouProvider userId={user?.id}>
     <SidebarProvider ref={setSidebarWrapper}>
       <SidebarWidthSync wrapper={sidebarWrapper} occupant={occupant.kind} />
@@ -236,8 +244,10 @@ export function AppLayout({ teamSlug, user }: AppLayoutProps) {
             </div>
 
             {/* Native-style bottom navigation (EXP-189) — fixed-position,
-                so JSX placement only affects stacking. */}
-            <MobileTabBar />
+                so JSX placement only affects stacking. #PERF-26: phones
+                only: wide never shows it (`md:hidden`), and mounted it
+                re-derived the whole Chats list and every team's badges. */}
+            {isMobile && <MobileTabBar />}
             {/* EXP-792 (EXP-747 A2): the one "Sign in to <agent>" dialog a
                 failed remote start's toast or a machine row opens. */}
             <AgentLoginDialogHost />
@@ -263,5 +273,6 @@ export function AppLayout({ teamSlug, user }: AppLayoutProps) {
       </TeamStatusesProvider>
     </SidebarProvider>
     </MemberNeedsYouProvider>
+    </TeamSessionsProvider>
   )
 }
