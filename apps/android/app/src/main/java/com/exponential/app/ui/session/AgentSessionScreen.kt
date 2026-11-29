@@ -517,6 +517,8 @@ fun AgentSessionScreen(
     ) { factory -> factory.create(sessionId) }
     val session by viewModel.session.collectAsStateWithLifecycle()
     val header by viewModel.header.collectAsStateWithLifecycle()
+    // #EXP-2231: the device a sandboxed session's chip names.
+    val hostDevice by viewModel.hostDevice.collectAsStateWithLifecycle()
     // #EXP-1943: a call session opens as THE call view.
     val isCall by viewModel.isCall.collectAsStateWithLifecycle()
     if (isCall) {
@@ -546,6 +548,7 @@ fun AgentSessionScreen(
                 state = row?.let { SessionTree.sessionState(SessionTree.session(it)) },
                 onBack = onBack,
                 onOpenChat = rootId?.let { id -> { onOpenChat(id) } },
+                sandboxedOn = if (row?.sandboxed == true) hostDevice.label.orEmpty() else null,
             )
         },
     ) { padding ->
@@ -671,6 +674,9 @@ fun SessionHeaderBar(
     onBack: () -> Unit,
     /** Null hides the back row (no chat resolved yet). */
     onOpenChat: (() -> Unit)?,
+    /** #EXP-2231: set = the session runs in this device's sandbox (THE chip
+     *  after the name). */
+    sandboxedOn: String? = null,
 ) {
     com.exponential.app.ui.work.WorkTopBar(
         title = sessionName,
@@ -716,8 +722,9 @@ fun SessionHeaderBar(
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("work-title"),
+                        modifier = Modifier.testTag("work-title").weight(1f, fill = false),
                     )
+                    if (sandboxedOn != null) com.exponential.app.ui.components.SandboxSessionChip(sandboxedOn)
                 }
             }
         },

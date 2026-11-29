@@ -179,6 +179,7 @@ object DeviceReadiness {
         "wake" to "Wake word",
         "disk" to "Disk",
         "member_space" to "Members' Assistants",
+        "sandbox" to "Sandbox",
     )
 
     /** Fixture `actions`: label + whether ANOTHER device may run it. */

@@ -648,6 +648,8 @@ fun ChatScreen(
                 rootTitle = rootRow?.title?.trim()?.takeIf { it.isNotEmpty() },
                 // #EDE-98: the root's marks after the header's title.
                 marks = rootRow?.let { com.exponential.app.domain.Chats.chatMarks(it.shared, it.sealEpoch) }.orEmpty(),
+                // #EXP-2231: a sandboxed root says so, with its device.
+                sandboxedOn = if (rootRow?.sandboxed == true) deviceLabel.orEmpty() else null,
                 agent = agent,
                 screen = screen,
                 items = items,
@@ -944,6 +946,8 @@ fun ChatContent(
     rootTitle: String? = null,
     /** #EDE-98: the root's chat marks ([Chats.chatMarks]) after the title. */
     marks: List<String> = emptyList(),
+    /** #EXP-2231: set = the root runs in this device's sandbox (THE chip). */
+    sandboxedOn: String? = null,
     agent: ChatAgent?,
     /** session-screen.json `sessionScreen` (narrow). */
     screen: SessionScreen.Screen,
@@ -1164,6 +1168,7 @@ fun ChatContent(
                 subtitleColor = headerSubtitleColor,
                 onSubtitleClick = openHeaderWaiting,
                 marks = marks,
+                titleTrailing = sandboxedOn?.let { device -> { com.exponential.app.ui.components.SandboxSessionChip(device) } },
                 lead = headerLead,
                 onBack = onBack,
                 menu = menu,
