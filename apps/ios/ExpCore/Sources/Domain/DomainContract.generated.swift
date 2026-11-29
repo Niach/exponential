@@ -30,7 +30,7 @@ public enum DomainContract {
     public static let prCheckConclusionValues: [String] = ["success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required", "startup_failure", "stale"]
     public static let prMergeStateValues: [String] = ["draft", "checks", "queued", "testing", "merged", "conflict", "failing", "held"]
     public static let teamMergeModeValues: [String] = ["auto", "approval"]
-    public static let prChecksFailingConclusions: [String] = ["failure", "cancelled", "timed_out", "action_required", "startup_failure"]
+    public static let prChecksFailingConclusions: [String] = ["failure", "timed_out", "action_required", "startup_failure"]
     public static let sessionKindValues: [String] = ["thread", "agent"]
     public static let sessionStatusValues: [String] = ["queued", "running", "idle", "ended"]
     public static let codingSessionBlockedKinds: [String] = ["rate_limit", "device_offline", "unclaimed", "stuck", "restarted", "start_failed"]

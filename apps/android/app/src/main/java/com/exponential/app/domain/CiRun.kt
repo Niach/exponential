@@ -192,7 +192,7 @@ object CiRun {
             "pending" -> if (jobs.any { it.first == DomainContract.prCheckStatusInProgress }) RunStatus.Running else RunStatus.Queued
             "success" -> RunStatus.Passed
             else -> {
-                val failing = jobs.filter { PrChecks.isFailing(check(it.first, it.second)) }
+                val failing = jobs.filter { stopped(it.first, it.second) }
                 if (failing.isNotEmpty() && failing.all { it.second == "cancelled" }) RunStatus.Cancelled else RunStatus.Failed
             }
         }
@@ -296,7 +296,12 @@ object CiRun {
         return Failure(Copy.FAILURE_TITLE.replace("{job}", jobCheck), line.removePrefix("Error: "))
     }
 
-    fun isFailing(job: Job): Boolean = PrChecks.isFailing(check(job.status, job.conclusion))
+    /** A red or cancelled job (#FEED-315: `cancelled` left the PR checks'
+     *  failing conclusions; a run's page still counts it here). */
+    private fun stopped(status: String, conclusion: String?): Boolean =
+        PrChecks.isFailing(check(status, conclusion)) || (status == "completed" && conclusion == "cancelled")
+
+    fun isFailing(job: Job): Boolean = stopped(job.status, job.conclusion)
 
     /** The selected job: the requested one, else the first failing, running, any. */
     fun defaultJob(jobs: List<Job>, requested: String?): String? {

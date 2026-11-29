@@ -234,7 +234,7 @@
     "values": ["open", "closed", "merged", "draft"]
   },
   "prChecksState": {
-    "$comment": "EXP-1610: a PR's aggregate CI (`pull_requests.checks_state`), over its `pull_request_checks` rows at the head commit: none = no checks known (no rows, or the GitHub App lacks checks:read); failure = any completed check whose conclusion is in prChecks.failingConclusions (wins over pending: the first red check is news); pending = any check not completed; success = every check completed and none failing. Provider-neutral: GitHub's webhooks write the rows today, eCode's own CI later.",
+    "$comment": "EXP-1610: a PR's aggregate CI (`pull_requests.checks_state`), over its `pull_request_checks` rows at the head commit: none = no checks known (no rows, or the GitHub App lacks checks:read); failure = any completed check whose conclusion is in prChecks.failingConclusions (wins over pending: the first red check is news); pending = any check not completed, or completed `cancelled` (#FEED-315: superseded or stopped, its re-run decides; never red); success = every check completed and none failing. Provider-neutral: GitHub's webhooks write the rows today, eCode's own CI later.",
     "values": ["none", "pending", "success", "failure"]
   },
   "prCheckStatus": {
@@ -254,8 +254,8 @@
     "values": ["auto", "approval"]
   },
   "prChecks": {
-    "$comment": "EXP-1610: failingConclusions = the conclusions that make a check (and the aggregate) red; queuedFlagMinutes = a check still queued this long is flagged once into the PR's session (no runner picked it up).",
-    "failingConclusions": ["failure", "cancelled", "timed_out", "action_required", "startup_failure"],
+    "$comment": "EXP-1610: failingConclusions = the conclusions that make a check (and the aggregate) red (#FEED-315: never `cancelled`, which is pending); queuedFlagMinutes = a check still queued this long is flagged once into the PR's session (no runner picked it up).",
+    "failingConclusions": ["failure", "timed_out", "action_required", "startup_failure"],
     "queuedFlagMinutes": 30
   },
   "sessionKind": {

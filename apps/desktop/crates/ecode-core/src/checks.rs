@@ -25,15 +25,20 @@ impl CheckRow {
         self.completed()
             && self.conclusion.as_deref().and_then(CheckConclusion::parse).is_some_and(CheckConclusion::is_failing)
     }
+
+    /// #FEED-315: not settled = not completed, or cancelled (its re-run decides).
+    pub fn is_pending(&self) -> bool {
+        !self.completed() || self.conclusion.as_deref() == Some("cancelled")
+    }
 }
 
-/// none (no rows) · failure (any red; wins over pending) · pending (any not completed) · success.
+/// none (no rows) · failure (any red; wins over pending) · pending (any not completed, or cancelled) · success.
 pub fn rollup(checks: &[CheckRow]) -> ChecksState {
     if checks.is_empty() {
         ChecksState::None
     } else if checks.iter().any(CheckRow::is_failing) {
         ChecksState::Failure
-    } else if checks.iter().any(|check| !check.completed()) {
+    } else if checks.iter().any(CheckRow::is_pending) {
         ChecksState::Pending
     } else {
         ChecksState::Success
@@ -61,7 +66,7 @@ pub fn merge_gate(checks: &[CheckRow], required: &[String]) -> GateResult {
     let gated: Vec<&CheckRow> =
         checks.iter().filter(|check| names.is_empty() || names.contains(&&check.name)).collect();
     let failing: Vec<String> = gated.iter().filter(|c| c.is_failing()).map(|c| c.name.clone()).collect();
-    let pending: Vec<String> = gated.iter().filter(|c| !c.completed()).map(|c| c.name.clone()).collect();
+    let pending: Vec<String> = gated.iter().filter(|c| c.is_pending()).map(|c| c.name.clone()).collect();
     let missing: Vec<String> =
         names.iter().filter(|name| !checks.iter().any(|c| &&c.name == *name)).map(|n| (*n).clone()).collect();
     let gate = if !failing.is_empty() {

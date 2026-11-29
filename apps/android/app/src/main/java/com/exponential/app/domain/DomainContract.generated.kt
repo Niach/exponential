@@ -29,7 +29,7 @@ object DomainContract {
     val prCheckConclusionValues: List<String> = listOf("success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required", "startup_failure", "stale")
     val prMergeStateValues: List<String> = listOf("draft", "checks", "queued", "testing", "merged", "conflict", "failing", "held")
     val teamMergeModeValues: List<String> = listOf("auto", "approval")
-    val prChecksFailingConclusions: List<String> = listOf("failure", "cancelled", "timed_out", "action_required", "startup_failure")
+    val prChecksFailingConclusions: List<String> = listOf("failure", "timed_out", "action_required", "startup_failure")
     val sessionKindValues: List<String> = listOf("thread", "agent")
     val sessionStatusValues: List<String> = listOf("queued", "running", "idle", "ended")
     val codingSessionBlockedKinds: List<String> = listOf("rate_limit", "device_offline", "unclaimed", "stuck", "restarted", "start_failed")
