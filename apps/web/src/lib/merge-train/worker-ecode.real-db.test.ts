@@ -137,18 +137,18 @@ describe.skipIf(!ready.ok)(`#EXP-2170: the merge train on a hosted repository`, 
   // #EXP-2192: every landing left `exp-train/<id>` on the hosted repo.
   it(`a finished train's ref is deleted on the next pass; the live train's stays`, async () => {
     const w = await hostedWorld()
-    const [done] = await db
-      .insert(mergeTrains)
-      .values({ teamId: w.teamId, repositoryId: w.repoId, base: `main`, baseSha: MAIN, units: [], heads: {}, state: `landed`, finishedAt: new Date() })
-      .returning({ id: mergeTrains.id })
-    expect(await compareAndSwapRefs(w.repoId, [{ ref: `refs/heads/exp-train/${done!.id}`, old: null, new: HEAD }])).toBe(true)
+    const train = (state: string) => ({ teamId: w.teamId, repositoryId: w.repoId, base: `main`, baseSha: MAIN, units: [], heads: {}, state, ...(state === `landed` ? { finishedAt: new Date() } : {}) })
+    const [done] = await db.insert(mergeTrains).values(train(`landed`)).returning({ id: mergeTrains.id })
+    // Still testing (its pipeline has not reported): the pass polls it and stays busy.
+    const [live] = await db.insert(mergeTrains).values(train(`testing`)).returning({ id: mergeTrains.id })
+    expect(
+      await compareAndSwapRefs(w.repoId, [
+        { ref: `refs/heads/exp-train/${done!.id}`, old: null, new: HEAD },
+        { ref: `refs/heads/exp-train/${live!.id}`, old: null, new: HEAD },
+      ])
+    ).toBe(true)
     await worker.runRepository(w.repoId)
     await worker.drainMergeTrainEdges()
-    const live = (await db.select().from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))).find((run) => run.state === `testing` || run.state === `dispatching`)
-    expect(live).toBeDefined()
-    // The live run's ref (its compose published it) survives the next pass.
-    expect(await compareAndSwapRefs(w.repoId, [{ ref: `refs/heads/exp-train/${live!.id}`, old: null, new: HEAD }])).toBe(true)
-    await worker.runRepository(w.repoId)
     const refs = Object.keys(await listRefs(w.repoId))
     expect(refs).not.toContain(`refs/heads/exp-train/${done!.id}`)
     expect(refs).toContain(`refs/heads/exp-train/${live!.id}`)
