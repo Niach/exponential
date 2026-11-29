@@ -230,8 +230,8 @@ class CiComponentsTest {
         m.setNested(JsonValue.Obj(mapOf("id" to JsonValue.Str("root"), "component" to JsonValue.Str("Box"), "style" to JsonValue.parse("""{"display":"flex","flexDirection":"column","gap":16,"padding":12}"""), "children" to JsonValue.Arr(picked + wrap))).json)
         show(m)
         save("android-code-block.png")
-        // The blame column names its first block's author.
-        assertTrue(m.nodes.any { it.part == "blameAuthor" && it.props["text"]?.string == "Ada Lovelace" })
+        // The blame column's first block: the author's avatar (#EXP-2224: compact at a phone's width).
+        assertTrue(m.nodes.any { it.part == "blameAvatar" && it.props["name"]?.string == "Ada Lovelace" })
         // L9-L11 are selected (the `line` part's selected state).
         val selected = m.nodes.filter { it.ownerComponent == "CodeBlock" && it.part == "line" && it.props["selected"]?.bool == true }
         assertEquals(3, selected.size)
