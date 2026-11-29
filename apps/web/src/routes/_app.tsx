@@ -1,8 +1,7 @@
-import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createFileRoute, Outlet, redirect } from "@tanstack/react-router"
 import { fetchSessionOnce, invalidateSessionCache } from "@/lib/auth/client"
 import { hasCompletedOnboarding } from "@/lib/auth/app-user"
 import { trpc } from "@/lib/trpc-client"
-import { AppLayout } from "@/components/team/app-layout"
 
 // #EXP-2027 (sidebar-tree.json), #EXP-2109 (phones): the TEAM-LESS pages (Home,
 // Chats, Needs you, the Inbox, Drafts, the device pages, the personal settings,
@@ -43,10 +42,7 @@ export const Route = createFileRoute(`/_app`)({
     }
     return { session: sessionData.session, user: sessionData.user, defaultTeamSlug: slug }
   },
-  component: TeamlessLayout,
+  // #PERF-26: the chrome is the root's (`AppShellOutlet`); this layout
+  // route only gates and names the default team.
+  component: Outlet,
 })
-
-function TeamlessLayout() {
-  const { user, defaultTeamSlug } = Route.useRouteContext()
-  return <AppLayout teamSlug={defaultTeamSlug} user={user} />
-}

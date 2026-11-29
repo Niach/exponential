@@ -1,9 +1,9 @@
-import { render } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { act, render } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Issue } from "@/db/schema"
 import type { IssueGroup } from "@/lib/board-view"
 import type { StatusRowOption } from "@/lib/team-statuses"
-import { IssueList } from "@/components/issue-list"
+import { EAGER_ROWS, IssueList, ROW_CHUNK } from "@/components/issue-list"
 
 // Importing the real modules opens a tRPC client.
 vi.mock(`@/lib/trpc-client`, () => ({
@@ -89,5 +89,59 @@ describe(`IssueList due-date column`, () => {
     )
     const list = renderList(groupOf(...issues))
     expect(list.style.getPropertyValue(`--issue-due`)).toBe(``)
+  })
+})
+
+// #PERF-26: a long board mounts its first rows with the list and every later
+// chunk of rows only once it nears the scroll port; until then a box of the
+// chunk's exact height holds its place.
+describe(`IssueList row chunks`, () => {
+  const observers: { callback: IntersectionObserverCallback; nodes: Element[] }[] = []
+  afterEach(() => {
+    observers.length = 0
+    vi.unstubAllGlobals()
+  })
+  const stubObserver = () =>
+    vi.stubGlobal(
+      `IntersectionObserver`,
+      class {
+        nodes: Element[] = []
+        constructor(callback: IntersectionObserverCallback) {
+          observers.push({ callback, nodes: this.nodes })
+        }
+        observe(node: Element) {
+          this.nodes.push(node)
+        }
+        disconnect() {}
+      }
+    )
+  const rowCount = (list: HTMLElement) =>
+    Array.from(list.querySelectorAll(`span`)).filter((span) => /^I\d+$/.test(span.textContent ?? ``)).length
+
+  it(`mounts the first rows at once and holds the rest in sized boxes`, () => {
+    stubObserver()
+    const issues = Array.from({ length: 100 }, (_, i) => makeIssue(`i${i}`, null))
+    const list = renderList(groupOf(...issues))
+    expect(rowCount(list)).toBe(EAGER_ROWS)
+    const boxes = list.querySelectorAll(`[data-testid="issue-row-chunk"]`)
+    expect(boxes).toHaveLength((100 - EAGER_ROWS) / ROW_CHUNK)
+    expect((boxes[0] as HTMLElement).style.height).toContain(`${ROW_CHUNK} * 2.5rem`)
+  })
+
+  it(`mounts a chunk's rows in place once it nears the scroll port`, () => {
+    stubObserver()
+    const issues = Array.from({ length: 100 }, (_, i) => makeIssue(`i${i}`, null))
+    const list = renderList(groupOf(...issues))
+    const first = observers.find((o) => o.nodes.length > 0)!
+    act(() => first.callback([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver))
+    expect(rowCount(list)).toBe(EAGER_ROWS + ROW_CHUNK)
+    expect(list.querySelectorAll(`[data-testid="issue-row-chunk"]`)).toHaveLength((100 - EAGER_ROWS) / ROW_CHUNK - 1)
+  })
+
+  it(`renders every row where no observer exists`, () => {
+    vi.stubGlobal(`IntersectionObserver`, undefined)
+    const issues = Array.from({ length: 80 }, (_, i) => makeIssue(`i${i}`, null))
+    const list = renderList(groupOf(...issues))
+    expect(rowCount(list)).toBe(80)
   })
 })
