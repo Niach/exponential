@@ -88,6 +88,7 @@ import {
   loginLabel,
   type AgentProfileUsageRow,
 } from "@/lib/agent-usage"
+import { DeviceSandboxBadge, SANDBOX_BADGE_COMPACT_CLASS } from "@/components/devices/device-sandbox"
 
 // This is a MULTI-CLIENT surface (iOS/Android/desktop render the same list)
 // — concepts, never raw lucide glyphs (CLAUDE.md icon rule).
@@ -571,6 +572,9 @@ function DeviceCard({
                 Shared
               </span>
             )}
+            {/* #EXP-2231: THE sandbox badge of a shared device (mine or a
+                teammate's), beside the Shared tag. */}
+            <DeviceSandboxBadge device={device} className={SANDBOX_BADGE_COMPACT_CLASS} />
           </div>
         </div>
         {entries.length > 0 ? (

@@ -9,6 +9,7 @@ import { assertSkillsInTeam } from "@/lib/skills-guard"
 import { mergedAgentPick } from "@/lib/agents/team-picks"
 import { assertCanSteer, loadSessionForUser, sessionDeviceOwner } from "@/lib/sessions/access"
 import { gatedComputerUse } from "@/lib/sessions/computer-use"
+import { assertSandboxComputerUse } from "@/lib/sessions/sandbox"
 import { assertRunnerVocabulary, effectiveCli, liftWallInTx, runnerPicks } from "@/lib/sessions/send"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 
@@ -65,10 +66,12 @@ export async function configureSession(
       ? undefined
       : await merged(`skills`, target.skillIds, await assertSkillsInTeam(db, pickTeams, input.skillIds))
 
+  // #EXP-2231: computer use never turns on in the sandbox (refused, any caller).
+  assertSandboxComputerUse({ sandboxed: target.sandboxed, pick: input.computerUse, viaMcp: true })
   const picks = runnerPicks(input)
   // #EXP-1899: a person's pick (tRPC only), clamped for a build without the gate.
   if (picks.computerUse) {
-    picks.computerUse = await gatedComputerUse(db, true, target.deviceId, await sessionDeviceOwner(target))
+    picks.computerUse = await gatedComputerUse(db, true, target.deviceId, await sessionDeviceOwner(target), target.sandboxed)
   }
   const result = await db.transaction(async (tx) => {
     const txid = await generateTxId(tx)

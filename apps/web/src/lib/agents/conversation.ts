@@ -8,6 +8,7 @@ import { getTeamMember } from "@/lib/auth/membership"
 import { sessionVisibleTo } from "@/lib/sessions/access"
 import { SHARING_ORDER } from "@/lib/sessions/host"
 import { DEVICE_NOT_SHARED_MESSAGE, resolveSessionDevice } from "@/lib/sessions/send"
+import { startSandboxed } from "@/lib/sessions/sandbox"
 import type { Tx } from "@/lib/sessions/tx"
 import { endPrivateConversationsInTx, groupChatAgent, restampTreesInTx } from "./group-chat"
 
@@ -123,7 +124,13 @@ async function groupChatInTx(
   const id = crypto.randomUUID()
   const [session] = await tx
     .insert(sessions)
-    .values({ ...conversationValues(locked, id), userId: starterId, shared: device.shared })
+    .values({
+      ...conversationValues(locked, id),
+      userId: starterId,
+      shared: device.shared,
+      // #EXP-2231: its person is its starter.
+      sandboxed: startSandboxed(device, starterId),
+    })
     .returning()
   await tx.update(agents).set({ groupChatId: id }).where(eq(agents.id, locked.id))
   return { session: session!, created: { ownerId: device.ownerId, deviceId: locked.deviceId } }
@@ -188,10 +195,12 @@ export async function conversationInTx(
   agent = locked
   assertAssistantHasDevice(agent)
   const device = await resolveSessionDevice(userId, agent.teamId, agent.deviceId, tx, { space: agent.role === `assistant` })
+  // #EXP-2231: the member's conversation on a teammate's box runs in its sandbox.
+  const sandboxed = startSandboxed(device, userId)
   const id = crypto.randomUUID()
   const [session] = await tx
     .insert(sessions)
-    .values({ ...conversationValues(agent, id), userId, shared: device.shared })
+    .values({ ...conversationValues(agent, id), userId, shared: device.shared, sandboxed })
     .onConflictDoNothing()
     .returning()
   if (!session) {

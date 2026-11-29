@@ -25,6 +25,7 @@ import {
   sessionIssues,
   sessionReads,
   sessions,
+  devices,
 } from "@exp/db-schema"
 
 import { ISSUE_COLUMNS } from "./issues"
@@ -32,6 +33,7 @@ import { ISSUE_DRAFT_COLUMNS } from "./issue-drafts"
 import { COMPOSER_DRAFT_COLUMNS } from "./composer-drafts"
 import { SIDEBAR_LAYOUT_COLUMNS } from "./sidebar-layout"
 import { SESSION_COLUMNS } from "./sessions"
+import { DEVICE_COLUMNS } from "./devices"
 import { SESSION_ISSUE_COLUMNS } from "./session-issues"
 import { MESSAGE_COLUMNS } from "./messages"
 import { SESSION_READ_COLUMNS } from "./session-reads"
@@ -65,6 +67,8 @@ const lists = {
   sidebar_layout: [SIDEBAR_LAYOUT_COLUMNS, sidebarLayout],
   // EXP-1291
   sessions: [SESSION_COLUMNS, sessions],
+  // #EXP-2231
+  devices: [DEVICE_COLUMNS, devices],
   session_issues: [SESSION_ISSUE_COLUMNS, sessionIssues],
   messages: [MESSAGE_COLUMNS, messages],
   pull_requests: [PULL_REQUEST_COLUMNS, pullRequests],
@@ -123,6 +127,8 @@ describe(`sessions allowlist`, () => {
     expect(SESSION_COLUMNS).toContain(`agent_id`)
     // #NEW-49: the projection syncs, the watches themselves stay server-only.
     expect(SESSION_COLUMNS).toContain(`watching`)
+    // #EXP-2231: the start's sandbox decision syncs (the daemon + the header chip).
+    expect(SESSION_COLUMNS).toContain(`sandboxed`)
   })
   it(`the NEW-8 legacy columns are gone from the tables`, () => {
     const names = (table: Parameters<typeof getTableColumns>[0]) =>

@@ -68,6 +68,10 @@ export interface SteerDevice {
   /** #EXP-2161: the teams whose members may run their Assistant here
    *  (absent = none). */
   assistantTeamIds?: string[]
+  /** #EXP-2231 (device-sandbox.json): teammates' sessions run sandboxed
+   *  here, and the owner's LAN allowlist. */
+  sandbox?: boolean
+  sandboxHosts?: string[]
   /** EXP-432: set only on teammates' shared rows — the device owner. Absent
    * on the caller's own rows. */
   owner?: { id: string; name: string }
@@ -401,6 +405,8 @@ export function steerDeviceFromRow(
     updateBlocked: updateRequested && row.activeSessions > 0,
     sharedTeamIds: row.sharedTeamIds ?? [],
     ...((row.assistantTeamIds ?? []).length > 0 ? { assistantTeamIds: row.assistantTeamIds } : {}),
+    sandbox: row.sandbox ?? false,
+    sandboxHosts: row.sandboxHosts ?? [],
     // EXP-622: a default belongs to the row's OWNER — never surface a
     // teammate's shared server as the caller's default.
     isDefault: row.userId === opts.currentUserId && row.isDefault,

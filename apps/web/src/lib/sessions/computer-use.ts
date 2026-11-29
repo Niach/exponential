@@ -3,6 +3,7 @@ import { and, eq, ne } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { devices, sessions } from "@/db/schema"
 import composerMenu from "@exp/domain-contract/fixtures/composer-menu.json"
+import { sandboxComputerUse } from "@exp/domain-contract/device-sandbox"
 
 // #EXP-1899: the device's Computer use switch is the gate. A session's
 // `computer_use` only says whether it FOLLOWS that switch (true) or opted
@@ -155,14 +156,16 @@ export function assertComputerUsePick(args: {
 
 /** The value to STORE for a session on this device: a build without
  *  [`COMPUTER_USE_SWITCH_CAP`] lets the row win over its switch, so it gets
- *  `wanted` AND the server's copy of the switch. */
+ *  `wanted` AND the server's copy of the switch. #EXP-2231: a sandboxed
+ *  session stores false whatever was asked (device-sandbox.json). */
 export async function gatedComputerUse(
   exec: Exec,
   wanted: boolean,
   deviceId: string,
-  ownerId: string
+  ownerId: string,
+  sandboxed = false
 ): Promise<boolean> {
-  if (!wanted) return false
+  if (!sandboxComputerUse(sandboxed, wanted)) return false
   const [row] = await exec
     .select({ caps: devices.caps, launchDefaults: devices.launchDefaults })
     .from(devices)
