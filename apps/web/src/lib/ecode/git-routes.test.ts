@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   storageChecks: [] as number[],
   uploads: [] as unknown[],
   published: [] as unknown[],
+  indexed: [] as string[],
 }))
 
 vi.mock(`@/db/connection`, () => ({
@@ -63,6 +64,9 @@ vi.mock(`@/lib/billing`, () => ({
   assertWithinStorageLimit: async (_team: string, bytes: number) => {
     h.storageChecks.push(bytes)
   },
+}))
+vi.mock(`@/lib/ecode/code/object-store`, () => ({
+  indexAfterPush: async (repositoryId: string) => void h.indexed.push(repositoryId),
 }))
 vi.mock(`@/lib/ecode/ecode-host`, () => ({
   pgEcodeHost: {
@@ -150,6 +154,8 @@ describe(`/api/ecode/git (#EXP-1616)`, () => {
     expect(ok.status).toBe(200)
     expect(h.pushes[0]).toMatchObject({ repositoryId: REPO, pack: { key: pack, bytes: 1234 }, updates: [{ ref: `refs/heads/topic`, old: null, new: SHA_B }] })
     expect(h.published).toEqual([{ kind: `pushed`, branch: `topic`, sha: SHA_B }])
+    // #EXP-2226: the pack index and repo_commits follow in the background.
+    await vi.waitFor(() => expect(h.indexed).toEqual([REPO]))
     // A deleted branch goes on the bus (the mirror deletes it too).
     await call(`push`, member(), { body: { updates: [{ ref: `refs/heads/topic`, old: SHA_B, new: null }] } })
     expect(h.published.at(-1)).toEqual({ kind: `branch_deleted`, branch: `topic` })
