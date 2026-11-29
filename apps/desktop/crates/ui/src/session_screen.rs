@@ -103,7 +103,7 @@ pub(crate) fn resolve_source(session_id: &str, cx: &mut App) -> (SessionFeed, Fe
     let (journal, record) = if engine.is_none() && ended {
         let journal = has_journal(session_id, cx);
         let record = (!journal)
-            .then(|| coding::run_registry::get(&crate::coding_flow::coding_data_dir(cx), session_id))
+            .then(|| coding::run_registry::get_cached(&crate::coding_flow::coding_data_dir(cx), session_id))
             .flatten();
         (journal, record)
     } else {

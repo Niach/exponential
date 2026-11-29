@@ -336,6 +336,8 @@ mod rail_bench;
 #[cfg(test)]
 mod real_data_bench;
 #[cfg(test)]
+mod hang_bench;
+#[cfg(test)]
 pub(crate) mod span_clock;
 #[cfg(test)]
 mod settings_bench;
