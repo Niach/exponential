@@ -1355,15 +1355,11 @@ class StyleguideScreenshotsTest {
                 flow.waitForGone(hasTestTag("app-menu-sheet"), NAV_TIMEOUT)
                 composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Versions))).performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.VERSIONS), NAV_TIMEOUT)
-                // #EXP-2222: the seeded sweep is superseded by the server's
-                // watchdog about a minute after the server starts, so a late walk finds no
-                // line: that costs this one shot, never the ones after it.
-                if (flow.waitForOptional(hasText(Apps.Copy.MIGRATING, substring = true), SYNC_TIMEOUT)) {
-                    flow.settle()
-                    flow.screenshot("sg_app-versions-sweep")
-                } else {
-                    failedSteps += "rich-apps: no \"${Apps.Copy.MIGRATING}\" line for sg_app-versions-sweep (#EXP-2222)"
-                }
+                // #EXP-2222: the seeded sweep is pinned (`migration_pinned`):
+                // the watchdog never supersedes it, so the line is always there.
+                flow.waitFor(hasText(Apps.Copy.MIGRATING, substring = true), SYNC_TIMEOUT)
+                flow.settle()
+                flow.screenshot("sg_app-versions-sweep")
                 composeRule.onAllNodes(hasTestTag(Apps.TestIds.VERSION_PREVIEW))[0].performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.VIEWING), NAV_TIMEOUT)
                 flow.settle(longer = true)
