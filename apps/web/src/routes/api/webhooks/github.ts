@@ -1,9 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 import { onForgePullRequest, onForgePush } from "@/lib/ci/triggers"
 import { ingestWorkflowJob, ingestWorkflowRun, refreshInstallationAccess, type GithubWorkflowJob, type GithubWorkflowRun } from "@/lib/ci/github-runs"
-import { forgetInstallationActionsAccess } from "@/lib/integrations/github-app"
+import { forgetInstallationActionsAccess, forgetRepoDefaultBranch } from "@/lib/integrations/github-app"
 import { createFileRoute } from "@tanstack/react-router"
-import { and, eq, inArray, isNull, or } from "drizzle-orm"
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { repositories, sessions } from "@/db/schema"
 import { providerConfigWithInstallation, repoInstallationId } from "@/lib/ecode/provider-config"
@@ -70,7 +70,8 @@ function verifySignature(rawBody: string, signature: string, secret: string) {
 // sessions on that branch show a sign of life; #EXP-1540: the push is
 // credited to its session), and EXP-1610's CI events (`check_run` upserts a
 // check row; `check_suite`/`workflow_run` completed repair a PR's checks;
-// #EXP-2172 `workflow_run`/`workflow_job` write GitHub rows of the CI list).
+// #EXP-2172 `workflow_run`/`workflow_job` write GitHub rows of the CI list),
+// and `repository` (#FEED-322: visibility, rename and transfer follow GitHub).
 // Everything else is acked.
 async function handleGithubWebhook(request: Request): Promise<Response> {
   try {
@@ -138,7 +139,8 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
       if (!installation?.id) {
         return jsonResponse(200, { ok: true })
       }
-      const added = (payload.repositories_added ?? [])
+      const addedRepos = payload.repositories_added ?? []
+      const added = addedRepos
         .map((r) => r.full_name)
         .filter((name): name is string => Boolean(name))
       const removed = (payload.repositories_removed ?? [])
@@ -177,6 +179,99 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
                 isNull(repoInstallationId()),
                 eq(repoInstallationId(), installation.id)
               )
+            )
+          )
+        // #FEED-322: the payload carries each repo's visibility; one write
+        // per value, same scope as the heal.
+        for (const isPrivate of [true, false]) {
+          const names = addedRepos
+            .filter((r) => r.private === isPrivate && r.full_name)
+            .map((r) => r.full_name as string)
+          if (names.length === 0) continue
+          await db
+            .update(repositories)
+            .set({ private: isPrivate })
+            .where(
+              and(
+                eq(repositories.provider, `github`),
+                inArray(repositories.fullName, names),
+                or(
+                  isNull(repoInstallationId()),
+                  eq(repoInstallationId(), installation.id)
+                )
+              )
+            )
+        }
+      }
+      return jsonResponse(200, { ok: true })
+    }
+
+    // #FEED-322: a repo's own changes. `privatized` / `publicized` / `edited`
+    // carry the visibility; `renamed` / `transferred` move the full name (the
+    // old one rebuilt from `changes`). Scoped like the heal above: GitHub rows
+    // of THIS installation or still unbound; a rename never collides with a
+    // row the team already has under the new name ((team_id, full_name) is
+    // unique). Hosted (ecode) rows are never touched.
+    if (event === `repository`) {
+      const payload = JSON.parse(rawBody) as {
+        action?: string
+        repository?: {
+          name?: string
+          full_name?: string
+          private?: boolean
+          owner?: { login?: string }
+        }
+        changes?: {
+          repository?: { name?: { from?: string } }
+          owner?: { from?: { user?: { login?: string }; organization?: { login?: string } } }
+        }
+        installation?: { id?: number }
+      }
+      const installationId = payload.installation?.id
+      const repo = payload.repository
+      const fullName = repo?.full_name
+      if (!installationId || !repo || !fullName) {
+        return jsonResponse(200, { ok: true })
+      }
+      const scope = and(
+        eq(repositories.provider, `github`),
+        or(isNull(repoInstallationId()), eq(repoInstallationId(), installationId))
+      )
+      if (
+        (payload.action === `privatized` || payload.action === `publicized` || payload.action === `edited`) &&
+        typeof repo.private === `boolean`
+      ) {
+        forgetRepoDefaultBranch(fullName)
+        await db
+          .update(repositories)
+          .set({ private: repo.private })
+          .where(and(scope, eq(repositories.fullName, fullName)))
+        return jsonResponse(200, { ok: true })
+      }
+      if (payload.action === `renamed` || payload.action === `transferred`) {
+        const [owner, name] = fullName.split(`/`)
+        const oldName = payload.changes?.repository?.name?.from ?? name
+        const oldOwner =
+          payload.changes?.owner?.from?.organization?.login ??
+          payload.changes?.owner?.from?.user?.login ??
+          owner
+        const oldFullName = `${oldOwner}/${oldName}`
+        if (!owner || !name || oldFullName === fullName) {
+          return jsonResponse(200, { ok: true })
+        }
+        forgetRepoDefaultBranch(oldFullName)
+        forgetRepoDefaultBranch(fullName)
+        await db
+          .update(repositories)
+          .set({
+            fullName,
+            ...(typeof repo.private === `boolean` ? { private: repo.private } : {}),
+          })
+          .where(
+            and(
+              scope,
+              eq(repositories.fullName, oldFullName),
+              sql`not exists (select 1 from repositories as taken where taken.team_id = "repositories"."team_id" and taken.full_name = ${fullName})`
             )
           )
       }

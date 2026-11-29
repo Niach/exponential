@@ -54,7 +54,7 @@ async function main() {
   for (const repo of rows) {
     let live: string | null = null
     try {
-      live = await resolveRepoDefaultBranch(repo.fullName)
+      live = (await resolveRepoDefaultBranch(repo.fullName))?.defaultBranch ?? null
     } catch (err) {
       console.warn(`[backfill] ${repo.fullName}: lookup threw — skipping`, err)
       unresolved++

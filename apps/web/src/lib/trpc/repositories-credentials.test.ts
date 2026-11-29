@@ -60,7 +60,7 @@ vi.mock(`@/lib/integrations/github-app`, async (importOriginal) => ({
     installationId: 77,
     expiresAt: Date.parse(`2026-11-13T05:00:00Z`),
   })),
-  resolveRepoDefaultBranch: vi.fn(async () => `master`),
+  resolveRepoDefaultBranch: vi.fn(async () => ({ defaultBranch: `master`, private: false })),
 }))
 
 import { db } from "@/db/connection"
