@@ -55,7 +55,7 @@ import {
   type ComposerMenuRow,
   type ComposerMenuSurface,
 } from "@/components/launch-dialog/composer-menu"
-import { DeviceSandboxBadge, SANDBOX_BADGE_COMPACT_CLASS } from "@/components/devices/device-sandbox"
+import { DeviceSandboxBadge } from "@/components/devices/device-sandbox"
 
 // EXP-1249 / S-3: EVERY composer's ONE "+" (composer-menu.json, the launch
 // composer, a session's and an agent chat's: `surface`), its only tool: Photo
@@ -715,7 +715,7 @@ export function ComposerPlusMenu({
           icon: candidate.icon,
           kind: candidate.kind,
           // #EXP-2231: THE sandbox badge of a shared device.
-          hint: <DeviceSandboxBadge device={candidate} className={SANDBOX_BADGE_COMPACT_CLASS} />,
+          hint: <DeviceSandboxBadge device={candidate} />,
         })),
         onChange: launch.setDeviceId,
       },

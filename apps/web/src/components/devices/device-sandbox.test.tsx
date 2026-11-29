@@ -113,10 +113,10 @@ describe(`the off confirm`, () => {
     await waitFor(() => expect(calls.setSandbox).toHaveBeenCalledWith({ deviceId: `srv`, sandbox: true, id: `r1` }, expect.anything()))
   })
 
-  it(`no subtitle; the badge sits beside the toggle`, () => {
+  it(`no subtitle; the switch alone says on or off`, () => {
     section(true)
     const row = screen.getByRole(`switch`).closest(`label`)!
-    expect(row.textContent).toBe(`${DEVICE_SANDBOX_COPY.toggle}${DEVICE_SANDBOX_COPY.badge.sandboxed}`)
+    expect(row.textContent).toBe(DEVICE_SANDBOX_COPY.toggle)
   })
 })
 

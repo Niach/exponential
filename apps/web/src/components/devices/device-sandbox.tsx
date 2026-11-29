@@ -11,7 +11,7 @@ import {
   validHost,
   type SandboxBadge as SandboxBadgeKind,
 } from "@exp/domain-contract/device-sandbox"
-import { cn, FieldError, GlassGroup, GlassToggleRow, ICON_COMPONENTS, Pill, Prompt, type PromptAction } from "@exp/ui"
+import { cn, FieldError, GlassGroup, GlassToggleRow, ICON_COMPONENTS, Prompt, type PromptAction } from "@exp/ui"
 import { CiSurface } from "@/components/ci/ci-surface"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { deviceCollection } from "@/lib/collections"
@@ -65,11 +65,11 @@ export function deviceSandboxBadge(device: SandboxDeviceInput) {
   })
 }
 
-/** THE badge at a row's tag height (the card's `Shared` tag, a picker
- *  row's trailing note). */
-export const SANDBOX_BADGE_COMPACT_CLASS = `h-4 px-1.5 text-[10px]`
+/** THE tag: the card's `Shared` tag (hairline, 10px, muted), the fixture's
+ *  tone; `sandboxed` leads with the shield. */
+const TAG_CLASS = `inline-flex h-4 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-sm border px-1 text-[10px] leading-none`
 
-/** THE badge: the one small capsule (Pill), the fixture's tone. */
+/** THE badge (`badgeCases`): quiet when sandboxed, the warning tone else. */
 export function SandboxBadge({
   badge,
   className,
@@ -78,15 +78,17 @@ export function SandboxBadge({
   className?: string
 }) {
   if (!badge) return null
+  const warning = badge.tone === `warning`
   return (
-    <Pill
+    <span
       data-testid={DEVICE_SANDBOX_TEST_IDS.badge}
       data-badge={badge.badge}
       data-tone={badge.tone}
-      className={cn(badge.tone === `warning` && `text-yellow-400`, className)}
+      className={cn(TAG_CLASS, warning ? `border-yellow-400/40 text-yellow-400` : `border-border/60 text-muted-foreground`, className)}
     >
+      {badge.badge === `sandboxed` && <ShieldCheckIcon aria-hidden className="size-2.5" />}
       {COPY.badge[badge.badge]}
-    </Pill>
+    </span>
   )
 }
 
@@ -95,17 +97,21 @@ export function DeviceSandboxBadge({ device, className }: { device: SandboxDevic
   return <SandboxBadge badge={deviceSandboxBadge(device)} className={className} />
 }
 
-/** THE session's chip: `copy.sessionChip` ({device}), the shield-check mark. */
+/** THE session's chip: the shield, then `copy.sessionChip` ({device}) in
+ *  THE tag's look. Where the header is short (phones) only the shield
+ *  shows, its text the label (screen readers, hover). */
 export function SandboxSessionChip({ device }: { device: string | null | undefined }) {
+  const text = fillPromptTemplate(COPY.sessionChip, { device: device ?? `` })
   return (
-    // The title keeps its room: the chip yields (down to its shield) first.
-    <Pill
+    <span
       data-testid={DEVICE_SANDBOX_TEST_IDS.chip}
-      className="min-w-8 shrink-[8]"
-      leading={<ShieldCheckIcon aria-hidden />}
+      title={text}
+      aria-label={text}
+      className={cn(TAG_CLASS, `h-5 gap-1 border-border/60 px-1.5 text-xs text-muted-foreground max-md:border-transparent max-md:px-0`)}
     >
-      <span className="truncate">{fillPromptTemplate(COPY.sessionChip, { device: device ?? `` })}</span>
-    </Pill>
+      <ShieldCheckIcon aria-hidden className="size-3.5" />
+      <span aria-hidden className="max-md:hidden">{text}</span>
+    </span>
   )
 }
 
@@ -241,7 +247,7 @@ function SandboxHostsField({
 }
 
 /** The Sandbox group as drawn: THE toggle row (`copy.toggle`, THE badge
- *  beside it while shared, no subtitle), then while on the `copy.hosts`
+ *  beside it only when `unavailable`, no subtitle), then while on the `copy.hosts`
  *  row. `owner` = the device's owner (the only one who turns it off and
  *  edits the hosts); a team owner gets the switch only while it is off. */
 export function DeviceSandboxGroup({
@@ -273,9 +279,11 @@ export function DeviceSandboxGroup({
       <GlassToggleRow
         id={DEVICE_SANDBOX_TEST_IDS.toggle}
         label={
+          // The switch says on or off; the badge speaks only when the
+          // sandbox cannot run here.
           <span className="flex min-w-0 items-center gap-2">
             <span>{COPY.toggle}</span>
-            <SandboxBadge badge={badge} />
+            {badge?.badge === `unavailable` && <SandboxBadge badge={badge} />}
           </span>
         }
         checked={checked}
@@ -405,9 +413,6 @@ export function DeviceSandboxSpecimen() {
           <div className="flex flex-wrap items-center gap-2 px-4 py-3">
             {cases.slice(1, 4).map((c) => (
               <SandboxBadge key={c.name} badge={badgeOf(c.shared, c.sandbox, c.available)} />
-            ))}
-            {cases.slice(1, 4).map((c) => (
-              <SandboxBadge key={`${c.name}-compact`} badge={badgeOf(c.shared, c.sandbox, c.available)} className={SANDBOX_BADGE_COMPACT_CLASS} />
             ))}
           </div>
         </GlassGroup>

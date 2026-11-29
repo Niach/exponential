@@ -7,7 +7,7 @@ import { Button, conceptIcon, DevicePicker, type DevicePickerDevice } from "@exp
 import { useSession } from "@/hooks/use-session"
 import { useSessionOwnDevices } from "@/hooks/use-chat-teams"
 import { useSteerDevices } from "@/hooks/use-steer-devices"
-import { DeviceSandboxBadge, SANDBOX_BADGE_COMPACT_CLASS, type SandboxDeviceInput } from "@/components/devices/device-sandbox"
+import { DeviceSandboxBadge, type SandboxDeviceInput } from "@/components/devices/device-sandbox"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { canSteerSession } from "@/lib/session-account-switch"
 import {
@@ -37,7 +37,7 @@ type MoveSession = Pick<
 >
 
 const sandboxHint = (device: SandboxDeviceInput | undefined) =>
-  device ? <DeviceSandboxBadge device={device} className={SANDBOX_BADGE_COMPACT_CLASS} /> : undefined
+  device ? <DeviceSandboxBadge device={device} /> : undefined
 
 export function SessionDeviceMoveButton({ session, label }: { session: MoveSession; label: string }) {
   const { data: auth } = useSession()
