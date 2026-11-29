@@ -98,9 +98,10 @@ function stubFetch(url: string, init: RequestInit): Promise<Response> {
         })
       )
     }
-    // last commits: answer every alias
+    // last commits: answer every alias; another commit = another history
+    const shift = call.body?.variables?.oid === COMMIT ? 0 : 50
     const object: Record<string, unknown> = {}
-    for (const alias of query.matchAll(/(\w+): history\(/g)) object[alias[1]!] = { nodes: [commitNode(Number(alias[1]!.slice(1)) || 0)] }
+    for (const alias of query.matchAll(/(\w+): history\(/g)) object[alias[1]!] = { nodes: [commitNode((Number(alias[1]!.slice(1)) || 0) + shift)] }
     return Promise.resolve(json({ data: { repository: { object } } }))
   }
   if (path === `/repos/org/repo/commits/main`) return Promise.resolve(new Response(`${COMMIT}\n`, { status: 200 }))
@@ -178,23 +179,34 @@ describe(`code reads on GitHub (#EXP-2225)`, () => {
     expect(member).toHaveBeenCalledTimes(2)
   })
 
-  it(`last commits are cached by the folder's tree sha across commits`, async () => {
+  it(`the same tree on two branches with different histories shows each branch's own last commits (#EXP-2228)`, async () => {
     files[`src/a.ts`] = `a`
-    await codeLastCommits(`u1`, at(`src`))
-    // Another commit with the same src tree: no new GraphQL call.
+    const onMain = await codeLastCommits(`u1`, at(`src`))
+    // Another branch at another commit with the very same src tree.
     const other = `f`.repeat(40)
     const realFetch = stubFetch
     setGithubForgeDepsForTests({
       deps: {
         fetch: (url, init) =>
-          realFetch(url.replace(other, COMMIT), init),
+          realFetch(url.replace(`/commits/feature`, `/commits/main`).replace(other, COMMIT), init).then(async (res) =>
+            url.endsWith(`/commits/feature`) ? new Response(`${other}\n`, { status: 200 }) : res
+          ),
         sleep: async () => {},
       },
       token: `ghs_test`,
     })
-    const again = await codeLastCommits(`u1`, at(`src`, other))
-    expect(again?.commit).toBe(other)
-    expect(graphqlCalls()).toHaveLength(1)
+    const onFeature = await codeLastCommits(`u1`, at(`src`, `feature`))
+    expect(onFeature?.commit).toBe(other)
+    expect(graphqlCalls()).toHaveLength(2)
+    expect(graphqlCalls()[1]!.body!.variables).toMatchObject({ oid: other })
+    expect(onFeature!.entries[`a.ts`]?.sha).not.toBe(onMain!.entries[`a.ts`]?.sha)
+    expect(onFeature!.folder?.sha).not.toBe(onMain!.folder?.sha)
+
+    // A second load of either branch at the same commit = zero GitHub calls.
+    const before = calls.length
+    expect(await codeLastCommits(`u1`, at(`src`, `feature`))).toEqual(onFeature)
+    expect(await codeLastCommits(`u1`, at(`src`))).toEqual(onMain)
+    expect(calls.length).toBe(before)
   })
 
   it(`lists a folder (folders first) and resolves the ref once per 30 s`, async () => {
