@@ -55,6 +55,7 @@ final class ComposerMenuTests: XCTestCase {
                 mcpPick: c["mcpPick"] ?? false,
                 skills: c["skills"] ?? false,
                 computerUse: c["computerUse"] ?? false,
+                computerUsePick: c["computerUsePick"] ?? false,
                 prompts: c["prompts"] ?? false,
                 assistant: c["assistant"] ?? false,
                 teams: c["teams"] ?? false
@@ -73,7 +74,7 @@ final class ComposerMenuTests: XCTestCase {
         // Separators sit where the fixture puts them.
         let layout = ComposerMenu.composerMenuLayout(ComposerMenu.Conditions(
             temporary: true, device: true, account: true, model: true, repositories: true,
-            ultracode: true, mcp: true, mcpPick: true, skills: true, computerUse: true, prompts: true,
+            ultracode: true, mcp: true, mcpPick: true, skills: true, computerUse: true, computerUsePick: true, prompts: true,
             assistant: true, teams: true
         ), surface: .launch)
         XCTAssertEqual(wire(layout), all.map { ($0["id"] as? String) ?? "-" })
@@ -115,6 +116,42 @@ final class ComposerMenuTests: XCTestCase {
                 c["offered"] as? Bool, name
             )
         }
+    }
+
+    /// #FEED-316: the `computerUse` key a send carries (`computerUse.sendCases`).
+    func testComputerUseSendKeyReplaysEverySendCase() throws {
+        let block = try XCTUnwrap(try fixture()["computerUse"] as? [String: Any])
+        let cases = try XCTUnwrap(block["sendCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for c in cases {
+            let name = c["name"] as? String ?? ""
+            let target = try XCTUnwrap(ComposerMenu.SendTarget(rawValue: try XCTUnwrap(c["target"] as? String)), name)
+            let key = ComposerMenu.computerUseSendKey(
+                target,
+                offered: try XCTUnwrap(c["offered"] as? Bool, name),
+                on: try XCTUnwrap(c["on"] as? Bool, name),
+                seed: c["seed"] as? Bool
+            )
+            XCTAssertEqual(key, c["expected"] as? Bool, name)
+        }
+    }
+
+    /// #FEED-316: an agent chat's pick follows its seed until touched, rides
+    /// only while it differs, and is the seed once sent or synced.
+    func testAgentChatComputerUsePickSeedsAndSettles() {
+        var pick = AgentChatComputerUsePick(agentId: "a", seed: false)
+        XCTAssertFalse(pick.on)
+        XCTAssertNil(pick.outgoing(offered: true))
+        pick.picked = true
+        XCTAssertEqual(pick.outgoing(offered: true), true)
+        XCTAssertNil(pick.outgoing(offered: false))
+        pick.sent()
+        XCTAssertTrue(pick.on)
+        XCTAssertNil(pick.outgoing(offered: true))
+        pick.picked = false
+        pick.reseed(false)
+        XCTAssertNil(pick.picked)
+        XCTAssertFalse(pick.on)
     }
 
     func testNamesTheContractsComputerUsePayloadKeyAndCap() throws {

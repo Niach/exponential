@@ -1498,6 +1498,10 @@ final class ChatComposerDraft: SessionComposerDraft {
     /// #EXP-1793: the "+" MCP servers pick of the agent's conversation this
     /// first send opens (seeded from the agent's `mcpServerIds`).
     var mcpPick: AgentChatMcpPick?
+    /// #FEED-316: the "+" Computer use pick of that first send (no
+    /// conversation yet = off) and whether the agent's device offers it.
+    var computerUsePick: AgentChatComputerUsePick?
+    var computerUseOffered = false
 
     @ObservationIgnored private let accountId: String
     @ObservationIgnored private let sessionsApi: SessionsApi
@@ -1560,10 +1564,12 @@ final class ChatComposerDraft: SessionComposerDraft {
                     accountId: accountId,
                     .agent(
                         agentId: agentId, text: text, attachmentIds: attachmentIds, scope: scope,
-                        mcpServerIds: mcpPick?.outgoing
+                        mcpServerIds: mcpPick?.outgoing,
+                        computerUse: computerUsePick?.outgoing(offered: computerUseOffered)
                     )
                 )
                 mcpPick?.sent()
+                computerUsePick?.sent()
             } else {
                 try await sessionsApi.send(
                     accountId: accountId,
@@ -1643,6 +1649,9 @@ struct ChatComposer: View {
     /// page of a first message to an agent (#EXP-2079: of the chat's teams,
     /// team by team).
     @State private var mcpServers = McpServers.ChatPick()
+    /// #FEED-316: the agent's own device offers computer use (a first
+    /// message's "+" Computer use row).
+    @State private var agentDeviceOffersComputerUse = false
 
     /// #EXP-1793 (composer-menu.json `mcpPick`): an agent's first message
     /// (no conversation yet) picks the servers its conversation opens with,
@@ -1655,6 +1664,44 @@ struct ChatComposer: View {
             picked: pick.picked,
             onChange: { draft.mcpPick?.picked = $0 }
         )
+    }
+
+    /// #FEED-316 (composer-menu.json `conditions.computerUsePick`): an
+    /// agent's first message picks that turn's Computer use (seed off: no
+    /// conversation yet), offered off the agent's own device.
+    private var computerUseMenu: SessionComposerFooter.ComputerUseMenu? {
+        guard let draft, draft.agentId != nil, let pick = draft.computerUsePick else { return nil }
+        return SessionComposerFooter.ComputerUseMenu(
+            offered: agentDeviceOffersComputerUse,
+            on: pick.on,
+            onChange: { draft.computerUsePick?.picked = $0 }
+        )
+    }
+
+    private func seedComputerUsePick() {
+        guard let draft, let agentId = draft.agentId, draft.computerUsePick?.agentId != agentId else { return }
+        draft.computerUsePick = AgentChatComputerUsePick(agentId: agentId, seed: false)
+        draft.computerUseOffered = agentDeviceOffersComputerUse
+    }
+
+    /// The agent's device row, live: whether it offers computer use.
+    private func observeAgentDevice() async {
+        guard agentId != nil, sessionId.isEmpty, let deviceId = agentRow?.defaults.deviceId,
+              let pool = try? deps.db.pool(forAccountId: accountId)
+        else { agentDeviceOffersComputerUse = false; return }
+        let owner = agentRow?.ownerId
+        let me = deps.auth.userId
+        let observation = ValueObservation.tracking { db in
+            try DeviceEntity.filter(Column("device_id") == deviceId).fetchAll(db)
+        }
+        do {
+            for try await rows in observation.values(in: pool) {
+                let row = rows.first { $0.userId == owner } ?? rows.first
+                let offered = row.map { SteerDevice(entity: $0, currentUserId: me).canToggleComputerUse } ?? false
+                agentDeviceOffersComputerUse = offered
+                draft?.computerUseOffered = offered
+            }
+        } catch {}
     }
 
     /// #EXP-1793: an agent's first message starts from the agent's servers
@@ -1815,7 +1862,10 @@ struct ChatComposer: View {
             draft?.teamId = draftTeamId
             draft?.scope = teamsPick?.scope
             seedMcpPick()
+            seedComputerUsePick()
         }
+        // #FEED-316: the agent's device decides the Computer use row.
+        .task(id: "\(sessionId)|\(agentRow?.defaults.deviceId ?? "")|\(draft == nil)") { await observeAgentDevice() }
         // #EXP-1793: the agent's servers seed the first message's pick.
         .onChange(of: agentRow?.mcpServerIds) { _, _ in seedMcpPick() }
         // #EXP-2079 (`McpServers.chatPick`): the servers of the chat's teams.
@@ -1914,7 +1964,8 @@ struct ChatComposer: View {
             account: steerModel?.composerAccountMenu,
             // #EXP-1715: the viewer's Assistant chat's Teams pick.
             teams: teamsPick,
-            mcp: mcpMenu
+            mcp: mcpMenu,
+            computerUse: computerUseMenu
         )
     }
 

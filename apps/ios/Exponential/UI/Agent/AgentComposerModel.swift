@@ -57,7 +57,10 @@ final class AgentComposerModel {
     private(set) var subjectState = AgentComposerSubjectState() {
         didSet {
             if subjectState.checked != oldValue.checked { rebuildIssueOptions() }
-            if subjectState.agentId != oldValue.agentId { followChatTeams() }
+            if subjectState.agentId != oldValue.agentId {
+                followChatTeams()
+                observeAgentComputerUse()
+            }
         }
     }
     /// Checked issue ids in pick order (the send's `issueIds` order).
@@ -153,6 +156,47 @@ final class AgentComposerModel {
     @ObservationIgnored private var pullLinks: [PullRequestIssueEntity] = []
     @ObservationIgnored private var poolTask: Task<Void, Never>?
     @ObservationIgnored private var issuesTask: Task<Void, Never>?
+    @ObservationIgnored private var computerUseTask: Task<Void, Never>?
+
+    /// #FEED-316 (composer-menu.json `conditions.computerUsePick`): the
+    /// Computer use toggle of a message to the picked agent, seeded from
+    /// the viewer's conversation with it (none yet = off); nil = Temporary
+    /// session (`launch` holds the run's pick).
+    private(set) var agentComputerUse: AgentChatComputerUsePick?
+
+    /// #FEED-316 (`conditions.computerUse`): the picked agent's OWN device
+    /// (where its conversation runs) offers computer use.
+    var agentComputerUseOffered: Bool {
+        guard let agentId, let deviceId = agentRows.first(where: { $0.id == agentId })?.defaults.deviceId
+        else { return false }
+        return devicesModel.devices?.first { $0.deviceId == deviceId }?.canToggleComputerUse == true
+    }
+
+    func setAgentComputerUse(_ on: Bool) {
+        agentComputerUse?.picked = on
+    }
+
+    /// The picked agent's conversation's `computer_use`, live: a new agent
+    /// = a fresh pick, a synced change reseeds it.
+    private func observeAgentComputerUse() {
+        computerUseTask?.cancel()
+        computerUseTask = nil
+        guard let agentId else { agentComputerUse = nil; return }
+        agentComputerUse = AgentChatComputerUsePick(agentId: agentId, seed: false)
+        guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
+        let me = deps.auth.userId
+        let observation = ValueObservation.tracking { db in
+            me.flatMap { try? SessionQueries.conversation(db: db, agentId: agentId, userId: $0)?.computerUse } ?? false
+        }.removeDuplicates()
+        computerUseTask = Task { [weak self] in
+            do {
+                for try await seed in observation.values(in: pool) {
+                    guard let self, self.agentComputerUse?.agentId == agentId else { return }
+                    self.agentComputerUse?.reseed(seed)
+                }
+            } catch {}
+        }
+    }
 
     /// At most this many issues per chat (contract `sessionsSend.maxIssues`).
     static let maxIssues = DomainContract.sessionsSendMaxIssues
@@ -207,6 +251,8 @@ final class AgentComposerModel {
         poolTask = nil
         issuesTask?.cancel()
         issuesTask = nil
+        computerUseTask?.cancel()
+        computerUseTask = nil
         dismissErrorToast()
     }
 
@@ -239,6 +285,7 @@ final class AgentComposerModel {
 
     func load() async {
         observePools()
+        if agentComputerUse?.agentId != agentId || computerUseTask == nil { observeAgentComputerUse() }
         guard let teamId else { return }
         repos = (try? await deps.repositoriesApi.list(accountId: accountId, teamId: teamId)) ?? []
         await loadMentionMembers(teamId: teamId)
@@ -893,9 +940,12 @@ final class AgentComposerModel {
                     issueIds: issueIds,
                     identifiers: identifiers,
                     // #EXP-1715: the Assistant's Teams pick, every send.
-                    scope: teamsPick?.scope
+                    scope: teamsPick?.scope,
+                    // #FEED-316: the turn's Computer use, where it differs.
+                    computerUse: agentComputerUse?.outgoing(offered: agentComputerUseOffered)
                 )
             )
+            if agentComputerUse?.agentId == agentId { agentComputerUse?.sent() }
             settleDraft(sent: sent)
             landedAgentId = agentId
         } catch {

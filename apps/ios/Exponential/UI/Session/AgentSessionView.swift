@@ -491,6 +491,10 @@ struct AgentSessionView: View {
                 if model?.clientOffline != offline { model?.clientOffline = offline }
             }
             .task(id: "\(session.id)|\(model == nil)|\(chatTeamIds)") { await loadMcpPick() }
+            // #FEED-316: the conversation's synced Computer use seeds the "+" toggle.
+            .onChange(of: "\(session.id)|\(model == nil)|\(model?.session?.computerUse ?? session.computerUse)", initial: true) {
+                seedComputerUsePick()
+            }
             // #EXP-2079: the `/` prompts of the chat's teams, team by team.
             .task(id: chatTeamIds) {
                 slashPrompts.bind(accountId: accountId, teamIds: chatTeamIds, db: deps.db)
@@ -3096,6 +3100,7 @@ struct AgentSessionView: View {
                     }
                 },
                 mcp: mcpMenu(model),
+                computerUse: computerUseMenu(model),
                 editor: editorPicks != nil
             ),
             attach: $attach,
@@ -3208,6 +3213,30 @@ struct AgentSessionView: View {
             picked: pick.picked,
             onChange: { model.mcpPick?.picked = $0 }
         )
+    }
+
+    /// #FEED-316 (composer-menu.json `conditions.computerUsePick`): the "+"
+    /// Computer use toggle of the viewer's agent conversation root, offered
+    /// off the device it runs on; a changed pick rides the next send.
+    private func computerUseMenu(_ model: AgentSessionModel) -> SessionComposerFooter.ComputerUseMenu? {
+        guard mcpPickAgentId != nil, let pick = model.computerUsePick else { return nil }
+        return SessionComposerFooter.ComputerUseMenu(
+            offered: model.computerUseOffered,
+            on: pick.on,
+            onChange: { model.computerUsePick?.picked = $0 }
+        )
+    }
+
+    /// The conversation's `computer_use` seeds the pick (a sent one it now
+    /// holds is the seed again).
+    private func seedComputerUsePick() {
+        guard let agentId = mcpPickAgentId, let model else { return }
+        let seed = model.session?.computerUse ?? session.computerUse
+        if model.computerUsePick?.agentId == agentId {
+            model.computerUsePick?.reseed(seed)
+        } else {
+            model.computerUsePick = AgentChatComputerUsePick(agentId: agentId, seed: seed)
+        }
     }
 
     /// The servers of the chat's teams (#EXP-2079, `McpServers.chatPick`:

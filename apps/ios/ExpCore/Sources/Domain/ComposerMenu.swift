@@ -53,6 +53,7 @@ public enum ComposerMenu {
     /// One fixture `conditions` key.
     public enum Condition: String, Equatable, Sendable, CaseIterable {
         case temporary, device, account, model, repositories, ultracode, mcp, mcpPick, skills, computerUse, prompts
+        case computerUsePick
         case assistant, teams
     }
 
@@ -81,8 +82,13 @@ public enum ComposerMenu {
         public var mcpPick: Bool
         /// #EXP-1661: the team has at least one skill.
         public var skills: Bool
-        /// The picked device advertises `computerUseRunCap`.
+        /// The picked device advertises `computerUseRunCap` (#FEED-316: for
+        /// a message to an agent, THE agent's own device).
         public var computerUse: Bool
+        /// #FEED-316: the computer use pick can change here (launch while
+        /// temporary or while the agent row picks an agent; an agent chat,
+        /// always; never a session's composer).
+        public var computerUsePick: Bool
         /// #EXP-1434: the team has at least one prompt (the `/` menu lists it).
         public var prompts: Bool
         /// #EXP-1715: the message goes to the viewer's Assistant (launch:
@@ -102,6 +108,7 @@ public enum ComposerMenu {
             mcpPick: Bool = false,
             skills: Bool = false,
             computerUse: Bool = false,
+            computerUsePick: Bool = false,
             prompts: Bool = false,
             assistant: Bool = false,
             teams: Bool = false
@@ -116,6 +123,7 @@ public enum ComposerMenu {
             self.mcpPick = mcpPick
             self.skills = skills
             self.computerUse = computerUse
+            self.computerUsePick = computerUsePick
             self.prompts = prompts
             self.assistant = assistant
             self.teams = teams
@@ -133,6 +141,7 @@ public enum ComposerMenu {
             case .mcpPick: mcpPick
             case .skills: skills
             case .computerUse: computerUse
+            case .computerUsePick: computerUsePick
             case .prompts: prompts
             case .assistant: assistant
             case .teams: teams
@@ -180,7 +189,7 @@ public enum ComposerMenu {
         nil,
         Row(id: .mcpServers, kind: .submenu, label: "MCP servers", codexLabel: nil, icon: "ui-mcp", surfaces: [.launch, .agent], when: [.mcpPick, .mcp]),
         Row(id: .skills, kind: .submenu, label: "Skills", codexLabel: nil, icon: "ui-docs", surfaces: [.launch], when: [.temporary, .skills]),
-        Row(id: .computerUse, kind: .toggle, label: "Computer use", codexLabel: nil, icon: "nav-computer", surfaces: [.launch], when: [.temporary, .computerUse]),
+        Row(id: .computerUse, kind: .toggle, label: "Computer use", codexLabel: nil, icon: "nav-computer", surfaces: [.launch, .agent], when: [.computerUsePick, .computerUse]),
     ]
 
     /// EXP-1635: fixture `addFile.phoneChoices`, the phones' Photo or file
@@ -221,6 +230,22 @@ public enum ComposerMenu {
     /// capability that reads it (contract `codingSession`).
     public static let computerUsePayloadKey = "computerUse"
     public static let computerUseRunCap = DomainContract.codingSessionComputerUseCap
+
+    /// #FEED-316 (`computerUse.sendCases`): the `computerUse` key a send
+    /// carries. A Temporary session's start only ever opts out (nil = it
+    /// follows the switch); a message to an agent carries its pick only
+    /// where it differs from the conversation's `seed`; no row = no key.
+    public enum SendTarget: String, Sendable { case temporary, agent }
+
+    public static func computerUseSendKey(
+        _ target: SendTarget, offered: Bool, on: Bool, seed: Bool? = nil
+    ) -> Bool? {
+        guard offered else { return nil }
+        switch target {
+        case .agent: return on == (seed ?? false) ? nil : on
+        case .temporary: return on ? nil : false
+        }
+    }
 
     public static func rowTestId(_ id: RowId) -> String { "agent-composer-menu-\(id.rawValue)" }
 
