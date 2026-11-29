@@ -5,6 +5,9 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+## 0.22.0 (2026-11-29)
+
+- A ScrollArea without `direction` scrolls vertically (#EXP-1939): an omitted macro prop expands to its catalogue default (the generated catalog; `catalog-macros.json` `ScrollArea/direction-omitted`).
 - `express`: a2ui-express 0.3.0 from crates.io (A2UI 1.0 only) instead of a git rev.
 - **Breaking:** the A2UI 1.0 flag day (#VAPP-289): `HostRouter::route`, `Surface::apply`, cards and `validate_package` refuse 0.9 and format 5. Removed: `ACCEPT_V09`, the `upgrade09` module, `PACKAGE_FORMAT_VERSION_09`, `RouteOptions::accept_v09`.
 - The code view's pieces (#EXP-2224): `code::code_language_for_path` / `code_block_language` (a CodeBlock without `language` reads its `title`), `header: false` on CodeBlock and Table, the blame column's `blameAvatar` (an `Avatar` part: name, seed) + message + age and its compact form below `sm` (a responsive build), `text_highlight::fuzzy_ranges` and SearchList's fuzzy filter + label `runs`; `tests/code_view.rs` replays fixtures/code-language.json and fixtures/search-match.json.

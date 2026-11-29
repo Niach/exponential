@@ -5,6 +5,10 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+## 0.22.0 (2026-11-29)
+
+- Markdown: a word wider than its box wraps instead of being clipped (#EXP-1962): prose breaks anywhere, like web's `overflow-wrap: anywhere`, so a long unbroken token (a base64 payload, a URL) no longer widens the leaf past its container; a block's min-content width is one em at most.
+- The vertical default of a ScrollArea without `direction` (#EXP-1939) comes through the core.
 - **Breaking:** the A2UI 1.0 flag day (#VAPP-289): the desktop host takes 1.0 messages and format 6 packages only.
 - The code font draws no ligatures (#EXP-2224): every mono face (`Fonts::font`, `prewarm_fonts`, Markdown's code) turns `calt` and `liga` off (`measure::without_ligatures`), so `!==` stays three glyphs like the web; a Text PART with `runs` paints and measures rich (SearchList's marked label); the blame avatar paints as an Avatar.
 - A Toggle with only `on.change` takes the click (#EDE-270: the core's `pressable` was false, so no handler was attached and eDE's Voice tray Mute never fired), and a function call's args read the event's payload (#EDE-264); `tests/event_args.rs` replays `interactions-round1.json` `eventArgs` with real clicks.

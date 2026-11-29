@@ -5,6 +5,9 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+## 0.22.0 (2026-11-29)
+
+- The vertical default of a ScrollArea without `direction` (#EXP-1939) and the Embed fill (#EXP-1769) come through the core and the Solid painter.
 - **Breaking:** the A2UI 1.0 flag day (#VAPP-289): `apply()` and the transports take 1.0 messages only; a 0.9 message is refused (`INVALID_MESSAGE`).
 - Select option `section` (#EXP-2161), React's.
 - Text `runs` + `dropCap` (genUI round 4), through the React renderer.
