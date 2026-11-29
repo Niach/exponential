@@ -23,6 +23,16 @@ export interface BriefInput {
   parent?: { title: string; depth: number; branch: string | null } | null
   /** EXP-1961: a CALL session's chat (`callCases`): replaces Parent. */
   call?: BriefCall | null
+  /** #EXP-2175 (`starterCiCases`): a root chat on a hosted repository with
+   *  no pipeline: the CI section proposes `starterPipelineFor(branch)`. */
+  starterCi?: { branch: string } | null
+}
+
+/** #EXP-2175: the starter `.exponential/ci.json` for a default branch. */
+export function starterPipelineFor(branch: string) {
+  const pipeline = structuredClone(fixture.starterPipeline)
+  pipeline.on.push.branches = [branch]
+  return pipeline
 }
 
 /** EXP-1961: how many recent chat messages a call's brief lists. */
@@ -121,6 +131,12 @@ export function composeBrief(input: BriefInput): string {
         .replaceAll(`{depth}`, String(input.parent.depth))
         .replaceAll(`{maxDepth}`, String(contractJson.sessionsSend.treeMaxDepth))
         .replaceAll(`{branch}`, input.parent.branch ?? ``)
+    )
+  }
+  if (input.starterCi && !input.call && !input.parent) {
+    section(
+      fixture.headings.ci,
+      fixture.starterCi.replace(`{pipeline}`, JSON.stringify(starterPipelineFor(input.starterCi.branch), null, 2))
     )
   }
   if (sections.length === 0) return fixture.empty

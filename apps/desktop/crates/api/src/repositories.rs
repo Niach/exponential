@@ -415,6 +415,31 @@ pub fn create(
     trpc.mutation("repositories.create", &CreateInput { team_id, name, default_branch, mirror_url, description })
 }
 
+/// One `repositories.list` row: only what `exponential repo add` reads.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamRepository {
+    pub id: String,
+    /// `owner/name` (`<team>/<name>` for an eCode repo).
+    pub full_name: String,
+    /// `github` | `ecode`.
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub remote_url: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TeamIdInput<'a> {
+    team_id: &'a str,
+}
+
+/// `repositories.list` — query (member-readable): the team's live repos.
+pub fn list(trpc: &TrpcClient, team_id: &str) -> Result<Vec<TeamRepository>, ApiError> {
+    trpc.query_with_input("repositories.list", &TeamIdInput { team_id })
+}
+
 /// One bundle backup of an eCode repo (`repositories.settings`).
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
