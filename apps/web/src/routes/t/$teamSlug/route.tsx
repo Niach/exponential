@@ -1,11 +1,10 @@
-import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createFileRoute, Outlet, redirect } from "@tanstack/react-router"
 import { queueLinkToast } from "@/lib/link-toast"
 import { TRPCClientError } from "@trpc/client"
 import { fetchSessionOnce } from "@/lib/auth/client"
 import { trpc } from "@/lib/trpc-client"
 import { teamCollection } from "@/lib/collections"
 import { fastTeamGate, rememberTeamMembership } from "@/lib/team-route-gate"
-import { AppLayout } from "@/components/team/app-layout"
 
 /** The members-only `teams` shape holds this slug (synced rows only). */
 function teamIsSynced(slug: string): boolean {
@@ -87,11 +86,7 @@ export const Route = createFileRoute(`/t/$teamSlug`)({
       throw redirect({ to: `/` })
     }
   },
-  component: TeamLayout,
+  // #PERF-26: the chrome is the root's (`AppShellOutlet`), kept mounted
+  // across team and team-less pages; this layout route only gates.
+  component: Outlet,
 })
-
-function TeamLayout() {
-  const { teamSlug } = Route.useParams()
-  const { user } = Route.useRouteContext()
-  return <AppLayout teamSlug={teamSlug} user={user} />
-}

@@ -66,6 +66,52 @@ const NO_GUIDE_KEYS: readonly string[] = []
 const RAIL_LAYER_CLASS = `right-6 max-md:hidden`
 
 const GROUP_ROW_CAP = 100
+
+// #PERF-26: the rows mount in chunks. The list's first `EAGER_ROWS` mount
+// with it (the first paint shows them, no blank frame); every later chunk
+// stands as a box of exactly its rows' height until it comes within a
+// screen of the scroll port, then mounts its rows in place (and stays). A
+// board of 600 rows lays out ~50 on open instead of all 600; the look,
+// the scroll height and the selection universe are unchanged.
+export const ROW_CHUNK = 25
+export const EAGER_ROWS = 50
+
+/** The nearest scrolling ancestor (null = the viewport). */
+function scrollParentOf(node: HTMLElement): HTMLElement | null {
+  for (let el = node.parentElement; el; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el)
+    if (overflowY === `auto` || overflowY === `scroll`) return el
+  }
+  return null
+}
+
+/** One chunk of rows: its rows once shown, else a box of their height
+ *  (40px rows; phones add the 3px card gap between them). */
+function RowChunk({ rows, eager, children }: { rows: number; eager: boolean; children: React.ReactNode }) {
+  const [shown, setShown] = useState(() => eager || typeof IntersectionObserver === `undefined`)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const node = ref.current
+    if (shown || !node) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setShown(true)
+      },
+      { root: scrollParentOf(node), rootMargin: `100% 0px` }
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [shown])
+  if (shown) return <>{children}</>
+  return (
+    <div
+      ref={ref}
+      aria-hidden
+      data-testid="issue-row-chunk"
+      style={{ height: `calc(${rows} * 2.5rem + ${rows - 1} * var(--issue-chunk-gap, 0px))` }}
+    />
+  )
+}
 // Every "Show more" click reveals this many additional rows.
 const GROUP_ROW_CHUNK = 400
 
@@ -797,7 +843,7 @@ export function IssueList({
       ref={listRef}
       // EXP-998: the rail column's width is read by every row's grid
       // template.
-      className="max-md:flex max-md:flex-col max-md:gap-[3px] max-md:px-4 max-md:pt-1"
+      className="max-md:flex max-md:flex-col max-md:gap-[3px] max-md:px-4 max-md:pt-1 max-md:[--issue-chunk-gap:3px]"
       style={
         {
           "--issue-rail": `${railW}px`,
@@ -806,9 +852,15 @@ export function IssueList({
       }
       data-testid="issue-list"
     >
-      {visibleGroups.map((group) => {
+      {(() => {
+        let rowsBefore = 0
+        return visibleGroups.map((group) => {
         const option = group.status
         const isOpen = !collapsedGroups.has(option.id)
+        // #PERF-26: where this group's rows start in the list (chunks
+        // before EAGER_ROWS mount at once).
+        const groupStart = rowsBefore
+        if (isOpen) rowsBefore += Math.min(group.issues.length, renderLimit(option.id))
         const limit = renderLimit(option.id)
         const renderedIssues =
           group.issues.length > limit ? group.issues.slice(0, limit) : group.issues
@@ -874,7 +926,14 @@ export function IssueList({
                 utility would out-specify the preflight `[hidden]` rule and
                 leave collapsed groups showing their rows. */}
             <CollapsiblePrimitive.Content className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=closed]:duration-fast data-[state=closed]:ease-accelerate data-[state=open]:animate-collapsible-down data-[state=open]:duration-standard data-[state=open]:ease-decelerate motion-reduce:data-[state=closed]:animate-none motion-reduce:data-[state=open]:animate-none max-md:space-y-[3px]">
-              {renderedIssues.map((issue, index) => {
+              {chunksOf(renderedIssues.length).map((start) => (
+                <RowChunk
+                  key={start}
+                  rows={Math.min(ROW_CHUNK, renderedIssues.length - start)}
+                  eager={groupStart + start < EAGER_ROWS}
+                >
+              {renderedIssues.slice(start, start + ROW_CHUNK).map((issue, offset) => {
+                const index = start + offset
                 const rowCanMutate = canMutateIssue
                   ? canMutateIssue(issue)
                   : true
@@ -908,6 +967,8 @@ export function IssueList({
                   />
                 )
               })}
+                </RowChunk>
+              ))}
               {hiddenCount > 0 && (
                 <div>
                   <Button
@@ -931,7 +992,15 @@ export function IssueList({
             </CollapsiblePrimitive.Content>
           </CollapsiblePrimitive.Root>
         )
-      })}
+        })
+      })()}
     </div>
   )
+}
+
+/** The start index of every `ROW_CHUNK` rows of `count`. */
+function chunksOf(count: number): number[] {
+  const starts: number[] = []
+  for (let start = 0; start < count; start += ROW_CHUNK) starts.push(start)
+  return starts
 }

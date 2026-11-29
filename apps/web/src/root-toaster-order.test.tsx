@@ -35,14 +35,14 @@ afterEach(() => {
 })
 
 describe(`root Toaster order`, () => {
-  it(`__root.tsx renders <Toaster /> before <Outlet />`, () => {
+  it(`__root.tsx renders <Toaster /> before its outlet (#PERF-26: inside the app chrome)`, () => {
     const source = readFileSync(
       join(import.meta.dirname, `routes`, `__root.tsx`),
       `utf8`
     )
     const body = source.slice(source.indexOf(`function RootComponent`))
     const toaster = body.indexOf(`<Toaster />`)
-    const outlet = body.indexOf(`<Outlet />`)
+    const outlet = body.indexOf(`<AppShellOutlet />`)
     expect(toaster).toBeGreaterThan(-1)
     expect(outlet).toBeGreaterThan(-1)
     expect(toaster).toBeLessThan(outlet)
