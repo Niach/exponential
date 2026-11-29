@@ -420,6 +420,7 @@ export async function openPullRequest(args: {
     const ownChat = root && (!existing.rootSessionId || existing.rootSessionId === root.id)
     const body = args.body ?? (ownChat ? await pictureBody(existing.base) : undefined)
     await patchPullDescription({
+      repositoryId: repo.id,
       repoFullName: repo.fullName,
       prNumber: existing.number,
       token,
@@ -688,6 +689,7 @@ export async function updatePullRequest(args: {
   const token = await repoToken(repo)
   if (args.title !== undefined || args.body !== undefined) {
     await patchPullDescription({
+      repositoryId: repo.id,
       repoFullName: repo.fullName,
       prNumber: pr.number,
       token,
@@ -857,7 +859,7 @@ async function syncPullRequestBodiesNow(rootId: string): Promise<void> {
           resultsUrl: chatUrl,
         })
         const body = await withAbsoluteLinks(root.teamId, pictureBody)
-        await patchPullDescription({ repoFullName, prNumber: pr.number, token, fields: { body } })
+        await patchPullDescription({ repositoryId: pr.repositoryId, repoFullName, prNumber: pr.number, token, fields: { body } })
       } catch (err) {
         console.warn(`[pull-requests] body sync of ${pr.url} failed`, err)
       }

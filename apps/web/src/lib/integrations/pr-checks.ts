@@ -31,6 +31,8 @@ import { TtlPromiseCache } from "@/lib/ttl-promise-cache"
 import { LIVE_PR_STATES } from "@/lib/pr-merge-guard"
 import { fireWatches } from "@/lib/sessions/watches"
 import { mergeOwnChecks } from "@/lib/ci/check-names"
+import type { RepositoryCiConfig } from "@exp/db-schema"
+import type { ForgeRepo } from "@/lib/ecode/forge"
 
 // EXP-1610 (fixtures/pr-checks.json): CI on a PR, provider-neutral. The ONE
 // writer of `pull_request_checks` + `pull_requests.checks_state`: GitHub's
@@ -561,6 +563,10 @@ export async function repairPullRequestChecks(
         head: pullRequests.head,
         base: pullRequests.base,
         state: pullRequests.state,
+        headSha: pullRequests.headSha,
+        repositoryId: repositories.id,
+        provider: repositories.provider,
+        ciConfig: repositories.ciConfig,
         fullName: repositories.fullName,
         installationId: repoInstallationId(),
       })
@@ -569,6 +575,10 @@ export async function repairPullRequestChecks(
       .where(eq(pullRequests.id, pullRequestId))
       .limit(1)
     if (!row || !(LIVE_PR_STATES as readonly string[]).includes(row.state)) return
+    if (row.provider === `ecode`) {
+      await repairOwnChecks(row, opts.headSha ?? null)
+      return
+    }
     const token = await resolveRepoInstallationToken(row.fullName, { fallbackInstallationId: row.installationId })
     if (!token) {
       lastUnknown.set(row.id, `not_installed`)
@@ -605,6 +615,32 @@ export async function repairPullRequestChecks(
     lastUnknown.set(pullRequestId, `unreadable`)
     console.error(`[pr-checks] repair of ${pullRequestId} failed`, err)
   }
+}
+
+/** #EXP-2192: a hosted PR's checks are our own CI's (no GitHub to ask, so
+ *  never `not_installed`): the rows of our runs at its head. */
+async function repairOwnChecks(
+  row: { id: string; head: string; base: string; headSha: string | null; repositoryId: string; ciConfig: RepositoryCiConfig | null; fullName: string },
+  knownHead: string | null
+): Promise<void> {
+  lastUnknown.delete(row.id)
+  const { forgeFor } = await import(`@/lib/ecode/forge`)
+  const repo: ForgeRepo = { id: row.repositoryId, fullName: row.fullName, provider: `ecode` }
+  const forge = await forgeFor(repo)
+  const headSha = knownHead || (await forge.readBranch(repo, row.head)) || row.headSha
+  if (!headSha) return
+  const { ownPullRequestChecks } = await import(`@/lib/ci/own-checks`)
+  const own = await ownPullRequestChecks(row.id, headSha)
+  if (own.length === 0) {
+    // No run of ours at the head: nothing known (an older head's rows go).
+    await db.delete(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, row.id))
+    await db.update(pullRequests).set({ checksState: `none`, updatedAt: new Date() }).where(and(eq(pullRequests.id, row.id), ne(pullRequests.checksState, `none`)))
+    return
+  }
+  const forgeRequired = await forge.requiredChecks(repo, row.base).catch(() => null)
+  const { withRepoRequired } = await import(`@/lib/ci/required`)
+  const required = forgeRequired ? new Set(withRepoRequired(row.ciConfig, forgeRequired)) : undefined
+  await writePullRequestChecks({ pullRequestId: row.id, headSha, checks: own, snapshot: true, ...(required ? { required } : {}) })
 }
 
 /** The GITHUB_POLLING poller (no webhooks): a live PR's checks are re-read

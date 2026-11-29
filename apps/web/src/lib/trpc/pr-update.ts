@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server"
 import { z } from "zod"
 import { PR_BODY_MAX } from "@/lib/pr-body"
 import { ForgeError, forgeFor } from "@/lib/ecode/forge"
+import { forgeRepoOf } from "@/lib/ecode/provider-config"
 
 // EXP-1139: rewriting a pull request's title/body on GitHub, for
 // `updatePullRequest`, `openPullRequest`'s idempotent re-open and the Guide
@@ -40,13 +41,15 @@ export function assertPrUpdateHasFields(fields: PrUpdateFields): void {
 }
 
 export async function patchPullDescription(opts: {
+  /** The repository row (#EXP-2192: its provider picks the forge). */
+  repositoryId: string | null
   repoFullName: string
   prNumber: number
   token: string
   fields: PrUpdateFields
 }): Promise<void> {
   // #EXP-1614: through the repo's forge.
-  const at = { id: ``, fullName: opts.repoFullName, token: opts.token }
+  const at = await forgeRepoOf({ id: opts.repositoryId, fullName: opts.repoFullName }, opts.token)
   try {
     await (await forgeFor(at)).update(at, {
       number: opts.prNumber,

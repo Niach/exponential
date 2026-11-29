@@ -167,6 +167,31 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(oldCommitRows).toEqual([])
   })
 
+  // #EXP-2192: a landed train's fast-forward pushes the very commit its
+  // `merge_train` run tested: one run per landing, not two.
+  it(`a push of a sha the train's run tested (green or running) plans no second run`, async () => {
+    const f = await fixture()
+    const file = { ...PIPELINE, on: { ...PIPELINE.on, merge_train: {} } }
+    const push = (sha: string, pipeline: object = file) => runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `push`, ref: `main`, file: pipeline })
+    const train = (sha: string) => runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `merge_train`, ref: `exp-train/t-${sha.slice(0, 4)}`, file })
+    const tested = `a1`.repeat(20)
+    expect((await train(tested)).started).toBe(true)
+    // Still running: the push waits on it, no run of its own.
+    expect(await push(tested)).toEqual({ started: false, reason: `exists` })
+    const red = `b2`.repeat(20)
+    const redRun = (await train(red)) as { runId: string }
+    await db.update(ciRuns).set({ state: `failure` }).where(eq(ciRuns.id, redRun.runId))
+    // A red train run proves nothing: the push runs.
+    expect((await push(red)).started).toBe(true)
+    // A push-only job (a deploy) the train never ran: the push runs.
+    const deploy = `c3`.repeat(20)
+    expect((await train(deploy)).started).toBe(true)
+    const withDeploy = { ...file, jobs: { ...file.jobs, deploy: { runsOn: [`linux`], steps: [{ name: `deploy`, run: `true` }] } } }
+    expect((await push(deploy, withDeploy)).started).toBe(true)
+    const pushes = await db.select({ sha: ciRuns.sha }).from(ciRuns).where(and(eq(ciRuns.repositoryId, f.repositoryId), eq(ciRuns.trigger, `push`)))
+    expect(pushes.map((row) => row.sha).sort()).toEqual([red, deploy].sort())
+  })
+
   it(`plans, dispatches, claims, runs the chain and writes check rows`, async () => {
     const f = await fixture()
     const started = await runs.startRun({ repositoryId: f.repositoryId, sha: `a`.repeat(40), trigger: `push`, ref: `main`, file: PIPELINE })

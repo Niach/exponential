@@ -21,13 +21,15 @@ import { eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { issueEvents, issueStatuses, issues, pullRequestIssues, pullRequests } from "@/db/schema"
 import { generateTxId } from "@/lib/trpc"
-import { decidePrPollAction, parseRepoFromPrUrl } from "@/lib/bootstrap-self-hosted"
+import { decidePrPollAction } from "@/lib/bootstrap-self-hosted"
 import { forgeFor } from "@/lib/ecode/forge"
+import { forgeRepoOf } from "@/lib/ecode/provider-config"
 import { resolveAppUserForGithubActor } from "@/lib/integrations/github-identity"
 import {
   applyPrEventToIssuesInTx,
   applyPullRequestClosed,
   applyPullRequestMerged,
+  repoFromPrUrl,
   resolveAutomationTarget,
 } from "@/lib/integrations/pr-sync"
 import { LIVE_PR_STATES } from "@/lib/pr-merge-guard"
@@ -46,13 +48,15 @@ export type ForgePullReader = (pr: {
   url: string
   number: number
   teamId: string
+  repositoryId?: string | null
 }) => Promise<ForgePullState | null>
 
-/** Through the forge seam (EXP-1709): null for a URL no forge recognises. */
+/** Through the forge seam (EXP-1709): null for a URL no forge recognises.
+ *  #EXP-2192: the PR's repository row picks the forge (a hosted PR = eCode's). */
 export const githubPullReader: ForgePullReader = async (pr) => {
-  const repo = parseRepoFromPrUrl(pr.url)
+  const repo = repoFromPrUrl(pr.url)
   if (!repo) return null
-  const forgeRepo = { id: ``, fullName: repo }
+  const forgeRepo = await forgeRepoOf({ id: pr.repositoryId ?? null, fullName: repo, teamId: pr.teamId })
   const state = await (await forgeFor(forgeRepo)).readPullRequest(forgeRepo, pr.number)
   if (!state) return null
   return {
@@ -117,6 +121,7 @@ export async function runLivePrBackfill(opts: {
       number: pullRequests.number,
       state: pullRequests.state,
       teamId: pullRequests.teamId,
+      repositoryId: pullRequests.repositoryId,
     })
     .from(pullRequests)
     .where(inArray(pullRequests.state, [...LIVE_PR_STATES]))

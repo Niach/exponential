@@ -298,6 +298,11 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
     fork: input.fork === true,
   }) : null
   if (errors.length === 0 && !plan) return { started: false, reason: `not_triggered` }
+  // #EXP-2192: a landed train's push to its base is the commit the train's
+  // `merge_train` run tested (green or still running): no second run.
+  if (plan && input.trigger === `push` && !input.rerunOf && (await trainTested(repo.id, input.sha, (plan.name ?? runName).slice(0, 64), plan.jobs))) {
+    return { started: false, reason: `exists` }
+  }
 
   const now = new Date()
   const prTitle = input.pullRequestId
@@ -386,6 +391,31 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
   await reportRun(runId, { all: true })
   await dispatchQueued({ teamId: repo.teamId })
   return { started: true, runId }
+}
+
+/** A `merge_train` run of ours at `sha`, pending or green, that holds every
+ *  check the push would run (a push-only job, a deploy, still runs). */
+async function trainTested(repositoryId: string, sha: string, name: string, jobs: ReadonlyArray<{ check: string; skip?: unknown }>): Promise<boolean> {
+  const runs = await db
+    .select({ id: ciRuns.id })
+    .from(ciRuns)
+    .where(
+      and(
+        eq(ciRuns.repositoryId, repositoryId),
+        eq(ciRuns.sha, sha),
+        eq(ciRuns.trigger, `merge_train`),
+        eq(ciRuns.provider, OWN_CI),
+        eq(ciRuns.name, name),
+        inArray(ciRuns.state, [`pending`, `success`])
+      )
+    )
+  if (runs.length === 0) return false
+  const wanted = jobs.filter((job) => !job.skip).map((job) => job.check)
+  const rows = await db.select({ runId: ciJobs.runId, check: ciJobs.check }).from(ciJobs).where(inArray(ciJobs.runId, runs.map((run) => run.id)))
+  return runs.some((run) => {
+    const checks = new Set(rows.filter((row) => row.runId === run.id).map((row) => row.check))
+    return wanted.every((check) => checks.has(check))
+  })
 }
 
 /** A push to a PR supersedes its older heads (like GitHub's `concurrency`
