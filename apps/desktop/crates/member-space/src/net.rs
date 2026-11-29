@@ -8,6 +8,9 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 pub const SPACE_ADDR: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 1);
 pub const DNS_ADDR: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 2);
 pub const INSTANCE_ADDR: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 3);
+/// #EXP-2231: a session space's stand-in for the host's loopback, reaching
+/// only the ports its spec names ([`crate::Session::loopback`]).
+pub const LOOPBACK_ADDR: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 4);
 
 /// One of the host's own addresses and the prefix of its link (a /32 or
 /// /128 has no neighbours).
@@ -79,6 +82,27 @@ fn public_v4(ip: Ipv4Addr) -> bool {
 fn public_v6(ip: Ipv6Addr) -> bool {
     let s = ip.segments();
     (s[0] & 0xe000) == 0x2000 && s[0] != 0x2002 && !(s[0] == 0x2001 && (s[1] == 0 || s[1] == 0xdb8))
+}
+
+/// #EXP-2231: whether an owner-allowed `host:port` may lead to `ip` at all
+/// (device-sandbox.json `hostAllowed`, checked again here): never loopback,
+/// unspecified, link-local or metadata, the tailnet (100.64.0.0/10) or
+/// multicast, nor the sandbox's own stand-ins.
+pub fn lan_allowed(ip: IpAddr) -> bool {
+    let ip = match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+        v4 => v4,
+    };
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            !(a == 0 || a == 127 || (a == 169 && b == 254) || (a == 100 && (64..128).contains(&b)) || a >= 224 || (a == 198 && (b == 18 || b == 19)) || METADATA.contains(&v4))
+        }
+        IpAddr::V6(v6) => {
+            let s = v6.segments();
+            !(v6.is_loopback() || v6.is_unspecified() || (s[0] & 0xffc0) == 0xfe80 || (s[0] & 0xff00) == 0xff00 || s[0] == 0xfd7a)
+        }
+    }
 }
 
 // ── DNS ───────────────────────────────────────────────────────────────────
@@ -288,6 +312,10 @@ pub(crate) mod stack {
         only: Option<Vec<(String, u16)>>,
         /// What [`Self::only`] resolved to on the host at the start.
         pinned: Vec<SocketAddr>,
+        /// #EXP-2231: a session's allowed LAN `host:port`s (resolved).
+        hosts: Vec<SocketAddr>,
+        /// #EXP-2231: the host's loopback ports at [`LOOPBACK_ADDR`].
+        loopback: Vec<u16>,
     }
 
     /// Where a flow to `dst` goes on the host, or nowhere.
@@ -339,6 +367,16 @@ pub(crate) mod stack {
             if dst.ip() == IpAddr::V4(DNS_ADDR) {
                 // Read here, never forwarded as it is.
                 return Route::Refused;
+            }
+            if dst.ip() == IpAddr::V4(LOOPBACK_ADDR) {
+                return if !udp && self.loopback.contains(&dst.port()) {
+                    Route::To(vec![(Ipv4Addr::LOCALHOST, dst.port()).into()])
+                } else {
+                    Route::Refused
+                };
+            }
+            if !udp && self.hosts.contains(&dst) && lan_allowed(dst.ip()) {
+                return Route::To(vec![dst]);
             }
             if !udp && self.instance.as_ref().is_some_and(|(_, port)| *port == dst.port()) {
                 let addrs = self.instance_addrs().await;
@@ -405,13 +443,20 @@ pub(crate) mod stack {
     }
 
     /// Terminates the space's TUN device for as long as it lives.
-    pub async fn serve(tun: OwnedFd, instance: Option<(String, u16)>, only: Option<(Vec<(String, u16)>, Vec<SocketAddr>)>) -> io::Result<()> {
+    /// `session` = a session space's allowed hosts and loopback ports.
+    pub async fn serve(
+        tun: OwnedFd,
+        instance: Option<(String, u16)>,
+        only: Option<(Vec<(String, u16)>, Vec<SocketAddr>)>,
+        session: Option<(Vec<SocketAddr>, Vec<u16>)>,
+    ) -> io::Result<()> {
         let flags = unsafe { libc::fcntl(tun.as_raw_fd(), libc::F_GETFL) };
         if flags < 0 || unsafe { libc::fcntl(tun.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } != 0 {
             return Err(io::Error::last_os_error());
         }
         let (only, pinned) = only.map_or((None, Vec::new()), |(only, pinned)| (Some(only), pinned));
-        let policy = Arc::new(Policy { instance, only, pinned });
+        let (hosts, loopback) = session.unwrap_or_default();
+        let policy = Arc::new(Policy { instance, only, pinned, hosts, loopback });
         let flows = Arc::new(Semaphore::new(MAX_FLOWS));
         let mut config = ipstack::IpStackConfig::default();
         config.mtu_unchecked(MTU);
@@ -492,6 +537,29 @@ pub(crate) mod stack {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_allowed_lan_host_never_leads_to_the_host_tailnet_or_metadata() {
+        for (ip, want) in [
+            ("192.168.1.20", true),
+            ("10.0.0.7", true),
+            ("fd00::12", true),
+            ("127.0.0.1", false),
+            ("0.0.0.0", false),
+            ("100.101.1.1", false),
+            ("100.100.100.100", false),
+            ("169.254.169.254", false),
+            ("168.63.129.16", false),
+            ("198.18.0.4", false),
+            ("224.0.0.1", false),
+            ("::1", false),
+            ("fe80::1", false),
+            ("fd7a:115c:a1e0::1", false),
+            ("::ffff:127.0.0.1", false),
+        ] {
+            assert_eq!(lan_allowed(ip.parse().unwrap()), want, "{ip}");
+        }
+    }
 
     #[test]
     fn only_public_addresses_are_reachable() {

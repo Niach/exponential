@@ -26,3 +26,8 @@ libc.workspace = true
 [[test]]
 name = "isolation"
 harness = false
+
+# #EXP-2231: the escape tests of a teammate's session on a shared device.
+[[test]]
+name = "session_sandbox"
+harness = false
