@@ -89,6 +89,8 @@ pub(crate) mod readiness;
 pub(crate) mod repositories;
 // #EXP-1616: one repository's page (repo-page.json).
 pub(crate) mod repo_page;
+// #EXP-2227: the repo page's Code + Commits tabs (code-view.json).
+pub(crate) mod repo_code;
 pub(crate) mod sessions;
 pub(crate) mod storage;
 pub(crate) mod team_general;

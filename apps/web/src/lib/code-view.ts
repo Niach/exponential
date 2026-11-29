@@ -430,7 +430,7 @@ function fileTable(input: CodeViewInput, folder: CodeTree): Node {
     },
     slots: {
       name: hstack(`code-files.name`, [
-        { id: `code-files.icon`, component: `Icon`, props: { name: { "@path": `icon` }, size: `sm`, tone: `muted` } },
+        { id: `code-files.icon`, component: `Icon`, props: { name: { "@path": `icon` }, size: `sm`, tone: `neutral` } },
         { id: `code-files.label`, component: `Text`, props: { text: { "@path": `name` } } },
       ]),
     },

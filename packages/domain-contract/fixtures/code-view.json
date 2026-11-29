@@ -1713,7 +1713,7 @@
                "@path": "icon"
               },
               "size": "sm",
-              "tone": "muted"
+              "tone": "neutral"
              }
             },
             {
@@ -2298,7 +2298,7 @@
                    "@path": "icon"
                   },
                   "size": "sm",
-                  "tone": "muted"
+                  "tone": "neutral"
                  }
                 },
                 {
@@ -8104,7 +8104,7 @@
                "@path": "icon"
               },
               "size": "sm",
-              "tone": "muted"
+              "tone": "neutral"
              }
             },
             {
@@ -11840,7 +11840,7 @@
                "@path": "icon"
               },
               "size": "sm",
-              "tone": "muted"
+              "tone": "neutral"
              }
             },
             {

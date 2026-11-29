@@ -582,7 +582,7 @@ public enum CodeView {
             "density": .string("compact"),
         ], slots: [
             "name": hstack("code-files.name", [
-                node("code-files.icon", "Icon", props: ["name": bound("icon"), "size": .string("sm"), "tone": .string("muted")]),
+                node("code-files.icon", "Icon", props: ["name": bound("icon"), "size": .string("sm"), "tone": .string("neutral")]),
                 node("code-files.label", "Text", props: ["text": bound("name")]),
             ]),
         ], on: ["rowPress": event(Events.open, ["path": bound("id"), "kind": bound("kind")])])
