@@ -287,6 +287,7 @@ import {
   steerNoFeedInputs,
   steerNoFeedState,
   steerOfflineLine,
+  steerTailLive,
   steerTailUnreachable,
 } from "@exp/domain-contract/steer-enet"
 import { syncedTailMessages } from "@/lib/steer-synced-tail"
@@ -442,6 +443,8 @@ export function AgentSessionView({
     answerStates,
     canLoadEarlier: snapshotCanLoadEarlier,
     deviceOffline,
+    replayed,
+    tailReading,
   } = useSyncExternalStore(store.subscribe, store.getSnapshot)
   /** EXP-724: the agent is folding its context. */
   const compactingNow = compacting !== null
@@ -707,14 +710,19 @@ export function AgentSessionView({
   // EXP-1398 (ask-dock.json `anchorCases`): every card after the call that
   // posted it (#FEED-231: the card a show call names, its `preview.id`),
   // the rest paired per kind; the rest at the head, a waiting one at the
-  // tail (#EXP-2087).
+  // tail (#EXP-2087). #FEED-327 (HELD CARDS): while older transcript can
+  // still load (the Load earlier condition), a card with no call on screen is
+  // `held` — its call is above, it draws when that page lands — never piled
+  // at the head.
+  const olderLoadable = windowStart > 0 || snapshotCanLoadEarlier
   const cardAnchors = useMemo(
     () =>
       anchorSessionCards(
         feed.map((item) => (item.kind === `tool` ? { ...item, cardId: item.preview?.id ?? null } : item)),
-        sessionCards(sessionMessages.map(toTreeMessage))
+        sessionCards(sessionMessages.map(toTreeMessage)),
+        { older: olderLoadable }
       ),
-    [feed, sessionMessages]
+    [feed, sessionMessages, olderLoadable]
   )
   const surfaceArrived = useLiveArrivals(surfaceCards.map((row) => row.id))
   const openPlan = useOpenPlan()
@@ -897,7 +905,9 @@ export function AgentSessionView({
   const syncedTailAll = useMemo(
     () =>
       syncedTailMessages({
-        live,
+        // #FEED-327 (TAIL LIVE): live only once a replay was committed — the
+        // painted tail keeps its synced tail while the join replay stages.
+        live: steerTailLive({ live, replayed }),
         feed,
         messages: sessionMessages.map(toTreeMessage),
         max: Number.POSITIVE_INFINITY,
@@ -911,7 +921,7 @@ export function AgentSessionView({
       })
         .map((message) => message.id)
         .filter((id) => !handoff.ids.has(id)),
-    [live, feed, sessionMessages, handoff.ids, sessionEnded, deviceOffline, phase.kind, device.online]
+    [live, replayed, feed, sessionMessages, handoff.ids, sessionEnded, deviceOffline, phase.kind, device.online]
   )
   const syncedTailIds = useMemo(() => widenedIds(syncedTailAll, STEER_SYNCED_TAIL_MAX, widenFrom), [syncedTailAll, widenFrom])
   const syncedTailRows = useMemo(
@@ -1444,7 +1454,11 @@ export function AgentSessionView({
     (feedPlaceholder && (phase.kind === `connecting` || phase.kind === `starting`)) ||
     (feedPlaceholder && live) ||
     noFeedEnded !== null
-  const sentShown = placeholderShown && !sessionEnded && sentRows.length > 0
+  // #FEED-327 (steer-enet.json OPEN WAIT): while the stored tail is read
+  // (the store caps it at `storedTailWaitMs`), an empty feed draws nothing:
+  // no placeholder, no SENT INPUTS, no own tail.
+  const openWait = tailReading && feed.length === 0
+  const sentShown = !openWait && placeholderShown && !sessionEnded && sentRows.length > 0
   // #FEED-260 (steer-enet.json OFFLINE LINE): a not-live transcript showing
   // rows ends with THE inline marker when the live one cannot be loaded.
   const offlineLine = steerOfflineLine({
@@ -1694,7 +1708,9 @@ export function AgentSessionView({
                 />
               </div>
             )}
-            {noFeedAway ? (
+            {openWait ? (
+              <div className="flex-1" data-testid="transcript-open-wait" />
+            ) : noFeedAway ? (
               <CenteredState>
                 <div data-testid="transcript-device-away">
                   <EmptyState
@@ -1869,7 +1885,7 @@ export function AgentSessionView({
                 )}
               </div>
             )}
-            {placeholderShown && (chatExtras || waitingCardIds.length > 0) && (
+            {!openWait && placeholderShown && (chatExtras || waitingCardIds.length > 0) && (
               <div
                 className={cn(`shrink-0 py-2`, TRANSCRIPT_COLUMN)}
                 style={{ paddingBottom: DOCK_GAP }}
