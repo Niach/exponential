@@ -1,0 +1,6 @@
+- Inter everywhere: the app uses the same typeface, sizes and spacing as the web, with real italics
+- Shortcut keys like ⌘ and ⇧ look the same as on your other devices
+- The CI page is built around the merge queue: Merge queue, Pull requests, Releases and Runners
+- Pull request rows fold their runs again
+- Pages end clear of the raised button in the bottom bar
+- Quiet check-ins from your agents stay quiet
