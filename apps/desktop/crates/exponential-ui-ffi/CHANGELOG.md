@@ -5,6 +5,8 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+## 0.22.0 (2026-11-29)
+
 - **Breaking:** the A2UI 1.0 flag day (#VAPP-289): removed `routeWithBridgeJson`, `acceptV09`, `upgrade09Json`, `upgradeCard09`; `cardV10Json` takes one argument. Bindings regenerate.
 - `FfiVisual.background_image_json` (genUI round 4): the resolved `backgroundImage`; `background_gradient_json` carries `kind: radial` + `centre [x, y]`.
 - **Breaking.** The `@` envelope keys of A2UI 1.0 (#VAPP-289, the core's rule): every component and nested JSON writes `@catalogId`, `@accessibility`, `@metadata`, `@checks`.
