@@ -37,6 +37,7 @@ on:
       - packages/exponential-ui-compose/gradle/**
       - packages/exponential-ui-compose/gradle.properties
       - .github/workflows/seed-gradle-caches.yml
+      - .github/gradle/**
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch: {}
@@ -87,6 +88,16 @@ jobs:
       - name: The Compose painter's unit-test compile
         working-directory: packages/exponential-ui-compose
         run: ./gradlew :ui-compose:robolectricJars :ui-compose:testDebugUnitTest :ui-compose-primitives:testDebugUnitTest -x :ui-compose:testDebugUnitTest -x :ui-compose-primitives:testDebugUnitTest --no-daemon
+      # And the tests' runtime-only jars (Robolectric's nativeruntime-dist-compat):
+      # the compiles above never resolve them, so without this every cold test
+      # job fetched them from Maven Central, which answers 429 (2026-11-28,
+      # PRs #3683 #3690, release-suite 46245307687).
+      - name: The unit tests' runtime classpaths
+        run: |
+          init="$GITHUB_WORKSPACE/.github/gradle/unit-test-runtime.gradle"
+          (cd apps/android && ./gradlew --init-script "$init" :app:resolveUnitTestRuntime --no-daemon)
+          (cd apps/runner/android && ../../../packages/exponential-ui-compose/gradlew -p . --init-script "$init" :app:resolveUnitTestRuntime --no-daemon)
+          (cd packages/exponential-ui-compose && ./gradlew --init-script "$init" :ui-compose:resolveUnitTestRuntime :ui-compose-primitives:resolveUnitTestRuntime --no-daemon)
       # Gradle's lock and GC bookkeeping files would only make a restored home
       # look in use or due for a cleanup.
       - name: Drop the lock files
