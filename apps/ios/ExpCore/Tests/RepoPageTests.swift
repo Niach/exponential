@@ -84,7 +84,7 @@ final class RepoPageTests: XCTestCase {
 
     private struct RollupCase: Decodable { let name: String; let prs: [PrJSON]; let expected: String? }
 
-    private struct TabCase: Decodable { let param: String?; let expected: String }
+    private struct TabCase: Decodable { let param: String?; let hasCommits: Bool?; let expected: String }
 
     private func fixture() throws -> Fixture {
         let url = URL(fileURLWithPath: #filePath)
@@ -133,7 +133,7 @@ final class RepoPageTests: XCTestCase {
         let cases = try fixture().tabCases
         XCTAssertFalse(cases.isEmpty)
         for entry in cases {
-            XCTAssertEqual(RepoPage.tab(entry.param).rawValue, entry.expected, String(describing: entry.param))
+            XCTAssertEqual(RepoPage.tab(entry.param, hasCommits: entry.hasCommits).rawValue, entry.expected, "\(String(describing: entry.param)) \(String(describing: entry.hasCommits))")
         }
     }
 
