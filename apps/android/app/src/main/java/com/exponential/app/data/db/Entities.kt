@@ -524,6 +524,12 @@ data class DeviceEntity(
     val spaceHostId: String? = null,
     @ColumnInfo(name = "space_team_id") @SerialName("space_team_id") @JsonNames("spaceTeamId")
     val spaceTeamId: String? = null,
+    // #EXP-2231 (device-sandbox.json, [MIGRATION_138_139]): teammates' trees
+    // run in this machine's sandbox, and the owner's allowlist of LAN
+    // `host:port` entries it may reach (a Postgres text[], like the uuid[]s).
+    val sandbox: PgBool = false,
+    @ColumnInfo(name = "sandbox_hosts") @SerialName("sandbox_hosts") @JsonNames("sandboxHosts")
+    @Serializable(with = PgUuidArraySerializer::class) val sandboxHosts: List<String> = emptyList(),
     // EXP-622: the ROW OWNER's default machine — the one every device picker
     // prefills. Honoured only when `user_id` is the signed-in user: a
     // teammate's shared server carries THEIR preference, not ours.
@@ -698,6 +704,9 @@ data class SessionEntity(
     val effort: String? = null,
     @ColumnInfo(name = "plan_mode") @SerialName("plan_mode") @JsonNames("planMode") val planMode: PgBool = false,
     @ColumnInfo(name = "computer_use") @SerialName("computer_use") @JsonNames("computerUse") val computerUse: PgBool = false,
+    // #EXP-2231 (device-sandbox.json, [MIGRATION_138_139]): runs in its
+    // device's sandbox, decided at start (the header's chip).
+    val sandboxed: PgBool = false,
     val ultracode: PgBool = false,
     @ColumnInfo(name = "repository_id") @SerialName("repository_id") @JsonNames("repositoryId") val repositoryId: String? = null,
     // The session's working branch (device-written at claim).

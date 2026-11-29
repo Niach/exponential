@@ -124,6 +124,21 @@ private data class SetAssistantTeamInput(
     @SerialName("allowed") val allowed: Boolean,
 )
 
+/** `devices.setSandbox` (#EXP-2231): [id] = a team owner's row of the machine. */
+@Serializable
+private data class SetSandboxInput(
+    @SerialName("deviceId") val deviceId: String,
+    @SerialName("sandbox") val sandbox: Boolean,
+    @SerialName("id") val id: String? = null,
+)
+
+/** `devices.setSandboxHosts` (#EXP-2231): the owner's allowed `host:port` entries. */
+@Serializable
+private data class SetSandboxHostsInput(
+    @SerialName("deviceId") val deviceId: String,
+    @SerialName("hosts") val hosts: List<String>,
+)
+
 @Serializable
 internal data class DropShareInput(
     @SerialName("id") val id: String,
@@ -291,6 +306,31 @@ class DevicesApi @Inject constructor(private val trpc: TrpcClient) {
             path = "devices.setAssistantTeam",
             input = SetAssistantTeamInput(deviceId, teamId, allowed),
             inputSerializer = SetAssistantTeamInput.serializer(),
+        )
+    }
+
+    /**
+     * #EXP-2231 (device-sandbox.json `toggleCases`): the device's OWNER turns
+     * the sandbox on or off; a team OWNER only on, naming their row [rowId]
+     * of the machine. The synced `sandbox` re-renders the switch.
+     */
+    suspend fun setSandbox(accountId: String, deviceId: String, sandbox: Boolean, rowId: String? = null) {
+        trpc.mutationUnit(
+            accountId,
+            path = "devices.setSandbox",
+            input = SetSandboxInput(deviceId, sandbox, rowId),
+            inputSerializer = SetSandboxInput.serializer(),
+        )
+    }
+
+    /** #EXP-2231 (`hostCases`): the owner's allowed hosts, each already
+     *  through `DeviceSandbox.validHost` (the server checks again). */
+    suspend fun setSandboxHosts(accountId: String, deviceId: String, hosts: List<String>) {
+        trpc.mutationUnit(
+            accountId,
+            path = "devices.setSandboxHosts",
+            input = SetSandboxHostsInput(deviceId, hosts),
+            inputSerializer = SetSandboxHostsInput.serializer(),
         )
     }
 

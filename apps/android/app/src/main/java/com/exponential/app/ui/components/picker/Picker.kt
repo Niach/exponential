@@ -123,10 +123,16 @@ data class PickerItem<T>(
      *  team's devices in Runs on; web `PickerItem.section`). Rows without one
      *  come first, unheaded. */
     val section: String? = null,
+    /** #EXP-2231: THE tag at the row's end (a shared device's sandbox
+     *  badge; web `PickerItem.hint`). */
+    val tag: PickerTag? = null,
 ) {
     /** The keywords the row matches on: the explicit ones, else its label. */
     val searchKeywords: List<String> get() = keywords.ifEmpty { listOf(label) }
 }
+
+/** #EXP-2231: a row's trailing tag ([com.exponential.app.ui.components.DeviceTag]). */
+data class PickerTag(val text: String, val warning: Boolean = false, val shield: Boolean = false)
 
 /** #EXP-1832: a folder row's state: its item count and whether it is open. */
 data class PickerFolder(val count: Int, val open: Boolean)
@@ -816,5 +822,9 @@ fun <T> RowScope.PickerItemBody(item: PickerItem<T>) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+    item.tag?.let { tag ->
+        Spacer(Modifier.width(PickerDefaults.LeadingGap))
+        com.exponential.app.ui.components.DeviceTag(tag.text, warning = tag.warning, shield = tag.shield)
     }
 }

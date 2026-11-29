@@ -286,6 +286,11 @@ data class SteerDevice(
     /** #EXP-2161 (member-space.json): the teams whose members may run their
      *  Assistant here. Only the DeviceEntity → SteerDevice mapping stamps it. */
     @kotlinx.serialization.Transient val assistantTeamIds: List<String> = emptyList(),
+    /** #EXP-2231 (device-sandbox.json): teammates' trees run in this
+     *  machine's sandbox, and the owner's allowed `host:port` entries. Only
+     *  the DeviceEntity → SteerDevice mapping stamps them. */
+    @kotlinx.serialization.Transient val sandbox: Boolean = false,
+    @kotlinx.serialization.Transient val sandboxHosts: List<String> = emptyList(),
     /** Set only on a TEAMMATE's shared machine — never on the caller's own. */
     @SerialName("owner") val owner: DeviceOwner? = null,
     /**

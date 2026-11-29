@@ -610,3 +610,20 @@ val MIGRATION_137_138: Migration = object : Migration(137, 138) {
         )
     }
 }
+
+/**
+ * v139 (#EXP-2231, device-sandbox.json): `devices.sandbox` + `sandbox_hosts`
+ * and `sessions.sandboxed`. The devices and sessions shapes refetch, so
+ * synced rows re-arrive carrying them.
+ */
+val MIGRATION_138_139: Migration = object : Migration(138, 139) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `devices` ADD COLUMN `sandbox` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `devices` ADD COLUMN `sandbox_hosts` TEXT NOT NULL DEFAULT '[]'")
+        db.execSQL("ALTER TABLE `sessions` ADD COLUMN `sandboxed` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` IN ('devices', 'sessions')",
+        )
+    }
+}
