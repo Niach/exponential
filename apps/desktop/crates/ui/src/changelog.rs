@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-29-smoother-desktop",
+    date: "2026-11-29",
+    title: "A smoother desktop app on busy machines",
+    summary: "The desktop app no longer freezes for seconds while sessions, messages and devices sync on a machine running many agents.",
+    body: r##"- **Session pickup off the main thread**: deciding which sessions this machine runs now happens in the background, so a busy machine's disk no longer stalls the window.
+- **A lighter sidebar**: the sidebar no longer copies every session and pull request on each update, and its CI and repository marks are reused until a run or pull request moves.
+- **A lighter session dock**: the dock and the composer stop rereading this machine's run records on every frame."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_396: ChangelogEntry = ChangelogEntry {
     id: "2026-11-28-ci-merge-queue",
     date: "2026-11-28",
     title: "The CI page, sorted out",

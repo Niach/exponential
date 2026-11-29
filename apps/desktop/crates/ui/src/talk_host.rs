@@ -160,13 +160,13 @@ pub fn install(cx: &mut App) {
         }
     })
     .detach();
-    cx.observe(&messages, |_, cx| etalk_gpui::messages_changed(cx)).detach();
+    cx.observe(&messages, |_, cx| tracing::trace_span!("talk.messages").in_scope(|| etalk_gpui::messages_changed(cx))).detach();
     // A sign-out or another account ends the voice (and the worker).
     cx.observe(&state, |_, cx| etalk_gpui::session_changed(cx)).detach();
     // The agents' names label the tray's Call and the wake phrase.
-    cx.observe(&agents, |_, cx| etalk_gpui::agents_changed(cx)).detach();
+    cx.observe(&agents, |_, cx| tracing::trace_span!("talk.agents").in_scope(|| etalk_gpui::agents_changed(cx))).detach();
     // EXP-1859: where a woken agent's turn runs follows the devices.
-    cx.observe(&devices, |_, cx| etalk_gpui::devices_changed(cx)).detach();
+    cx.observe(&devices, |_, cx| tracing::trace_span!("talk.devices").in_scope(|| etalk_gpui::devices_changed(cx))).detach();
 }
 
 /// NEW-67: new voice settings arrived (a heartbeat, or this device's own

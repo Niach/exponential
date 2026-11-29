@@ -295,18 +295,19 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
     let shown: Vec<String> = domain::sidebar_tree::sidebar_teams(
         &all_teams.iter().map(|t| domain::sidebar_tree::SidebarTeamInput { id: t.id.clone(), name: t.name.clone(), kind: "team".into() }).collect::<Vec<_>>(),
     );
-    input.devices = gather_devices(&shown, &mut glyphs, cx);
+    input.devices = tracing::trace_span!("rail.devices").in_scope(|| gather_devices(&shown, &mut glyphs, cx));
     // #EXP-2172: the CI row's badge (nav-badges.json `ci`).
-    let ci = crate::ci_page::ci_badge(cx);
+    let ci = tracing::trace_span!("rail.ci").in_scope(|| crate::ci_page::ci_badge(cx));
     input.ci = uicore_model::ide::IdeCount {
         count: ci.count,
         tone: if ci.tone == domain::nav_badges::CountBadgeTone::Attention { IdeTone::Attention } else { IdeTone::Muted },
     };
     // #EXP-2124: the viewer's Assistant, the first row (its conversation's
     // badge, the FAB's own read).
-    input.assistant = crate::session_data::my_assistant_anywhere(None, cx).map(|assistant| {
-        let badge = crate::session_data::my_conversation(&assistant.id, cx)
-            .map(|conversation| crate::session_data::conversation_badge(&conversation, cx))
+    let assistant_span = tracing::trace_span!("rail.assistant").entered();
+    input.assistant = tracing::trace_span!("rail.assistant_def").in_scope(|| crate::session_data::my_assistant_anywhere(None, cx)).map(|assistant| {
+        let badge = tracing::trace_span!("rail.assistant_conv").in_scope(|| crate::session_data::my_conversation(&assistant.id, cx))
+            .map(|conversation| tracing::trace_span!("rail.assistant_badge").in_scope(|| crate::session_data::conversation_badge(&conversation, cx)))
             .unwrap_or(domain::nav_badges::row_badge(0, false));
         uicore_model::ide::IdeAssistantInput {
             name: crate::agent_screen::agent_def_name(&assistant),
@@ -315,40 +316,82 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
             needs_you: badge.tone == domain::nav_badges::CountBadgeTone::Attention,
         }
     });
+    drop(assistant_span);
     let mut chats_attention = false;
+    let chats_span = tracing::trace_span!("rail.chats").entered();
     for team in &all_teams {
         input.drafts += crate::drafts::drafts_in_team(&team.id, cx).iter().filter(|d| Some(&d.id) != open_draft.as_ref()).count();
         let badge = crate::session_data::rail_chats_count(&team.id, cx);
         input.chats.count += badge.count;
         chats_attention |= badge.count > 0 && badge.tone == domain::nav_badges::CountBadgeTone::Attention;
     }
+    drop(chats_span);
     input.chats.tone = if chats_attention { IdeTone::Attention } else { IdeTone::Muted };
     let needs_you = {
         let _span = tracing::trace_span!("rail.needs_you").entered();
         crate::needs_you::counts(cx)
     };
     input.needs_you = needs_you.total;
-    let sessions: Vec<domain::rows::SessionRow> = collections.sessions.read(cx).iter().filter(|s| s.parent_id.is_none()).cloned().collect();
+    // #PERF-19: what needs the app mutably first (the team marks' images,
+    // the live roots' memo); the rest reads the store BY REFERENCE (was a
+    // clone of every root session and every PR per derive).
+    let images: HashMap<String, Option<crate::markdown::CachedImage>> =
+        shown.iter().filter_map(|id| all_teams.iter().find(|t| &t.id == id)).map(|team| (team.id.clone(), crate::user_avatar::team_image(team.icon_url.as_deref(), cx))).collect();
+    let live_roots: Vec<(String, Vec<crate::session_data::LiveRootRow>)> = {
+        let _span = tracing::trace_span!("rail.live_roots").entered();
+        all_teams.iter().map(|team| (team.id.clone(), crate::session_data::live_roots_for_rail(&team.id, cx))).collect()
+    };
+    let cx: &App = cx;
+    let session_rows = collections.sessions.read(cx);
+    let sessions: Vec<&domain::rows::SessionRow> = session_rows.iter().filter(|s| s.parent_id.is_none()).collect();
     // ONE pass for every team (was per team, and every placed session's tree
     // walked all synced sessions: O(placed × sessions) per refresh).
     let session_inputs: Vec<domain::sidebar_tree::SidebarSessionInput> =
         sessions.iter().filter_map(|s| Some(domain::sidebar_tree::SidebarSessionInput { id: s.id.clone(), team_id: s.team_id.clone()?, parent_id: None })).collect();
-    let root_by_id: HashMap<&str, &domain::rows::SessionRow> = sessions.iter().map(|s| (s.id.as_str(), s)).collect();
-    let mut trees: HashMap<String, Vec<String>> = HashMap::new();
-    for s in collections.sessions.read(cx).iter() {
-        trees.entry(s.root_id_or_self().to_string()).or_default().push(s.id.clone());
+    let root_by_id: HashMap<&str, &domain::rows::SessionRow> = sessions.iter().map(|s| (s.id.as_str(), *s)).collect();
+    let mut trees: HashMap<&str, Vec<&str>> = HashMap::new();
+    for s in session_rows.iter() {
+        trees.entry(s.root_id_or_self()).or_default().push(s.id.as_str());
     }
-    let all_pulls: Vec<domain::rows::PullRequestRow> = collections.pull_requests.read(cx).iter().cloned().collect();
-    let mut pulls_by_repo: HashMap<&str, Vec<&domain::rows::PullRequestRow>> = HashMap::new();
-    for pull in &all_pulls {
-        if let Some(repo) = pull.repository_id.as_deref() {
-            pulls_by_repo.entry(repo).or_default().push(pull);
+    let pull_rows = collections.pull_requests.read(cx);
+    let all_pulls: Vec<&domain::rows::PullRequestRow> = pull_rows.iter().collect();
+    // #PERF-19: each repository's checks rollup, kept per PRs write (each
+    // derive re-read every PR of every repository).
+    let rollups: Rc<HashMap<String, Option<&'static str>>> = {
+        type Memo = Option<((gpui::EntityId, u64), Rc<HashMap<String, Option<&'static str>>>)>;
+        thread_local! {
+            static MEMO: RefCell<Memo> = const { RefCell::new(None) };
         }
-    }
+        let stamp = (collections.pull_requests.entity_id(), pull_rows.revision());
+        MEMO.with(|memo| {
+            if let Some((at, rollups)) = memo.borrow().as_ref().filter(|(at, _)| *at == stamp) {
+                let _ = at;
+                return rollups.clone();
+            }
+            let mut pulls_by_repo: HashMap<&str, Vec<&domain::rows::PullRequestRow>> = HashMap::new();
+            for pull in all_pulls.iter().copied() {
+                if let Some(repo) = pull.repository_id.as_deref() {
+                    pulls_by_repo.entry(repo).or_default().push(pull);
+                }
+            }
+            let rollups: Rc<HashMap<String, Option<&'static str>>> = Rc::new(
+                pulls_by_repo
+                    .iter()
+                    .map(|(repo, pulls)| {
+                        let prs: Vec<domain::repo_page::RepoPr> = pulls.iter().map(|pull| domain::repo_page::RepoPr::from_row(pull)).collect();
+                        (repo.to_string(), domain::repo_page::repo_checks_rollup(&prs))
+                    })
+                    .collect(),
+            );
+            *memo.borrow_mut() = Some((stamp, rollups.clone()));
+            rollups
+        })
+    };
+    let teams_span = tracing::trace_span!("rail.teams").entered();
     for team_id in &shown {
         let Some(team) = all_teams.iter().find(|t| &t.id == team_id) else { continue };
         let mark = team_mark_icon(team_id);
-        let image = crate::user_avatar::team_image(team.icon_url.as_deref(), cx);
+        let image = images.get(team_id).cloned().flatten();
         glyphs.insert(mark.clone(), Glyph::Team(team_id.clone(), image.is_some()));
         marks.insert(team_id.clone(), image);
         let mut items = Vec::new();
@@ -360,15 +403,14 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
         // #EXP-2171: the team's repositories, after its boards; the trailing
         // side = the checks rollup of its live PRs, else GitHub's mark.
         for repo in collections.repositories_in_team(team_id, cx) {
-            let prs: Vec<domain::repo_page::RepoPr> = pulls_by_repo.get(repo.id.as_str()).into_iter().flatten().map(|pull| domain::repo_page::RepoPr::from_row(pull)).collect();
-            let checks = domain::repo_page::repo_checks_rollup(&prs).and_then(|state| serde_json::from_value(json!(state)).ok());
+            let checks = rollups.get(repo.id.as_str()).copied().flatten().and_then(|state| serde_json::from_value(json!(state)).ok());
             extras.repositories.insert(repo.id.clone(), domain::sidebar_tree::sidebar_repository_trailing(repo.provider(), checks));
             let name = domain::sidebar_tree::repository_name(&repo.full_name).to_string();
             items.push(IdeItemInput { kind: "repository".into(), id: repo.id.clone(), name, icon: domain::sidebar_tree::SIDEBAR_REPOSITORY_GLYPH.into(), ..Default::default() });
         }
         // #FEED-232: an agent row counts its conversation's unread replies.
-        let unread: HashMap<String, usize> = crate::session_data::agent_unread_counts(team_id, cx);
-        for agent in crate::session_data::rail_agents_in_team(team_id, cx) {
+        let unread: HashMap<String, usize> = tracing::trace_span!("rail.agent_unread").in_scope(|| crate::session_data::agent_unread_counts(team_id, cx));
+        for agent in tracing::trace_span!("rail.agents").in_scope(|| crate::session_data::rail_agents_in_team(team_id, cx)) {
             let icon = format!("ide:agent:{}", agent.agent_id);
             let unread = unread.get(&agent.agent_id).copied().unwrap_or(0);
             items.push(IdeItemInput { kind: "agent".into(), id: agent.agent_id.clone(), name: agent.name.clone(), icon: icon.clone(), needs_you: agent.needs_you, unread, ..Default::default() });
@@ -379,6 +421,7 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
             items.push(IdeItemInput { kind: "app".into(), id: app.id.clone(), slug: Some(app.slug.clone()), name: app.name.clone(), icon: icon.clone(), ..Default::default() });
             glyphs.insert(icon, Glyph::App(app));
         }
+        let _placed_span = tracing::trace_span!("rail.placed").entered();
         let entries = layout_entries(team_id, cx);
         // #EXP-2027: the team's root sessions the member placed, in entry
         // order (sidebarTeamItems), ended ones too until removed.
@@ -397,10 +440,10 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
             let agent = crate::run_rows::run_agent(session.cli.as_deref());
             let state = crate::sidebar::running_row_state(crate::session_data::session_is_working(session), false);
             glyphs.insert(icon.clone(), Glyph::Run(agent, state));
-            let tree: Vec<String> = trees.get(&session.id).cloned().unwrap_or_default();
+            let tree: Vec<String> = trees.get(session.id.as_str()).into_iter().flatten().map(|id| id.to_string()).collect();
             let name = crate::session_data::session_title_of(&session.id, cx).unwrap_or_else(|| domain::session_tree::SESSION_CHAT.copy.untitled.clone());
             // A placed session wears its chat row's badge.
-            let badge = crate::session_data::root_badge(session, &tree, cx);
+            let badge = tracing::trace_span!("rail.root_badge").in_scope(|| crate::session_data::root_badge(session, &tree, cx));
             let needs_you = badge.tone == domain::nav_badges::CountBadgeTone::Attention;
             items.push(IdeItemInput { kind: "session".into(), id: session.id.clone(), name, icon, session_ids: tree, needs_you, unread: badge.count, ..Default::default() });
         }
@@ -416,15 +459,17 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
             layout: entries.into_iter().map(layout_entry).collect(),
         });
     }
+    drop(teams_span);
     {
         let _span = tracing::trace_span!("rail.prs").entered();
         // #EXP-2171: a synced repository names its row (the url carries its slug).
         let names: HashMap<String, String> = collections.repositories.read(cx).iter().map(|repo| (repo.id.clone(), domain::sidebar_tree::repository_name(&repo.full_name).to_string())).collect();
-        input.repos = all_teams.iter().flat_map(|team| ecode_repos(&team.id, all_pulls.iter(), &names)).collect();
+        input.repos = all_teams.iter().flat_map(|team| ecode_repos(&team.id, all_pulls.iter().copied(), &names)).collect();
     }
-    let _span = tracing::trace_span!("rail.live_roots").entered();
-    for team in &all_teams {
-        for row in crate::session_data::live_roots_for_rail(&team.id, cx) {
+    let _span = tracing::trace_span!("rail.active").entered();
+    for (team, rows) in all_teams.iter().zip(live_roots) {
+        debug_assert_eq!(team.id, rows.0);
+        for row in rows.1 {
             let agent = row
                 .session_ids
                 .iter()

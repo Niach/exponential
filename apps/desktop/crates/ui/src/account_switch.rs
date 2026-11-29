@@ -253,7 +253,8 @@ impl SwitchContext {
     /// [`current_profile`] falls back to the machine's own report instead.
     fn current_account(&self, cx: &App) -> Option<String> {
         if self.local {
-            if let Some(record) = coding::run_registry::get(
+            // #PERF-22: read on every frame of the dock and the composer.
+            if let Some(record) = coding::run_registry::get_cached(
                 &crate::coding_flow::coding_data_dir(cx),
                 &self.session_id,
             ) {

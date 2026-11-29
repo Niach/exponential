@@ -753,8 +753,69 @@ pub(crate) fn synced_input(repos: Vec<CiPageRepo>, cx: &App) -> Option<CiPageInp
 }
 
 /// The sidebar row's badge (nav-badges.json destination `ci`).
+///
+/// #PERF-19: the rail derives it on every store change: it is memoised per
+/// change of what it reads (the runs, their jobs, the PRs, the sessions)
+/// and folds only the viewer's root sessions and the PRs of those (a run
+/// is the viewer's by its starter or its PR's root: `ci_is_mine`), never
+/// a whole CI page's input.
 pub(crate) fn ci_badge(cx: &mut App) -> CountBadgeValue {
-    synced_input(Vec::new(), cx).map(|input| model::ci_badge(&input)).unwrap_or_default()
+    type Key = (String, [gpui::EntityId; 4], [u64; 4]);
+    thread_local! {
+        static MEMO: std::cell::RefCell<Option<(Key, CountBadgeValue)>> = const { std::cell::RefCell::new(None) };
+    }
+    let Some(store) = Store::try_global(cx) else { return CountBadgeValue::default() };
+    let c = store.collections();
+    let viewer_id = crate::session_data::signed_in_user(cx).unwrap_or_default();
+    let session_rows = c.sessions.read(cx);
+    // The viewer's root sessions, not the sessions' revision: a session
+    // write (every turn) moves none of them.
+    let mut mine: Vec<&str> = session_rows
+        .iter()
+        .filter(|session| session.parent_id.is_none() && session.user_id.as_deref() == Some(viewer_id.as_str()))
+        .map(|session| session.id.as_str())
+        .collect();
+    mine.sort_unstable();
+    let roots = {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        mine.hash(&mut hasher);
+        hasher.finish()
+    };
+    let key: Key = (
+        viewer_id.clone(),
+        [c.ci_runs.entity_id(), c.ci_jobs.entity_id(), c.pull_requests.entity_id(), c.sessions.entity_id()],
+        [c.ci_runs.read(cx).revision(), c.ci_jobs.read(cx).revision(), c.pull_requests.read(cx).revision(), roots],
+    );
+    if let Some(badge) = MEMO.with(|memo| memo.borrow().as_ref().filter(|(at, _)| *at == key).map(|(_, badge)| *badge)) {
+        return badge;
+    }
+    let sessions: Vec<CiPageSession> = mine.iter().map(|id| CiPageSession { id: id.to_string(), user_id: viewer_id.clone() }).collect();
+    let mine: std::collections::HashSet<&str> = mine.into_iter().collect();
+    let pull_requests: Vec<CiPagePr> = c
+        .pull_requests
+        .read(cx)
+        .iter()
+        .filter(|pull| pull.root_session_id.as_deref().is_some_and(|root| mine.contains(root)))
+        .map(page_pr)
+        .collect();
+    let input = CiPageInput {
+        runs: c.ci_runs.read(cx).iter().map(page_run).collect(),
+        jobs: c.ci_jobs.read(cx).iter().map(page_job).collect(),
+        repos: Vec::new(),
+        pull_requests,
+        sessions,
+        runners: Vec::new(),
+        users: Vec::new(),
+        trains: Vec::new(),
+        train_events: Vec::new(),
+        viewer_id,
+        now: String::new(),
+        utc_offset_minutes: 0,
+    };
+    let badge = model::ci_badge(&input);
+    MEMO.with(|memo| *memo.borrow_mut() = Some((key, badge)));
+    badge
 }
 
 // ---------------------------------------------------------------------------

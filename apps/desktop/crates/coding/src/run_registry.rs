@@ -884,6 +884,32 @@ pub fn get(data_dir: &Path, session_id: &str) -> Option<RunRecord> {
         .find(|record| record.session_id == session_id)
 }
 
+/// #PERF-22: the records as last parsed, keyed by the file's stamp (its
+/// path, modification time and length).
+type Parsed = (PathBuf, Option<std::time::SystemTime>, u64, std::sync::Arc<std::collections::HashMap<String, RunRecord>>);
+
+static PARSED: Mutex<Option<Parsed>> = Mutex::new(None);
+
+/// #PERF-22: [`get`] for a UI frame: no lock, no parse while the file stands.
+/// `runs.json` grows to megabytes on a busy machine, and the session view
+/// read it (under the registry's lock, which a sweep holds for long) on
+/// every frame. The file is written by atomic rename ([`save`]), so a read
+/// without the lock sees a whole file; one parse per change, process-wide.
+pub fn get_cached(data_dir: &Path, session_id: &str) -> Option<RunRecord> {
+    let path = registry_path(data_dir);
+    let (modified, len) = match std::fs::metadata(&path) {
+        Ok(meta) => (meta.modified().ok(), meta.len()),
+        Err(_) => return None,
+    };
+    let mut parsed = PARSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let fresh = parsed.as_ref().is_some_and(|(at, when, size, _)| *at == path && when.is_some() && *when == modified && *size == len);
+    if !fresh {
+        let records = load(data_dir).into_iter().map(|record| (record.session_id.clone(), record)).collect();
+        *parsed = Some((path, modified, len, std::sync::Arc::new(records)));
+    }
+    parsed.as_ref().and_then(|(_, _, _, records)| records.get(session_id).cloned())
+}
+
 /// EXP-757: the recorded cwds of `session_ids` — the scratch sweep's keep
 /// set. Reads unknown entries too: an older host must never sweep the live
 /// scratch dir of a run a newer build recorded.

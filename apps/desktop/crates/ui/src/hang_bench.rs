@@ -23,6 +23,8 @@ use crate::transcript_bench::percentile;
 
 const WATCH: &[&str] = &[
     "sync.apply",
+    "app_icon.",
+    "talk.",
     "pickup.",
     "rail.",
     "chat_rows.",
@@ -133,6 +135,8 @@ fn hang_bench() {
             cx.run_until_parked();
         }
         println!("[hang] {shape:15} delta + frame ×10: {} · {}", stats(&times), spans.watched(WATCH));
+        println!("[hang] {shape:15} self time: {}", spans.top(8));
+        println!("[hang] {shape:15} under sync.apply: {}", spans.under_apply());
         spans.reset();
     }
     std::mem::forget(cx);

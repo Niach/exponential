@@ -68,9 +68,28 @@ struct PickupHost {
     move_events_at: u64,
     /// #PERF-9: a pass waits for the boot hydrate ([`run_pass`]).
     awaiting_hydrate: bool,
+    /// #PERF-21: a pass is planning on the background executor.
+    planning: bool,
+    /// #PERF-21: the hosted rows, kept per write ([`hosted_sessions`]).
+    hosted: HostedCache,
+    /// #PERF-21: a pass was asked for while one planned: it runs after.
+    replan: bool,
 }
 
 impl Global for PickupHost {}
+
+/// #PERF-21: the snapshot's rows as of the last pass: this device's
+/// session rows (patched by the sessions' change log) and each hosted
+/// session's share of its messages (by its group's revision).
+#[derive(Default)]
+struct HostedCache {
+    sessions_store: Option<gpui::EntityId>,
+    device_id: String,
+    sessions_at: u64,
+    sessions: HashMap<String, Arc<SessionRow>>,
+    messages_store: Option<gpui::EntityId>,
+    messages: HashMap<String, (u64, Arc<Vec<MessageRow>>)>,
+}
 
 #[cfg(test)]
 thread_local! {
@@ -110,6 +129,9 @@ pub(crate) fn install(cx: &mut App) {
         hosted_messages_at: 0,
         move_events_at: 0,
         awaiting_hydrate: false,
+        planning: false,
+        replan: false,
+        hosted: HostedCache::default(),
     });
     cx.spawn(async move |cx| {
         while let Ok((prepared, reply)) = inbox.recv_async().await {
@@ -419,22 +441,117 @@ fn action_session_id(action: &PickupAction) -> &str {
 }
 
 /// One pass: snapshot, plan, execute (the daemon's `pickup_pass`).
+///
+/// #PERF-21: only the snapshot (and the hand-off of the plan's steps) runs
+/// on the main thread. The plan reads and writes the disk (the usage
+/// walls' files, the claim locks and run records of a re-claim, a moved
+/// session's hand-off) and stalled the UI for seconds on a busy machine:
+/// it runs on the background executor ([`plan_pass`]), with its quick
+/// steps ([`execute_quick`]); one pass at a time, a pass asked for
+/// meanwhile runs once it lands.
 fn run_pass(cx: &mut App) {
-    // #PERF-2: a pass runs on the main thread (deferred off a store
-    // change or a timer, outside every view's span): hangs named nothing.
-    let _span = tracing::trace_span!("pickup.pass").entered();
+    if cx.global::<PickupHost>().planning {
+        cx.global_mut::<PickupHost>().replan = true;
+        return;
+    }
+    let snapshot = {
+        // #PERF-2: a pass runs on the main thread (deferred off a store
+        // change or a timer, outside every view's span): hangs named nothing.
+        let _span = tracing::trace_span!("pickup.pass").entered();
+        snapshot_pass(cx)
+    };
+    let Some(snapshot) = snapshot else {
+        return;
+    };
+    cx.global_mut::<PickupHost>().planning = true;
+    cx.spawn(async move |cx| {
+        let planned = cx.background_executor().spawn(async move { plan_pass(snapshot) }).await;
+        let quick = cx.update(|cx| {
+            let _span = tracing::trace_span!("pickup.dispatch").entered();
+            dispatch_pass(planned, cx)
+        });
+        // The quick steps land before the next pass snapshots (a delivery
+        // marks its messages handed): the pass is not over until then.
+        if let Some((actions, deps)) = quick {
+            cx.background_executor().spawn(async move { execute_quick(&actions, &deps) }).await;
+        }
+        cx.update(|cx| {
+            let host = cx.global_mut::<PickupHost>();
+            host.planning = false;
+            if std::mem::take(&mut host.replan) {
+                schedule(cx);
+            }
+        });
+    })
+    .detach();
+}
+
+/// #PERF-21: what one pass plans from, taken on the main thread (the
+/// synced rows live there): only this machine's sessions and the rows a
+/// pass can act on.
+struct PassSnapshot {
+    device_id: String,
+    data_dir: std::path::PathBuf,
+    live: Arc<pickup::LiveRegistry>,
+    sessions: Vec<Arc<SessionRow>>,
+    /// Each hosted session's share ([`hosted_messages`]), then the held
+    /// and direct rows besides.
+    messages: Vec<Arc<Vec<MessageRow>>>,
+    extra_messages: Vec<MessageRow>,
+    users: Vec<(String, String)>,
+    move_events: Vec<domain::rows::EventRow>,
+    agents: Vec<domain::rows::AgentDefRow>,
+    member_users: Vec<domain::rows::User>,
+    in_flight: HashSet<String>,
+    stalled: HashMap<String, String>,
+    /// #EXP-1412: this pass notes the stranded rows (once per app run).
+    boot_sweep: bool,
+}
+
+/// #PERF-21: what the background half of a pass hands back.
+struct PlannedPass {
+    /// The rows the steps act on.
+    sessions: Vec<SessionRow>,
+    /// The fingerprints of those and of the sessions stalled at the
+    /// snapshot ([`Self::checked`]).
+    fingerprints: HashMap<String, String>,
+    checked: HashSet<String>,
+    reclaim: Reclaimed,
+    /// The plan's steps that block (network + git) and the quick ones
+    /// (they only touch a live engine, or start their own thread).
+    blocking: Vec<PickupAction>,
+    quick: Vec<PickupAction>,
+}
+
+/// Does `action` block (network + git)? Those run one per session on the
+/// background executor, in flight ([`spawn_step`]).
+fn is_blocking(action: &PickupAction, live: &pickup::LiveRegistry) -> bool {
+    match action {
+        // EXP-849: a switch suspends + relaunches (network + git).
+        // EXP-1341: a revive resumes/launches (network + git).
+        // EXP-1374: so does an interrupted run's continuation.
+        PickupAction::Launch { .. }
+        | PickupAction::Resume { .. }
+        | PickupAction::Revive { .. }
+        | PickupAction::Continue { .. }
+        | PickupAction::Switch { .. } => true,
+        // A delivery to an engine that just finished wakes it.
+        PickupAction::Deliver { session_id, .. } => !live.contains_live(session_id),
+        _ => false,
+    }
+}
+
+/// The main thread's share of a pass: the snapshot. `None` = no pass now.
+fn snapshot_pass(cx: &mut App) -> Option<PassSnapshot> {
     // #EXP-1727: a Local desktop's sessions are `elocal::runs`'s to claim.
     #[cfg(test)]
     let local_runs = !PASS_ON_LOCAL.with(std::cell::Cell::get);
     #[cfg(not(test))]
     let local_runs = true;
     if queries::active_account(cx).is_none_or(|a| a.is_local() && local_runs) {
-        return;
+        return None;
     }
-    let Some(store) = Store::try_global(cx) else {
-        return;
-    };
-    let collections = store.collections().clone();
+    let collections = Store::try_global(cx)?.collections().clone();
     // #PERF-9: the heavy shapes hydrate off the main thread at boot: a pass
     // over sessions without their messages (or move records) would plan
     // from half a store. One pass runs once every one of them landed.
@@ -450,7 +567,7 @@ fn run_pass(cx: &mut App) {
             })
             .detach();
         }
-        return;
+        return None;
     }
     let device_id = queries::own_device_id(cx);
     let live = Arc::clone(&cx.global::<PickupHost>().live);
@@ -458,34 +575,185 @@ fn run_pass(cx: &mut App) {
     // plus, EXP-1252, the rows of engines live here that name another
     // device now (an agent moved in Settings: released without a row write).
     let live_ids: HashSet<String> = live.session_ids().into_iter().collect();
-    let sessions: Vec<SessionRow> = collections
-        .sessions
-        .read(cx)
-        .iter()
-        .filter(|row| {
-            row.device_id.as_deref() == Some(device_id.as_str()) || live_ids.contains(&row.id)
-        })
-        .cloned()
-        .collect();
-    let hosted: HashSet<&str> = sessions.iter().map(|row| row.id.as_str()).collect();
+    let sessions = {
+        let _span = tracing::trace_span!("pickup.sessions").entered();
+        hosted_sessions(&device_id, &live_ids, cx)
+    };
     // EXP-1458: who an engine reply's `@email` names (`mentionUserIds`).
-    coding::sealing::note_users(
-        collections.users.read(cx).iter().filter_map(|user| Some((user.id.clone(), user.email.clone()?))),
-    );
-    // #EXP-1730: keyed by their own `session_id`.
-    // #LOGS-11: only the rows a pass can act on (was every hosted message,
-    // a long chat's thousands cloned per pass): an unconsumed input, a card,
-    // a system line (a move's), a row an engine here holds, a row the direct
-    // inbox holds (its dedupe). A consumed plain message is history.
+    let users: Vec<(String, String)> =
+        collections.users.read(cx).iter().filter_map(|user| Some((user.id.clone(), user.email.clone()?))).collect();
     let held = live.held_message_ids();
     let direct: HashSet<String> = coding::direct_inbox::pending().into_iter().map(|row| row.id).collect();
-    let mut messages: Vec<MessageRow> = crate::session_data::keyed_messages(cx, hosted.iter().copied(), |_, message| {
+    let (messages, extra_messages) = {
+        let _span = tracing::trace_span!("pickup.messages").entered();
+        hosted_messages(&sessions, &held, &direct, cx)
+    };
+    let rest_span = tracing::trace_span!("pickup.moves").entered();
+    // EXP-1542: the server's move records (a moved session's hand-off).
+    // #LOGS-11: only the move lines are cloned (was every synced event).
+    let move_events = collections
+        .events
+        .read(cx)
+        .iter()
+        .filter(|event| matches!(event.name.as_deref(), Some(pickup::SESSION_MOVED_EVENT | pickup::SESSION_HANDED_OFF_EVENT)))
+        .cloned()
+        .collect();
+    // #EXP-1990: a team agent's group chat words each person's message
+    // with its author (the synced `agents` + `users` rows; folded off the
+    // main thread).
+    let agents = collections.agents.read(cx).iter().cloned().collect();
+    let member_users = collections.users.read(cx).iter().cloned().collect();
+    // #EXP-1412: once per app run, as the daemon's reconcile does: a start
+    // that died before its spawn left no registry entry to name it.
+    drop(rest_span);
+    let boot_sweep = !cx.global::<PickupHost>().boot_swept && collections.sessions.read(cx).is_ready();
+    let host = cx.global_mut::<PickupHost>();
+    host.boot_swept |= boot_sweep;
+    let (in_flight, stalled) = (host.in_flight.clone(), host.stalled.clone());
+    Some(PassSnapshot {
+        device_id,
+        data_dir: coding_flow::coding_data_dir(cx),
+        live,
+        sessions,
+        messages,
+        extra_messages,
+        users,
+        move_events,
+        agents,
+        member_users,
+        in_flight,
+        stalled,
+        boot_sweep,
+    })
+}
+
+/// #PERF-21: the rows this machine hosts: its device's rows, kept per
+/// sessions write ([`HostedCache`]; was a clone of every hosted row per
+/// pass, thousands on a busy machine), plus the rows of engines live here
+/// that name another device.
+fn hosted_sessions(device_id: &str, live_ids: &HashSet<String>, cx: &mut App) -> Vec<Arc<SessionRow>> {
+    let Some(store) = Store::try_global(cx) else { return Vec::new() };
+    let entity = store.collections().sessions.clone();
+    let mut cache = std::mem::take(&mut cx.global_mut::<PickupHost>().hosted);
+    let sessions = entity.read(cx);
+    let on_device = |row: &SessionRow| row.device_id.as_deref() == Some(device_id);
+    let same = cache.sessions_store == Some(entity.entity_id()) && cache.device_id == device_id;
+    let changed = same.then(|| sessions.changed_since(cache.sessions_at)).flatten();
+    let incremental = changed.is_some_and(|keys| {
+        keys.iter().all(|key| matches!(key, sync::protocol::RowKey::Single(_)))
+            && {
+                for key in keys {
+                    let sync::protocol::RowKey::Single(id) = key else { continue };
+                    match sessions.get(id).filter(|row| on_device(row)) {
+                        Some(row) => {
+                            cache.sessions.insert(id.clone(), Arc::new(row.clone()));
+                        }
+                        None => {
+                            cache.sessions.remove(id);
+                        }
+                    }
+                }
+                true
+            }
+    });
+    if !incremental {
+        cache.sessions = sessions.iter().filter(|row| on_device(row)).map(|row| (row.id.clone(), Arc::new(row.clone()))).collect();
+    }
+    cache.sessions_store = Some(entity.entity_id());
+    cache.device_id = device_id.to_string();
+    cache.sessions_at = sessions.revision();
+    let mut rows: Vec<Arc<SessionRow>> = cache.sessions.values().cloned().collect();
+    rows.extend(
+        live_ids
+            .iter()
+            .filter(|id| !cache.sessions.contains_key(*id))
+            .filter_map(|id| sessions.get(id))
+            .map(|row| Arc::new(row.clone())),
+    );
+    cx.global_mut::<PickupHost>().hosted = cache;
+    rows
+}
+
+/// #EXP-1730: keyed by their own `session_id`.
+/// #LOGS-11: only the rows a pass can act on (was every hosted message,
+/// a long chat's thousands cloned per pass): an unconsumed input, a card,
+/// a system line (a move's), a row an engine here holds, a row the direct
+/// inbox holds (its dedupe). A consumed plain message is history.
+/// #PERF-21: each session's share is kept per change of ITS messages
+/// ([`HostedCache`]), shared with the background half (which flattens
+/// them); the held and direct rows ride beside it.
+fn hosted_messages(
+    sessions: &[Arc<SessionRow>],
+    held: &HashSet<String>,
+    direct: &HashSet<String>,
+    cx: &mut App,
+) -> (Vec<Arc<Vec<MessageRow>>>, Vec<MessageRow>) {
+    let Some(store) = Store::try_global(cx) else { return (Vec::new(), Vec::new()) };
+    let entity = store.collections().messages.clone();
+    let mut cache = std::mem::take(&mut cx.global_mut::<PickupHost>().hosted);
+    let messages = entity.read(cx);
+    if cache.messages_store != Some(entity.entity_id()) {
+        cache.messages.clear();
+        cache.messages_store = Some(entity.entity_id());
+    }
+    let kept = |message: &MessageRow| {
         message.consumed_at.as_deref().is_none_or(str::is_empty)
             || message.card.as_ref().is_some_and(|card| !card.is_null())
             || message.author_kind.as_deref() == Some("system")
-            || held.contains(&message.id)
-            || direct.contains(&message.id)
-    });
+    };
+    let hosted: HashSet<&str> = sessions.iter().map(|row| row.id.as_str()).collect();
+    cache.messages.retain(|id, _| hosted.contains(id.as_str()));
+    let mut shares = Vec::with_capacity(hosted.len());
+    for id in &hosted {
+        let at = messages.group_revision(id);
+        let share = match cache.messages.get(*id) {
+            Some((seen, share)) if *seen == at => Arc::clone(share),
+            _ => {
+                let share: Arc<Vec<MessageRow>> = Arc::new(messages.in_group(id).filter(|message| kept(message)).cloned().collect());
+                cache.messages.insert(id.to_string(), (at, Arc::clone(&share)));
+                share
+            }
+        };
+        if !share.is_empty() {
+            shares.push(share);
+        }
+    }
+    let extra = held
+        .iter()
+        .chain(direct)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .filter_map(|id| messages.get(id))
+        .filter(|message| hosted.contains(message.session_id.as_str()) && !kept(message))
+        .cloned()
+        .collect();
+    cx.global_mut::<PickupHost>().hosted = cache;
+    (shares, extra)
+}
+
+/// #PERF-21: the background half of a pass: the registry's upkeep, the
+/// re-claim's disk reads and the plan.
+fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
+    let _span = tracing::trace_span!("pickup.plan").entered();
+    let PassSnapshot {
+        device_id,
+        data_dir,
+        live,
+        sessions,
+        messages,
+        extra_messages,
+        users,
+        move_events,
+        agents,
+        member_users,
+        in_flight,
+        stalled,
+        boot_sweep,
+    } = snapshot;
+    let sessions: Vec<SessionRow> = sessions.iter().map(|row| SessionRow::clone(row)).collect();
+    let mut messages: Vec<MessageRow> = messages.iter().flat_map(|share| share.iter().cloned()).chain(extra_messages).collect();
+    let member_inputs = pickup::MemberInputs::new(&sessions, agents.iter(), member_users.iter());
+    coding::sealing::note_users(users);
     // EXP-1458: agent-to-agent messages that came over eNet ahead of their
     // synced copy (deduped by id against it).
     coding::direct_inbox::merge(&mut messages);
@@ -500,47 +768,23 @@ fn run_pass(cx: &mut App) {
     for message in &messages {
         by_session.entry(message.session_id.as_str()).or_default().push(message);
     }
-    let fingerprints: HashMap<&str, String> = sessions
+    let fingerprints: HashMap<String, String> = sessions
         .iter()
-        .map(|row| (row.id.as_str(), fingerprint(row, by_session.get(row.id.as_str()).into_iter().flatten().copied())))
+        .map(|row| (row.id.clone(), fingerprint(row, by_session.get(row.id.as_str()).into_iter().flatten().copied())))
         .collect();
-    // A stall lasts only while nothing about the session moved.
-    cx.global_mut::<PickupHost>()
-        .stalled
-        .retain(|session_id, at| fingerprints.get(session_id.as_str()) == Some(&*at));
-    // #EXP-1412: once per app run, as the daemon's reconcile does: a start
-    // that died before its spawn left no registry entry to name it.
-    if !cx.global::<PickupHost>().boot_swept && collections.sessions.read(cx).is_ready() {
-        let host = cx.global_mut::<PickupHost>();
-        host.boot_swept = true;
-        crate::session_registry::note_left_behind(stranded_rows(&device_id, &sessions, &live_ids, &host.in_flight));
+    let live_ids: HashSet<String> = live.session_ids().into_iter().collect();
+    if boot_sweep {
+        crate::session_registry::note_left_behind(stranded_rows(&device_id, &sessions, &live_ids, &in_flight));
     }
     // NEW-5: the sessions an earlier process left behind, re-claimed first
     // (a continuation goes in flight before this pass plans).
-    reclaim_left_behind(&device_id, &sessions, &messages, &live, &fingerprints, cx);
-    let in_flight = cx.global::<PickupHost>().in_flight.clone();
-    let stalled = cx.global::<PickupHost>().stalled.clone();
+    let reclaim = reclaim_left_behind(&device_id, &data_dir, &sessions, &messages, &live, &in_flight);
+    let mut in_flight = in_flight;
+    in_flight.extend(reclaim.mid_turn.iter().map(|row| row.id.clone()));
     let views = live.live_views();
     let revive_held = live.revive_held();
-    let wall_due = live.wall_due(&coding_flow::coding_data_dir(cx));
-    // EXP-1542: the server's move records (a moved session's hand-off).
-    // #LOGS-11: only the move lines are cloned (was every synced event).
-    let moves = pickup::move_records(
-        &collections
-            .events
-            .read(cx)
-            .iter()
-            .filter(|event| matches!(event.name.as_deref(), Some(pickup::SESSION_MOVED_EVENT | pickup::SESSION_HANDED_OFF_EVENT)))
-            .cloned()
-            .collect::<Vec<_>>(),
-    );
-    // #EXP-1990: a team agent's group chat words each person's message
-    // with its author (the synced `agents` + `users` rows).
-    let member_inputs = pickup::MemberInputs::new(
-        &sessions,
-        collections.agents.read(cx).iter(),
-        collections.users.read(cx).iter(),
-    );
+    let wall_due = live.wall_due(&data_dir);
+    let moves = pickup::move_records(&move_events);
     let mut actions: Vec<PickupAction> = pickup::plan(PickupInput {
         device_id: &device_id,
         sessions: &sessions,
@@ -557,103 +801,145 @@ fn run_pass(cx: &mut App) {
     actions.extend(live.retry_launches(&device_id, &sessions, &in_flight));
     // #EXP-2144: an update's drain (`crate::update`).
     pickup::drop_held_turns(&mut actions);
-    let blocking = |action: &PickupAction| match action {
-        // EXP-849: a switch suspends + relaunches (network + git).
-        // EXP-1341: a revive resumes/launches (network + git).
-        // EXP-1374: so does an interrupted run's continuation.
-        PickupAction::Launch { .. }
-        | PickupAction::Resume { .. }
-        | PickupAction::Revive { .. }
-        | PickupAction::Continue { .. }
-        | PickupAction::Switch { .. } => true,
-        // A delivery to an engine that just finished wakes it.
-        PickupAction::Deliver { session_id, .. } => !live.contains_live(session_id),
-        _ => false,
-    };
-    let actions: Vec<PickupAction> = actions
+    let (blocking, quick): (Vec<PickupAction>, Vec<PickupAction>) = actions
         .into_iter()
-        .filter(|action| !(blocking(action) && stalled.contains_key(action_session_id(action))))
+        .filter(|action| !(is_blocking(action, &live) && stalled.contains_key(action_session_id(action))))
+        .partition(|action| is_blocking(action, &live));
+    // Only what the main thread reads goes back (the rest drops here, off
+    // it): the acting rows and the fingerprints of the stalled ones and
+    // the steps' sessions.
+    let acting: HashSet<&str> = blocking
+        .iter()
+        .chain(&quick)
+        .map(action_session_id)
+        .chain(reclaim.mid_turn.iter().map(|row| row.id.as_str()))
         .collect();
-    if actions.is_empty() || dry() {
-        return;
+    let sessions: Vec<SessionRow> = sessions.into_iter().filter(|row| acting.contains(row.id.as_str())).collect();
+    let fingerprints: HashMap<String, String> = fingerprints
+        .into_iter()
+        .filter(|(id, _)| acting.contains(id.as_str()) || stalled.contains_key(id))
+        .collect();
+    let checked: HashSet<String> = stalled.into_keys().collect();
+    PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick }
+}
+
+/// #PERF-21: back on the main thread: the stalls, the re-claim's reports,
+/// the blocking steps put in flight. Returns the quick steps (with their
+/// deps) for the background executor.
+fn dispatch_pass(planned: PlannedPass, cx: &mut App) -> Option<(Vec<PickupAction>, Arc<PickupDeps>)> {
+    let PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick } = planned;
+    // A stall lasts only while nothing about the session moved (one parked
+    // since the snapshot waits for the next pass).
+    cx.global_mut::<PickupHost>()
+        .stalled
+        .retain(|session_id, at| !checked.contains(session_id) || fingerprints.get(session_id.as_str()) == Some(&*at));
+    // #EXP-1492: passes run on row changes, and a sibling's claim going
+    // stale is none: without this re-pass the grace ran out with the
+    // session re-claimed by nobody.
+    if reclaim.contended {
+        retry_reclaim(cx);
     }
-    let Some(deps) = pickup_deps(&device_id, &sessions, cx) else {
-        return;
+    if dry() {
+        return None;
+    }
+    let device_id = queries::own_device_id(cx);
+    finish_reclaim(&device_id, &sessions, reclaim, &fingerprints, cx);
+    // A step that finished meanwhile may have parked its session, or a
+    // re-claim put it in flight: those wait.
+    let blocking: Vec<PickupAction> = {
+        let host = cx.global::<PickupHost>();
+        blocking
+            .into_iter()
+            .filter(|action| {
+                let id = action_session_id(action);
+                !host.in_flight.contains(id) && !host.stalled.contains_key(id)
+            })
+            .collect()
     };
-    let deps = Arc::new(deps);
-    for action in actions {
-        if !blocking(&action) {
-            if let Err(err) = pickup::execute(&action, &deps) {
-                log::warn!("[pickup] {err}");
-            }
-            continue;
-        }
+    if blocking.is_empty() && quick.is_empty() {
+        return None;
+    }
+    // Only the roots the steps are about: their linked issues' keys.
+    let acting: HashSet<&str> = blocking.iter().chain(&quick).map(action_session_id).collect();
+    let rows: Vec<SessionRow> = sessions.iter().filter(|row| acting.contains(row.id.as_str())).cloned().collect();
+    let deps = Arc::new(pickup_deps(&device_id, &rows, cx)?);
+    for action in blocking {
         let session_id = action_session_id(&action).to_string();
         if cx.global::<PickupHost>().in_flight.contains(&session_id) {
             continue;
         }
         let at = fingerprints.get(session_id.as_str()).cloned().unwrap_or_default();
         let deps = Arc::clone(&deps);
-        spawn_step(session_id.clone(), at, cx, move || match &action {
-            PickupAction::Launch { session } => match pickup::launch_queued(session, &deps) {
-                Ok(LaunchQueued::Launched { session_id }) => {
-                    log::info!("[pickup] launched {session_id}");
-                    StepOutcome::Progressed
-                }
-                // Refused + reported on the row: nothing to retry.
-                Ok(LaunchQueued::Disabled { reason }) => {
-                    log::warn!("[pickup] {session_id} disabled: {reason}");
-                    StepOutcome::Progressed
-                }
-                Ok(LaunchQueued::Skipped { reason }) => {
-                    log::info!("[pickup] {session_id} skipped: {reason}");
-                    StepOutcome::Stalled
-                }
-                Err(err) => {
-                    log::warn!("[pickup] launching {session_id} failed: {err}");
-                    StepOutcome::Failed
-                }
-            },
-            PickupAction::Resume { session, messages } => {
-                woke(&session_id, pickup::resume_session(session, messages, &deps))
+        spawn_step(session_id.clone(), at, cx, move || run_step(&session_id, &action, &deps));
+    }
+    (!quick.is_empty()).then_some((quick, deps))
+}
+
+/// #PERF-21: the plan's quick steps, in order, off the main thread (a
+/// moved session's hand-off reads its run record and reports it).
+fn execute_quick(actions: &[PickupAction], deps: &PickupDeps) {
+    for action in actions {
+        if let Err(err) = pickup::execute(action, deps) {
+            log::warn!("[pickup] {err}");
+        }
+    }
+}
+
+/// One blocking step on the background executor ([`spawn_step`]).
+fn run_step(session_id: &str, action: &PickupAction, deps: &PickupDeps) -> StepOutcome {
+    match action {
+        PickupAction::Launch { session } => match pickup::launch_queued(session, deps) {
+            Ok(LaunchQueued::Launched { session_id }) => {
+                log::info!("[pickup] launched {session_id}");
+                StepOutcome::Progressed
             }
-            PickupAction::Deliver { messages, .. } => {
-                woke(&session_id, pickup::deliver_messages(&session_id, messages, &deps))
+            // Refused + reported on the row: nothing to retry.
+            Ok(LaunchQueued::Disabled { reason }) => {
+                log::warn!("[pickup] {session_id} disabled: {reason}");
+                StepOutcome::Progressed
             }
-            // EXP-1341: the registry backs a failed revive off on its own.
-            // #EXP-1492: a claim another process here holds retries on the
-            // timer (that process may be on its way out).
-            PickupAction::Revive { session } => match pickup::revive_session(session, &deps) {
-                Ok(()) => StepOutcome::Progressed,
-                Err(pickup::WakeError::Contended) => StepOutcome::Failed,
-                Err(err) => {
-                    log::warn!("[pickup] reviving {session_id}: {err}");
-                    StepOutcome::Progressed
-                }
-            },
-            // EXP-1374: the registry backs a failed continuation off on its
-            // own (`revive_held`), like a revive.
-            PickupAction::Continue { session } => match pickup::continue_interrupted(session, &deps) {
-                Ok(()) => StepOutcome::Progressed,
-                Err(pickup::WakeError::Contended) => StepOutcome::Failed,
-                Err(err) => {
-                    log::warn!("[pickup] continuing {session_id}: {err}");
-                    StepOutcome::Progressed
-                }
-            },
-            PickupAction::Switch { session, account, messages } => switched(
-                &session_id,
-                account,
-                pickup::switch_session(session, account, None, messages, &deps),
-            ),
-            other => match pickup::execute(other, &deps) {
-                Ok(()) => StepOutcome::Progressed,
-                Err(err) => {
-                    log::warn!("[pickup] {err}");
-                    StepOutcome::Failed
-                }
-            },
-        });
+            Ok(LaunchQueued::Skipped { reason }) => {
+                log::info!("[pickup] {session_id} skipped: {reason}");
+                StepOutcome::Stalled
+            }
+            Err(err) => {
+                log::warn!("[pickup] launching {session_id} failed: {err}");
+                StepOutcome::Failed
+            }
+        },
+        PickupAction::Resume { session, messages } => woke(session_id, pickup::resume_session(session, messages, deps)),
+        PickupAction::Deliver { messages, .. } => woke(session_id, pickup::deliver_messages(session_id, messages, deps)),
+        // EXP-1341: the registry backs a failed revive off on its own.
+        // #EXP-1492: a claim another process here holds retries on the
+        // timer (that process may be on its way out).
+        PickupAction::Revive { session } => match pickup::revive_session(session, deps) {
+            Ok(()) => StepOutcome::Progressed,
+            Err(pickup::WakeError::Contended) => StepOutcome::Failed,
+            Err(err) => {
+                log::warn!("[pickup] reviving {session_id}: {err}");
+                StepOutcome::Progressed
+            }
+        },
+        // EXP-1374: the registry backs a failed continuation off on its
+        // own (`revive_held`), like a revive.
+        PickupAction::Continue { session } => match pickup::continue_interrupted(session, deps) {
+            Ok(()) => StepOutcome::Progressed,
+            Err(pickup::WakeError::Contended) => StepOutcome::Failed,
+            Err(err) => {
+                log::warn!("[pickup] continuing {session_id}: {err}");
+                StepOutcome::Progressed
+            }
+        },
+        PickupAction::Switch { session, account, messages } => {
+            switched(session_id, account, pickup::switch_session(session, account, None, messages, deps))
+        }
+        other => match pickup::execute(other, deps) {
+            Ok(()) => StepOutcome::Progressed,
+            Err(err) => {
+                log::warn!("[pickup] {err}");
+                StepOutcome::Failed
+            }
+        },
     }
 }
 
@@ -704,42 +990,50 @@ fn stranded_rows(
         .collect()
 }
 
+/// NEW-5: what the re-claim found ([`reclaim_left_behind`]), for the main
+/// thread to report and start ([`finish_reclaim`]).
+#[derive(Default)]
+struct Reclaimed {
+    /// A row a sibling process here still holds: retry on the timer.
+    contended: bool,
+    /// Mid-turn rows: a continuation turn each.
+    mid_turn: Vec<SessionRow>,
+    /// Re-claimed between turns: reported idle.
+    idle: Vec<String>,
+    /// Claimed but never started: settled.
+    unstarted: Vec<String>,
+}
+
 /// NEW-5 (the daemon's `reconcile_rows`): re-claim each session an earlier
 /// process of this app left behind ([`crate::session_registry::left_behind`])
 /// once its row is here — a pending input replays through [`pickup::plan`]'s
 /// Resume, a mid-turn row resumes with [`pickup::continue_after_restart`]'s
 /// continuation turn, a `running` row between turns goes idle. A row a
 /// sibling process holds is skipped by its claim lock (EXP-229).
+/// #PERF-21: on the background executor (the claim locks and run records
+/// are files); [`finish_reclaim`] reports and starts what it found.
 fn reclaim_left_behind(
     device_id: &str,
+    data_dir: &std::path::Path,
     sessions: &[SessionRow],
     messages: &[MessageRow],
     live: &pickup::LiveRegistry,
-    fingerprints: &HashMap<&str, String>,
-    cx: &mut App,
-) {
+    in_flight: &HashSet<String>,
+) -> Reclaimed {
+    let mut found = Reclaimed::default();
     let left = crate::session_registry::left_behind();
     if left.is_empty() {
-        return;
+        return found;
     }
-    let data_dir = coding_flow::coding_data_dir(cx);
     let pending: HashSet<&str> = messages
         .iter()
         .filter(|message| pickup::is_pending_input(message))
         .map(|message| message.session_id.as_str())
         .collect();
-    let mut mid_turn = Vec::new();
-    let mut idle = Vec::new();
-    let mut unstarted = Vec::new();
-    let mut contended = false;
     for row in sessions.iter().filter(|row| left.contains(&row.id)) {
         let open = row.status_is(domain::contract::SESSION_STATUS_RUNNING)
             || row.status_is(domain::contract::SESSION_STATUS_IDLE);
-        if !open
-            || row.device_id.as_deref() != Some(device_id)
-            || live.contains_live(&row.id)
-            || cx.global::<PickupHost>().in_flight.contains(&row.id)
-        {
+        if !open || row.device_id.as_deref() != Some(device_id) || live.contains_live(&row.id) || in_flight.contains(&row.id) {
             crate::session_registry::settle_left_behind(&row.id);
             continue;
         }
@@ -747,35 +1041,42 @@ fn reclaim_left_behind(
         // process that left the row behind may be the one on its way out
         // (the app before a self-update), its claim stale a few seconds
         // later — the next pass within the grace re-claims it then.
-        if !matches!(pickup::ClaimLock::try_acquire(&data_dir, &row.id), Ok(Some(_))) {
+        if !matches!(pickup::ClaimLock::try_acquire(data_dir, &row.id), Ok(Some(_))) {
             log::info!("[pickup] reclaim: session {} runs in another process here — skipped", row.id);
-            contended = true;
+            found.contended = true;
             continue;
         }
         crate::session_registry::settle_left_behind(&row.id);
-        let recorded = coding::pickup::reclaim_recorded(&data_dir, &row.id);
+        let recorded = coding::pickup::reclaim_recorded(data_dir, &row.id);
         match pickup::reclaim_step(row, pending.contains(row.id.as_str()), recorded) {
             pickup::ReclaimStep::Replay => {
                 log::info!("[pickup] reclaim: session {} re-claimed — its pending messages replay", row.id);
             }
-            pickup::ReclaimStep::Continue => mid_turn.push(row.clone()),
+            pickup::ReclaimStep::Continue => found.mid_turn.push(row.clone()),
             pickup::ReclaimStep::Idle => {
                 log::info!("[pickup] reclaim: session {} re-claimed between turns — idle", row.id);
-                idle.push(row.id.clone());
+                found.idle.push(row.id.clone());
             }
             pickup::ReclaimStep::Waiting => {
                 log::info!("[pickup] reclaim: session {} re-claimed — idle, waiting for its next message", row.id);
             }
-            pickup::ReclaimStep::Unstarted => unstarted.push(row.id.clone()),
+            pickup::ReclaimStep::Unstarted => found.unstarted.push(row.id.clone()),
         }
     }
-    // #EXP-1492: passes run on row changes, and a sibling's claim going
-    // stale is none: without this re-pass the grace ran out with the
-    // session re-claimed by nobody.
-    if contended {
-        retry_reclaim(cx);
-    }
-    if dry() {
+    found
+}
+
+/// NEW-5: the re-claim's reports (a thread of their own) and its
+/// continuation turns (in flight, on the background executor).
+fn finish_reclaim(
+    device_id: &str,
+    sessions: &[SessionRow],
+    reclaim: Reclaimed,
+    fingerprints: &HashMap<String, String>,
+    cx: &mut App,
+) {
+    let Reclaimed { mid_turn, idle, unstarted, .. } = reclaim;
+    if mid_turn.is_empty() && idle.is_empty() && unstarted.is_empty() {
         return;
     }
     let Some(trpc) = queries::trpc_client(cx).map(Arc::new) else {
@@ -803,6 +1104,9 @@ fn reclaim_left_behind(
     };
     let deps = Arc::new(deps);
     for row in mid_turn {
+        if cx.global::<PickupHost>().in_flight.contains(&row.id) {
+            continue;
+        }
         let at = fingerprints.get(row.id.as_str()).cloned().unwrap_or_default();
         let deps = Arc::clone(&deps);
         let trpc = Arc::clone(&trpc);

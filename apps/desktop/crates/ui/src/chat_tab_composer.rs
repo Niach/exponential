@@ -1422,8 +1422,13 @@ thread_local! {
 fn implement_issue_items(team_id: &str, cx: &App) -> Vec<ChatPlusItem> {
     type Key = (String, gpui::EntityId, [u64; 5]);
     thread_local! {
-        static MEMO: std::cell::RefCell<Option<(Key, Vec<ChatPlusItem>)>> = const { std::cell::RefCell::new(None) };
+        static MEMO: std::cell::RefCell<Option<(Key, std::time::Instant, Vec<ChatPlusItem>)>> = const { std::cell::RefCell::new(None) };
     }
+    /// #PERF-22: a busy team writes PRs (their checks) every few seconds,
+    /// and each write re-listed every open issue in every open composer's
+    /// frame: an issues write re-lists at once, a status, board or PR write
+    /// at most this often (a picker's PR marks a few seconds old are fine).
+    const RELIST_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
     let Some(store) = sync::Store::try_global(cx) else { return Vec::new() };
     let c = store.collections();
     let key: Key = (
@@ -1437,7 +1442,13 @@ fn implement_issue_items(team_id: &str, cx: &App) -> Vec<ChatPlusItem> {
             c.pull_request_issues.read(cx).revision(),
         ],
     );
-    if let Some(items) = MEMO.with(|memo| memo.borrow().as_ref().filter(|(at, _)| *at == key).map(|(_, items)| items.clone())) {
+    let hit = MEMO.with(|memo| {
+        memo.borrow()
+            .as_ref()
+            .filter(|(at, listed, _)| *at == key || (at.0 == key.0 && at.1 == key.1 && at.2[0] == key.2[0] && listed.elapsed() < RELIST_EVERY))
+            .map(|(_, _, items)| items.clone())
+    });
+    if let Some(items) = hit {
         return items;
     }
     let items: Vec<ChatPlusItem> = crate::picker::issue_picker::snapshot_rows(cx, team_id, &Default::default())
@@ -1447,7 +1458,7 @@ fn implement_issue_items(team_id: &str, cx: &App) -> Vec<ChatPlusItem> {
             ChatPlusItem { label: row.title, value: row.identifier.clone(), identifier: Some(row.identifier), icon: Some(icon.into()), icon_color: Some(format!("$color.{}", tone_token(tone))), ..Default::default() }
         })
         .collect();
-    MEMO.with(|memo| *memo.borrow_mut() = Some((key, items.clone())));
+    MEMO.with(|memo| *memo.borrow_mut() = Some((key, std::time::Instant::now(), items.clone())));
     items
 }
 

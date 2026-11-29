@@ -274,7 +274,33 @@ pub struct Shell {
 
 /// The OS app icon (`nav_badges::app_icon_badge`): Needs you's total of the
 /// signed-in account (the desktop syncs one at a time), none = cleared.
+/// #PERF-20: a store write's icon refresh, coalesced and run after the
+/// frame: inside the write's `sync.apply` it folded Needs you for every
+/// member team on each sessions, PRs, agents or devices delta (the rail's
+/// own derive then finds the fold memoised).
+#[derive(Default)]
+struct AppIconPending(bool);
+
+impl gpui::Global for AppIconPending {}
+
+const APP_ICON_SETTLE: Duration = Duration::from_millis(750);
+
+fn schedule_app_icon(cx: &mut App) {
+    if std::mem::replace(&mut cx.default_global::<AppIconPending>().0, true) {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(APP_ICON_SETTLE).await;
+        cx.update(|cx| {
+            cx.global_mut::<AppIconPending>().0 = false;
+            refresh_app_icon(cx);
+        });
+    })
+    .detach();
+}
+
 fn refresh_app_icon(cx: &mut App) {
+    let _span = tracing::trace_span!("app_icon.refresh").entered();
     let account = crate::queries::active_account(cx).map(|_| crate::needs_you::counts(cx).total as i64);
     crate::app_badge::set(domain::nav_badges::app_icon_badge(account));
 }
@@ -318,11 +344,11 @@ impl Shell {
 
         // The OS app icon = Needs you: all it reads.
         let collections = Store::global(cx).collections().clone();
-        cx.observe(&collections.sessions, |_, _, cx| refresh_app_icon(cx)).detach();
-        cx.observe(&collections.pull_requests, |_, _, cx| refresh_app_icon(cx)).detach();
-        cx.observe(&collections.agents, |_, _, cx| refresh_app_icon(cx)).detach();
-        cx.observe(&collections.teams, |_, _, cx| refresh_app_icon(cx)).detach();
-        cx.observe(&collections.devices, |_, _, cx| refresh_app_icon(cx)).detach();
+        cx.observe(&collections.sessions, |_, _, cx| schedule_app_icon(cx)).detach();
+        cx.observe(&collections.pull_requests, |_, _, cx| schedule_app_icon(cx)).detach();
+        cx.observe(&collections.agents, |_, _, cx| schedule_app_icon(cx)).detach();
+        cx.observe(&collections.teams, |_, _, cx| schedule_app_icon(cx)).detach();
+        cx.observe(&collections.devices, |_, _, cx| schedule_app_icon(cx)).detach();
         // #EXP-1950: installs waiting for approval count in Needs you.
         cx.observe_global::<crate::install_approval::InstallTrustTick>(|_, cx| refresh_app_icon(cx)).detach();
         // Stuck PRs age with the clock.

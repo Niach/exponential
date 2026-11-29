@@ -936,7 +936,9 @@ pub fn build_coding_deps(cx: &mut App) -> Option<CodingDeps> {
         worktrees: Arc::new(coding::GitWorktrees),
         codex_sessions_root: None,
         claude_projects_root: None,
-        device_id: Some(steer::persistent_device_id(&data_dir)),
+        // #PERF-21: the cached id (the file read sat on every pickup step's
+        // main-thread share).
+        device_id: Some(if cx.has_global::<AuthContext>() { queries::own_device_id(cx) } else { steer::persistent_device_id(&data_dir) }),
         // EXP-746: the engine runs its session on the steer runtime, so no
         // runtime means no ACP host — decided at prepare time.
         acp_available: crate::steer_wiring::runtime(cx).is_some(),

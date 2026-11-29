@@ -721,16 +721,35 @@ pub fn ci_runner_chip(input: &CiPageInput) -> Option<(String, bool)> {
 /// (repository, pipeline, ref): failed ones = attention, else the live ones
 /// = muted.
 pub fn ci_badge(input: &CiPageInput) -> CountBadgeValue {
+    // #PERF-19: `ci_is_mine` and `status_of` by index (each run scanned
+    // every PR, session and job: the rail derives this on every change).
+    let roots: HashMap<&str, Option<&str>> =
+        input.pull_requests.iter().rev().map(|pr| (pr.id.as_str(), pr.root_session_id.as_deref())).collect();
+    let mine_roots: HashSet<&str> =
+        input.sessions.iter().filter(|session| session.user_id == input.viewer_id).map(|session| session.id.as_str()).collect();
+    let mut jobs_of: HashMap<&str, Vec<(&str, Option<&str>)>> = HashMap::new();
+    for job in &input.jobs {
+        jobs_of.entry(job.run_id.as_str()).or_default().push((job.status.as_str(), job.conclusion.as_deref()));
+    }
+    let is_mine = |run: &CiPageRun| {
+        run.created_by_user_id.as_deref() == Some(input.viewer_id.as_str())
+            || run
+                .pull_request_id
+                .as_deref()
+                .and_then(|pr| roots.get(pr).copied().flatten())
+                .is_some_and(|root| mine_roots.contains(root))
+    };
     let mut seen: HashSet<(String, String, String)> = HashSet::new();
     let (mut failed, mut live) = (0, 0);
     for run in newest_first(&input.runs) {
-        if !ci_is_mine(run, &input.viewer_id, &input.pull_requests, &input.sessions) {
+        if !is_mine(run) {
             continue;
         }
         if !seen.insert((run.repository_id.clone(), run.name.clone(), run.r#ref.clone().unwrap_or_default())) {
             continue;
         }
-        match status_of(run, &input.jobs) {
+        let jobs = jobs_of.get(run.id.as_str()).map(Vec::as_slice).unwrap_or_default();
+        match ci_run_status_of(&run.state, jobs) {
             CiRunStatus::Failed => failed += 1,
             CiRunStatus::Running | CiRunStatus::Queued => live += 1,
             _ => {}

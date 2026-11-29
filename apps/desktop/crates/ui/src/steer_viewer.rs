@@ -10029,9 +10029,13 @@ impl SteerSessionView {
     }
 
     /// N-12: the banners' action buttons (Reconnect, Switch account).
-    pub(crate) fn session_dock_actions(&self, cx: &mut gpui::Context<Self>) -> Vec<(String, AnyElement)> {
+    /// #PERF-22: only the banners `rows` show get their action: the band
+    /// drops an action without its row, and the rate-limit one read the
+    /// run registry (a locked file) on every frame of every session.
+    pub(crate) fn session_dock_actions(&self, rows: &[domain::dock::DockRow], cx: &mut gpui::Context<Self>) -> Vec<(String, AnyElement)> {
+        let shown = |id: &str| rows.iter().any(|row| row.id == id);
         let mut out = Vec::new();
-        if matches!(self.phase, ViewerPhase::Reconnecting) {
+        if matches!(self.phase, ViewerPhase::Reconnecting) && shown("banner:closed") {
             out.push((
                 "banner:closed".to_string(),
                 Button::new("steer-dock-reconnect")
@@ -10048,13 +10052,13 @@ impl SteerSessionView {
                     .into_any_element(),
             ));
         }
-        if let Some(switch) = self.switch_account_control(cx) {
+        if let Some(switch) = shown("banner:rate-limit").then(|| self.switch_account_control(cx)).flatten() {
             out.push(("banner:rate-limit".to_string(), switch));
         }
         // #EXP-1703: the offline banner's Move = THE device-move picker
         // (`crate::device_move`; a pick = `sessions.send {sessionId,
         // deviceId}`, a refusal = the move-failed toast).
-        if let Some(action) = self.row.as_ref().filter(|row| domain::session_tree::session_offline(row)).and_then(|row| {
+        if let Some(action) = self.row.as_ref().filter(|row| shown("banner:offline") && domain::session_tree::session_offline(row)).and_then(|row| {
             crate::device_move::session_device_move_button(
                 "steer-dock-move".into(),
                 row,
@@ -10066,7 +10070,7 @@ impl SteerSessionView {
             out.push(("banner:offline".to_string(), action));
         }
         // NEW-53: the Speaking banner's Stop ends the voice.
-        if etalk_gpui::speak_replies::speaking(cx).is_some_and(|speaking| speaking.shows_in(&self.session_id)) {
+        if shown("banner:speaking") && etalk_gpui::speak_replies::speaking(cx).is_some_and(|speaking| speaking.shows_in(&self.session_id)) {
             out.push((
                 "banner:speaking".to_string(),
                 Button::new("steer-dock-stop-speaking")
@@ -10087,7 +10091,7 @@ impl SteerSessionView {
         // "/new"})`), a MESSAGE the hosting device's pickup turns into the
         // engine restart; the row stays until the fresh launch re-fetches
         // the brief (the shape update hides it).
-        if let Some(agent_id) = self.agent_hint_agent(cx) {
+        if let Some(agent_id) = shown(&format!("banner:{}", domain::chats::CHATS.agent_hint.banner.id)).then(|| self.agent_hint_agent(cx)).flatten() {
             let hint = &domain::chats::CHATS.agent_hint;
             let line = hint.sends.clone();
             out.push((
@@ -10124,7 +10128,7 @@ impl SteerSessionView {
         let sheet = self.render_dock_sheet(&rows, window, cx);
         let actions = {
             let _span = tracing::trace_span!("dock.actions").entered();
-            self.session_dock_actions(cx)
+            self.session_dock_actions(&rows, cx)
         };
         let composer = {
             let _span = tracing::trace_span!("dock.composer").entered();
@@ -10581,7 +10585,7 @@ pub(crate) fn split_image_markers(text: &str, count: usize) -> Vec<MarkerSegment
 /// record of the run (or a legacy one naming none) — and then nothing is
 /// guessed, the sheet falls back to the machine's own report.
 pub(crate) fn run_account(session_id: &str, cx: &App) -> Option<String> {
-    coding::run_registry::get(&crate::coding_flow::coding_data_dir(cx), session_id)
+    coding::run_registry::get_cached(&crate::coding_flow::coding_data_dir(cx), session_id)
         .and_then(|record| record.account())
 }
 
