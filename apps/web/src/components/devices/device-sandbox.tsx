@@ -98,11 +98,13 @@ export function DeviceSandboxBadge({ device, className }: { device: SandboxDevic
 /** THE session's chip: `copy.sessionChip` ({device}), the shield-check mark. */
 export function SandboxSessionChip({ device }: { device: string | null | undefined }) {
   return (
+    // The title keeps its room: the chip yields (down to its shield) first.
     <Pill
       data-testid={DEVICE_SANDBOX_TEST_IDS.chip}
+      className="min-w-8 shrink-[8]"
       leading={<ShieldCheckIcon aria-hidden />}
     >
-      {fillPromptTemplate(COPY.sessionChip, { device: device ?? `` })}
+      <span className="truncate">{fillPromptTemplate(COPY.sessionChip, { device: device ?? `` })}</span>
     </Pill>
   )
 }
@@ -375,8 +377,8 @@ export function DeviceSandboxSpecimen() {
   const cases = DEVICE_SANDBOX.badgeCases
   const caption = (text: string) => <p className="px-1 pb-1 text-xs text-muted-foreground">{text}</p>
   return (
-    <div data-testid="device-sandbox-specimen" className="mx-auto grid max-w-5xl gap-6 md:grid-cols-2">
-      <div className="flex flex-col gap-2">
+    <div data-testid="device-sandbox-specimen" className="mx-auto grid max-w-5xl grid-cols-1 gap-6 md:grid-cols-2">
+      <div className="flex min-w-0 flex-col gap-2">
         {caption(cases[1]!.name)}
         <DeviceSandboxGroup
           checked={checked}
@@ -387,11 +389,11 @@ export function DeviceSandboxSpecimen() {
           onHosts={setHosts}
         />
         {caption(DEVICE_SANDBOX.hostCases.find((c) => !c.expected)?.name ?? ``)}
-        <DeviceSandboxGroup checked owner badge={badgeOf(true, true, true)} hosts={SPECIMEN_HOSTS} hostsRefused onToggle={() => {}} onHosts={() => {}} />
+        <DeviceSandboxGroup checked owner badge={badgeOf(true, true, true)} hosts={[]} hostsRefused onToggle={() => {}} onHosts={() => {}} />
         {caption(cases[3]!.name)}
         <DeviceSandboxGroup checked owner badge={badgeOf(true, true, false)} hosts={[]} onToggle={() => {}} onHosts={() => {}} />
       </div>
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2">
         {caption(cases[2]!.name)}
         <DeviceSandboxGroup checked={false} owner badge={badgeOf(true, false, true)} hosts={[]} onToggle={() => {}} onHosts={() => {}} />
         {caption(DEVICE_SANDBOX.toggleCases.find((c) => c.caller === `teamOwner` && c.expected)?.name ?? ``)}
