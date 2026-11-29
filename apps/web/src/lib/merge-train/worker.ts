@@ -152,12 +152,12 @@ export async function stepPullRequestInTx(
   if (after.state === `queued` && before.state !== `queued` && before.state !== `testing`) set.mergeReadyAt = ctx.now
   if (after.state !== `queued`) set.mergePosition = null
   if (leftTesting) set.mergeTrainId = null
-  // A bounce is a train verdict, not a readiness wait: the pill reads the state.
-  if (post === `conflict` || post === `failing`) set.mergeWait = null
-  if (after.state === `held` || after.state === `merged`) set.mergeWait = null
   for (const [key, value] of Object.entries(ctx.extra ?? {})) {
     if ((pr as Record<string, unknown>)[key] !== value) (set as Record<string, unknown>)[key] = value
   }
+  // A bounce is a train verdict, not a readiness wait: the pill reads the state.
+  if (post === `conflict` || post === `failing`) set.mergeWait = null
+  if (after.state === `held` || after.state === `merged`) set.mergeWait = null
   if (Object.keys(set).length > 0) {
     await generateTxId(tx)
     await tx.update(pullRequests).set(set).where(eq(pullRequests.id, pr.id))
@@ -457,7 +457,10 @@ async function readiness(repo: RepoRow, prs: PrRow[], forge: Forge, now: Date): 
       const wait = hold === `wait` ? `checks` : waitOf(pr, inputs)
       // A queued PR stays queued through its opener's work: no `session` pill.
       // #FEED-293: a Merge now waits for no check (only a draft stops it).
-      const shown = (pr.mergeState === `queued` && wait === `session`) || (pr.mergeNow && wait !== `draft`) ? null : wait
+      const ready = (pr.mergeState === `queued` && wait === `session`) || (pr.mergeNow && wait !== `draft`) ? null : wait
+      // #FEED-314: a queued PR the forge refused keeps saying so until a
+      // run composes it again (`train_start` clears it).
+      const shown = ready === null && pr.mergeState === `queued` && pr.mergeWait === `forge` ? `forge` : ready
       await stepPullRequest(pr.id, { type: `readiness`, wait, at }, { base, now, extra: { mergeWait: shown } })
     }
     await stepPullRequest(pr.id, { type: `tick`, now: at }, { base, now })
@@ -481,8 +484,8 @@ async function finishRun(run: RunRow, state: string, extra: Partial<RunRow> = {}
     .where(eq(mergeTrains.id, run.id))
 }
 
-async function requeue(ids: string[], base: string, now: Date): Promise<void> {
-  for (const id of ids) await stepPullRequest(id, { type: `train_requeued` }, { base, now })
+async function requeue(ids: string[], base: string, now: Date, wait?: `forge`): Promise<void> {
+  for (const id of ids) await stepPullRequest(id, { type: `train_requeued` }, { base, now, ...(wait ? { extra: { mergeWait: wait } } : {}) })
 }
 
 /** #FEED-212: a landing the forge refused or never confirmed: its PRs back to
@@ -918,7 +921,7 @@ async function startRun(
     })
     .returning()
   for (const id of units.flat()) {
-    await stepPullRequest(id, { type: `train_start` }, { base, now, extra: { mergeTrainId: run!.id, mergeHeadSha: heads[id] } })
+    await stepPullRequest(id, { type: `train_start` }, { base, now, extra: { mergeTrainId: run!.id, mergeHeadSha: heads[id], mergeWait: null } })
   }
   const dispatch = await forge.dispatchPipeline(fr, {
     train_id: run!.id,
@@ -937,7 +940,8 @@ async function startRun(
   }
   console.error(`[merge-train] ${repo.fullName}: dispatch failed: ${redactUrlQueries(dispatch.message)}`)
   backoff.set(repo.id, now.getTime() + 5 * 60_000)
-  await requeue([...units.flat(), ...plan.pending.flat(2)], base, now)
+  // #FEED-314: the pill and the reply say the forge refused it.
+  await requeue([...units.flat(), ...plan.pending.flat(2)], base, now, `forge`)
   await finishRun(run!, `error`, { error: dispatch.message })
 }
 
@@ -1020,9 +1024,9 @@ async function landDirect(
       console.error(`[merge-train] ${repo.fullName}: GitHub refused merging #${pr.number}: ${redactUrlQueries(merged.message)}`)
       if (merged.transient) {
         backoff.set(repo.id, now.getTime() + PIPELINE_ERROR_BACKOFF_MS)
-        await requeue([bottom!], base, now)
+        await requeue([bottom!], base, now, `forge`)
       } else {
-        await stepPullRequest(bottom!, { type: `train_unlanded` }, { base, now })
+        await stepPullRequest(bottom!, { type: `train_unlanded` }, { base, now, extra: { mergeWait: `forge` } })
       }
     }
   }

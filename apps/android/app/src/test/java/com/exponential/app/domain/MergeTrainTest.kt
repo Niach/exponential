@@ -53,6 +53,7 @@ class MergeTrainTest {
                 "onHold" to MergeTrain.Copy.Pill.ON_HOLD,
                 "stuck" to MergeTrain.Copy.Pill.STUCK,
                 "needsApproval" to MergeTrain.Copy.Pill.NEEDS_APPROVAL,
+                "forgeError" to MergeTrain.Copy.Pill.FORGE_ERROR,
             ),
         )
         assertEquals(

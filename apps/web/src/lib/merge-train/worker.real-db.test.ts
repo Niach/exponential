@@ -878,7 +878,8 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     await w.idle()
     fake.squashRefusal = { message: `GitHub returned 500: empty response body`, transient: true }
     await pass(w.repoId)
-    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeAttempts: 0 })
+    // The pill says it (`GitHub error, retrying`), the reply says what.
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeAttempts: 0, mergeWait: `forge` })
     expect(await worker.queueReport(a)).toMatchObject({ state: `queued`, error: `no pipeline: #861: GitHub returned 500: empty response body` })
     const runs = () => db.select().from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId)).orderBy(asc(mergeTrains.createdAt))
     expect((await runs()).map((r) => r.state)).toEqual([`error`])
@@ -888,8 +889,10 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     // A refusal that is no forge error counts, and the third one holds it.
     worker.resetMergeTrainForTests()
     fake.squashRefusal = { message: `GitHub returned 405: Base branch was modified. Review and try the merge again.`, transient: false }
-    for (let i = 0; i < 3; i++) await pass(w.repoId)
-    expect(await prRow(a)).toMatchObject({ mergeState: `held`, mergeHold: `bounces`, mergeAttempts: 3 })
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeAttempts: 1, mergeWait: `forge` })
+    for (let i = 0; i < 2; i++) await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `held`, mergeHold: `bounces`, mergeAttempts: 3, mergeWait: null })
     expect((await runs()).map((r) => r.state)).toEqual([`error`, `error`, `error`, `error`])
     expect(await worker.queueReport(a)).toMatchObject({ error: `no pipeline: #861: GitHub returned 405: Base branch was modified. Review and try the merge again.` })
     expect(fake.squashed).toEqual([])
