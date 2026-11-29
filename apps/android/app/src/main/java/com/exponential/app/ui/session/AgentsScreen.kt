@@ -902,7 +902,7 @@ internal fun DeviceCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    // THE tag of a card (web: hairline border, 10px text).
+                    // THE tag of a card (web `DEVICE_TAG_CLASS`: hairline, 20 high, 12 text).
                     if (mine && device.sharedTeamIds.isNotEmpty()) {
                         com.exponential.app.ui.components.DeviceTag("Shared")
                     }

@@ -2077,6 +2077,13 @@
       }
     },
     "device-sandbox": {
+      "android": {
+        "file": "shots/device-sandbox/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 42942,
+        "sha256": "43c2d110eea2fd583f28227d67399fb03f34e8a32a9588c2cc680f62384b6936"
+      },
       "ios": {
         "file": "shots/device-sandbox/ios.webp",
         "width": 828,

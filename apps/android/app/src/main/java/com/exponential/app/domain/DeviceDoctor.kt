@@ -179,7 +179,7 @@ object DeviceReadiness {
         "wake" to "Wake word",
         "disk" to "Disk",
         "member_space" to "Members' Assistants",
-        "sandbox" to "Sandbox",
+        "sandbox" to DeviceSandbox.Copy.DOCTOR_LABEL,
     )
 
     /** Fixture `actions`: label + whether ANOTHER device may run it. */

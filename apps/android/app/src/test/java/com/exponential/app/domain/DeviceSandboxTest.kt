@@ -37,6 +37,7 @@ class DeviceSandboxTest {
         val c = DeviceSandbox.Copy
         val mine = mapOf(
             "toggle" to c.TOGGLE,
+            "doctorLabel" to c.DOCTOR_LABEL,
             "hosts" to c.HOSTS,
             "hostsPlaceholder" to c.HOSTS_PLACEHOLDER,
             "hostInvalid" to c.HOST_INVALID,
@@ -62,7 +63,7 @@ class DeviceSandboxTest {
         assertEquals(fixture.str("doctorKey"), DeviceSandbox.DOCTOR_KEY)
         assertEquals(fixture.str("doctorGroup"), DeviceSandbox.DOCTOR_GROUP)
         assertEquals(fixture["maxHosts"]!!.jsonPrimitive.int, DeviceSandbox.MAX_HOSTS)
-        assertEquals(c.TOGGLE, DeviceReadiness.LABELS[DeviceSandbox.DOCTOR_KEY])
+        assertEquals(c.DOCTOR_LABEL, DeviceReadiness.LABELS[DeviceSandbox.DOCTOR_KEY])
     }
 
     @Test

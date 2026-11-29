@@ -17,6 +17,8 @@ object DeviceSandbox {
     /** The fixture's `copy`, byte-identical ×4. */
     object Copy {
         const val TOGGLE = "Sandbox"
+        /** The doctor row's label (never the switch's). */
+        const val DOCTOR_LABEL = "Sandbox support"
         const val HOSTS = "Allowed hosts"
         const val HOSTS_PLACEHOLDER = "host:port"
         const val HOST_INVALID = "Use host:port on the local network"
