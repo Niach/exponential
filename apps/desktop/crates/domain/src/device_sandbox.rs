@@ -37,6 +37,12 @@ pub struct DeviceSandboxCopy {
     pub share_title: String,
     pub share_body: String,
     pub share_confirm: String,
+    /// The refusal of a teammate's start where the sandbox is unavailable
+    /// (`{device}`): the daemon's start error too.
+    pub unavailable: String,
+    pub computer_use_off: String,
+    /// A login without an access token, refused in the sandbox.
+    pub no_token: String,
 }
 
 /// The fixture's constants the clients read.
@@ -254,6 +260,67 @@ pub fn valid_host(entry: &str) -> Option<String> {
     Some(text)
 }
 
+/// `copy.unavailable` for `device`.
+pub fn unavailable(device: &str) -> String {
+    DEVICE_SANDBOX.copy.unavailable.replace("{device}", device)
+}
+
+/// `startCases`: what a start on a device does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxStart {
+    Sandboxed,
+    Refused,
+    Full,
+}
+
+impl SandboxStart {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Sandboxed => "sandboxed",
+            Self::Refused => "refused",
+            Self::Full => "full",
+        }
+    }
+}
+
+pub fn sandbox_start(sandbox: bool, tree_is_owner: bool, available: bool) -> SandboxStart {
+    match (is_sandboxed(sandbox, tree_is_owner), available) {
+        (false, _) => SandboxStart::Full,
+        (true, true) => SandboxStart::Sandboxed,
+        (true, false) => SandboxStart::Refused,
+    }
+}
+
+fn ip_of(ip: std::net::IpAddr) -> Ip {
+    match ip {
+        std::net::IpAddr::V4(v4) => Ip::V4(v4.octets()),
+        std::net::IpAddr::V6(v6) => Ip::V6(v6.segments()),
+    }
+}
+
+/// `addressCases` (TS `hostAllowed`): whether a connection from inside the
+/// sandbox to `ip:port` is one the owner allowed: an entry's address or a
+/// name it resolved to at launch (`resolved`), never a forbidden address.
+pub fn host_allowed(
+    ip: std::net::IpAddr,
+    port: u16,
+    hosts: &[String],
+    resolved: &std::collections::HashMap<String, Vec<std::net::IpAddr>>,
+) -> bool {
+    if forbidden(ip_of(ip)) {
+        return false;
+    }
+    hosts.iter().any(|entry| {
+        let Some(valid) = valid_host(entry) else { return false };
+        let Some(at) = valid.rfind(':') else { return false };
+        if valid[at + 1..].parse::<u16>().ok() != Some(port) {
+            return false;
+        }
+        let host = valid[..at].trim_start_matches('[').trim_end_matches(']');
+        parse_ip(host).is_some_and(|parsed| parsed == ip_of(ip)) || resolved.get(host).is_some_and(|ips| ips.contains(&ip))
+    })
+}
+
 /// The allowed hosts as stored: each through [`valid_host`], duplicates
 /// dropped, at most `maxHosts`; `true` = an entry was refused (shown
 /// inline, never sent; web `sandboxHostsFrom`).
@@ -330,6 +397,31 @@ mod tests {
                 assert_eq!(got.as_deref(), Some(stored), "{}", case["name"]);
             }
         }
+    }
+
+    #[test]
+    fn address_cases() {
+        for case in fixture()["addressCases"].as_array().unwrap() {
+            let hosts: Vec<String> = case["hosts"].as_array().unwrap().iter().map(|h| h.as_str().unwrap().to_string()).collect();
+            let resolved = case["resolved"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(name, ips)| (name.clone(), ips.as_array().unwrap().iter().map(|ip| ip.as_str().unwrap().parse().unwrap()).collect()))
+                .collect();
+            let ip = case["ip"].as_str().unwrap().parse().unwrap();
+            let got = host_allowed(ip, case["port"].as_u64().unwrap() as u16, &hosts, &resolved);
+            assert_eq!(got, case["expected"].as_bool().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn start_cases() {
+        for case in fixture()["startCases"].as_array().unwrap() {
+            let got = sandbox_start(case["sandbox"].as_bool().unwrap(), case["treeIsOwner"].as_bool().unwrap(), case["available"].as_bool().unwrap());
+            assert_eq!(got.key(), case["expected"].as_str().unwrap(), "{}", case["name"]);
+        }
+        assert_eq!(unavailable("mint"), "mint can't sandbox teammates' sessions. Its owner can allow full access.");
     }
 
     #[test]

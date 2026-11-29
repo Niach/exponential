@@ -58,6 +58,9 @@ pub const KEY_APP_UPDATE: &str = "app_update";
 pub const KEY_MEMBER_SPACE: &str = "member_space";
 /// member-space.json `copy.optIn`.
 pub const MEMBER_SPACE_LABEL: &str = "Members' Assistants";
+/// #EXP-2231 (device-sandbox.json `doctorKey`): whether this server can run
+/// teammates' sessions in its sandbox (see [`add_sandbox`]).
+pub const KEY_SANDBOX: &str = "sandbox";
 /// #EXP-1514: the row under the computer-use switch that says whether this
 /// desktop gives a run an agent space (see [`ComputerState::Supported`]).
 pub const KEY_AGENT_SPACE: &str = "agent_space";
@@ -724,6 +727,23 @@ pub fn add_member_space(doctor: &mut DeviceDoctor, probed: &Result<(), String>) 
     doctor.items.push(row);
 }
 
+/// #EXP-2231 (device-sandbox.json `doctorKey`, group `doctorGroup`, label
+/// `copy.toggle`): `ok` only once a real probe built a throwaway session
+/// sandbox and found it closed, else `missing` with the reason. The server
+/// refuses teammates' starts unless it reads ok. Linux servers only: on any
+/// other OS there is no row.
+pub fn add_sandbox(doctor: &mut DeviceDoctor, probed: &Result<(), String>) {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let mut row = match probed {
+        Ok(()) => item(KEY_SANDBOX, DoctorGroup::Storage, DoctorState::Ok).detail(READY),
+        Err(reason) => item(KEY_SANDBOX, DoctorGroup::Storage, DoctorState::Missing).detail(reason),
+    };
+    row.label = Some(domain::device_sandbox::DEVICE_SANDBOX.copy.toggle.clone());
+    doctor.items.push(row);
+}
+
 /// EXP-1794: the row of diverged conversation copies the claude store
 /// migration kept under `store/conflicts/` (a warning, no pill, never a
 /// blocker: nothing was deleted, this says where to look). None = no row.
@@ -1072,6 +1092,32 @@ mod tests {
 
     const FIXTURE: &str =
         include_str!("../../../../../packages/domain-contract/fixtures/device-doctor.json");
+
+    /// #EXP-2231: the sandbox's item is the fixture's key, group and label,
+    /// and what the server reads (`sandboxDoctorState`); none off Linux.
+    #[test]
+    fn the_sandbox_item_is_the_gate_the_server_reads() {
+        use domain::device_sandbox::{sandbox_available, sandbox_doctor_state, DEVICE_SANDBOX, DEVICE_SANDBOX_FIXTURE};
+        assert_eq!(KEY_SANDBOX, DEVICE_SANDBOX.doctor_key);
+        assert_eq!(DEVICE_SANDBOX_FIXTURE["doctorGroup"], "storage");
+        for (probed, state) in [(Ok(()), "ok"), (Err("User namespaces are off".to_string()), "missing")] {
+            let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+            add_sandbox(&mut doctor, &probed);
+            let json = serde_json::to_value(&doctor).unwrap();
+            if !cfg!(target_os = "linux") {
+                assert!(doctor.items.is_empty());
+                assert_eq!(sandbox_doctor_state(Some(&json)), None);
+                continue;
+            }
+            let row = &json["items"][0];
+            assert_eq!((row["key"].as_str(), row["group"].as_str(), row["label"].as_str()), (Some("sandbox"), Some("storage"), Some("Sandbox")));
+            assert_eq!(sandbox_doctor_state(Some(&json)).as_deref(), Some(state));
+            assert_eq!(sandbox_available(Some("linux"), Some(state)), state == "ok");
+            if let Err(reason) = &probed {
+                assert_eq!(row["detail"].as_str(), Some(reason.as_str()));
+            }
+        }
+    }
 
     /// #FEED-161: `doctor.displays[]` carries the stable `id` beside the
     /// number; a doctor from a build before it still parses (blank id).

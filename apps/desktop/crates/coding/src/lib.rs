@@ -101,6 +101,8 @@ pub mod stale_worktree;
 pub mod wip_save;
 pub mod session_retention;
 pub mod session_env;
+/// #EXP-2231: teammates' sessions in a shared device's sandbox.
+pub mod session_sandbox;
 pub mod session_manifest;
 pub mod session_teardown;
 pub mod settings;

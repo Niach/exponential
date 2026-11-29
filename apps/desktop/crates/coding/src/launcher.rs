@@ -958,6 +958,10 @@ pub enum DisabledReason {
     /// #EXP-2118: the device's loopback MCP gateway could not start, so the
     /// session's agent would reach the server unsealed. It does not run.
     GatewayUnavailable { message: String },
+    /// #EXP-2231 (device-sandbox.json): a teammate's session this device
+    /// must sandbox and cannot (`copy.unavailable`), or a login the sandbox
+    /// cannot use (`copy.noToken`). It never runs unsandboxed.
+    SandboxRefused { message: String },
 }
 
 impl DisabledReason {
@@ -972,7 +976,8 @@ impl DisabledReason {
             DisabledReason::TokenDenied { message } => message.clone(),
             DisabledReason::AccountSwitchRefused { message } => message.clone(),
             DisabledReason::AgentKeyUnavailable { message, .. }
-            | DisabledReason::GatewayUnavailable { message } => message.clone(),
+            | DisabledReason::GatewayUnavailable { message }
+            | DisabledReason::SandboxRefused { message } => message.clone(),
             DisabledReason::AcpUnavailable { label, note } => match note {
                 Some(note) => format!("{label} cannot run a session here: {note}"),
                 None => format!("{label} cannot run a session on this machine."),
@@ -996,7 +1001,8 @@ impl DisabledReason {
             DisabledReason::AgentKeyUnavailable { retry, .. } => *retry,
             DisabledReason::GithubAppMissing { .. }
             | DisabledReason::TokenDenied { .. }
-            | DisabledReason::AccountSwitchRefused { .. } => false,
+            | DisabledReason::AccountSwitchRefused { .. }
+            | DisabledReason::SandboxRefused { .. } => false,
         }
     }
 }
@@ -2221,6 +2227,12 @@ fn prepare_session(
     if let Some(reason) = acp_gate(&report, agent, deps) {
         return Ok(Prepared::Disabled(reason));
     }
+    // #EXP-2231: a teammate's tree on this device's sandbox runs in it, or
+    // not at all.
+    let mut sandbox = match sandbox_launch(row, deps, agent, options.account.as_deref(), &req.device_label) {
+        Ok(sandbox) => sandbox,
+        Err(reason) => return Ok(Prepared::Disabled(reason)),
+    };
 
     // Step 1 — the workspace.
     let mut key_handle = None;
@@ -2254,7 +2266,12 @@ fn prepare_session(
             // thread; only the MCP wiring needs the result.
             key_handle = Some(spawn_session_key(deps, &key_scope));
             let url = minted.url.clone();
-            let repos_root = deps.settings.repos_root_path();
+            // #EXP-2231: a sandboxed session's worktree hangs off its team's
+            // own clone, never the owner's.
+            let repos_root = match &sandbox {
+                Some(sandbox) => sandbox.dirs.repos_root(),
+                None => deps.settings.repos_root_path(),
+            };
             let clone = clone_path(&repos_root, url.full_name());
             // EXP-1542 (#FEED-169, review): a session that MOVED here waits
             // for its old device's hand-off (bounded), BEFORE it takes the
@@ -2416,6 +2433,10 @@ fn prepare_session(
         Ok(route) => route,
         Err(reason) => return Ok(Prepared::Disabled(reason)),
     };
+    let mcp_base = match &mut sandbox {
+        Some(sandbox) => sandbox.reach.inside(&mcp_base),
+        None => mcp_base,
+    };
     let agent_mcp = wire_agent_mcp(
         agent,
         &cwd,
@@ -2437,9 +2458,17 @@ fn prepare_session(
     // #EXP-1514: a record of this row from before (a start that was retried)
     // keeps saying it had a space.
     let had_space = crate::run_registry::get(&deps.data_dir, &session_id).is_some_and(|record| record.had_space());
-    let computer_use = attach_computer_use(deps, options, &mut team_mcp, &session_id, &label, had_space);
+    // #EXP-2231 (computerUseCases): never computer use, screen memory or
+    // the clipboard in the sandbox.
+    let computer_use = match &sandbox {
+        Some(_) => crate::computer_place::Placed::None(None),
+        None => attach_computer_use(deps, options, &mut team_mcp, &session_id, &label, had_space),
+    };
     let code_mode = attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label);
-    attach_screen_memory(screen_memory_allowed(req), &mut team_mcp, &session_id);
+    if sandbox.is_none() {
+        attach_screen_memory(screen_memory_allowed(req), &mut team_mcp, &session_id);
+    }
+    sandbox_servers(sandbox.as_mut(), &mut team_mcp);
 
     // EXP-210: stamp THIS agent into the workspace's recorded-agent marker
     // (after every can-still-fail step) — a later resume reads it to decide
@@ -2451,11 +2480,11 @@ fn prepare_session(
     // forever on a directory-trust screen. codex resolves a linked
     // worktree's trust subject to the main clone (a scratch dir: its root's
     // dir, stable across the tree); claude keys trust by the spawn cwd.
-    let profile_dir = crate::agent_profiles::account_dir(
-        &deps.data_dir,
-        Some(agent),
-        options.account.as_deref(),
-    );
+    let profile_dir = match &sandbox {
+        // #EXP-2231: the sandbox's HOME holds its login, trust and transcripts.
+        Some(sandbox) => Some(crate::session_sandbox::config_dir(&sandbox.home, agent).0),
+        None => crate::agent_profiles::account_dir(&deps.data_dir, Some(agent), options.account.as_deref()),
+    };
     if agent == CodingAgent::Codex {
         let trust_root = workspace
             .as_ref()
@@ -2540,7 +2569,7 @@ fn prepare_session(
         },
     );
 
-    let spawn = session_spawn(
+    let spawn = match session_spawn(
         deps,
         agent,
         &cwd,
@@ -2550,7 +2579,11 @@ fn prepare_session(
         &session_id,
         &team_mcp,
         codex_originator.as_deref(),
-    );
+        sandbox.as_ref(),
+    ) {
+        Ok(spawn) => spawn,
+        Err(reason) => return Ok(Prepared::Disabled(reason)),
+    };
 
     // Step 5 — the seed prompt is the brief, verbatim (EXP-1005: the account
     // hop said first), and the layered system append.
@@ -2627,7 +2660,8 @@ fn prepare_session(
                 &team_mcp,
                 &key_scope,
                 &personal_key,
-                long_lived_env(&deps.data_dir, options.agent, options.account.as_deref()),
+                // #EXP-2231: never a long-lived token in the sandbox.
+                long_lived_env(&deps.data_dir, options.agent, options.account.as_deref()).filter(|_| sandbox.is_none()),
             ),
             skills_dir: team_skills.dir.clone(),
             computer_space: computer_use == crate::computer_place::Placed::Space,
@@ -2656,6 +2690,50 @@ struct RepoWorkspace {
     base_branch: String,
 }
 
+/// #EXP-2231 (device-sandbox.json): the sandbox this start runs in, decided
+/// on the device from the synced rows ([`crate::session_sandbox::decide`]);
+/// `None` = not sandboxed. Err = it must be and cannot: refused with the
+/// fixture's copy, never started without it.
+fn sandbox_launch(
+    row: &SessionRow,
+    deps: &CodingDeps,
+    agent: CodingAgent,
+    account: Option<&str>,
+    device_label: &str,
+) -> Result<Option<crate::session_sandbox::Launch>, DisabledReason> {
+    use crate::session_sandbox as sandbox;
+    let (sandboxed, rows) = sandbox::sandboxed(row);
+    if !sandboxed {
+        return Ok(None);
+    }
+    let label = rows.device.as_ref().and_then(|device| device.label.clone()).filter(|label| !label.trim().is_empty());
+    let refused = || sandbox::refusal(label.as_deref().unwrap_or(device_label));
+    let exe = sandbox::launcher().map_err(|reason| {
+        log::warn!("session {}: the sandbox is unavailable here: {reason}", row.id);
+        refused()
+    })?;
+    let dirs = row.team_id.as_deref().and_then(|team| sandbox::TeamDirs::of(&deps.data_dir, team)).ok_or_else(refused)?;
+    let (home, host) = dirs.ensure(&row.id).map_err(|reason| {
+        log::warn!("session {}: the sandbox's dirs: {reason}", row.id);
+        refused()
+    })?;
+    let login = sandbox::login(&deps.data_dir, &home, agent, account)?;
+    let hosts = sandbox::resolve_hosts(rows.device.as_ref().map_or(&[][..], |device| device.sandbox_hosts.as_slice()));
+    log::info!("session {}: runs in this device's sandbox ({} allowed hosts)", row.id, hosts.len());
+    Ok(Some(sandbox::Launch { exe, dirs, home, host, hosts, reach: sandbox::Reach::new(deps.trpc.base_url()), login }))
+}
+
+/// #EXP-2231: a sandboxed run's MCP servers as it reaches them (a loopback
+/// URL at its stand-in, its port opened).
+fn sandbox_servers(sandbox: Option<&mut crate::session_sandbox::Launch>, team_mcp: &mut ResolvedMcp) {
+    let Some(sandbox) = sandbox else { return };
+    for server in &mut team_mcp.servers {
+        if let eagent::mcp::McpWireTransport::Http { url } = &mut server.transport {
+            *url = sandbox.reach.inside(url);
+        }
+    }
+}
+
 /// The agent invocation in the workspace: program, cwd and env (the ACP
 /// adapter composes its own argv from [`AcpLaunch`]). Shared by a fresh
 /// launch and a resume so the two can never spawn differently.
@@ -2670,8 +2748,29 @@ fn session_spawn(
     session_id: &str,
     team_mcp: &ResolvedMcp,
     codex_originator: Option<&str>,
-) -> SpawnSpec {
+    sandbox: Option<&crate::session_sandbox::Launch>,
+) -> Result<SpawnSpec, DisabledReason> {
     let mut spawn = SpawnSpec::new(&deps.settings.resolved_path_for(agent)).cwd(cwd);
+    if let Some(sandbox) = sandbox {
+        // #EXP-2231: the run's own pairs alone (never the owner's profile,
+        // caches or XDG dirs: the sandbox's HOME and the team's caches).
+        spawn = apply_mcp_env(spawn, agent, personal_key, Some(session_id), false);
+        spawn = apply_mcp_server_env(spawn, team_mcp);
+        spawn = apply_subagent_model_env(spawn, agent, options.subagent_model_or_model());
+        spawn = apply_fable_model_env(spawn, agent);
+        if let Some(originator) = codex_originator {
+            spawn = spawn.env(crate::argv::CODEX_ORIGINATOR_ENV, originator);
+        }
+        let env = std::mem::take(&mut spawn.env);
+        let roots = vec![deps.data_dir.join("claude-hooks"), crate::team_skills::skills_root(&deps.data_dir)];
+        let program = PathBuf::from(&spawn.program);
+        let wrap = crate::session_sandbox::wrap(sandbox, &program, cwd, clone, env, roots).map_err(|reason| {
+            log::warn!("session {session_id}: the sandbox: {reason}");
+            crate::session_sandbox::refusal(&default_device_label())
+        })?;
+        spawn.space = Some(wrap);
+        return Ok(spawn);
+    }
     // The MCP credential env half of the wiring ([`apply_mcp_env`]).
     spawn = apply_mcp_env(spawn, agent, personal_key, Some(session_id), false);
     spawn = apply_mcp_server_env(spawn, team_mcp);
@@ -2694,7 +2793,7 @@ fn session_spawn(
             .env("CARGO_INCREMENTAL", "0");
     }
     // #EXP-1875: no AppImage identity, and the session's own XDG dirs.
-    crate::session_env::apply(spawn, Some(session_id))
+    Ok(crate::session_env::apply(spawn, Some(session_id)))
 }
 
 /// EXP-1292 — RESUME a session natively (blocking, background executor): a
@@ -2807,11 +2906,21 @@ fn prepare_resume(
         computer_use: Some(row.computer_use),
         computer_place: Default::default(),
     };
-    let profile_dir = crate::agent_profiles::account_dir(
-        &deps.data_dir,
-        Some(agent),
-        options.account.as_deref(),
-    );
+    // #EXP-2231: a resume of a sandboxed run runs in the sandbox again (its
+    // workspace and HOME are the sandbox's: anything else is refused).
+    let mut sandbox = match sandbox_launch(row, deps, agent, options.account.as_deref(), &req.device_label) {
+        Ok(sandbox) => sandbox,
+        Err(reason) => return Ok(Prepared::Disabled(reason)),
+    };
+    let sandbox_profile = sandbox.as_ref().map(|sandbox| crate::session_sandbox::config_dir(&sandbox.home, agent).0);
+    let profile_dir = match &sandbox_profile {
+        Some(dir) => Some(dir.clone()),
+        None => crate::agent_profiles::account_dir(&deps.data_dir, Some(agent), options.account.as_deref()),
+    };
+    let repos_root = match &sandbox {
+        Some(sandbox) => sandbox.dirs.repos_root(),
+        None => deps.settings.repos_root_path(),
+    };
     // EXP-849 — refuse a switch the machine cannot honor, BEFORE anything is
     // touched: a named target that does not exist here, and codex, whose
     // conversation lives inside the login's own rollout store.
@@ -2934,7 +3043,7 @@ fn prepare_resume(
                 // touch (a broken gitlink, unverified files) moves the run to
                 // a sibling path; its question opens the first turn.
                 let created = deps.worktrees.prepare_noted(
-                    &deps.settings.repos_root_path(),
+                    &repos_root,
                     url.full_name(),
                     &default_branch,
                     branch,
@@ -2949,7 +3058,7 @@ fn prepare_resume(
                 // never a reset); else the first turn says it may be behind.
                 if let Some(moved) = &moved {
                     let fetched = deps.worktrees.continue_branch(
-                        &deps.settings.repos_root_path(),
+                        &repos_root,
                         url.full_name(),
                         &url,
                         minted.expires_at.as_deref(),
@@ -3020,11 +3129,10 @@ fn prepare_resume(
     // holds it yet. So hand it over first (transcript only, never a
     // credential): a switch whose copy fails degrades like a pruned one.
     let acp_native = record.agent_native_session_id.clone();
-    let source_profile_dir = crate::agent_profiles::account_dir(
-        &deps.data_dir,
-        Some(agent),
-        recorded_account.as_deref(),
-    );
+    let source_profile_dir = match &sandbox_profile {
+        Some(dir) => Some(dir.clone()),
+        None => crate::agent_profiles::account_dir(&deps.data_dir, Some(agent), recorded_account.as_deref()),
+    };
     // EXP-1280: a fresh-context approval reopens nothing — the transcript
     // stays where it is, the new conversation starts from the brief and the
     // plan (the live path's `/clear`).
@@ -3167,6 +3275,10 @@ fn prepare_resume(
             Err(reason) => return Ok(Prepared::Disabled(reason)),
         }
     };
+    let mcp_base = match &mut sandbox {
+        Some(sandbox) => sandbox.reach.inside(&mcp_base),
+        None => mcp_base,
+    };
     let agent_mcp = wire_agent_mcp(
         agent,
         &cwd,
@@ -3202,16 +3314,18 @@ fn prepare_resume(
     // #EXP-1514: the record as written now: the previous run's first space
     // may have landed on it after the resume was planned.
     let had_space = record.had_space() || crate::run_registry::get(&deps.data_dir, &session_id).is_some_and(|now| now.had_space());
-    let computer_use = if aside {
+    // #EXP-2231: never computer use or screen memory in the sandbox.
+    let computer_use = if aside || sandbox.is_some() {
         crate::computer_place::Placed::None(None)
     } else {
         attach_computer_use(deps, &options, &mut team_mcp, &session_id, &label, had_space)
     };
     let code_mode =
         !aside && attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label);
-    if !aside {
+    if !aside && sandbox.is_none() {
         attach_screen_memory(screen_memory_allowed(req), &mut team_mcp, &session_id);
     }
+    sandbox_servers(sandbox.as_mut(), &mut team_mcp);
 
     // Step 5 — the spawn spec, exactly like a fresh launch's.
     if agent == CodingAgent::Codex {
@@ -3229,7 +3343,7 @@ fn prepare_resume(
     let reaper_anchor = write_acp_reaper_anchor(&deps.data_dir, &session_id, agent);
     let codex_originator =
         (agent == CodingAgent::Codex).then(|| crate::argv::codex_session_originator(&session_id));
-    let spawn = session_spawn(
+    let spawn = match session_spawn(
         deps,
         agent,
         &cwd,
@@ -3239,7 +3353,11 @@ fn prepare_resume(
         &session_id,
         &team_mcp,
         codex_originator.as_deref(),
-    );
+        sandbox.as_ref(),
+    ) {
+        Ok(spawn) => spawn,
+        Err(reason) => return Ok(Prepared::Disabled(reason)),
+    };
 
     // Only a session that OWNS its worktree may have it reclaimed — never an
     // issue's.
@@ -3363,7 +3481,8 @@ fn prepare_resume(
                 &team_mcp,
                 &key_scope,
                 &personal_key,
-                long_lived_env(&deps.data_dir, options.agent, options.account.as_deref()),
+                // #EXP-2231: never a long-lived token in the sandbox.
+                long_lived_env(&deps.data_dir, options.agent, options.account.as_deref()).filter(|_| sandbox.is_none()),
             ),
             skills_dir: team_skills.dir.clone(),
             computer_space: computer_use == crate::computer_place::Placed::Space,

@@ -3552,6 +3552,18 @@ impl DaemonPickup {
         let identifiers_account = account_id.clone();
         let foreign_sync = self.sync.clone();
         let sessions = Arc::clone(&self.sessions);
+        // #EXP-2231 (device-sandbox.json): the rows the launcher decides a
+        // session's sandbox from: this device's and the tree's root's.
+        let (sandbox_sync, sandbox_account, this_device) = (self.sync.clone(), account_id.clone(), self.ctx.device_id());
+        coding::session_sandbox::install_rows(Arc::new(move |row: &SessionRow| {
+            let Some(store) = sandbox_sync.as_ref().and_then(|sync| sync.store(&sandbox_account)) else {
+                return coding::session_sandbox::Rows::default();
+            };
+            let device = read_shape_rows_where::<domain::rows::DeviceRow>(&store, "devices", "device_id", &[this_device.as_str()]).into_iter().next();
+            let root = row.root_id_or_self();
+            let root_user_id = if root == row.id { row.user_id.clone() } else { session_row(&store, root).and_then(|root| root.user_id) };
+            coding::session_sandbox::Rows { device, root_user_id }
+        }));
         launch::pickup_deps(launch::PickupHost {
             ctx: Arc::clone(&self.ctx),
             runtime: self.runtime.clone(),
