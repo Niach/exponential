@@ -21,6 +21,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -263,6 +264,48 @@ class SteerStoredTailTest {
             socket.emit("""{"t":"activity_synced","firstSeq":400,"lastSeq":402}""")
             waitUntil("the second commit") { connection.activity.value.feed.lastOrNull()?.seq == 402L }
             assertEquals(listOf(400L, 401L, 402L), store.recorded.takeLast(3).map { it.seq })
+        } finally {
+            connection.close()
+        }
+    }
+
+    /**
+     * #FEED-327 (steer-enet.json STORED TAIL, JOIN REPLAY): a long chat's
+     * join replay that pauses mid-burst (a slow link: the acked chat stream
+     * stalls past the quiet window) never swaps the painted tail for the
+     * replay's OLDEST stretch. Before, the quiet timer committed the first
+     * half: the chat jumped from its newest rows to old answered plan cards
+     * and back once the rest appended. The tail holds until the marker.
+     */
+    @Test
+    fun aJoinReplayThatPausesMidBurstNeverShowsItsOldestHalf() = runBlocking {
+        val transport = OneSocketTransport()
+        val connection = SteerConnection(
+            codingSessionId = "s-1",
+            transport = transport,
+            sessionFlow = MutableStateFlow(runningRow()),
+            json = Json { ignoreUnknownKeys = true },
+            dispatcher = Dispatchers.Unconfined,
+            nowMs = { System.currentTimeMillis() },
+            timings = SteerTimings(replayQuietMs = 40, replayMaxMs = 200),
+        )
+        try {
+            connection.seedStoredTail(foldStoredTail(events(301..500)))
+            val seen = java.util.concurrent.CopyOnWriteArrayList<List<Long?>>()
+            val watcher = scope.launch { connection.activity.collect { seen += it.feed.map { row -> row.seq } } }
+            connection.connect()
+            val socket = transport.awaitOpen()
+            socket.emit("""{"t":"activity_reset"}""")
+            for (i in 1..250) socket.emit("""{"t":"activity","seq":$i,"event":${narration(i)}}""")
+            // The link stalls far past the quiet window and the cap.
+            delay(400)
+            assertEquals("the painted tail holds", (301L..500L).toList(), connection.activity.value.feed.map { it.seq })
+            for (i in 251..500) socket.emit("""{"t":"activity","seq":$i,"event":${narration(i)}}""")
+            socket.emit("""{"t":"activity_synced","firstSeq":1,"lastSeq":500}""")
+            waitUntil("the replay commit") { connection.activity.value.feed.size == 500 }
+            watcher.cancel()
+            // Never a frame whose newest row is older than the tail's.
+            assertTrue(seen.toString().take(200), seen.all { feed -> feed.isEmpty() || feed.last() == 500L })
         } finally {
             connection.close()
         }

@@ -204,13 +204,14 @@ class AskDockTest {
                     waiting = card["waiting"]?.jsonPrimitive?.boolean == true,
                 )
             }
-            val anchors = AskDock.anchorSessionCards(calls, cards)
+            val anchors = AskDock.anchorSessionCards(calls, cards, older = case["older"]?.jsonPrimitive?.boolean == true)
             val actual = buildJsonObject {
                 put("anchors", buildJsonObject {
                     for ((id, ids) in anchors.after) put(id.toString(), buildJsonArray { ids.forEach { add(JsonPrimitive(it)) } })
                 })
                 put("unanchored", buildJsonArray { anchors.unanchored.forEach { add(JsonPrimitive(it)) } })
                 put("tail", buildJsonArray { anchors.tail.forEach { add(JsonPrimitive(it)) } })
+                put("held", buildJsonArray { anchors.held.forEach { add(JsonPrimitive(it)) } })
             }
             assertEquals(case.str("name"), case.getValue("expected"), actual)
         }

@@ -272,6 +272,15 @@ class SteerConnection internal constructor(
     private val _replayed = MutableStateFlow(false)
     val replayed: StateFlow<Boolean> = _replayed
 
+    /** #FEED-327 (steer-enet.json OPEN WAIT): this install's stored tail of
+     *  the session is still being read ([SteerConnectionStore.acquire]). */
+    private val _tailReading = MutableStateFlow(false)
+    val tailReading: StateFlow<Boolean> = _tailReading
+
+    internal fun tailRead(reading: Boolean) {
+        _tailReading.value = reading
+    }
+
     /**
      * EXP-773: why an ENDED run shows no transcript. VAPP-43: the device that
      * ran it replays its stored journal over eNet; when no endpoint answers
@@ -332,6 +341,14 @@ class SteerConnection internal constructor(
     private var stageQuietJob: Job? = null
     private var stageCapJob: Job? = null
     private var stageStartedAtMs = 0L
+
+    /** #FEED-327 (steer-enet.json JOIN REPLAY COMMIT): a `join` went out and
+     *  its `activity_reset` has not arrived yet. */
+    private var joinReplayDue = false
+
+    /** #FEED-327: the staging answers this viewer's join, so only its marker
+     *  (or a keepalive) commits it ([steerReplayCommits]). */
+    private var stagingKind = SteerReplayKind.Republish
 
     /** Images and files picked for the next steer message (EXP-511, wave D),
      *  capped at [MAX_STEER_IMAGES] images + 4 files; uploaded to the session
@@ -896,6 +913,7 @@ class SteerConnection internal constructor(
             // alone. After a reconnect the replayed transcript event is the
             // ONLY copy of a sent message — no stale echo may swallow it.
             recentEchoes.clear()
+            joinReplayDue = true
             socket.send("""{"t":"join","channel":"activity"}""")
             _connected.value = true
             // Staleness is measured from the join, not from the previous
@@ -1083,7 +1101,8 @@ class SteerConnection internal constructor(
             // a STAGING buffer instead of wiping: the visible feed only changes
             // when the replay is committed, all at once.
             "activity_reset" -> {
-                beginStaging()
+                beginStaging(if (joinReplayDue) SteerReplayKind.Join else SteerReplayKind.Republish)
+                joinReplayDue = false
                 FrameResult(live = true)
             }
             // EXP-656: the end-of-replay marker, sent right after the
@@ -1095,7 +1114,7 @@ class SteerConnection internal constructor(
             // and `truncated` says whether older transcript exists at all.
             "activity_synced" -> {
                 historyTruncated = (obj["truncated"] as? JsonPrimitive)?.booleanOrNull == true
-                commitStaging("marker", (obj["firstSeq"] as? JsonPrimitive)?.longOrNull)
+                commitStaging("marker", (obj["firstSeq"] as? JsonPrimitive)?.longOrNull, SteerReplayTrigger.Marker)
                 FrameResult(live = true)
             }
             // EXP-783: one page of OLDER transcript, answering this viewer's
@@ -1131,7 +1150,7 @@ class SteerConnection internal constructor(
             // the frame here. Never a phase change, never a feed change — but
             // its 15s cadence does prove a staged replay burst is over.
             "keepalive" -> {
-                if (stagedFrames != null) commitStaging("keepalive")
+                if (stagedFrames != null) commitStaging("keepalive", trigger = SteerReplayTrigger.Keepalive)
                 null
             }
             // The run ended (or, VAPP-43, an ENDED row's stored journal was
@@ -1193,7 +1212,7 @@ class SteerConnection internal constructor(
     // survive it.
 
     /** Open (or restart) the staging buffer. The VISIBLE feed is untouched. */
-    private fun beginStaging() {
+    private fun beginStaging(kind: SteerReplayKind = SteerReplayKind.Republish) {
         commitJob?.cancel()
         commitJob = null
         stageQuietJob?.cancel()
@@ -1202,10 +1221,15 @@ class SteerConnection internal constructor(
         stagedFrames = mutableListOf()
         stagedLocalEchoes.clear()
         stageStartedAtMs = nowMs()
+        stagingKind = kind
         // A republish that never goes quiet still has to land eventually.
+        // #FEED-327: a JOIN replay never commits at the cap: a slow link
+        // swapped the painted tail for the replay's oldest stretch. Its
+        // marker ends it (a dead join discards the staging).
+        if (!steerReplayCommits(kind, SteerReplayTrigger.Cap)) return
         stageCapJob = scope.launch {
             delay(timings.replayMaxMs)
-            commitStaging("cap")
+            commitStaging("cap", trigger = SteerReplayTrigger.Cap)
         }
     }
 
@@ -1214,9 +1238,11 @@ class SteerConnection internal constructor(
         val staged = stagedFrames ?: return
         if (frame.raw != null || frame.event != null) staged.add(frame)
         stageQuietJob?.cancel()
+        // #FEED-327: a join replay pausing mid-burst is not over.
+        if (!steerReplayCommits(stagingKind, SteerReplayTrigger.Quiet)) return
         stageQuietJob = scope.launch {
             delay(timings.replayQuietMs)
-            commitStaging("quiet")
+            commitStaging("quiet", trigger = SteerReplayTrigger.Quiet)
         }
     }
 
@@ -1232,8 +1258,10 @@ class SteerConnection internal constructor(
      * awaiting their ack, whose cards came back in the replay — the tap that
      * locked them may be only milliseconds old.
      */
-    private fun commitStaging(why: String, markerFirstSeq: Long? = null) =
+    private fun commitStaging(why: String, markerFirstSeq: Long? = null, trigger: SteerReplayTrigger = SteerReplayTrigger.Marker) {
+        if (stagedFrames == null || !steerReplayCommits(stagingKind, trigger)) return
         com.exponential.app.domain.perfTrace("SteerConnection.commitStaging") { commitStagingTraced(why, markerFirstSeq) }
+    }
 
     private fun commitStagingTraced(why: String, markerFirstSeq: Long?) {
         val staged = stagedFrames ?: return
@@ -1728,6 +1756,11 @@ class SteerConnection internal constructor(
      *  really closes (an ENDED row's stored replay signs off with `bye`), and
      *  once it has, there is nothing to ask. */
     fun canLoadEarlier(): Boolean = storeOlder || (historyTruncated && !historyExhausted && ws != null)
+
+    /** #FEED-327 (ask-dock.json HELD CARDS): older transcript exists above
+     *  the feed (the store or the device holds it), reachable now or after
+     *  a redial: a dropped socket never turns held cards into a head pile. */
+    fun hasOlderTranscript(): Boolean = storeOlder || (historyTruncated && !historyExhausted)
 
     /** EXP-783 — one `history_page` ask, at most one in flight.
      *
