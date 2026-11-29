@@ -46,6 +46,21 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-29-desktop-cli-0-14-189-android-ede",
+    date: "2026-11-29",
+    title: "The CI page around the merge queue, Inter on your phone, and a smoother desktop",
+    summary: "Desktop and CLI 0.14.189, Android 0.14.162 and Exponential Desktop 0.2.42: the CI page built around the merge queue, Inter on Android, a desktop app that stays responsive, and the Windows app again.",
+    body: r##"- **The CI page around the merge queue**: Merge queue, Pull requests, Releases and Runners, and pull request rows fold their runs.
+- **Code views**: files and blame from GitHub and hosted repositories load faster and look like GitHub's.
+- **Inter on Android**: the same typeface, sizes and spacing as the web, with real italics. iOS follows after App Store review.
+- **A smoother desktop app**: no more freezes while a busy machine syncs, and idle windows stop redrawing on X11.
+- **Windows is back**: the Windows app updates to 0.14.189.
+- **Exponential Desktop 0.2.42**: System Settings' Exponential category opens your account and team pages, taskbar buttons group by application, and computer-use steps are easier to read."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_397: ChangelogEntry = ChangelogEntry {
     id: "2026-11-29-smoother-desktop",
     date: "2026-11-29",
     title: "A smoother desktop app on busy machines",
