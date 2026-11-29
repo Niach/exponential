@@ -148,6 +148,7 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_issues_unsubscribe: [`issue`],
   exponential_issues_unlink: [`session`, `issue`],
   exponential_issues_update: [`issue`],
+  exponential_issues_move: [`issue`],
   exponential_issues_update_status: [`issue`, `status`],
   exponential_labels_create: [`label`],
   exponential_labels_delete: [],
