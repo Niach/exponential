@@ -139,7 +139,29 @@ struct RepoCiSpecimens: View {
         secrets: RepoCi.specimenSecrets
     )
 
+    /// #EXP-2176: the Settings tab's sync section above it, a mirror that
+    /// last synced 2h ago and then failed (every row + the error Alert).
+    @State private var sync = EcodeRepoSettings.Sync(
+        mode: .mirror,
+        url: "https://github.com/acme/engine",
+        lastSyncedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-2 * 3600)),
+        lastError: "! [remote rejected] main -> main (protected branch hook declined)",
+        hasToken: false
+    )
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            RepoSyncSection(sync: sync, empty: false, isOwner: true, busy: false) { mode, url, _ in
+                sync = EcodeRepoSettings.Sync(
+                    mode: mode, url: url, lastSyncedAt: sync.lastSyncedAt, lastError: sync.lastError, hasToken: sync.hasToken
+                )
+            }
+            ciSection
+        }
+        .accessibilityIdentifier("repo-ci-specimen")
+    }
+
+    private var ciSection: some View {
         RepoCiSectionView(
             provider: "github",
             runs: RepoCi.specimenRuns,
@@ -155,6 +177,5 @@ struct RepoCiSpecimens: View {
                 }
             }
         )
-        .accessibilityIdentifier("repo-ci-specimen")
     }
 }

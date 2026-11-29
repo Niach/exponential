@@ -86,7 +86,22 @@ data class RepoSettings(
     val mirrorUrl: String? = null,
     val mirrorEnabled: Boolean = false,
     val backups: List<RepoBackup> = emptyList(),
+    // #EXP-2176: the GitHub sync (repo-page.json SYNC); defaults = off.
+    val sync: RepoSync = RepoSync(),
 )
+
+/** #EXP-2176 `repositories.settings.sync`: never the token itself. */
+@Serializable
+data class RepoSync(
+    val mode: String = "none",
+    val url: String? = null,
+    val lastSyncedAt: String? = null,
+    val lastError: String? = null,
+    val hasToken: Boolean = false,
+)
+
+/** #EXP-2176 `create`'s `sync` (mirror | import); null = none. */
+data class RepoSyncInput(val mode: String, val url: String, val token: String? = null)
 
 /** #EXP-1616 `repositories.branches`: an ecode branch and its tip. */
 @Serializable
@@ -257,6 +272,7 @@ class RepositoriesApi @Inject constructor(private val trpc: TrpcClient) {
         description: String?,
         defaultBranch: String,
         mirrorUrl: String?,
+        sync: RepoSyncInput? = null,
     ): String {
         val out = trpc.mutation(
             accountId,
@@ -267,6 +283,16 @@ class RepositoriesApi @Inject constructor(private val trpc: TrpcClient) {
                 description?.takeIf { it.isNotBlank() }?.let { put("description", it) }
                 put("defaultBranch", defaultBranch)
                 put("mirrorUrl", mirrorUrl?.let(::JsonPrimitive) ?: JsonNull)
+                sync?.let { s ->
+                    put(
+                        "sync",
+                        buildJsonObject {
+                            put("mode", s.mode)
+                            put("url", s.url)
+                            s.token?.takeIf { it.isNotBlank() }?.let { put("token", it) }
+                        },
+                    )
+                }
             },
             inputSerializer = JsonElement.serializer(),
             outputSerializer = JsonElement.serializer(),
@@ -303,6 +329,23 @@ class RepositoriesApi @Inject constructor(private val trpc: TrpcClient) {
                 put("repositoryId", repositoryId)
                 put("mirrorUrl", mirrorUrl?.let(::JsonPrimitive) ?: JsonNull)
                 put("enabled", enabled)
+            },
+            inputSerializer = JsonElement.serializer(),
+        )
+
+    /**
+     * #EXP-2176 (owners): the GitHub sync: `mirror` | `import` | `none`.
+     * [token] null = keep the stored one (the key stays absent).
+     */
+    suspend fun setSync(accountId: String, repositoryId: String, mode: String, url: String?, token: String? = null) =
+        trpc.mutationUnit(
+            accountId,
+            path = "repositories.setSync",
+            input = buildJsonObject {
+                put("repositoryId", repositoryId)
+                put("mode", mode)
+                put("url", url?.let(::JsonPrimitive) ?: JsonNull)
+                token?.takeIf { it.isNotBlank() }?.let { put("token", it) }
             },
             inputSerializer = JsonElement.serializer(),
         )

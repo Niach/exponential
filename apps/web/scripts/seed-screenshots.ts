@@ -3426,7 +3426,14 @@ async function seedEcodeRepository(teamId: string, demoId: string): Promise<void
       defaultBranch: `main`,
       private: true,
       prSequence: 4,
-      providerConfig: { mirrorUrl: `https://github.com/acme/engine`, mirrorEnabled: true },
+      // #EXP-2176: a GitHub mirror whose last push failed (repo-page.json SYNC).
+      sync: {
+        mode: `mirror`,
+        url: `https://github.com/acme/engine`,
+        lastSyncedAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
+        lastError: `remote: Permission to acme/engine.git denied to exponential-app[bot].`,
+        failedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+      },
       ciConfig: { requiredChecks: [`build`, `test (linux)`] },
     })
     .returning()
