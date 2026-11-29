@@ -1581,6 +1581,42 @@ export function registerExponentialTools(
     }
   )
 
+  // #FEED-326: the UI's board move (issues.move) — same team only; the issue
+  // gets the target board's next number, keeps its comments, attachments,
+  // relations and links, and records board_moved.
+  server.registerTool(
+    `exponential_issues_move`,
+    {
+      description: `Move an issue (UUID or identifier) to another board of its team: it gets a new identifier there and keeps its comments, attachments, labels, relations and links.`,
+      inputSchema: strictInput({ id: z.string().min(1), boardId: uuidString }),
+    },
+    async ({ id: idOrIdentifier, boardId }) => {
+      try {
+        const id = await resolveIssueId(idOrIdentifier, user.id, access)
+        const ctxIssue = await getIssueTeamContext(id)
+        if (!access.full) {
+          assertBoardGranted(access, ctxIssue.boardId, ctxIssue.teamId)
+          const target = await getBoardTeamId(boardId)
+          assertBoardGranted(access, boardId, target.teamId)
+        }
+        const [before] = await db
+          .select({ identifier: issues.identifier })
+          .from(issues)
+          .where(eq(issues.id, id))
+          .limit(1)
+        const result = await caller(user, request).issues.move({ id, boardId })
+        noteAgentIssueActivity(id, user.id)
+        return ok({
+          ...result.issue,
+          previousIdentifier: before?.identifier ?? null,
+          boardSlug: result.boardSlug,
+        })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
   server.registerTool(
     `exponential_issues_delete`,
     {
