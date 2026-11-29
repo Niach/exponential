@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react"
+import { createContext, createElement, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react"
 import { openDigestMessages } from "@/lib/enet/sealed-open"
 import { useKeyVersion } from "@/lib/enet/use-key-holder"
 import { recordMessages } from "@/lib/chat-store/client"
@@ -58,16 +58,52 @@ import {
 // channel, a session, an issue's Chats row) reads through these, and the
 // view models are the contract's (fixture-locked ×4).
 
-/** Every synced session of the team(s) (roots + children), raw + tree form. */
-export function useTeamSessions(teamId: string | readonly string[] | null | undefined) {
-  const teamIds = teamScopeIds(teamId ?? undefined)
+// #PERF-26: a synced row object is immutable (a change replaces it), so its
+// tree form and its digest's messages are kept per object: a list over
+// thousands of sessions maps only the rows a change touched, not every row
+// on every streamed message. A key arriving (`keyVersion`) re-opens them.
+const treeForms = new WeakMap<object, { keys: number; tree: TreeSession }>()
+function treeSessionOf(row: SessionRow, keys: number): TreeSession {
+  const hit = treeForms.get(row)
+  if (hit && hit.keys === keys) return hit.tree
+  const tree = toTreeSession(row)
+  treeForms.set(row, { keys, tree })
+  return tree
+}
+const openedDigests = new WeakMap<object, { id: string; keys: number; messages: TreeMessage[] }>()
+function digestMessagesOf(id: string, digest: unknown, keys: number): TreeMessage[] {
+  if (!digest || typeof digest !== `object`) return []
+  const hit = openedDigests.get(digest)
+  if (hit && hit.id === id && hit.keys === keys) return hit.messages
+  const messages = openDigestMessages(id, digestMessages(id, digest as ConversationDigest), rootOfSession)
+  openedDigests.set(digest, { id, keys, messages })
+  return messages
+}
+
+interface TeamSessions {
+  rows: SessionRow[]
+  tree: TreeSession[]
+  isReady: boolean
+}
+
+/** #PERF-26: the app layout's ONE read of every member team's sessions. */
+interface TeamSessionsSource extends TeamSessions {
+  teamIds: ReadonlySet<string>
+  /** The key version the tree forms were opened with. */
+  keys: number
+}
+
+const TeamSessionsContext = createContext<TeamSessionsSource | null>(null)
+
+/** One team scope's live query over the sessions (raw + tree form). */
+function useOwnTeamSessions(teamIds: readonly string[]): TeamSessions & { keys: number } {
   const key = teamIds.join(`,`)
   const { data, isReady } = useLiveQuery(
     (query) =>
       teamIds.length > 0
         ? query
             .from({ sessions: sessionCollection })
-            .where(({ sessions }) => inArray(sessions.teamId, teamIds))
+            .where(({ sessions }) => inArray(sessions.teamId, [...teamIds]))
         : undefined,
     [key]
   )
@@ -75,9 +111,81 @@ export function useTeamSessions(teamId: string | readonly string[] | null | unde
   const keyVersion = useKeyVersion()
   return useMemo(() => {
     const rows = (data ?? []) as SessionRow[]
-    return { rows, tree: rows.map(toTreeSession), isReady: teamIds.length > 0 && isReady }
+    return {
+      rows,
+      tree: rows.map((row) => treeSessionOf(row, keyVersion)),
+      isReady: teamIds.length > 0 && isReady,
+      keys: keyVersion,
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, isReady, key, keyVersion])
+}
+
+/**
+ * #PERF-26: every list under the app layout (the sidebar, the work tabs,
+ * the Assistant, a chat's Results, the Needs you counts…) read the same
+ * sessions through its OWN live query, each mapping every row again: a
+ * navigation mounted a dozen of them, and every synced row re-ran them all.
+ * The layout now reads every member team's sessions once; `useTeamSessions`
+ * of any covered scope is a slice of it (the same arrays for the whole
+ * scope), and only a scope outside it runs its own query.
+ */
+export function TeamSessionsProvider({ teamIds, children }: { teamIds: readonly string[]; children: ReactNode }) {
+  const ids = teamScopeIds(teamIds)
+  const own = useOwnTeamSessions(ids)
+  const key = ids.join(`,`)
+  const value = useMemo<TeamSessionsSource | null>(
+    () => (ids.length > 0 ? { ...own, teamIds: new Set(ids) } : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [own, key]
+  )
+  return createElement(
+    TeamSessionsContext.Provider,
+    { value },
+    createElement(TitleContextHost, { teamIds: ids, children: createElement(ChatsListHost, { teamIds: ids, children }) })
+  )
+}
+
+const NO_TEAM_IDS: readonly string[] = []
+const slices = new WeakMap<TeamSessionsSource, Map<string, TeamSessions>>()
+
+/** The provider's rows of `teamIds` (all of them = the provider's own
+ *  arrays), one object per scope for every reader. */
+function sliceOf(source: TeamSessionsSource, teamIds: readonly string[]): TeamSessions {
+  if (teamIds.length === source.teamIds.size) return source
+  const key = teamIds.join(`,`)
+  let byKey = slices.get(source)
+  if (!byKey) slices.set(source, (byKey = new Map()))
+  const hit = byKey.get(key)
+  if (hit) return hit
+  const wanted = new Set(teamIds)
+  const rows: SessionRow[] = []
+  const tree: TreeSession[] = []
+  source.rows.forEach((row, index) => {
+    if (!wanted.has(row.teamId)) return
+    rows.push(row)
+    tree.push(source.tree[index]!)
+  })
+  const slice = { rows, tree, isReady: source.isReady }
+  byKey.set(key, slice)
+  return slice
+}
+
+/** The provider when it holds every one of `teamIds`, else null. */
+function useCoveringSource(teamIds: readonly string[]): TeamSessionsSource | null {
+  const source = useContext(TeamSessionsContext)
+  if (!source || teamIds.length === 0) return null
+  return teamIds.every((id) => source.teamIds.has(id)) ? source : null
+}
+
+/** Every synced session of the team(s) (roots + children), raw + tree form. */
+export function useTeamSessions(teamId: string | readonly string[] | null | undefined): TeamSessions {
+  const teamIds = teamScopeIds(teamId ?? undefined)
+  const source = useCoveringSource(teamIds)
+  // Outside the provider's scope (or without one): this scope's own query.
+  const own = useOwnTeamSessions(source ? NO_TEAM_IDS : teamIds)
+  if (source) return sliceOf(source, teamIds)
+  return own
 }
 
 /** EXP-1316: a chat title may fall back past its issues (to the stored
@@ -111,8 +219,10 @@ export function useDigestMessages(scope: {
    *  its row has not landed yet). */
   loaded: ReadonlySet<string>
 } {
-  const teamIds = scope.teamIds ?? null
-  const sessionIds = scope.sessionIds ?? null
+  // #PERF-26: a team scope the layout's provider holds reads its rows.
+  const source = useCoveringSource(scope.teamIds ?? NO_TEAM_IDS)
+  const teamIds = source ? null : (scope.teamIds ?? null)
+  const sessionIds = source ? null : (scope.sessionIds ?? null)
   const key = `${teamIds?.join(`,`) ?? ``}|${sessionIds?.join(`,`) ?? ``}`
   const { data, isReady } = useLiveQuery(
     (query) =>
@@ -138,23 +248,34 @@ export function useDigestMessages(scope: {
   // EXP-1459: digest bodies/cards are sealed like their messages: open them
   // with the session's ROOT keys (re-run when a key arrives).
   const keyVersion = useKeyVersion()
-  const messages = useMemo(
-    () =>
-      ((data ?? []) as { id: string; digest: unknown }[]).flatMap((row) =>
-        openDigestMessages(
-          row.id,
-          digestMessages(row.id, row.digest as ConversationDigest | null),
-          rootOfSession
-        )
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, keyVersion]
+  const own = useMemo(
+    () => digestRead((data ?? []) as { id: string; digest: unknown }[], keyVersion, isReady),
+    [data, keyVersion, isReady]
   )
-  const loaded = useMemo(
-    () => new Set(((data ?? []) as { id: string }[]).map((row) => row.id)),
-    [data]
-  )
-  return { messages, isReady, loaded }
+  if (source) return sharedDigestRead(sliceOf(source, scope.teamIds!), source.keys)
+  return own
+}
+
+interface DigestRead {
+  messages: TreeMessage[]
+  isReady: boolean
+  loaded: ReadonlySet<string>
+}
+
+function digestRead(rows: readonly { id: string; digest: unknown }[], keys: number, isReady: boolean): DigestRead {
+  return {
+    messages: rows.flatMap((row) => digestMessagesOf(row.id, row.digest, keys)),
+    isReady,
+    loaded: new Set(rows.map((row) => row.id)),
+  }
+}
+
+/** One digest read per provider slice, shared by every reader of it. */
+const digestReads = new WeakMap<TeamSessions, DigestRead>()
+function sharedDigestRead(slice: TeamSessions, keys: number): DigestRead {
+  let hit = digestReads.get(slice)
+  if (!hit) digestReads.set(slice, (hit = digestRead(slice.rows, keys, slice.isReady)))
+  return hit
 }
 
 /** EXP-1459: a synced session's root (a row not synced yet = itself). */
@@ -208,7 +329,32 @@ export function holdTitles(
 }
 
 /** The issue + message context `sessionTitle` needs for a team's sessions. */
-function useTitleContext(teamIds: readonly string[]) {
+type TitleContext = ReturnType<typeof useOwnTitleContext>
+
+const TitleContextContext = createContext<{ teamIds: ReadonlySet<string>; value: TitleContext } | null>(null)
+
+/** #PERF-26: a scope inside the layout's provider reads the provider's
+ *  context: `sessionTitle` and the hold read a session's own links and
+ *  messages by id, so a superset answers every row the same. */
+function useTitleContext(teamIds: readonly string[]): TitleContext {
+  const shared = useContext(TitleContextContext)
+  const covered = shared !== null && teamIds.length > 0 && teamIds.every((id) => shared.teamIds.has(id))
+  const own = useOwnTitleContext(covered ? NO_TEAM_IDS : teamIds)
+  return covered ? shared.value : own
+}
+
+function TitleContextHost({ teamIds, children }: { teamIds: readonly string[]; children: ReactNode }) {
+  const own = useOwnTitleContext(teamIds)
+  const key = teamIds.join(`,`)
+  const value = useMemo(
+    () => (teamIds.length > 0 ? { teamIds: new Set(teamIds), value: own } : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [own, key]
+  )
+  return createElement(TitleContextContext.Provider, { value }, children)
+}
+
+function useOwnTitleContext(teamIds: readonly string[]) {
   const key = teamIds.join(`,`)
   const { data: links, isReady: linksReady } = useLiveQuery(
     (query) =>
@@ -220,36 +366,44 @@ function useTitleContext(teamIds: readonly string[]) {
     [key]
   )
   // The issues shape never streams its `team_id` scope: resolve the linked
-  // ids instead.
-  const issueIds = [...new Set(((links ?? []) as SessionIssueRow[]).map((link) => link.issueId))]
-  const issueKey = issueIds.sort().join(`,`)
-  const { data: issues, isReady: issuesReady } = useLiveQuery(
+  // ids instead. #PERF-26: in memory, not as `inArray(issues.id, ids)`: that
+  // predicate compares every issue with every id (thousands × hundreds on
+  // each mount) and rebuilt the query whenever a link came or went.
+  const issueIds = useMemo(
+    () => new Set(((links ?? []) as SessionIssueRow[]).map((link) => link.issueId)),
+    [links]
+  )
+  const { data: allIssues, isReady: issuesReady } = useLiveQuery(
     (query) =>
-      issueIds.length > 0
-        ? query
-            .from({ issues: issueCollection })
-            .where(({ issues }) => inArray(issues.id, issueIds))
-            .select(({ issues }) => ({
-              id: issues.id,
-              identifier: issues.identifier,
-              title: issues.title,
-            }))
+      issueIds.size > 0
+        ? query.from({ issues: issueCollection }).select(({ issues }) => ({
+            id: issues.id,
+            identifier: issues.identifier,
+            title: issues.title,
+          }))
         : undefined,
-    [issueKey]
+    [issueIds.size > 0]
   )
   // #EXP-1380: the digests, never the transcripts (`useDigestMessages`).
   const { messages, isReady: messagesReady } = useDigestMessages({ teamIds })
   const scopedLinksReady = teamIds.length > 0 && linksReady
   const ready = titleShapesReady({
     linksReady: scopedLinksReady,
-    issueCount: issueIds.length,
+    issueCount: issueIds.size,
     issuesReady,
     messagesReady,
   })
+  const issues = useMemo(
+    () =>
+      issueIds.size > 0
+        ? ((allIssues ?? []) as TreeIssue[]).filter((issue) => issueIds.has(issue.id)).map(toTreeIssue)
+        : [],
+    [allIssues, issueIds]
+  )
   return useMemo(
     () => ({
       sessionIssues: ((links ?? []) as SessionIssueRow[]).map(toTreeSessionIssue),
-      issues: ((issues ?? []) as TreeIssue[]).map(toTreeIssue),
+      issues,
       messages,
       ready,
       linksReady: scopedLinksReady,
@@ -291,11 +445,32 @@ export function useSessionReads(): TreeSessionRead[] {
  * The Chats list (Needs you · Running · Recent) for the ACTIVE team
  * (`teamId`; null/array = every listed team, phones band per team).
  */
-export function useChatsList(teamId: string | readonly string[] | null | undefined): {
+export function useChatsList(teamId: string | readonly string[] | null | undefined): ChatsList {
+  const teamIds = teamScopeIds(teamId ?? undefined)
+  // #PERF-26: the layout's list of every member team (the sidebar, the work
+  // tabs, the Chats page, the phone badge all read that scope) is derived once.
+  const shared = useContext(ChatsListContext)
+  const covered = shared !== null && teamIds.length > 0 && shared.key === teamIds.join(`,`)
+  const own = useOwnChatsList(covered ? NO_TEAM_IDS : teamIds)
+  return covered ? shared.list : own
+}
+
+interface ChatsList {
   groups: ChatsListGroup[]
   isReady: boolean
-} {
-  const teamIds = teamScopeIds(teamId ?? undefined)
+}
+
+const ChatsListContext = createContext<{ key: string; list: ChatsList } | null>(null)
+
+/** Provides the Chats list of the provider's whole scope (`useChatsList`). */
+function ChatsListHost({ teamIds, children }: { teamIds: readonly string[]; children: ReactNode }) {
+  const list = useOwnChatsList(teamIds)
+  const key = teamIds.join(`,`)
+  const value = useMemo(() => (teamIds.length > 0 ? { key, list } : null), [key, list, teamIds.length])
+  return createElement(ChatsListContext.Provider, { value }, children)
+}
+
+function useOwnChatsList(teamIds: readonly string[]): ChatsList {
   const { tree, isReady } = useTeamSessions(teamIds)
   const context = useTitleContext(teamIds)
   const reads = useSessionReads()
@@ -1029,23 +1204,25 @@ export function useSessionTitles(rows: readonly SessionRow[]): {
     () => (byTeam ? ((scopedLinks ?? []) as SessionIssueRow[]).filter((link) => idSet.has(link.sessionId)) : scopedLinks),
     [byTeam, scopedLinks, idSet]
   )
-  const issueIds = [
-    ...new Set(((links ?? []) as SessionIssueRow[]).map((link) => link.issueId)),
-  ].sort()
-  const issueKey = issueIds.join(`,`)
-  const { data: issues, isReady: issuesReady } = useLiveQuery(
+  // #PERF-26: the linked issues are picked in memory (see `useOwnTitleContext`).
+  const issueIds = useMemo(
+    () => new Set(((links ?? []) as SessionIssueRow[]).map((link) => link.issueId)),
+    [links]
+  )
+  const { data: allIssues, isReady: issuesReady } = useLiveQuery(
     (query) =>
-      issueIds.length > 0
-        ? query
-            .from({ issues: issueCollection })
-            .where(({ issues }) => inArray(issues.id, issueIds))
-            .select(({ issues }) => ({
-              id: issues.id,
-              identifier: issues.identifier,
-              title: issues.title,
-            }))
+      issueIds.size > 0
+        ? query.from({ issues: issueCollection }).select(({ issues }) => ({
+            id: issues.id,
+            identifier: issues.identifier,
+            title: issues.title,
+          }))
         : undefined,
-    [issueKey]
+    [issueIds.size > 0]
+  )
+  const issues = useMemo(
+    () => (issueIds.size > 0 ? ((allIssues ?? []) as TreeIssue[]).filter((issue) => issueIds.has(issue.id)) : []),
+    [allIssues, issueIds]
   )
   // #EXP-1380: the rows' own DIGESTS (`useDigestMessages`; #EXP-1730
   // `sessions.digest` rides the row, so nothing lags behind it).
@@ -1058,7 +1235,7 @@ export function useSessionTitles(rows: readonly SessionRow[]): {
   )
   const keyVersion = useKeyVersion()
   return useMemo(() => {
-    const sessions = rows.map(toTreeSession)
+    const sessions = rows.map((row) => treeSessionOf(row, keyVersion))
     const sessionIssues = ((links ?? []) as SessionIssueRow[]).map(toTreeSessionIssue)
     const held = unsettledTitleRoots({
       sessions,

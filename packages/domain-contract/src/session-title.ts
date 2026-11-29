@@ -79,9 +79,14 @@ export function sessionIssues<I extends TitleIssue>(
   links: readonly TitleLink[],
   issues: readonly I[]
 ): I[] {
-  const byId = new Map(issues.map((issue) => [issue.id, issue]))
-  return links
-    .filter((link) => link.sessionId === session.id)
+  const own = links.filter((link) => link.sessionId === session.id)
+  if (own.length === 0) return []
+  return linkedIssues(own, new Map(issues.map((issue) => [issue.id, issue])))
+}
+
+/** A session's own links (any order) → their issues, in link order. */
+function linkedIssues<I extends TitleIssue>(own: readonly TitleLink[], byId: ReadonlyMap<string, I>): I[] {
+  return [...own]
     .sort(
       (a, b) =>
         a.sortOrder - b.sortOrder || (a.issueId < b.issueId ? -1 : a.issueId > b.issueId ? 1 : 0)
@@ -139,6 +144,49 @@ export function sessionTitle(
   return prompt ? clip(prompt, SESSION_TITLE_COPY.titleMax) : SESSION_TITLE_COPY.untitled
 }
 
+/** #PERF-26: `sessionTitle`'s inputs grouped by session once, so a list of
+ *  N sessions reads its titles in O(links + issues + messages) instead of
+ *  re-scanning every link and message per session (`sessionTitleIn`). */
+export interface TitleIndex {
+  title: (session: TitleSession) => string
+}
+
+export function titleIndex(
+  links: readonly TitleLink[],
+  issues: readonly TitleIssue[],
+  messages: readonly TitleMessage[]
+): TitleIndex {
+  let linksBySession: Map<string, TitleLink[]> | null = null
+  let messagesBySession: Map<string, TitleMessage[]> | null = null
+  let issuesById: Map<string, TitleIssue> | null = null
+  const group = <T extends { sessionId: string }>(rows: readonly T[]): Map<string, T[]> => {
+    const out = new Map<string, T[]>()
+    for (const row of rows) {
+      const list = out.get(row.sessionId)
+      if (list) list.push(row)
+      else out.set(row.sessionId, [row])
+    }
+    return out
+  }
+  const NONE: never[] = []
+  return {
+    title: (session) => {
+      const named = session.title?.trim()
+      if (named) return named
+      linksBySession ??= group(links)
+      const mine = linksBySession.get(session.id)
+      if (mine) {
+        issuesById ??= new Map(issues.map((issue) => [issue.id, issue]))
+        const own = linkedIssues(mine, issuesById)
+        if (own.length > 0) return issueLabel(own)
+      }
+      messagesBySession ??= group(messages)
+      const prompt = firstPrompt(session.id, messagesBySession.get(session.id) ?? NONE)
+      return prompt ? clip(prompt, SESSION_TITLE_COPY.titleMax) : SESSION_TITLE_COPY.untitled
+    },
+  }
+}
+
 /** Every given session's title, keyed by id (the tree's card names). */
 export function sessionTitles(
   sessions: readonly TitleSession[],
@@ -146,5 +194,6 @@ export function sessionTitles(
   issues: readonly TitleIssue[],
   messages: readonly TitleMessage[]
 ): Map<string, string> {
-  return new Map(sessions.map((s) => [s.id, sessionTitle(s, links, issues, messages)]))
+  const index = titleIndex(links, issues, messages)
+  return new Map(sessions.map((s) => [s.id, index.title(s)]))
 }
