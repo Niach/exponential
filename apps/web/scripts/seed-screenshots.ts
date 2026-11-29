@@ -1102,9 +1102,11 @@ async function seedSessionTree(ctx: {
     },
   ])
   // eApps R8: v3's record sweep is under way (the Versions line, `app-versions`).
+  // #EXP-2222: PINNED, so the watchdog's minute tick never supersedes it (v2 is
+  // the published version) and every walk finds the line, however late.
   await db
     .update(appVersions)
-    .set({ migrationState: `running`, migrationTotal: 40, migrationDone: 12 })
+    .set({ migrationState: `running`, migrationTotal: 40, migrationDone: 12, migrationPinned: true })
     .where(and(eq(appVersions.appId, DEMO_APP_DASHBOARD_ID), eq(appVersions.number, 3)))
   // VAPP-242/243: the rich apps (samples/apps + Ops desk).
   await seedSampleApps(teamId, demoId)
