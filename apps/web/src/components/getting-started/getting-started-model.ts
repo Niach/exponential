@@ -5,23 +5,29 @@ import spec from "@exp/domain-contract/fixtures/getting-started.json"
 // getting_started.rs, iOS GettingStartedProgress.swift, Android
 // GettingStartedModel.kt) — no React. The hook
 // (`use-getting-started-progress`) gathers the signals; this derives the ONE
-// list of rows: eight steps in the fixture's order, the first open one NEXT,
+// list of rows: the steps in the fixture's order (#EXP-2175: GitHub last and optional), the first open one NEXT,
 // done ones keep their check and stay clickable, no locked state (a step
 // needing a device opens the device step until there is one), owner-only
 // steps hidden from members, `phones: false` steps hidden on the phones.
 
 export type GettingStartedStepKey =
   | `board`
-  | `github`
+  | `repository`
   | `device`
+  | `push`
   | `run`
+  | `ci`
   | `invite`
   | `server`
   | `mcp`
   | `widget`
+  | `github`
 
 export type GettingStartedTarget =
   | `create-board`
+  | `new-repository`
+  | `push`
+  | `ci`
   | `github`
   | `add-device`
   | `agent`
@@ -33,6 +39,14 @@ export type GettingStartedTarget =
 export interface GettingStartedSignals {
   /** Any live (non-trashed) board. */
   hasBoard: boolean
+  /** #EXP-2175: the team has a repository, hosted or linked. */
+  hasRepository: boolean
+  /** #EXP-2175: a repository holds code (`repositories.hasCode`). */
+  hasPushedCode: boolean
+  /** #EXP-2175: a synced device has its CI runner on. */
+  hasRunner: boolean
+  /** #EXP-2175: a team CI run succeeded. */
+  hasGreenRun: boolean
   /** The viewer's GitHub lists an installed account, or a board has a repo. */
   githubInstalled: boolean
   /** The caller owns a desktop device. */
@@ -81,6 +95,10 @@ export interface GettingStartedStep {
   icon: string
   target: GettingStartedTarget
   needsDevice?: boolean
+  needsRepository?: boolean
+  needsRunner?: boolean
+  /** Listed, never next, never counted (#EXP-2175: GitHub). */
+  optional?: boolean
   visibleWhen?: keyof GettingStartedPermissions
   phones: boolean
   /** Signal names OR'd together (`hasDesktopDevice || hasServerDevice`). */
@@ -102,6 +120,19 @@ export function formatGettingStartedProgress(done: number, total: number) {
     .replace(`{total}`, String(total))
 }
 
+/** A step's click: the device step first, then New repository, then the
+ *  device step again for its runner switch. */
+function targetOf(
+  step: GettingStartedStep,
+  signals: GettingStartedSignals,
+  hasDevice: boolean
+): GettingStartedTarget {
+  if (step.needsDevice && !hasDevice) return `add-device`
+  if (step.needsRepository && !signals.hasRepository) return `new-repository`
+  if (step.needsRunner && !signals.hasRunner) return `add-device`
+  return step.target
+}
+
 export function deriveGettingStarted(
   signals: GettingStartedSignals,
   permissions: GettingStartedPermissions,
@@ -116,17 +147,13 @@ export function deriveGettingStarted(
   let nextTaken = false
   const entries = visible.map((step): GettingStartedEntry => {
     const done = isDone(step, signals)
-    const next = !done && !nextTaken
+    const next = !done && !nextTaken && !step.optional
     if (next) nextTaken = true
-    return {
-      key: step.key,
-      done,
-      target: step.needsDevice && !hasDevice ? `add-device` : step.target,
-      next,
-    }
+    return { key: step.key, done, target: targetOf(step, signals, hasDevice), next }
   })
-  const done = entries.filter((entry) => entry.done).length
-  const total = entries.length
+  const counted = entries.filter((_, index) => !visible[index]!.optional)
+  const done = counted.filter((entry) => entry.done).length
+  const total = counted.length
   return {
     entries,
     done,
@@ -134,4 +161,14 @@ export function deriveGettingStarted(
     progress: formatGettingStartedProgress(done, total),
     complete: total > 0 && done === total,
   }
+}
+
+/** #EXP-2175 (`push`): the Push your code dialog's commands. */
+export function pushCommands(team: string, fullName: string, branch: string): string {
+  const name = fullName.slice(fullName.lastIndexOf(`/`) + 1)
+  return spec.push.commands
+    .map((line) =>
+      line.replace(`{team}`, team).replace(`{repository}`, name).replace(`{branch}`, branch)
+    )
+    .join(`\n`)
 }

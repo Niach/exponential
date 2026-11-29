@@ -15,6 +15,7 @@ import {
   ciSteps,
   normalizeRunnerLabel,
   runnerNotice,
+  runnerOnboardingRows,
   runnerUnsupported,
   runnerOsLabel,
   runnerRecentJobs,
@@ -61,6 +62,9 @@ describe(`runner-settings fixture`, () => {
   })
   it.each(runner.notice)(`notice: $name`, (c) => {
     expect(runnerNotice(c.client as RunnerClient, c.caps, c.kind, c.platform)).toBe(c.expected as never)
+  })
+  it.each(runner.onboarding.cases)(`onboarding (#EXP-2175): $name`, (c) => {
+    expect(runnerOnboardingRows(c.devices)).toEqual(c.expected as never)
   })
   it.each(runner.unsupported)(`unsupported: $name`, (c) => {
     expect(runnerUnsupported(c.kind, c.platform)).toBe(c.expected)
