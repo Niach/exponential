@@ -284,7 +284,11 @@ export function codeReadme(userId: string, input: At): Promise<CodeBlob | null> 
   })
 }
 
-/** The last commit per entry of one folder: cached by the folder's tree sha. */
+/**
+ * The last commit per entry of one folder: cached by the folder's tree sha
+ * AND the commit viewed. The same tree on two branches can have different
+ * histories (#EXP-2228), so the tree sha alone would show stale commits.
+ */
 export function codeLastCommits(userId: string, input: At): Promise<CodeLastCommits | null> {
   return guarded(async () => {
     const ctx = await open(userId, input.repositoryId)
@@ -292,9 +296,9 @@ export function codeLastCommits(userId: string, input: At): Promise<CodeLastComm
     const path = pathOf(input.path ?? ``)
     const tree = await treeAt(ctx, commit, path)
     if (!tree) return null
-    const key = `${ctx.row.id}|${path}|${tree.sha}`
+    const key = `${ctx.row.id}|${commit}|${path}|${tree.sha}`
     const cached = lastCommitsByTree.get(key)
-    if (cached) return { ...cached, commit }
+    if (cached) return cached
     const { forge, repo } = await ctx.forge()
     const answer = await forge.lastCommits(repo, { commit, path, entries: tree.entries.map((e) => e.name) })
     lastCommitsByTree.set(key, answer)
