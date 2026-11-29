@@ -25,10 +25,15 @@ internal object InterFont {
             Font(R.font.inter_medium, FontWeight.W500),
             Font(R.font.inter_semibold, FontWeight.W600),
             Font(R.font.inter_bold, FontWeight.W700),
-            // #EXP-2221: the one italic face (regular weight, the desktop's
-            // `Inter-Italic.ttf`); a heavier italic run takes it and Compose
-            // synthesizes the weight, never a slanted upright face.
+            // #EXP-2221: Inter's italic face (regular weight, the desktop's
+            // `Inter-Italic.ttf`).
             Font(R.font.inter_italic, FontWeight.W400, FontStyle.Italic),
+            // #EXP-2223: a heavier italic = the real heavier face slanted by
+            // Inter-Italic's angle (-9.4°), as iOS and the web draw it, never
+            // a synthetic bold (`fonts/slant.py` derives these files).
+            Font(R.font.inter_medium_italic, FontWeight.W500, FontStyle.Italic),
+            Font(R.font.inter_semibold_italic, FontWeight.W600, FontStyle.Italic),
+            Font(R.font.inter_bold_italic, FontWeight.W700, FontStyle.Italic),
         )
     }
 }

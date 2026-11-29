@@ -738,7 +738,7 @@ beside the Inter Symbols faces:
 The curated supplement's `Inter` entry already lists `ios` and `android`, so
 both apps' `NOTICES.txt` reproduce Inter's OFL unchanged.
 
-Since #EXP-2221 both SDKs also bundle Inter's Regular italic (`Inter-Italic.ttf`, the desktop's file), so italic text draws Inter's own italic. A heavier italic (500 and up) is that weight's upright face slanted at Inter-Italic's angle at draw time; no further face ships.
+Since #EXP-2221 both SDKs also bundle Inter's Regular italic (`Inter-Italic.ttf`, the desktop's file), so italic text draws Inter's own italic. A heavier italic (500 and up) is that weight's upright face slanted at Inter-Italic's angle (-9.4°): iOS slants it at draw time (a CoreText matrix); Android cannot slant at an arbitrary angle, so `ui-compose` bundles **Inter Medium, SemiBold and Bold Italic** as Modified Versions of Inter (#EXP-2223): the upright faces' outlines sheared about the baseline, hinting dropped, advances and kerning unchanged (`res/font/inter_{medium,semibold,bold}_italic.ttf`, about 340 KB each, built by `packages/exponential-ui-compose/fonts/slant.py`), under the same OFL (no Reserved Font Name), its text beside them as `ui-compose/OFL-Inter.txt`.
 
 ## Semantic issue search: the embedding model and its runtime (#NEW-134, 2026-11-24)
 
