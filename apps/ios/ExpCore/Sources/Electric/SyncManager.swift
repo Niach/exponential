@@ -158,6 +158,36 @@ public final class SyncManager: @unchecked Sendable {
         launchPipeline(accountId: accountId, pool: pool)
     }
 
+    // MARK: - Leaving a team (#FEED-328)
+
+    /// The tables the shapes write, in launch order (`launchPipeline`): the
+    /// "synced tables" of fixtures/team-leave.json. Local-only tables
+    /// (`electric_offsets`, outboxes) are never listed.
+    public static let shapeTables = [
+        "teams", "boards", "issues", "labels", "issue_labels", "users", "team_members", "team_invites",
+        "comments", "attachments", "notifications", "issue_events", "issue_subscribers", "issue_statuses",
+        "devices", "device_worktrees", "issue_relations", "issue_drafts", "sessions", "session_issues",
+        "messages", "pull_requests", "pull_request_issues", "session_reads", "agents", "events", "prompts",
+        "apps", "app_versions", "app_records", "pull_request_checks", "skills", "composer_drafts",
+        "ci_runs", "ci_jobs", "sidebar_layout", "repositories", "merge_trains", "merge_train_events",
+    ]
+
+    /// #FEED-328 (team-leave.json): after the viewer's own leave succeeded,
+    /// drop the team from this account's store in ONE write, so it leaves the
+    /// team list, the switcher and Needs you at once; the caller then
+    /// `restartPipeline`s so the rotated shapes re-snapshot it out for good.
+    public func dropLeftTeam(accountId: String, teamId: String) async throws {
+        let pool = try db.pool(forAccountId: accountId)
+        try await pool.write { db in
+            let tables = try Self.shapeTables.filter { try db.tableExists($0) }.map {
+                TeamLeave.SyncedTable(name: $0, columns: try db.columns(in: $0).map(\.name))
+            }
+            for drop in teamLeaveDrops(tables: tables) {
+                try db.execute(sql: "DELETE FROM \(drop.table) WHERE \(drop.column) = ?", arguments: [teamId])
+            }
+        }
+    }
+
     // MARK: - Wake / connectivity kicks (EXP-264, EXP-656)
 
     /// The scene left the foreground: PARK, immediately (EXP-656). Every
@@ -650,6 +680,7 @@ public final class SyncManager: @unchecked Sendable {
         token: @escaping @Sendable () -> String?,
         session: URLSession
     ) -> Task<Void, Never> {
+        assert(Self.shapeTables.contains(table), "\(table) missing from SyncManager.shapeTables (#FEED-328)")
         let client = ShapeClient<T>(
             shapeName: name,
             urlPath: path,
