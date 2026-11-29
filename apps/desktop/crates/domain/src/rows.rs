@@ -963,6 +963,10 @@ pub struct SessionRow {
     /// reads it back). `None` on a server older than #EXP-1730.
     #[serde(default, deserialize_with = "tolerant_opt_json")]
     pub digest: Option<serde_json::Value>,
+    /// #EXP-2231 (device-sandbox.json): runs in its device's sandbox,
+    /// decided at its start (absent = false).
+    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
+    pub sandboxed: bool,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
@@ -2028,6 +2032,14 @@ pub struct DeviceRow {
     /// fills `runner-settings.json` `defaults`). Parsed by `domain::ci_run`.
     #[serde(default, deserialize_with = "tolerant_opt_json")]
     pub runner: Option<serde_json::Value>,
+    /// #EXP-2231 (device-sandbox.json): teammates' sessions here run in the
+    /// sandbox (absent = off). Read through [`crate::device_sandbox`].
+    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
+    pub sandbox: bool,
+    /// #EXP-2231 `text[]`: the owner's allowed LAN `host:port` entries
+    /// (absent = none).
+    #[serde(default, deserialize_with = "tolerant_id_list")]
+    pub sandbox_hosts: Vec<String>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]

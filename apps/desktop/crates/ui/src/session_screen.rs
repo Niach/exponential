@@ -377,16 +377,24 @@ impl SessionScreenView {
             let state = domain::session_tree::session_state(row);
             crate::run_rows::run_mark(crate::run_rows::run_agent(row.cli.as_deref()), state, cx)
         });
+        // #EXP-2231 (device-sandbox.json): a sandboxed session says so, with
+        // its device, after the title.
+        let chip = crate::device_sandbox::row_session_chip(row.as_ref(), crate::device_sandbox::narrow(window), cx);
         let title: AnyElement = match card {
-            Some(card) => div()
+            Some(card) => h_flex()
                 .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .child(div()
                 .min_w_0()
                 .truncate()
                 .text_size(px(crate::work_header::TITLE_SIZE))
                 .line_height(px(crate::work_header::TITLE_LINE))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(theme.foreground)
-                .child(SharedString::from(card.name))
+                .child(SharedString::from(card.name)))
+                .children(chip)
                 .into_any_element(),
             None => div()
                 .flex_1()

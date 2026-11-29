@@ -1439,10 +1439,17 @@
         "shot": "sg_device-sandbox",
         "lane": "styleguide"
       },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "specimen:device-sandbox"
+        },
+        "anchorDelayMs": 1500
+      },
       "notes": {
         "web": "The DEV-ONLY `?dev=device-sandbox`: the fixture's states side by side (live: Device settings of a server, the Devices page cards, the device pickers, the session header).",
         "web-mobile": "Inherits web.",
-        "desktop": "#EXP-2231: the web draft first; the desktop copies it once approved.",
+        "desktop": "The DEV-ONLY `EXP_DEV_SCREEN=specimen:device-sandbox`: the web specimen state for state (the REAL Sandbox group, writes kept local).",
         "ios": "#EXP-2231: the web draft first; iOS copies it once approved.",
         "android": "#EXP-2231: the web draft first; Android copies it once approved."
       }

@@ -485,7 +485,7 @@ impl McpServerDialogView {
         self.error = shot.error.map(SharedString::from);
         self.attempted = shot.attempted;
         self.busy = shot.busy;
-        let device = |id: &str, name: &str, icon: &str, server: bool| DevicePickerDevice { id: id.into(), name: name.into(), icon: Some(icon.into()), server, description: None, disabled: false };
+        let device = |id: &str, name: &str, icon: &str, server: bool| DevicePickerDevice { id: id.into(), name: name.into(), icon: Some(icon.into()), server, description: None, disabled: false, badge: None };
         self.shot_devices = vec![device("d1", "studio-mac", "laptop", false), device("d2", "build-server", "server", true)];
         cx.notify();
     }
@@ -662,6 +662,7 @@ impl McpServerDialogView {
             server: true,
             description: None,
             disabled: false,
+            badge: None,
         }];
         if let Some(store) = sync::Store::try_global(cx) {
             for row in store.collections().devices.read(cx).iter() {
@@ -676,11 +677,12 @@ impl McpServerDialogView {
                     server: kind == "server",
                     description: None,
                     disabled: false,
+                    badge: None,
                 });
             }
         }
         #[cfg(test)]
-        rows.extend(self.shot_devices.iter().map(|d| DevicePickerDevice { id: d.id.clone(), name: d.name.clone(), icon: d.icon.clone(), server: d.server, description: None, disabled: false }));
+        rows.extend(self.shot_devices.iter().map(|d| DevicePickerDevice { id: d.id.clone(), name: d.name.clone(), icon: d.icon.clone(), server: d.server, description: None, disabled: false, badge: None }));
         if let Some(current) = self.initial_device.as_ref().filter(|d| !rows.iter().any(|r| r.id == d.id)) {
             rows.push(DevicePickerDevice {
                 id: current.id.clone(),
@@ -689,6 +691,7 @@ impl McpServerDialogView {
                 server: current.kind == "server",
                 description: None,
                 disabled: false,
+                badge: None,
             });
         }
         rows.into_iter().map(|r| json!({"label": r.name, "value": r.id, "icon": crate::icons::device_icon_name(r.icon.as_deref(), r.server)})).collect()

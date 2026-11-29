@@ -429,6 +429,7 @@ pub(crate) fn device_picker_control(
                 id: row.id,
                 description: row.description,
                 disabled: row.disabled,
+                badge: None,
             }
         })
         .collect();

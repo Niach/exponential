@@ -4053,6 +4053,8 @@ impl SessionChatScreenView {
             let _span = tracing::trace_span!("header.waiting").entered();
             crate::waiting_cards::header_chips(&cards, on_waiting, cx)
         };
+        // #EXP-2231 (device-sandbox.json): a sandboxed root says so, with its device.
+        let sandbox_chip = crate::device_sandbox::row_session_chip(Some(&model.root), crate::device_sandbox::narrow(window), cx);
         let lead_span = tracing::trace_span!("header.lead").entered();
         let (avatar, title, trailing, menu, agent) = match conversation_agent(model) {
             // An agent's (the Assistant's) conversation: its disc, its NAME,
@@ -4067,13 +4069,13 @@ impl SessionChatScreenView {
                 let menu = crate::agent_screen::agent_header_menu(agent_id, on_settings, link, cx);
                 let avatar = crate::agent_screen::agent_header_disc(agent.as_ref(), cx);
                 let marks = domain::chats::chat_marks(model.root.shared, model.root.seal_epoch);
-                let title = title_row(&name, &marks, cx).id("chat-title").into_any_element();
+                let title = title_row(&name, &marks, cx).children(sandbox_chip).id("chat-title").into_any_element();
                 (avatar, title, merge.into_iter().chain(call).chain(add).collect::<Vec<_>>(), menu, agent)
             }
             // EXP-1316: a chat's title is derived, plain text (no rename).
             None => {
                 let marks = domain::chats::chat_marks(model.root.shared, model.root.seal_epoch);
-                let title = title_row(&model.view.title, &marks, cx).id("chat-title").into_any_element();
+                let title = title_row(&model.view.title, &marks, cx).children(sandbox_chip).id("chat-title").into_any_element();
                 (chat_header_lead(model, waiting_item.is_some(), cx), title, merge.into_iter().collect::<Vec<_>>(), guide_menu(model, self.menu_target(None, cx), cx), None)
             }
         };
