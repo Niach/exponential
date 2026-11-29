@@ -8,6 +8,11 @@ name: glitchtip-symbols
 # Publishes nothing. GitHub-hosted like the release builds (#EXP-2151), so a
 # Linux desktop release up to 0.14.183 (built on the Mint, another checkout
 # path in its debug info) no longer matches.
+# android (#ERR-24): no rebuild (R8 output is not reproducible): the R8
+# mapping comes out of the tag's own build-android artifact (the AAB's
+# BUNDLE-METADATA proguard.map) and goes up under the ProGuard UUID that
+# build baked in (`SENTRY_PROGUARD_UUID:` in its log), checked against the
+# artifact's APK dex first.
 
 on:
   workflow_dispatch:
@@ -18,10 +23,15 @@ on:
         options:
           - desktop-linux
           - ede
+          - android
       tag:
-        description: The release tag (desktop-v0.14.149, ede-v0.2.18)
+        description: The release tag (desktop-v0.14.149, ede-v0.2.18, android-v0.14.161)
         type: string
         required: true
+      proguard_uuid:
+        description: android only, the build's SENTRY_PROGUARD_UUID (from its build-android log)
+        type: string
+        required: false
 
 jobs:
   desktop-linux:
@@ -173,3 +183,44 @@ jobs:
         run: |
           echo "::error::no symbols for (the rebuild does not reproduce the shipped build-id): $MISMATCH"
           exit 1
+
+  android:
+    if: inputs.product == 'android'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag's build-android artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-android.yml --branch "$TAG" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          [ -n "$run" ] || { echo "::error::no successful build-android run for $TAG"; exit 1; }
+          echo "build-android run $run"
+          mkdir -p "$RUNNER_TEMP/a"
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "android-${TAG#android-v}" --dir "$RUNNER_TEMP/a"
+          ls -la "$RUNNER_TEMP/a"
+      - name: Mapping + UUID check
+        env:
+          UUID: ${{ inputs.proguard_uuid }}
+        run: |
+          set -euo pipefail
+          [[ "$UUID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] \
+            || { echo "::error::proguard_uuid must be the build's lowercase SENTRY_PROGUARD_UUID"; exit 1; }
+          cd "$RUNNER_TEMP/a"
+          unzip -p exponential-production-release-*.aab BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map > mapping.txt
+          grep -m1 '^# pg_map_id:' mapping.txt
+          mkdir dex && unzip -q exponential-production-release-*.apk 'classes*.dex' -d dex
+          grep -lqaF "$UUID" dex/*.dex || { echo "::error::$UUID is not in the APK: not this build's ProGuard UUID"; exit 1; }
+      - name: Upload to GlitchTip
+        env:
+          GLITCHTIP_STRICT: 1
+          UUID: ${{ inputs.proguard_uuid }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: .github/scripts/glitchtip-debug-files.sh android --proguard "$UUID" "$RUNNER_TEMP/a/mapping.txt"
