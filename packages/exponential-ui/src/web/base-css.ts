@@ -679,4 +679,5 @@ ${SHIMMER_CSS}
 .xui-surface[data-xui-motion="reduce"] *,.xui-surface[data-xui-motion="reduce"] *::after{animation-duration:0ms !important;animation-delay:0ms !important;animation-iteration-count:1 !important;transition-duration:0ms !important}
 ${REDUCED_EXTRA.replace(/\.xui-surface /g, `.xui-surface[data-xui-motion="reduce"] `)}
 ${INLINE_OVERLAYS_CSS}
+.xui-codeblock-pre,.xui-codeblock-pre>code,.xui-log-rows,.xui-Markdown-code,.xui-Markdown-codeBlock,.xui-Select-item[data-mono],.xui-Markdown-chipIdent{font-variant-ligatures:none}
 @layer xui-part{.xui-Markdown-quote{border-top-width:0;border-right-width:0;border-bottom-width:0;padding-right:0}.xui-md>:is(ul,ol):first-child>li:first-child{margin-top:0}.xui-md>:is(ul,ol):last-child>li:last-child{margin-bottom:0}}`
