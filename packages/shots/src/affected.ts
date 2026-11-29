@@ -1088,7 +1088,7 @@ function trimSlash(path: string): string {
 
 /** The route file for a view's URL plus every layout it renders inside. */
 function routeChain(route: string, routes: Map<string, RouteEntry>): string[] {
-  const wanted = trimSlash(route.split(`?`)[0]!)
+  const wanted = trimSlash(route.split(/[?#]/)[0]!)
   let entry: RouteEntry | undefined
   for (const [key, candidate] of routes) {
     if (key.startsWith(`@`)) continue
@@ -1114,10 +1114,14 @@ function routeChain(route: string, routes: Map<string, RouteEntry>): string[] {
   return chain
 }
 
-/** Segment-wise match where a `$param` in the route tree eats any one segment. */
+/** Segment-wise match where a `$param` in the route tree eats any one
+ *  segment and a trailing splat (`$`) one or more. */
 function routeMatches(pattern: string, route: string): boolean {
   const a = pattern.split(`/`)
   const b = route.split(`/`)
+  if (a[a.length - 1] === `$` && b.length >= a.length) {
+    return a.slice(0, -1).every((segment, index) => segment.startsWith(`$`) || segment === b[index])
+  }
   if (a.length !== b.length) return false
   return a.every((segment, index) => segment.startsWith(`$`) || segment === b[index])
 }

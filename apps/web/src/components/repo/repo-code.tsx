@@ -65,7 +65,7 @@ export function useCodeRefs(repositoryId: string | null): CodeRefs | null {
 
 /** One read, keyed: the value for `key` once loaded, `undefined` while
  *  loading (a failed read = null + a toast). */
-function useRead<T>(key: string | null, load: () => Promise<T>, thing: string): T | null | undefined {
+function useRead<T>(key: string | null, load: () => Promise<T | null>, thing: string): T | null | undefined {
   const [state, setState] = useState<{ key: string; value: T | null } | null>(null)
   const loadRef = useRef(load)
   loadRef.current = load
@@ -263,13 +263,15 @@ export function RepoCodeTab({
         open(`blame`, route.ref, route.path, route.selection)
       }
     }
-    window.addEventListener(`keydown`, onKey)
-    return () => window.removeEventListener(`keydown`, onKey)
+    // Capture: the SearchList's field keeps Esc to itself otherwise.
+    window.addEventListener(`keydown`, onKey, true)
+    return () => window.removeEventListener(`keydown`, onKey, true)
   }, [route, commitSha, open, back])
 
   const onAction = (event: SurfaceActionEvent) => {
     const context = (key: string) => (typeof event.context[key] === `string` ? (event.context[key] as string) : null)
-    const value = typeof event.payload?.value === `string` ? event.payload.value : null
+    // A press carries its value in the context, a pick in the payload.
+    const value = typeof event.payload?.value === `string` ? event.payload.value : context(`value`)
     switch (event.name) {
       case CODE_VIEW_EVENTS.ref:
         if (value && value !== route.ref) open(route.kind === `find` ? `find` : route.kind, value, route.path)
