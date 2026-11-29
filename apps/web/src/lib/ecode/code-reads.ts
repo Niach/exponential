@@ -1,0 +1,367 @@
+// #EXP-2225 (#EXP-2173 Phase 3): the Code tab's reads, provider-neutral.
+// tRPC `repositories.refs / tree / blob / readme / lastCommits / log /
+// blame / files` and the raw endpoint (`/api/repos/:id/raw/:ref/*path`)
+// call ONLY this; it calls the forge (`forgeFor`: GitHub via the App,
+// eCode's packs, #EXP-2226).
+//
+// - Access: member-only (`resolveTeamAccess`, read) on every call, cached
+//   or not.
+// - Caches: a ref → commit sha for 30 s; everything after it is keyed by
+//   an object sha (or a commit sha + path) and never changes: trees, blobs
+//   (by blob sha), last commits (by the folder's TREE sha), blame, history.
+// - Per-member rate limit on what reaches the forge (cache hits are free).
+import { TRPCError } from "@trpc/server"
+import { resolveTeamAccess } from "@/lib/auth/access"
+import { isGithubRateLimited } from "@/lib/integrations/github-client"
+import { TokenBucketLimiter } from "@/lib/widget/rate-limit"
+import { CodeCache, jsonBytes } from "@/lib/ecode/code-cache"
+import { classifyBlob, normalizeCodePath, rawUrlOf, safeImageType } from "@/lib/ecode/code-blob"
+import {
+  CODE_TEXT_MAX_BYTES,
+  type CodeBlame,
+  type CodeBlob,
+  type CodeFiles,
+  type CodeLastCommits,
+  type CodeLog,
+  type CodeRefs,
+  type CodeTree,
+  type ForgeBlob,
+  type ObjectSha,
+} from "@/lib/ecode/code-types"
+import { forgeFor, ForgeError, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
+
+/** The repository row a code read needs. */
+export interface CodeRepoRow {
+  id: string
+  teamId: string
+  provider: string | null
+  fullName: string
+  installationId: number | null
+}
+
+interface Deps {
+  loadRepo(repositoryId: string): Promise<CodeRepoRow>
+  assertMember(userId: string, teamId: string): Promise<void>
+  token(repo: CodeRepoRow): Promise<string | null>
+}
+
+const defaultDeps: Deps = {
+  async loadRepo(repositoryId) {
+    const { loadRepository } = await import(`@/lib/trpc/repositories`)
+    return loadRepository(repositoryId)
+  },
+  async assertMember(userId, teamId) {
+    await resolveTeamAccess(userId, teamId, `read`)
+  },
+  async token(repo) {
+    const { resolveGatedRepoToken } = await import(`@/lib/trpc/repositories`)
+    return resolveGatedRepoToken(repo)
+  },
+}
+let deps: Deps = defaultDeps
+
+export const REF_TTL_MS = 30_000
+const SHA_RE = /^[0-9a-f]{40}([0-9a-f]{24})?$/
+
+// Forge calls per member: a burst of 600, 1 per second sustained.
+let limiter = new TokenBucketLimiter({ capacity: 600, refillPerHour: 3_600, maxEntries: 10_000 })
+
+const refShas = new CodeCache<ObjectSha | null>({ maxBytes: 2 * 1024 * 1024, size: () => 120 })
+const refLists = new CodeCache<CodeRefs>({ maxBytes: 8 * 1024 * 1024, size: jsonBytes })
+const trees = new CodeCache<CodeTree | null>({ maxBytes: 64 * 1024 * 1024, size: (t) => (t ? jsonBytes(t) : 64) })
+const fileLists = new CodeCache<CodeFiles>({ maxBytes: 64 * 1024 * 1024, size: jsonBytes })
+const blobs = new CodeCache<ForgeBlob>({
+  maxBytes: 128 * 1024 * 1024,
+  maxEntryBytes: 8 * 1024 * 1024,
+  size: (b) => b.bytes.length + 64,
+})
+const lastCommitsByTree = new CodeCache<CodeLastCommits>({ maxBytes: 32 * 1024 * 1024, size: jsonBytes })
+const blames = new CodeCache<CodeBlame | null>({ maxBytes: 32 * 1024 * 1024, size: (b) => (b ? jsonBytes(b) : 64) })
+const logs = new CodeCache<CodeLog>({ maxBytes: 16 * 1024 * 1024, size: jsonBytes })
+
+/** Tests: stub the repo row, the membership gate and the token. */
+export function setCodeReadsDepsForTests(next: Partial<Deps> | null): void {
+  deps = next ? { ...defaultDeps, ...next } : defaultDeps
+}
+
+/** Tests: forget every cache and rate-limit bucket. */
+export function resetCodeReadsForTests(): void {
+  for (const cache of [refShas, refLists, trees, fileLists, blobs, lastCommitsByTree, blames, logs]) cache.clear()
+  limiter = new TokenBucketLimiter({ capacity: 600, refillPerHour: 3_600, maxEntries: 10_000 })
+}
+
+/** Tests: the limiter (a smaller burst). */
+export function setCodeReadsLimiterForTests(next: TokenBucketLimiter | null): void {
+  limiter = next ?? new TokenBucketLimiter({ capacity: 600, refillPerHour: 3_600, maxEntries: 10_000 })
+}
+
+/** A forge refusal as the API's error. */
+export function codeReadError(err: unknown): unknown {
+  if (err instanceof TRPCError) return err
+  if (isGithubRateLimited(err)) return new TRPCError({ code: `TOO_MANY_REQUESTS`, message: err.message })
+  if (err instanceof ForgeError) {
+    const code: TRPCError[`code`] =
+      err.status === 404
+        ? `NOT_FOUND`
+        : err.status === 403 || err.status === 401
+          ? `FORBIDDEN`
+          : err.status === 413
+            ? `PAYLOAD_TOO_LARGE`
+            : err.status === 501 || err.reason === `unsupported`
+              ? `NOT_IMPLEMENTED`
+              : err.status === 429
+                ? `TOO_MANY_REQUESTS`
+                : `BAD_GATEWAY`
+    return new TRPCError({ code, message: err.message })
+  }
+  return err
+}
+
+/** One member's view of one repo: gated, with the forge behind it. */
+interface Ctx {
+  row: CodeRepoRow
+  userId: string
+  /** The forge and its repo (token resolved once, on the first miss). */
+  forge(): Promise<{ forge: Forge; repo: ForgeRepo }>
+}
+
+async function open(userId: string, repositoryId: string): Promise<Ctx> {
+  const row = await deps.loadRepo(repositoryId)
+  await deps.assertMember(userId, row.teamId)
+  let resolved: Promise<{ forge: Forge; repo: ForgeRepo }> | null = null
+  return {
+    row,
+    userId,
+    forge() {
+      const take = limiter.tryTake(userId)
+      if (!take.ok) {
+        throw new TRPCError({ code: `TOO_MANY_REQUESTS`, message: `Too many code reads. Retry in ${take.retryAfterSeconds}s.` })
+      }
+      resolved ??= (async () => {
+        const repo: ForgeRepo = {
+          id: row.id,
+          fullName: row.fullName,
+          provider: (row.provider ?? `github`) as ForgeRepo[`provider`],
+          installationId: row.installationId,
+          token: row.provider === `ecode` ? undefined : await deps.token(row),
+        }
+        return { forge: await forgeFor(repo), repo }
+      })()
+      return resolved
+    },
+  }
+}
+
+async function guarded<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (err) {
+    throw codeReadError(err)
+  }
+}
+
+function pathOf(raw: string): string {
+  const path = normalizeCodePath(raw)
+  if (path === null) throw new TRPCError({ code: `BAD_REQUEST`, message: `Invalid path` })
+  return path
+}
+
+/** A ref (branch, tag, sha) → its commit; NOT_FOUND when none. */
+async function commitOf(ctx: Ctx, ref: string): Promise<ObjectSha> {
+  const wanted = ref.trim()
+  if (!wanted || wanted.length > 255) throw new TRPCError({ code: `BAD_REQUEST`, message: `Invalid ref` })
+  if (SHA_RE.test(wanted)) return wanted
+  const key = `${ctx.row.id}|${wanted}`
+  let sha = refShas.get(key)
+  if (sha === undefined) {
+    const { forge, repo } = await ctx.forge()
+    sha = await forge.resolveRef(repo, wanted)
+    refShas.set(key, sha, REF_TTL_MS)
+  }
+  if (!sha) throw new TRPCError({ code: `NOT_FOUND`, message: `No branch, tag or commit ${wanted}` })
+  return sha
+}
+
+async function treeAt(ctx: Ctx, commit: ObjectSha, path: string): Promise<CodeTree | null> {
+  const key = `${ctx.row.id}|${commit}|${path}`
+  const cached = trees.get(key)
+  if (cached !== undefined) return cached
+  const { forge, repo } = await ctx.forge()
+  const tree = await forge.tree(repo, { commit, path })
+  trees.set(key, tree)
+  return tree
+}
+
+function parentOf(path: string): { dir: string; name: string } {
+  const at = path.lastIndexOf(`/`)
+  return at < 0 ? { dir: ``, name: path } : { dir: path.slice(0, at), name: path.slice(at + 1) }
+}
+
+/** The tree entry of a file, null = no such file (or a folder). */
+async function fileEntry(ctx: Ctx, commit: ObjectSha, path: string) {
+  if (!path) return null
+  const { dir, name } = parentOf(path)
+  const parent = await treeAt(ctx, commit, dir)
+  const entry = parent?.entries.find((e) => e.name === name)
+  return entry && (entry.kind === `file` || entry.kind === `symlink`) ? entry : null
+}
+
+async function bytesOf(ctx: Ctx, commit: ObjectSha, path: string, entry: { sha: string; size: number | null }): Promise<ForgeBlob | null> {
+  const key = `${ctx.row.id}|${entry.sha}`
+  const cached = blobs.get(key)
+  if (cached) return cached
+  const { forge, repo } = await ctx.forge()
+  const blob = await forge.blob(repo, { commit, path, sha: entry.sha, size: entry.size })
+  if (blob) blobs.set(key, { ...blob, sha: blob.sha || entry.sha })
+  return blob
+}
+
+async function viewOf(ctx: Ctx, commit: ObjectSha, path: string): Promise<CodeBlob | null> {
+  const entry = await fileEntry(ctx, commit, path)
+  if (!entry) return null
+  const base = {
+    commit,
+    path,
+    sha: entry.sha,
+    size: entry.size ?? 0,
+    rawUrl: rawUrlOf(ctx.row.id, commit, path),
+    downloadUrl: rawUrlOf(ctx.row.id, commit, path, true),
+  }
+  // Above 1 MB nothing is shown inline but a safe image: no fetch needed.
+  if (entry.size != null && entry.size > CODE_TEXT_MAX_BYTES) {
+    const image = safeImageType(path)
+    return image ? { ...base, kind: `image`, mime: image } : { ...base, kind: `too_large`, lines: null }
+  }
+  const blob = await bytesOf(ctx, commit, path, entry)
+  if (!blob) return null
+  return classifyBlob({ ...base, size: entry.size ?? blob.size }, blob)
+}
+
+// ── the reads ─────────────────────────────────────────────────────────────
+
+type At = { repositoryId: string; ref: string; path?: string }
+
+export function codeRefs(userId: string, input: { repositoryId: string }): Promise<CodeRefs> {
+  return guarded(async () => {
+    const ctx = await open(userId, input.repositoryId)
+    const cached = refLists.get(ctx.row.id)
+    if (cached) return cached
+    const { forge, repo } = await ctx.forge()
+    const refs = await forge.refs(repo)
+    refLists.set(ctx.row.id, refs, REF_TTL_MS)
+    return refs
+  })
+}
+
+export function codeTree(userId: string, input: At): Promise<CodeTree | null> {
+  return guarded(async () => {
+    const ctx = await open(userId, input.repositoryId)
+    return treeAt(ctx, await commitOf(ctx, input.ref), pathOf(input.path ?? ``))
+  })
+}
+
+export function codeBlob(userId: string, input: At): Promise<CodeBlob | null> {
+  return guarded(async () => {
+    const ctx = await open(userId, input.repositoryId)
+    return viewOf(ctx, await commitOf(ctx, input.ref), pathOf(input.path ?? ``))
+  })
+}
+
+const README_RE = /^readme(\.(md|markdown|mdx|txt|rst|adoc|org))?$/i
+const readmeRank = (name: string) => (/\.(md|markdown|mdx)$/i.test(name) ? 0 : /^readme$/i.test(name) ? 1 : 2)
+
+/** The folder's README (GitHub's pick: Markdown first), null = none. */
+export function codeReadme(userId: string, input: At): Promise<CodeBlob | null> {
+  return guarded(async () => {
+    const ctx = await open(userId, input.repositoryId)
+    const commit = await commitOf(ctx, input.ref)
+    const dir = pathOf(input.path ?? ``)
+    const tree = await treeAt(ctx, commit, dir)
+    const readme = tree?.entries
+      .filter((e) => e.kind === `file` && README_RE.test(e.name))
+      .sort((a, b) => readmeRank(a.name) - readmeRank(b.name))[0]
+    return readme ? viewOf(ctx, commit, readme.path) : null
+  })
+}
+
+/** The last commit per entry of one folder: cached by the folder's tree sha. */
+export function codeLastCommits(userId: string, input: At): Promise<CodeLastCommits | null> {
+  return guarded(async () => {
+    const ctx = await open(userId, input.repositoryId)
+    const commit = await commitOf(ctx, input.ref)
+    const path = pathOf(input.path ?? ``)
+    const tree = await treeAt(ctx, commit, path)
+    if (!tree) return null
+    const key = `${ctx.row.id}|${path}|${tree.sha}`
+    const cached = lastCommitsByTree.get(key)
+    if (cached) return { ...cached, commit }
+    const { forge, repo } = await ctx.forge()
+    const answer = await forge.lastCommits(repo, { commit, path, entries: tree.entries.map((e) => e.name) })
+    lastCommitsByTree.set(key, answer)
+    return answer
+  })
+}
+
+export function codeLog(userId: string, input: At & { cursor?: string | null; limit?: number }): Promise<CodeLog> {
+  return guarded(async () => {
+    const ctx = await open(userId, input.repositoryId)
+    const commit = await commitOf(ctx, input.ref)
+    const path = pathOf(input.path ?? ``)
+    const limit = Math.max(1, Math.min(100, input.limit ?? 30))
+    const key = `${ctx.row.id}|${commit}|${path}|${input.cursor ?? ``}|${limit}`
+    const cached = logs.get(key)
+    if (cached) return cached
+    const { forge, repo } = await ctx.forge()
+    const log = await forge.log(repo, { commit, path, cursor: input.cursor ?? null, limit })
+    logs.set(key, log)
+    return log
+  })
+}
+
+export function codeBlame(userId: string, input: At): Promise<CodeBlame | null> {
+  return guarded(async () => {
+    const ctx = await open(userId, input.repositoryId)
+    const commit = await commitOf(ctx, input.ref)
+    const path = pathOf(input.path ?? ``)
+    if (!path) return null
+    const key = `${ctx.row.id}|${commit}|${path}`
+    const cached = blames.get(key)
+    if (cached !== undefined) return cached
+    const { forge, repo } = await ctx.forge()
+    const blame = await forge.blame(repo, { commit, path })
+    blames.set(key, blame)
+    return blame
+  })
+}
+
+export function codeFiles(userId: string, input: { repositoryId: string; ref: string }): Promise<CodeFiles> {
+  return guarded(async () => {
+    const ctx = await open(userId, input.repositoryId)
+    const commit = await commitOf(ctx, input.ref)
+    const key = `${ctx.row.id}|${commit}`
+    const cached = fileLists.get(key)
+    if (cached) return cached
+    const { forge, repo } = await ctx.forge()
+    const files = await forge.listPaths(repo, { commit })
+    fileLists.set(key, files)
+    return files
+  })
+}
+
+/** The raw endpoint's bytes, null = no such file. `immutable` = the ref
+ *  named a commit sha. */
+export function codeRaw(
+  userId: string,
+  input: { repositoryId: string; ref: string; path: string }
+): Promise<{ path: string; commit: ObjectSha; bytes: Uint8Array; immutable: boolean } | null> {
+  return guarded(async () => {
+    const ctx = await open(userId, input.repositoryId)
+    const commit = await commitOf(ctx, input.ref)
+    const path = pathOf(input.path)
+    const entry = await fileEntry(ctx, commit, path)
+    if (!entry) return null
+    const blob = await bytesOf(ctx, commit, path, entry)
+    if (!blob) return null
+    return { path, commit, bytes: blob.bytes, immutable: SHA_RE.test(input.ref.trim()) }
+  })
+}

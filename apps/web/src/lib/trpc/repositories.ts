@@ -637,6 +637,13 @@ function clientRepository<T extends { providerConfig?: unknown }>(
   return { ...rest, installationId: installationIdOf(providerConfig) }
 }
 
+/** A Code tab read's place: a ref (branch, tag, sha) and a repo path ('' = root). */
+const codeAt = z.object({
+  repositoryId: z.string().uuid(),
+  ref: z.string().min(1).max(255),
+  path: z.string().max(4096).optional(),
+})
+
 export const repositoriesRouter = router({
   // Member-readable: the team's repos + the boards each one backs (for the
   // settings "in use by" chips and mobile pickers).
@@ -987,6 +994,40 @@ export const repositoriesRouter = router({
       const row = await createEcodeRepository(ctx.session.user.id, input)
       return { repository: clientRepository(row) }
     }),
+
+  // ── #EXP-2225 / #EXP-2226: the Code tab (member-readable, both forges;
+  // lib/ecode/code-reads.ts gates, caches and rate-limits every read) ──
+  refs: authedProcedure
+    .input(z.object({ repositoryId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeRefs(ctx.session.user.id, input)),
+
+  tree: authedProcedure
+    .input(codeAt)
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeTree(ctx.session.user.id, input)),
+
+  blob: authedProcedure
+    .input(codeAt)
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeBlob(ctx.session.user.id, input)),
+
+  readme: authedProcedure
+    .input(codeAt)
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeReadme(ctx.session.user.id, input)),
+
+  lastCommits: authedProcedure
+    .input(codeAt)
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeLastCommits(ctx.session.user.id, input)),
+
+  log: authedProcedure
+    .input(codeAt.extend({ cursor: z.string().max(400).nullish(), limit: z.number().int().min(1).max(100).optional() }))
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeLog(ctx.session.user.id, input)),
+
+  blame: authedProcedure
+    .input(codeAt)
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeBlame(ctx.session.user.id, input)),
+
+  files: authedProcedure
+    .input(z.object({ repositoryId: z.string().uuid(), ref: z.string().min(1).max(255) }))
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeFiles(ctx.session.user.id, input)),
 
   // #EXP-1616: the repo page's Settings tab (member-readable).
   settings: authedProcedure

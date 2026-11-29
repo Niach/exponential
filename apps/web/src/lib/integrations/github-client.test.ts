@@ -77,6 +77,21 @@ describe(`githubFetch conditional requests`, () => {
     expect(fake.calls[1]!.headers[`if-none-match`]).toBe(`"e"`)
   })
 
+  it(`#EXP-2225: keys the ETag by media type and never keeps a raw body`, async () => {
+    const fake = fakeFetch([
+      { status: 200, body: `{"type":"file"}`, headers: { etag: `"j"` } },
+      { status: 200, body: `raw bytes`, headers: { etag: `"r"` } },
+      { status: 200, body: `raw bytes`, headers: { etag: `"r"` } },
+    ])
+    const url = `/repos/a/b/contents/x.bin?ref=main`
+    await githubFetch(url, auth(`tok`), deps(fake.fetch))
+    const raw = { headers: { ...auth(`tok`).headers, accept: `application/vnd.github.raw+json` } }
+    await githubFetch(url, raw, deps(fake.fetch))
+    await githubFetch(url, raw, deps(fake.fetch))
+    expect(fake.calls[1]!.headers[`if-none-match`]).toBeUndefined()
+    expect(fake.calls[2]!.headers[`if-none-match`]).toBeUndefined()
+  })
+
   it(`never makes a write conditional`, async () => {
     const fake = fakeFetch([
       { status: 200, body: `{}`, headers: { etag: `"w"` } },

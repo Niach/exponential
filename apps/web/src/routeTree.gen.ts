@@ -196,6 +196,7 @@ import { Route as TTeamSlugSettingsPromptsNewRouteImport } from './routes/t/$tea
 import { Route as TTeamSlugSettingsSkillsIndexRouteImport } from './routes/t/$teamSlug/settings/skills/index'
 import { Route as TTeamSlugSettingsSkillsSkillIdRouteImport } from './routes/t/$teamSlug/settings/skills/$skillId'
 import { Route as TTeamSlugSettingsSkillsNewRouteImport } from './routes/t/$teamSlug/settings/skills/new'
+import { Route as ApiReposRepositoryIdRawRefSplatRouteImport } from './routes/api/repos/$repositoryId/raw/$ref/$'
 import { Route as TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRouteImport } from './routes/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
 import { Route as TTeamSlugReposNamePullsNumberRouteImport } from './routes/t/$teamSlug/repos/$name_.pulls.$number'
 import { Route as TTeamSlugSessionsSessionIdPlanMessageIdRouteImport } from './routes/t/$teamSlug/sessions/$sessionId_.plan.$messageId'
@@ -1188,6 +1189,12 @@ const TTeamSlugSettingsSkillsNewRoute =
     path: '/skills/new',
     getParentRoute: () => TTeamSlugSettingsRouteRoute,
   } as any)
+const ApiReposRepositoryIdRawRefSplatRoute =
+  ApiReposRepositoryIdRawRefSplatRouteImport.update({
+    id: '/api/repos/$repositoryId/raw/$ref/$',
+    path: '/api/repos/$repositoryId/raw/$ref/$',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute =
   TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRouteImport.update({
     id: '/boards/$boardSlug/issues/$issueIdentifier',
@@ -1393,6 +1400,7 @@ export interface FileRoutesByFullPath {
   '/t/$teamSlug/settings/boards/': typeof TTeamSlugSettingsBoardsIndexRoute
   '/t/$teamSlug/settings/prompts/': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills/': typeof TTeamSlugSettingsSkillsIndexRoute
+  '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
   '/t/$teamSlug/repos/$name/pulls/$number': typeof TTeamSlugReposNamePullsNumberRoute
   '/t/$teamSlug/sessions/$sessionId/plan/$messageId': typeof TTeamSlugSessionsSessionIdPlanMessageIdRoute
@@ -1579,6 +1587,7 @@ export interface FileRoutesByTo {
   '/t/$teamSlug/settings/boards': typeof TTeamSlugSettingsBoardsIndexRoute
   '/t/$teamSlug/settings/prompts': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills': typeof TTeamSlugSettingsSkillsIndexRoute
+  '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
   '/t/$teamSlug/repos/$name/pulls/$number': typeof TTeamSlugReposNamePullsNumberRoute
   '/t/$teamSlug/sessions/$sessionId/plan/$messageId': typeof TTeamSlugSessionsSessionIdPlanMessageIdRoute
@@ -1772,6 +1781,7 @@ export interface FileRoutesById {
   '/t/$teamSlug/settings/boards/': typeof TTeamSlugSettingsBoardsIndexRoute
   '/t/$teamSlug/settings/prompts/': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills/': typeof TTeamSlugSettingsSkillsIndexRoute
+  '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
   '/t/$teamSlug/repos/$name_/pulls/$number': typeof TTeamSlugReposNamePullsNumberRoute
   '/t/$teamSlug/sessions/$sessionId_/plan/$messageId': typeof TTeamSlugSessionsSessionIdPlanMessageIdRoute
@@ -1964,6 +1974,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/boards/'
     | '/t/$teamSlug/settings/prompts/'
     | '/t/$teamSlug/settings/skills/'
+    | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
     | '/t/$teamSlug/repos/$name/pulls/$number'
     | '/t/$teamSlug/sessions/$sessionId/plan/$messageId'
@@ -2150,6 +2161,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/boards'
     | '/t/$teamSlug/settings/prompts'
     | '/t/$teamSlug/settings/skills'
+    | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
     | '/t/$teamSlug/repos/$name/pulls/$number'
     | '/t/$teamSlug/sessions/$sessionId/plan/$messageId'
@@ -2342,6 +2354,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/boards/'
     | '/t/$teamSlug/settings/prompts/'
     | '/t/$teamSlug/settings/skills/'
+    | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
     | '/t/$teamSlug/repos/$name_/pulls/$number'
     | '/t/$teamSlug/sessions/$sessionId_/plan/$messageId'
@@ -2451,6 +2464,7 @@ export interface RootRouteChildren {
   ApiTeamsTeamIdSessionFilesRoute: typeof ApiTeamsTeamIdSessionFilesRoute
   Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute
   ApiAppsHooksAppIdNameRoute: typeof ApiAppsHooksAppIdNameRoute
+  ApiReposRepositoryIdRawRefSplatRoute: typeof ApiReposRepositoryIdRawRefSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -3764,6 +3778,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TTeamSlugSettingsSkillsNewRouteImport
       parentRoute: typeof TTeamSlugSettingsRouteRoute
     }
+    '/api/repos/$repositoryId/raw/$ref/$': {
+      id: '/api/repos/$repositoryId/raw/$ref/$'
+      path: '/api/repos/$repositoryId/raw/$ref/$'
+      fullPath: '/api/repos/$repositoryId/raw/$ref/$'
+      preLoaderRoute: typeof ApiReposRepositoryIdRawRefSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': {
       id: '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
       path: '/boards/$boardSlug/issues/$issueIdentifier'
@@ -4146,6 +4167,7 @@ const rootRouteChildren: RootRouteChildren = {
   Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute:
     Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute,
   ApiAppsHooksAppIdNameRoute: ApiAppsHooksAppIdNameRoute,
+  ApiReposRepositoryIdRawRefSplatRoute: ApiReposRepositoryIdRawRefSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
