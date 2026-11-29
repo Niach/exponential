@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { REPO_PAGE_COPY as COPY } from "@exp/domain-contract/repo-page"
+import { REPO_PAGE_COPY as COPY, repoSyncModes, repoSyncNeedsToken, type RepoSyncMode } from "@exp/domain-contract/repo-page"
 import {
   Button,
   DialogFooter,
@@ -23,7 +23,8 @@ const NAME = /^[A-Za-z0-9._-]+$/
 /** #EXP-1616 (repo-page.json `copy.add`): the Exponential side of Add
  *  repository: name, default branch, the optional GitHub mirror, then
  *  Cancel / Create (`repositories.create`, owners). #EXP-2171 `page`: New ›
- *  Repository's hosted tile (`copy.new`): + Description and Run CI (on). */
+ *  Repository's hosted tile (`copy.new`): + Description and Run CI (on);
+ *  #EXP-2176: its Sync with GitHub is the Settings tab's mode pick. */
 export function AddEcodeRepositoryForm({
   teamId,
   onCancel,
@@ -41,8 +42,12 @@ export function AddEcodeRepositoryForm({
   const [branch, setBranch] = useState<string>(`main`)
   const [mirror, setMirror] = useState(false)
   const [mirrorUrl, setMirrorUrl] = useState(``)
+  // #EXP-2176: the page's Sync with GitHub (Off | Mirror to GitHub | Import once).
+  const [syncMode, setSyncMode] = useState<RepoSyncMode>(`none`)
+  const [syncToken, setSyncToken] = useState(``)
   const [pending, setPending] = useState(false)
-  const valid = NAME.test(name) && !name.startsWith(`.`) && !name.endsWith(`.git`) && (!mirror || mirrorUrl.startsWith(`https://`))
+  const syncing = page ? syncMode !== `none` : mirror
+  const valid = NAME.test(name) && !name.startsWith(`.`) && !name.endsWith(`.git`) && (!syncing || mirrorUrl.trim().startsWith(`https://`))
 
   const create = async () => {
     if (!valid || pending) return
@@ -53,7 +58,11 @@ export function AddEcodeRepositoryForm({
           teamId,
           name,
           defaultBranch: branch,
-          mirrorUrl: mirror ? mirrorUrl.trim() : null,
+          ...(page
+            ? syncMode === `none`
+              ? {}
+              : { sync: { mode: syncMode, url: mirrorUrl.trim(), ...(syncToken.trim() && repoSyncNeedsToken(mirrorUrl) ? { token: syncToken.trim() } : {}) } }
+            : { mirrorUrl: mirror ? mirrorUrl.trim() : null }),
           ...(page && description.trim() ? { description: description.trim() } : {}),
         },
         SKIP_ERROR_TOAST
@@ -119,14 +128,42 @@ export function AddEcodeRepositoryForm({
           </Select>
         </ListRow>
         {page && <GlassToggleRow id="ecode-repo-ci" label={COPY.new.runCi} checked={runCi} onCheckedChange={setRunCi} />}
-        <GlassToggleRow id="ecode-repo-mirror" label={COPY.add.mirror} checked={mirror} onCheckedChange={setMirror} />
-        {mirror && (
+        {page ? (
+          <ListRow className="gap-3 rounded-none px-4 py-3">
+            <span className="flex-1 text-sm">{COPY.new.sync}</span>
+            <Select value={syncMode} onValueChange={(mode) => setSyncMode(mode as RepoSyncMode)}>
+              <SelectTrigger size="sm" className="w-auto" data-testid="ecode-repo-sync">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {repoSyncModes({ mode: `none`, empty: true }).map((mode) => (
+                  <SelectItem key={mode} value={mode}>
+                    {COPY.sync[mode]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </ListRow>
+        ) : (
+          <GlassToggleRow id="ecode-repo-mirror" label={COPY.add.mirror} checked={mirror} onCheckedChange={setMirror} />
+        )}
+        {syncing && (
           <GlassInputRow
             id="ecode-repo-mirror-url"
-            label={COPY.add.mirrorUrl}
+            label={page ? COPY.settings.syncUrl : COPY.add.mirrorUrl}
             value={mirrorUrl}
             placeholder="https://github.com/owner/name"
             onChange={(e) => setMirrorUrl(e.target.value)}
+          />
+        )}
+        {page && syncing && repoSyncNeedsToken(mirrorUrl) && (
+          <GlassInputRow
+            id="ecode-repo-sync-token"
+            type="password"
+            autoComplete="off"
+            label={COPY.settings.syncToken}
+            value={syncToken}
+            onChange={(e) => setSyncToken(e.target.value)}
           />
         )}
       </Fields>

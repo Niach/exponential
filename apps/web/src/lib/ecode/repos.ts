@@ -7,11 +7,11 @@ import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { parseRemote } from "@exp/ecode"
 import { db } from "@/db/connection"
-import { repositories, teams, type RepositorySync } from "@/db/schema"
+import { repositories, teams } from "@/db/schema"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import { HEADS, collectRepoStorageKeys, listBundles, listRefs, repositoryByRemote } from "@/lib/ecode/git-store"
 import { queueMaintenance } from "@/lib/ecode/jobs"
-import { validMirrorUrl } from "@/lib/ecode/mirror"
+import { setRepositorySync, syncView, validSyncUrl } from "@/lib/ecode/sync"
 import { mintRepoToken } from "@/lib/ecode/repo-token"
 
 function fail(code: TRPCError[`code`], message: string): never {
@@ -39,6 +39,7 @@ async function loadEcodeRepo(repositoryId: string) {
       defaultBranchOverride: repositories.defaultBranchOverride,
       providerConfig: repositories.providerConfig,
       sync: repositories.sync,
+      syncTokenCiphertext: repositories.syncTokenCiphertext,
       archivedAt: repositories.archivedAt,
     })
     .from(repositories)
@@ -55,7 +56,7 @@ export async function createEcodeRepository(
   input: { teamId: string; name: string; defaultBranch?: string; mirrorUrl?: string | null; description?: string | null }
 ) {
   await assertOwner(userId, input.teamId)
-  if (input.mirrorUrl && !validMirrorUrl(input.mirrorUrl)) fail(`BAD_REQUEST`, `The mirror must be an https git URL`)
+  if (input.mirrorUrl && !validSyncUrl(input.mirrorUrl)) fail(`BAD_REQUEST`, `The mirror must be an https git URL`)
   const [team] = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, input.teamId)).limit(1)
   if (!team) fail(`NOT_FOUND`, `Team not found`)
   const fullName = `${team.slug}/${input.name}`
@@ -142,16 +143,12 @@ export async function setEcodeDefaultBranch(userId: string, repositoryId: string
   return updated!
 }
 
-/** Owner: the optional mirror (#EXP-2171: `repositories.sync`, mode
- *  `mirror`; off keeps the URL with mode `none`). */
+/** Owner: the optional mirror, the released clients' `setMirror` (#EXP-2176:
+ *  `setRepositorySync` with mode `mirror` or `none`). */
 export async function setEcodeMirror(userId: string, input: { repositoryId: string; mirrorUrl: string | null; enabled: boolean }) {
-  const repo = await loadEcodeRepo(input.repositoryId)
-  await assertOwner(userId, repo.teamId)
   const url = input.mirrorUrl?.trim() || null
-  if (url && !validMirrorUrl(url)) fail(`BAD_REQUEST`, `The mirror must be an https git URL`)
   const enabled = input.enabled && Boolean(url)
-  const sync: RepositorySync = { ...repo.sync, mode: enabled ? `mirror` : `none`, url }
-  await db.update(repositories).set({ sync }).where(eq(repositories.id, repo.id))
+  await setRepositorySync(userId, { repositoryId: input.repositoryId, mode: enabled ? `mirror` : `none`, url })
   return { mirrorUrl: url, mirrorEnabled: enabled }
 }
 
@@ -167,6 +164,8 @@ export async function ecodeRepositorySettings(userId: string, repositoryId: stri
     defaultBranch: repo.defaultBranchOverride ?? repo.defaultBranch,
     mirrorUrl: repo.sync.url ?? null,
     mirrorEnabled: repo.sync.mode === `mirror` && Boolean(repo.sync.url),
+    // #EXP-2176: the sync status (mode, the other side, its last outcome).
+    sync: syncView(repo),
     backups: backups.map((b) => ({ id: b.id, createdAt: b.createdAt, bytes: b.bytes, refs: Object.keys(b.refs).length })),
   }
 }

@@ -107,7 +107,7 @@ describe(`shape column allowlists`, () => {
 
 describe(`repositories allowlist`, () => {
   it(`keeps the server's columns behind it (#EXP-2171)`, () => {
-    for (const column of [`provider_config`, `remote_url`, `ci_config`, `pr_sequence`, `archived_at`]) {
+    for (const column of [`provider_config`, `remote_url`, `ci_config`, `pr_sequence`, `archived_at`, `sync_token_ciphertext`]) {
       expect(REPOSITORY_COLUMNS).not.toContain(column)
     }
     expect(REPOSITORY_COLUMNS).toContain(`slug`)

@@ -13,7 +13,7 @@ import { and, eq, isNotNull, or, sql, type SQL } from "drizzle-orm"
 import type { PgColumn } from "drizzle-orm/pg-core"
 import { db } from "@/db/connection"
 import { accounts } from "@/db/auth-schema"
-import { appHooks, ciSecrets, mcpCredentials, mcpOauthClients, mcpOauthFlows } from "@/db/schema"
+import { appHooks, ciSecrets, mcpCredentials, mcpOauthClients, mcpOauthFlows, repositories } from "@/db/schema"
 import { hookSlot } from "@/lib/apps/hook-slot"
 import { reportSchedulerRun } from "@/lib/metrics/registry"
 import {
@@ -29,6 +29,7 @@ import {
   needsReseal,
   openSecret,
   sealSecret,
+  syncTokenSlot,
   vaultKeyring,
   type AccountTokenColumn,
   type VaultSlot,
@@ -120,6 +121,30 @@ export async function sweepCiSecrets(database: Db = db): Promise<VaultSweepResul
           .update(ciSecrets)
           .set({ valueCiphertext: next })
           .where(and(eq(ciSecrets.id, row.id), eq(ciSecrets.valueCiphertext, row.secret)))
+      }
+      return tally(next)
+    }
+  )
+}
+
+/** #EXP-2176: the repositories' mirror / import deploy tokens. */
+export async function sweepSyncTokens(database: Db = db): Promise<VaultSweepResult> {
+  return sweepTable(
+    (after) =>
+      database
+        .select({ id: repositories.id, secret: sql<string>`${repositories.syncTokenCiphertext}` })
+        .from(repositories)
+        .where(and(staleCondition(repositories.syncTokenCiphertext), sql`${repositories.id}::text > ${after}`))
+        .orderBy(sql`${repositories.id}::text`)
+        .limit(BATCH),
+    async (row) => {
+      const plain = isSealed(row.secret) ? openSecret(row.secret, syncTokenSlot(row.id)) : null
+      const next = plain === null ? null : sealSecret(plain, syncTokenSlot(row.id))
+      if (next !== null) {
+        await database
+          .update(repositories)
+          .set({ syncTokenCiphertext: next })
+          .where(and(eq(repositories.id, row.id), eq(repositories.syncTokenCiphertext, row.secret)))
       }
       return tally(next)
     }
@@ -262,6 +287,7 @@ export async function runVaultSweep(database: Db = db): Promise<VaultSweepResult
     mcp_oauth_flows: await sweepMcpOauthFlows(database),
     app_hooks: await sweepAppHooks(database),
     ci_secrets: await sweepCiSecrets(database),
+    repositories: await sweepSyncTokens(database),
   }
   const values = Object.values(byTable)
   return {

@@ -118,6 +118,10 @@ pub struct AddRepositoryDialogView {
     /// #EXP-2171 New › Repository (the page): the description, Run CI.
     ecode_description: String,
     ecode_run_ci: bool,
+    /// #EXP-2176 the page's Sync with GitHub (`none` | `mirror` | `import`,
+    /// its URL = `ecode_mirror_url`) and a non-GitHub remote's deploy token.
+    ecode_sync_mode: String,
+    ecode_sync_token: String,
     /// #EXP-2171: hosted as the New › Repository PAGE (repo-page.json NEW ›
     /// REPOSITORY), not the Settings › Repositories dialog: Host on
     /// Exponential first and preselected, a created or linked repository
@@ -185,7 +189,7 @@ impl AddRepositoryDialogView {
         let binding = cx.new(|_| {
             let mut binding = Binding::new("/pane", Value::Null, |state: &Value, _| state.clone());
             binding.set_toasts(Rc::new(IdeToasts));
-            for name in ["kind", "ecode_branch", "ecode_mirror", "ecode_run_ci", "create", "cancel", "edit", "focus_search", "clear", "lookup", "pick", "fix", "refresh", "recheck", "retry", "open"] {
+            for name in ["kind", "ecode_branch", "ecode_mirror", "ecode_run_ci", "ecode_sync", "create", "cancel", "edit", "focus_search", "clear", "lookup", "pick", "fix", "refresh", "recheck", "retry", "open"] {
                 let me = me.clone();
                 binding.on_action(name, move |_, event, cx| {
                     let context = |key: &str| event.context.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -275,6 +279,8 @@ impl AddRepositoryDialogView {
             ecode_mirror_url: String::new(),
             ecode_description: String::new(),
             ecode_run_ci: true,
+            ecode_sync_mode: "none".into(),
+            ecode_sync_token: String::new(),
             page,
             creating: false,
             pane,
@@ -321,6 +327,14 @@ impl AddRepositoryDialogView {
         cx.notify();
     }
 
+    /// #EXP-2176: the page's hosted form, filled, with a sync picked.
+    #[cfg(test)]
+    pub(crate) fn show_sync(&mut self, shot: EcodeShot, mode: &str, cx: &mut gpui::Context<Self>) {
+        self.show_ecode(shot, cx);
+        self.ecode_sync_mode = mode.into();
+        cx.notify();
+    }
+
     #[cfg(test)]
     pub(crate) fn show(&mut self, shot: AddRepoShot, _window: &mut Window, cx: &mut gpui::Context<Self>) {
         self.load = match shot.load {
@@ -347,6 +361,12 @@ impl AddRepositoryDialogView {
             }
             "edit" if field == "ecode_name" => self.ecode_name = value.unwrap_or_default(),
             "edit" if field == "ecode_mirror_url" => self.ecode_mirror_url = value.unwrap_or_default(),
+            "edit" if field == "ecode_sync_token" => self.ecode_sync_token = value.unwrap_or_default(),
+            "ecode_sync" => {
+                if let Some(mode) = value.filter(|mode| ["none", "mirror", "import"].contains(&mode.as_str())) {
+                    self.ecode_sync_mode = mode;
+                }
+            }
             "edit" if field == "ecode_description" => self.ecode_description = value.unwrap_or_default(),
             "ecode_run_ci" => self.ecode_run_ci = value.as_deref() == Some("true"),
             "ecode_branch" => self.ecode_branch = value.unwrap_or_else(|| "main".into()),
@@ -646,7 +666,9 @@ impl AddRepositoryDialogView {
     /// stays open.
     fn create(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
         let name = self.ecode_name.trim().to_string();
-        if self.creating || !valid_ecode_name(&name) {
+        // #EXP-2176: the page's sync needs an https URL.
+        let syncing = self.page && self.ecode_sync_mode != "none";
+        if self.creating || !valid_ecode_name(&name) || (syncing && !self.ecode_mirror_url.trim().starts_with("https://")) {
             return;
         }
         let Some(trpc) = queries::trpc_client(cx) else {
@@ -657,7 +679,12 @@ impl AddRepositoryDialogView {
         cx.notify();
         let team_id = self.team_id.clone();
         let branch = self.ecode_branch.clone();
-        let mirror = self.ecode_mirror.then(|| self.ecode_mirror_url.trim().to_string()).filter(|url| !url.is_empty());
+        let mirror = (!self.page && self.ecode_mirror).then(|| self.ecode_mirror_url.trim().to_string()).filter(|url| !url.is_empty());
+        let sync = syncing.then(|| {
+            let url = self.ecode_mirror_url.trim().to_string();
+            let token = Some(self.ecode_sync_token.trim().to_string()).filter(|token| !token.is_empty() && domain::repo_page::repo_sync_needs_token(Some(&url)));
+            api::repositories::CreateSync { mode: self.ecode_sync_mode.clone(), url, token }
+        });
         let description = self.page.then(|| self.ecode_description.trim().to_string()).filter(|text| !text.is_empty());
         // #EXP-2171: Run CI (the page; on by default) = `ci.setRepoConfig
         // {enabled: true}` once the repository exists.
@@ -667,7 +694,7 @@ impl AddRepositoryDialogView {
             let result = window
                 .background_executor()
                 .spawn(async move {
-                    let created = api::repositories::create(&trpc, &team_id, &name, Some(&branch), mirror.as_deref(), description.as_deref())?;
+                    let created = api::repositories::create(&trpc, &team_id, &name, Some(&branch), mirror.as_deref(), description.as_deref(), sync.as_ref())?;
                     if run_ci {
                         let input = api::ci::RepoCiConfigInput { repository_id: created.repository.id.clone(), enabled: Some(true), ..Default::default() };
                         if let Err(err) = api::ci::set_repo_config(&trpc, &input) {
@@ -787,6 +814,12 @@ impl AddRepositoryDialogView {
         // #EXP-2171 the page's fields (apart: the macro's recursion limit).
         projection["ecodeDescription"] = json!(self.ecode_description);
         projection["ecodeRunCi"] = json!(self.ecode_run_ci);
+        // #EXP-2176 the page's Sync with GitHub.
+        let syncing = self.ecode_sync_mode != "none";
+        projection["ecodeSyncMode"] = json!(self.ecode_sync_mode);
+        projection["ecodeSyncing"] = json!(syncing);
+        projection["ecodeSyncToken"] = json!(self.ecode_sync_token);
+        projection["ecodeSyncNeedsToken"] = json!(syncing && domain::repo_page::repo_sync_needs_token(Some(&self.ecode_mirror_url)));
         projection
     }
 
@@ -1133,6 +1166,7 @@ fn ecode_page_form(ink: &Ink) -> Value {
     let all = &domain::repo_page::REPO_PAGE.copy;
     let copy = &all.add;
     let branches: Vec<Value> = ["main", "master", "develop"].iter().map(|branch| json!({"label": branch, "value": branch})).collect();
+    let sync_modes: Vec<Value> = domain::repo_page::repo_sync_modes("none", true).into_iter().map(|mode| json!({"label": all.sync.mode(mode), "value": mode})).collect();
     let input = |id: &str, label: &str, name: &str, placeholder: &str, field: &str, visible: Value| {
         json!({"id": id, "component": "Input", "visible": visible, "props": {"variant": "row", "label": label, "name": name, "placeholder": placeholder, "value": path(&format!("/pane/{field}"))},
             "on": {"change": {"event": {"name": "edit", "context": {"field": id}}}}})
@@ -1153,10 +1187,16 @@ fn ecode_page_form(ink: &Ink) -> Value {
             "on": {"change": {"event": {"name": "ecode_branch"}}}}),
         ink.divider("ecode_ci_rule", json!(true)),
         switch_row("ecode_ci_row", &all.new.run_ci, "runCi", "ecodeRunCi", "ecode_run_ci"),
-        ink.divider("ecode_mirror_rule", json!(true)),
-        switch_row("ecode_mirror_row", &copy.mirror, "mirror", "ecodeMirror", "ecode_mirror"),
-        ink.divider("ecode_mirror_url_rule", path("/pane/ecodeMirror")),
-        input("ecode_mirror_url", &copy.mirror_url, "mirrorUrl", "https://github.com/owner/name", "ecodeMirrorUrl", path("/pane/ecodeMirror")),
+        // #EXP-2176: Sync with GitHub (Off | Mirror to GitHub | Import once)
+        // revealing the URL and, for a non-GitHub host, the deploy token.
+        ink.divider("ecode_sync_rule", json!(true)),
+        json!({"id": "ecode_sync", "component": "Select", "props": {"triggerVariant": "row", "label": all.new.sync, "name": "sync", "value": path("/pane/ecodeSyncMode"), "options": sync_modes},
+            "on": {"change": {"event": {"name": "ecode_sync"}}}}),
+        ink.divider("ecode_mirror_url_rule", path("/pane/ecodeSyncing")),
+        input("ecode_mirror_url", &all.settings.sync_url, "syncUrl", "https://github.com/owner/name", "ecodeMirrorUrl", path("/pane/ecodeSyncing")),
+        ink.divider("ecode_sync_token_rule", path("/pane/ecodeSyncNeedsToken")),
+        json!({"id": "ecode_sync_token", "component": "Input", "visible": path("/pane/ecodeSyncNeedsToken"), "props": {"variant": "row", "type": "password", "label": all.settings.sync_token, "name": "syncToken", "value": path("/pane/ecodeSyncToken")},
+            "on": {"change": {"event": {"name": "edit", "context": {"field": "ecode_sync_token"}}}}}),
     ]);
     let actions = json!({"id": "ecode_actions", "component": "FormActions", "props": {"submit": all.new.create, "cancel": true}, "on": {"cancel": {"event": {"name": "cancel"}}}});
     json!({"id": "ecode", "component": "Form", "visible": path("/pane/isEcode"), "props": {"name": "ecode", "busy": path("/pane/ecodeBusy")},

@@ -58,6 +58,19 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
 
 /// An earlier head entry, kept so the mirror's history reads in place.
 #[allow(dead_code)]
+const PREVIOUS_401: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-29-github-sync",
+    date: "2026-11-29",
+    title: "Sync hosted repositories with GitHub",
+    summary: "A hosted repository can now mirror to GitHub on every change, or import a GitHub repository once.",
+    body: r#"- **Mirror to GitHub**: every push, new or deleted branch and landing reaches the mirror within about a minute. Exponential stays the source.
+- **Import once**: copy a GitHub repository, even a large one, into a new hosted repository.
+- **Sync status**: the repository's Settings show the last sync and any error. A failed sync is also an event in your team's stream.
+- **Other hosts**: mirrors to GitLab or Gitea use a deploy token stored encrypted for that repository."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
 const PREVIOUS_400: ChangelogEntry = ChangelogEntry {
     id: "2026-11-29-hosted-repos-cleaner-trains",
     date: "2026-11-29",

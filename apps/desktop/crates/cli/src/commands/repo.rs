@@ -84,7 +84,7 @@ fn add(args: &[String]) -> CommandResult {
             if !args.create && !confirm_create(&full_name)? {
                 bail!("{full_name} does not exist. Re-run with --create to create it.");
             }
-            api::repositories::create(&ctx.trpc, &team.id, &args.name, None, None, None)
+            api::repositories::create(&ctx.trpc, &team.id, &args.name, None, None, None, None)
                 .map_err(tool_error)
                 .with_context(|| format!("create {full_name}"))?;
             println!("Created {full_name}.");

@@ -629,14 +629,22 @@ async function mintRepoCredentials(
 }
 
 /** #EXP-1614: a row as clients see it: `provider_config` is server-only. */
-function clientRepository<T extends { providerConfig?: unknown }>(
+function clientRepository<T extends { providerConfig?: unknown; syncTokenCiphertext?: unknown }>(
   row: T
-): Omit<T, `providerConfig`> & { installationId: number | null } {
-  const { providerConfig, ...rest } = row
+): Omit<T, `providerConfig` | `syncTokenCiphertext`> & { installationId: number | null } {
+  // #EXP-2176: the sealed deploy token never leaves the server.
+  const { providerConfig, syncTokenCiphertext: _sealed, ...rest } = row
   // The installation stays on the wire (the settings rows name it) though
   // the column moved into provider_config.
   return { ...rest, installationId: installationIdOf(providerConfig) }
 }
+
+/** #EXP-2176: a sync's mode, the other side and its deploy token. */
+const syncInput = z.object({
+  mode: z.enum([`mirror`, `import`]),
+  url: z.string().max(400).nullish(),
+  token: z.string().max(4096).nullish(),
+})
 
 /** A Code tab read's place: a ref (branch, tag, sha) and a repo path ('' = root). */
 const codeAt = z.object({
@@ -1009,11 +1017,19 @@ export const repositoriesRouter = router({
         mirrorUrl: z.string().max(400).nullable().optional(),
         // #EXP-2171 (New › Repository): a line under the name.
         description: z.string().max(400).nullable().optional(),
+        // #EXP-2176: Sync with GitHub from the start (mirror), or Import
+        // once into the new, empty repository.
+        sync: syncInput.optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
       const { createEcodeRepository } = await import(`@/lib/ecode/repos`)
-      const row = await createEcodeRepository(ctx.session.user.id, input)
+      const { sync, ...create } = input
+      const row = await createEcodeRepository(ctx.session.user.id, sync ? { ...create, mirrorUrl: null } : create)
+      if (sync) {
+        const { setRepositorySync } = await import(`@/lib/ecode/sync`)
+        await setRepositorySync(ctx.session.user.id, { repositoryId: row.id, ...sync })
+      }
       return { repository: clientRepository(row) }
     }),
 
@@ -1067,7 +1083,28 @@ export const repositoriesRouter = router({
       return { branches: await ecodeBranches(ctx.session.user.id, input.repositoryId) }
     }),
 
-  // #EXP-1616: owner: the optional mirror, pushed after each landing.
+  // #EXP-2176: owner: the GitHub sync (`repositories.sync`): `mirror`
+  // pushes every ref change, `import` copies the URL once into an empty
+  // repository, `none` stops. `token` = a deploy token for a non-GitHub
+  // remote (sealed; undefined keeps it, null clears it). Answers the
+  // Settings tab's `sync` (never the token).
+  setSync: authedProcedure
+    .input(syncInput.extend({ repositoryId: z.string().uuid(), mode: z.enum([`none`, `mirror`, `import`]) }))
+    .mutation(async ({ ctx, input }) => {
+      const { setRepositorySync } = await import(`@/lib/ecode/sync`)
+      return setRepositorySync(ctx.session.user.id, input)
+    }),
+
+  // #EXP-2176: owner: Import once (`setSync` with mode `import`).
+  import: authedProcedure
+    .input(z.object({ repositoryId: z.string().uuid(), url: z.string().min(1).max(400), token: z.string().max(4096).nullish() }))
+    .mutation(async ({ ctx, input }) => {
+      const { setRepositorySync } = await import(`@/lib/ecode/sync`)
+      return setRepositorySync(ctx.session.user.id, { ...input, mode: `import` })
+    }),
+
+  // #EXP-1616: owner: the optional mirror. #EXP-2176: the released
+  // clients' call, now `setSync` (mirror | none).
   setMirror: authedProcedure
     .input(z.object({ repositoryId: z.string().uuid(), mirrorUrl: z.string().max(400).nullable(), enabled: z.boolean() }))
     .mutation(async ({ ctx, input }) => {

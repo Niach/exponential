@@ -8,6 +8,9 @@ use std::path::Path;
 
 use crate::{CredentialSource, Credentials, GitCommand, Result};
 
+/// #EXP-2176: refs a mirror or an import never carries (the merge train's).
+pub const MIRROR_EXCLUDED: &[&str] = &["refs/heads/exp-train/*"];
+
 /// One ref update to push: `src` (a sha or local ref, empty = delete) to `dst`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PushSpec {
@@ -86,12 +89,25 @@ impl<C: CredentialSource> GitRemote<C> {
     /// Makes the remote's branches and tags EQUAL this repository's: every
     /// one pushed forced, and every one the repository lacks deleted
     /// (`--prune`). A mirror push (#EXP-1616).
+    /// #EXP-2176: the merge train's `exp-train/*` refs are internal: never
+    /// pushed, never pruned (a negative refspec, git 2.29+).
     pub fn push_mirror(&self, repo: &Path) -> Result<()> {
         self.git(repo)?
             .args(["push", "--force", "--prune", "--porcelain", &self.url])
             .args(["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"])
+            .args(MIRROR_EXCLUDED.iter().map(|pattern| format!("^{pattern}")))
             .run()?;
         Ok(())
+    }
+
+    /// #EXP-2176: the remote's default branch (its `HEAD` symref), if it names one.
+    pub fn head_branch(&self, repo: &Path) -> Result<Option<String>> {
+        let out = self.git(repo)?.args(["ls-remote", "--symref", &self.url, "HEAD"]).run()?;
+        Ok(out.lines().find_map(|line| {
+            let rest = line.strip_prefix("ref: refs/heads/")?;
+            let (branch, target) = rest.split_once('\t')?;
+            (target.trim() == "HEAD" && !branch.is_empty()).then(|| branch.to_string())
+        }))
     }
 }
 
