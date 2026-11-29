@@ -36,13 +36,28 @@ fn unpack() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
     let dir = target.join("etalk-wakeword-fixtures");
-    // Only ever created by the rename below, so it exists = it is complete (a
-    // new name: the old racy unpack's `livekit-wakeword-0.1.3/` is never trusted).
+    // Only ever created by the rename below (a new name: the old racy
+    // unpack's `livekit-wakeword-0.1.3/` is never trusted), but the tree
+    // existing is NOT proof it is whole: CI's Swatinem/rust-cache cleans the
+    // target dir before saving it and deletes every FILE of an unknown
+    // directory (it walks `onnx/`, and takes `tests/` for a profile), so a
+    // restored cache brings back `unpacked-0.1.3/` with its directories and
+    // no files (release-suite 46245307687: positive.wav NotFound). Every file
+    // the tests read must be there; else the husk moves aside and the
+    // tarball unpacks again.
     let root = dir.join("unpacked-0.1.3");
-    if root.exists() {
+    if FILES.iter().all(|file| root.join(file).is_file()) {
         return root;
     }
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    if root.exists() {
+        // A rename, so a process racing this one never reads a half-deleted
+        // tree: losing it (another process moved it first) is fine.
+        let husk = dir.join(format!(".husk-{}-{nanos}", std::process::id()));
+        if std::fs::rename(&root, &husk).is_ok() {
+            let _ = std::fs::remove_dir_all(&husk);
+        }
+    }
     let staging = dir.join(format!(".staging-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&staging).unwrap();
     let tarball = staging.join("livekit-wakeword-0.1.3.crate");
@@ -54,9 +69,20 @@ fn unpack() -> PathBuf {
     // Losing the rename to another process is fine: its tree is complete.
     let _ = std::fs::rename(staging.join("livekit-wakeword-0.1.3"), &root);
     let _ = std::fs::remove_dir_all(&staging);
-    assert!(root.join("tests/fixtures/hey_livekit.onnx").exists(), "{} unpacked", root.display());
+    for file in FILES {
+        assert!(root.join(file).is_file(), "{} unpacked: {file}", root.display());
+    }
     root
 }
+
+/// Every file of the tarball the tests read (`unpack` checks them all).
+const FILES: [&str; 5] = [
+    "onnx/melspectrogram.onnx",
+    "onnx/embedding_model.onnx",
+    "tests/fixtures/hey_livekit.onnx",
+    "tests/fixtures/positive.wav",
+    "tests/fixtures/negative.wav",
+];
 
 pub fn front_end() -> Arc<FrontEnd> {
     let root = fixtures();

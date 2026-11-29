@@ -519,18 +519,30 @@ final class ChatStoreTests: XCTestCase {
         hub.attach(node: node)
         hub.sync(accounts: [accountId: "starter"])
         hub.drain()
+        // Each page is answered on its own detached utility task (`answer`),
+        // which records the verdict and THEN sends: wait for the three sends
+        // themselves, not a fixed number of polls (a loaded hosted simulator
+        // ran the old 2 s budget out with no answer in, twice).
+        let answers = expectation(description: "three answers sent")
+        answers.expectedFulfillmentCount = 3
+        answers.assertForOverFulfill = true
+        node.lock.withLock { node.onSend = { _, _ in answers.fulfill() } }
         let page = "{\"t\":\"history_page\",\"requestId\":\"cu-9\",\"deviceId\":\"dev-1\",\"limit\":200,\"have\":[]}"
         XCTAssertTrue(node.steerInbox.deliver(from: "own-desktop", body: SteerEnet.encode(sessionId: "s1", frames: [page])))
         XCTAssertTrue(node.steerInbox.deliver(from: "teammate-phone", body: SteerEnet.encode(sessionId: "s1", frames: [page])))
         XCTAssertTrue(node.steerInbox.deliver(from: "own-desktop", body: SteerEnet.encode(sessionId: "nope", frames: [page])))
-        for _ in 0..<200 where node.lock.withLock({ node.sent.count }) < 3 { try await Task.sleep(for: .milliseconds(10)) }
+        // The inbox's interceptor and the answer tasks hold the hub weakly:
+        // it must outlive the answers.
+        await fulfillment(of: [answers], timeout: 60)
+        withExtendedLifetime(hub) {}
         let store = try XCTUnwrap(fake.stores[accountId])
-        let verdicts = Dictionary(store.answered.map { ("\($0.0)", $0.1) }, uniquingKeysWith: { a, b in a == .allowed ? b : a })
-        XCTAssertEqual(store.answered.count, 3)
+        let answered = store.lock.withLock { store.answered }
+        let verdicts = Dictionary(answered.map { ("\($0.0)", $0.1) }, uniquingKeysWith: { a, b in a == .allowed ? b : a })
+        XCTAssertEqual(answered.count, 3)
         XCTAssertEqual(verdicts["nope"], .noSuchSession)
-        XCTAssertTrue(store.answered.contains { $0.0 == "s1" && $0.1 == .allowed })
-        XCTAssertTrue(store.answered.contains { $0.0 == "s1" && $0.1 == .unauthorized }, "a teammate's device, the session not shared")
-        XCTAssertEqual(Set(node.sent.map(\.peer)), ["own-desktop", "teammate-phone"], "answered to the asker only")
+        XCTAssertTrue(answered.contains { $0.0 == "s1" && $0.1 == .allowed })
+        XCTAssertTrue(answered.contains { $0.0 == "s1" && $0.1 == .unauthorized }, "a teammate's device, the session not shared")
+        XCTAssertEqual(Set(node.lock.withLock { node.sent }.map(\.peer)), ["own-desktop", "teammate-phone"], "answered to the asker only")
     }
 
     func testTheRegistryListsBecomeTheWalksInstalls() {
