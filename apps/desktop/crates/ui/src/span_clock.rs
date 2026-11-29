@@ -37,6 +37,9 @@ struct State {
     names: HashMap<u64, String>,
     stack: Vec<(u64, Instant, Duration)>,
     totals: HashMap<String, (Duration, u64)>,
+    /// #PERF-19..22: inclusive time and the longest single entry per label
+    /// (what a hang's stack names: a span and everything under it).
+    inclusive: HashMap<String, (Duration, Duration)>,
 }
 
 /// Self time and entries per span label.
@@ -79,6 +82,9 @@ impl Subscriber for Sub {
             parent.2 += total;
         }
         let name = state.names.get(&id.into_u64()).cloned().unwrap_or_default();
+        let whole = state.inclusive.entry(name.clone()).or_default();
+        whole.0 += total;
+        whole.1 = whole.1.max(total);
         let entry = state.totals.entry(name).or_default();
         entry.0 += total.saturating_sub(children);
         entry.1 += 1;
@@ -99,7 +105,26 @@ impl SpanClock {
 
     /// Forget what was counted so far.
     pub(crate) fn reset(&self) {
-        self.state.borrow_mut().totals.clear();
+        let mut state = self.state.borrow_mut();
+        state.totals.clear();
+        state.inclusive.clear();
+    }
+
+    /// #PERF-19..22: the labels starting with one of `watch`, inclusive time
+    /// first: `label Σ ms · max ms ×count` (absent = never ran here).
+    pub(crate) fn watched(&self, watch: &[&str]) -> String {
+        let state = self.state.borrow();
+        let mut rows: Vec<(&String, &(Duration, Duration))> =
+            state.inclusive.iter().filter(|(label, _)| watch.iter().any(|w| label.starts_with(w))).collect();
+        rows.sort_by(|a, b| b.1 .0.cmp(&a.1 .0));
+        let ms = |d: Duration| d.as_secs_f64() * 1e3;
+        rows.iter()
+            .map(|(label, (time, max))| {
+                let count = state.totals.get(*label).map_or(0, |(_, n)| *n);
+                format!("{label} Σ{:.1}ms max {:.2}ms ×{count}", ms(*time), ms(*max))
+            })
+            .collect::<Vec<_>>()
+            .join(" · ")
     }
 
     /// How many times `label` closed since the last reset.

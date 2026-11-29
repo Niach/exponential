@@ -77,6 +77,16 @@ thread_local! {
     /// #LOGS-11: the rail bench plans a Local desktop's sessions as an
     /// account's, to time the pass.
     pub(crate) static PASS_ON_LOCAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// #PERF-21: a bench on a REAL store plans every pass and runs none of
+    /// its steps (no launch, no engine, no agent-space beat).
+    pub(crate) static PASS_DRY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn dry() -> bool {
+    #[cfg(test)]
+    return PASS_DRY.with(std::cell::Cell::get);
+    #[cfg(not(test))]
+    false
 }
 
 /// Stand the host up (once, from [`crate::steer_wiring::install`], after the
@@ -134,6 +144,9 @@ pub(crate) fn install(cx: &mut App) {
     let local = LocalSessions::global(cx);
     cx.observe(&local, |_, cx| schedule(cx)).detach();
     schedule(cx);
+    if dry() {
+        return;
+    }
     // EXP-1458: a direct (eNet) message runs a pass at once.
     let (arrived, arrivals) = flume::unbounded::<()>();
     coding::direct_inbox::on_arrival(Box::new(move || {
@@ -561,7 +574,7 @@ fn run_pass(cx: &mut App) {
         .into_iter()
         .filter(|action| !(blocking(action) && stalled.contains_key(action_session_id(action))))
         .collect();
-    if actions.is_empty() {
+    if actions.is_empty() || dry() {
         return;
     }
     let Some(deps) = pickup_deps(&device_id, &sessions, cx) else {
@@ -761,6 +774,9 @@ fn reclaim_left_behind(
     // session re-claimed by nobody.
     if contended {
         retry_reclaim(cx);
+    }
+    if dry() {
+        return;
     }
     let Some(trpc) = queries::trpc_client(cx).map(Arc::new) else {
         return;
