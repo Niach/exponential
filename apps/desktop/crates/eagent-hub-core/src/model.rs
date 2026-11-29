@@ -331,6 +331,9 @@ pub struct HubDevice {
     pub last_seen_at: i64,
     /// The sessions its process runs (the heartbeat's claim); null = an older device that never says.
     pub live_session_ids: Option<Vec<String>>,
+    /// #FEED-319: its name, as the offline line says it (None = copy.offlineDevice).
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

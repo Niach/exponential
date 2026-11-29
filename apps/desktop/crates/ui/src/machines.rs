@@ -1803,6 +1803,9 @@ pub(crate) fn open_add_server_dialog(window: &mut Window, cx: &mut gpui::App) {
     // dialog's first frame, dropped with the window.
     let server_card: Rc<RefCell<Option<Entity<crate::device_setup::ServerCard>>>> =
         Rc::new(RefCell::new(None));
+    // #EXP-2175: the runner switches under the two cards.
+    let runner_switches: Rc<RefCell<Option<Entity<crate::device_setup::RunnerSwitches>>>> =
+        Rc::new(RefCell::new(None));
     // P33: no subtitle (the cards say it). EXP-1557: the web dialog's
     // shape: no footer (the ✕, Escape and the scrim close it), web's
     // `max-w-lg`, and the two cards' own height (#EXP-1588: the panel
@@ -1818,10 +1821,17 @@ pub(crate) fn open_add_server_dialog(window: &mut Window, cx: &mut gpui::App) {
                 cx.new(|cx| crate::device_setup::ServerCard::new(window, cx))
             })
             .clone();
+        let switches = runner_switches
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                cx.new(|cx| crate::device_setup::RunnerSwitches::new(window, cx))
+            })
+            .clone();
         gpui_component::v_flex()
             .gap_3()
             .child(crate::device_setup::desktop_card(cx))
             .child(card)
+            .child(switches)
             .into_any_element()
     });
     native_dialog::open_alert(window, cx, spec);

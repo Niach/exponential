@@ -1070,6 +1070,20 @@ pub(crate) fn runner_settings_after(current: &RunnerSettings, event: &str, paylo
     }
 }
 
+/// `ci.setRunner`'s input: `device`'s WHOLE settings as `settings`
+/// (the runner section and the device-setup block's switches, #EXP-2175).
+pub(crate) fn runner_write(device: &DeviceRow, settings: &RunnerSettings) -> api::ci::RunnerSettingsInput {
+    api::ci::RunnerSettingsInput {
+        device_id: device.device_id.clone().unwrap_or_default(),
+        enabled: settings.enabled,
+        labels: settings.labels.clone(),
+        slots: settings.slots,
+        timeout_min: settings.timeout_min,
+        memory_max_mb: settings.memory_max_mb,
+        pause_when_busy: settings.pause_when_busy,
+    }
+}
+
 /// The section's input: the device and who looks.
 #[derive(Clone, PartialEq)]
 pub(crate) struct RunnerInput {
@@ -1146,15 +1160,7 @@ impl RunnerSection {
             return;
         }
         let Some(trpc) = queries::trpc_client(cx) else { return };
-        let write = api::ci::RunnerSettingsInput {
-            device_id: input.device.device_id.clone().unwrap_or_default(),
-            enabled: next.enabled,
-            labels: next.labels.clone(),
-            slots: next.slots,
-            timeout_min: next.timeout_min,
-            memory_max_mb: next.memory_max_mb,
-            pause_when_busy: next.pause_when_busy,
-        };
+        let write = runner_write(&input.device, &next);
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = cx.background_executor().spawn(async move { api::ci::set_runner(&trpc, &write) }).await;
             if let Err(err) = result {

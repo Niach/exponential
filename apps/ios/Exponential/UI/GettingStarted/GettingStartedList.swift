@@ -31,8 +31,10 @@ struct GettingStartedList: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.pushRoute) private var pushRoute
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var showAddDevice = false
+    @State private var showPush = false
     @State private var showInvite = false
     @State private var showCreateBoard = false
 
@@ -52,6 +54,20 @@ struct GettingStartedList: View {
                 .sheet(isPresented: $showCreateBoard) {
                     CreateBoardSheet(accountId: accountId, teamId: teamId)
                 }
+                .sheet(isPresented: $showPush) {
+                    // #EXP-2175 (`push`): ONE copyable block, the remote and the push.
+                    GlassSheetChrome(title: GettingStarted.Push.title) {
+                        CodeBlockView(pushCommands, title: GettingStarted.Push.language, scrollToEnd: false)
+                            .accessibilityIdentifier("getting-started-push")
+                            .padding(16)
+                    }
+                }
+                // `hasCode` and the GitHub install are server-only reads: a
+                // push lands from a terminal elsewhere, so re-ask on return.
+                .onAppear { progress.refresh() }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { progress.refresh() }
+                }
         }
     }
 
@@ -61,6 +77,12 @@ struct GettingStartedList: View {
         switch entry.target {
         case .createBoard:
             if let onCreateBoard { onCreateBoard() } else { showCreateBoard = true }
+        case .newRepository:
+            pushRoute(.newRepository(accountId: accountId, teamId: teamId))
+        case .push:
+            showPush = true
+        case .ci:
+            pushRoute(.ci(accountId: accountId))
         case .github:
             // Phones open the ONE guided web page (SLOP-7).
             if let url = githubPageUrl { openURL(url) }
@@ -80,6 +102,12 @@ struct GettingStartedList: View {
             // Web + IDE only (`phones: false`): never listed here.
             break
         }
+    }
+
+    /// The team's first hosted repository's commands (empty until one syncs).
+    private var pushCommands: String {
+        guard let push = progress.push else { return "" }
+        return GettingStarted.pushCommands(team: push.team, fullName: push.fullName, branch: push.branch)
     }
 
     private var githubPageUrl: URL? {
@@ -241,9 +269,12 @@ struct GettingStartedRow: View {
     static func icon(_ key: GettingStarted.Key) -> String {
         switch key {
         case .board: AppIcons.uiFolder
+        case .repository: AppIcons.uiRepository
         case .github: AppIcons.uiGithub
         case .device: AppIcons.uiDevice
+        case .push: AppIcons.scPush
         case .run: AppIcons.actionRun
+        case .ci: AppIcons.navCi
         case .invite: AppIcons.uiInvite
         case .server: AppIcons.uiServer
         case .mcp: AppIcons.uiMcp

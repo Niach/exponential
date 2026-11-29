@@ -104,7 +104,7 @@ import {
   resolveMoveTarget,
   type MoveTarget,
 } from "@/lib/sessions/move"
-import { resolveSessionHost, SHARING_ORDER } from "@/lib/sessions/host"
+import { hostRowCondition, resolveSessionHost, SHARING_ORDER } from "@/lib/sessions/host"
 import { DEVICE_OTHER_TEAM_MESSAGE, deviceUsableInTeam } from "@/lib/session-device-move"
 import { agentReuseRefusal } from "@/lib/sessions/agent-reuse"
 import { meetingAgentIsPrivate, MEETING_SHARED_REFUSED } from "@/lib/sessions/meeting-access"
@@ -1104,7 +1104,9 @@ async function sendSessionAs(
   const overlap = outcome.sessionId
     ? await issueOverlapWarning({ userId: args.userId, sessionId: outcome.sessionId, issueIds: input.issueIds })
     : null
-  const warning = [outcome.warning, disk, overlap].filter(Boolean).join(` `)
+  // #FEED-319: a message into a live session whose host is offline waits; the sender hears it now.
+  const offline = outcome.messageId && outcome.sessionId ? await hostOfflineWarning(outcome.sessionId) : null
+  const warning = [outcome.warning, disk, overlap, offline].filter(Boolean).join(` `)
   return {
     sessionId: outcome.sessionId,
     messageId: outcome.messageId,
@@ -1113,6 +1115,31 @@ async function sendSessionAs(
     ...(warning ? { warning } : {}),
     deliverTo: await deliverTo(outcome.sessionId),
   }
+}
+
+/** #FEED-319 (eagent watchdog.json OFFLINE INPUT, server only): a live
+ *  session whose KNOWN host is offline (rule 4's reading: not seen within
+ *  the online window, the run itself silent too) = its input waits there. */
+export const HOST_OFFLINE_WARNING = (label: string | null) =>
+  `Its device${label ? ` ${label}` : ``} is offline: this waits there and is delivered when it is back.`
+
+async function hostOfflineWarning(sessionId: string, now: Date = new Date()): Promise<string | null> {
+  const online = new Date(now.getTime() - contract.device.onlineWindowSeconds * 1000)
+  const [row] = await db
+    .select({ label: sql<string | null>`(SELECT h.label FROM ${devices} h WHERE ${hostRowCondition(`h`)} LIMIT 1)` })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.id, sessionId),
+        ne(sessions.status, `ended`),
+        isNull(sessions.subagentKey),
+        sql`NOT COALESCE(${sessions.lastActivityAt} BETWEEN ${online} AND ${now}, false)`,
+        sql`EXISTS (SELECT 1 FROM ${devices} h WHERE ${hostRowCondition(`h`)})`,
+        sql`NOT EXISTS (SELECT 1 FROM ${devices} h WHERE ${hostRowCondition(`h`)} AND h.last_seen_at >= ${online})`
+      )
+    )
+  if (!row) return null
+  return HOST_OFFLINE_WARNING(row.label?.trim() || null)
 }
 
 /** EXP-1458: the live install of the device executing `sessionId` (the

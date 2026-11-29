@@ -60,6 +60,7 @@ import {
   isForeignKeyViolation,
   issueBranchName,
   resolveGatedRepoToken,
+  type RepoHealPatch,
 } from "@/lib/trpc/repositories"
 import {
   fetchBranchDiff,
@@ -313,7 +314,7 @@ describe(`connectRepositoryInTx`, () => {
   function makeTx(opts: {
     insert?: Array<{ id: string }>
     update?: Array<{ id: string }>
-    captured?: { values?: Record<string, unknown> }
+    captured?: { values?: Record<string, unknown>; set?: Record<string, unknown> }
   }) {
     const insertChain = {
       values: (v: Record<string, unknown>) => {
@@ -324,7 +325,10 @@ describe(`connectRepositoryInTx`, () => {
       returning: async () => opts.insert ?? [],
     }
     const updateChain = {
-      set: () => updateChain,
+      set: (v: Record<string, unknown>) => {
+        if (opts.captured) opts.captured.set = v
+        return updateChain
+      },
       where: () => updateChain,
       returning: async () => opts.update ?? [],
     }
@@ -385,6 +389,13 @@ describe(`connectRepositoryInTx`, () => {
     ).resolves.toBe(`r2`)
   })
 
+  it(`a re-connect refreshes the visibility from GitHub (#FEED-322)`, async () => {
+    const captured: { set?: Record<string, unknown> } = {}
+    const tx = makeTx({ insert: [], update: [{ id: `r2` }], captured })
+    await connectRepositoryInTx(tx as never, input)
+    expect(captured.set?.private).toBe(true)
+  })
+
   it(`throws CONFLICT when the row was removed concurrently`, async () => {
     const tx = makeTx({ insert: [], update: [] })
     await expect(
@@ -406,7 +417,8 @@ describe(`connectRepositoryInTx`, () => {
 // The `list` procedure heals stale default branches through this helper. A
 // custom `resolve` + `persist` exercise each branch without a live GitHub call.
 describe(`healRepoDefaultBranches`, () => {
-  type HealPatch = { defaultBranch?: string; clearInaccessible?: boolean }
+  type HealPatch = RepoHealPatch
+  const meta = (defaultBranch: string, isPrivate = false) => ({ defaultBranch, private: isPrivate })
   const rows = [
     { id: `r1`, fullName: `acme/one`, defaultBranch: `main` },
     { id: `r2`, fullName: `acme/two`, defaultBranch: `main` },
@@ -417,7 +429,7 @@ describe(`healRepoDefaultBranches`, () => {
       async () => {}
     )
     const resolve = vi.fn(async (fullName: string) =>
-      fullName === `acme/two` ? `master` : `main`
+      meta(fullName === `acme/two` ? `master` : `main`)
     )
 
     const healed = await healRepoDefaultBranches(rows, persist, resolve)
@@ -453,7 +465,7 @@ describe(`healRepoDefaultBranches`, () => {
     const persist = vi.fn<(id: string, patch: HealPatch) => Promise<void>>(
       async () => {}
     )
-    const resolve = vi.fn(async () => `main`)
+    const resolve = vi.fn(async () => meta(`main`))
 
     const healed = await healRepoDefaultBranches([flagged], persist, resolve)
 
@@ -483,7 +495,7 @@ describe(`healRepoDefaultBranches`, () => {
     const persist = vi
       .fn<(id: string, patch: HealPatch) => Promise<void>>()
       .mockRejectedValue(new Error(`db down`))
-    const resolve = vi.fn(async () => `master`)
+    const resolve = vi.fn(async () => meta(`master`))
 
     const healed = await healRepoDefaultBranches(
       [rows[0]],
@@ -520,7 +532,7 @@ describe(`healRepoDefaultBranches`, () => {
     const persist = vi.fn<(id: string, patch: HealPatch) => Promise<void>>(
       async () => {}
     )
-    const resolve = vi.fn(async () => `master`)
+    const resolve = vi.fn(async () => meta(`master`))
 
     const healed = await healRepoDefaultBranches([pinned], persist, resolve)
 
@@ -528,6 +540,31 @@ describe(`healRepoDefaultBranches`, () => {
     expect(healed[0].defaultBranchOverride).toBe(`develop`)
     expect(persist).toHaveBeenCalledWith(`r1`, { defaultBranch: `master` })
     expect(effectiveDefaultBranch(healed[0])).toBe(`develop`)
+  })
+
+  it(`follows GitHub's visibility (#FEED-322: a repo made private on GitHub)`, async () => {
+    const row = { id: `r1`, fullName: `acme/one`, defaultBranch: `main`, private: false }
+    const persist = vi.fn<(id: string, patch: HealPatch) => Promise<void>>(
+      async () => {}
+    )
+    const resolve = vi.fn(async () => meta(`main`, true))
+
+    const healed = await healRepoDefaultBranches([row], persist, resolve)
+
+    expect(healed[0].private).toBe(true)
+    expect(persist).toHaveBeenCalledWith(`r1`, { private: true })
+  })
+
+  it(`writes nothing when the visibility already agrees`, async () => {
+    const row = { id: `r1`, fullName: `acme/one`, defaultBranch: `main`, private: true }
+    const persist = vi.fn<(id: string, patch: HealPatch) => Promise<void>>(
+      async () => {}
+    )
+    const resolve = vi.fn(async () => meta(`main`, true))
+
+    await healRepoDefaultBranches([row], persist, resolve)
+
+    expect(persist).not.toHaveBeenCalled()
   })
 })
 

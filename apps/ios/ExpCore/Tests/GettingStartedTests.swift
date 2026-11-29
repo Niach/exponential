@@ -13,6 +13,9 @@ final class GettingStartedTests: XCTestCase {
             let icon: String
             let target: String
             let needsDevice: Bool?
+            let needsRepository: Bool?
+            let needsRunner: Bool?
+            let optional: Bool?
             let visibleWhen: String?
             let phones: Bool
             let why: String
@@ -20,6 +23,10 @@ final class GettingStartedTests: XCTestCase {
         }
         struct Signals: Decodable {
             let hasBoard: Bool
+            let hasRepository: Bool
+            let hasPushedCode: Bool
+            let hasRunner: Bool
+            let hasGreenRun: Bool
             let githubInstalled: Bool
             let hasDesktopDevice: Bool
             let hasServerDevice: Bool
@@ -64,6 +71,18 @@ final class GettingStartedTests: XCTestCase {
             let padding: Double
             let expandedPadding: Double
         }
+        struct PushCase: Decodable {
+            let team: String
+            let fullName: String
+            let branch: String
+            let expected: String
+        }
+        struct Push: Decodable {
+            let title: String
+            let language: String
+            let commands: [String]
+            let cases: [PushCase]
+        }
         let title: String
         let progress: String
         let meter: Double
@@ -74,6 +93,7 @@ final class GettingStartedTests: XCTestCase {
         let testIds: [String: String]
         let steps: [Step]
         let cases: [Case]
+        let push: Push
     }
 
     private func fixture() throws -> Fixture {
@@ -96,6 +116,10 @@ final class GettingStartedTests: XCTestCase {
             let state = GettingStarted.derive(
                 GettingStarted.Signals(
                     hasBoard: s.hasBoard,
+                    hasRepository: s.hasRepository,
+                    hasPushedCode: s.hasPushedCode,
+                    hasRunner: s.hasRunner,
+                    hasGreenRun: s.hasGreenRun,
                     githubInstalled: s.githubInstalled,
                     hasDesktopDevice: s.hasDesktopDevice,
                     hasServerDevice: s.hasServerDevice,
@@ -138,6 +162,9 @@ final class GettingStartedTests: XCTestCase {
             XCTAssertEqual(mine.icon, want.icon)
             XCTAssertEqual(mine.target.rawValue, want.target)
             XCTAssertEqual(mine.needsDevice, want.needsDevice ?? false)
+            XCTAssertEqual(mine.needsRepository, want.needsRepository ?? false)
+            XCTAssertEqual(mine.needsRunner, want.needsRunner ?? false)
+            XCTAssertEqual(mine.optional, want.optional ?? false)
             XCTAssertEqual(mine.visibleWhen?.rawValue, want.visibleWhen)
             XCTAssertEqual(mine.phones, want.phones)
             XCTAssertEqual(mine.why, want.why)
@@ -173,6 +200,22 @@ final class GettingStartedTests: XCTestCase {
             XCTAssertEqual(
                 GettingStarted.TestId.row(key),
                 f.testIds["row"]?.replacingOccurrences(of: "{key}", with: key.rawValue)
+            )
+        }
+    }
+
+    // #EXP-2175: the Push your code sheet's title, language and commands.
+    func testPushCommandsReplayTheFixture() throws {
+        let push = try fixture().push
+        XCTAssertEqual(GettingStarted.Push.title, push.title)
+        XCTAssertEqual(GettingStarted.Push.language, push.language)
+        XCTAssertEqual(GettingStarted.Push.commands, push.commands)
+        XCTAssertFalse(push.cases.isEmpty)
+        for c in push.cases {
+            XCTAssertEqual(
+                GettingStarted.pushCommands(team: c.team, fullName: c.fullName, branch: c.branch),
+                c.expected,
+                c.fullName
             )
         }
     }

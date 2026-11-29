@@ -652,6 +652,66 @@ public enum RunnerSettings {
         return nil
     }
 
+    /// #EXP-2175 (`onboarding`): the device-setup block's runner switches.
+    public enum Onboarding {
+        public static let label = "Run CI on this computer"
+
+        /// One synced device as the block sees it (`runnerEnabled` = the
+        /// row's `runner.enabled`, a null runner = false).
+        public struct Device: Equatable, Sendable {
+            public let id: String
+            public let label: String
+            public let kind: String?
+            public let platform: String?
+            public let caps: [String]
+            public let runnerEnabled: Bool
+
+            public init(id: String, label: String, kind: String?, platform: String?, caps: [String], runnerEnabled: Bool) {
+                self.id = id
+                self.label = label
+                self.kind = kind
+                self.platform = platform
+                self.caps = caps
+                self.runnerEnabled = runnerEnabled
+            }
+        }
+
+        public struct Row: Equatable, Sendable, Identifiable {
+            public let deviceId: String
+            /// The device's label: the Section's title.
+            public let title: String
+            /// `unsupported` | `update` | nil (never `phone`).
+            public let notice: String?
+            public let checked: Bool
+            /// A notice while off.
+            public let disabled: Bool
+            public var id: String { deviceId }
+
+            public init(deviceId: String, title: String, notice: String?, checked: Bool, disabled: Bool) {
+                self.deviceId = deviceId
+                self.title = title
+                self.notice = notice
+                self.checked = checked
+                self.disabled = disabled
+            }
+        }
+    }
+
+    /// One switch per desktop or server device, in the block's order.
+    public static func runnerOnboardingRows(_ devices: [Onboarding.Device]) -> [Onboarding.Row] {
+        devices
+            .filter { $0.kind == "desktop" || $0.kind == "server" }
+            .map { device in
+                let notice: String? = unsupported(kind: device.kind, platform: device.platform)
+                    ? "unsupported"
+                    : (device.caps.contains("ci-runner") ? nil : "update")
+                return Onboarding.Row(
+                    deviceId: device.id, title: device.label, notice: notice,
+                    checked: device.runnerEnabled, disabled: notice != nil && !device.runnerEnabled
+                )
+            }
+    }
+
     /// The OS label a runner always has.
     public static func osLabel(_ platform: String?) -> String? {
         switch platform {

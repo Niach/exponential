@@ -140,6 +140,8 @@ export interface HubDevice {
   lastSeenAt: number
   /** The sessions its process runs (the heartbeat's claim); null = an older device that never says. */
   liveSessionIds: string[] | null
+  /** #FEED-319: its name, as the offline line says it (null = copy.offlineDevice). */
+  label: string | null
 }
 
 export interface Trigger {
