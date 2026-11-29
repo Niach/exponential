@@ -258,7 +258,7 @@ impl SandboxSection {
         cx.notify();
     }
 
-    fn checked(&self) -> bool {
+    fn switch_on(&self) -> bool {
         self.pending.or_else(|| self.input.as_ref().map(|input| input.checked)).unwrap_or(false)
     }
 
@@ -336,7 +336,7 @@ impl Render for SandboxSection {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "SandboxSection").entered();
         let Some(input) = self.input.clone() else { return div().id("device-sandbox") };
-        let checked = self.checked();
+        let checked = self.switch_on();
         let may_toggle = input.owner || (input.team_owner && !checked);
         let switch = crate::controls::web_switch(TOGGLE_ID)
             .checked(checked)
@@ -368,5 +368,38 @@ impl Render for SandboxSection {
             rows.push(div().w_full().min_w_0().px_4().py_3().child(self.hosts.clone()));
         }
         div().id("device-sandbox").w_full().min_w_0().child(surface::glass_group_rows(rows))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hosts_field_refuses_inline() {
+        let copy = &DEVICE_SANDBOX.copy;
+        let quiet = hosts_tree(false, false);
+        assert_eq!(quiet["children"].as_array().unwrap().len(), 1);
+        let field = &quiet["children"][0];
+        assert_eq!(field["component"], "ChipInput");
+        assert_eq!(field["props"]["label"], copy.hosts.as_str());
+        assert_eq!(field["props"]["placeholder"], copy.hosts_placeholder.as_str());
+        assert_eq!(field["props"]["max"], DEVICE_SANDBOX.max_hosts);
+        let refused = hosts_tree(true, true);
+        assert_eq!(refused["children"][0]["props"]["disabled"], true);
+        assert_eq!(refused["children"][1]["props"]["text"], copy.host_invalid.as_str());
+        assert_eq!(refused["children"][1]["props"]["tone"], "danger");
+    }
+
+    #[test]
+    fn the_confirms_say_the_fixture() {
+        let copy = &DEVICE_SANDBOX.copy;
+        let off = off_alert(|_| {});
+        assert_eq!(off.words(), (Some(copy.off_title.clone()), copy.off_body.clone(), vec!["Cancel".to_string(), copy.off_confirm.clone()]));
+        assert_eq!(off.ok_variant_of(), gpui_component::button::ButtonVariant::Danger);
+        assert_eq!(off.enter_answer(), native_dialog::AlertEnter::Cancel);
+        let share = share_alert("Acme", |_| {});
+        assert_eq!(share.words(), (Some("Share with Acme?".to_string()), copy.share_body.clone(), vec!["Cancel".to_string(), copy.share_confirm.clone()]));
+        assert_eq!(share.ok_variant_of(), gpui_component::button::ButtonVariant::Primary);
     }
 }

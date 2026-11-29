@@ -51,6 +51,10 @@ pub struct DeviceSandboxSpec {
 pub static DEVICE_SANDBOX: LazyLock<DeviceSandboxSpec> =
     LazyLock::new(|| serde_json::from_str(FIXTURE_JSON).expect("device-sandbox.json parses"));
 
+/// The whole fixture (the specimens' captions are its case names).
+pub static DEVICE_SANDBOX_FIXTURE: LazyLock<serde_json::Value> =
+    LazyLock::new(|| serde_json::from_str(FIXTURE_JSON).expect("device-sandbox.json parses"));
+
 /// THE badge of a shared device (`badgeCases`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SandboxBadge {

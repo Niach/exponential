@@ -3629,23 +3629,14 @@ pub(crate) fn plus_menu(
                                     });
                                 }
                             };
-                            sub = sub.item(match *badge {
-                                // #EXP-2231: THE sandbox badge, then the check.
-                                Some(badge) => crate::controls::pointer_menu_item(None, label.clone(), move |cx| {
-                                    Some(
-                                        gpui_component::h_flex()
-                                            .flex_shrink_0()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(crate::device_sandbox::sandbox_tag(badge, cx))
-                                            .children(checked.then(|| {
-                                                Icon::new(crate::icons::registry::UI_CHECK).size(px(14.)).text_color(cx.theme().foreground)
-                                            }))
-                                            .into_any_element(),
-                                    )
-                                }, on_pick),
-                                None => pointer_check_item(label.clone(), checked, on_pick),
-                            });
+                            // #EXP-2231: THE sandbox badge, then the check.
+                            let badge = *badge;
+                            sub = sub.item(crate::controls::pointer_check_item_hinted(
+                                label.clone(),
+                                checked,
+                                move |cx| badge.map(|badge| crate::device_sandbox::sandbox_tag(badge, cx).into_any_element()),
+                                on_pick,
+                            ));
                         }
                         sub
                     },

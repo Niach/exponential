@@ -728,16 +728,39 @@ pub(crate) fn pointer_check_item(
     checked: bool,
     on_select: impl Fn(&mut Window, &mut App) + 'static,
 ) -> PopupMenuItem {
+    pointer_check_item_hinted(label, checked, |_| None, on_select)
+}
+
+/// [`pointer_check_item`] with a trailing note before the check (#EXP-2231:
+/// THE sandbox badge of a shared device on the composer's Device rows).
+pub(crate) fn pointer_check_item_hinted(
+    label: impl Into<SharedString>,
+    checked: bool,
+    hint: impl Fn(&App) -> Option<AnyElement> + 'static,
+    on_select: impl Fn(&mut Window, &mut App) + 'static,
+) -> PopupMenuItem {
     pointer_menu_item(
         None,
         label,
         move |cx| {
-            checked.then(|| {
+            let check = checked.then(|| {
                 Icon::new(crate::icons::registry::UI_CHECK)
                     .size(px(14.))
                     .text_color(cx.theme().foreground)
                     .into_any_element()
-            })
+            });
+            match hint(cx) {
+                Some(hint) => Some(
+                    gpui_component::h_flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap_2()
+                        .child(hint)
+                        .children(check)
+                        .into_any_element(),
+                ),
+                None => check,
+            }
         },
         on_select,
     )
