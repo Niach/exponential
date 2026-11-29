@@ -440,6 +440,20 @@ pub fn list(trpc: &TrpcClient, team_id: &str) -> Result<Vec<TeamRepository>, Api
     trpc.query_with_input("repositories.list", &TeamIdInput { team_id })
 }
 
+/// `repositories.hasCode` (#EXP-2175, getting-started.json `push`).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HasCode {
+    pub has_code: bool,
+}
+
+/// `repositories.hasCode` — query (member-readable): a repository of the
+/// team holds code (a linked GitHub one, or a hosted one with a ref).
+pub fn has_code(trpc: &TrpcClient, team_id: &str) -> Result<bool, ApiError> {
+    let answer: HasCode = trpc.query_with_input("repositories.hasCode", &TeamIdInput { team_id })?;
+    Ok(answer.has_code)
+}
+
 /// One bundle backup of an eCode repo (`repositories.settings`).
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

@@ -106,12 +106,23 @@ struct RunnerSettingsSection: View {
     private func save(_ next: RunnerSettings.Settings) {
         pending = next
         Task {
-            do {
-                try await deps.ciApi.setRunner(accountId: accountId, deviceId: device.deviceId, settings: next)
-            } catch {
+            if !(await Self.write(next, deviceId: device.deviceId, accountId: accountId, deps: deps, toaster: toaster)) {
                 pending = nil
-                toaster.error(FeedbackStates.Errors.title(verb: "save", thing: "the CI runner"), description: error.userFacingMessage)
             }
+        }
+    }
+
+    /// THE runner write (also the device-setup block's onboarding switch,
+    /// #EXP-2175): `ci.setRunner` with the whole object; a failure toasts.
+    static func write(
+        _ next: RunnerSettings.Settings, deviceId: String, accountId: String, deps: AppDependencies, toaster: Toaster
+    ) async -> Bool {
+        do {
+            try await deps.ciApi.setRunner(accountId: accountId, deviceId: deviceId, settings: next)
+            return true
+        } catch {
+            toaster.error(FeedbackStates.Errors.title(verb: "save", thing: "the CI runner"), description: error.userFacingMessage)
+            return false
         }
     }
 }

@@ -223,6 +223,11 @@ private struct AddRepoInput: Encodable {
     let `private`: Bool
 }
 
+/// `repositories.hasCode`'s answer.
+struct RepoHasCode: Decodable {
+    let hasCode: Bool
+}
+
 public final class RepositoriesApi: Sendable {
     private let trpc: TrpcClient
 
@@ -240,6 +245,17 @@ public final class RepositoriesApi: Sendable {
             path: "repositories.list",
             input: RepoTeamIdInput(teamId: teamId)
         )
+    }
+
+    /// #EXP-2175 (getting-started.json `push`): whether the team has code (a
+    /// linked GitHub repository, or a hosted one holding a ref).
+    public func hasCode(accountId: String, teamId: String) async throws -> Bool {
+        let result: RepoHasCode = try await trpc.query(
+            accountId: accountId,
+            path: "repositories.hasCode",
+            input: RepoTeamIdInput(teamId: teamId)
+        )
+        return result.hasCode
     }
 
     /// Member-level (EXP-557 — connecting SHARES the repo with the team):

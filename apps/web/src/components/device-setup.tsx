@@ -67,6 +67,7 @@ import { requestAgentLogin } from "@/components/agent-login-dialog"
 import { DeviceReadinessBlock } from "@/components/device-readiness-notice"
 import { DEVICE_CARD_COPY } from "@/components/getting-started/getting-started-copy"
 import { ONBOARDING_COPY } from "@/components/onboarding/onboarding-copy"
+import { RunnerOnboarding } from "@/components/ci/runner-section"
 
 const CopyIcon = conceptIcon(`ui-copy`)
 const CheckIcon = conceptIcon(`ui-check`)
@@ -374,6 +375,9 @@ export function DeviceSetup({
         )}
       </GlassRow>
 
+      {/* #EXP-2175 (runner-settings.json `onboarding`): Run CI on this
+          computer, per own desktop or server device. */}
+      <RunnerOnboarding />
     </div>
   )
 }
