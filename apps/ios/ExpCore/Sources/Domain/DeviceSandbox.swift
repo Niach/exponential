@@ -10,6 +10,8 @@ public enum DeviceSandbox {
     public static let doctorKey = "sandbox"
     /// Fixture `maxHosts`.
     public static let maxHosts = 32
+    /// The badge's and the session chip's mark (the fixture's `shield-check`).
+    public static let shieldIcon = "shield-check"
 
     /// Fixture `copy`.
     public enum Copy {

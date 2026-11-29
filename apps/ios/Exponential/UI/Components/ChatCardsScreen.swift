@@ -33,6 +33,8 @@ struct ChatCardsScreen: View {
         } else if kind == "device-sandbox" {
             // #EXP-2231: the sandbox's states (device-sandbox.json).
             DeviceSandboxSpecimens()
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("chat-cards-screen")
         } else if kind == "settings-mcp" {
             // #VAPP-185: THE MCP settings page over sample rows.
             McpSettingsSpecimen()

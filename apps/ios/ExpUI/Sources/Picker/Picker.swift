@@ -147,7 +147,7 @@ public struct PickerTag: Hashable, Sendable {
 
     /// A shared device's sandbox badge (nil = none).
     public static func sandbox(_ badge: (badge: DeviceSandbox.Badge, tone: DeviceSandbox.Tone)?) -> PickerTag? {
-        badge.map { PickerTag(text: $0.badge.text, icon: $0.badge == .sandboxed ? SandboxBadgeTag.shield : nil, warning: $0.tone == .warning) }
+        badge.map { PickerTag(text: $0.badge.text, icon: $0.badge == .sandboxed ? DeviceSandbox.shieldIcon : nil, warning: $0.tone == .warning) }
     }
 }
 

@@ -83,15 +83,12 @@ public struct SandboxBadgeTag: View {
         if let badge {
             DeviceTag(
                 badge.badge.text,
-                icon: badge.badge == .sandboxed ? SandboxBadgeTag.shield : nil,
+                icon: badge.badge == .sandboxed ? DeviceSandbox.shieldIcon : nil,
                 tone: badge.tone == .warning ? .warning : .muted
             )
             .accessibilityIdentifier("device-sandbox-badge")
         }
     }
-
-    /// The fixture's `shield-check` mark.
-    public static let shield = "shield-check"
 }
 
 /// #EXP-2231: a sandboxed session's header chip: THE tag one size up, the
@@ -115,7 +112,7 @@ public struct SandboxSessionChip: View {
     public var body: some View {
         let text = DeviceSandbox.Copy.sessionChip(device: device)
         HStack(spacing: DeviceTagTokens.chipGap) {
-            AppIcon(SandboxBadgeTag.shield, size: DeviceTagTokens.chipIcon)
+            AppIcon(DeviceSandbox.shieldIcon, size: DeviceTagTokens.chipIcon)
             if !compact {
                 Text(text)
                     .font(.exp(size: DeviceTagTokens.chipFont))

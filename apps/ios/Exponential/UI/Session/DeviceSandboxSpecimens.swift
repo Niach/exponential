@@ -16,29 +16,9 @@ struct DeviceSandboxSpecimens: View {
 
     var body: some View {
         Form {
-            group("shared, sandboxed") {
-                DeviceSandboxRows(
-                    checked: checked, owner: true, badge: Self.badge(true, checked, true), hosts: hosts,
-                    onToggle: { checked = $0 }, onHosts: { hosts = $0 }
-                )
-            }
-            group("no port") {
-                DeviceSandboxRows(checked: true, owner: true, badge: Self.badge(true, true, true), hosts: [], hostsRefused: true, onToggle: { _ in }, onHosts: { _ in })
-            }
-            group("shared, sandbox on but unavailable") {
-                DeviceSandboxRows(checked: true, owner: true, badge: Self.badge(true, true, false), hosts: [], onToggle: { _ in }, onHosts: { _ in })
-            }
-            group("shared, full access") {
-                DeviceSandboxRows(checked: false, owner: true, badge: Self.badge(true, false, true), hosts: [], onToggle: { _ in }, onHosts: { _ in })
-            }
-            group("a team owner turns it on") {
-                DeviceSandboxRows(checked: false, owner: false, teamOwner: true, badge: Self.badge(true, false, true), hosts: [], onToggle: { _ in }, onHosts: { _ in })
-            }
-            group("a member never changes it") {
-                DeviceSandboxRows(checked: true, owner: false, badge: Self.badge(true, true, true), hosts: [], onToggle: { _ in }, onHosts: { _ in })
-            }
             group("shared, sandboxed · shared, full access · shared, sandbox on but unavailable") {
                 HStack(spacing: 6) {
+                    DeviceTag("Shared")
                     SandboxBadgeTag(Self.badge(true, true, true))
                     SandboxBadgeTag(Self.badge(true, false, true))
                     SandboxBadgeTag(Self.badge(true, true, false))
@@ -62,13 +42,32 @@ struct DeviceSandboxSpecimens: View {
                     }
                 }
             }
+            group("shared, sandboxed") {
+                DeviceSandboxRows(
+                    checked: checked, owner: true, badge: Self.badge(true, checked, true), hosts: hosts,
+                    onToggle: { checked = $0 }, onHosts: { hosts = $0 }
+                )
+            }
+            group("no port") {
+                DeviceSandboxRows(checked: true, owner: true, badge: Self.badge(true, true, true), hosts: [], hostsRefused: true, onToggle: { _ in }, onHosts: { _ in })
+            }
+            group("shared, sandbox on but unavailable") {
+                DeviceSandboxRows(checked: true, owner: true, badge: Self.badge(true, true, false), hosts: [], onToggle: { _ in }, onHosts: { _ in })
+            }
+            group("shared, full access") {
+                DeviceSandboxRows(checked: false, owner: true, badge: Self.badge(true, false, true), hosts: [], onToggle: { _ in }, onHosts: { _ in })
+            }
+            group("a team owner turns it on") {
+                DeviceSandboxRows(checked: false, owner: false, teamOwner: true, badge: Self.badge(true, false, true), hosts: [], onToggle: { _ in }, onHosts: { _ in })
+            }
+            group("a member never changes it") {
+                DeviceSandboxRows(checked: true, owner: false, badge: Self.badge(true, true, true), hosts: [], onToggle: { _ in }, onHosts: { _ in })
+            }
         }
         .scrollContentBackground(.hidden)
         .listSectionSpacing(8)
         .tint(DesignTokens.Palette.primary)
         .preferredColorScheme(.dark)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("device-sandbox-specimen")
     }
 
     private func group(_ name: String, @ViewBuilder content: () -> some View) -> some View {
