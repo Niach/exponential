@@ -260,6 +260,7 @@ pub fn label(key: &str) -> &str {
         "wake" => "Wake word",
         "disk" => "Disk",
         KEY_MEMBER_SPACE => MEMBER_SPACE_LABEL,
+        KEY_SANDBOX => &domain::device_sandbox::DEVICE_SANDBOX.copy.doctor_label,
         KEY_DESKTOP_AUDIO => &etalk::meeting::MEETING.copy.doctor_label,
         other => other,
     }
