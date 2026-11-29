@@ -3456,10 +3456,13 @@ async function seedEcodeRepository(teamId: string, demoId: string): Promise<void
     pr(4, `Document exp:// remotes`, `exp/docs`, `main`, { state: `draft`, mergeState: `draft` }),
   ])
   await db.insert(repoPacks).values([
-    { teamId, repositoryId, kind: `pack`, key: `ecode/${teamId}/${repositoryId}/packs/seed.pack`, bytes: 1_843_200 },
     { teamId, repositoryId, kind: `bundle`, key: `ecode/${teamId}/${repositoryId}/bundles/seed-1.bundle`, bytes: 1_310_720, refs: { "refs/heads/main": sha(`9`) }, createdAt: daysAgo(1) },
     { teamId, repositoryId, kind: `bundle`, key: `ecode/${teamId}/${repositoryId}/bundles/seed-2.bundle`, bytes: 1_572_864, refs: { "refs/heads/main": sha(`a`) }, createdAt: hoursAgo(3) },
   ])
+  // #EXP-2227: a real history in the bucket for the Code tab (its pack, and
+  // the pushed refs in place of the row-only ones above).
+  const { seedCodeRepository } = await import(`./seed-code-repo`)
+  await seedCodeRepository(teamId, repositoryId)
   await seedEcodeCi({ teamId, repositoryId, demoId, heads })
 }
 

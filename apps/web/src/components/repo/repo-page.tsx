@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { useNavigate, useRouter } from "@tanstack/react-router"
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import {
   REPO_PAGE_COPY as COPY,
   REPO_TABS,
+  repoTab,
   repoBranches,
   repoPrTree,
   type RepoPr,
@@ -37,6 +38,8 @@ import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { PullRequestStatusPill } from "@/components/session-merge-button"
 import { checksDotColor, checksLabel } from "@/components/repo/checks-dot"
 import { RepoCiSection, RepoRunsTab } from "@/components/repo/repo-ci"
+import { RepoCodeTab, RepoCommitsTab, codeRouteOf, useCodeRefs } from "@/components/repo/repo-code"
+import type { CodeRouteKind } from "@/lib/code-view"
 import { useSession } from "@/hooks/use-session"
 import { PageHeading, pageFrameClass } from "@/components/page-frame"
 import { PushedTitle } from "@/components/team/mobile-page-header"
@@ -64,8 +67,15 @@ export function ProviderBadge({ provider }: { provider: string | null | undefine
   )
 }
 
-/** The repo page (#EXP-1616, repo-page.json): AppBar + pill Tabs over Pull
- *  requests · Runs · Branches · Settings. */
+/** A code URL (#EXP-2227, code-view.json): `tree|blob|blame|find|commits/<splat>`. */
+export interface RepoCodeUrl {
+  kind: CodeRouteKind | `commits`
+  splat: string
+  plain: boolean
+}
+
+/** The repo page (#EXP-1616, repo-page.json): AppBar + pill Tabs over Code
+ *  · Pull requests · Commits · Runs · Branches · Settings (#EXP-2227). */
 export function RepoPage({
   teamId,
   teamSlug,
@@ -73,13 +83,16 @@ export function RepoPage({
   tab,
   isOwner,
   isMember,
+  code = null,
 }: {
   teamId: string
   teamSlug: string
   name: string
-  tab: RepoTab
+  /** The `?tab=` param (null = the default: repoTab). */
+  tab: RepoTab | null
   isOwner: boolean
   isMember: boolean
+  code?: RepoCodeUrl | null
 }) {
   const navigate = useNavigate()
   const [repos, setRepos] = useState<RepoList | null>(null)
@@ -104,11 +117,21 @@ export function RepoPage({
     [repo?.id]
   )
 
+  const phone = useIsMobile()
+  const refs = useCodeRefs(repo?.id ?? null)
+  const hasCommits = refs === null ? null : refs.refs.length > 0
+  const shown: RepoTab = code ? (code.kind === `commits` ? `commits` : `code`) : repoTab(tab, hasCommits)
   const setTab = (next: RepoTab) =>
-    void navigate({ to: `/t/$teamSlug/repos/$name`, params: { teamSlug, name }, search: { tab: next }, replace: true })
+    void navigate({ to: `/t/$teamSlug/repos/$name`, params: { teamSlug, name }, search: { tab: next }, replace: !code })
+  const location = useLocation()
+  const hash = (location.hash ?? ``).replace(/^#/, ``)
+  const [chrome, setChrome] = useState<{ title: string; tabs: boolean; back: (() => void) | null }>({ title: ``, tabs: true, back: null })
+  const codeKind: CodeRouteKind = code && code.kind !== `commits` ? code.kind : `tree`
+  const codeRoute = repo ? codeRouteOf(codeKind, code && code.kind !== `commits` ? code.splat : null, refs, repo.defaultBranch, hash, code?.plain ?? false) : null
+  const commitsAt = repo ? codeRouteOf(`tree`, code?.kind === `commits` ? code.splat : null, refs, repo.defaultBranch, ``, false) : null
+  const pushed = phone && shown === `code` && !chrome.tabs
 
   const router = useRouter()
-  const phone = useIsMobile()
   const back = () =>
     router.history.canGoBack()
       ? router.history.back()
@@ -120,27 +143,40 @@ export function RepoPage({
     <div className="h-full overflow-y-auto max-md:h-dvh" data-testid="repo-page">
       {phone && (
         <div className="sticky top-0 z-20 pt-[env(safe-area-inset-top)]">
-          <MobileDetailHeader title={<PushedTitle>{repo?.fullName ?? name}</PushedTitle>} onBack={back} />
+          <MobileDetailHeader
+            title={<PushedTitle>{pushed ? chrome.title : (repo?.fullName ?? name)}</PushedTitle>}
+            onBack={pushed && chrome.back ? chrome.back : back}
+          />
         </div>
       )}
       <div className={pageFrameClass()}>
         {!phone && <PageHeading icon={RepositoriesIcon} title={repo?.fullName ?? name} />}
-        <SegmentedControl
-          value={tab}
-          onValueChange={(value) => setTab(value as RepoTab)}
-          options={REPO_TABS.map((t) => ({ value: t.id, label: t.label }))}
-        />
+        {!pushed && (
+          // #EXP-2227: six tabs; on phones the switcher scrolls sideways.
+          <div className="max-md:-mx-4 max-md:overflow-x-auto max-md:px-4 max-md:[scrollbar-width:none]" data-testid="repo-tabs">
+            <SegmentedControl
+              className="max-md:w-max"
+              value={shown}
+              onValueChange={(value) => setTab(value as RepoTab)}
+              options={REPO_TABS.map((t) => ({ value: t.id, label: t.label }))}
+            />
+          </div>
+        )}
         {repos === null ? (
           <div className={SETTINGS_LIST_CLASS}>
             <SkeletonRows rowHeight={52} />
           </div>
         ) : !repo ? (
           <EmptyState size="list" icon={RepositoriesIcon} title={`Repository not found`} />
-        ) : tab === `pulls` ? (
+        ) : shown === `code` && codeRoute ? (
+          <RepoCodeTab repo={repo} teamSlug={teamSlug} name={name} refs={refs} route={codeRoute} phone={phone} onChrome={setChrome} />
+        ) : shown === `commits` && commitsAt ? (
+          <RepoCommitsTab repo={repo} teamSlug={teamSlug} name={name} refs={refs} ref={commitsAt.ref} path={commitsAt.path} phone={phone} />
+        ) : shown === `pulls` ? (
           <PullsTab prs={prRows} member={isMember} />
-        ) : tab === `runs` ? (
+        ) : shown === `runs` ? (
           <RepoRunsTab repository={repo} teamSlug={teamSlug} />
-        ) : tab === `branches` ? (
+        ) : shown === `branches` ? (
           <BranchesTab repo={repo} prs={prRows} />
         ) : (
           <SettingsTab

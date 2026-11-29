@@ -362,9 +362,9 @@ function repoToolbar(input: CodeViewInput): Node {
 /** The commit Row card: avatar, message, `author · age`; wide trails the
  *  short sha and History (`N commits` on the root when known); phones an
  *  icon History button. */
-function commitRow(input: CodeViewInput, commit: CodeCommit | null, path: string, countLabel: boolean): Node {
+function commitRow(input: CodeViewInput, commit: CodeCommit | null, path: string, countLabel: boolean): Node | null {
   const id = `code-commit`
-  if (!commit) return skeleton(id, 1)
+  if (!commit) return pending(input, `lastCommits`) ? skeleton(id, 1) : null
   const copy = CODE_VIEW_COPY
   const label = countLabel && input.commitCount !== null ? `${groupThousands(input.commitCount)} ${input.commitCount === 1 ? copy.commit : copy.commits}` : copy.history
   const history: Node = input.phone
@@ -736,14 +736,17 @@ function folderScreen(input: CodeViewInput): CodeViewScreen {
     if (root) body.unshift(repoToolbar(input))
     else body.unshift(phoneCaption([baseName(input.repo.fullName), ...path.split(`/`)].join(` / `)))
     if (folder) {
-      body.push(commitRow(input, folderCommit(input, path), path, root), fileList(input, folder))
+      const commit = commitRow(input, folderCommit(input, path), path, root)
+      if (commit) body.push(commit)
+      body.push(fileList(input, folder))
       const readme = readmeCard(input)
       if (readme) body.push(readme)
     }
     return { title: root ? input.repo.fullName : baseName(path), tabs: root, tree: vstack(`code`, body, `md`) }
   }
   if (folder) {
-    body.push(vstack(`code-listing`, [commitRow(input, folderCommit(input, path), path, root), fileTable(input, folder)], `none`))
+    const commit = commitRow(input, folderCommit(input, path), path, root)
+    body.push(vstack(`code-listing`, commit ? [commit, fileTable(input, folder)] : [fileTable(input, folder)], `none`))
     const readme = readmeCard(input)
     if (readme) body.push(readme)
   }
@@ -754,7 +757,7 @@ function folderScreen(input: CodeViewInput): CodeViewScreen {
 function fileScreen(input: CodeViewInput): CodeViewScreen {
   const path = input.route.path
   const blob = input.blob
-  const commit = commitRow(input, pending(input, `lastCommits`) ? null : fileCommit(input), path, false)
+  const commit = blob || pending(input, `blob`) ? commitRow(input, pending(input, `lastCommits`) ? null : fileCommit(input), path, false) : null
   if (input.phone) {
     const body: Node[] = []
     if (pending(input, `blob`)) body.push(phoneCaption(parentPath(path) || baseName(input.repo.fullName)), skeleton(`code-content`, 12))
@@ -767,7 +770,7 @@ function fileScreen(input: CodeViewInput): CodeViewScreen {
     }
     return { title: baseName(path), tabs: false, tree: vstack(`code`, body, `md`) }
   }
-  const right: Node[] = [crumbs(input), commit]
+  const right: Node[] = [crumbs(input), ...(commit ? [commit] : [])]
   if (pending(input, `blob`)) right.push(skeleton(`code-content`, 12))
   else if (!blob) right.push(notFound())
   else right.push(vstack(`code-file`, [fileBar(input, blob), fileContent(input, blob)], `sm`))

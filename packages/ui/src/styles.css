@@ -443,6 +443,15 @@ html {
   * {
     @apply border-border outline-ring/50;
   }
+  /* #EXP-2227: code reads as typed: JetBrains Mono's ligatures (`!==` → one
+     glyph) are off, as on the desktop (#EXP-2224) and the phones. */
+  code,
+  kbd,
+  pre,
+  samp,
+  .font-mono {
+    font-variant-ligatures: none;
+  }
   /* EXP-525: Tailwind v4 dropped the preflight `cursor: pointer` on buttons,
      so every interactive control kept the text caret. One base rule instead of
      a `cursor-pointer` class on each call site — enabled controls only, so a
