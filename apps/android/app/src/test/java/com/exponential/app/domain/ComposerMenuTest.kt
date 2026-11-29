@@ -86,6 +86,7 @@ class ComposerMenuTest {
                     mcpPick = b("mcpPick"),
                     skills = b("skills"),
                     computerUse = b("computerUse"),
+                    computerUsePick = b("computerUsePick"),
                     prompts = b("prompts"),
                     assistant = b("assistant"),
                     teams = b("teams"),
@@ -147,6 +148,26 @@ class ComposerMenuTest {
         assertEquals(false, ComposerMenu.computerUseWire(false, offered = true))
         assertEquals(null, ComposerMenu.computerUseWire(true, offered = true))
         assertEquals(null, ComposerMenu.computerUseWire(false, offered = false))
+    }
+
+    // #FEED-316: the key a send carries (`computerUse.sendCases`).
+    @Test
+    fun `computerUseSendKey matches the fixture's sendCases`() {
+        val cases = fixture.getValue("computerUse").jsonObject.getValue("sendCases").jsonArray.map { it.jsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            fun opt(key: String) = case.getValue(key).jsonPrimitive.let { if (it is kotlinx.serialization.json.JsonNull) null else it.boolean }
+            assertEquals(
+                case.string("name"),
+                opt("expected"),
+                ComposerMenu.computerUseSendKey(
+                    target = ComposerMenu.ComputerUseSendTarget.entries.single { it.name.lowercase() == case.string("target") },
+                    offered = case.getValue("offered").jsonPrimitive.boolean,
+                    on = case.getValue("on").jsonPrimitive.boolean,
+                    seed = opt("seed"),
+                ),
+            )
+        }
     }
 
     @Test

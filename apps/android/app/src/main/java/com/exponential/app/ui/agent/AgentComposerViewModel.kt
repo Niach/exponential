@@ -148,12 +148,15 @@ internal fun agentForwardInput(
     identifierOf: Map<String, String>,
     /** #EXP-1715: the Assistant's Teams pick wire ([SessionsSendInput.scope]); null = not the Assistant. */
     scopeTeamIds: kotlinx.serialization.json.JsonElement? = null,
+    /** #FEED-316: the turn's Computer use key; null = omitted. */
+    computerUse: Boolean? = null,
 ): SessionsSendInput = SessionsSendInput.toAgent(
     agentId = agentId,
     text = SessionBrief.agentForwardText(text.orEmpty(), issueIds.orEmpty().mapNotNull(identifierOf::get)),
     attachmentIds = attachmentIds,
     issueIds = issueIds,
     scopeTeamIds = scopeTeamIds,
+    computerUse = computerUse,
 )
 
 /** The subject after [control] changed ([pick] = the agent row's tap). */
@@ -968,6 +971,25 @@ class AgentComposerViewModel @Inject constructor(
         _computerUsePick.value = value
     }
 
+    /** #FEED-316 (composer-menu.json `conditions.computerUsePick`): a message
+     *  to the picked agent carries THE toggle's pick, offered off the agent's
+     *  own device, seeded from the viewer's conversation with it. */
+    private val recipientAgent: Flow<com.exponential.app.data.db.AgentDefinitionEntity?> =
+        _recipient.flatMapLatest { id ->
+            if (id == null) {
+                flowOf(null)
+            } else {
+                dbFlow.scopedQuery<com.exponential.app.data.db.AgentDefinitionEntity?>(null) { it.agentDefinitionDao().observeById(id) }
+            }
+        }
+    private val agentComputerUsePick = agentComputerUseFlows(dbFlow, recipientAgent, auth.userId).let { (offered, seed) ->
+        AgentComputerUsePick(viewModelScope, offered.flowOn(Dispatchers.Default), seed.flowOn(Dispatchers.Default), _recipient)
+    }
+    val agentComputerUseOffered: StateFlow<Boolean> = agentComputerUsePick.offered
+    val agentComputerUse: StateFlow<Boolean> = agentComputerUsePick.on
+
+    fun setAgentComputerUse(value: Boolean) = agentComputerUsePick.set(value)
+
     init {
         // The pick reseeds per team; a refetch keeps what is still ready.
         viewModelScope.launch {
@@ -1133,6 +1155,7 @@ class AgentComposerViewModel @Inject constructor(
         val sentDraft = draftBinding.bound
         val me = auth.userId.value
         val teamsPicked = _teamsPick.value
+        val computerUse = agentComputerUsePick.sendKey()
         store.launchDetached {
             _sending.value = true
             try {
@@ -1166,6 +1189,7 @@ class AgentComposerViewModel @Inject constructor(
                         issueIds = issueIds,
                         identifierOf = forwarded.associate { it.id to it.identifier },
                         scopeTeamIds = if (assistant) SessionsSendInput.scope(teamsPicked) else null,
+                        computerUse = computerUse,
                     ),
                 ) != null
                 if (accepted) settleSentDraft(draftText, sent, subject, sentDraft)

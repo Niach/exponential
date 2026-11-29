@@ -235,6 +235,20 @@ class AgentConversationViewModel @Inject constructor(
         return current.takeIf { it.toSet() != agent.value?.mcpServerIdList.orEmpty().toSet() }
     }
 
+    // ── #FEED-316 (composer-menu.json `computerUsePick`): the agent chat's
+    // Computer use = the first send's pick, offered off the agent's own
+    // device, seeded from my conversation with it (none yet = off).
+    private val computerUsePick = com.exponential.app.ui.agent.agentComputerUseFlows(dbFlow, agent, auth.userId)
+        .let { (offered, seed) ->
+            com.exponential.app.ui.agent.AgentComputerUsePick(
+                viewModelScope, offered.flowOn(Dispatchers.Default), seed.flowOn(Dispatchers.Default), flowOf(agentId),
+            )
+        }
+    val computerUseOffered: StateFlow<Boolean> = computerUsePick.offered
+    val computerUse: StateFlow<Boolean> = computerUsePick.on
+
+    fun setComputerUse(value: Boolean) = computerUsePick.set(value)
+
     /** My chat with the agent, once it exists (#EXP-1990: a team agent's
      *  group chat, whoever started it; agent-settings.json `agentChatOf`). */
     val conversationId: StateFlow<String?> = combine(
@@ -341,6 +355,7 @@ class AgentConversationViewModel @Inject constructor(
         val accountId = auth.activeAccountId.value ?: return
         _sending.value = true
         val sentDraft = draftBinding.bound
+        val sentComputerUse = computerUsePick.sendKey()
         // EXP-1537: on the store's scope, not the ViewModel's: backing out
         // right after Send must not cancel the uploads or the send.
         store.launchDetached {
@@ -372,6 +387,8 @@ class AgentConversationViewModel @Inject constructor(
                         scopeTeamIds = if (assistant) SessionsSendInput.scope(_teamsPick.value) else null,
                         // #EXP-1793: the conversation starts with the pick.
                         mcpServerIds = mcpSendPick(),
+                        // #FEED-316: the turn's Computer use pick.
+                        computerUse = sentComputerUse,
                     ),
                 )
                 // EXP-1537: the field clears only if it still holds what
@@ -429,6 +446,8 @@ fun AgentConversationScreen(
     val teamsPickState by viewModel.teamsPick.collectAsStateWithLifecycle()
     val mcpServers by viewModel.mcpServers.collectAsStateWithLifecycle()
     val mcpServerIds by viewModel.mcpServerIds.collectAsStateWithLifecycle()
+    val computerUse by viewModel.computerUse.collectAsStateWithLifecycle()
+    val computerUseOffered by viewModel.computerUseOffered.collectAsStateWithLifecycle()
     val promptFailure by viewModel.promptFailure.collectAsStateWithLifecycle()
     FailedActionToast(promptFailure, onShown = viewModel::clearPromptFailure)
 
@@ -624,8 +643,10 @@ fun AgentConversationScreen(
                                 agent = row.runnerDefaults.cli ?: com.exponential.app.ui.components.DEFAULT_AGENT,
                                 effort = "",
                                 ultracode = false,
-                                computerUse = false,
-                                canComputerUse = false,
+                                // #FEED-316: Computer use (`computerUsePick`).
+                                computerUse = computerUse,
+                                canComputerUse = computerUseOffered,
+                                onComputerUse = viewModel::setComputerUse,
                                 // #EXP-1793: MCP servers › (`mcpPick`).
                                 mcpServers = mcpServers,
                                 mcpServerIds = mcpServerIds,
