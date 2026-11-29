@@ -6,8 +6,8 @@
         "file": "shots/add-server/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 33154,
-        "sha256": "d8ebc52b75e892d25d2d45f28a209b42e9b360310ff33098b2cc92c751c5dc46"
+        "bytes": 45374,
+        "sha256": "9fab046da6a7c54aba47193e41a25de2b4087f80f0d0873e48f0dd792db7823c"
       },
       "desktop": {
         "file": "shots/add-server/desktop.webp",
@@ -5707,8 +5707,8 @@
         "file": "shots/getting-started/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 23438,
-        "sha256": "c896381fc014dc26490af78334a777d0cdc2a6e9c2a4397e3835476a0b7abf5c"
+        "bytes": 27496,
+        "sha256": "52950bdeb365183fe55f36500834da78bfa34d13ecce012da3c3c6fa324814d3"
       },
       "desktop": {
         "file": "shots/getting-started/desktop.webp",
