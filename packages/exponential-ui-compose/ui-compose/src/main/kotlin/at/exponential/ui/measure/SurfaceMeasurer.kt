@@ -427,7 +427,8 @@ class SurfaceMeasurer(
     /** Any `Text` leaf: a part's chrome beside one line, typed Table cells, else a paragraph. */
     private fun text(leaf: LeafRequest, ts: ResolvedTextStyle, inner: Float?): Content {
         val props = leaf.props
-        if (leaf.part == null) richSpans(props) { shown(it, leaf) }?.let { return richText(leaf, it, ts, inner) }
+        // #EXP-2224: a part with runs too (SearchList's marked label).
+        if (leaf.part == null || props["runs"] != null) richSpans(props) { shown(it, leaf) }?.let { return richText(leaf, it, ts, inner) }
         val raw = shown(props.shownText("text"), leaf)
         // #EXP-1765: a mono Select option's `trailing` (the surface's sans type) counts like a count.
         val countW = props["count"]?.displayText?.takeIf { it.isNotEmpty() }?.let { line(it, ts) }

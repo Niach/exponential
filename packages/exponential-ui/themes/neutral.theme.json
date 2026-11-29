@@ -6353,6 +6353,13 @@
           }
         }
       ],
+      "blameAvatar": [
+        {
+          "style": {
+            "borderRadius": "$radius.full"
+          }
+        }
+      ],
       "blameAuthor": [
         {
           "style": {

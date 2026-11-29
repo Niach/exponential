@@ -2822,6 +2822,188 @@
       }
     },
     {
+      "name": "CodeBlock/language=go",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "go",
+          "lineNumbers": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/language=java",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "java",
+          "lineNumbers": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/language=c",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "c",
+          "lineNumbers": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/language=cpp",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "cpp",
+          "lineNumbers": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/language=csharp",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "csharp",
+          "lineNumbers": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/language=ruby",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "ruby",
+          "lineNumbers": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/language=php",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "php",
+          "lineNumbers": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/language=lua",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "lua",
+          "lineNumbers": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/language=scss",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "scss",
+          "lineNumbers": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/language=xml",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "xml",
+          "lineNumbers": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/language=toml",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "toml",
+          "lineNumbers": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/language=dockerfile",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "dockerfile",
+          "lineNumbers": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/language=diff",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "diff",
+          "lineNumbers": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/header=true",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "ts",
+          "lineNumbers": true,
+          "header": true
+        }
+      }
+    },
+    {
+      "name": "CodeBlock/header=false",
+      "node": {
+        "id": "code_block",
+        "component": "CodeBlock",
+        "props": {
+          "code": "const answer = 42 // the answer",
+          "language": "ts",
+          "lineNumbers": true,
+          "header": false
+        }
+      }
+    },
+    {
       "name": "CodeBlock/lineNumbers=true",
       "node": {
         "id": "code_block",
@@ -8357,6 +8539,88 @@
             }
           ],
           "density": "compact"
+        }
+      }
+    },
+    {
+      "name": "Table/header=true",
+      "node": {
+        "id": "table",
+        "component": "Table",
+        "props": {
+          "columns": [
+            {
+              "key": "name",
+              "label": "Name"
+            },
+            {
+              "key": "role",
+              "label": "Role"
+            },
+            {
+              "key": "runs",
+              "label": "Runs",
+              "type": "number",
+              "sortable": true,
+              "align": "end"
+            }
+          ],
+          "rows": [
+            {
+              "id": "a",
+              "name": "Alice",
+              "role": "Owner",
+              "runs": 12
+            },
+            {
+              "id": "b",
+              "name": "Bob",
+              "role": "Member",
+              "runs": 3
+            }
+          ],
+          "header": true
+        }
+      }
+    },
+    {
+      "name": "Table/header=false",
+      "node": {
+        "id": "table",
+        "component": "Table",
+        "props": {
+          "columns": [
+            {
+              "key": "name",
+              "label": "Name"
+            },
+            {
+              "key": "role",
+              "label": "Role"
+            },
+            {
+              "key": "runs",
+              "label": "Runs",
+              "type": "number",
+              "sortable": true,
+              "align": "end"
+            }
+          ],
+          "rows": [
+            {
+              "id": "a",
+              "name": "Alice",
+              "role": "Owner",
+              "runs": 12
+            },
+            {
+              "id": "b",
+              "name": "Bob",
+              "role": "Member",
+              "runs": 3
+            }
+          ],
+          "header": false
         }
       }
     },

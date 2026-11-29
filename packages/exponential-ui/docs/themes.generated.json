@@ -3184,6 +3184,7 @@
         "body",
         "code",
         "blame",
+        "blameAvatar",
         "blameAuthor",
         "blameAge"
       ],

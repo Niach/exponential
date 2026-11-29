@@ -220,7 +220,7 @@ fn code_block_blame_adds_the_author_column_before_the_numbers() {
     assert_eq!(node(&mut s, "code.blameAuthor.0").props["text"], json!("Ada Lovelace"));
     assert_eq!(node(&mut s, "code.blameAge.2").props["text"], json!("2 days ago"));
     assert!(!ids.contains(&"code.blameAuthor.1".to_string()));
-    assert_eq!(frame(&mut s, "code.blame.1").0, 200.0);
+    assert_eq!(frame(&mut s, "code.blame.1").0, 320.0);
     assert_eq!(node(&mut s, "code.line.2").props.get("blameBorder"), Some(&json!(true)));
     assert_eq!(node(&mut s, "code.line.0").props.get("blameBorder"), None);
     let i = s.index_of("code.line.2").unwrap();

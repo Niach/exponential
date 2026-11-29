@@ -66,7 +66,7 @@ export const ENUMS = {
   imageLoading: ["lazy","eager"],
   scrollDirection: ["vertical","horizontal","both"],
   collapseBelow: ["never","sm","md","lg","xl"],
-  codeLanguage: ["plain","json","js","ts","tsx","rust","swift","kotlin","python","bash","html","css","sql","yaml","markdown","ansi"],
+  codeLanguage: ["plain","json","js","ts","tsx","rust","swift","kotlin","python","bash","html","css","sql","yaml","markdown","ansi","go","java","c","cpp","csharp","ruby","php","lua","scss","xml","toml","dockerfile","diff"],
   codeToken: ["plain","keyword","string","number","comment","punctuation","operator","type","function","property","tag","attribute","success","warning","error"],
   codeBlockVariant: ["default","destructive"],
   codeBlockSize: ["default","sm"],
@@ -237,7 +237,7 @@ export interface Shapes {
   textRun: { text: string; weight?: "regular" | "medium" | "semibold" | "bold"; tone?: ToneValue; mark?: "highlight" | "code" | "strike" | "underline"; link?: string }
   ring: { value: number; max?: number; tone?: ToneValue }
   jobGraphJob: { id: string; name?: string; stage?: string; status?: CiStatusValue; duration?: string; needs?: string[]; matrix?: string }
-  blameEntry: { start: number; author: string; age?: string }
+  blameEntry: { start: number; author: string; age?: string; message?: string; commit?: string; seed?: string }
 }
 /** Every component's props, by name. */
 export interface ComponentProps {
@@ -260,7 +260,7 @@ export interface ComponentProps {
   Text: { text?: string | Dynamic; runs?: Shapes["textRun"][] | Dynamic; variant?: TextVariantValue; align?: "start" | "center" | "end"; lines?: number; truncate?: "end" | "middle"; dropCap?: number; tone?: ToneValue; shimmer?: boolean; live?: LiveValue; highlight?: Shapes["highlight"] | Dynamic; style?: Style }
   Heading: { text: string | Dynamic; level?: HeadingLevelValue }
   Markdown: { text: string | Dynamic; profile?: "document" | "inline"; variant?: "body" | "caption"; lines?: number; highlight?: Shapes["highlight"] | Dynamic; style?: Style }
-  CodeBlock: { code: string | Dynamic; language?: CodeLanguageValue; title?: string; lineNumbers?: boolean; wrap?: boolean; copyable?: boolean; highlight?: number[]; maxLines?: number; follow?: boolean; variant?: CodeBlockVariantValue | Dynamic; size?: CodeBlockSizeValue; anchors?: boolean; selection?: string | Dynamic; gutter?: CodeBlockGutterValue; blame?: Shapes["blameEntry"][] | Dynamic }
+  CodeBlock: { code: string | Dynamic; language?: CodeLanguageValue; title?: string; header?: boolean; lineNumbers?: boolean; wrap?: boolean; copyable?: boolean; highlight?: number[]; maxLines?: number; follow?: boolean; variant?: CodeBlockVariantValue | Dynamic; size?: CodeBlockSizeValue; anchors?: boolean; selection?: string | Dynamic; gutter?: CodeBlockGutterValue; blame?: Shapes["blameEntry"][] | Dynamic }
   Kbd: { keys: string }
   KbdGroup: { keys: string[] | Dynamic }
   Label: { text: string | Dynamic; for?: string; required?: boolean }
@@ -304,7 +304,7 @@ export interface ComponentProps {
   VoiceWave: { activity?: VoiceWaveActivityValue | Dynamic; variant?: VoiceWaveVariantValue; level?: number | Dynamic; bands?: number[] | Dynamic; size?: VoiceWaveSizeValue; label?: string }
   CountBadge: { count: number | Dynamic; tone?: CountBadgeToneValue; max?: number }
   CallSurface: { name: string | Dynamic; avatar?: string | Dynamic; seed?: string | Dynamic; state?: CallStateValue | Dynamic; activity?: VoiceWaveActivityValue | Dynamic; level?: number | Dynamic; bands?: number[] | Dynamic; status?: string | Dynamic; caption?: string | Dynamic; muted?: boolean | Dynamic; speaker?: boolean | Dynamic }
-  Table: { columns: Shapes["column"][]; rows: Record<string, unknown>[] | Dynamic; rowKey?: string; sort?: Shapes["sort"] | Dynamic; selectable?: SelectableValue; selected?: string[] | Dynamic; caption?: string; emptyText?: string; striped?: boolean; density?: DensityValue; stickyHeader?: boolean; totals?: boolean }
+  Table: { columns: Shapes["column"][]; rows: Record<string, unknown>[] | Dynamic; rowKey?: string; sort?: Shapes["sort"] | Dynamic; selectable?: SelectableValue; selected?: string[] | Dynamic; caption?: string; emptyText?: string; striped?: boolean; density?: DensityValue; header?: boolean; stickyHeader?: boolean; totals?: boolean }
   Chart: { kind: ChartKindValue; categories?: string[] | Dynamic; series: Shapes["series"][] | Dynamic; rows?: Record<string, unknown>[] | Dynamic; categoryField?: string; title?: string; height?: number; xLabel?: string; yLabel?: string; min?: number; max?: number; valueFormat?: Shapes["valueFormat"]; showAxes?: boolean; showGrid?: boolean; showLegend?: boolean; showValues?: boolean }
   Sparkline: { values: number[] | Dynamic; tone?: ToneValue; height?: number }
   StatTile: { label: string | Dynamic; value: string | Dynamic; delta?: string | Dynamic; tone?: ToneValue | Dynamic; trend?: number[] | Dynamic; pressable?: boolean }

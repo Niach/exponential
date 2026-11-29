@@ -117,3 +117,46 @@ export function highlightLocalCurrent(spec: HighlightSpec): number {
   const local = spec.current - (spec.before ? highlightCount(spec.before, spec.query) : 0)
   return local >= 0 ? local : -1
 }
+
+/** #EXP-2224 (fixtures/search-match.json): a SearchList row's FUZZY match.
+ *  The query folds as above, spaces, tabs and line breaks dropped for the fuzzy step: none
+ *  left = a match with no marks. The first LITERAL match (the query as
+ *  typed, `highlightRanges`) wins; else every folded query character is
+ *  found in order, each at its earliest place after the last (greedy), and
+ *  marks the scalar it came from; touching marks merge. Not every
+ *  character found = no match (null). UTF-16 offsets, `end` exclusive. */
+export function fuzzyRanges(text: string, query: string): HighlightRange[] | null {
+  const q = foldQuery(query).filter((c) => c !== ` ` && c !== `\t` && c !== `\n` && c !== `\r`)
+  if (!q.length) return []
+  const literal = highlightRanges(text, query)
+  if (literal.length) return [literal[0]!]
+  const { chars, from, to } = fold(text)
+  const out: HighlightRange[] = []
+  let k = 0
+  for (let i = 0; i < chars.length && k < q.length; i++) {
+    if (chars[i] !== q[k]) continue
+    k++
+    const last = out[out.length - 1]
+    if (last && from[i]! < last.end) continue
+    if (last && last.end === from[i]) last.end = to[i]!
+    else out.push({ start: from[i]!, end: to[i]! })
+  }
+  return k === q.length ? out : null
+}
+
+/** #EXP-2224: a SearchList label as Text runs with its fuzzy marks
+ *  (`mark: highlight`); null = no marks (the plain label). eui-core
+ *  `search_label_runs`. */
+export function fuzzyRuns(text: string, query: string): { text: string; mark?: `highlight` }[] | null {
+  const ranges = fuzzyRanges(text, query)
+  if (!ranges || !ranges.length) return null
+  const out: { text: string; mark?: `highlight` }[] = []
+  let at = 0
+  for (const r of ranges) {
+    if (r.start > at) out.push({ text: text.slice(at, r.start) })
+    out.push({ text: text.slice(r.start, r.end), mark: `highlight` })
+    at = r.end
+  }
+  if (at < text.length) out.push({ text: text.slice(at) })
+  return out
+}

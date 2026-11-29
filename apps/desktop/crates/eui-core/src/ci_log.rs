@@ -67,7 +67,12 @@ pub const LOG_INDENT: f32 = 16.0;
 /// style.json `logView.maxLines`: the body's height in lines by default.
 pub const LOG_MAX_LINES: f32 = 24.0;
 /// style.json `codeBlock.blameWidth`: the `gutter: blame` column.
-pub const CODE_BLAME_WIDTH: f32 = 200.0;
+pub const CODE_BLAME_WIDTH: f32 = 320.0;
+/// #EXP-2224 style.json `codeBlock.blameCompactWidth`: the column below `sm`
+/// (avatar + age).
+pub const CODE_BLAME_COMPACT_WIDTH: f32 = 72.0;
+/// #EXP-2224 style.json `codeBlock.blameAvatar`: the blame avatar's side.
+pub const CODE_BLAME_AVATAR: f32 = 20.0;
 
 // ---------------------------------------------------------------------------
 // §2 Line anchors
@@ -552,6 +557,8 @@ mod tests {
         assert_eq!(style["logView"]["indent"].as_f64(), Some(LOG_INDENT as f64));
         assert_eq!(style["logView"]["maxLines"].as_f64(), Some(LOG_MAX_LINES as f64));
         assert_eq!(style["codeBlock"]["blameWidth"].as_f64(), Some(CODE_BLAME_WIDTH as f64));
+        assert_eq!(style["codeBlock"]["blameCompactWidth"].as_f64(), Some(CODE_BLAME_COMPACT_WIDTH as f64));
+        assert_eq!(style["codeBlock"]["blameAvatar"].as_f64(), Some(CODE_BLAME_AVATAR as f64));
         assert_eq!(style["ciStatus"]["spinMs"].as_u64(), Some(CI_STATUS_SPIN_MS as u64));
         for e in TABLE {
             assert_eq!(style["ciStatus"][e.status]["icon"].as_str(), Some(e.icon));

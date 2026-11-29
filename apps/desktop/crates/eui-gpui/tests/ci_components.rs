@@ -380,7 +380,7 @@ fn code_block_blame_names_each_block_once_with_a_hairline_between(cx: &mut TestA
     let authors: Vec<String> = view.read_with(cx, |v, _| v.placed_nodes().iter().filter(|n| n.owner.as_deref() == Some("code") && n.part.as_deref() == Some("blameAuthor")).map(|n| n.props["text"].as_str().unwrap().to_string()).collect());
     assert_eq!(authors, vec!["Ada Lovelace", "Grace Hopper"]);
     let col = view.read_with(cx, |v, _| v.placed_nodes().iter().find(|n| n.owner.as_deref() == Some("code") && n.part.as_deref() == Some("blame")).map(|n| n.id.clone())).unwrap();
-    assert_eq!(f32::from(bounds(&view, cx, &col).size.width), 200.0, "the blame column");
+    assert_eq!(f32::from(bounds(&view, cx, &col).size.width), 320.0, "the blame column");
     let border_row = view.read_with(cx, |v, _| v.placed_nodes().iter().find(|n| n.owner.as_deref() == Some("code") && n.part.as_deref() == Some("line") && n.props.get("blameBorder") == Some(&json!(true))).map(|n| (n.id.clone(), n.props["line"].clone()))).unwrap();
     assert_eq!(border_row.1, json!(4));
 }
@@ -398,3 +398,50 @@ fn a_long_self_scrolling_code_block_builds_only_its_window(cx: &mut TestAppConte
     assert!(view.read_with(cx, |v, _| v.painted_bounds(&row)).is_some(), "line 200 painted");
 }
 
+
+#[gpui::test]
+fn code_view_blame_paints_avatar_message_and_age_compact_on_a_phone(cx: &mut TestAppContext) {
+    // #EXP-2224: GitHub's blame: avatar, the commit message, the age; below
+    // `sm` avatar + age in the compact column.
+    let blame = json!([{"start": 1, "author": "Ada Lovelace", "age": "3w", "message": "Pack reader: range reads", "commit": "3db841e", "seed": "u-ada"}]);
+    let block = json!({"id": "code", "component": "CodeBlock", "props": {"code": TRAIN, "title": "src/train.ts", "header": false, "gutter": "blame", "blame": blame}});
+    let (view, _log, cx) = surface(cx, 900.0, block, None);
+    let parts: Vec<(String, String)> = view.read_with(cx, |v, _| v.placed_nodes().iter().filter(|n| n.owner.as_deref() == Some("code") && !n.removed).map(|n| (n.part.clone().unwrap_or_default(), n.id.clone())).collect());
+    assert!(!parts.iter().any(|(p, _)| p == "header" || p == "copy"), "header: false: {parts:?}");
+    let avatar = parts.iter().find(|(p, _)| p == "blameAvatar").map(|(_, id)| id.clone()).expect("an avatar");
+    assert_eq!(f32::from(bounds(&view, cx, &avatar).size.width), 20.0);
+    let message = view.read_with(cx, |v, _| v.placed_nodes().iter().find(|n| n.owner.as_deref() == Some("code") && n.part.as_deref() == Some("blameAuthor")).map(|n| n.props["text"].clone()));
+    assert_eq!(message, Some(json!("Pack reader: range reads")));
+    let language = view.read_with(cx, |v, _| v.placed_nodes().iter().find(|n| n.owner.as_deref() == Some("code") && n.part.as_deref() == Some("code")).map(|n| n.props["language"].clone()));
+    assert_eq!(language, Some(json!("ts")), "the language from the title");
+}
+
+#[gpui::test]
+fn code_view_blame_is_compact_on_a_phone(cx: &mut TestAppContext) {
+    let blame = json!([{"start": 1, "author": "Ada Lovelace", "age": "3w", "message": "Pack reader: range reads", "commit": "3db841e", "seed": "u-ada"}]);
+    let block = json!({"id": "code", "component": "CodeBlock", "props": {"code": TRAIN, "title": "src/train.ts", "header": false, "gutter": "blame", "blame": blame}});
+    let (view, _log, cx) = surface(cx, 360.0, block, None);
+    let col = view.read_with(cx, |v, _| v.placed_nodes().iter().find(|n| n.owner.as_deref() == Some("code") && n.part.as_deref() == Some("blame")).map(|n| n.id.clone())).unwrap();
+    assert_eq!(f32::from(bounds(&view, cx, &col).size.width), 72.0, "the compact column");
+    assert!(view.read_with(cx, |v, _| !v.placed_nodes().iter().any(|n| n.owner.as_deref() == Some("code") && n.part.as_deref() == Some("blameAuthor") && !n.removed)));
+}
+
+#[gpui::test]
+fn search_list_paints_its_marked_label(cx: &mut TestAppContext) {
+    // #EXP-2224: the label's fuzzy marks reach gpui as Text runs and paint.
+    let items = json!([{"label": "src/pack/reader.ts", "value": "a"}, {"label": "docs/intro.md", "value": "b"}]);
+    let list = json!({"id": "s", "component": "SearchList", "props": {"items": items, "query": "pread"}});
+    let (view, _log, cx) = surface(cx, 600.0, list, None);
+    let labels: Vec<(String, Value)> = view.read_with(cx, |v, _| v.placed_nodes().iter().filter(|n| n.owner.as_deref() == Some("s") && n.part.as_deref() == Some("label") && !n.removed).map(|n| (n.id.clone(), n.props["runs"].clone())).collect());
+    assert_eq!(labels.len(), 1, "{labels:?}");
+    assert_eq!(labels[0].1[1], json!({"text": "p", "mark": "highlight"}));
+    assert!(f32::from(bounds(&view, cx, &labels[0].0).size.width) > 0.0);
+}
+
+#[test]
+fn the_code_font_draws_no_ligatures() {
+    let font = eui_gpui::measure::without_ligatures(eui_gpui::measure::make_font("JetBrains Mono".into(), 400));
+    assert_eq!(font.features.tag_value_list(), &[("calt".to_string(), 0), ("liga".to_string(), 0)]);
+    let tnum = eui_gpui::measure::with_tabular_nums(font);
+    assert_eq!(tnum.features.tag_value_list().len(), 3, "tabular figures keep the ligatures off");
+}

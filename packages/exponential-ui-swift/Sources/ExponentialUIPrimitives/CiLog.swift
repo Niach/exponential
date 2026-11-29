@@ -19,7 +19,10 @@ public enum CiLog {
     public static let searchWidth: Double = 240
     public static let indent: Double = 16
     public static let maxLines: Double = 24
-    public static let blameWidth: Double = 200
+    public static let blameWidth: Double = 320
+    /// #EXP-2224: the column below `sm` and the avatar's side.
+    public static let blameCompactWidth: Double = 72
+    public static let blameAvatar: Double = 20
 
     /// One row of THE status table: glyph, spin, mark and text colour
     /// tokens (the neutral theme's), the a11y string id.

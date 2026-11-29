@@ -567,7 +567,10 @@ a.xui-CodeBlock-lineNumber:focus-visible{outline:2px solid var(--xui-color-ring)
 .xui-codeblock-gap{display:block}
 .xui-CodeBlock-blame{display:flex;flex-direction:row;align-items:center;flex-shrink:0;width:${CODE_BLOCK_GEOMETRY.blameWidth}px;min-width:0;user-select:none;white-space:nowrap}
 .xui-CodeBlock-blame[data-border]::before{content:"";position:absolute;top:0;inset-inline:0;border-top:1px solid;border-top-color:inherit;pointer-events:none}
-.xui-CodeBlock-blameAuthor{flex:0 1 auto;min-width:0;overflow:clip;text-overflow:ellipsis}
+.xui-CodeBlock-blame[data-compact="true"]{width:${CODE_BLOCK_GEOMETRY.blameCompactWidth}px}
+.xui-CodeBlock-blameAvatar{display:flex;flex-shrink:0;width:${CODE_BLOCK_GEOMETRY.blameAvatar}px;height:${CODE_BLOCK_GEOMETRY.blameAvatar}px;overflow:hidden}
+.xui-codeblock-avatar{display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:inherit;background:var(--xui-color-muted);color:var(--xui-color-mutedForeground);font-size:var(--xui-type-size-xs);text-transform:uppercase;user-select:none}
+.xui-CodeBlock-blameAuthor{flex:1 1 auto;min-width:0;overflow:clip;text-overflow:ellipsis}
 .xui-CodeBlock-blameAge{margin-inline-start:auto;flex-shrink:0}
 ${CI_CSS}
 [data-xui-c="Table"].xui-el{flex-direction:column;min-width:0;overflow:auto}

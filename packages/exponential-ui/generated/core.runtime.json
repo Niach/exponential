@@ -260,7 +260,20 @@
       "sql",
       "yaml",
       "markdown",
-      "ansi"
+      "ansi",
+      "go",
+      "java",
+      "c",
+      "cpp",
+      "csharp",
+      "ruby",
+      "php",
+      "lua",
+      "scss",
+      "xml",
+      "toml",
+      "dockerfile",
+      "diff"
     ],
     "codeToken": [
       "plain",
@@ -1012,6 +1025,15 @@
           "required": true
         },
         "age": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "seed": {
           "type": "string"
         }
       }
@@ -2101,11 +2123,14 @@
         },
         "language": {
           "type": "enum",
-          "enum": "codeLanguage",
-          "default": "plain"
+          "enum": "codeLanguage"
         },
         "title": {
           "type": "string"
+        },
+        "header": {
+          "type": "boolean",
+          "default": true
         },
         "lineNumbers": {
           "type": "boolean",
@@ -3628,6 +3653,10 @@
           "type": "enum",
           "enum": "density",
           "default": "default"
+        },
+        "header": {
+          "type": "boolean",
+          "default": true
         },
         "stickyHeader": {
           "type": "boolean",

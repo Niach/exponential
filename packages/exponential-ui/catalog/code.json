@@ -1,5 +1,5 @@
 {
-  "$comment": "Round 1 (docs/round-1-contract.md §3, CodeBlock): the BUILT-IN tokenizer every renderer mirrors so a CodeBlock colours the same on every platform (a host may still supply its own tokenizer; its kinds must be the `codeToken` enum). ONE scanner over the source (CRLF → LF), first rule that matches at the position wins: (1) `lineKinds` — at a line start (after spaces/tabs) a listed prefix makes the rest of the line that kind; (2) `lineComment` prefixes → comment to the end of the line; (3) `blockComment` [open, close] pairs → comment through close (or the end); (4) a quote in `strings` → string through the same unescaped quote (`\\` escapes the next char), stopping before a line break unless the quote is in `multiline`; with `keyStrings` a string followed by optional spaces and `:` is a `property`; (5) with `markup`, `<` followed by a letter, `/` or `!` opens a tag: `<`/`</` punctuation, the name `tag`, then whitespace plain, quotes string, `=` operator, names `attribute`, until `>`/`/>` punctuation (text outside tags is plain); (6) numbers (unless `numbers` is false): a digit, or `.` before a digit, then every [0-9A-Za-z_.]; (7) identifiers: [A-Za-z_$] plus `identExtra`, then the same plus digits: `keywords` (lower-cased first when `caseInsensitive`) → keyword; with `keyIdents` followed by spaces and a single `:` → property; followed by spaces and `(` → function; right after a `.` punctuation → property; in `typeNames` or (with `types: capitalized`) starting A–Z → type; else plain; (8) a run of spaces/tabs → plain; (9) a run of `operators` chars → operator; (10) one `punctuation` char → punctuation; (11) anything else, one char → plain. Then tokens split at line breaks into LINES and adjacent tokens of one kind merge; a line's tokens concatenate to exactly its text. src/code.ts is the reference, fixtures/code-tokens.json locks it. EXP-1324 `ansi` (the Terminal pattern: command output): BEFORE the scanner, every ANSI CSI escape (ESC `[` params 0x30-0x3F, intermediates 0x20-0x2F, one final 0x40-0x7E) is REMOVED from the source and the remaining text is split into runs by SGR (final `m`) colour: params 31/91 → `error`, 32/92 → `success`, 33/93 → `warning`, 2/90 → `comment`, 0/39/none → no colour, every other param leaves the colour as it was (params apply left to right). A run WITH a colour is that kind, verbatim (no rules). Runs without a colour go through the ordinary scanner with this language spec — which has only `lineKinds` (longest listed prefix wins), so an uncoloured line is either one lineKinds kind from its prefix on, or plain. Tokens then split into lines and merge as usual. The escapes never reach the text: a line's tokens concatenate to its text WITHOUT them (copy copies that text).",
+  "$comment": "Round 1 (docs/round-1-contract.md §3, CodeBlock): the BUILT-IN tokenizer every renderer mirrors so a CodeBlock colours the same on every platform (a host may still supply its own tokenizer; its kinds must be the `codeToken` enum). ONE scanner over the source (CRLF → LF), first rule that matches at the position wins: (1) `lineKinds` — at a line start (after spaces/tabs) a listed prefix makes the rest of the line that kind; (2) `lineComment` prefixes → comment to the end of the line; (3) `blockComment` [open, close] pairs → comment through close (or the end); (4) a quote in `strings` → string through the same unescaped quote (`\\` escapes the next char), stopping before a line break unless the quote is in `multiline`; with `keyStrings` a string followed by optional spaces and `:` is a `property`; (5) with `markup`, `<` followed by a letter, `/` or `!` opens a tag: `<`/`</` punctuation, the name `tag`, then whitespace plain, quotes string, `=` operator, names `attribute`, until `>`/`/>` punctuation (text outside tags is plain); (6) numbers (unless `numbers` is false): a digit, or `.` before a digit, then every [0-9A-Za-z_.]; (7) identifiers: [A-Za-z_$] plus `identExtra`, then the same plus digits: `keywords` (lower-cased first when `caseInsensitive`) → keyword; with `keyIdents` followed by spaces and a single `:` → property; followed by spaces and `(` → function; right after a `.` punctuation → property; in `typeNames` or (with `types: capitalized`) starting A–Z → type; else plain; (8) a run of spaces/tabs → plain; (9) a run of `operators` chars → operator; (10) one `punctuation` char → punctuation; (11) anything else, one char → plain. Then tokens split at line breaks into LINES and adjacent tokens of one kind merge; a line's tokens concatenate to exactly its text. src/code.ts is the reference, fixtures/code-tokens.json locks it. EXP-1324 `ansi` (the Terminal pattern: command output): BEFORE the scanner, every ANSI CSI escape (ESC `[` params 0x30-0x3F, intermediates 0x20-0x2F, one final 0x40-0x7E) is REMOVED from the source and the remaining text is split into runs by SGR (final `m`) colour: params 31/91 → `error`, 32/92 → `success`, 33/93 → `warning`, 2/90 → `comment`, 0/39/none → no colour, every other param leaves the colour as it was (params apply left to right). A run WITH a colour is that kind, verbatim (no rules). Runs without a colour go through the ordinary scanner with this language spec — which has only `lineKinds` (longest listed prefix wins), so an uncoloured line is either one lineKinds kind from its prefix on, or plain. Tokens then split into lines and merge as usual. The escapes never reach the text: a line's tokens concatenate to its text WITHOUT them (copy copies that text). #EXP-2224 the language FROM A PATH (`codeLanguageForPath`; a CodeBlock with no `language` reads its `title`): the last path segment (after the last `/` or `\\\\`), lower-cased; `filenames` has it → that; else its extension (after the last `.`, when that dot is not the first character) in `extensions` → that; else the part before its first `.` in `filenames` (`Dockerfile.dev`) → that; else `plain`. fixtures/code-language.json locks it.",
   "defaults": { "operators": "+-*/%=&|<>!?^~:@#", "punctuation": "()[]{},.;" },
   "languages": {
     "plain": { "plain": true },
@@ -53,6 +53,70 @@
     "ansi": {
       "ansi": true, "numbers": false, "operators": "", "punctuation": "",
       "lineKinds": { "$ ": "comment", "> ": "comment", "BUILD SUCCESSFUL": "success", "BUILD FAILED": "error", "PASS ": "success", "FAIL ": "error", "FAILED": "error", "(pass)": "success", "(fail)": "error", "test result: ok": "success", "test result: FAILED": "error", "error:": "error", "error[": "error", "Error:": "error", "warning:": "warning", "✓": "success", "✔": "success", "✗": "error", "✘": "error" }
+    },
+    "go": {
+      "lineComment": ["//"], "blockComment": [["/*", "*/"]], "strings": ["\"", "'", "`"], "multiline": ["`"], "types": "capitalized",
+      "typeNames": ["any", "bool", "byte", "complex64", "complex128", "error", "float32", "float64", "int", "int8", "int16", "int32", "int64", "rune", "string", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr"],
+      "keywords": ["break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough", "false", "for", "func", "go", "goto", "if", "import", "interface", "iota", "map", "nil", "package", "range", "return", "select", "struct", "switch", "true", "type", "var"]
+    },
+    "java": {
+      "lineComment": ["//"], "blockComment": [["/*", "*/"]], "strings": ["\"", "'"], "types": "capitalized",
+      "typeNames": ["boolean", "byte", "char", "double", "float", "int", "long", "short", "void"],
+      "keywords": ["abstract", "assert", "break", "case", "catch", "class", "continue", "default", "do", "else", "enum", "extends", "false", "final", "finally", "for", "if", "implements", "import", "instanceof", "interface", "native", "new", "null", "package", "private", "protected", "public", "record", "return", "static", "super", "switch", "synchronized", "this", "throw", "throws", "transient", "true", "try", "var", "volatile", "while", "yield"]
+    },
+    "c": {
+      "lineKinds": { "#": "keyword" }, "lineComment": ["//"], "blockComment": [["/*", "*/"]], "strings": ["\"", "'"],
+      "typeNames": ["bool", "char", "double", "float", "int", "int8_t", "int16_t", "int32_t", "int64_t", "long", "short", "signed", "size_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t", "unsigned", "void"],
+      "keywords": ["NULL", "auto", "break", "case", "const", "continue", "default", "do", "else", "enum", "extern", "false", "for", "goto", "if", "inline", "register", "restrict", "return", "sizeof", "static", "struct", "switch", "true", "typedef", "union", "volatile", "while"]
+    },
+    "cpp": {
+      "lineKinds": { "#": "keyword" }, "lineComment": ["//"], "blockComment": [["/*", "*/"]], "strings": ["\"", "'"], "types": "capitalized",
+      "typeNames": ["bool", "char", "double", "float", "int", "int8_t", "int16_t", "int32_t", "int64_t", "long", "short", "signed", "size_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t", "unsigned", "void"],
+      "keywords": ["auto", "break", "case", "catch", "class", "const", "constexpr", "continue", "decltype", "default", "delete", "do", "else", "enum", "explicit", "extern", "false", "final", "for", "friend", "goto", "if", "inline", "mutable", "namespace", "new", "noexcept", "nullptr", "operator", "override", "private", "protected", "public", "return", "sizeof", "static", "struct", "switch", "template", "this", "throw", "true", "try", "typedef", "typename", "union", "using", "virtual", "volatile", "while"]
+    },
+    "csharp": {
+      "lineComment": ["//"], "blockComment": [["/*", "*/"]], "strings": ["\"", "'"], "types": "capitalized",
+      "typeNames": ["bool", "byte", "char", "decimal", "double", "dynamic", "float", "int", "long", "object", "sbyte", "short", "string", "uint", "ulong", "ushort", "void"],
+      "keywords": ["abstract", "as", "async", "await", "base", "break", "case", "catch", "class", "const", "continue", "default", "delegate", "do", "else", "enum", "event", "false", "finally", "for", "foreach", "get", "if", "in", "interface", "internal", "is", "namespace", "new", "null", "out", "override", "private", "protected", "public", "readonly", "record", "ref", "return", "sealed", "set", "static", "struct", "switch", "this", "throw", "true", "try", "using", "var", "virtual", "void", "while", "yield"]
+    },
+    "ruby": {
+      "lineComment": ["#"], "strings": ["\"", "'", "`"], "multiline": ["\"", "'"], "types": "capitalized",
+      "keywords": ["alias", "and", "begin", "break", "case", "class", "def", "do", "else", "elsif", "end", "ensure", "false", "for", "if", "in", "module", "next", "nil", "not", "or", "redo", "require", "rescue", "retry", "return", "self", "super", "then", "true", "undef", "unless", "until", "when", "while", "yield"]
+    },
+    "php": {
+      "lineComment": ["//", "#"], "blockComment": [["/*", "*/"]], "strings": ["\"", "'"], "multiline": ["\"", "'"], "types": "capitalized",
+      "keywords": ["abstract", "and", "array", "as", "break", "case", "catch", "class", "clone", "const", "continue", "declare", "default", "do", "echo", "else", "elseif", "empty", "enum", "extends", "false", "final", "finally", "fn", "for", "foreach", "function", "global", "if", "implements", "include", "instanceof", "interface", "isset", "list", "match", "namespace", "new", "null", "or", "print", "private", "protected", "public", "readonly", "require", "require_once", "return", "static", "switch", "throw", "trait", "true", "try", "unset", "use", "var", "while", "yield"]
+    },
+    "lua": {
+      "lineComment": ["--"], "strings": ["\"", "'"],
+      "keywords": ["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while"]
+    },
+    "scss": {
+      "lineComment": ["//"], "blockComment": [["/*", "*/"]], "strings": ["\"", "'"], "identExtra": "-@", "keyIdents": true, "operators": "+*/%=&|<>!?^~:#",
+      "keywords": ["@container", "@each", "@else", "@extend", "@font-face", "@for", "@forward", "@function", "@if", "@import", "@include", "@keyframes", "@layer", "@media", "@mixin", "@return", "@supports", "@use", "auto", "important", "inherit", "initial", "none", "unset"]
+    },
+    "xml": { "markup": true, "blockComment": [["<!--", "-->"]], "strings": ["\"", "'"], "numbers": false },
+    "toml": { "lineKinds": { "[": "type" }, "lineComment": ["#"], "strings": ["\"", "'"], "identExtra": "-", "keywords": ["true", "false"] },
+    "dockerfile": {
+      "lineComment": ["#"], "strings": ["\"", "'"], "caseInsensitive": true,
+      "keywords": ["add", "arg", "as", "cmd", "copy", "entrypoint", "env", "expose", "from", "healthcheck", "label", "maintainer", "onbuild", "run", "shell", "stopsignal", "user", "volume", "workdir"]
+    },
+    "diff": {
+      "numbers": false, "operators": "", "punctuation": "",
+      "lineKinds": { "+": "success", "-": "error", "+++": "keyword", "---": "keyword", "@@": "comment", "diff ": "keyword", "index ": "comment" }
     }
+  },
+  "extensions": {
+    "json": "json", "jsonc": "json", "json5": "json", "js": "js", "mjs": "js", "cjs": "js", "jsx": "tsx", "ts": "ts", "mts": "ts", "cts": "ts", "tsx": "tsx",
+    "rs": "rust", "swift": "swift", "kt": "kotlin", "kts": "kotlin", "py": "python", "pyi": "python",
+    "sh": "bash", "bash": "bash", "zsh": "bash", "fish": "bash", "html": "html", "htm": "html", "vue": "html", "svelte": "html", "astro": "html",
+    "css": "css", "scss": "scss", "sass": "scss", "less": "scss", "sql": "sql", "yml": "yaml", "yaml": "yaml", "md": "markdown", "markdown": "markdown", "mdx": "markdown",
+    "go": "go", "java": "java", "c": "c", "h": "c", "cpp": "cpp", "cc": "cpp", "cxx": "cpp", "hpp": "cpp", "hh": "cpp", "hxx": "cpp", "cs": "csharp",
+    "rb": "ruby", "rake": "ruby", "gemspec": "ruby", "php": "php", "lua": "lua", "xml": "xml", "svg": "xml", "plist": "xml", "xsd": "xml", "csproj": "xml",
+    "toml": "toml", "ini": "toml", "cfg": "toml", "dockerfile": "dockerfile", "diff": "diff", "patch": "diff", "log": "ansi"
+  },
+  "filenames": {
+    "dockerfile": "dockerfile", "containerfile": "dockerfile", "makefile": "bash", "gemfile": "ruby", "rakefile": "ruby", "cargo.lock": "toml",
+    ".bashrc": "bash", ".zshrc": "bash", ".profile": "bash", ".bash_profile": "bash", ".env": "bash"
   }
 }

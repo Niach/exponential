@@ -237,7 +237,9 @@
     "rowHeight": 40
   },
   "codeBlock": {
-    "$comment": "#EXP-2204 (docs/ci-components-contract.md \u00a76): `blameWidth` = the `gutter: blame` column before the line numbers (the author truncated, the age end-aligned on each block's first line; src/ci-log.ts blameBlocks).",
-    "blameWidth": 200
+    "$comment": "#EXP-2204 (docs/ci-components-contract.md \u00a76): `blameWidth` = the `gutter: blame` column before the line numbers (the author truncated, the age end-aligned on each block's first line; src/ci-log.ts blameBlocks). #EXP-2224: the column shows avatar, message (else author, truncated) and age on each block's first line, `blameWidth` wide; below `sm` avatar and age only, `blameCompactWidth` wide; the avatar is `blameAvatar` px square.",
+    "blameWidth": 320,
+    "blameCompactWidth": 72,
+    "blameAvatar": 20
   }
 }

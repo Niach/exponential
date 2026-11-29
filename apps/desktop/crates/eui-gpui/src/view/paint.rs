@@ -1202,7 +1202,8 @@ impl SurfaceView {
                 }
             }
             // Round 4 (fixtures/text-runs.json): runs and the drop cap.
-            ("Text", None) if crate::paint::rich_text::rich_spans(&n.props, lcx.style.text_transform.as_deref()).is_some() => self.paint_text_rich(&lcx, index, window, cx),
+            // #EXP-2224: a part too (SearchList's marked label).
+            ("Text", _) if crate::paint::rich_text::rich_spans(&n.props, lcx.style.text_transform.as_deref()).is_some() => self.paint_text_rich(&lcx, index, window, cx),
             ("Text", _) => self.paint_text(&lcx, window, cx),
             ("Markdown", _) => self.paint_markdown(&lcx, index, window, cx),
             ("Button" | "Toggle", _) => natives::button(&lcx, &n.component, window),

@@ -225,7 +225,8 @@ impl Fonts {
         let fam = self.family(family);
         let mono = fam == self.mono || looks_mono(&fam);
         let fallbacks = if mono { self.mono_fallbacks.clone() } else { self.sans_fallbacks.clone() };
-        plain_font(fam, weight, italic, Some(fallbacks))
+        let font = plain_font(fam, weight, italic, Some(fallbacks));
+        if mono { without_ligatures(font) } else { font }
     }
 
     /// The font of a resolved text style; `fontVariantNumeric:
@@ -280,10 +281,12 @@ pub fn prewarm_fonts(text_system: &TextSystem, default_family: &str) -> Vec<Font
     let sans = SharedString::from(default_family.to_string());
     let (sans_fallbacks, mono_fallbacks) = (sans_chain(), mono_chain());
     let mut fonts = Vec::new();
-    for (family, fallbacks) in [(sans, sans_fallbacks), (mono, mono_fallbacks)] {
+    for (family, fallbacks, code) in [(sans, sans_fallbacks, false), (mono, mono_fallbacks, true)] {
         for weight in [400, 500, 600, 700] {
             for italic in [false, true] {
                 let font = plain_font(family.clone(), weight, italic, Some(fallbacks.clone()));
+                // The mono face paints without ligatures (`Fonts::font`).
+                let font = if code { without_ligatures(font) } else { font };
                 text_system.resolve_font(&font);
                 fonts.push(font);
             }
@@ -343,9 +346,18 @@ pub fn tabular_text(id: &str, owner: Option<&str>, part: Option<&str>) -> bool {
     tabular_nums(owner, part) || id.ends_with(".header.value")
 }
 
-/// `font` with tabular figures (`tnum`).
+/// `font` with tabular figures (`tnum`), its other features kept.
 pub fn with_tabular_nums(font: Font) -> Font {
-    Font { features: FontFeatures(Arc::new(vec![("tnum".into(), 1)])), ..font }
+    let mut features: Vec<(String, u32)> = font.features.tag_value_list().to_vec();
+    features.push(("tnum".into(), 1));
+    Font { features: FontFeatures(Arc::new(features)), ..font }
+}
+
+/// #EXP-2224: a mono (code) face never joins characters: contextual
+/// alternates and standard ligatures off (`calt`, `liga`), so `!==` stays
+/// three glyphs as on the web, not a programming font's `≢`.
+pub fn without_ligatures(font: Font) -> Font {
+    Font { features: FontFeatures(Arc::new(vec![("calt".into(), 0), ("liga".into(), 0)])), ..font }
 }
 
 fn run(text: &str, font: Font) -> TextRun {
@@ -1384,7 +1396,8 @@ impl<'a> GpuiMeasure<'a> {
             _ if is_inline_field(leaf.component, leaf.part) => self.inline_field(leaf),
             ("Select" | "DatePicker" | "DateRangePicker" | "TimePicker", Some("trigger")) => self.trigger(leaf),
             // Round 4 (fixtures/text-runs.json): runs and the drop cap.
-            ("Text", None) if crate::paint::rich_text::rich_spans(props, ts.text_transform.as_deref()).is_some() => self.rich_text(leaf, inner),
+            // #EXP-2224: a part too (SearchList's marked label).
+            ("Text", _) if crate::paint::rich_text::rich_spans(props, ts.text_transform.as_deref()).is_some() => self.rich_text(leaf, inner),
             ("Text", part) => {
                 let count_w = props.get("count").or_else(|| props.get("trailing")).map(|v| display_text(Some(v))).filter(|s| !s.is_empty()).map(|s| self.line(&s, ts)).unwrap_or(0.0);
                 // #EXP-1778: a `button` menu row's check: its recipe width.

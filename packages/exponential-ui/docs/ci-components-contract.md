@@ -217,7 +217,7 @@ status` (+ `3/5`), Tab order = column order.
   part's `selected` state (the `highlight` look); a block that scrolls
   itself (`maxLines`) scrolls the first selected line into view.
 - `gutter: "blame"` + `blame` = `[{start, author, age}]`: a `blame` column
-  (`style.json codeBlock.blameWidth` 200) BEFORE the numbers; the first
+  (`style.json codeBlock.blameWidth`, 320 since §6.1) BEFORE the numbers; the first
   line of each block (`blameBlocks`) shows `blameAuthor` (truncated) and
   `blameAge` (muted, end-aligned); every block after the first has a
   hairline top border (`blame` part `borderColor`) across the whole line.
@@ -228,6 +228,30 @@ status` (+ `3/5`), Tab order = column order.
 - The header (title + copy) never scrolls with the body: it stays pinned
   above it.
 - Event `select {anchor, start, end}`.
+
+### 6.1 The code view's additions (#EXP-2224)
+
+- `header: false`: no header line (no title, no copy button); the code
+  view draws its own file bar.
+- No `language`: the language comes from `title`'s path
+  (`codeLanguageForPath`, catalog/code.json `extensions` + `filenames`,
+  fixtures/code-language.json); an explicit `language` always wins and an
+  unknown one is plain. `codeLanguage` gains go, java, c, cpp, csharp,
+  ruby, php, lua, scss, xml, toml, dockerfile and diff.
+- `blameEntry` gains `message`, `commit` (sha) and `seed` (the avatar hue).
+  A block's first line shows the `blameAvatar` part (an Avatar,
+  `codeBlock.blameAvatar` px square: initials of `author`, hue from `seed`),
+  `blameAuthor` (the `message`, else the author; truncated) and `blameAge`
+  end-aligned, in a `blameWidth` (320) column. Below `sm` (the surface's
+  base breakpoint) the column is `blameCompactWidth` (72): avatar and age
+  only (`blame` carries `compact`; a breakpoint change rebuilds).
+- Table `header: false`: no column header row (rows keep their order and
+  events; `aria-rowcount` counts no header).
+- SearchList: a row matches FUZZILY (`fuzzyRanges`, fixtures/search-match.json:
+  the literal match first, else each query character in order) on its
+  label or identifier, and its label shows the matched characters as Text
+  runs with `mark: highlight` (also when the host filters).
+- gpui: a mono (code) face never draws ligatures (`calt`, `liga` off).
 
 ## 7. Per-renderer checklist
 

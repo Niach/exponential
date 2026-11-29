@@ -21,7 +21,10 @@ object CiLog {
     const val SEARCH_WIDTH = 240.0
     const val INDENT = 16.0
     const val MAX_LINES = 24.0
-    const val BLAME_WIDTH = 200.0
+    const val BLAME_WIDTH = 320.0
+    /** #EXP-2224: the column below `sm` and the avatar's side. */
+    const val BLAME_COMPACT_WIDTH = 72.0
+    const val BLAME_AVATAR = 20.0
 
     /** One row of THE status table: glyph, spin, mark + text colour tokens (the neutral theme's), the a11y string id. */
     data class StatusEntry(val status: String, val icon: String, val spin: Boolean, val color: String, val text: String, val label: String)

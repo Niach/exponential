@@ -1,0 +1,145 @@
+{
+  "$comment": "#EXP-2224: SearchList's FUZZY match (src/highlight.ts fuzzyRanges, eui-core text_highlight::fuzzy_ranges): the fold of fixtures/text-highlight.json; spaces, tabs and line breaks drop out of the query for the fuzzy step (none left = a match with no marks); the first LITERAL match of the query as typed wins; else each folded query character at its earliest place after the last, marking the scalar it came from, touching marks merged; not all found = no match (`ranges` null). `ranges` = UTF-16 [start, end), `marks` = those slices. A row matches when its label or its identifier matches; the LABEL shows its marks as Text runs with `mark: highlight`.",
+  "cases": [
+    {
+      "name": "an empty query matches with no marks",
+      "text": "src/pack/reader.ts",
+      "query": "  ",
+      "ranges": [],
+      "marks": []
+    },
+    {
+      "name": "a literal match marks its first place",
+      "text": "src/pack/reader.test.ts",
+      "query": "reader",
+      "ranges": [
+        [
+          9,
+          15
+        ]
+      ],
+      "marks": [
+        "reader"
+      ]
+    },
+    {
+      "name": "case and accents fold",
+      "text": "Crème Brûlée",
+      "query": "CREME",
+      "ranges": [
+        [
+          0,
+          5
+        ]
+      ],
+      "marks": [
+        "Crème"
+      ]
+    },
+    {
+      "name": "fuzzy: every character in order",
+      "text": "src/pack/reader.ts",
+      "query": "spr",
+      "ranges": [
+        [
+          0,
+          1
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          9,
+          10
+        ]
+      ],
+      "marks": [
+        "s",
+        "p",
+        "r"
+      ]
+    },
+    {
+      "name": "fuzzy: touching characters merge",
+      "text": "crates/pack/src/reader.rs",
+      "query": "cpre",
+      "ranges": [
+        [
+          0,
+          1
+        ],
+        [
+          7,
+          8
+        ],
+        [
+          13,
+          14
+        ],
+        [
+          17,
+          18
+        ]
+      ],
+      "marks": [
+        "c",
+        "p",
+        "r",
+        "e"
+      ]
+    },
+    {
+      "name": "spaces in the query are dropped for the fuzzy step",
+      "text": "src/pack/reader.ts",
+      "query": "pack read",
+      "ranges": [
+        [
+          4,
+          8
+        ],
+        [
+          9,
+          13
+        ]
+      ],
+      "marks": [
+        "pack",
+        "read"
+      ]
+    },
+    {
+      "name": "a character out of order = no match",
+      "text": "src/pack/reader.ts",
+      "query": "zr",
+      "ranges": null,
+      "marks": null
+    },
+    {
+      "name": "more characters than the text = no match",
+      "text": "ab",
+      "query": "abc",
+      "ranges": null,
+      "marks": null
+    },
+    {
+      "name": "surrogate pairs keep whole scalars",
+      "text": "😀 smile 😀",
+      "query": "😀e",
+      "ranges": [
+        [
+          0,
+          2
+        ],
+        [
+          7,
+          8
+        ]
+      ],
+      "marks": [
+        "😀",
+        "e"
+      ]
+    }
+  ]
+}

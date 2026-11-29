@@ -192,10 +192,24 @@ const TRAIN_TS = [
   `  return green ? bisect({ ...batch, pulls: batch.pulls.slice(half) }) : bisect(left)`,
   `}`,
 ].join(`\n`)
+const GO_MAIN = [
+  `package main`,
+  ``,
+  `// Main opens one pack and prints its objects.`,
+  `func main() {`,
+  `\tr, err := pack.Open("objects/pack/a1.pack")`,
+  `\tif err != nil && r == nil {`,
+  `\t\tlog.Fatal(err)`,
+  `\t}`,
+  `\tfmt.Println(r.Count(), "objects")`,
+  `}`,
+].join(`\n`)
+
+// #EXP-2224: GitHub's blame: avatar (seed), message, commit and a short age.
 const TRAIN_BLAME = [
-  { start: 1, author: `Ada Lovelace`, age: `3 weeks ago` },
-  { start: 9, author: `Grace Hopper`, age: `2 days ago` },
-  { start: 15, author: `Ada Lovelace`, age: `5 hours ago` },
+  { start: 1, author: `Ada Lovelace`, age: `3w`, message: `Merge train: batch the queue`, commit: `9f1c2ab`, seed: `u-ada` },
+  { start: 9, author: `Grace Hopper`, age: `2d`, message: `Bisect a red batch`, commit: `4e7d019`, seed: `u-grace` },
+  { start: 15, author: `Ada Lovelace`, age: `5h`, message: `Retry the left half once`, commit: `c03b8f2`, seed: `u-ada` },
 ]
 
 /** The CodeBlock specimen's new cases (appended to SPECIMEN_EXTRA.CodeBlock). */
@@ -207,6 +221,11 @@ export const CI_CODE_BLOCK_EXTRAS: { label: string; node: NestedNode }[] = [
   {
     label: `gutter · blame`,
     node: { id: `code_block_blame`, component: `CodeBlock`, props: { title: `src/train.ts`, language: `ts`, code: TRAIN_TS, lineNumbers: true, gutter: `blame`, blame: TRAIN_BLAME } },
+  },
+  {
+    // #EXP-2224: the code view's file: no header line (the view draws its own bar), the language from the title.
+    label: `header · false, language from title`,
+    node: { id: `code_block_file`, component: `CodeBlock`, props: { title: `cmd/pack/main.go`, header: false, lineNumbers: true, code: GO_MAIN } },
   },
 ]
 

@@ -262,7 +262,20 @@
       "sql",
       "yaml",
       "markdown",
-      "ansi"
+      "ansi",
+      "go",
+      "java",
+      "c",
+      "cpp",
+      "csharp",
+      "ruby",
+      "php",
+      "lua",
+      "scss",
+      "xml",
+      "toml",
+      "dockerfile",
+      "diff"
     ],
     "codeToken": [
       "plain",
@@ -1159,11 +1172,23 @@
         "author": {
           "type": "string",
           "required": true,
-          "description": "Commit author."
+          "description": "Commit author (avatar name)."
         },
         "age": {
           "type": "string",
           "description": "Muted age (`3d`)."
+        },
+        "message": {
+          "type": "string",
+          "description": "Commit summary line."
+        },
+        "commit": {
+          "type": "string",
+          "description": "Commit sha."
+        },
+        "seed": {
+          "type": "string",
+          "description": "Avatar hue seed."
         }
       }
     }
@@ -2480,12 +2505,16 @@
         "language": {
           "type": "enum",
           "enum": "codeLanguage",
-          "default": "plain",
-          "description": "Syntax colouring."
+          "description": "Syntax colouring; unset = from `title`'s extension, else plain."
         },
         "title": {
           "type": "string",
           "description": "Header line (a file name)."
+        },
+        "header": {
+          "type": "boolean",
+          "default": true,
+          "description": "false = no header line (title, copy)."
         },
         "lineNumbers": {
           "type": "boolean",
@@ -2554,7 +2583,7 @@
             "shape": "blameEntry"
           },
           "bindable": true,
-          "description": "By start line."
+          "description": "By start line; below `sm` age + avatar only."
         }
       },
       "example": {
@@ -4606,6 +4635,11 @@
           "default": "default",
           "description": "Row height class."
         },
+        "header": {
+          "type": "boolean",
+          "default": true,
+          "description": "false = no column header row."
+        },
         "stickyHeader": {
           "type": "boolean",
           "default": false,
@@ -6014,7 +6048,7 @@
       "group": "input",
       "lite": true,
       "children": "none",
-      "description": "Search field over rows: typing filters, arrows move, Enter picks.",
+      "description": "Search field over rows: typing filters (fuzzy), matched characters marked, arrows move, Enter picks.",
       "props": {
         "items": {
           "type": "array",
