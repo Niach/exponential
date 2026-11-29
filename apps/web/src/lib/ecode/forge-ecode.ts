@@ -34,6 +34,7 @@ import {
   type ForgePullRequest,
   type ForgeRepo,
 } from "@/lib/ecode/forge"
+import { ecodeCodeReads } from "@/lib/ecode/forge-ecode-code"
 
 /** A PR as eCode's forge holds it (a `pull_requests` row of an ecode repo). */
 export interface EcodePr {
@@ -189,6 +190,7 @@ function unwrap<K extends EcodeJob[`op`]>(outcome: EcodeJobOutcome<K>): EcodeJob
 
 /** eCode's forge over `host`. */
 export function createEcodeForge(host: EcodeHost): Forge {
+  const code = ecodeCodeReads({ defaultBranch: (repo) => host.defaultBranch(repo) })
   async function livePr(repo: ForgeRepo, number: number): Promise<{ pr: EcodePr; prs: EcodePr[] }> {
     const prs = await host.prs(repo)
     const pr = prs.find((candidate) => candidate.number === number) ?? refuse(`pr`, `Pull request #${number} not found`)
@@ -499,6 +501,33 @@ export function createEcodeForge(host: EcodeHost): Forge {
       if (head && pr.head !== defaultBranch && !stillUsed && (await host.moveBranches(repo, [{ branch: pr.head, expected: head, sha: null }]))) {
         await host.publish(repo, [{ kind: `branch_deleted`, branch: pr.head }])
       }
+    },
+
+    // #EXP-2226: the code reads, served from the packs by the server (no
+    // device online): `forge-ecode-code.ts`.
+    async refs(repo) {
+      return code.refs(repo)
+    },
+    async resolveRef(repo, ref) {
+      return code.resolveRef(repo, ref)
+    },
+    async tree(repo, args) {
+      return code.tree(repo, args)
+    },
+    async listPaths(repo, args) {
+      return code.listPaths(repo, args)
+    },
+    async blob(repo, args) {
+      return code.blob(repo, args)
+    },
+    async lastCommits(repo, args) {
+      return code.lastCommits(repo, args)
+    },
+    async log(repo, args) {
+      return code.log(repo, args)
+    },
+    async blame(repo, args) {
+      return code.blame(repo, args)
     },
 
     async squashMerge(repo, { number, title, expectedHead }): Promise<DirectMergeResult> {

@@ -101,6 +101,8 @@ export function TableNative(props: NativeProps): JSX.Element {
   const rowKey = () => str(props.props.rowKey, `id`)
   const selectable = () => str(props.props.selectable, `none`)
   const striped = () => bool(props.props.striped)
+  // #EXP-2224 `header: false`: no column header row.
+  const headRows = () => (props.props.header === false ? 0 : 1)
   const rowsPath = createMemo(() => boundPath(props.node.props, `rows`, props.scope))
   const sortBound = createMemo(() => boundPath(props.node.props, `sort`, props.scope) !== undefined)
   const [sort, setSort] = createBoundState<Sort | null>(
@@ -251,7 +253,7 @@ export function TableNative(props: NativeProps): JSX.Element {
     return (
       <div
         role="row"
-        aria-rowindex={rp.pos() + 2}
+        aria-rowindex={rp.pos() + 1 + headRows()}
         aria-selected={selectable() !== `none` ? isSel() : undefined}
         tabindex={interactive() ? (key === stopKey() ? 0 : -1) : undefined}
         data-key={key}
@@ -339,12 +341,13 @@ export function TableNative(props: NativeProps): JSX.Element {
     <div
       {...props.rootProps}
       role={interactive() ? `grid` : `table`}
-      aria-rowcount={rows().length + 1 + (showTotals() ? 1 : 0)}
+      aria-rowcount={rows().length + headRows() + (showTotals() ? 1 : 0)}
       aria-multiselectable={selectable() === `multiple` || undefined}
       aria-describedby={caption() ? `${props.domId}.caption` : undefined}
       aria-label={caption() ? undefined : ((props.rootProps[`aria-label`] as string | undefined) ?? ctx.t(`table`))}
       data-windowed={windowed() ? `true` : undefined}
     >
+      <Show when={headRows() > 0}>
       <div role="rowgroup" {...part(`header`)} data-sticky={bool(props.props.stickyHeader) ? `true` : undefined} style={css({ minWidth: minWidth() })}>
         <div role="row" aria-rowindex={1} class="xui-table-row" style={css({ gridTemplateColumns: template() })}>
           <Show when={selectable() === `multiple`}>
@@ -386,6 +389,7 @@ export function TableNative(props: NativeProps): JSX.Element {
           </Index>
         </div>
       </div>
+      </Show>
       <div role="rowgroup" {...part(`body`)} class={`${part(`body`).class as string} xui-table-body`} style={css({ minWidth: minWidth() })} ref={bodyEl}>
         <Show
           when={rows().length > 0}
@@ -411,7 +415,7 @@ export function TableNative(props: NativeProps): JSX.Element {
       </div>
       <Show when={showTotals()}>
         <div role="rowgroup" style={css({ minWidth: minWidth() })}>
-          <div role="row" aria-rowindex={rows().length + 2} {...part.atWith(`row`, `#totals`, { total: true })} style={css({ gridTemplateColumns: template() })}>
+          <div role="row" aria-rowindex={rows().length + 1 + headRows()} {...part.atWith(`row`, `#totals`, { total: true })} style={css({ gridTemplateColumns: template() })}>
             <Show when={selectable() === `multiple`}>
               <div role="cell" class="xui-table-check" />
             </Show>

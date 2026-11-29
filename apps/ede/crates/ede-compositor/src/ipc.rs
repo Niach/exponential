@@ -773,6 +773,24 @@ impl Ede {
                 self.toggle_desktop();
                 json(serde_json::Value::Null)
             }
+            Request::WindowAction { window, action } => {
+                let w = self.any_window_by_id(&window)?;
+                if self.is_locked() {
+                    return Err(fail(ErrorCode::Forbidden, "the session is locked"));
+                }
+                self.window_action(&w, action);
+                json(serde_json::Value::Null)
+            }
+            Request::ListKeyboardLayouts => json(serde_json::to_value(self.keyboard_layouts()).unwrap()),
+            Request::SetKeyboardLayout { index } => {
+                if self.is_locked() {
+                    return Err(fail(ErrorCode::Forbidden, "the session is locked"));
+                }
+                match self.set_keyboard_layout(index) {
+                    Some(now) => json(serde_json::to_value(now).unwrap()),
+                    None => return Err(fail(ErrorCode::NotFound, "no such keyboard layout")),
+                }
+            }
             Request::RestoreWindow { window } => {
                 let w = self.any_window_by_id(&window)?;
                 if self.is_locked() {
@@ -996,6 +1014,20 @@ impl Ede {
                 self.space_destroy(None, &space)?;
                 json(serde_json::Value::Null)
             }
+            // #EDE-266: the computer-use tray's Pause, Take over and Hand back.
+            Request::ControlSpace { space, control, view } => {
+                self.space_control(&space, control, view)?;
+                json(serde_json::Value::Null)
+            }
+            // #EDE-272: the tray's Stop and Allow computer use again; computer
+            // use reads its own lineage's only.
+            Request::ParkSession { session, parked } => {
+                let mut list = self.space_park(session, parked);
+                if principal == Principal::ComputerUse {
+                    list.retain(|s| self.ipc.cu_sessions.contains(s));
+                }
+                json(serde_json::to_value(list).unwrap())
+            }
             // Only a space grant has a space to make or to launch into.
             Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy => Err(fail(ErrorCode::Forbidden, "a space grant only")),
             // #EDE-127: the polkit agent asks before it shows the person a prompt.
@@ -1124,6 +1156,10 @@ impl Ede {
             Request::PickRegion { .. } => true,
             // #EDE-172 (P13): the services are the shell's buttons.
             Request::OpenServices { .. } => true,
+            // #EDE-266: who drives a space is the person's say, in the shell's tray.
+            Request::ControlSpace { .. } => true,
+            // #EDE-272: the park is the person's say too; reading it is not.
+            Request::ParkSession { session, parked } => session.is_some() || parked.is_some(),
             Request::Input { bindings, .. } => *bindings,
             _ => false,
         };
@@ -1536,6 +1572,9 @@ impl Ede {
                     x11: is_x11(w),
                     workspace: st.workspace,
                     minimized: st.minimized,
+                    maximized: st.tile == Some(crate::layout::Tile::Maximized),
+                    sticky: st.sticky,
+                    urgent: st.urgent,
                     // #EDE-91: every window is on the person's desk until spaces land.
                     space: None,
                 })
@@ -1599,6 +1638,7 @@ impl Ede {
         }
         keyboard.change_repeat_info(kb.repeat_rate, kb.repeat_delay);
         self.apply_output_settings();
+        self.update_x11_scale();
         self.emit(events::CONFIG_RELOADED, serde_json::Value::Null);
         Ok(())
     }

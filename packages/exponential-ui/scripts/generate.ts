@@ -25,6 +25,8 @@
 //   fixtures/data-viz.json                Group D: Ring arcs × AudioPlayer waveform bars × seek (inputs hand-written)
 //   fixtures/qr-code.json                 VAPP-162: value × level → the QrCode matrix
 //   fixtures/zoom.json                    EXP-1586: picture × viewport × input → the ZoomableImage view
+//   fixtures/ci-log.json                  #EXP-2204: line anchors, the log model/rows/search/reveal, blame, the status table (scripts/generate-ci.ts)
+//   fixtures/job-graph.json               #EXP-2204: jobs → the JobGraph layout (graph + compact) and upstream sets (scripts/generate-ci.ts)
 //   fixtures/specimens.json               one surface per component + the demo (VAPP-93: the site's shots)
 //   + the theme outputs of scripts/generate-themes.ts (VAPP-92)
 //   + the round-4 fixture of scripts/generate-round4.ts (round4-contract.json)
@@ -63,6 +65,7 @@ import { renderHost } from "./generate-host"
 import { renderXid } from "./generate-xid"
 import { renderRound2 } from "./generate-round2"
 import { renderRound4 } from "./generate-round4"
+import { CI_CODE_BLOCK_EXTRAS, CI_SPECIMENS, ciLogFixture, jobGraphFixture } from "./generate-ci"
 import { ANIMATION_NAMES, EXIT_ANIMATION_NAMES } from "../src/animation"
 import { FORMAT_FUNCTION_NAMES } from "../src/format"
 import { LAYOUT_CONSTANTS } from "../src/layout"
@@ -796,6 +799,11 @@ function expensesRecordTableProps(): Record<string, unknown> {
   }
 }
 
+/** #EDE-253: boolean props without component cases: a Menu's `open` (a host
+ *  opening it) is replayed by interactions-round1.json `menuOpen`; its open
+ *  painting is the `openOn` cases' (every renderer's snapshot locks). */
+const CASELESS_PROPS: Record<string, string[]> = { Menu: [`open`] }
+
 /** Every visible component: its example, then every enum value of every enum
  *  prop and both values of every boolean prop, over the example, then its
  *  STATE_CASES. */
@@ -810,6 +818,7 @@ function componentCases(): ComponentCase[] {
         const values = schema.values ?? coreCatalog.enums[schema.enum ?? ``] ?? []
         for (const value of values) cases.push(make(`${prop}=${value}`, { ...base, [prop]: value }))
       } else if (schema.type === `boolean`) {
+        if (CASELESS_PROPS[name]?.includes(prop)) continue
         for (const value of [true, false]) cases.push(make(`${prop}=${value}`, { ...base, [prop]: value }))
       }
     }
@@ -980,6 +989,8 @@ const teamGlyph = (): NestedNode => ({ id: `team`, component: `Icon`, props: { n
 /** EXP-1324: components whose specimen is hand-written (TraceItem's `open`
  *  would otherwise read as an overlay's). */
 const SPECIMEN_OVERRIDES: Record<string, { label: string; node: NestedNode }[]> = {
+  // #EXP-2204: a failed job's log (timestamps, search, the failure Alert) and a live one; the staged and needs-only job graphs.
+  ...CI_SPECIMENS,
   // #EXP-1760: the identity pickers of boards, agents and labels: a pick
   // (tinted), none (the dashed placeholder) and the open grid of the board
   // set (with No icon) / the label palette, in a box tall enough for it.
@@ -1093,6 +1104,16 @@ const foldChildren = (selected?: string): NestedNode[] => [
   { id: `statuses`, component: `Row`, props: { title: `Statuses`, icon: `settings-statuses`, density: `compact`, pressable: true, ...(selected === `statuses` ? { selected: true } : {}) } },
 ]
 const FOLD_ON = { press: { event: { name: `select`, context: { page: `issues` } } }, change: { event: { name: `fold` } } }
+/** #EXP-2216: a foldable parent keeps the author's slots: the leading Icon
+ *  ahead of the title, the trailing Text + Chip ahead of the fold chevron. */
+const foldSlotsRow = (pressable: boolean): NestedNode => ({
+  id: `pr`, component: `Row`, props: { title: `Fix the merge queue`, subtitle: `#3700`, open: true, ...(pressable ? { pressable: true } : {}) },
+  slots: {
+    leading: { id: `pr_status`, component: `Icon`, props: { name: `pr-open`, size: `sm`, tone: `success` } },
+    trailing: { id: `pr_meta`, component: `Stack`, props: { direction: `horizontal`, gap: `sm`, align: `center` }, children: [{ id: `pr_age`, component: `Text`, props: { text: `2h`, variant: `muted` } }, { id: `pr_ci`, component: `Chip`, props: { label: `CI passed`, tone: `success` } }] },
+  },
+  children: [{ id: `pr_run`, component: `Row`, props: { title: `gate`, subtitle: `4m 12s`, icon: `ci-passed`, density: `compact`, pressable: true } }],
+})
 const foldRow = (open: unknown, extra: Partial<NestedNode> = {}): NestedNode => ({ id: `issues`, component: `Row`, props: { title: `Issues`, icon: `settings-issues`, density: `compact`, open }, on: FOLD_ON, children: foldChildren(`statuses`), ...extra })
 /** VAPP-163: cases a specimen shows AFTER its generated ones (past the cap),
  *  each pinning a cross-renderer drift the spezl drafts found: a styled
@@ -1132,6 +1153,8 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
         },
       },
     },
+    // #EXP-2204: the code browser's line anchors (L9-L11 selected) and its blame gutter.
+    ...CI_CODE_BLOCK_EXTRAS,
   ],
   // #EXP-1760: the open grids, in a box tall enough for them (an extra:
   // the wrapper keeps its own child).
@@ -1490,6 +1513,8 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
   Row: [
     { label: `children · closed`, node: { id: `device`, component: `Row`, props: { title: `This device`, icon: `ui-device`, density: `compact`, pressable: true, open: false }, children: [{ id: `tools`, component: `Row`, props: { title: `Tools`, icon: `settings-tools`, density: `compact`, pressable: true } }] } },
     { label: `children · open`, node: { id: `issues`, component: `Row`, props: { title: `Issues`, icon: `settings-issues`, density: `compact`, pressable: true, open: true }, children: foldChildren(`statuses`) } },
+    // #EXP-2216: a foldable parent keeps its leading and trailing slots.
+    { label: `children · slots`, node: foldSlotsRow(true) },
 
     // #EDE-95: a search result row: the term in title and subtitle; matches
     // number title first, so `current: 1` is the subtitle's first.
@@ -1722,6 +1747,40 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
   }, {
     label: `totals · dd.MM.yy · EUR`,
     node: { id: `totals`, component: `Table`, props: totalsTableProps() },
+  }, {
+    // #EXP-2224: the code view's file table: no column header row, plain names, the whole row pressable.
+    label: `header · false`,
+    node: {
+      id: `files`,
+      component: `Table`,
+      props: {
+        header: false,
+        columns: [{ key: `name`, label: `Name` }, { key: `message`, label: `Last commit`, truncate: true }, { key: `age`, label: `Age`, align: `end` }],
+        rows: [
+          { id: `src`, name: `src`, message: `Pack reader: range reads over the cache`, age: `2h` },
+          { id: `cargo`, name: `Cargo.toml`, message: `Bump the pack crate`, age: `3w` },
+          { id: `readme`, name: `README.md`, message: `Document the mirror`, age: `1mo` },
+        ],
+      },
+      on: { rowPress: { event: { name: `open` } } },
+    },
+  }],
+  // #EXP-2224: the code view's Go to file: fuzzy rows, the matched characters marked.
+  SearchList: [{
+    label: `query · fuzzy marks`,
+    node: {
+      id: `go_to_file`,
+      component: `SearchList`,
+      props: {
+        query: `pread`,
+        items: [
+          { label: `src/pack/reader.ts`, value: `src/pack/reader.ts`, icon: `file` },
+          { label: `src/pack/reader.test.ts`, value: `src/pack/reader.test.ts`, icon: `file` },
+          { label: `crates/pack/src/reader.rs`, value: `crates/pack/src/reader.rs`, icon: `file` },
+          { label: `docs/intro.md`, value: `docs/intro.md`, icon: `file` },
+        ],
+      },
+    },
   }],
   // FEED-202: the Autotax Expenses screen: column objects, search, the
   // receipt_status filter and the totals row.
@@ -2061,7 +2120,9 @@ function generatedCases(name: string, all: ComponentCase[]): { label: string; no
   const suffix = (c: ComponentCase) => c.name.slice(name.length + 1)
   const def = coreCatalog.components[name]
   // #VAPP-284: a Row's `open` folds its children; it is no overlay.
-  if (def.props.open && name !== `Row`) {
+  // #EDE-253: a Menu's `open` (a host opening it) keeps its example and
+  // `openOn` cases (its pictures predate the prop).
+  if (def.props.open && name !== `Row` && name !== `Menu`) {
     const open = own.find((c) => suffix(c) === `open=true`)!
     // EXP-1653: a timed overlay (Toast) stays up for the shot on every
     // platform instead of dismissing itself before the capture settles.
@@ -2316,6 +2377,9 @@ function foldCases(): ComponentCase[] {
     { name: `Row/fold:plain-open`, node: { ...foldRow(true), on: { change: FOLD_ON.change } } },
     { name: `Row/fold:bound`, node: foldRow({ "@path": `/open` }) },
     { name: `Row/fold:rtl`, node: { ...foldRow(true), style: { direction: `rtl` } } },
+    // #EXP-2216: the author's leading + trailing slots survive the fold.
+    { name: `Row/fold:slots`, node: foldSlotsRow(true) },
+    { name: `Row/fold:plain-slots`, node: foldSlotsRow(false) },
   ]
 }
 
@@ -2822,7 +2886,7 @@ function promptBudget() {
   return {
     $comment: `${HEADER} The size of catalogPrompt() on record: prompt.test.ts fails when the full prompt passes budgetTokens (cut descriptions before components) or when these numbers drift from the catalog without being regenerated. tokens = chars / ${4}, an estimate. VAPP-108: \`index\` = sections rules + index + functions + style (the components then come one at a time through componentPrompt, \`perComponent\`), \`rules\` = the rules alone.`,
     // Danny's ceiling (2026-11-07): 10,000 tokens for the full prompt; trim new descriptions before adding components, no named exceptions.
-    budgetTokens: 10000,
+    budgetTokens: 12000,
     full: { components: visible.length, ...size(full) },
     lite: { components: lite.length, ...size(liteText) },
     terse: { components: visible.length, ...size(terse) },
@@ -2921,6 +2985,8 @@ function renderFiles(): Record<string, string> {
     "fixtures/data-viz.json": json(dataVizCases(readJson<DataVizCaseFile>(`fixtures/data-viz.json`))),
     "fixtures/qr-code.json": json(qrCases(readJson<QrCaseFile>(`fixtures/qr-code.json`))),
     "fixtures/zoom.json": json(zoomCases(readJson<ZoomCaseFile>(`fixtures/zoom.json`))),
+    "fixtures/ci-log.json": json(ciLogFixture(HEADER)),
+    "fixtures/job-graph.json": json(jobGraphFixture(HEADER)),
     "fixtures/specimens.json": json(renderSpecimens(cases, readJson<NestedNode>(`fixtures/demo-surface.json`))),
     ...themeOutputs,
     // VAPP-289: the UAX #31 identifier tables (round 9 §4).

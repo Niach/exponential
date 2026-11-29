@@ -28,7 +28,7 @@ export async function runRecordSweeps(opts: { appId?: string; budgetMs?: number;
   const running = await executor
     .select({ appId: appVersions.appId, number: appVersions.number, from: appVersions.migrationFrom, by: appVersions.migrationBy, total: appVersions.migrationTotal, done: appVersions.migrationDone })
     .from(appVersions)
-    .where(and(eq(appVersions.migrationState, `running`), opts.appId ? eq(appVersions.appId, opts.appId) : undefined))
+    .where(and(eq(appVersions.migrationState, `running`), eq(appVersions.migrationPinned, false), opts.appId ? eq(appVersions.appId, opts.appId) : undefined))
     .limit(20)
   let moved = 0
   for (const sweep of running) {

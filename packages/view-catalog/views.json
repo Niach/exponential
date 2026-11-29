@@ -81,6 +81,10 @@
   ],
   "excludedRoutes": [
     {
+      "route": "/ci",
+      "reason": "#EXP-2172: live runs on every client; the `ci` view shoots ci-page.json's scenario (`?dev=ci`) so ×5 show the same state."
+    },
+    {
       "route": "/t/$teamSlug/team",
       "reason": "#EXP-2109: a link to a team redirects to the Teams tab (`teams`)."
     },
@@ -1736,7 +1740,7 @@
       "id": "repo",
       "group": "settings",
       "title": "Repository",
-      "blurb": "THE repo page (#EXP-1616, repo-page.json): an AppBar with the provider Badge over pill Tabs (Pull requests · Runs · Branches · Settings). The PR tree as a Section{tree} of Rows with the checks Chip{dot} and the merge-train pill; Runs waits for eCode CI. Opened from a Settings › Repositories row.",
+      "blurb": "THE repo page (#EXP-1616, repo-page.json; #EXP-2169 one look): wide = the device page's heading (repository glyph + full name), phones = the pushed header (back + name); the app's segmented switcher (Pull requests · Runs · Branches · Settings); the PR tree as plain Section rows with the checks Chip{dot} and the merge-train pill.",
       "order": 26,
       "web": {
         "route": "/t/$teamSlug/repos/engine",
@@ -1772,7 +1776,7 @@
       "id": "repo-runs",
       "group": "settings",
       "title": "Repository runs",
-      "blurb": "The repo page's Runs tab (#EXP-1617, repo-ci.json): our own CI's runs newest first, a Table on wide screens (status, run, commit, branch, trigger, duration, started) and Rows on phones; a run opens its run page.",
+      "blurb": "The repo page's Runs tab (#EXP-2214, ci-page-view.json `repositoryId` cases): the CI page's Merge queue, Pull requests and Releases for that repository, switched by a Segmented control; a row opens its run page or pull request.",
       "order": 32,
       "web": {
         "route": "/t/$teamSlug/repos/engine?tab=runs",
@@ -1809,7 +1813,7 @@
       "id": "repo-ci",
       "group": "settings",
       "title": "Repository CI settings",
-      "blurb": "The CI section of the repo page's Settings tab (#EXP-1617, repo-ci.json): its pipelines with their state, the required checks, the secrets (names only; Add secret opens a dialog with a password field) and, for GitHub repos, Report to GitHub and GitHub Actions on team devices.",
+      "blurb": "The CI section of the repo page's Settings tab (#EXP-1617, repo-ci.json): its pipelines with their state, the required checks, the secrets (names only; Add secret opens a dialog with a password field) for GitHub repos Report to GitHub and GitHub Actions on team devices, and Secrets for pull requests (off: only default-branch, tag and merge-train runs get them, #EXP-2180).",
       "order": 33,
       "web": {
         "route": "/t/$teamSlug/repos/engine?tab=settings",
@@ -3271,7 +3275,7 @@
       "web": {
         "route": "/t/$teamSlug/app-editor/team-dashboard?tab=versions",
         "anchor": {
-          "testId": "app-editor-versions",
+          "text": "Migrating records",
           "timeoutMs": 30000
         },
         "settleMs": 800
@@ -6486,10 +6490,55 @@
       }
     },
     {
+      "id": "ci",
+      "group": "reviews",
+      "title": "CI",
+      "blurb": "THE CI page (#EXP-2172, ci-page.json; #EXP-2214): one root row after Devices across every team; four tabs in the app's segmented switcher, Merge queue first (what is being tested on which commit and how long it has left, Up next, Not ready yet, Sent back with Open log, Landed), Pull requests (one row per PR, its runs folded under it), Releases (tags, manual, scheduled and default-branch runs) and Runners.",
+      "order": 10,
+      "web": {
+        "route": "/home?dev=ci",
+        "anchor": {
+          "testId": "ci-page",
+          "timeoutMs": 20000
+        },
+        "settleMs": 800
+      },
+      "webMobile": {
+        "route": "/home?dev=ci",
+        "anchor": {
+          "testId": "ci-page",
+          "timeoutMs": 20000
+        },
+        "settleMs": 800
+      },
+      "ios": {
+        "shot": "sg_ci",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_ci",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "specimen:ci"
+        },
+        "anchorDelayMs": 1500
+      },
+      "notes": {
+        "web": "The DEV-ONLY `?dev=ci` on the Agent route: the page over ci-page.json `scenario` (the live route is /ci).",
+        "web-mobile": "Inherits web.",
+        "ios": "The scenario in StyleguideScreenshots, shot sg_ci.",
+        "android": "See ios: the same scenario in StyleguideScreenshotsTest.",
+        "desktop": "The DEV-ONLY `EXP_DEV_SCREEN=styleguide:ci`: the IDE styleguide entry drawn full-window."
+      }
+    },
+    {
       "id": "ci-run",
       "group": "reviews",
       "title": "CI run",
-      "blurb": "One run of our own CI (#EXP-1617, ci-run.json), the page every check's Details link opens: status, duration, runner and commit tiles, the jobs (a list beside the selected job on wide screens, folds on phones), the job's steps as a trace and its log tailing live, Re-run failed and Cancel.",
+      "blurb": "One CI run (#EXP-1617, ci-run.json), the page every check's Details link opens: the run's title and a muted line (no breadcrumb, like an issue), the chip strip and Re-run failed / Fix with an agent, the jobs beside the selected job's steps and its live log; #EXP-2214: a kind badge leads the chips, and a merge queue run lists What happened to each pull request it tested.",
       "order": 8,
       "web": {
         "route": "/home?dev=ci-run",
@@ -6534,7 +6583,7 @@
       "id": "runner-settings",
       "group": "reviews",
       "title": "CI runner settings",
-      "blurb": "The CI runner section of a device's settings (#EXP-1617, runner-settings.json): the Run CI jobs switch, labels, parallel jobs, the job timeout and the device's recent jobs; phones set a runner up but never run jobs, an old app is told to update.",
+      "blurb": "The CI runner section of a device's settings (#EXP-1617, runner-settings.json): the Run CI jobs switch, labels, parallel jobs, the job timeout, memory per job, pause for games and full-screen apps (#EXP-2193) and the device's recent jobs; phones set a runner up but never run jobs, the desktop app on macOS and Windows gets no runner yet, an old app is told to update.",
       "order": 9,
       "web": {
         "route": "/home?dev=runner-settings",
@@ -9172,7 +9221,7 @@
       "id": "ede-panel",
       "group": "ede",
       "title": "Exponential Desktop · shell",
-      "blurb": "The IDE look (#EDE-42, #EDE-65): the ground (apps/ede/ui/ground.express, the rounded panel the focused window sits on), the sidebar as the IDE's 56 px icon rail for good, black like the IDE's (sidebar.json: only the chats, each the agent's mark with its needs-you, busy or unread dot; the sample chats in the golden) and Mint's taskbar along the whole bottom edge (taskbar.json: the Exponential start button, the chat button and the new-issue button bottom-left, icon-only grouped buttons with the sample windows, the applets, the bell and the clock) on the headless compositor's 1280×720 output.",
+      "blurb": "The IDE look (#EDE-42, #EDE-65): the ground (apps/ede/ui/ground.express, the rounded panel the focused window sits on; no left rail since #EDE-238, the start menu is the navigation) and Mint's taskbar along the whole bottom edge (taskbar.json: the Exponential start button, the chat button and the new-issue button bottom-left, icon-only grouped buttons with the sample windows, the applets, the bell and the clock) on the headless compositor's 1280×720 output.",
       "order": 1,
       "ede": {
         "size": "1280x720",
@@ -9190,7 +9239,7 @@
       "id": "ede-panel-menu",
       "group": "ede",
       "title": "Exponential Desktop · start menu",
-      "blurb": "The factory start menu (apps/ede/ui/start-menu.express), Mint's layout: the person with the favourites and lock / log out / power, the categories, the app rows (sample entries in the golden) and the search box, open as the taskbar's popup surface, an xdg_popup above the Exponential start button bottom-left, with the keyboard.",
+      "blurb": "The factory start menu (apps/ede/ui/start-menu.express, #EDE-258), Cinnamon's layout carrying the IDE's sidebar tree: the favourites and lock / log out / power on a narrow left bar, the search and the person on top, the categories (the holder's tree: Assistant, Home, Needs you, Chats, Devices, each team, Local, then the app groups) and the selected team's nested boards, folders, agents, apps and sessions (the sample tree in the golden), open as the taskbar's popup surface, an xdg_popup above the Exponential start button bottom-left, with the keyboard.",
       "order": 2,
       "ede": {
         "size": "1280x720",
@@ -9300,8 +9349,8 @@
     {
       "id": "ede-settings",
       "group": "ede",
-      "title": "Exponential Desktop · settings",
-      "blurb": "The factory settings (apps/ede/ui/settings.express, #EDE-47): #EDE-65: open into the sidebar like the IDE's: the settings nav where the rail is (272 px, the IDE's settings column: This device with Display, Sound, Network, Bluetooth, Power, Themes, Keyboard, Mouse & Touchpad, Date & Time, Users, Notifications, Workspaces, Windows, Startup apps, Default apps and the folded Coding group; Personal; Team headed by the shell's switcher) and the page on the ground's rounded panel, above the taskbar, bound to ede-services' snapshots, the compositor's outputs, compositor.toml and the shell's own /pages (sample data in the golden); the Display page open.",
+      "title": "Exponential Desktop · System Settings",
+      "blurb": "System Settings (apps/ede/ui/settings.express, #EDE-273 / #EDE-241): Mint's cinnamon-settings as ONE normal window of the shell (eDE's frame, its own taskbar entry): the search in the header, then the category grid, Appearance, Preferences, Hardware, Exponential and Administration, each module an icon tile (a later module's name muted); the catalogue and the search are uicore's system-settings.json.",
       "order": 8,
       "ede": {
         "size": "1280x720",
@@ -9319,10 +9368,10 @@
       }
     },
     {
-      "id": "ede-settings-team",
+      "id": "ede-settings-module",
       "group": "ede",
-      "title": "Exponential Desktop · settings, Team",
-      "blurb": "Settings' Team group (apps/ede/ui/settings.express): the shell's desktop/team switcher heads it with its sections open as a Popover (a hosted xdg_popup of the settings surface; #EDE-56: the Local desktops, then one section per connected account with its teams), the Local desktop's General page beside it (the name, Share as a team…); the IDE's Team, Boards, Agents and Apps groups appear for a team entry.",
+      "title": "Exponential Desktop · System Settings, a module",
+      "blurb": "A System Settings module (apps/ede/ui/settings.express, #EDE-273): Sound open in the same window, the back button (Alt+Left too) and the module's name in the header, a centred column of framed groups (Output with the volume, mute and the devices; Input; Applications) bound to ede-services' sound snapshot (sample data in the golden).",
       "order": 19,
       "ede": {
         "size": "1280x720",
@@ -9330,30 +9379,9 @@
           "settings"
         ],
         "env": {
-          "EDE_SHELL_SETTINGS_PAGE": "local-general,switcher"
+          "EDE_SHELL_SETTINGS_PAGE": "sound"
         },
         "settleMs": 2500
-      },
-      "notes": {
-        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
-        "web-mobile": "Exponential Desktop only.",
-        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
-        "ios": "Exponential Desktop only.",
-        "android": "Exponential Desktop only."
-      }
-    },
-    {
-      "id": "ede-chat",
-      "group": "ede",
-      "title": "Exponential Desktop · chat",
-      "blurb": "THE agent chat (apps/ede/ui/chat.express, #EDE-65 lane I): the chat button opens it filling the panel, drawn like the IDE's agent chat from the shared chat model (packages/uicore/fixtures/chat.json): the Assistant's home (agent row + composer) or a conversation (a person's bubble right, the agent's left, divider pills, cards, questions, the composer). On a Local desktop the desktop's own agent (#EDE-58); on a team the app takes the text until the shell syncs the team's sessions.",
-      "order": 10,
-      "ede": {
-        "size": "1280x720",
-        "open": [
-          "chat"
-        ],
-        "settleMs": 2000
       },
       "notes": {
         "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
@@ -9451,7 +9479,7 @@
       "id": "ede-settings-share",
       "group": "ede",
       "title": "Exponential Desktop · Share as a team",
-      "blurb": "Settings › General of a Local desktop sharing it (apps/ede/ui/settings.express, #EDE-57): the team name, the account when there are several, what goes up (issues, comments, sessions, files); the upload runs through the team import API and the desktop becomes that team, its file archived for 30 days.",
+      "blurb": "System Settings › Share Desktop, a Local desktop sharing it (apps/ede/ui/settings.express, #EDE-57, #EDE-273): the team name, the account when there are several, what goes up (issues, comments, sessions, files); the upload runs through the team import API and the desktop becomes that team, its file archived for 30 days.",
       "order": 21,
       "ede": {
         "size": "1280x720",
@@ -9459,7 +9487,7 @@
           "settings"
         ],
         "env": {
-          "EDE_SHELL_SETTINGS_PAGE": "local-general",
+          "EDE_SHELL_SETTINGS_PAGE": "share-desktop",
           "EDE_SHELL_SHARE": "picking"
         },
         "settleMs": 2500
@@ -9499,11 +9527,14 @@
     {
       "id": "ede-agent-spaces",
       "group": "ede",
-      "title": "Exponential Desktop · Agent spaces",
-      "blurb": "#EXP-2024: the taskbar's Agent spaces button (only while an agent space exists on this machine) opens its list as a hosted Popover above it (apps/ede/ui/taskbar.express, never the keyboard): one row per space with its picture, its session's title (a child's chat as the second line, Agent space n for a session no signed-in account holds) and Close, which ends the space and never its session; a press pins that session's view (sample spaces and pictures in the golden; #EXP-2041: captures of the person's screen show the open list black, so the golden captures unredacted).",
+      "title": "Exponential Desktop · Background computer use",
+      "blurb": "#EDE-266: the taskbar's computer-use status icon (only while an agent space exists on this machine; it replaces #EXP-2024's Agent spaces list) opens its popup above it (apps/ede/ui/cu-tray.express, Cinnamon's applet left click; a right click = the applet menu): the space's live tile under its state badge (Live, Paused, Taken over), its session's title, the running step and the last steps, Stop (ends the space, never its session, and parks the session's computer use, #EDE-272: it stays as a stopped row with Allow computer use again until the person allows it), Pause, Watch (the pinned view) and Take over (the person drives the space through the view); with several spaces a row per space picks one (sample spaces, steps and picture in the golden; captures of the person's screen show the popup black, so the golden captures unredacted).",
       "order": 9,
       "ede": {
         "size": "1280x720",
+        "popup": [
+          "cu-tray"
+        ],
         "env": {
           "EDE_SHELL_DEMO_SPACES": "list",
           "EDE_SHELL_SHOT_UNREDACTED": "1"
@@ -9680,6 +9711,70 @@
         "popup": [
           "applet-printers"
         ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-window-menu",
+      "group": "ede",
+      "title": "Exponential Desktop · window menu",
+      "blurb": "#EDE-253: Cinnamon's window menu (apps/ede/ui/window-menu.express), opened by Alt+Space at the focused window's corner, Alt+middle-click or a right click on the title bar at the pointer: Minimize, Maximize or Unmaximize, Move, Resize, Move Titlebar Onscreen (only off screen), Always on Top (checked in the golden), Always on Visible Workspace / Only on This Workspace and Move to Another Workspace past one workspace, Close; the panel's one Menu look, its open bound, with the keyboard.",
+      "order": 26,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "window-menu"
+        ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-applet-keyboard",
+      "group": "ede",
+      "title": "Exponential Desktop · keyboard applet",
+      "blurb": "#EDE-253: Cinnamon's keyboard applet (apps/ede/ui/taskbar.express), left of the network applet only with more than one keyboard layout: the active layout's short label, its menu (open in the golden, two sample layouts) the layouts with the active one checked (a pick switches, as Super+Space does) and Keyboard settings.",
+      "order": 27,
+      "ede": {
+        "size": "1280x720",
+        "env": {
+          "EDE_SHELL_DEMO_KEYBOARD": "open"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-taskbar-menu",
+      "group": "ede",
+      "title": "Exponential Desktop · taskbar group menu",
+      "blurb": "#EDE-254/#EDE-255: Cinnamon's grouped-window-list group menu (apps/ede/ui/taskbar.express, shell.json's taskbarMenu), open over the Firefox group of the sample windows on two workspaces: Visible on all workspaces and Move to another workspace, Applet preferences, the pin row, Minimize, Maximize, Close others and Close all; beside it the Files group asks for attention (an urgent window: the demands-attention highlight, lit for good after its flash).",
+      "order": 28,
+      "ede": {
+        "size": "1280x720",
+        "env": {
+          "EDE_SHELL_DEMO_TASKBAR_MENU": "firefox",
+          "EDE_SHELL_DEMO_URGENT": "nemo"
+        },
         "settleMs": 2500
       },
       "notes": {
@@ -9924,6 +10019,41 @@
           "value": "new-board:$team"
         },
         "anchorDelayMs": 800
+      }
+    },
+    {
+      "id": "new-repository",
+      "group": "coding",
+      "title": "New repository",
+      "blurb": "#EXP-2171 (repo-page.json NEW › REPOSITORY): the team menu's New › Repository as a page: Host on Exponential (first, preselected) | Link from GitHub tiles, then the hosted form (name, description, default branch, Run CI, mirror) and Create repository.",
+      "order": 92,
+      "web": {
+        "route": "/t/$teamSlug/new/repository",
+        "anchor": {
+          "testId": "new-repository-page",
+          "timeoutMs": 20000
+        },
+        "settleMs": 600
+      },
+      "webMobile": "inherit",
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "new-repository:$team"
+        },
+        "anchorDelayMs": 800
+      },
+      "ios": {
+        "shot": "sg_new-repository",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-repository",
+        "lane": "styleguide"
+      },
+      "notes": {
+        "ios": "The live walk opens the Teams tab's Acme row + (THE New list) › Repository; shot sg_new-repository.",
+        "android": "See ios: the same walk in StyleguideScreenshotsTest."
       }
     },
     {

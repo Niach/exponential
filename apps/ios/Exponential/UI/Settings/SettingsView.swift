@@ -17,12 +17,12 @@ struct SettingsLinkRow<Leading: View>: View {
                 .fixedGlyphs()
                 .frame(width: 22)
             Text(title)
-                .font(.body)
+                .font(.expBody)
                 .foregroundStyle(.white)
             Spacer()
             if let count {
                 Text("\(count)")
-                    .font(.body)
+                    .font(.expBody)
                     .monospacedDigit()
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
             }
@@ -49,7 +49,7 @@ struct SettingsRowGlyph: View {
 
 /// #EXP-2109 (settings-nav.json `nav.phone.settings`): the SETTINGS TAB: the
 /// viewer's card (opens Account), account / assistant / notifications /
-/// security, Devices, About, then the app's own rows (each server's signed-in
+/// security, About (#EXP-2171: More › Settings), then the app's own rows (each server's signed-in
 /// account and Add server, Getting started for the first team, the staging
 /// Sync diagnostics, the device's Keep tool steps).
 struct SettingsTabView: View {
@@ -72,7 +72,8 @@ struct SettingsTabView: View {
     private var account: ServerAccount? { deps.auth.accounts.first { $0.id == accountId } }
 
     /// `phone.settings` split into its cards.
-    private static let groups = [["account", "assistant", "notifications", "security"], ["devices"], ["about"]]
+    /// #EXP-2171: Devices left for the More menu (chats.json `shell.moreMenu`).
+    private static let groups = [["account", "assistant", "notifications", "security"], ["about"]]
 
     var body: some View {
         ZStack {
@@ -147,12 +148,12 @@ struct SettingsTabView: View {
                     )
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name)
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(.exp(size: 17, weight: .semibold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                         if let email = account.userEmail, email != name {
                             Text(email)
-                                .font(.subheadline)
+                                .font(.expSubheadline)
                                 .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                                 .lineLimit(1)
                         }
@@ -195,9 +196,6 @@ struct SettingsTabView: View {
         case "security":
             link(.securitySettings(accountId: accountId), id) { SettingsRowGlyph(icon: icon(id)) }
                 .accessibilityIdentifier("settings-security-row")
-        case "devices":
-            link(.devices(accountId: accountId), id) { SettingsRowGlyph(icon: icon(id)) }
-                .accessibilityIdentifier("settings-devices-row")
         case "about":
             link(.about, id) { SettingsRowGlyph(icon: icon(id)) }
         default:
@@ -249,15 +247,15 @@ struct SettingsTabView: View {
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.displayName)
-                    .font(.body)
+                    .font(.expBody)
                     .foregroundStyle(.white)
                 if account.token == nil {
                     Text("Signed out")
-                        .font(.caption)
+                        .font(.expCaption)
                         .foregroundStyle(.orange.opacity(0.85))
                 } else if let email = account.userEmail, !email.isEmpty {
                     Text(email)
-                        .font(.caption)
+                        .font(.expCaption)
                         .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                 }
             }

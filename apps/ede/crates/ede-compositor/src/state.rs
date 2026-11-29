@@ -194,6 +194,12 @@ pub struct WindowState {
     pub decorated: bool,
     /// In the taskbar only ([`crate::minimize`]); `parked_at` keeps its place.
     pub minimized: bool,
+    /// Always on Top (#EDE-253, [`crate::window_menu`]).
+    pub above: bool,
+    /// Always on Visible Workspace: rides along on a switch (#EDE-253).
+    pub sticky: bool,
+    /// #EDE-255: asks for attention until focused ([`Ede::mark_urgent`]).
+    pub urgent: bool,
 }
 
 pub fn window_state(window: &Window) -> WindowState {
@@ -286,6 +292,7 @@ impl Ede {
                 minimized: Vec::new(),
                 workspaces: crate::workspaces::Workspaces::default(),
                 title_click: None,
+                swallowed_button: None,
                 tile_preview: Default::default(),
             },
             spaces: Default::default(),
@@ -440,6 +447,12 @@ impl Ede {
             if let Some(xauthority) = self.xauthority(DeskId::PERSON) {
                 cmd.env("XAUTHORITY", xauthority);
             }
+            // #EDE-250: Steam's own UI reads neither XSETTINGS nor Xft.dpi;
+            // its variable is read by nothing else.
+            let scale = self.person_x11_scale();
+            if scale > 1.0 && std::env::var_os("STEAM_FORCE_DESKTOPUI_SCALING").is_none() {
+                cmd.env("STEAM_FORCE_DESKTOPUI_SCALING", format!("{scale}"));
+            }
         }
         Some(cmd)
     }
@@ -456,7 +469,8 @@ impl Ede {
     /// applies too ([`crate::outputs`]).
     pub fn add_output(&mut self, output: &Output) {
         let settings = self.config.output(&output.name()).cloned();
-        if let Some(scale) = settings.as_ref().and_then(|s| s.scale) {
+        // Its configured scale, else 200 % on a HiDPI panel (#EDE-250).
+        if let Some(scale) = self.initial_scale(output) {
             output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
         }
         let at = match settings.as_ref().and_then(|s| s.position) {
@@ -466,6 +480,7 @@ impl Ede {
         self.place_output(output, at.into());
         layer_map_for_output(output).arrange();
         self.sealed_rehome();
+        self.update_x11_scale();
         self.output_changed(output.name());
     }
 
@@ -477,6 +492,7 @@ impl Ede {
         self.desk.space.unmap_output(output);
         self.lock_output_removed(output);
         self.relayout(&before);
+        self.update_x11_scale();
     }
 
     /// Windows in `also`, and any whose centre is on no output, reopen on
@@ -627,6 +643,10 @@ impl Ede {
             if let (Some(xwm), Some(x11)) = (self.xwm.as_mut(), window.x11_surface()) {
                 let _ = xwm.raise_window(x11);
             }
+            // #EDE-253: Always on Top stays in front of what was raised.
+            if desk == DeskId::PERSON {
+                self.restack_above();
+            }
         } else {
             for w in self.desk(desk).space.elements() {
                 w.set_activated(false);
@@ -652,6 +672,12 @@ impl Ede {
             self.sync_x11_focus(None);
         }
         if let Some(w) = &window {
+            // #EDE-255: the focus answers the window's call for attention.
+            let mut st = window_state(w);
+            if st.urgent {
+                st.urgent = false;
+                set_window_state(w, st);
+            }
             self.window_event(ede_protocol::events::WINDOW_FOCUSED, w);
         }
         for w in self.desk(desk).space.elements() {
@@ -659,6 +685,29 @@ impl Ede {
                 t.send_pending_configure();
             }
         }
+    }
+
+    /// #EDE-255: `window` asks for the person's attention (Muffin's
+    /// `window-demands-attention` / `window-marked-urgent`): urgent until it
+    /// is focused; the focused window is never urgent.
+    pub fn mark_urgent(&mut self, window: &Window) {
+        if self.focused_window(DeskId::PERSON).as_ref() == Some(window) {
+            return;
+        }
+        // #EDE-277: an X11 window given the focus before Xwayland handed
+        // it a surface holds it already (the keyboard follows on
+        // `surface_associated`): its call came in with the focus.
+        #[cfg(feature = "xwayland")]
+        if window.x11_surface().is_some() && self.desk.pending_x11_focus.as_ref() == window.x11_surface() {
+            return;
+        }
+        let mut st = window_state(window);
+        if st.urgent {
+            return;
+        }
+        st.urgent = true;
+        set_window_state(window, st);
+        self.window_event(ede_protocol::events::WINDOW_CHANGED, window);
     }
 
     pub fn focused_window(&self, desk: DeskId) -> Option<Window> {
@@ -813,11 +862,16 @@ impl Ede {
         if st.tile.is_none() {
             st.restore = Some(geo);
         }
+        let was_maximized = st.tile == Some(Tile::Maximized);
         st.tile = Some(tile);
         set_window_state(window, st);
         let rect = self.without_frame(window, tile.rect(area));
         self.configure_window(window, Some(rect), Some(tile), false);
         self.remap(window, rect.loc);
+        // #EDE-254: the taskbar's menu says Maximize or Unmaximize.
+        if was_maximized != (tile == Tile::Maximized) {
+            self.window_event(ede_protocol::events::WINDOW_CHANGED, window);
+        }
         true
     }
 
@@ -845,9 +899,7 @@ impl Ede {
     /// location (a drag pulling it off a tile).
     pub fn untile(&mut self, window: &Window, at: Option<Point<i32, Logical>>) {
         let mut st = window_state(window);
-        if st.tile.take().is_none() {
-            return;
-        }
+        let Some(was) = st.tile.take() else { return };
         let restore = st.restore.take();
         set_window_state(window, st);
         let loc = at.or(restore.map(|r| r.loc));
@@ -855,6 +907,9 @@ impl Ede {
         self.configure_window(window, rect, None, false);
         if let Some(loc) = loc {
             self.remap(window, loc);
+        }
+        if was == Tile::Maximized {
+            self.window_event(ede_protocol::events::WINDOW_CHANGED, window);
         }
     }
 

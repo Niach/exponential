@@ -44,6 +44,8 @@ export function TableNative({ node, props, rootProps, emit, scope, domId }: Nati
   const rowKey = str(props.rowKey, `id`)
   const selectable = str(props.selectable, `none`)
   const striped = bool(props.striped)
+  // #EXP-2224 `header: false`: no column header row.
+  const headRows = props.header === false ? 0 : 1
   const rowsPath = boundPath(node.props, `rows`, scope)
   const sortBound = boundPath(node.props, `sort`, scope) !== undefined
   const rawSort = props.sort as Sort | undefined
@@ -180,7 +182,7 @@ export function TableNative({ node, props, rootProps, emit, scope, domId }: Nati
       <div
         key={key}
         role="row"
-        aria-rowindex={pos + 2}
+        aria-rowindex={pos + 1 + headRows}
         aria-selected={selectable !== `none` ? isSel : undefined}
         tabIndex={interactive ? (key === stopKey ? 0 : -1) : undefined}
         data-key={key}
@@ -290,7 +292,7 @@ export function TableNative({ node, props, rootProps, emit, scope, domId }: Nati
   const sums = showTotals ? tableTotals(rows, columns) : []
   const totalsRow = showTotals ? (
     <div role="rowgroup" style={{ minWidth }}>
-      <div role="row" aria-rowindex={rows.length + 2} {...(part.atWith(`row`, `#totals`, { total: true }) as Record<string, string>)} style={{ gridTemplateColumns: template }}>
+      <div role="row" aria-rowindex={rows.length + 1 + headRows} {...(part.atWith(`row`, `#totals`, { total: true }) as Record<string, string>)} style={{ gridTemplateColumns: template }}>
         {selectable === `multiple` ? <div role="cell" className="xui-table-check" /> : null}
         {columns.map((c, ci) => {
           const sum = sums[ci]
@@ -310,13 +312,13 @@ export function TableNative({ node, props, rootProps, emit, scope, domId }: Nati
     <div
       {...(rootProps as Record<string, unknown>)}
       role={interactive ? `grid` : `table`}
-      aria-rowcount={rows.length + 1 + (showTotals ? 1 : 0)}
+      aria-rowcount={rows.length + headRows + (showTotals ? 1 : 0)}
       aria-multiselectable={selectable === `multiple` || undefined}
       aria-describedby={caption ? `${domId}.caption` : undefined}
       aria-label={caption ? undefined : ((rootProps as Record<string, string | undefined>)[`aria-label`] ?? ctx.t(`table`))}
       data-windowed={windowed ? `true` : undefined}
     >
-      {header}
+      {headRows ? header : null}
       <div role="rowgroup" {...(part(`body`) as Record<string, string>)} className={`${(part(`body`) as { className: string }).className} xui-table-body`} style={{ minWidth }} ref={bodyRef}>
         {rows.length === 0 ? (
           <div role="row">

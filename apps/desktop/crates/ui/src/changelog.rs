@@ -46,12 +46,304 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-11-27-apps-and-cards-a2ui-1",
-    date: "2026-11-27",
+    id: "2026-11-29-apps-and-cards-a2ui-1",
+    date: "2026-11-29",
     title: "Apps and cards speak A2UI 1.0",
     summary: "Apps and cards now speak A2UI 1.0; your apps and chat cards move over on their own.",
     body: r#"- **A2UI 1.0**: apps and cards now speak A2UI 1.0, and only that. Your apps and chat cards move over on their own.
 - **Older encrypted cards**: a card from before this release in an encrypted chat cannot be moved and shows a short line instead of its view; its title, question and plan text stay."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_397: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-29-smoother-desktop",
+    date: "2026-11-29",
+    title: "A smoother desktop app on busy machines",
+    summary: "The desktop app no longer freezes for seconds while sessions, messages and devices sync on a machine running many agents.",
+    body: r##"- **Session pickup off the main thread**: deciding which sessions this machine runs now happens in the background, so a busy machine's disk no longer stalls the window.
+- **A lighter sidebar**: the sidebar no longer copies every session and pull request on each update, and its CI and repository marks are reused until a run or pull request moves.
+- **A lighter session dock**: the dock and the composer stop rereading this machine's run records on every frame."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_396: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-28-ci-merge-queue",
+    date: "2026-11-28",
+    title: "The CI page, sorted out",
+    summary: "CI has four tabs now: Merge queue, Pull requests, Releases and Runners. The merge queue shows what is being tested, what is next, what was sent back and why, and what landed.",
+    body: r##"- **Merge queue first**: what is being tested right now, on which commit of main, and about how long it has left; what is next in line; what was sent back, with Open log one click away; what landed.
+- **"Merge train" is now "Merge queue"** everywhere you see it.
+- **Pull requests**: one row per pull request with its latest result and its place in the merge queue.
+- **Releases**: tag builds, release suites, nightlies and runs on main, on their own tab.
+- **Run pages say why they ran**: a merge queue run lists each pull request it tested and what happened to it."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_395: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-28-inter-on-phones",
+    date: "2026-11-28",
+    title: "Inter on iPhone and Android",
+    summary: "The iOS and Android apps now draw their text in Inter at the same sizes and spacing as the web and desktop apps, and agent views on phones use it too.",
+    body: r##"- **One typeface everywhere**: iPhone and Android switch from the system font to Inter, the face of the web and desktop apps.
+- **The same type scale**: body, labels, captions and titles use the shared sizes with the web's letter spacing, and Dynamic Type still scales them on iPhone.
+- **Agent views match**: generated views and their controls on phones draw Inter as well."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_394: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-28-lighter-linux-desktop",
+    date: "2026-11-28",
+    title: "Lighter desktop app on Linux",
+    summary: "On Linux the desktop app now sits at almost no CPU while nothing changes, and its first window opens faster.",
+    body: r##"- **Idle means idle**: a still window stops redrawing until something changes, so it uses a fraction of the CPU it did.
+- **Faster start**: the app picks its graphics card without starting OpenGL first and reads the system fonts in the background.
+- **Less memory**: about 25 MB less and less than half the threads."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_393: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-28-ede-taskbar-ungrouped",
+    date: "2026-11-28",
+    title: "One taskbar button per window, if you like",
+    summary: "Exponential Desktop: System Settings › Panel can turn off \"Group windows by application\" to give every window its own taskbar button, a raised window stops flashing at once, and hovering an app with no windows shows no empty preview.",
+    body: r##"- **Group windows by application**: switch it off in System Settings › Panel and each window gets its own button, next to its app's other windows; a pinned app without a window keeps its launcher. The choice is remembered.
+- **Flashing stops when you answer**: when one of an app's windows comes to the front, its taskbar button stops flashing, as in Cinnamon.
+- **No empty previews**: hovering an app whose windows are not open (yet) shows no blank thumbnail box."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_392: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-28-readable-computer-use-steps",
+    date: "2026-11-28",
+    title: "Readable computer-use steps",
+    summary: "A computer-use session's steps now read as words everywhere you see them: \"Taking screenshot\", \"Typed\", \"Clicked\" instead of tool names like mcp__computer__type.",
+    body: r##"- **Readable steps**: screenshots, clicks, typing, keys, scrolling, dragging, windows, the clipboard and app launches each read as a short caption, in the tense the step is in.
+- **Everywhere**: the computer-use tray, the session area and the transcript on the web, desktop, iPhone and Android read the same words."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_391: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-28-desktop-cli-0-14-188",
+    date: "2026-11-28",
+    title: "Quiet check-ins on your machines, and the same ⌘ everywhere",
+    summary: "Desktop and CLI 0.14.188: agents on your computers and servers end a quiet check-in right away, and shortcut keys draw their symbols from one bundled font.",
+    body: r##"- **Quiet check-ins stay quiet on your machines**: the desktop app and the CLI end an agent's turn as soon as it has nothing to say, with no repeated tries. See "Quiet check-ins stay quiet" below.
+- **The same key symbols everywhere**: ⌘, ⌥, ⇧ and the arrows in shortcut keys draw from one bundled font instead of whatever the system has.
+- **Everything from 0.14.187**: the AppImage on Ubuntu 22.04 and other older Linux systems."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_390: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-28-genui-event-args",
+    date: "2026-11-28",
+    title: "Menus and toggles in agent views answer right",
+    summary: "A pick in a menu now reaches the agent's or the desktop's function with the item you picked, and a toggle with only a change action responds to a click on every platform.",
+    body: r##"- **Menus pass your pick**: a menu whose item runs a function hands it the item you picked instead of nothing.
+- **Toggles respond**: a toggle that only reacts to a change now takes the click on the desktop app, iOS and Android, like on the web.
+- **Voice tray Mute is a toggle again**: in Exponential Desktop's Voice tray, Mute stays pressed while you are muted."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_389: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-28-quiet-check-ins",
+    date: "2026-11-28",
+    title: "Quiet check-ins stay quiet",
+    summary: "A team agent's check-in with nothing new now ends right away: no repeated tries, no note in your name and no filler reply in the chat.",
+    body: r##"- **Quiet ends the turn**: when an agent has nothing to say, its turn stops right there, every time.
+- **No filler**: a scheduled or event check-in is never pushed into a reply like "Nothing new since the last update."
+- **No notes in your name**: a note the device hands the agent is no longer shown as your own message.
+- **No echoed results**: a reply that only repeats what a tool returned is not posted."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_388: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-desktop-cli-0-14-187-ede-0-2-41",
+    date: "2026-11-27",
+    title: "Linux AppImage on older distros, and a fresh Exponential Desktop",
+    summary: "Desktop and CLI 0.14.187 and Exponential Desktop 0.2.41: the AppImage runs on Ubuntu 22.04 and other older Linux systems, and eDE gets the Voice and computer-use tray items, Cinnamon's taskbar and System Settings.",
+    body: r##"- **The AppImage on older Linux**: it is built on Ubuntu 22.04 now, so it starts on systems with glibc 2.35 or newer.
+- **No black window on older graphics drivers**: on Mesa older than 24 without a GPU, the app draws with OpenGL instead of Vulkan.
+- **Exponential Desktop 0.2.41**: a Voice tray item to call your Assistant, a computer-use tray item to watch, pause or take over, taskbar buttons you can drag, and System Settings in one window with a category grid and search.
+- **CI and repositories look like the rest of the app**: the same header, switcher, rows and pickers as your boards and devices."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_387: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-ci-repo-one-look",
+    date: "2026-11-27",
+    title: "CI and repositories look like the rest of the app",
+    summary: "The CI page, a run and a repository's page now use the same header, switcher, rows and pickers as your boards and devices.",
+    body: r##"- **One switcher**: Runs, Merge train and Runners use the same switcher as a board's All issues and My issues.
+- **Plain pickers**: the run filters are three ordinary pickers (status, repository, source) in one row.
+- **A repository's runs**: its Runs tab lists runs exactly like the CI page, grouped by day.
+- **Familiar headers**: CI and a repository get the device page's heading on wide screens; a run page has no breadcrumb, like an issue."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_386: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-ede-taskbar-drag",
+    date: "2026-11-27",
+    title: "Taskbar buttons you can drag, and windows that ask for you",
+    summary: "On Exponential Desktop you drag taskbar buttons into your own order, a window that needs you flashes its button, and the button's menu puts a window on every workspace.",
+    body: r##"- **Drag to reorder**: drag a taskbar button onto another to move it there. Pinned apps keep their new order after a restart; pinned and running apps stay in their own groups, as on Cinnamon.
+- **Windows that need you**: when a window asks for attention (a chat message, a finished download, an app that may not take the focus by itself), its button flashes and stays highlighted until you look at it. A click brings that window forward.
+- **Visible on all workspaces**: right click a button for Visible on all workspaces, or Only on this workspace for a window that is already there."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_385: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-ede-cu-stop-parks",
+    date: "2026-11-27",
+    title: "Stop in the computer-use tray stays stopped",
+    summary: "On Exponential Desktop, Stop in the computer-use tray now turns computer use off for that session until you allow it again; the agent is told it was stopped instead of opening a new space.",
+    body: r##"- **Stop stays stopped**: Stop ends the agent's space and keeps that session's computer use off. Its next step comes back to the agent as "stopped by user", so it can tell you instead of quietly starting over in a new space.
+- **Allow computer use again**: the stopped session stays in the computer-use tray, in its popup and its right-click menu, until you allow it again; the next step then gets a new space."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_384: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-ede-voice-tray",
+    date: "2026-11-27",
+    title: "Voice in the tray",
+    summary: "On Exponential Desktop a Voice icon in the taskbar calls your Assistant: the call's wave, what was said, Mute, Open chat and End, and the voice settings on a right click.",
+    body: r##"- **A Voice tray item**: on your voice device the taskbar shows a Voice icon. Click it to call the Assistant; during a call it shows the wave, the timer, the last lines said, Mute, Open chat and End.
+- **The voice menu on a right click**: wake word, microphone mute, meeting mode and Voice settings, the same rows as the tray menu had.
+- **One icon**: the app no longer adds its own tray icon on Exponential Desktop."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_383: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-ede-cu-tray",
+    date: "2026-11-27",
+    title: "Background computer use in the tray",
+    summary: "On Exponential Desktop the taskbar's computer-use icon shows what an agent does in its space: a live picture, its steps, and Stop, Pause, Watch and Take over.",
+    body: r##"- **A tray item for computer use**: while an agent works in its own space, the taskbar shows a computer-use icon. Click it for a live picture of the space, the session and its latest steps; right click for the same actions as a menu.
+- **Pause and take over**: Pause stops the agent's clicks and keys in its space until you resume. Take over lets you drive the space yourself through its view; Hand back gives it to the agent again.
+- **Stop ends the space**, never the session; Watch pins the live view at the bottom right."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_382: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-desktop-cli-0-14-186-android",
+    date: "2026-11-27",
+    title: "CI and repositories in the app, one header everywhere, and your Assistant on a team's machine",
+    summary: "Desktop and CLI 0.14.186 and Android 0.14.161: a CI page and repositories in the sidebar, the same header on every page, Confirm it's you, and file copies between your machines. iOS 0.14.148 follows after App Store review.",
+    body: r##"- **CI in one place**: a CI page lists your runs and GitHub Actions together, and repositories sit in the sidebar and on the Teams tab. See "CI: our runs and GitHub Actions in one place" and "Repositories in the sidebar" below.
+- **The desktop app runs CI on Linux**: turn on Run CI jobs for a Linux computer and its app runs your team's pipelines, and CI secrets reach only trusted runs. See "The desktop app runs your CI on Linux" below.
+- **One header everywhere**: every page has the same round back button, the title on the left and round actions on the right, on web, desktop and phones.
+- **Confirm it's you**: adding a passkey on an older sign-in asks you to confirm it's you, then carries on.
+- **Your Assistant on a team's machine**: run your private Assistant on a server shared with your team, once its owner allows it.
+- **Copy files between your machines**: agents copy a file or folder from one of your machines to another over P2P.
+- **Quiet schedule ticks**: a run of quiet scheduled check-ins is one line.
+- **MCP**: Claude and other MCP hosts get your team's skills, follow sessions as tasks and ask before deletes.
+- **Hosted repositories**: pull requests on repositories hosted by Exponential land through the merge train, and a restore takes a fresh backup first.
+- **Everything from 0.14.185**: Teams as one tree on phones, Dismiss in Needs you, and ended chats keep their transcript."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_381: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-ede-session-area",
+    date: "2026-11-27",
+    title: "Your running sessions in the taskbar",
+    summary: "On Exponential Desktop the taskbar shows the sessions your sidebar's Active list shows; approve, stop or open them from there, and the Assistant is one window on Super+A.",
+    body: r##"- **Sessions in the taskbar**: the sessions running or waiting on you sit as chips at the right of the taskbar, the same ones as the sidebar's Active list.
+- **Answer in place**: click the chips for each session's latest steps, Stop, Open, and Approve or Decline a waiting plan or pick a question's answer; right click for All chats and Needs you.
+- **One Assistant window**: Super+A or the taskbar's Assistant button brings up the Assistant, and the start menu's composer sends into it. It comes back after a restart.
+- **The start menu fits**: on small screens it shrinks to the screen and its lists scroll."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_380: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-ci-page",
+    date: "2026-11-27",
+    title: "CI: our runs and GitHub Actions in one place",
+    summary: "A CI row under Devices (on phones: More › CI) lists every run across your teams, ours and GitHub Actions alike, by commit and by day, with the merge train and the runners beside them.",
+    body: r##"- **One list**: runs from Exponential's CI and from GitHub Actions side by side, titled by their commit and grouped into In progress, Today and earlier days; filter by Running, Failed or Mine, by repository and by source.
+- **The CI row's badge**: it counts your runs that failed until they run green again; while yours run, it shows them muted.
+- **Merge train and Runners tabs**: what waits to land, and each runner with its labels, busy slots and queue.
+- **Run page**: the commit, branch, pull request and runner at a glance, one button to re-run what failed (or cancel while it runs), the first error line of a failed job, and Fix with an agent, which opens a chat on that repository with the failing job named."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_379: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-device-file-transfers",
+    date: "2026-11-27",
+    title: "Copy files between your own machines",
+    summary: "Agents copy a file or folder of any size from one of your machines to another over P2P, resumable and checksummed, with no prompt.",
+    body: r##"- **Machine to machine**: a session sends a file or folder between two of your own computers running the app or the CLI daemon, end-to-end encrypted, without passing through Exponential's servers or a size limit.
+- **Picks up where it stopped**: a dropped connection or a restart continues the copy, and every file's checksum is verified when it lands.
+- **Your machines only**: another person's machine is always refused; keys, credentials and Exponential's own data are never sent, and a copy never overwrites what is already there."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_378: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-repositories-in-navigation",
+    date: "2026-11-27",
+    title: "Repositories in the sidebar",
+    summary: "Your team's repositories now sit in the sidebar and on the Teams tab beside boards, agents and apps, with their checks at a glance.",
+    body: r##"- **A row per repository**: each one shows whether its checks pass, opens its page, and moves into folders like any other row. Its menu starts a chat in it, opens its pull requests or runs, and copies its clone URL.
+- **New › Repository**: owners create one hosted on Exponential, or link one from GitHub, on one page.
+- **A board names a default repository**: a chat on an issue uses the repository of the issue's open pull request, then the board's default, then the team's only repository. Pull requests may link issues from any board of the team, and removing a repository just clears that default.
+- **More on phones**: the last tab opens Devices and Settings."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_377: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-ci-runner-in-the-app",
+    date: "2026-11-27",
+    title: "The desktop app runs your CI on Linux",
+    summary: "Turn on Run CI jobs for a Linux computer and its Exponential app runs your team's pipelines itself, kept away from the app's data, capped and out of your way.",
+    body: r##"- **CI inside the app**: on Linux the Exponential app runs CI jobs itself, no separate daemon to install.
+- **Kept apart**: a job cannot see the app's data, your agents' sign-ins or your SSH keys, and each step runs with the memory cap and the lowest CPU priority.
+- **Out of your way**: no new job starts while a game or a full-screen app runs.
+- **Updates wait for jobs**: a ready update waits for the running jobs, at most until their timeout; Restart to update asks before it stops them, and a stopped job runs again."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_376: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-ede-start-menu-navigation",
+    date: "2026-11-27",
+    title: "The start menu is how you get around",
+    summary: "On Exponential Desktop the start menu holds your teams, boards, chats, devices and the Assistant, with search across all of them; the left rail is gone.",
+    body: r##"- **Your sidebar in the menu**: the Assistant, Home, Needs you, Chats, Devices, each team with its boards, folders, agents, apps and sessions, and your Local desktops sit as categories beside the apps.
+- **Search everything**: type to find a board, a chat, a device, a Settings page, an app or an issue; Enter opens it in its own window.
+- **The keyboard you know**: hover or arrow through the categories, Right and Left move between the columns, Escape closes.
+- **Ask the Assistant**: its latest answer and a composer sit right in the menu."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_375: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-27-ci-secrets-trusted-runs",
+    date: "2026-11-27",
+    title: "CI secrets stay out of pull requests",
+    summary: "Your CI secrets now reach only runs on the default branch, tags and the merge train, unless a repository lets pull requests have them.",
+    body: r##"- **Secrets for trusted runs**: a pull request run gets no secrets, and its log says which ones were held back and why. Turn on **Secrets for pull requests** in a repository's CI settings to give them those too. Every secret change shows in the team's events.
+- **A cut-off job runs again**: a job whose runner crashed or quit goes back to the queue once instead of failing.
+- **Runner limits**: a device's CI runner settings now have **Memory per job** and **Pause for games and full-screen apps**.
+- **Linux and servers only for now**: the desktop app on macOS and Windows can't run CI jobs yet. Run them on Linux or on a server."##,
 };
 
 /// An earlier head entry, kept so the mirror's history reads in place.

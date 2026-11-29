@@ -17,6 +17,7 @@ import com.exponential.app.data.db.AppRecordEntity
 import com.exponential.app.data.db.EventEntity
 import com.exponential.app.data.db.PromptEntity
 import com.exponential.app.data.db.SkillEntity
+import com.exponential.app.data.db.RepositoryEntity
 import com.exponential.app.data.db.SidebarLayoutEntity
 import com.exponential.app.data.db.AttachmentEntity
 import com.exponential.app.data.db.CommentEntity
@@ -37,6 +38,8 @@ import com.exponential.app.data.db.ComposerDraftEntity
 import com.exponential.app.data.db.MessageEntity
 import com.exponential.app.data.db.PullRequestCheckEntity
 import com.exponential.app.data.db.CiJobEntity
+import com.exponential.app.data.db.MergeTrainEntity
+import com.exponential.app.data.db.MergeTrainEventEntity
 import com.exponential.app.data.db.CiRunEntity
 import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.data.db.PullRequestIssueEntity
@@ -427,6 +430,7 @@ class SyncManager @Inject constructor(
         val deviceDao = db.deviceDao()
         val deviceWorktreeDao = db.deviceWorktreeDao()
         val sidebarLayoutDao = db.sidebarLayoutDao()
+        val repositoryDao = db.repositoryDao()
         val issueDraftDao = db.issueDraftDao()
         val composerDraftDao = db.composerDraftDao()
         val sessionDao = db.sessionDao()
@@ -437,6 +441,8 @@ class SyncManager @Inject constructor(
         val pullRequestCheckDao = db.pullRequestCheckDao()
         val ciRunDao = db.ciRunDao()
         val ciJobDao = db.ciJobDao()
+        val mergeTrainDao = db.mergeTrainDao()
+        val mergeTrainEventDao = db.mergeTrainEventDao()
         val sessionReadDao = db.sessionReadDao()
         val agentDefinitionDao = db.agentDefinitionDao()
         val eventDao = db.eventDao()
@@ -611,6 +617,18 @@ class SyncManager @Inject constructor(
                 onDelete = { sidebarLayoutDao.deleteById(it.id) },
                 onRefetch = { sidebarLayoutDao.clear() },
             ),
+            // #EXP-2171: the team's repositories (the 34th shape; the Teams
+            // tab's repository rows), member-only by team. Optional: an older
+            // server without the shape 404s here alone.
+            launchShape(
+                shape = "repositories", path = "/api/shapes/repositories", tableName = "repositories",
+                serializer = RepositoryEntity.serializer(),
+                offsetDao = offsetDao, db = db, baseUrl = baseUrl, token = token,
+                reporter = reporter("repositories", optional = true),
+                onInsert = { repositoryDao.upsert(it) },
+                onDelete = { repositoryDao.deleteById(it.id) },
+                onRefetch = { repositoryDao.clear() },
+            ),
             // EXP-878: unsent issue drafts — static per user, never
             // team/trash scoped (a row renders once its board resolves).
             launchShape(
@@ -715,6 +733,27 @@ class SyncManager @Inject constructor(
                 onInsert = { ciJobDao.upsert(it) },
                 onDelete = { ciJobDao.deleteById(it.id) },
                 onRefetch = { ciJobDao.clear() },
+            ),
+            // #EXP-2214 (ci-page.json MERGE QUEUE TAB): the merge queue's runs
+            // and history, member-only by team. Optional: a server without
+            // the shapes 404s here alone.
+            launchShape(
+                shape = "merge_trains", path = "/api/shapes/merge-trains", tableName = "merge_trains",
+                serializer = MergeTrainEntity.serializer(),
+                offsetDao = offsetDao, db = db, baseUrl = baseUrl, token = token,
+                reporter = reporter("merge_trains", optional = true),
+                onInsert = { mergeTrainDao.upsert(it) },
+                onDelete = { mergeTrainDao.deleteById(it.id) },
+                onRefetch = { mergeTrainDao.clear() },
+            ),
+            launchShape(
+                shape = "merge_train_events", path = "/api/shapes/merge-train-events", tableName = "merge_train_events",
+                serializer = MergeTrainEventEntity.serializer(),
+                offsetDao = offsetDao, db = db, baseUrl = baseUrl, token = token,
+                reporter = reporter("merge_train_events", optional = true),
+                onInsert = { mergeTrainEventDao.upsert(it) },
+                onDelete = { mergeTrainEventDao.deleteById(it.id) },
+                onRefetch = { mergeTrainEventDao.clear() },
             ),
             // EXP-1323: the viewer's read marks — static per user.
             launchShape(

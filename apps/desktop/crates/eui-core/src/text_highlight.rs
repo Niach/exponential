@@ -95,6 +95,43 @@ pub fn highlight_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
     out
 }
 
+/// #EXP-2224 (`fixtures/search-match.json`): a SearchList row's FUZZY
+/// match. Spaces, tabs and line breaks drop out of the folded query (none
+/// left = a match with no marks); the first literal match of the query as
+/// typed wins; else every folded query character at its earliest place after
+/// the last (greedy), marking the scalar it came from, touching marks
+/// merged; not every character found = `None`. Byte ranges. Port of
+/// src/highlight.ts `fuzzyRanges`.
+pub fn fuzzy_ranges(text: &str, query: &str) -> Option<Vec<Range<usize>>> {
+    let mut q = fold_query(query);
+    q.retain(|c| !matches!(c, ' ' | '\t' | '\n' | '\r'));
+    if q.is_empty() {
+        return Some(Vec::new());
+    }
+    if let Some(first) = highlight_ranges(text, query).into_iter().next() {
+        return Some(vec![first]);
+    }
+    let (chars, spans) = fold(text);
+    let mut out: Vec<Range<usize>> = Vec::new();
+    let mut k = 0;
+    for (i, c) in chars.iter().enumerate() {
+        if k == q.len() {
+            break;
+        }
+        if *c != q[k] {
+            continue;
+        }
+        k += 1;
+        let span = spans[i].clone();
+        match out.last_mut() {
+            Some(last) if span.start < last.end => {}
+            Some(last) if last.end == span.start => last.end = span.end,
+            _ => out.push(span),
+        }
+    }
+    (k == q.len()).then_some(out)
+}
+
 /// How many matches `query` has in `text`.
 pub fn highlight_count(text: &str, query: &str) -> usize {
     highlight_ranges(text, query).len()

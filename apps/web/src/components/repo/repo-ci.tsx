@@ -2,20 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { eq, inArray, useLiveQuery } from "@tanstack/react-db"
 import type { SurfaceActionEvent, SurfaceState } from "@exponential_app/eui-react"
-import { REPO_PAGE_COPY } from "@exp/domain-contract/repo-page"
-import { REPO_CI_TEST_IDS, pipelineRows, requiredSuggestions, runRows } from "@exp/domain-contract/repo-ci"
-import { EmptyState, SkeletonRows, useIsMobile } from "@exp/ui"
+import { REPO_CI_TEST_IDS, pipelineRows, requiredSuggestions } from "@exp/domain-contract/repo-ci"
+import type { CiPageInput } from "@exp/domain-contract/ci-page"
+import { SkeletonRows, useIsMobile } from "@exp/ui"
 import { CiSurface } from "@/components/ci/ci-surface"
+import { useCiPageRows, useCiRepos } from "@/hooks/use-ci-page"
+import { useSession } from "@/hooks/use-session"
+import { CI_PAGE_EVENTS, ciRepoRunsTree, type CiRepoTab } from "@/lib/ci-page-view"
 import { useNow } from "@/hooks/use-now"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
-import { ciJobCollection, ciRunCollection } from "@/lib/collections"
+import { ciJobCollection, ciRunCollection, pullRequestCollection } from "@/lib/collections"
 import {
   REPO_CI_EVENTS,
   REPO_CI_PATHS,
   repoCiConfigAfter,
   repoCiSectionTree,
   repoRunInput,
-  repoRunsTree,
   secretFromSubmit,
   type RepoCiSecret,
 } from "@/lib/repo-ci-view"
@@ -51,34 +53,80 @@ function useRepoRuns(repositoryId: string) {
   )
 }
 
-export function RepoRunsTab({ repositoryId, teamSlug }: { repositoryId: string; teamSlug: string }) {
+/** #EXP-2169 ("one look", ci-page-view.json `repositoryId` cases): THE CI
+ *  page's runs of this repository, its day Sections and rows. */
+export function RepoRunsTab({ repository, teamSlug }: { repository: { id: string; fullName: string }; teamSlug: string }) {
+  const repositoryId = repository.id
   const navigate = useNavigate()
   const phone = useIsMobile()
-  const now = useNow(30_000)
-  const { ready, runs, jobs } = useRepoRuns(repositoryId)
-  const rows = useMemo(() => runRows(runs, jobs, now), [runs, jobs, now])
-  const tree = useMemo(() => repoRunsTree(rows, phone), [rows, phone])
-  if (!ready && rows.length === 0) return <SkeletonRows rowHeight={52} />
-  if (rows.length === 0) return <EmptyState size="list" title={REPO_PAGE_COPY.runs.empty} />
+  const { data: session } = useSession()
+  const rows = useCiPageRows(session?.user?.id ?? ``)
+  const repos = useCiRepos()
+  const [tab, setTab] = useState<CiRepoTab>(`train`)
+  const running = rows.runs.some((run) => run.repositoryId === repositoryId && run.state === `pending`)
+  const now = useNow(running ? 1_000 : 60_000)
+  const input = useMemo<CiPageInput>(
+    () => ({ ...rows, repos, now: now.toISOString(), utcOffsetMinutes: -now.getTimezoneOffset() }),
+    [rows, repos, now]
+  )
+  const tree = useMemo(() => ciRepoRunsTree(input, repositoryId, tab, phone), [input, repositoryId, tab, phone])
+  if (!rows.ready) return <SkeletonRows rowHeight={52} />
   const onAction = (event: SurfaceActionEvent) => {
-    const runId = event.context.run
-    if (event.name === REPO_CI_EVENTS.openRun && typeof runId === `string`) {
-      void navigate({ to: `/t/$teamSlug/ci/$runId`, params: { teamSlug, runId } })
+    const context = (key: string) => (typeof event.context[key] === `string` ? (event.context[key] as string) : null)
+    const value = typeof event.payload?.value === `string` ? event.payload.value : null
+    const runId = context(`run`)
+    switch (event.name) {
+      case CI_PAGE_EVENTS.tab:
+        if (value === `train` || value === `prs` || value === `releases`) setTab(value)
+        return
+      case CI_PAGE_EVENTS.openRun:
+        if (runId) void navigate({ to: `/t/$teamSlug/ci/$runId`, params: { teamSlug, runId } })
+        return
+      case CI_PAGE_EVENTS.openJob: {
+        const job = context(`job`)
+        if (runId && job) void navigate({ to: `/t/$teamSlug/ci/$runId`, params: { teamSlug, runId }, search: { job } })
+        return
+      }
+      case CI_PAGE_EVENTS.openUrl: {
+        const url = context(`url`)
+        if (url) window.open(url, `_blank`, `noopener`)
+        return
+      }
+      case CI_PAGE_EVENTS.openPr: {
+        const pr = context(`pr`)
+        const row = pr ? pullRequestCollection.get(pr) : undefined
+        if (row) window.open(row.url, `_blank`, `noopener`)
+        return
+      }
+      case CI_PAGE_EVENTS.queueMenu: {
+        const pr = context(`pr`)
+        if (!pr) return
+        if (value === `merge-now`) void trpc.pullRequests.mergeNow.mutate({ pullRequestId: pr }).catch((error) => failedAction(`merge`, `the pull request now`, error))
+        if (value === `hold`) void trpc.pullRequests.hold.mutate({ pullRequestId: pr, hold: true }).catch((error) => failedAction(`hold`, `the pull request`, error))
+        return
+      }
+      case CI_PAGE_EVENTS.resume: {
+        const pr = context(`pr`)
+        if (pr) void trpc.pullRequests.hold.mutate({ pullRequestId: pr, hold: false }).catch((error) => failedAction(`resume`, `the pull request`, error))
+      }
     }
   }
   return (
     <div data-testid={REPO_CI_TEST_IDS.runs} className="w-full min-w-0">
-      <CiSurface surfaceId={`repo-runs-${repositoryId}`} tree={tree} onAction={onAction} />
+      <CiSurface key={tab} surfaceId={`repo-runs-${repositoryId}-${tab}`} tree={tree} onAction={onAction} />
     </div>
   )
 }
 
-type CiConfig = { requiredChecks: string[]; githubStatuses: boolean; actionsRunners: boolean }
+type CiConfig = { requiredChecks: string[]; githubStatuses: boolean; actionsRunners: boolean; pullRequestSecrets: boolean }
 
-const configOf = (raw: { requiredChecks?: string[]; githubStatuses?: boolean; actionsRunners?: boolean } | null | undefined): CiConfig => ({
+const configOf = (
+  raw: { requiredChecks?: string[]; githubStatuses?: boolean; actionsRunners?: boolean; pullRequestSecrets?: boolean } | null | undefined
+): CiConfig => ({
   requiredChecks: raw?.requiredChecks ?? [],
   githubStatuses: raw?.githubStatuses ?? false,
   actionsRunners: raw?.actionsRunners ?? false,
+  pullRequestSecrets: raw?.pullRequestSecrets ?? false,
 })
 
 const iso = (value: Date | string): string => (typeof value === `string` ? value : value.toISOString())
@@ -115,7 +163,7 @@ export function RepoCiSection({ repositoryId, provider, manager }: { repositoryI
   const tree = useMemo(
     () => repoCiSectionTree({ phone, provider, manager, pipelines, suggestions, secrets, config: current, busy }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [phone, provider, manager, pipelines, suggestions, secrets, current.githubStatuses, current.actionsRunners, busy]
+    [phone, provider, manager, pipelines, suggestions, secrets, current.githubStatuses, current.actionsRunners, current.pullRequestSecrets, busy]
   )
   // The ChipInput's `values` is bound: the stored list wins.
   const requiredKey = current.requiredChecks.join(`\n`)
@@ -142,7 +190,8 @@ export function RepoCiSection({ repositoryId, provider, manager }: { repositoryI
     switch (event.name) {
       case REPO_CI_EVENTS.required:
       case REPO_CI_EVENTS.githubStatuses:
-      case REPO_CI_EVENTS.actionsRunners: {
+      case REPO_CI_EVENTS.actionsRunners:
+      case REPO_CI_EVENTS.pullRequestSecrets: {
         const patch = repoCiConfigAfter(current, event.name, event.payload)
         if (!patch || !manager) return
         setConfig({ ...current, ...patch })

@@ -19,6 +19,7 @@ import coil3.memory.MemoryCache
 import com.exponential.app.domain.TeamImage
 import com.exponential.app.ui.components.GroupDivider
 import com.exponential.app.ui.components.PhoneDock
+import com.exponential.app.ui.components.PhoneMoreMenu
 import com.exponential.app.ui.components.PhoneNewMenu
 import com.exponential.app.ui.components.TeamAvatar
 import com.exponential.app.ui.components.TeamImageRow
@@ -337,10 +338,11 @@ private val SPECIMEN_BOARDS = listOf(
 )
 
 @Composable
-private fun SpecimenDock(selected: String, modifier: Modifier = Modifier, newOpen: Boolean = false) {
+private fun SpecimenDock(selected: String, modifier: Modifier = Modifier, newOpen: Boolean = false, moreOpen: Boolean = false) {
     PhoneDock(
         selected = selected,
         newOpen = newOpen,
+        moreOpen = moreOpen,
         badges = mapOf(
             "chats" to NavBadges.Badge(2, NavBadges.Tone.Attention),
             "teams" to NavBadges.Badge(1, NavBadges.Tone.Attention),
@@ -359,13 +361,15 @@ fun PhoneTabBarSpecimenScreen() {
         Column(
             // EXP-1554: the bars sit mid-screen, so none of them adds the
             // navigation-bar inset under itself.
+            // #EXP-2219: iOS's spacing and no band above or below, so the five
+            // bars and both menus fit one phone screen whole.
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .consumeWindowInsets(WindowInsets.navigationBars)
-                .padding(vertical = 48.dp)
+                .padding(vertical = 8.dp)
                 .testTag(PhoneTabBarSpecimenTestId),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Caption("Chats selected")
             SpecimenDock("chats")
@@ -374,12 +378,23 @@ fun PhoneTabBarSpecimenScreen() {
             Caption("Assistant selected")
             SpecimenDock("assistant")
             Caption("New open")
-            Box(Modifier.fillMaxWidth().height(230.dp)) {
+            Box(Modifier.fillMaxWidth().height(menuSpecimenHeight(Chats.Shell.NewMenu.ITEMS.size))) {
                 PhoneNewMenu(issueEnabled = true, onPick = {}, onDismiss = {}, insetBottom = 0.dp)
                 SpecimenDock("chats", newOpen = true, modifier = Modifier.align(Alignment.BottomCenter))
             }
+            Caption("More open")
+            Box(Modifier.fillMaxWidth().height(menuSpecimenHeight(Chats.Shell.MoreMenu.ITEMS.size))) {
+                PhoneMoreMenu(onPick = {}, onDismiss = {}, insetBottom = 0.dp)
+                SpecimenDock("chats", moreOpen = true, modifier = Modifier.align(Alignment.BottomCenter))
+            }
         }
     }
+}
+
+/** A dock with its menu open: the bar, the menu's gap above it, the menu's
+ *  [rows] and its 6 of padding each side (iOS's `menuRowHeight` sum). */
+private fun menuSpecimenHeight(rows: Int) = Chats.Shell.NewMenu.let { menu ->
+    (Chats.Shell.Dock.HEIGHT + menu.GAP + rows * menu.ROW_HEIGHT + 12).dp
 }
 
 /** The styleguide `team-avatar` entry (#EXP-1645, team-image.json): the marks

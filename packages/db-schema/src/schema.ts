@@ -18,6 +18,7 @@ import {
   varchar,
   boolean,
   date,
+  customType,
 } from "drizzle-orm/pg-core"
 import { sql, type InferSelectModel } from "drizzle-orm"
 import { createSchemaFactory } from "drizzle-zod"
@@ -430,13 +431,15 @@ export const boards = pgTable(
     // Curated display icon (boardIconValues in domain.ts / the domain
     // contract). NULL = clients derive a fallback from repo presence.
     icon: text(),
-    // A repo-backed board is backed by exactly one repo from the team
-    // registry; the desktop launcher clones this. Nullable: boards need no
-    // repo. `restrict` (not cascade): a repo that still backs a board can't
-    // be deleted — retarget or delete the boards first. One repo may back
-    // several boards (monorepo); plan limits still count registry rows.
+    // #EXP-2171: the board's DEFAULT repository (Board settings › Default
+    // repository): a chat started from one of its issues with no pick, no
+    // live PR of the issue elsewhere, uses it (coding-readiness.json
+    // `chatRepo`). Not a link: an issue's PRs may live in any repository of
+    // the team. Nullable; `set null`: removing a repository clears the
+    // default of the boards naming it (after a confirm). One repo may be
+    // several boards' default (monorepo).
     repositoryId: uuid(`repository_id`).references(() => repositories.id, {
-      onDelete: `restrict`,
+      onDelete: `set null`,
     }),
     // EXP-712: the branch THIS board's coding sessions branch from and its PRs
     // target. NULL = follow the repo (its team-pinned `default_branch_override`,
@@ -1432,15 +1435,27 @@ export interface DeviceDisplay {
 // #EXP-1617: a device's CI runner settings (`devices.runner`). `labels` =
 // what its jobs' `runsOn` may ask for (lowercase, eCode's label rule; the
 // OS and arch labels are added by the daemon); `slots` = parallel jobs;
-// `timeoutMin` = the cap on any job's own timeout.
+// `timeoutMin` = the cap on any job's own timeout. #EXP-2193: `memoryMaxMb`
+// = the job's memory cap (its systemd scope), `pauseWhenBusy` = pause jobs
+// while a game or full-screen app runs (unset = runner-settings defaults).
 export interface DeviceRunnerSettings {
   enabled: boolean
   labels: string[]
   slots: number
   timeoutMin: number
+  memoryMaxMb?: number
+  pauseWhenBusy?: boolean
 }
 
 // #EXP-1617: `repositories.ci_config`.
+/** #EXP-2171: `repositories.sync`. */
+export interface RepositorySync {
+  mode: `none` | `mirror` | `import`
+  url?: string | null
+  lastSyncedAt?: string | null
+  lastError?: string | null
+}
+
 export interface RepositoryCiConfig {
   /** Our CI plans runs at all: opt-in on GitHub repos (unset = off there),
    *  on by default for ecode repos (unset = on). `ciEnabled` reads it. */
@@ -1450,6 +1465,9 @@ export interface RepositoryCiConfig {
   /** GitHub repos: the team's runner devices also serve its Actions as
    *  self-hosted runners (`lib/ci/actions-runners.ts`). */
   actionsRunners?: boolean
+  /** #EXP-2180: pull request runs get the repository's secrets too (owner
+   *  only; unset = off: only default-branch, tag and merge-train runs). */
+  pullRequestSecrets?: boolean
 }
 
 // #EXP-1617: one step of a CI job as the runner reports it.
@@ -1960,8 +1978,9 @@ export const deviceCommands = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: `cascade` }),
     kind: varchar({ length: 32 }).notNull(),
+    // #EXP-2193: `ci_job` carries numbers and booleans too.
     payload: jsonb()
-      .$type<Record<string, string>>()
+      .$type<Record<string, string | number | boolean>>()
       .notNull()
       .default(sql`'{}'::jsonb`),
     // pending → done | failed.
@@ -1978,6 +1997,45 @@ export const deviceCommands = pgTable(
       .on(table.deviceRowId)
       .where(sql`status = 'pending'`),
   ]
+)
+
+// #FEED-295: device-to-device file transfers, ONE row per transfer = the
+// log (SERVER-ONLY, never synced; read through `devices.transfers` and MCP
+// `exponential_devices {op: "transfers"}`). Both machines are the SAME
+// person's (`user_id` owns both devices rows at creation). The bytes never
+// touch the server: the source gets a `file_send` command, the destination
+// a `file_receive` one, and the destination pulls over eNet (enet-core
+// `xfer`: resumable, BLAKE3 per file). Machines are named by their public
+// `device_id` (no FK) so the log outlives a removed machine.
+// status: `queued` → `running` → `done` | `failed` | `cancelled`.
+export const deviceTransfers = pgTable(
+  `device_transfers`,
+  {
+    id: uuidPk(),
+    userId: text(`user_id`)
+      .notNull()
+      .references(() => users.id, { onDelete: `cascade` }),
+    // The session that asked (it wakes when the transfer ends); null = a person.
+    sessionId: uuid(`session_id`).references(() => sessions.id, {
+      onDelete: `set null`,
+    }),
+    fromDeviceId: varchar(`from_device_id`, { length: 128 }).notNull(),
+    toDeviceId: varchar(`to_device_id`, { length: 128 }).notNull(),
+    srcPath: text(`src_path`).notNull(),
+    destPath: text(`dest_path`).notNull(),
+    status: varchar({ length: 16 }).notNull().default(`queued`),
+    files: integer(),
+    filesDone: integer(`files_done`).notNull().default(0),
+    bytes: bigint({ mode: `number` }),
+    bytesDone: bigint(`bytes_done`, { mode: `number` }).notNull().default(0),
+    // Symlinks, special files and protected paths the source left out.
+    skipped: jsonb().$type<string[]>(),
+    error: text(),
+    startedAt: timestamp(`started_at`, { withTimezone: true }),
+    completedAt: timestamp(`completed_at`, { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [index(`idx_device_transfers_user`).on(table.userId, table.createdAt)]
 )
 
 // EXP-1111: one-time CLI install tokens (SERVER-ONLY, never synced). The Add
@@ -2462,8 +2520,9 @@ export const mcpTasks = pgTable(
     grant: varchar({ length: 160 }).notNull(),
     principal: varchar({ length: 256 }).notNull(),
     teamId: uuid(`team_id`).references(() => teams.id, { onDelete: `cascade` }),
-    // `session` (ref = the watched session) | `events` (its event watches).
-    kind: varchar({ length: 16 }).$type<`session` | `events`>().notNull(),
+    // `session` (ref = the watched session) | `events` (its event watches) |
+    // #FEED-295 `transfer` (ref = the watched device_transfers row).
+    kind: varchar({ length: 16 }).$type<`session` | `events` | `transfer`>().notNull(),
     ref: uuid(),
     status: varchar({ length: 24 }).$type<McpTaskStatus>().notNull().default(`working`),
     statusMessage: text(`status_message`),
@@ -2887,6 +2946,11 @@ export const appVersions = pgTable(
     migrationError: text(`migration_error`),
     // Who published it (the sweep's history events are theirs).
     migrationBy: text(`migration_by`).references(() => users.id, { onDelete: `set null` }),
+    // #EXP-2222: a SEEDED sweep the watchdog never advances or supersedes (the
+    // capture seed's "Migrating records 12 of 40", `app-versions-sweep`), so
+    // every platform's walk finds it whenever it reaches the Versions tab.
+    // Server-only; nothing but seed-screenshots.ts sets it.
+    migrationPinned: boolean(`migration_pinned`).notNull().default(false),
   },
   (table) => [
     unique().on(table.appId, table.number),
@@ -3412,7 +3476,7 @@ export const pullRequestChecks = pgTable(
   ]
 )
 
-// EXP-1709 (merge-train.json, SERVER-ONLY, no shape): one train run = one
+// EXP-1709 (merge-train.json): one train run = one
 // pipeline dispatch testing `units` (PR ids per unit, a stack bottom first)
 // composed on `base_sha` of `base`. `tested_sha` = the composed commit the
 // pipeline reports (null until composed); landing fast-forwards `base` to
@@ -3420,8 +3484,11 @@ export const pullRequestChecks = pgTable(
 // `bisect_of` = the red run this half was split from; `pending` = the
 // halves still to test after it; `heads` = the PR heads it composed. state: dispatching →
 // composing → testing → green → landed | red | conflict | cancelled |
-// error. `conflicts` = the pipeline's unmatched files per PR number. The
-// clients read only `pull_requests.merge_train_id` (`Testing with N`).
+// error. `conflicts` = the pipeline's unmatched files per PR number.
+// #EXP-2214 (ci-page.json MERGE QUEUE TAB): synced (shape merge-trains,
+// member-only by `team_id`) WITHOUT `heads`, `run_ref`, `conflicts` and
+// `error` (server-only): what is being tested, on which base commit, the
+// attempt and the bisect halves still to go.
 export const mergeTrains = pgTable(
   `merge_trains`,
   {
@@ -3486,6 +3553,47 @@ export const commitChecks = pgTable(
   (table) => [unique(`uniq_commit_checks_name`).on(table.repositoryId, table.sha, table.name)]
 )
 
+// #EXP-2214 (ci-page.json MERGE QUEUE TAB, synced: shape merge-train-events,
+// member-only by `team_id`): the merge queue's history, one row per PR edge
+// the worker posts (`merge-train.json` steps): `landed` (sha = the commit on
+// the base), `failing` (checks = the red required checks, ci_job_id = our
+// job or `job_url` = the forge's job, the one-click log), `conflict` (files),
+// `held` (reason = merge_hold), `merge_now` (by = who pressed it), `resumed`.
+// `attempt` = the PR's bounce count after the edge. Written only by the
+// worker; never edited.
+export const mergeTrainEvents = pgTable(
+  `merge_train_events`,
+  {
+    id: uuidPk(),
+    teamId: uuid(`team_id`)
+      .notNull()
+      .references(() => teams.id, { onDelete: `cascade` }),
+    repositoryId: uuid(`repository_id`)
+      .notNull()
+      .references(() => repositories.id, { onDelete: `cascade` }),
+    pullRequestId: uuid(`pull_request_id`)
+      .notNull()
+      .references(() => pullRequests.id, { onDelete: `cascade` }),
+    mergeTrainId: uuid(`merge_train_id`).references(() => mergeTrains.id, { onDelete: `set null` }),
+    kind: varchar({ length: 16 }).notNull(),
+    base: varchar({ length: 255 }).notNull(),
+    attempt: integer().notNull().default(0),
+    reason: varchar({ length: 16 }),
+    checks: jsonb().$type<string[]>().notNull().default([]),
+    ciJobId: uuid(`ci_job_id`).references((): AnyPgColumn => ciJobs.id, { onDelete: `set null` }),
+    jobUrl: text(`job_url`),
+    files: jsonb().$type<string[]>().notNull().default([]),
+    sha: varchar({ length: 64 }),
+    byUserId: text(`by_user_id`).references(() => users.id, { onDelete: `set null` }),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index(`idx_merge_train_events_team`).on(table.teamId),
+    index(`idx_merge_train_events_repo`).on(table.repositoryId, table.createdAt),
+    index(`idx_merge_train_events_pr`).on(table.pullRequestId),
+  ]
+)
+
 // #EXP-1617 eCode's own CI. One run = one pipeline plan (`.exponential/ci.json`,
 // packages/ecode fixtures/pipeline.json) at one commit for one trigger; its
 // jobs are the planner's checks, scheduled by fixtures/runner.json's rules
@@ -3528,10 +3636,38 @@ export const ciRuns = pgTable(
     }),
     startedAt: timestamp(`started_at`, { withTimezone: true }),
     completedAt: timestamp(`completed_at`, { withTimezone: true }),
+    // #EXP-2172: who ran it. `exponential` = our runner (everything above);
+    // `github` = a GitHub Actions workflow run ingested from the App's
+    // `workflow_run` webhook: `number` = GitHub's run number (unique per
+    // workflow, not per repository), `external_id` = the run id, `external_url`
+    // = its page, `external_attempt` = the attempt the row shows,
+    // `external_access` = the installation's Actions permission when it was
+    // last written (`read` | `write`; null = unknown): Re-run and Cancel need
+    // `write`, else the run page offers Open on GitHub. Our scheduler, ticks,
+    // numbering and check reports never touch a `github` row.
+    provider: varchar({ length: 16 }).notNull().default(`exponential`),
+    externalId: varchar(`external_id`, { length: 64 }),
+    externalUrl: text(`external_url`),
+    externalAttempt: integer(`external_attempt`),
+    externalAccess: varchar(`external_access`, { length: 8 }),
+    // #EXP-2214: the merge queue run this CI run tests (trigger
+    // merge_train): our dispatch sets it, GitHub ingest reads it from the
+    // `exp-train/<id>` head branch. Null for every other run.
+    mergeTrainId: uuid(`merge_train_id`).references((): AnyPgColumn => mergeTrains.id, {
+      onDelete: `set null`,
+    }),
+    // #EXP-2172 (the approved CI redesign): what the run is about, the CI
+    // list's and the run page's title: the head commit's first line or the
+    // pull request's title (GitHub: the run's `display_title`). Null = not
+    // known (a hosted push): the clients fall back to the pipeline's name.
+    title: varchar({ length: 255 }),
     ...timestamps,
   },
   (table) => [
-    unique(`uniq_ci_runs_number`).on(table.repositoryId, table.number),
+    uniqueIndex(`uniq_ci_runs_number`)
+      .on(table.repositoryId, table.number)
+      .where(sql`provider = 'exponential'`),
+    unique(`uniq_ci_runs_external`).on(table.repositoryId, table.externalId),
     index(`idx_ci_runs_team`).on(table.teamId),
     index(`idx_ci_runs_repo_sha`).on(table.repositoryId, table.sha),
   ]
@@ -3586,8 +3722,17 @@ export const ciJobs = pgTable(
     dispatchedAt: timestamp(`dispatched_at`, { withTimezone: true }),
     lastBeatAt: timestamp(`last_beat_at`, { withTimezone: true }),
     queuedFlaggedAt: timestamp(`queued_flagged_at`, { withTimezone: true }),
+    // #EXP-2193: when a lost or quitting runner handed it back (once; the
+    // next loss fails it `runner_lost`).
+    requeuedAt: timestamp(`requeued_at`, { withTimezone: true }),
     // Byte length of each log chunk object, in order.
     logChunks: jsonb(`log_chunks`).$type<number[]>().notNull().default([]),
+    // #EXP-2172: `github` = a GitHub Actions job (`workflow_job` webhook):
+    // `external_id` = the job id, `external_url` = its page; its log is read
+    // from GitHub on demand, `spec` is empty, no runner device.
+    provider: varchar({ length: 16 }).notNull().default(`exponential`),
+    externalId: varchar(`external_id`, { length: 64 }),
+    externalUrl: text(`external_url`),
     ...timestamps,
   },
   (table) => [
@@ -3596,6 +3741,7 @@ export const ciJobs = pgTable(
     index(`idx_ci_jobs_open`)
       .on(table.status)
       .where(sql`status <> 'completed'`),
+    index(`idx_ci_jobs_external`).on(table.runId, table.externalId),
     index(`idx_ci_jobs_runner`).on(table.runnerDeviceId),
   ]
 )
@@ -3777,7 +3923,7 @@ export const composerDrafts = pgTable(
 // a per-kind FOLDER links the team folder it mirrors in `target_id`). Per USER like the drafts (the shape is the static
 // `user_id = me`), team-scoped for the cascade and for grouping. One row per
 // node: a FOLDER (`name`, top level only: two layers max) or an ITEM placing
-// `target_id` (a board / agent / app id; no FK, the section names the table:
+// `target_id` (a board / repository / agent / app / session id; no FK, the section names the table:
 // a row whose target is gone simply never resolves) at the top level or in a
 // folder (`parent_id`). A target with no row keeps the default order, so
 // nothing moves until the member drags. `sort_order` = position in its
@@ -3802,7 +3948,7 @@ export const sidebarLayout = pgTable(
     ...timestamps,
   },
   (table) => [
-    check(`sidebar_layout_section_check`, sql`section IN ('team', 'board', 'agent', 'app')`),
+    check(`sidebar_layout_section_check`, sql`section IN ('team', 'board', 'agent', 'app', 'repository')`),
     check(
       `sidebar_layout_kind_check`,
       sql`(kind = 'folder' AND parent_id IS NULL AND (target_id IS NULL OR section <> 'team')) OR (kind = 'item' AND target_id IS NOT NULL)`
@@ -3863,9 +4009,11 @@ export const issueEvents = pgTable(
   ]
 )
 
-// Team repository registry (SERVER-ONLY, tRPC-managed — never an Electric
-// shape). One row per connected GitHub repo; the desktop "Start coding"
-// launcher resolves its clone target through the board's `repositoryId`.
+// Team repository registry (tRPC-managed). #EXP-2171: synced as the 34th
+// shape (`routes/api/shapes/repositories.ts`) behind a column allowlist:
+// `provider_config`, `ci_config`, `pr_sequence` and `remote_url` stay on
+// the server. One row per GitHub repo or hosted (`ecode`) repo; the sidebar
+// lists them as an item kind (sidebar-tree.json `teamItems`).
 // GitHub itself stays storage-free (App JWT → JIT installation token on demand).
 export const repositories = pgTable(
   `repositories`,
@@ -3878,6 +4026,23 @@ export const repositories = pgTable(
     provider: repositoryProviderEnum().notNull().default(`github`),
     // The repo's name on its forge (`owner/name` on GitHub).
     fullName: text(`full_name`).notNull(),
+    // #EXP-2171: the route key (`/t/$teamSlug/repos/$slug`), unique per
+    // team. Written by the `populate_repository_slug` trigger when an insert
+    // leaves it '' (the default): the name's last segment, the whole
+    // owner/name on a clash (repo-page.json `slug`).
+    slug: varchar({ length: 100 }).notNull().default(``),
+    // #EXP-2171: a line of prose under the name (repository page, New
+    // repository). NULL = none.
+    description: text(),
+    // #EXP-2171: moved out of `provider_config` (`mirrorUrl`/`mirrorEnabled`):
+    // `mode` none | mirror (Exponential is the source, pushed after each
+    // landing) | import (a one-time copy); `url` the other side;
+    // `lastSyncedAt` / `lastError` its last outcome. Synced (the URL is a
+    // remote, never a credential: tokens are minted per push).
+    sync: jsonb()
+      .$type<RepositorySync>()
+      .notNull()
+      .default({ mode: `none` }),
     // The git remote devices fetch and push (`repositories.credentials`
     // hands it out). NULL = the provider's default (GitHub:
     // `https://github.com/<full_name>.git`).
@@ -3924,6 +4089,7 @@ export const repositories = pgTable(
   },
   (table) => [
     unique().on(table.teamId, table.fullName),
+    unique(`repositories_team_slug_unique`).on(table.teamId, table.slug),
     index(`idx_repositories_team`).on(table.teamId),
     // EXP-835: the admin console's per-user correlated subqueries filter on
     // the sharer alone — without this they seq-scan the whole registry.
@@ -3981,6 +4147,78 @@ export const repoPacks = pgTable(
     index(`idx_repo_packs_repo`).on(table.repositoryId, table.kind, table.seq),
     index(`idx_repo_packs_team`).on(table.teamId),
   ]
+)
+
+// #EXP-2226 (SERVER-ONLY, never a shape): bytes as Postgres `bytea`.
+const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
+  dataType: () => `bytea`,
+})
+
+// #EXP-2226 (SERVER-ONLY): the server's own index of one pack
+// (`lib/ecode/code/pack.ts` `serializeIndex`: every object's sha, byte span,
+// type, delta base and size), built once from the pack's bytes with the
+// trailer and every object's sha checked. Code reads range-read the pack
+// through it; no device. Goes with its pack (cascade).
+export const repoPackIndexes = pgTable(`repo_pack_indexes`, {
+  packId: uuid(`pack_id`)
+    .primaryKey()
+    .references(() => repoPacks.id, { onDelete: `cascade` }),
+  repositoryId: uuid(`repository_id`)
+    .notNull()
+    .references(() => repositories.id, { onDelete: `cascade` }),
+  objects: integer().notNull(),
+  data: bytea().notNull(),
+  createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+})
+
+// #EXP-2226 (SERVER-ONLY): every commit of an `ecode` repo, written at push
+// (`lib/ecode/code/commit-index.ts`), so the Code tab's last commit per
+// entry and a path's History are ONE query over these rows, never a walk
+// through the objects. A row exists only once all its ancestors have one
+// (written parents first). `paths` = the files the commit changed (a merge:
+// only those differing from EVERY parent, git's history simplification);
+// `paths_truncated` = more than the cap (it counts as touching every path).
+export const repoCommits = pgTable(
+  `repo_commits`,
+  {
+    repositoryId: uuid(`repository_id`)
+      .notNull()
+      .references(() => repositories.id, { onDelete: `cascade` }),
+    sha: varchar({ length: 64 }).notNull(),
+    parents: text().array().notNull(),
+    tree: varchar({ length: 64 }).notNull(),
+    authorName: text(`author_name`).notNull(),
+    authorEmail: text(`author_email`).notNull(),
+    authoredAt: timestamp(`authored_at`, { withTimezone: true }).notNull(),
+    committedAt: timestamp(`committed_at`, { withTimezone: true }).notNull(),
+    /** The message's first line. */
+    message: text().notNull(),
+    paths: text().array().notNull(),
+    pathsTruncated: boolean(`paths_truncated`).notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.repositoryId, table.sha] }),
+    index(`idx_repo_commits_time`).on(table.repositoryId, table.committedAt),
+  ]
+)
+
+// #EXP-2226 (SERVER-ONLY): a file's blame, computed lazily by the server
+// (`lib/ecode/code/blame.ts`) and kept by blob and by the last commit that
+// touched the path (every later commit's blame of the same file is the
+// same answer). `ranges` = [startLine, endLine, commit sha] (1-based).
+export const repoBlames = pgTable(
+  `repo_blames`,
+  {
+    repositoryId: uuid(`repository_id`)
+      .notNull()
+      .references(() => repositories.id, { onDelete: `cascade` }),
+    blobSha: varchar(`blob_sha`, { length: 64 }).notNull(),
+    commitSha: varchar(`commit_sha`, { length: 64 }).notNull(),
+    path: text().notNull(),
+    ranges: jsonb().$type<Array<[number, number, string]>>().notNull(),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.repositoryId, table.blobSha, table.commitSha, table.path] })]
 )
 
 // EXP-792: team MCP servers a coding run may connect to besides Exponential's
@@ -5152,6 +5390,22 @@ export const selectIssueEventSchema = createSelectSchema(issueEvents, {
 
 
 export const selectRepositorySchema = createSelectSchema(repositories)
+// #EXP-2171: the 34th shape's projection (routes/api/shapes/repositories.ts):
+// the server's columns stay behind the allowlist. A tolerant `sync` read (a
+// future mode must never brick the collection).
+export const selectSyncedRepositorySchema = createSelectSchema(repositories, {
+  sync: z.custom<RepositorySync>((value) => typeof value === `object` && value !== null),
+}).omit({
+  providerConfig: true,
+  remoteUrl: true,
+  ciConfig: true,
+  prSequence: true,
+  archivedAt: true,
+})
+export type SyncedRepository = Omit<
+  InferSelectModel<typeof repositories>,
+  `providerConfig` | `remoteUrl` | `ciConfig` | `prSequence` | `archivedAt`
+>
 
 // EXP-1291: the synced projections of the session tree. Tolerant jsonb reads
 // (a future card kind or trigger must never brick a collection).
@@ -5257,6 +5511,15 @@ const ciStepStateSchema = z.object({
   completedAt: z.number().nullable(),
 })
 export const selectCiRunSchema = createSelectSchema(ciRuns)
+// #EXP-2214: the merge queue's synced projections (server-only columns omitted).
+export const selectMergeTrainSchema = createSelectSchema(mergeTrains, {
+  units: z.array(z.array(z.string())),
+  pending: z.array(z.array(z.array(z.string()))),
+}).omit({ heads: true, runRef: true, conflicts: true, error: true })
+export const selectMergeTrainEventSchema = createSelectSchema(mergeTrainEvents, {
+  checks: z.array(z.string()),
+  files: z.array(z.string()),
+})
 export const selectCiJobSchema = createSelectSchema(ciJobs, {
   runsOn: z.array(z.string()),
   needs: z.array(z.string()),
@@ -5373,6 +5636,8 @@ export type PullRequest = InferSelectModel<typeof pullRequests>
 export type PullRequestIssue = InferSelectModel<typeof pullRequestIssues>
 export type PullRequestCheck = InferSelectModel<typeof pullRequestChecks>
 export type CiRun = InferSelectModel<typeof ciRuns>
+export type MergeTrain = InferSelectModel<typeof mergeTrains>
+export type MergeTrainEvent = InferSelectModel<typeof mergeTrainEvents>
 export type CiJob = InferSelectModel<typeof ciJobs>
 export type Repository = InferSelectModel<typeof repositories>
 export type McpServer = InferSelectModel<typeof mcpServers>
@@ -5416,3 +5681,4 @@ export type SyncedDeviceWorktree = Omit<
 >
 export type VoiceCallRecord = InferSelectModel<typeof voiceCalls>
 export type DeviceCommand = InferSelectModel<typeof deviceCommands>
+export type DeviceTransfer = InferSelectModel<typeof deviceTransfers>

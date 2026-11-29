@@ -356,3 +356,32 @@ export function tokenizeCode(source: string, language: string): CodeToken[][] {
   }
   return lines
 }
+
+const CODE_EXTENSIONS = (codeJson as unknown as { extensions: Record<string, string> }).extensions
+const CODE_FILENAMES = (codeJson as unknown as { filenames: Record<string, string> }).filenames
+
+/** #EXP-2224 (catalog/code.json `$comment`, fixtures/code-language.json):
+ *  the language a file path is coloured in: its last segment lower-cased
+ *  in `filenames`, else its extension in `extensions`, else the part before
+ *  its first `.` in `filenames` (`Dockerfile.dev`), else `plain`. */
+export function codeLanguageForPath(path: unknown): string {
+  if (typeof path !== `string`) return `plain`
+  const name = path.slice(Math.max(path.lastIndexOf(`/`), path.lastIndexOf(`\\`)) + 1).toLowerCase()
+  if (!name) return `plain`
+  const own = Object.hasOwn(CODE_FILENAMES, name) ? CODE_FILENAMES[name] : undefined
+  if (own) return own
+  const dot = name.lastIndexOf(`.`)
+  if (dot > 0) {
+    const ext = name.slice(dot + 1)
+    if (Object.hasOwn(CODE_EXTENSIONS, ext)) return CODE_EXTENSIONS[ext]!
+    const stem = name.slice(0, name.indexOf(`.`))
+    if (Object.hasOwn(CODE_FILENAMES, stem)) return CODE_FILENAMES[stem]!
+  }
+  return `plain`
+}
+
+/** #EXP-2224: a CodeBlock's language: `language` when set (a string),
+ *  else from its `title`'s path. */
+export function codeBlockLanguage(language: unknown, title: unknown): string {
+  return typeof language === `string` && language !== `` ? language : codeLanguageForPath(title)
+}

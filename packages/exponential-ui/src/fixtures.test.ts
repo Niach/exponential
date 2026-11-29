@@ -40,6 +40,8 @@ describe(`catalog-components.json`, () => {
           const values = schema.values ?? coreCatalog.enums[schema.enum!]
           for (const value of values) expect(cases.some((c) => c.name === `${name}/${prop}=${value}`), `${name}/${prop}=${value}`).toBe(true)
         }
+        // #EDE-253: scripts/generate.ts CASELESS_PROPS (a Menu's `open` replays in interactions-round1.json menuOpen).
+        if (name === `Menu` && prop === `open`) continue
         if (schema.type === `boolean`) for (const value of [true, false]) expect(cases.some((c) => c.name === `${name}/${prop}=${value}`), `${name}/${prop}=${value}`).toBe(true)
       }
     }
@@ -176,7 +178,10 @@ describe(`kitchen-sink.json`, () => {
     // that rewrite; catalog-macros.json + specimens.json lock it.
     // AvatarBadge (Boxes, natives the sink has) joins with that rewrite;
     // catalog-macros.json + specimens.json lock it.
-    const later = [`Calendar`, `Timeline`, `KeyRecorder`, `Embed`, `IconPicker`, `ColorPicker`, `CountBadge`, `MessageStatus`, `AvatarBadge`, `NavBar`, `Footer`, `Hero`, `MediaCard`, `DayStrip`, `AvatarGroup`, `Board`, `MapPlaceholder`]
+    // #EXP-2204: LogView (over the new LogLines native) and JobGraph join
+    // once every renderer paints them; catalog-components.json,
+    // ci-log.json, job-graph.json + specimens.json lock them.
+    const later = [`Calendar`, `Timeline`, `KeyRecorder`, `Embed`, `IconPicker`, `ColorPicker`, `CountBadge`, `MessageStatus`, `AvatarBadge`, `NavBar`, `Footer`, `Hero`, `MediaCard`, `DayStrip`, `AvatarGroup`, `Board`, `MapPlaceholder`, `LogView`, `JobGraph`]
     // VAPP-217: a macro the HOST fills (RecordForm, RecordTable: props marked
     // `host`) paints only once filled; its catalog specimen shows it (the
     // styleguide entries) and it expands into natives the sink already has.

@@ -14,7 +14,7 @@ struct ChatCardsScreen: View {
 
     @Environment(AppDependencies.self) private var deps
 
-    static let kinds: Set<String> = ["record-form-field-states", "work-card", "script-card", "comment-call-card", "trace", "code-block", "chat-strip", "ask-dock", "dock-card", "plan-card", "elicitation-card", "chat-list", "phone-tab-bar", "team-avatar", "phone-page-header", "chat-header", "chat-transcript", "chat-menus", "schedule-picker", "mention-pill", "app-consent", "voice-call", "call-controls", "call-pill", "chat-selection", "needs-you", "results-tab", "results-tab-lightbox", "settings-voice", "settings-mcp", "device-readiness", "work-screen", "voice-meeting", "voice-meeting-consent", "sealed-locked", "pr-row", "pr-checks", "ci-run", "runner-settings", "repo-runs", "repo-ci", "session-row", "device-attention", "device-attention-menu", "install-approval", "install-waiting"]
+    static let kinds: Set<String> = ["record-form-field-states", "work-card", "script-card", "comment-call-card", "trace", "code-block", "chat-strip", "ask-dock", "dock-card", "plan-card", "elicitation-card", "chat-list", "phone-tab-bar", "team-avatar", "phone-page-header", "chat-header", "chat-transcript", "chat-menus", "schedule-picker", "mention-pill", "app-consent", "voice-call", "call-controls", "call-pill", "chat-selection", "needs-you", "results-tab", "results-tab-lightbox", "settings-voice", "settings-mcp", "device-readiness", "work-screen", "voice-meeting", "voice-meeting-consent", "sealed-locked", "pr-row", "pr-checks", "ci-run", "ci", "ci-run-github", "ci-prs", "ci-releases", "ci-run-queue", "runner-settings", "repo-runs", "repo-ci", "session-row", "device-attention", "device-attention-menu", "install-approval", "install-waiting"]
 
     var body: some View {
         if kind == "voice-meeting" || kind == "voice-meeting-consent" {
@@ -36,6 +36,20 @@ struct ChatCardsScreen: View {
                 .preferredColorScheme(.dark)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chat-cards-screen")
+        } else if ["ci", "ci-prs", "ci-releases", "ci-run", "ci-run-github", "ci-run-queue", "repo-runs"].contains(kind) {
+            // #EXP-2169: whole pushed pages under the route's own header
+            // (#EXP-2214: the CI page's tabs and a merge queue run, capture only).
+            Group {
+                switch kind {
+                case "ci": CiPageSpecimens()
+                case "ci-prs": CiPageSpecimens(tab: .prs)
+                case "ci-releases": CiPageSpecimens(tab: .releases)
+                case "repo-runs": RepoRunsSpecimens()
+                default: CiRunSpecimens(github: kind == "ci-run-github", queue: kind == "ci-run-queue")
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("chat-cards-screen")
         } else if kind == "app-consent" {
             // VAPP-120: the consent card over a stand-in surface.
             AppConsentSpecimens()
@@ -106,11 +120,9 @@ struct ChatCardsScreen: View {
                     case "pr-row": PrRowSpecimens()
                     case "session-row": SessionRowSpecimens()
                     case "pr-checks": PrChecksSpecimens()
-                    // #EXP-1804: the CI run page and the CI runner section.
-                    case "ci-run": CiRunSpecimens()
+                    // #EXP-1804: the CI runner section.
                     case "runner-settings": RunnerSettingsSpecimens()
-                    // #EXP-1617: the repo page's Runs tab + its CI section.
-                    case "repo-runs": RepoRunsSpecimens()
+                    // #EXP-1617: the repo page's Settings › CI section.
                     case "repo-ci": RepoCiSpecimens()
                     default: workCards
                     }
@@ -538,7 +550,7 @@ private struct SessionTabsSpecimens: View {
 
     private func caption(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
+            .font(.expCaption)
             .foregroundStyle(.white.opacity(TextOpacity.tertiary))
     }
 }
@@ -621,7 +633,7 @@ private struct AskDockSpecimens: View {
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.caption)
+                .font(.expCaption)
                 .foregroundStyle(.white.opacity(TextOpacity.tertiary))
             content()
         }
@@ -694,10 +706,10 @@ private struct DockCardSpecimens: View {
             DockSheetSpecimenFrame(row: question, height: 300) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Ship both fixes in one PR, or split them?")
-                        .font(.subheadline)
+                        .font(.expSubheadline)
                         .foregroundStyle(.white)
                     Text(PlanCard.Copy.chooseOne)
-                        .font(.caption)
+                        .font(.expCaption)
                         .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                 }
             } footer: {
@@ -709,7 +721,7 @@ private struct DockCardSpecimens: View {
 
     private func caption(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
+            .font(.expCaption)
             .foregroundStyle(.white.opacity(TextOpacity.tertiary))
     }
 }
@@ -831,7 +843,7 @@ private struct PlanCardSpecimens: View {
             // #EXP-1561 (waiting-cards.json): THE dismissed card lines.
             VStack(alignment: .leading, spacing: 8) {
                 Text(PlanCard.Copy.Specimen.dismissed)
-                    .font(.caption.weight(.medium))
+                    .font(.expCaption.weight(.medium))
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach([
@@ -909,7 +921,7 @@ private struct PlanCardSpecimens: View {
     private func section(_ title: String, _ row: SessionChatRow?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.caption.weight(.medium))
+                .font(.expCaption.weight(.medium))
                 .foregroundStyle(.white.opacity(TextOpacity.tertiary))
             if let row {
                 ChatAskCard(row: row)
@@ -980,7 +992,7 @@ private struct VoiceCallSpecimens: View {
                 .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(DesignTokens.Palette.border, lineWidth: 1))
             Text(caption)
-                .font(.caption)
+                .font(.expCaption)
                 .foregroundStyle(DesignTokens.Palette.mutedForeground)
         }
     }
@@ -1061,7 +1073,7 @@ private struct CallControlsSpecimens: View {
             content()
                 .frame(minHeight: 80, alignment: .top)
             Text(label)
-                .font(.caption)
+                .font(.expCaption)
                 .foregroundStyle(DesignTokens.Palette.mutedForeground)
         }
     }
@@ -1138,7 +1150,7 @@ private struct DeviceReadinessSpecimens: View {
 
     private func caption(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
+            .font(.expCaption)
             .foregroundStyle(.white.opacity(TextOpacity.tertiary))
     }
 }

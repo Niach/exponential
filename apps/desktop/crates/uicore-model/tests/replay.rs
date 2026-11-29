@@ -54,11 +54,17 @@ fn every_selector_case_replays() {
             let got = match selector.as_str() {
                 "taskbarButtons" => json!(taskbar_buttons(&state)),
                 "switcherSections" => json!(switcher_sections(&state)),
-                "taskbarPress" => json!(taskbar_press(&state, case["args"]["app"].as_str().unwrap())),
+                "taskbarPress" => json!(taskbar_press(&state, case["args"]["key"].as_str().unwrap())),
                 "taskbarScroll" => {
                     let direction: ScrollDirection = serde_json::from_value(case["args"]["direction"].clone()).unwrap();
-                    json!(taskbar_scroll(&state, case["args"]["app"].as_str().unwrap(), direction))
+                    json!(taskbar_scroll(&state, case["args"]["key"].as_str().unwrap(), direction))
                 }
+                "taskbarMiddle" => json!(taskbar_middle(&state, case["args"]["key"].as_str().unwrap())),
+                "taskbarMenu" => {
+                    let context: TaskbarMenuContext = serde_json::from_value(case["args"].get("context").cloned().unwrap_or(json!({}))).unwrap();
+                    json!(taskbar_menu(&state, case["args"]["key"].as_str().unwrap(), &context))
+                }
+                "urgentLit" => json!(urgent_lit(case["args"]["ms"].as_u64().unwrap())),
                 "workspaceBadges" => json!(workspace_badges(&state)),
                 "altTabOrder" => json!(alt_tab_order(&state)),
                 "startMenuApps" => {
@@ -72,6 +78,19 @@ fn every_selector_case_replays() {
                 "startMenuIssues" => {
                     let issues: Vec<StartMenuIssue> = serde_json::from_value(case["args"].get("issues").unwrap_or(&f["issues"]).clone()).unwrap();
                     json!(start_menu_issues(&state, &issues))
+                }
+                "startMenuNav" => {
+                    let (apps, favourites) = apps_of(&f, case);
+                    let arg = |key: &str| case["args"].get(key).unwrap_or(&f[key]).clone();
+                    let tree: Vec<StartMenuNode> = serde_json::from_value(arg("tree")).unwrap();
+                    let local: Vec<StartMenuLocalRow> = serde_json::from_value(arg("local")).unwrap();
+                    let settings: Vec<StartMenuSetting> = serde_json::from_value(arg("settings")).unwrap();
+                    let issues: Vec<StartMenuIssue> = serde_json::from_value(arg("issues")).unwrap();
+                    json!(start_menu_nav(&state, &tree, &local, &apps, &favourites, &settings, &issues))
+                }
+                "sessionArea" => {
+                    let sessions: Vec<session_area::SessionAreaInput> = serde_json::from_value(case["args"]["sessions"].clone()).unwrap_or_else(|e| panic!("{name}: sessions: {e}"));
+                    json!(session_area::session_area(&sessions, case["args"]["room"].as_u64().map(|r| r as usize)))
                 }
                 other => panic!("unknown selector {other}"),
             };

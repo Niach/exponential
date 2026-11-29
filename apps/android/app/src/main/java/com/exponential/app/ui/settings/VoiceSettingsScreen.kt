@@ -77,6 +77,7 @@ import com.exponential.app.ui.components.picker.DevicePickerDevice
 import com.exponential.app.ui.components.picker.devicePickerItems
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.components.ShortcutKeys
+import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.theme.TextEmphasis
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -582,6 +583,7 @@ internal fun VoiceSettingsForm(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 8.dp)
+                .pageEnd()
         },
     ) {
         // #EXP-1847: on the Assistant page this group's rows (Language, Voice

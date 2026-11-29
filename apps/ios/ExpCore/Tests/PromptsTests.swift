@@ -100,7 +100,10 @@ final class PromptsTests: XCTestCase {
             "Remove \"Acme build server\" from this team?"
         )
         XCTAssertNil(Prompts.StopRun.copy().body)
-        XCTAssertNil(Prompts.RemoveRepository.copy(fullName: "a/b").body)
+        XCTAssertEqual(
+            Prompts.RemoveRepository.copy(fullName: "a/b").body,
+            "Its pull requests and runs go with it. Boards that use it as their default repository keep none."
+        )
     }
 
     // A value is inserted verbatim in ONE pass: a user-typed name holding
@@ -142,7 +145,7 @@ final class PromptsTests: XCTestCase {
         XCTAssertEqual(Prompts.MergeIssuePr.copy(number: 42, issueCount: 1).title, "Merge PR #42?")
         XCTAssertEqual(Prompts.MergeNowPr.copy(number: 42, stack: false).title, "Merge PR #42 now?")
         XCTAssertEqual(Prompts.MergeNowPr.copy(number: 42, stack: true).title, "Merge the stack now?")
-        XCTAssertEqual(Prompts.MergeNowPr.copy(number: 42, stack: false).body, "It skips the merge train's tests.")
+        XCTAssertEqual(Prompts.MergeNowPr.copy(number: 42, stack: false).body, "It skips the merge queue's tests.")
         XCTAssertEqual(Prompts.MergeNowPr.copy(number: 42, stack: false).focus, "cancel")
         XCTAssertEqual(Prompts.MergeIssuePr.copy(number: 42, issueCount: 1).body, "It is squash-merged.")
         XCTAssertEqual(

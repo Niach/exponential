@@ -20,6 +20,7 @@ import { Route as Char91DotwellKnownChar93OauthAuthorizationServerRouteImport } 
 import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
 import { Route as AppAssistantRouteImport } from './routes/_app/assistant'
 import { Route as AppChatsRouteImport } from './routes/_app/chats'
+import { Route as AppCiRouteImport } from './routes/_app/ci'
 import { Route as AppDraftsRouteImport } from './routes/_app/drafts'
 import { Route as AppHomeRouteImport } from './routes/_app/home'
 import { Route as AppInboxRouteImport } from './routes/_app/inbox'
@@ -95,12 +96,15 @@ import { Route as ApiShapesIssueStatusesRouteImport } from './routes/api/shapes/
 import { Route as ApiShapesIssueSubscribersRouteImport } from './routes/api/shapes/issue-subscribers'
 import { Route as ApiShapesIssuesRouteImport } from './routes/api/shapes/issues'
 import { Route as ApiShapesLabelsRouteImport } from './routes/api/shapes/labels'
+import { Route as ApiShapesMergeTrainEventsRouteImport } from './routes/api/shapes/merge-train-events'
+import { Route as ApiShapesMergeTrainsRouteImport } from './routes/api/shapes/merge-trains'
 import { Route as ApiShapesMessagesRouteImport } from './routes/api/shapes/messages'
 import { Route as ApiShapesNotificationsRouteImport } from './routes/api/shapes/notifications'
 import { Route as ApiShapesPromptsRouteImport } from './routes/api/shapes/prompts'
 import { Route as ApiShapesPullRequestChecksRouteImport } from './routes/api/shapes/pull-request-checks'
 import { Route as ApiShapesPullRequestIssuesRouteImport } from './routes/api/shapes/pull-request-issues'
 import { Route as ApiShapesPullRequestsRouteImport } from './routes/api/shapes/pull-requests'
+import { Route as ApiShapesRepositoriesRouteImport } from './routes/api/shapes/repositories'
 import { Route as ApiShapesSessionIssuesRouteImport } from './routes/api/shapes/session-issues'
 import { Route as ApiShapesSessionReadsRouteImport } from './routes/api/shapes/session-reads'
 import { Route as ApiShapesSessionsRouteImport } from './routes/api/shapes/sessions'
@@ -155,6 +159,7 @@ import { Route as TTeamSlugIssuesIdentifierRouteImport } from './routes/t/$teamS
 import { Route as TTeamSlugNewAgentRouteImport } from './routes/t/$teamSlug/new/agent'
 import { Route as TTeamSlugNewAppRouteImport } from './routes/t/$teamSlug/new/app'
 import { Route as TTeamSlugNewBoardRouteImport } from './routes/t/$teamSlug/new/board'
+import { Route as TTeamSlugNewRepositoryRouteImport } from './routes/t/$teamSlug/new/repository'
 import { Route as TTeamSlugReposNameRouteImport } from './routes/t/$teamSlug/repos/$name'
 import { Route as TTeamSlugSessionsSessionIdRouteImport } from './routes/t/$teamSlug/sessions/$sessionId'
 import { Route as TTeamSlugSettingsIndexRouteImport } from './routes/t/$teamSlug/settings/index'
@@ -191,6 +196,7 @@ import { Route as TTeamSlugSettingsPromptsNewRouteImport } from './routes/t/$tea
 import { Route as TTeamSlugSettingsSkillsIndexRouteImport } from './routes/t/$teamSlug/settings/skills/index'
 import { Route as TTeamSlugSettingsSkillsSkillIdRouteImport } from './routes/t/$teamSlug/settings/skills/$skillId'
 import { Route as TTeamSlugSettingsSkillsNewRouteImport } from './routes/t/$teamSlug/settings/skills/new'
+import { Route as ApiReposRepositoryIdRawRefSplatRouteImport } from './routes/api/repos/$repositoryId/raw/$ref/$'
 import { Route as TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRouteImport } from './routes/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
 import { Route as TTeamSlugReposNamePullsNumberRouteImport } from './routes/t/$teamSlug/repos/$name_.pulls.$number'
 import { Route as TTeamSlugSessionsSessionIdPlanMessageIdRouteImport } from './routes/t/$teamSlug/sessions/$sessionId_.plan.$messageId'
@@ -250,6 +256,11 @@ const AppAssistantRoute = AppAssistantRouteImport.update({
 const AppChatsRoute = AppChatsRouteImport.update({
   id: '/chats',
   path: '/chats',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCiRoute = AppCiRouteImport.update({
+  id: '/ci',
+  path: '/ci',
   getParentRoute: () => AppRoute,
 } as any)
 const AppDraftsRoute = AppDraftsRouteImport.update({
@@ -637,6 +648,17 @@ const ApiShapesLabelsRoute = ApiShapesLabelsRouteImport.update({
   path: '/api/shapes/labels',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiShapesMergeTrainEventsRoute =
+  ApiShapesMergeTrainEventsRouteImport.update({
+    id: '/api/shapes/merge-train-events',
+    path: '/api/shapes/merge-train-events',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiShapesMergeTrainsRoute = ApiShapesMergeTrainsRouteImport.update({
+  id: '/api/shapes/merge-trains',
+  path: '/api/shapes/merge-trains',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiShapesMessagesRoute = ApiShapesMessagesRouteImport.update({
   id: '/api/shapes/messages',
   path: '/api/shapes/messages',
@@ -667,6 +689,11 @@ const ApiShapesPullRequestIssuesRoute =
 const ApiShapesPullRequestsRoute = ApiShapesPullRequestsRouteImport.update({
   id: '/api/shapes/pull-requests',
   path: '/api/shapes/pull-requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiShapesRepositoriesRoute = ApiShapesRepositoriesRouteImport.update({
+  id: '/api/shapes/repositories',
+  path: '/api/shapes/repositories',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiShapesSessionIssuesRoute = ApiShapesSessionIssuesRouteImport.update({
@@ -950,6 +977,11 @@ const TTeamSlugNewBoardRoute = TTeamSlugNewBoardRouteImport.update({
   path: '/new/board',
   getParentRoute: () => TTeamSlugRouteRoute,
 } as any)
+const TTeamSlugNewRepositoryRoute = TTeamSlugNewRepositoryRouteImport.update({
+  id: '/new/repository',
+  path: '/new/repository',
+  getParentRoute: () => TTeamSlugRouteRoute,
+} as any)
 const TTeamSlugReposNameRoute = TTeamSlugReposNameRouteImport.update({
   id: '/repos/$name',
   path: '/repos/$name',
@@ -1157,6 +1189,12 @@ const TTeamSlugSettingsSkillsNewRoute =
     path: '/skills/new',
     getParentRoute: () => TTeamSlugSettingsRouteRoute,
   } as any)
+const ApiReposRepositoryIdRawRefSplatRoute =
+  ApiReposRepositoryIdRawRefSplatRouteImport.update({
+    id: '/api/repos/$repositoryId/raw/$ref/$',
+    path: '/api/repos/$repositoryId/raw/$ref/$',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute =
   TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRouteImport.update({
     id: '/boards/$boardSlug/issues/$issueIdentifier',
@@ -1189,6 +1227,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/assistant': typeof AppAssistantRoute
   '/chats': typeof AppChatsRoute
+  '/ci': typeof AppCiRoute
   '/drafts': typeof AppDraftsRoute
   '/home': typeof AppHomeRoute
   '/inbox': typeof AppInboxRoute
@@ -1258,12 +1297,15 @@ export interface FileRoutesByFullPath {
   '/api/shapes/issue-subscribers': typeof ApiShapesIssueSubscribersRoute
   '/api/shapes/issues': typeof ApiShapesIssuesRoute
   '/api/shapes/labels': typeof ApiShapesLabelsRoute
+  '/api/shapes/merge-train-events': typeof ApiShapesMergeTrainEventsRoute
+  '/api/shapes/merge-trains': typeof ApiShapesMergeTrainsRoute
   '/api/shapes/messages': typeof ApiShapesMessagesRoute
   '/api/shapes/notifications': typeof ApiShapesNotificationsRoute
   '/api/shapes/prompts': typeof ApiShapesPromptsRoute
   '/api/shapes/pull-request-checks': typeof ApiShapesPullRequestChecksRoute
   '/api/shapes/pull-request-issues': typeof ApiShapesPullRequestIssuesRoute
   '/api/shapes/pull-requests': typeof ApiShapesPullRequestsRoute
+  '/api/shapes/repositories': typeof ApiShapesRepositoriesRoute
   '/api/shapes/session-issues': typeof ApiShapesSessionIssuesRoute
   '/api/shapes/session-reads': typeof ApiShapesSessionReadsRoute
   '/api/shapes/sessions': typeof ApiShapesSessionsRoute
@@ -1316,6 +1358,7 @@ export interface FileRoutesByFullPath {
   '/t/$teamSlug/new/agent': typeof TTeamSlugNewAgentRoute
   '/t/$teamSlug/new/app': typeof TTeamSlugNewAppRoute
   '/t/$teamSlug/new/board': typeof TTeamSlugNewBoardRoute
+  '/t/$teamSlug/new/repository': typeof TTeamSlugNewRepositoryRoute
   '/t/$teamSlug/repos/$name': typeof TTeamSlugReposNameRoute
   '/t/$teamSlug/sessions/$sessionId': typeof TTeamSlugSessionsSessionIdRoute
   '/t/$teamSlug/settings/account': typeof TTeamSlugSettingsAccountRoute
@@ -1357,6 +1400,7 @@ export interface FileRoutesByFullPath {
   '/t/$teamSlug/settings/boards/': typeof TTeamSlugSettingsBoardsIndexRoute
   '/t/$teamSlug/settings/prompts/': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills/': typeof TTeamSlugSettingsSkillsIndexRoute
+  '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
   '/t/$teamSlug/repos/$name/pulls/$number': typeof TTeamSlugReposNamePullsNumberRoute
   '/t/$teamSlug/sessions/$sessionId/plan/$messageId': typeof TTeamSlugSessionsSessionIdPlanMessageIdRoute
@@ -1371,6 +1415,7 @@ export interface FileRoutesByTo {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/assistant': typeof AppAssistantRoute
   '/chats': typeof AppChatsRoute
+  '/ci': typeof AppCiRoute
   '/drafts': typeof AppDraftsRoute
   '/home': typeof AppHomeRoute
   '/inbox': typeof AppInboxRoute
@@ -1439,12 +1484,15 @@ export interface FileRoutesByTo {
   '/api/shapes/issue-subscribers': typeof ApiShapesIssueSubscribersRoute
   '/api/shapes/issues': typeof ApiShapesIssuesRoute
   '/api/shapes/labels': typeof ApiShapesLabelsRoute
+  '/api/shapes/merge-train-events': typeof ApiShapesMergeTrainEventsRoute
+  '/api/shapes/merge-trains': typeof ApiShapesMergeTrainsRoute
   '/api/shapes/messages': typeof ApiShapesMessagesRoute
   '/api/shapes/notifications': typeof ApiShapesNotificationsRoute
   '/api/shapes/prompts': typeof ApiShapesPromptsRoute
   '/api/shapes/pull-request-checks': typeof ApiShapesPullRequestChecksRoute
   '/api/shapes/pull-request-issues': typeof ApiShapesPullRequestIssuesRoute
   '/api/shapes/pull-requests': typeof ApiShapesPullRequestsRoute
+  '/api/shapes/repositories': typeof ApiShapesRepositoriesRoute
   '/api/shapes/session-issues': typeof ApiShapesSessionIssuesRoute
   '/api/shapes/session-reads': typeof ApiShapesSessionReadsRoute
   '/api/shapes/sessions': typeof ApiShapesSessionsRoute
@@ -1497,6 +1545,7 @@ export interface FileRoutesByTo {
   '/t/$teamSlug/new/agent': typeof TTeamSlugNewAgentRoute
   '/t/$teamSlug/new/app': typeof TTeamSlugNewAppRoute
   '/t/$teamSlug/new/board': typeof TTeamSlugNewBoardRoute
+  '/t/$teamSlug/new/repository': typeof TTeamSlugNewRepositoryRoute
   '/t/$teamSlug/repos/$name': typeof TTeamSlugReposNameRoute
   '/t/$teamSlug/sessions/$sessionId': typeof TTeamSlugSessionsSessionIdRoute
   '/t/$teamSlug/settings/account': typeof TTeamSlugSettingsAccountRoute
@@ -1538,6 +1587,7 @@ export interface FileRoutesByTo {
   '/t/$teamSlug/settings/boards': typeof TTeamSlugSettingsBoardsIndexRoute
   '/t/$teamSlug/settings/prompts': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills': typeof TTeamSlugSettingsSkillsIndexRoute
+  '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
   '/t/$teamSlug/repos/$name/pulls/$number': typeof TTeamSlugReposNamePullsNumberRoute
   '/t/$teamSlug/sessions/$sessionId/plan/$messageId': typeof TTeamSlugSessionsSessionIdPlanMessageIdRoute
@@ -1558,6 +1608,7 @@ export interface FileRoutesById {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/_app/assistant': typeof AppAssistantRoute
   '/_app/chats': typeof AppChatsRoute
+  '/_app/ci': typeof AppCiRoute
   '/_app/drafts': typeof AppDraftsRoute
   '/_app/home': typeof AppHomeRoute
   '/_app/inbox': typeof AppInboxRoute
@@ -1627,12 +1678,15 @@ export interface FileRoutesById {
   '/api/shapes/issue-subscribers': typeof ApiShapesIssueSubscribersRoute
   '/api/shapes/issues': typeof ApiShapesIssuesRoute
   '/api/shapes/labels': typeof ApiShapesLabelsRoute
+  '/api/shapes/merge-train-events': typeof ApiShapesMergeTrainEventsRoute
+  '/api/shapes/merge-trains': typeof ApiShapesMergeTrainsRoute
   '/api/shapes/messages': typeof ApiShapesMessagesRoute
   '/api/shapes/notifications': typeof ApiShapesNotificationsRoute
   '/api/shapes/prompts': typeof ApiShapesPromptsRoute
   '/api/shapes/pull-request-checks': typeof ApiShapesPullRequestChecksRoute
   '/api/shapes/pull-request-issues': typeof ApiShapesPullRequestIssuesRoute
   '/api/shapes/pull-requests': typeof ApiShapesPullRequestsRoute
+  '/api/shapes/repositories': typeof ApiShapesRepositoriesRoute
   '/api/shapes/session-issues': typeof ApiShapesSessionIssuesRoute
   '/api/shapes/session-reads': typeof ApiShapesSessionReadsRoute
   '/api/shapes/sessions': typeof ApiShapesSessionsRoute
@@ -1685,6 +1739,7 @@ export interface FileRoutesById {
   '/t/$teamSlug/new/agent': typeof TTeamSlugNewAgentRoute
   '/t/$teamSlug/new/app': typeof TTeamSlugNewAppRoute
   '/t/$teamSlug/new/board': typeof TTeamSlugNewBoardRoute
+  '/t/$teamSlug/new/repository': typeof TTeamSlugNewRepositoryRoute
   '/t/$teamSlug/repos/$name': typeof TTeamSlugReposNameRoute
   '/t/$teamSlug/sessions/$sessionId': typeof TTeamSlugSessionsSessionIdRoute
   '/t/$teamSlug/settings/account': typeof TTeamSlugSettingsAccountRoute
@@ -1726,6 +1781,7 @@ export interface FileRoutesById {
   '/t/$teamSlug/settings/boards/': typeof TTeamSlugSettingsBoardsIndexRoute
   '/t/$teamSlug/settings/prompts/': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills/': typeof TTeamSlugSettingsSkillsIndexRoute
+  '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
   '/t/$teamSlug/repos/$name_/pulls/$number': typeof TTeamSlugReposNamePullsNumberRoute
   '/t/$teamSlug/sessions/$sessionId_/plan/$messageId': typeof TTeamSlugSessionsSessionIdPlanMessageIdRoute
@@ -1745,6 +1801,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/assistant'
     | '/chats'
+    | '/ci'
     | '/drafts'
     | '/home'
     | '/inbox'
@@ -1814,12 +1871,15 @@ export interface FileRouteTypes {
     | '/api/shapes/issue-subscribers'
     | '/api/shapes/issues'
     | '/api/shapes/labels'
+    | '/api/shapes/merge-train-events'
+    | '/api/shapes/merge-trains'
     | '/api/shapes/messages'
     | '/api/shapes/notifications'
     | '/api/shapes/prompts'
     | '/api/shapes/pull-request-checks'
     | '/api/shapes/pull-request-issues'
     | '/api/shapes/pull-requests'
+    | '/api/shapes/repositories'
     | '/api/shapes/session-issues'
     | '/api/shapes/session-reads'
     | '/api/shapes/sessions'
@@ -1872,6 +1932,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/new/agent'
     | '/t/$teamSlug/new/app'
     | '/t/$teamSlug/new/board'
+    | '/t/$teamSlug/new/repository'
     | '/t/$teamSlug/repos/$name'
     | '/t/$teamSlug/sessions/$sessionId'
     | '/t/$teamSlug/settings/account'
@@ -1913,6 +1974,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/boards/'
     | '/t/$teamSlug/settings/prompts/'
     | '/t/$teamSlug/settings/skills/'
+    | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
     | '/t/$teamSlug/repos/$name/pulls/$number'
     | '/t/$teamSlug/sessions/$sessionId/plan/$messageId'
@@ -1927,6 +1989,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/assistant'
     | '/chats'
+    | '/ci'
     | '/drafts'
     | '/home'
     | '/inbox'
@@ -1995,12 +2058,15 @@ export interface FileRouteTypes {
     | '/api/shapes/issue-subscribers'
     | '/api/shapes/issues'
     | '/api/shapes/labels'
+    | '/api/shapes/merge-train-events'
+    | '/api/shapes/merge-trains'
     | '/api/shapes/messages'
     | '/api/shapes/notifications'
     | '/api/shapes/prompts'
     | '/api/shapes/pull-request-checks'
     | '/api/shapes/pull-request-issues'
     | '/api/shapes/pull-requests'
+    | '/api/shapes/repositories'
     | '/api/shapes/session-issues'
     | '/api/shapes/session-reads'
     | '/api/shapes/sessions'
@@ -2053,6 +2119,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/new/agent'
     | '/t/$teamSlug/new/app'
     | '/t/$teamSlug/new/board'
+    | '/t/$teamSlug/new/repository'
     | '/t/$teamSlug/repos/$name'
     | '/t/$teamSlug/sessions/$sessionId'
     | '/t/$teamSlug/settings/account'
@@ -2094,6 +2161,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/boards'
     | '/t/$teamSlug/settings/prompts'
     | '/t/$teamSlug/settings/skills'
+    | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
     | '/t/$teamSlug/repos/$name/pulls/$number'
     | '/t/$teamSlug/sessions/$sessionId/plan/$messageId'
@@ -2113,6 +2181,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/_app/assistant'
     | '/_app/chats'
+    | '/_app/ci'
     | '/_app/drafts'
     | '/_app/home'
     | '/_app/inbox'
@@ -2182,12 +2251,15 @@ export interface FileRouteTypes {
     | '/api/shapes/issue-subscribers'
     | '/api/shapes/issues'
     | '/api/shapes/labels'
+    | '/api/shapes/merge-train-events'
+    | '/api/shapes/merge-trains'
     | '/api/shapes/messages'
     | '/api/shapes/notifications'
     | '/api/shapes/prompts'
     | '/api/shapes/pull-request-checks'
     | '/api/shapes/pull-request-issues'
     | '/api/shapes/pull-requests'
+    | '/api/shapes/repositories'
     | '/api/shapes/session-issues'
     | '/api/shapes/session-reads'
     | '/api/shapes/sessions'
@@ -2240,6 +2312,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/new/agent'
     | '/t/$teamSlug/new/app'
     | '/t/$teamSlug/new/board'
+    | '/t/$teamSlug/new/repository'
     | '/t/$teamSlug/repos/$name'
     | '/t/$teamSlug/sessions/$sessionId'
     | '/t/$teamSlug/settings/account'
@@ -2281,6 +2354,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/boards/'
     | '/t/$teamSlug/settings/prompts/'
     | '/t/$teamSlug/settings/skills/'
+    | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
     | '/t/$teamSlug/repos/$name_/pulls/$number'
     | '/t/$teamSlug/sessions/$sessionId_/plan/$messageId'
@@ -2347,12 +2421,15 @@ export interface RootRouteChildren {
   ApiShapesIssueSubscribersRoute: typeof ApiShapesIssueSubscribersRoute
   ApiShapesIssuesRoute: typeof ApiShapesIssuesRoute
   ApiShapesLabelsRoute: typeof ApiShapesLabelsRoute
+  ApiShapesMergeTrainEventsRoute: typeof ApiShapesMergeTrainEventsRoute
+  ApiShapesMergeTrainsRoute: typeof ApiShapesMergeTrainsRoute
   ApiShapesMessagesRoute: typeof ApiShapesMessagesRoute
   ApiShapesNotificationsRoute: typeof ApiShapesNotificationsRoute
   ApiShapesPromptsRoute: typeof ApiShapesPromptsRoute
   ApiShapesPullRequestChecksRoute: typeof ApiShapesPullRequestChecksRoute
   ApiShapesPullRequestIssuesRoute: typeof ApiShapesPullRequestIssuesRoute
   ApiShapesPullRequestsRoute: typeof ApiShapesPullRequestsRoute
+  ApiShapesRepositoriesRoute: typeof ApiShapesRepositoriesRoute
   ApiShapesSessionIssuesRoute: typeof ApiShapesSessionIssuesRoute
   ApiShapesSessionReadsRoute: typeof ApiShapesSessionReadsRoute
   ApiShapesSessionsRoute: typeof ApiShapesSessionsRoute
@@ -2387,6 +2464,7 @@ export interface RootRouteChildren {
   ApiTeamsTeamIdSessionFilesRoute: typeof ApiTeamsTeamIdSessionFilesRoute
   Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute
   ApiAppsHooksAppIdNameRoute: typeof ApiAppsHooksAppIdNameRoute
+  ApiReposRepositoryIdRawRefSplatRoute: typeof ApiReposRepositoryIdRawRefSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -2466,6 +2544,13 @@ declare module '@tanstack/react-router' {
       path: '/chats'
       fullPath: '/chats'
       preLoaderRoute: typeof AppChatsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/ci': {
+      id: '/_app/ci'
+      path: '/ci'
+      fullPath: '/ci'
+      preLoaderRoute: typeof AppCiRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/drafts': {
@@ -2993,6 +3078,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiShapesLabelsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/shapes/merge-train-events': {
+      id: '/api/shapes/merge-train-events'
+      path: '/api/shapes/merge-train-events'
+      fullPath: '/api/shapes/merge-train-events'
+      preLoaderRoute: typeof ApiShapesMergeTrainEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shapes/merge-trains': {
+      id: '/api/shapes/merge-trains'
+      path: '/api/shapes/merge-trains'
+      fullPath: '/api/shapes/merge-trains'
+      preLoaderRoute: typeof ApiShapesMergeTrainsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/shapes/messages': {
       id: '/api/shapes/messages'
       path: '/api/shapes/messages'
@@ -3033,6 +3132,13 @@ declare module '@tanstack/react-router' {
       path: '/api/shapes/pull-requests'
       fullPath: '/api/shapes/pull-requests'
       preLoaderRoute: typeof ApiShapesPullRequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shapes/repositories': {
+      id: '/api/shapes/repositories'
+      path: '/api/shapes/repositories'
+      fullPath: '/api/shapes/repositories'
+      preLoaderRoute: typeof ApiShapesRepositoriesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/shapes/session-issues': {
@@ -3413,6 +3519,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TTeamSlugNewBoardRouteImport
       parentRoute: typeof TTeamSlugRouteRoute
     }
+    '/t/$teamSlug/new/repository': {
+      id: '/t/$teamSlug/new/repository'
+      path: '/new/repository'
+      fullPath: '/t/$teamSlug/new/repository'
+      preLoaderRoute: typeof TTeamSlugNewRepositoryRouteImport
+      parentRoute: typeof TTeamSlugRouteRoute
+    }
     '/t/$teamSlug/repos/$name': {
       id: '/t/$teamSlug/repos/$name'
       path: '/repos/$name'
@@ -3665,6 +3778,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TTeamSlugSettingsSkillsNewRouteImport
       parentRoute: typeof TTeamSlugSettingsRouteRoute
     }
+    '/api/repos/$repositoryId/raw/$ref/$': {
+      id: '/api/repos/$repositoryId/raw/$ref/$'
+      path: '/api/repos/$repositoryId/raw/$ref/$'
+      fullPath: '/api/repos/$repositoryId/raw/$ref/$'
+      preLoaderRoute: typeof ApiReposRepositoryIdRawRefSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': {
       id: '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
       path: '/boards/$boardSlug/issues/$issueIdentifier'
@@ -3712,6 +3832,7 @@ interface AppRouteChildren {
   AppSettingsRouteRoute: typeof AppSettingsRouteRouteWithChildren
   AppAssistantRoute: typeof AppAssistantRoute
   AppChatsRoute: typeof AppChatsRoute
+  AppCiRoute: typeof AppCiRoute
   AppDraftsRoute: typeof AppDraftsRoute
   AppHomeRoute: typeof AppHomeRoute
   AppInboxRoute: typeof AppInboxRoute
@@ -3726,6 +3847,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsRouteRoute: AppSettingsRouteRouteWithChildren,
   AppAssistantRoute: AppAssistantRoute,
   AppChatsRoute: AppChatsRoute,
+  AppCiRoute: AppCiRoute,
   AppDraftsRoute: AppDraftsRoute,
   AppHomeRoute: AppHomeRoute,
   AppInboxRoute: AppInboxRoute,
@@ -3887,6 +4009,7 @@ interface TTeamSlugRouteRouteChildren {
   TTeamSlugNewAgentRoute: typeof TTeamSlugNewAgentRoute
   TTeamSlugNewAppRoute: typeof TTeamSlugNewAppRoute
   TTeamSlugNewBoardRoute: typeof TTeamSlugNewBoardRoute
+  TTeamSlugNewRepositoryRoute: typeof TTeamSlugNewRepositoryRoute
   TTeamSlugReposNameRoute: typeof TTeamSlugReposNameRoute
   TTeamSlugSessionsSessionIdRoute: typeof TTeamSlugSessionsSessionIdRoute
   TTeamSlugAppsIndexRoute: typeof TTeamSlugAppsIndexRoute
@@ -3915,6 +4038,7 @@ const TTeamSlugRouteRouteChildren: TTeamSlugRouteRouteChildren = {
   TTeamSlugNewAgentRoute: TTeamSlugNewAgentRoute,
   TTeamSlugNewAppRoute: TTeamSlugNewAppRoute,
   TTeamSlugNewBoardRoute: TTeamSlugNewBoardRoute,
+  TTeamSlugNewRepositoryRoute: TTeamSlugNewRepositoryRoute,
   TTeamSlugReposNameRoute: TTeamSlugReposNameRoute,
   TTeamSlugSessionsSessionIdRoute: TTeamSlugSessionsSessionIdRoute,
   TTeamSlugAppsIndexRoute: TTeamSlugAppsIndexRoute,
@@ -3998,12 +4122,15 @@ const rootRouteChildren: RootRouteChildren = {
   ApiShapesIssueSubscribersRoute: ApiShapesIssueSubscribersRoute,
   ApiShapesIssuesRoute: ApiShapesIssuesRoute,
   ApiShapesLabelsRoute: ApiShapesLabelsRoute,
+  ApiShapesMergeTrainEventsRoute: ApiShapesMergeTrainEventsRoute,
+  ApiShapesMergeTrainsRoute: ApiShapesMergeTrainsRoute,
   ApiShapesMessagesRoute: ApiShapesMessagesRoute,
   ApiShapesNotificationsRoute: ApiShapesNotificationsRoute,
   ApiShapesPromptsRoute: ApiShapesPromptsRoute,
   ApiShapesPullRequestChecksRoute: ApiShapesPullRequestChecksRoute,
   ApiShapesPullRequestIssuesRoute: ApiShapesPullRequestIssuesRoute,
   ApiShapesPullRequestsRoute: ApiShapesPullRequestsRoute,
+  ApiShapesRepositoriesRoute: ApiShapesRepositoriesRoute,
   ApiShapesSessionIssuesRoute: ApiShapesSessionIssuesRoute,
   ApiShapesSessionReadsRoute: ApiShapesSessionReadsRoute,
   ApiShapesSessionsRoute: ApiShapesSessionsRoute,
@@ -4040,7 +4167,18 @@ const rootRouteChildren: RootRouteChildren = {
   Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute:
     Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute,
   ApiAppsHooksAppIdNameRoute: ApiAppsHooksAppIdNameRoute,
+  ApiReposRepositoryIdRawRefSplatRoute: ApiReposRepositoryIdRawRefSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.tsx'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

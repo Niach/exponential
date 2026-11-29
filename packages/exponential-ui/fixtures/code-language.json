@@ -1,0 +1,125 @@
+{
+  "$comment": "#EXP-2224: a file path → the CodeBlock language (catalog/code.json `extensions` + `filenames`; src/code.ts codeLanguageForPath, eui-core code::code_language_for_path). A CodeBlock without `language` reads its `title` this way; an explicit `language` always wins (an unknown one = plain, as before).",
+  "cases": [
+    {
+      "path": "src/pack/reader.ts",
+      "expected": "ts"
+    },
+    {
+      "path": "App.TSX",
+      "expected": "tsx"
+    },
+    {
+      "path": "a.d.ts",
+      "expected": "ts"
+    },
+    {
+      "path": "lib/main.go",
+      "expected": "go"
+    },
+    {
+      "path": "Main.java",
+      "expected": "java"
+    },
+    {
+      "path": "src/vm.c",
+      "expected": "c"
+    },
+    {
+      "path": "include/vm.h",
+      "expected": "c"
+    },
+    {
+      "path": "src/vm.cpp",
+      "expected": "cpp"
+    },
+    {
+      "path": "Program.cs",
+      "expected": "csharp"
+    },
+    {
+      "path": "app/models/user.rb",
+      "expected": "ruby"
+    },
+    {
+      "path": "index.php",
+      "expected": "php"
+    },
+    {
+      "path": "init.lua",
+      "expected": "lua"
+    },
+    {
+      "path": "styles/app.scss",
+      "expected": "scss"
+    },
+    {
+      "path": "pom.xml",
+      "expected": "xml"
+    },
+    {
+      "path": "Cargo.toml",
+      "expected": "toml"
+    },
+    {
+      "path": "Dockerfile",
+      "expected": "dockerfile"
+    },
+    {
+      "path": "docker/Dockerfile.dev",
+      "expected": "dockerfile"
+    },
+    {
+      "path": "Containerfile",
+      "expected": "dockerfile"
+    },
+    {
+      "path": "fix.patch",
+      "expected": "diff"
+    },
+    {
+      "path": "Makefile",
+      "expected": "bash"
+    },
+    {
+      "path": ".bashrc",
+      "expected": "bash"
+    },
+    {
+      "path": ".eslintrc.json",
+      "expected": "json"
+    },
+    {
+      "path": "C:\\repo\\src\\lib.rs",
+      "expected": "rust"
+    },
+    {
+      "path": "README.md",
+      "expected": "markdown"
+    },
+    {
+      "path": "LICENSE",
+      "expected": "plain"
+    },
+    {
+      "path": ".gitignore",
+      "expected": "plain"
+    },
+    {
+      "path": "archive.tar.gz",
+      "expected": "plain"
+    },
+    {
+      "path": "notes.",
+      "expected": "plain"
+    },
+    {
+      "path": "",
+      "expected": "plain"
+    },
+    {
+      "path": "src/",
+      "expected": "plain"
+    }
+  ]
+}

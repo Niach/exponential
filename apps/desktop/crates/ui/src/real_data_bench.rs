@@ -50,7 +50,7 @@ impl std::fmt::Display for Stats {
 }
 
 /// The newest `n` ids of `table` (by `order`), as a delta would carry them.
-fn recent_ids(db: &std::path::Path, table: &str, order: &str, n: usize) -> Vec<String> {
+pub(crate) fn recent_ids(db: &std::path::Path, table: &str, order: &str, n: usize) -> Vec<String> {
     let store = sync::store::ShapeStore::open(db).expect("the copy");
     let spec = sync::shapes::shape_by_name(table).expect("a shape");
     let mut rows = store.read_all(spec).expect("rows");

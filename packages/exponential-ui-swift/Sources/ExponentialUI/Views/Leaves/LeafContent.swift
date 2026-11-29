@@ -77,6 +77,11 @@ struct LeafContent: View {
             Color.clear
         case ("Chart", _):
             ChartLeaf(cx: cx)
+        // #EXP-2204: the CI leaves (CiLeaves.swift).
+        case ("LogLines", _):
+            LogLinesLeaf(cx: cx)
+        case ("JobGraph", _):
+            JobGraphLeaf(cx: cx)
         case ("TreeGuides", _):
             TreeGuidesLeaf(cx: cx)
         case ("Unknown", _):
@@ -281,10 +286,10 @@ struct TextLeaf: View {
     }
 
     /// The lines a text leaf draws (gpui `text_lines`).
-    static func shown(_ text: String, _ ts: TextStyle, width: CGFloat, clamp: Int?) -> [String] {
+    static func shown(_ text: String, _ ts: TextStyle, width: CGFloat, clamp: Int?, anywhere: Bool = false) -> [String] {
         let clamp = clamp.flatMap { $0 > 0 ? $0 : nil }
         if clamp == 1 { return [text.replacingOccurrences(of: "\n", with: " ")] }
-        let lines = TextShaper.lines(text, ts, wrap: max(width, 1))
+        let lines = TextShaper.lines(text, ts, wrap: max(width, 1), anywhere: anywhere)
         guard let n = clamp, lines.count > n else { return lines }
         return Array(lines[..<(n - 1)]) + [lines[(n - 1)...].joined(separator: " ")]
     }

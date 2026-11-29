@@ -24,7 +24,7 @@
 //! bind: `/time` + `/date` + `/dateText` (local), `/windows` (the active workspace's
 //! windows over ede-protocol: id, title, app, focused, minimized), `/shell`
 //! (the model: taskbar buttons, workspaces, the start menu's categories
-//! and apps, chat, Alt-Tab; #EDE-65: `/shell/chats`, the rail's chats), `/apps` + `/query` (the launcher), `/switcher`
+//! and apps, Alt-Tab), `/apps` + `/query` (the launcher), `/switcher`
 //! (Alt+Tab with thumbnails), `/previews` (a taskbar group's windows with
 //! thumbnails), `/osd`, `/notifications` (#EDE-65: with the accounts'
 //! unread inbox merged in), `/needsYou`, `/tray` (#EDE-252: each item's dbusmenu as Menu `items`),
@@ -39,15 +39,17 @@
 //! `ede_needs_you_open {id}` (#EDE-65: both hand off to the Exponential app),
 //! `ede_tray {service, refresh?}`, `ede_tray_menu {service, id}`, `ede_panel_menu {value}`
 //! (#EDE-252: the start button's and the clock's context menus), `ede_open_document
-//! {name, page?}` (#EDE-214: Settings on `page`; open popups close),
+//! {name, page?}` (#EDE-214: Settings on `page`, #EDE-273 `~/settings/<page>`; open popups close),
 //! `ede_close_document {name}`, `ede_service {domain, action,
 //! args}`, `ede_output {name, mode?, scale?}`, `ede_config {…}`, `ede_settings
-//! {page, key, value}` (#EDE-47: the pages `/pages` feeds), and the
+//! {page, key, value}` (#EDE-47: the pages `/pages` feeds), `ede_settings_nav
+//! {action, module?, query?, target?}` (#EDE-273: System Settings' grid,
+//! search and modules, `system_settings.rs`), and the
 //! shell model's: `ede_pin {app}` / `ede_unpin {app}`,
 //! `ede_taskbar {app}` (Mint's click), `ede_taskbar_scroll {app, direction}`,
 //! `ede_previews {app|null}` (the hover previews), `ede_start_menu {open?,
-//! query?, category?}`, `ede_chat` (toggle; #EDE-65: `{sessionId}`
-//! opens a chat of the rail), `ede_workspace {index}`; #EDE-65: `ede_issue
+//! query?, category?}`, `ede_chat` (#EDE-239: opens the Assistant, the
+//! Exponential app's one window), `ede_workspace {index}`; #EDE-65: `ede_issue
 //! {identifier, source, sourceId}` (a start-menu issue, opened in the
 //! Exponential app on its team or Local desktop); #EDE-56: `ede_switcher {action:
 //! pick|new|share|connect, kind?, id?}` (the Local desktops and the connected
@@ -56,60 +58,68 @@
 //! `/accounts`; `exponential-shell connect <url>` is the scheme handler's
 //! command, forwarding the browser's callback to the running shell);
 //! #EDE-57: `ede_share {action: start|run|cancel, name?, account?}` (Share a
-//! Local desktop as a team: `/sharing`); #EDE-58: `ede_chat {action: send,
-//! text}` (the desktop's own agent on a Local desktop: `/chatting`);
+//! Local desktop as a team: `/sharing`);
 //! #EXP-2024: `/spaces` (the machine's agent spaces: the taskbar's Agent
 //! spaces button and list) and `/spaceView` (the ONE pinned view),
 //! `ede_space {session | null, size?}` (pins a session's view, sizes it,
-//! or unpins) and `ede_space_close {space}` (ends a space, not its session).
+//! or unpins) and `ede_space_close {space}` (ends a space, not its session);
+//! #EDE-266: `/cuTray` (the taskbar's computer-use status icon and its
+//! popup, cu-tray.express: uicore spaces.json `tray` over the holder's
+//! `sessions`) and `ede_cu {action, space?}` (select, watch, unwatch,
+//! pause, resume, takeOver, handBack, stop: the compositor's `control_space`
+//! and `destroy_space` on the capture loop's connection);
+//! #EDE-267: `/voice` (the holder's Voice tray board: the taskbar's Voice
+//! status icon and voice-tray.express) and `ede_voice {action, item?}`
+//! (call, mute, end, menu: the holder's `voice-act`; chat: the Assistant).
 //!
 //! `exponential-shell [--windowed] [--popup] [--open <document>] [--exit-after <ms>]`
 //!   --windowed    normal windows instead of layer surfaces (macOS, any desktop)
 //!   --popup NAME  open a popup document right away (the goldens; `all` = every one)
 //!   --open NAME   open an on-demand layer document right away (the goldens)
 //!   --exit-after  quit after this many milliseconds (the headless check)
-//! `EDE_SHELL_DEMO=1` feeds fixed sample data (apps, windows, chats) instead
+//! `EDE_SHELL_DEMO=1` feeds fixed sample data (apps, windows) instead
 //! of the machine's, so a golden never depends on what is installed. Since
-//! #EDE-65 the sidebar is the IDE's 56 px icon rail for good (no 272 px
-//! column, no toggle): the chats only, standing on the taskbar, which holds
-//! the start, chat and new-issue buttons; a chat of the rail opens in eDE's
-//! chat (`exponential://session/<id>` only when the team's chat cannot),
-//! `ede_launch {new: issue}` hands off (`exponential://new-issue`);
+//! #EDE-238 the sidebar is never drawn (the start menu's tree is the
+//! navigation); the taskbar holds the start, Assistant and new-issue
+//! buttons, `ede_launch {new: issue}` hands off (`exponential://new-issue`);
 //! `EDE_SHELL_DEMO_TRAY=1` adds the demo's inbox entries and Needs you;
+//! `EDE_SHELL_DEMO_KEYBOARD=1|open` two keyboard layouts (#EDE-253: the
+//! keyboard applet, `open` with its menu open); the demo's window menu
+//! (`--open window-menu`) is the Terminal's.
+//! `EDE_SHELL_DEMO_TASKBAR_MENU=<app>` that taskbar group's menu open (#EDE-254).
 //! `EDE_SHELL_DEMO_SPACES=list|view` three sample agent spaces, their list
 //! open or the first one's view pinned (#EXP-2024).
 
 mod accounts;
-mod chat;
-mod chat_express;
-mod chat_files;
-mod chat_rows;
 mod captures;
-mod chats;
-mod cli_setup;
 mod engine;
 mod holder_windows;
+mod holder_feeds;
+mod voice_tray;
 mod issues;
 mod assets;
 mod connect;
 mod session_account;
 mod control;
 mod dbus;
+mod display_confirm;
 mod inbox;
-mod local_runs;
 mod off_loop;
 mod settings;
 mod settings_pages;
+mod system_settings;
 mod share;
 mod sealed;
 mod spaces;
 mod screenshot;
+mod sessions_area;
 mod start_menu;
+mod taskbar_menu;
 mod system;
-mod team_chat;
 mod thumbs;
 mod tray_icon;
 mod window_icons;
+mod window_menu;
 
 use std::{
     cell::RefCell,
@@ -309,6 +319,25 @@ impl Notifications {
 /// What the hosted-popups hook reports: a document's hosted layers.
 type HostedReport = (String, Vec<Layer>);
 
+/// #EDE-257: grouped-window-list's hover menu opens only over a button
+/// with windows (menus.js HoverMenuController.open: a pinned app without
+/// one shows no thumbnails): a `previews.<key>` Popover of a windowless
+/// button is never put up (after a holder restart, a hover before its
+/// windows were back showed an empty box). Its windows arriving while the
+/// pointer stays lay it out again, and the next report opens it.
+fn without_windowless_previews(model: &uicore_model::ShellState, layers: Vec<Layer>) -> Vec<Layer> {
+    layers
+        .into_iter()
+        .filter(|l| !(l.hosted && l.kind == "Popover" && l.owner.strip_prefix("previews.").is_some_and(|key| uicore_model::button_windows(model, &instance_key(key)).1.is_empty())))
+        .collect()
+}
+
+/// A template instance's key from its id segment (eui-core's
+/// `instance_segment`: `.` as `~1`, `~` as `~0`).
+fn instance_key(segment: &str) -> String {
+    segment.replace("~1", ".").replace("~0", "~")
+}
+
 /// The last of each surface's hosted-popup reports, in arrival order of
 /// those last ones.
 /// #EDE-252: the hover previews (`previews…` Popovers) open while a Menu
@@ -338,8 +367,6 @@ struct Shell {
     feed: Feed,
     /// The shell model (#EDE-50): the taskbar, the start menu, Alt-Tab.
     model: ShellState,
-    /// #EDE-65: the rail's chats (the current team's or Local desktop's).
-    chats: Vec<uicore_model::chats::ChatInput>,
     ede: Option<ede_protocol::Client>,
     /// The installed applications, scanned at start (the launcher, the start menu).
     apps: Vec<apps::App>,
@@ -353,6 +380,10 @@ struct Shell {
     thumbnails: HashMap<String, String>,
     /// #EDE-237: what the Exponential app's windows are (the holder's pages).
     holder_windows: holder_windows::HolderWindows,
+    /// #EDE-258: what the start menu navigates (the holder's tree, recents, Assistant).
+    holder_feeds: holder_feeds::HolderFeeds,
+    /// #EDE-258: the machine's Local desktops with their boards (the tree's Local node).
+    local_tree: Vec<uicore_model::StartMenuLocalRow>,
     /// #EXP-2024: THE capture loop's plan and asks (`captures.rs`): the
     /// windows and agent spaces it photographs, derived from what is open.
     captures: Arc<captures::Shared>,
@@ -362,6 +393,12 @@ struct Shell {
     locked: bool,
     /// The first person output's x, y, width, height (a fullscreen window over it covers the view).
     first_output: Option<(i32, i32, i32, i32)>,
+    /// #EDE-250: a Display page change waiting for Keep.
+    display_confirm: display_confirm::Confirm,
+    /// #EDE-255: since when each urgent button (by its key) asks for
+    /// attention (it flashes, shell.json's urgentLit), and a flash tick runs.
+    urgent_since: HashMap<String, Instant>,
+    flash_ticking: bool,
     /// #EDE-225: every person output's x, y, width, height: the switcher
     /// opens on the one with the focused window.
     person_outputs: Vec<(i32, i32, i32, i32)>,
@@ -370,11 +407,13 @@ struct Shell {
     layers_opened: HashMap<String, u64>,
     /// The OSD closes when this passes.
     osd_until: Option<Instant>,
+    /// #EDE-253: the window menu open now (or last), from `window.menu`.
+    window_menu: Option<ede_protocol::WindowMenu>,
     /// #EDE-89: when each popup document last opened (epoch ms, the clock of
     /// the compositor's event stamps).
     popups_opened: HashMap<String, i64>,
     /// #EDE-168: the height each open taskbar popup was drawn to fit in.
-    popup_rooms: HashMap<String, u32>,
+    popup_rooms: HashMap<String, (u32, u32)>,
     /// Bumped by every fresh Alt+Tab: a delay timer of an earlier one shows nothing.
     switcher_generation: u64,
     notifications: Notifications,
@@ -383,11 +422,6 @@ struct Shell {
     /// #EDE-141: the tray's read of the accounts' stores runs off the main
     /// loop, one at a time; a refresh asked for meanwhile runs after it.
     tray_gate: off_loop::Gate,
-    /// #EDE-204: the rail's read on a delta, likewise.
-    chats_gate: off_loop::Gate,
-    /// Bumped by every read of the rail on the main loop (a pick, the
-    /// start): a read off the loop that started before it is dropped.
-    chats_epoch: u64,
     /// When the shell started (epoch ms): only inbox entries since then toast.
     started_ms: i64,
     /// `EDE_SHELL_DEMO`: the sample data, nothing leaves the shell.
@@ -411,44 +445,6 @@ struct Shell {
     /// A team to make current once the account's teams shape carries it
     /// (#EDE-223: or the signed-in account's first team).
     pending_pick: accounts::Pending,
-    /// #EDE-58: the chat on the current Local desktop (its agent runs).
-    chat_local: Option<local_runs::LocalChat>,
-    /// EXP-1513: the chat's Claude Code setup (install + its own sign-in)
-    /// and the running one's steps.
-    chat_setup: cli_setup::Step,
-    chat_setup_rx: Option<flume::Receiver<cli_setup::Step>>,
-    /// #EDE-65: the current Local desktop's store changes (its chats).
-    local_sessions: Option<flume::Receiver<elocal::LocalDelta>>,
-    /// #EDE-65 lane I: the agent picked on the chat's home.
-    chat_agent: Option<String>,
-    /// The composer's text as it last reported it (the `/` menu reads it).
-    chat_draft: String,
-    /// #EDE-129: find in chat while its bar is open.
-    chat_find: Option<ChatFind>,
-    /// #EDE-65 lane L: the composer's staged attachments (`/chatFiles`).
-    chat_files: chat_files::ChatFiles,
-    /// A send is uploading its attachments (a second one waits).
-    chat_uploading: bool,
-    /// The open session's CLI (`claude` | `codex`); `None` on the home.
-    chat_cli: Option<String>,
-    /// The current team's or Local desktop's prompts (the `/` menu's second group).
-    chat_prompts: Vec<domain::rows::PromptRow>,
-    /// Who `@` can name in the current chat.
-    chat_members: Vec<chat::Member>,
-    /// The draft a pick closed the menu on (it stays shut for it, the IDE's rule).
-    chat_menu_dismissed: Option<String>,
-    /// The `/chatMenu` as drawn, and its highlighted row (the keys move it).
-    chat_menu: Value,
-    chat_menu_selected: usize,
-    /// The chat on a team: its account, team and open session.
-    chat_team: Option<team_chat::TeamChat>,
-    /// #EDE-141: the team chat's rows (its account's), opened with the
-    /// app's keyring, moved by the sync's deltas.
-    chat_rows: Option<chat_rows::ChatRows>,
-    /// The team's agents' glyphs (the hosts paint `ide:agent:<id>` from it).
-    chat_glyphs: AgentGlyphs,
-    /// The chat document's literal composer props (placeholder, busy) as drawn.
-    chat_composer: Value,
     /// #VAPP-273: the apps on the Engine (their windows and widgets).
     engine: Option<engine::SharedEngine>,
     /// #EDE-141: the desktop agent's seats on the running apps: replaced at
@@ -475,6 +471,8 @@ struct Shell {
     /// open): the same change again (the zone picker's close re-fires the
     /// zone it just picked) waits for that one instead of asking twice.
     time_changes: Vec<settings_pages::TimeChange>,
+    /// #EDE-273: System Settings' place (the grid or a module, the search).
+    settings_nav: system_settings::Nav,
     /// Watches while the shell lives (dropping it ends the hot reload).
     _watcher: ede_ui::Watcher,
 }
@@ -492,11 +490,7 @@ struct Host {
     /// The hosted-popups hook fires inside a view update, while the shell
     /// may be borrowed: it reports over its own channel, never through the shell.
     hosted_tx: mpsc::Sender<HostedReport>,
-    /// The agents' glyphs the chat's icons name (shared with the shell).
-    glyphs: AgentGlyphs,
 }
-
-type AgentGlyphs = Rc<RefCell<HashMap<String, team_chat::AgentGlyph>>>;
 
 /// Does `document`'s header list `function`? (Tier C: a document grants no
 /// privileges; `exponential-ui` refuses such a document already, this is the
@@ -554,69 +548,15 @@ fn drawn(doc: &mut Document) {
     }
 }
 
-/// THE sender avatar disc around its glyph (the IDE's `agent_avatar`).
-fn avatar_disc(inner: gpui::AnyElement, size: f32) -> gpui::AnyElement {
-    use gpui::{prelude::*, px};
-    gpui::div().flex_shrink_0().size(px(size)).rounded_full().overflow_hidden().flex().items_center().justify_center().bg(gpui::rgba(AVATAR_DISC)).child(inner).into_any_element()
-}
-
-/// An icon of the embedded set by its concept or Lucide name.
-fn plain_icon(name: &str, size: f32, color: gpui::Hsla) -> Option<gpui::AnyElement> {
-    use gpui::{prelude::*, px};
-    Some(gpui::svg().path(assets::icon_path(name)?).size(px(size)).text_color(color).into_any_element())
-}
-
-/// THE sender avatar's side (transcript-grouping.json `layout.avatar`).
-const SENDER_AVATAR: f32 = 32.0;
-
-/// The sender avatar's (disc, glyph) px: the IDE's `agent_avatar` at
-/// [`SENDER_AVATAR`] (32 → 18).
-fn avatar_sizes() -> (f32, f32) {
-    (SENDER_AVATAR, (SENDER_AVATAR / 2.0 + 2.0).round())
-}
-
-/// The sender avatar's disc: the exponential theme's dark `secondary`
-/// (#ffffff0f, the IDE's `cx.theme().secondary`).
-const AVATAR_DISC: u32 = 0xffffff0f;
-
 impl HostPlugin for Host {
     fn icon(&self, name: &str) -> Option<gpui::SharedString> {
         assets::icon_path(name)
     }
 
-    /// #EDE-65 lane O: an image pasted into a chat composer stages like a
-    /// picked file (its `attach` event follows, carrying {files}).
-    fn on_upload(&self, event: &eui_gpui::host::UploadEvent, cx: &mut App) {
-        if !matches!(event.component_id.as_str(), "chat_composer" | "chat_home_composer") || !allowed(&self.shell.borrow(), &event.surface_id, "ede_chat") {
-            return;
-        }
-        let (shell, paths, field) = (self.shell.clone(), event.paths.clone(), event.component_id.clone());
-        cx.defer(move |cx| chat_stage(&shell, &field, &paths, cx));
-    }
-
-    /// #EDE-65: the rail's glyphs as the IDE paints them (the agent's mark,
-    /// its count badge or working dot), and lane I: a team agent's icon in its colour by the IDE
-    /// rail's own name (`ide:agent:<id>`, its `shell_regions` glyphs), which
-    /// the host owns and paints from its glyph map.
-    fn icon_element(&self, name: &str, size: f32, color: gpui::Hsla, _cx: &App) -> Option<gpui::AnyElement> {
-        use gpui::{prelude::*, px, svg};
-        // #EDE-65 lane O: THE sender avatar (the IDE's `agent_avatar`): the
-        // inner icon on the secondary disc, 32 → an 18 px glyph.
-        if let Some(inner) = name.strip_prefix(chat::AVATAR_ICON_PREFIX) {
-            // genUI hands an Icon's `size` enum (16), never its 32 px box:
-            // the disc is the IDE's fixed sender size.
-            let (size, glyph) = avatar_sizes();
-            // A host glyph (an agent's own), else a plain icon (the
-            // Assistant's brand mark, the session and person glyphs).
-            let inner = self.icon_element(inner, glyph, color, _cx).or_else(|| plain_icon(inner, glyph, color))?;
-            return Some(avatar_disc(inner, size));
-        }
-        let glyph = self.glyphs.try_borrow().ok().and_then(|g| g.get(name).cloned());
-        if let Some(glyph) = glyph {
-            let path = assets::icon_path(&glyph.icon)?;
-            return Some(svg().path(path).size(px(size)).text_color(gpui::rgb(glyph.color)).into_any_element());
-        }
-        uicore_gpui::glyphs::paint(name, size, color, &assets::icon_path, _cx)
+    /// #EDE-65: the glyphs as the IDE paints them (an agent's mark, its
+    /// count badge or working dot).
+    fn icon_element(&self, name: &str, size: f32, color: gpui::Hsla, cx: &App) -> Option<gpui::AnyElement> {
+        uicore_gpui::glyphs::paint(name, size, color, &assets::icon_path, cx)
     }
 
     fn on_action(&self, event: &ActionEvent, cx: &mut App) {
@@ -627,52 +567,26 @@ impl HostPlugin for Host {
             return;
         }
         tracing::info!(surface = %event.surface_id, component = %event.component_id, name = %event.name, context = %event.context, "action");
+        // A Menu's pick: its function with the picked value (window_menu::MENU_PICKS).
+        if let Some(args) = window_menu::menu_pick_args(&event.name, &event.context) {
+            let call = FunctionCallEvent { surface_id: event.surface_id.clone(), component_id: event.component_id.clone(), name: event.name.clone(), args };
+            self.on_function_call(&call, cx);
+            return;
+        }
+        // #EDE-255: the taskbar List's `move` {id, before | after} is an
+        // event: its payload reaches the context, the function takes it.
+        if event.name == "ede_taskbar_move" {
+            let call = FunctionCallEvent { surface_id: event.surface_id.clone(), component_id: event.component_id.clone(), name: event.name.clone(), args: event.context.clone() };
+            self.on_function_call(&call, cx);
+            return;
+        }
         // The view is mid-update while it dispatches; a popup reads its
         // painted bounds, so that waits for the update to end.
-        // The composer's menu keys ride an event: genUI hands an event's
-        // payload ({key}) to its context, never to a function's args.
-        if event.name == "ede_chat" && event.context["action"] == "key" && allowed(&self.shell.borrow(), &event.surface_id, "ede_chat") {
-            let (shell, key) = (self.shell.clone(), event.context["key"].as_str().unwrap_or("").to_string());
-            cx.defer(move |cx| chat_menu_key(&shell, &key, cx));
-            return;
-        }
-        // #EDE-65 lane O: the composer's attach is an event: a pasted
-        // image's carries its {files} (already staged through `on_upload`),
-        // a bare one opens the chooser.
-        if event.name == "ede_chat" && event.context["action"] == "attach" && allowed(&self.shell.borrow(), &event.surface_id, "ede_chat") {
-            if event.context.get("files").is_none_or(Value::is_null) {
-                let shell = self.shell.clone();
-                cx.defer(move |cx| chat_attach(&shell, cx));
-            }
-            return;
-        }
-        // #EDE-65 lane O: the "+" Menu's pick (an event: its context carries the value).
-        if event.name == "ede_chat" && event.context["action"] == "plus" && allowed(&self.shell.borrow(), &event.surface_id, "ede_chat") {
-            let (shell, value) = (self.shell.clone(), event.context["value"].as_str().unwrap_or("").to_string());
-            cx.defer(move |cx| match uicore_model::chat::plus_pick(&value) {
-                (chat::PLUS_ADD_FILE, None) => chat_attach(&shell, cx),
-                (chat::PLUS_PROMPTS, Some(id)) => chat_load_prompt(&shell, id, cx),
-                other => tracing::warn!(?other, "a + row eDE does not serve"),
-            });
-            return;
-        }
         // #EDE-226: the sign-out dialog's answer is an event (a function
         // call there would replace the dialog's own close).
         if event.name == "ede_account" && event.context["action"] == "sign-out" && allowed(&self.shell.borrow(), &event.surface_id, "ede_account") {
             let shell = self.shell.clone();
             cx.defer(move |cx| account_sign_out(&shell, cx));
-            return;
-        }
-        // Lane Q: a chat card's Embed bubbles its inner events as
-        // {name, context, userMessage?} over the row's {action: card,
-        // messageId} (#EXP-2104: the userMessage is the reply's body).
-        if event.name == "ede_chat" && event.context["action"] == "card" && allowed(&self.shell.borrow(), &event.surface_id, "ede_chat") {
-            let shell = self.shell.clone();
-            let context = event.context.clone();
-            cx.defer(move |cx| {
-                let message_id = context["messageId"].as_str().unwrap_or("");
-                chat_card(&shell, message_id, &context, cx);
-            });
             return;
         }
         // #EDE-247: a tray item's middle or right button or wheel step
@@ -688,11 +602,24 @@ impl HostPlugin for Host {
             }
             return;
         }
+        // #EDE-254: a group button's middle button (Box auxPress {button}):
+        // grouped-window-list's default closes the last focused window.
+        if event.name == "ede_taskbar_input" && allowed(&self.shell.borrow(), &event.surface_id, "ede_taskbar_input") {
+            if let (Some(key), Some("middle")) = (button_key(&event.context), event.context["button"].as_str()) {
+                let close = uicore_model::taskbar_middle(&self.shell.borrow().model, key);
+                if let Some(uicore_model::TaskbarMiddle::Close { id }) = close {
+                    if let Ok(id) = ede_protocol::WindowId::new(&id) {
+                        with_ede(&self.shell, |ede| ede.close_window(id));
+                    }
+                }
+            }
+            return;
+        }
         // #EDE-75: the hover previews' change is an event: its {open} reaches
         // a context, never a function's args, and a close ends the thumbnails.
         if event.name == "ede_previews" && allowed(&self.shell.borrow(), &event.surface_id, "ede_previews") {
             let shell = self.shell.clone();
-            let app = event.context["app"].as_str().map(String::from);
+            let app = button_key(&event.context).map(String::from);
             let open = event.context["open"].as_bool().unwrap_or(app.is_some());
             cx.defer(move |cx| previews_changed(&shell, app, open, cx));
             return;
@@ -739,6 +666,10 @@ impl HostPlugin for Host {
                                 engine::open_window(&engine, &app, cx);
                             }
                         });
+                    } else if app.trim_end_matches(".desktop") == system_settings::APP_ID {
+                        // #EDE-273: System Settings is the shell's own window.
+                        let s = self.shell.clone();
+                        cx.defer(move |cx| settings_show(&s, cx));
                     } else if app.trim_end_matches(".desktop") == HISTORY_APP {
                         // The shell's own Version history (#EDE-53): a document, not a process.
                         let s = self.shell.clone();
@@ -848,6 +779,18 @@ impl HostPlugin for Host {
                 }
             }
             "ede_notify_clear" => cx.defer(move |cx| notifications_clear(&shell, cx)),
+            // #EDE-239: the session area's applet menu and its panel's presses (the holder does them over the bus).
+            "ede_sessions" => {
+                if let Some(press) = sessions_area::press(args) {
+                    cx.defer(move |cx| {
+                        let token = matches!(press, sessions_area::Press::Menu(_) | sessions_area::Press::Open(_)).then(|| start_menu_token(&shell)).flatten();
+                        if token.is_some() {
+                            close(&shell, "sessions-panel", cx);
+                        }
+                        sessions_area::send(press, token);
+                    });
+                }
+            }
             "ede_needs_you_open" => {
                 if let Some(key) = args.get("id").and_then(Value::as_str).map(String::from) {
                     cx.defer(move |cx| needs_you_open(&shell, &key, cx));
@@ -868,6 +811,18 @@ impl HostPlugin for Host {
                     cx.defer(move |cx| panel_menu(&shell, &value, cx));
                 }
             }
+            // #EDE-253: a pick of the window menu (or its close, `dismiss`).
+            "ede_window_menu" => {
+                if let Some(value) = args.get("value").and_then(Value::as_str).map(String::from) {
+                    cx.defer(move |cx| window_menu_pick(&shell, &value, cx));
+                }
+            }
+            // #EDE-253: the keyboard applet's menu: a layout's index, or `settings`.
+            "ede_keyboard_layout" => {
+                if let Some(value) = args.get("value").and_then(Value::as_str).map(String::from) {
+                    cx.defer(move |cx| keyboard_pick(&shell, &value, cx));
+                }
+            }
             "ede_open_document" | "ede_close_document" => {
                 if let Some(doc) = args.get("name").and_then(Value::as_str).map(String::from) {
                     let open_it = name == "ede_open_document";
@@ -886,6 +841,7 @@ impl HostPlugin for Host {
                             dispatch(&shell, ShellEvent::StartMenuClose, cx);
                             match page.as_deref() {
                                 Some(page) if doc == "settings" => settings_open_page(&shell, page, cx),
+                                None if doc == "settings" => settings_show(&shell, cx),
                                 _ => {
                                     open_on_demand(&shell, &doc, cx);
                                     refresh(&shell, cx);
@@ -897,6 +853,12 @@ impl HostPlugin for Host {
                     });
                 }
             }
+            // #EDE-273: System Settings' navigation (a tile, back, the search, Enter).
+            "ede_settings_nav" => {
+                if let Some(event) = system_settings::event_of(args) {
+                    cx.defer(move |cx| settings_step(&shell, event, false, cx));
+                }
+            }
             "ede_service" => {
                 let (domain, action) = (args.get("domain").and_then(Value::as_str).map(String::from), args.get("action").and_then(Value::as_str).map(String::from));
                 if let (Some(domain), Some(action)) = (domain, action) {
@@ -905,18 +867,47 @@ impl HostPlugin for Host {
                 }
             }
             "ede_output" => {
-                if let Some(output) = args.get("name").and_then(Value::as_str).map(String::from) {
-                    let mode = args.get("mode").and_then(Value::as_str).map(String::from);
-                    let scale = args.get("scale").and_then(|s| s.as_f64().or_else(|| s.as_str().and_then(|t| t.parse().ok())));
-                    with_ede(&self.shell, |ede| ede.set_output(&output, mode.as_deref(), scale, None));
-                    if let Err(e) = settings::persist_output(&output, mode.as_deref(), scale) {
-                        tracing::warn!("compositor.toml: {e}");
+                // #EDE-250: a change applies at once and is written only once
+                // kept; Revert, or no answer within 15 s, goes back.
+                match args.get("action").and_then(Value::as_str) {
+                    Some("keep") => {
+                        let kept = self.shell.borrow_mut().display_confirm.keep();
+                        if let Some((name, setting)) = kept {
+                            persist_display(&name, &setting);
+                        }
                     }
-                    cx.defer(move |cx| {
-                        outputs_refresh(&shell);
-                        refresh(&shell, cx);
-                    });
+                    Some("revert") => {
+                        let back = self.shell.borrow_mut().display_confirm.revert();
+                        if let Some((name, setting)) = back {
+                            with_ede(&self.shell, |ede| ede.set_output(&name, setting.mode.as_deref(), setting.scale, None));
+                        }
+                    }
+                    _ => {
+                        if let Some(output) = args.get("name").and_then(Value::as_str).map(String::from) {
+                            let mode = args.get("mode").and_then(Value::as_str).map(String::from);
+                            let scale = args.get("scale").and_then(|s| s.as_f64().or_else(|| s.as_str().and_then(|t| t.parse().ok())));
+                            let current = current_output_setting(&self.shell.borrow(), &output);
+                            // A Select fires `change` as it opens (the value it has):
+                            // no change, no question.
+                            let same_mode = mode.is_none() || mode == current.mode;
+                            let same_scale = scale.is_none_or(|s| current.scale.is_some_and(|c| (c - s).abs() < 0.001));
+                            if !(same_mode && same_scale) {
+                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale });
+                                let display_confirm::Step::Apply { name, after, persist } = step;
+                                if let Some((other, setting)) = persist {
+                                    persist_display(&other, &setting);
+                                }
+                                with_ede(&self.shell, |ede| ede.set_output(&name, after.mode.as_deref(), after.scale, None));
+                                let generation = self.shell.borrow().display_confirm.generation();
+                                display_countdown(&shell, generation, cx);
+                            }
+                        }
+                    }
                 }
+                cx.defer(move |cx| {
+                    outputs_refresh_relayout(&shell, cx);
+                    refresh(&shell, cx);
+                });
             }
             "ede_config" => {
                 match settings::persist_config(args) {
@@ -931,6 +922,8 @@ impl HostPlugin for Host {
                 }
                 cx.defer(move |cx| {
                     shell.borrow_mut().feed.set("/config", settings::config_json());
+                    // #EDE-250: the scale steps follow "Fractional scaling".
+                    outputs_refresh(&shell);
                     refresh(&shell, cx);
                 });
             }
@@ -958,12 +951,12 @@ impl HostPlugin for Host {
                 }
             }
             "ede_taskbar" => {
-                if let Some(app) = args.get("app").and_then(Value::as_str).map(String::from) {
-                    cx.defer(move |cx| taskbar_press(&shell, &app, cx));
+                if let Some(key) = button_key(args).map(String::from) {
+                    cx.defer(move |cx| taskbar_press(&shell, &key, cx));
                 }
             }
             "ede_taskbar_scroll" => {
-                let (app, direction) = (args.get("app").and_then(Value::as_str).map(String::from), args.get("direction").and_then(Value::as_str).map(String::from));
+                let (app, direction) = (button_key(args).map(String::from), args.get("direction").and_then(Value::as_str).map(String::from));
                 if let (Some(app), Some(direction)) = (app, direction) {
                     let direction = if direction == "up" { uicore_model::ScrollDirection::Up } else { uicore_model::ScrollDirection::Down };
                     if let Some(TaskbarPress::Focus { id }) = uicore_model::taskbar_scroll(&self.shell.borrow().model, &app, direction) {
@@ -990,6 +983,21 @@ impl HostPlugin for Host {
                     spaces_changed(&shell, cx);
                 });
             }
+            // #EDE-267: the Voice tray's presses: to the holder, Open chat = the Assistant's window.
+            "ede_voice" => match voice_tray::press(args) {
+                Some(voice_tray::Press::Chat) => cx.defer(move |cx| {
+                    close(&shell, voice_tray::POPUP, cx);
+                    assistant_open(&shell, cx);
+                }),
+                Some(voice_tray::Press::Act { action, item }) => voice_tray::act(action, item),
+                None => {}
+            },
+            // #EDE-266: the computer-use tray's presses (spaces.json `tray`).
+            "ede_cu" => {
+                if let Some((press, space)) = spaces::tray_press(args) {
+                    cx.defer(move |cx| cu_press(&shell, press, space, cx));
+                }
+            }
             // #EXP-2024: a row's Close ends that space (never its session), on the capture loop's connection.
             "ede_space_close" => {
                 if let Some(space) = args.get("space").and_then(Value::as_str) {
@@ -998,12 +1006,24 @@ impl HostPlugin for Host {
             }
             "ede_previews" => {
                 // A hover Popover's change as a function (a document from before
-                // #EDE-75, whose `open` never arrives): the event in `on_action` is the factory's.
-                let app = args.get("app").and_then(Value::as_str).map(String::from);
+                // #EDE-75; since #EDE-264 its `open {@path: open}` arrives from the
+                // change's payload): the event in `on_action` is the factory's.
+                let app = button_key(args).map(String::from);
                 let open = args.get("open").and_then(Value::as_bool).unwrap_or(app.is_some());
                 cx.defer(move |cx| previews_changed(&shell, app, open, cx));
             }
             // #EDE-47: the settings pages the shell feeds itself (/pages); a compositor.toml key reloads it.
+            // #EDE-276: Panel › Group windows by application (grouped-window-list's
+            // group-apps), kept in the shell's own file like the pins.
+            "ede_settings" if args.get("page").and_then(Value::as_str) == Some("panel") && args.get("key").and_then(Value::as_str) == Some("grouped") => {
+                if let Some(grouped) = args.get("value").and_then(Value::as_bool) {
+                    cx.defer(move |cx| {
+                        dispatch(&shell, ShellEvent::TaskbarGrouped { grouped }, cx);
+                        settings::persist_shell(json!({"grouped": grouped}));
+                        urgent_flash(&shell, cx);
+                    });
+                }
+            }
             "ede_settings" => match settings_pages::handle(args) {
                 Ok(settings_pages::Handled::Applied { reload }) => {
                     if reload {
@@ -1051,7 +1071,7 @@ impl HostPlugin for Host {
                         refresh(&shell, cx);
                     }
                     Some("share") => {
-                        settings_open_page(&shell, "local-general", cx);
+                        settings_open_page(&shell, "share-desktop", cx);
                         share_start(&shell, cx);
                     }
                     Some(other) => tracing::warn!(action = other, "unknown switcher action"),
@@ -1111,9 +1131,26 @@ impl HostPlugin for Host {
                     refresh(&shell, cx);
                 });
             }
+            // #EDE-255: a button dragged onto another (the List's `move`):
+            // the pinned order is persisted like a pin.
+            "ede_taskbar_move" => {
+                let app = args.get("id").and_then(Value::as_str).map(String::from);
+                let (before, after) = (args.get("before").and_then(Value::as_str).map(String::from), args.get("after").and_then(Value::as_str).map(String::from));
+                if let Some(app) = app {
+                    cx.defer(move |cx| {
+                        let pinned = shell.borrow().model.taskbar.pinned.clone();
+                        dispatch(&shell, ShellEvent::TaskbarMove { key: app, before, after }, cx);
+                        if shell.borrow().model.taskbar.pinned != pinned {
+                            pins_persist(&shell);
+                        }
+                    });
+                }
+            }
             "ede_taskbar_menu" => {
-                let (app, value) = (args.get("app").and_then(Value::as_str).map(String::from), args.get("value").and_then(Value::as_str).map(String::from));
-                if let (Some(app), Some(value)) = (app, value) {
+                let (key, value) = (button_key(args).map(String::from), args.get("value").and_then(Value::as_str).map(String::from));
+                if let (Some(key), Some(value)) = (key, value) {
+                    // #EDE-276: the pin row pins the button's app.
+                    let app = uicore_model::button_windows(&self.shell.borrow().model, &key).0;
                     cx.defer(move |cx| match value.as_str() {
                         // #EDE-252: the menu's "Pinned to the taskbar" checkbox toggles.
                         "pin" if shell.borrow().model.taskbar.pinned.contains(&app) => {
@@ -1128,27 +1165,45 @@ impl HostPlugin for Host {
                             dispatch(&shell, ShellEvent::TaskbarUnpin { app }, cx);
                             pins_persist(&shell);
                         }
-                        "close" => {
-                            let ids: Vec<ede_protocol::WindowId> = shell.borrow().model.windows.iter().filter(|w| w.app == app).filter_map(|w| ede_protocol::WindowId::new(&w.id).ok()).collect();
-                            for id in ids {
-                                with_ede(&shell, |ede| ede.close_window(id));
-                            }
-                        }
-                        other => tracing::warn!(value = other, "unknown taskbar menu entry"),
+                        other => taskbar_menu_pick(&shell, &key, other, cx),
                     });
                 }
             }
             "ede_start_menu" => {
                 let args = args.clone();
-                // #EDE-92: Enter in the search box runs the selected row as a press on it does
+                // #EDE-92: Enter in the search box opens the selected row as a press on it does
                 // (after the box's text, which is deferred just before).
                 if args.get("activate").and_then(Value::as_bool) == Some(true) {
                     let (host, event) = (self.clone(), event.clone());
                     cx.defer(move |cx| {
-                        let selected = host.shell.borrow().feed.get("/shell").and_then(|shell| start_menu::activation(&shell["startMenu"]));
-                        if let Some((name, args)) = selected {
-                            host.on_function_call(&FunctionCallEvent { name: name.to_string(), args, ..event }, cx);
+                        if let Some(target) = start_menu_activate(&host.shell, cx) {
+                            host.start_menu_open(target, &event, cx);
                         }
+                    });
+                    return;
+                }
+                // #EDE-258: a press on a row; the Assistant's composer.
+                if let Some(id) = args.get("open").and_then(Value::as_str).map(String::from) {
+                    let (host, event) = (self.clone(), event.clone());
+                    cx.defer(move |cx| {
+                        let target = host.shell.borrow().feed.get("/shell").and_then(|v| start_menu::row_target(&v["startMenu"]["nav"], &id));
+                        if let Some(target) = target {
+                            host.start_menu_open(target, &event, cx);
+                        }
+                    });
+                    return;
+                }
+                if let Some(text) = args.get("ask").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).map(String::from) {
+                    // #EDE-239: the line lands in the Assistant's one window, which takes the keyboard.
+                    holder_feeds::ask(text, start_menu_token(&shell));
+                    cx.defer(move |cx| {
+                        close(&shell, "start-menu", cx);
+                        dispatch(&shell, ShellEvent::StartMenuClose, cx);
+                    });
+                    let shell = self.shell.clone();
+                    cx.defer(move |cx| {
+                        shell.borrow_mut().feed.set("/shell/startMenu/ask", json!(""));
+                        model_changed(&shell, cx);
                     });
                     return;
                 }
@@ -1184,84 +1239,8 @@ impl HostPlugin for Host {
                     });
                 }
             }
-            "ede_chat" => {
-                let args = args.clone();
-                cx.defer(move |cx| {
-                    let arg = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or("").to_string();
-                    match args.get("action").and_then(Value::as_str) {
-                        // #EDE-65: `{sessionId}` alone = a chat of the rail.
-                        None if !arg("sessionId").is_empty() => rail_chat_open(&shell, &arg("sessionId"), cx),
-                        Some("send") => chat_send(&shell, &arg("text"), cx),
-                        Some("answer") => chat_answer(&shell, &arg("messageId"), &arg("answer"), cx),
-                        Some("pick") => {
-                            shell.borrow_mut().chat_agent = Some(arg("agentId"));
-                            chatting_changed(&shell, cx);
-                        }
-                        Some("open") => chat_open(&shell, Some(&arg("sessionId")), cx),
-                        Some("new") => chat_open(&shell, None, cx),
-                        Some("stop") => chat_stop(&shell, cx),
-                        // EXP-1513: the empty state's Set up Claude Code / Open sign-in.
-                        Some("setup") => chat_setup_start(&shell, cx),
-                        Some("signIn") => {
-                            if let cli_setup::Step::SigningIn { url: Some(url) } = &shell.borrow().chat_setup {
-                                connect::open_url(url);
-                            }
-                        }
-                        Some("attach") => chat_attach(&shell, cx),
-                        Some("unattach") => {
-                            if let Ok(key) = arg("key").parse::<u64>() {
-                                chat_unattach(&shell, key, cx);
-                            }
-                        }
-                        // #EDE-129 (find-in-chat.json): the header's Search in chat, the bar.
-                        Some("findOpen") => {
-                            if shell.borrow().chat_find.is_none() {
-                                shell.borrow_mut().chat_find = Some(ChatFind::default());
-                                shell.borrow_mut().feed.set("/chatFind", json!({"query": ""}));
-                            }
-                            chatting_changed(&shell, cx);
-                            shell.borrow().surfaces.focus_component("chat", "chat_find_input", cx);
-                        }
-                        Some("findClose") => {
-                            shell.borrow_mut().chat_find = None;
-                            chatting_changed(&shell, cx);
-                        }
-                        Some("find") => {
-                            if let Some(find) = shell.borrow_mut().chat_find.as_mut() {
-                                let query = domain::find_in_chat::query(&arg("query"));
-                                if find.query != query {
-                                    *find = ChatFind { query, land: true, ..Default::default() };
-                                }
-                            }
-                            chatting_changed(&shell, cx);
-                        }
-                        Some("findStep") => {
-                            let step = domain::find_in_chat::FindStep::parse(&arg("step")).unwrap_or(domain::find_in_chat::FindStep::Previous);
-                            if let Some(find) = shell.borrow_mut().chat_find.as_mut() {
-                                let index = find.current.as_ref().and_then(|was| find.stops.iter().position(|stop| stop == was));
-                                if let Some(next) = domain::find_in_chat::step(index, find.stops.len(), step) {
-                                    find.current = find.stops.get(next).cloned();
-                                    find.land = true;
-                                }
-                            }
-                            chatting_changed(&shell, cx);
-                        }
-                        Some("draft") => match chat::commit_emoji(&arg("text")) {
-                            // EXP-551: a closed exact `:shortcode:` becomes its emoji at once.
-                            Some(committed) => chat_set_draft(&shell, &committed, cx),
-                            None => {
-                                shell.borrow_mut().chat_draft = arg("text");
-                                chat_menu_changed(&shell);
-                                refresh(&shell, cx);
-                            }
-                        },
-                        Some("slash") => chat_menu_pick(&shell, &arg("insert"), &arg("prompt"), cx),
-                        // The quick replies: eDE feeds none yet.
-                        Some("reply" | "dismissReplies") => {}
-                        _ => chat_toggle(&shell, cx),
-                    }
-                });
-            }
+            // #EDE-239: the taskbar's Assistant: the Exponential app's one window.
+            "ede_chat" => cx.defer(move |cx| assistant_open(&shell, cx)),
             "ede_workspace" => {
                 if let Some(index) = args.get("index").and_then(Value::as_u64) {
                     with_ede(&self.shell, |ede| ede.switch_workspace(index as usize));
@@ -1317,6 +1296,7 @@ fn builtin_apps(demo: bool) -> Vec<apps::App> {
     let files_icon = if demo { None } else { apps::icon_file("system-file-manager").or_else(|| apps::icon_file("folder")) };
     vec![
         apps::App { id: format!("{FILES_APP}.desktop"), name: "Files".into(), comment: "Browse and organize your files".into(), exec: files_exec, exec_url: None, icon: files_icon, keywords: "files nemo file manager folders".into(), categories: vec!["Utility".into(), "System".into()], wm_class: None, steam_app: None },
+        apps::App { id: format!("{}.desktop", system_settings::APP_ID), name: "System Settings".into(), comment: "Control Center".into(), exec: String::new(), exec_url: None, icon: if demo { None } else { apps::icon_file("preferences-system").or_else(|| apps::icon_file("org.gnome.Settings")) }, keywords: "preferences settings control center".into(), categories: vec!["Settings".into(), "System".into()], wm_class: None, steam_app: None },
         apps::App { id: format!("{HISTORY_APP}.desktop"), name: "Version history".into(), comment: "Every edit of the desktop's shell, undo any".into(), exec: String::new(), exec_url: None, icon: None, keywords: "version history git undo shell edits".into(), categories: vec!["Utility".into()], wm_class: None, steam_app: None },
     ]
 }
@@ -1364,17 +1344,106 @@ fn overlays_refresh(shell: &SharedShell) {
 }
 
 /// Launches the desktop entry `app` (its id, with or without `.desktop`).
-/// Opens the Settings window on `page` (the document owns `/settings`
-/// again right after: the feed hands it the page once).
+/// #EDE-273: `~/settings/<module>` (a bare id or an old page id too): the
+/// start menu's search, an applet's link, the panel menu. The window opens
+/// on that module (a Mint tool's module launches the tool instead).
 fn settings_open_page(shell: &SharedShell, page: &str, cx: &mut App) {
-    // #EDE-214: with the page's group of the nav open.
-    let state = settings_pages::state_for(page);
-    shell.borrow_mut().feed.set("/settings", state);
     close(shell, "start-menu", cx);
     dispatch(shell, ShellEvent::StartMenuClose, cx);
-    open_on_demand(shell, "settings", cx);
+    settings_step(shell, uicore_model::settings::SettingsEvent::Link { target: page.to_string() }, true, cx);
+}
+
+/// #EDE-273: System Settings comes up where it was (the grid on its first
+/// open, and after it was closed); a single instance: an open one comes to
+/// the front.
+fn settings_show(shell: &SharedShell, cx: &mut App) {
+    settings_reap(shell);
+    if shell.borrow().surfaces.is_open(system_settings::DOCUMENT) {
+        // A single instance: the open window comes to the front. The
+        // compositor focuses it (a client's own activation without a token
+        // only asks for attention: the taskbar button turned red in the VM).
+        let id = shell.borrow().model.windows.iter().find(|w| w.app == system_settings::APP_ID).map(|w| w.id.clone());
+        match id.and_then(|id| ede_protocol::WindowId::new(&id).ok()) {
+            Some(id) => {
+                with_ede(shell, |ede| ede.focus(id));
+            }
+            None => {
+                shell.borrow().surfaces.activate(system_settings::DOCUMENT, cx);
+            }
+        }
+        settings_focus_search(shell, cx);
+        return;
+    }
+    settings_feed(shell);
+    // The new window takes the keyboard as it maps (the compositor gives a
+    // shell window without a launch token none; the VM showed it behind).
+    {
+        let mut s = shell.borrow_mut();
+        let known: Vec<String> = s.windows.iter().map(|w| w.id.to_string()).collect();
+        s.focus_next.arm(&[system_settings::APP_ID], known, Instant::now());
+    }
+    open_on_demand(shell, system_settings::DOCUMENT, cx);
+    let title = shell.borrow().settings_nav.feed()["title"].as_str().unwrap_or_default().to_string();
+    shell.borrow().surfaces.set_title(system_settings::DOCUMENT, &title, cx);
     refresh(shell, cx);
-    shell.borrow_mut().feed.remove("/settings");
+    settings_focus_search(shell, cx);
+}
+
+/// #EDE-274: on the grid the keyboard is in the search, as cinnamon-settings
+/// has it (the window opening, Back, Alt+Left), after the frame that shows it.
+fn settings_focus_search(shell: &SharedShell, cx: &mut App) {
+    if !shell.borrow().settings_nav.state.module.is_empty() {
+        return;
+    }
+    // The search shows from the next layout on: focus it once that frame is drawn.
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(Duration::from_millis(120)).await;
+        let _ = cx.update(|cx| shell.borrow().surfaces.focus_component(system_settings::DOCUMENT, "search", cx));
+    })
+    .detach();
+}
+
+/// A settings window the person closed from its frame starts on the grid next time.
+fn settings_reap(shell: &SharedShell) {
+    let closed = shell.borrow_mut().surfaces.reap_closed();
+    if closed.iter().any(|n| n == system_settings::DOCUMENT) {
+        shell.borrow_mut().settings_nav.reset();
+    }
+}
+
+fn settings_feed(shell: &SharedShell) {
+    let feed = shell.borrow().settings_nav.feed();
+    shell.borrow_mut().feed.set("/settings", feed);
+}
+
+/// #EDE-273: one step of the window (a tile, back, the search, Enter, a
+/// link): a Mint tool launches; `show` = the window comes up (a link).
+fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEvent, show: bool, cx: &mut App) {
+    settings_reap(shell);
+    let next = shell.borrow_mut().settings_nav.step(&event);
+    if let Some(command) = next.launch.as_deref() {
+        person_launch(shell, command);
+    }
+    // #EDE-275: an Exponential module is the holder's own page, its window
+    // coming forward with this press's token.
+    if let Some(page) = next.page.clone() {
+        let request = system_settings::holder_request(&page, start_menu_token(shell));
+        std::thread::spawn(move || {
+            if let Err(e) = api::bus::call(&api::bus::socket_path(&api::default_data_dir()), &request) {
+                tracing::warn!(%page, "holder settings page: {e}");
+            }
+        });
+    }
+    settings_feed(shell);
+    if show && next.launch.is_none() && next.page.is_none() {
+        settings_show(shell, cx);
+    }
+    shell.borrow().surfaces.set_title(system_settings::DOCUMENT, &next.title, cx);
+    refresh(shell, cx);
+    if matches!(event, uicore_model::settings::SettingsEvent::Back) || (show && matches!(event, uicore_model::settings::SettingsEvent::Link { .. })) {
+        settings_focus_search(shell, cx);
+    }
 }
 
 /// #VAPP-273: the apps on the Engine for the current switcher entry: a
@@ -1708,7 +1777,7 @@ fn switcher_refresh_entries(shell: &SharedShell, cx: &mut App) {
 }
 
 /// #EDE-65: a pick from the switcher (or a team that arrived for a pending
-/// one): the current entry, remembered across logins; the chat, the apps and
+/// one): the current entry, remembered across logins; the apps and
 /// the Exponential app follow it (a team: the app switches to it too).
 fn switcher_picked(shell: &SharedShell, entry_kind: uicore_model::SwitcherKind, id: &str, cx: &mut App) {
     let picked_local = entry_kind == uicore_model::SwitcherKind::Local;
@@ -1730,20 +1799,13 @@ fn switcher_picked(shell: &SharedShell, entry_kind: uicore_model::SwitcherKind, 
     }
     shell.borrow().workspaces.save_current(&current);
     accounts::ide_follow(if picked_local { uicore_model::SwitcherKind::Local } else { uicore_model::SwitcherKind::Team }, id);
-    // Another desktop or a team: the opened desktop and its chat go.
+    // Another desktop or a team: the opened desktop goes.
     let changed = shell.borrow().local.as_ref().is_some_and(|d| !picked_local || d.entry.id != id);
     if changed {
-        if let Some(chat) = shell.borrow_mut().chat_local.take() {
-            chat.stop();
-        }
         shell.borrow_mut().local = None;
     }
-    // #VAPP-273: the apps follow the desktop (local records or the team's),
-    // booted before the chat starts: the Local agent's app tools and note
-    // are the seats at its start (#EDE-144).
+    // #VAPP-273: the apps follow the desktop (local records or the team's).
     engine_boot(shell, cx);
-    chatting_changed(shell, cx);
-    chats_refresh(shell, cx);
 }
 
 /// The Exponential app on `link` (its single-instance socket), else started.
@@ -1791,6 +1853,16 @@ fn pinned_as(app: &str, standalone: &[String]) -> String {
 
 /// The Exponential app's ids: one IDE per person, a hand-off target.
 const EXPONENTIAL_APPS: [&str; 2] = ["at.exponential", "at.exponential.staging"];
+
+/// #EDE-273: a taskbar button's launch: the shell's own System Settings
+/// opens its window, any other app launches.
+fn launch_or_own(shell: &SharedShell, app: &str, cx: &mut App) {
+    if app.trim_end_matches(".desktop") == system_settings::APP_ID {
+        settings_show(shell, cx);
+    } else {
+        launch_app(shell, app);
+    }
+}
 
 /// #EDE-64: the sidebar hands off to the Exponential app (Inbox, New issue,
 /// Needs you, Chats): its window comes forward when one is up, a burst of
@@ -1876,6 +1948,37 @@ fn learn_x11_apps(shell: &mut Shell, list: &[ede_protocol::WindowInfo]) {
     }
 }
 
+/// #EDE-254: the desktop notifications of `app` (by its id, its entry's id
+/// or its name, as the sender names itself), the group's notification badge.
+fn app_notifications(shell: &Shell, app: &str) -> usize {
+    let entry = app_entry(shell, app);
+    let names: Vec<String> = [Some(app.trim_end_matches(".desktop").to_string()), entry.map(|e| e.id.trim_end_matches(".desktop").to_string()), entry.map(|e| e.name.clone())].into_iter().flatten().filter(|n| !n.is_empty()).collect();
+    shell.notifications.list.iter().filter(|n| names.iter().any(|name| name.eq_ignore_ascii_case(n.app.trim_end_matches(".desktop")))).count()
+}
+
+/// #EDE-254: what the group's menu knows beyond the model: the outputs, the
+/// app's windows' output and maximized state, its recent files and its
+/// desktop entry's actions.
+fn taskbar_menu_context(shell: &Shell, app: &str) -> uicore_model::TaskbarMenuContext {
+    let windows = shell
+        .model
+        .windows
+        .iter()
+        .filter(|w| w.app == app)
+        .filter_map(|w| {
+            let info = shell.windows.iter().find(|i| i.id.as_str() == w.id)?;
+            let output = output_of(&shell.person_outputs, info).and_then(|o| shell.person_outputs.iter().position(|p| *p == o)).unwrap_or(0);
+            Some((w.id.clone(), uicore_model::WindowFacts { output, maximized: info.maximized, sticky: info.sticky }))
+        })
+        .collect();
+    let entry = app_entry(shell, app);
+    let (recent, actions) = match entry {
+        Some(e) if !demo() => (taskbar_menu::recent(&e.id), taskbar_menu::menu_actions(&taskbar_menu::actions(&e.id))),
+        _ => (Vec::new(), Vec::new()),
+    };
+    uicore_model::TaskbarMenuContext { outputs: shell.person_outputs.len().max(1), windows, recent, actions, entry: entry.is_some() }
+}
+
 /// Mint's category glyphs for the start menu's column.
 fn category_icon(id: &str) -> &'static str {
     match id {
@@ -1897,16 +2000,29 @@ fn category_icon(id: &str) -> &'static str {
 }
 
 /// What the documents need on top of the reducer's `/shell`: names and
-/// icons for apps, the rail's chats, the start menu's favourites.
+/// icons for apps, the start menu's favourites.
 fn decorate_shell(shell: &Shell, mut value: Value) -> Value {
     if let Some(buttons) = value["taskbar"]["buttons"].as_array_mut() {
         for b in buttons {
             let app = b["app"].as_str().unwrap_or_default().to_string();
+            // #EDE-276: the button's key (its app while grouped, its window ungrouped).
+            let key = b["key"].as_str().unwrap_or_default().to_string();
             b["name"] = json!(app_name(shell, &app));
             b["icon"] = json!(app_icon(shell, &app));
+            // #EDE-254: grouped-window-list's badges: the window count on a
+            // group of two or more, the app's notification count.
+            b["count"] = json!(b["windows"].as_array().map_or(0, Vec::len));
+            b["notifications"] = json!(app_notifications(shell, &app));
+            b["menu"] = json!(uicore_model::taskbar_menu(&shell.model, &key, &taskbar_menu_context(shell, &app)));
+            // #EDE-255: the demands-attention highlight, flashing first
+            // (the goldens: lit for good).
+            let since = shell.urgent_since.get(&key);
+            b["urgentLit"] = json!(since.is_some_and(|t| demo() || uicore_model::urgent_lit(t.elapsed().as_millis() as u64)));
+            if demo() && std::env::var("EDE_SHELL_DEMO_TASKBAR_MENU").is_ok_and(|open| open == key) {
+                b["menuOpen"] = json!(true);
+            }
         }
     }
-    value["chats"] = chats::chats_json(&shell.chats);
     // Settings' Workspaces page lists them.
     let workspaces: Vec<Value> = uicore_model::workspace_badges(&shell.model)
         .into_iter()
@@ -1942,9 +2058,30 @@ fn decorate_shell(shell: &Shell, mut value: Value) -> Value {
         uicore_model::start_menu_apps(&state, &shell.menu_apps, &shell.model.taskbar.pinned).into_iter().map(|e| json!({"id": e.id, "name": e.name, "icon": app_icon(shell, &e.id)})).collect()
     };
     value["startMenu"]["favourites"] = Value::Array(favourites);
-    value["startMenu"]["issues"] = json!(uicore_model::start_menu_issues(&shell.model, &shell.issue_hits));
-    start_menu::mark(&mut value["startMenu"], &shell.menu_selection);
+    value["startMenu"]["nav"] = start_menu_nav(shell);
+    value["startMenu"]["assistant"] = holder_feeds::assistant_json(&shell.holder_feeds);
     value
+}
+
+/// #EDE-258: `/shell/startMenu/nav`: Cinnamon's columns over the holder's
+/// tree, Local and the app groups (uicore shell.json `startMenuNav`), the
+/// apps' pictures and the keyboard's selection on top.
+fn start_menu_nav(shell: &Shell) -> Value {
+    let tree: Vec<uicore_model::StartMenuNode> = shell.holder_feeds.tree().iter().filter_map(|node| serde_json::from_value(node.clone()).ok()).collect();
+    let nav = uicore_model::start_menu_nav(&shell.model, &tree, &shell.local_tree, &shell.menu_apps, &shell.model.taskbar.pinned, start_menu::settings_modules(), &shell.issue_hits);
+    let mut nav = serde_json::to_value(nav).unwrap_or(Value::Null);
+    for row in nav["rows"].as_array_mut().into_iter().flatten() {
+        if let Some(app) = row["target"]["app"].as_str().map(String::from) {
+            let icon = app_icon(shell, &app);
+            if !icon.is_empty() {
+                // The app's own picture in place of the concept glyph.
+                row["image"] = json!(icon);
+                row["icon"] = Value::Null;
+            }
+        }
+    }
+    start_menu::mark(&mut nav, &shell.menu_selection, &shell.model.start_menu.query);
+    nav
 }
 
 trait IntoJson {
@@ -2058,15 +2195,21 @@ fn header_for(shell: &Shell, doc: &Document) -> SurfaceHeader {
             size.height = Some(view.height);
         }
     }
-    taskbar_popup_room(&mut header, popup_output_height(shell));
+    // #EDE-253: the window menu's one-pixel layer stands at its point.
+    if let (true, SurfaceHeader::Layer { margin, .. }, Some(menu)) = (doc.name == window_menu::DOCUMENT, &mut header, shell.window_menu.as_ref()) {
+        let (left, top) = window_menu::margin_on(&shell.person_outputs, menu.x, menu.y);
+        margin.left = left;
+        margin.top = top;
+    }
+    taskbar_popup_room(&mut header, popup_output_size(shell));
     header
 }
 
-/// #EDE-168: the height a taskbar popup measures its room on: the
+/// #EDE-168: the size a taskbar popup measures its room on: the
 /// compositor's first output (the goldens' demo feeds sample outputs to the
 /// Displays page, never the headless output the shell stands on).
-fn popup_output_height(shell: &Shell) -> u32 {
-    shell.first_output.map(|o| o.3).filter(|h| *h > 0).map(|h| h as u32).unwrap_or_else(|| output_size(shell).1)
+fn popup_output_size(shell: &Shell) -> (u32, u32) {
+    shell.first_output.filter(|o| o.2 > 0 && o.3 > 0).map(|o| (o.2 as u32, o.3 as u32)).unwrap_or_else(|| output_size(shell))
 }
 
 /// #EDE-168: a taskbar popup never reaches past the output's work area: it
@@ -2074,8 +2217,10 @@ fn popup_output_height(shell: &Shell) -> u32 {
 /// panel's margin (854×534 logical, 1280×800 at 1.5: the sound applet's
 /// 600 became 476). Its root follows ([`size_root`]) and its content
 /// scrolls; a root that hugs its content takes the window down to it
-/// ([`fit_popups`]).
-fn taskbar_popup_room(header: &mut SurfaceHeader, out_h: u32) {
+/// ([`fit_popups`]). #EDE-259: and never wider than the output less the
+/// panel's margin either side (Cinnamon's menu shrinks to the work area:
+/// the 860 px start menu on an 854 px output was cut off at the right).
+fn taskbar_popup_room(header: &mut SurfaceHeader, (out_w, out_h): (u32, u32)) {
     use ede_ui::surface::Placement;
     let SurfaceHeader::Popup { popup, .. } = header else { return };
     if popup.parent != "taskbar" || !matches!(popup.placement, Placement::TopStart | Placement::TopEnd) {
@@ -2084,6 +2229,8 @@ fn taskbar_popup_room(header: &mut SurfaceHeader, out_h: u32) {
     let layout = shell_layout();
     let room = out_h.saturating_sub(layout.taskbar_height + layout.panel_margin).max(1);
     popup.size.height = popup.size.height.min(room);
+    let room_w = out_w.saturating_sub(2 * layout.panel_margin).max(1);
+    popup.size.width = popup.size.width.min(room_w);
 }
 
 /// #EDE-168: the open taskbar popups (every tick): drawn again when the
@@ -2104,8 +2251,8 @@ fn fit_popups(shell: &SharedShell, cx: &mut App) {
     for doc in open {
         let SurfaceHeader::Popup { popup, .. } = header_for(&shell.borrow(), &doc) else { continue };
         let room = popup.size.height;
-        let before = shell.borrow_mut().popup_rooms.insert(doc.name.clone(), room);
-        if before.is_some_and(|b| b != room) {
+        let before = shell.borrow_mut().popup_rooms.insert(doc.name.clone(), (popup.size.width, room));
+        if before.is_some_and(|b| b != (popup.size.width, room)) {
             let (drawn, feed) = {
                 let s = shell.borrow();
                 (drawn_now(&s, &doc), s.feed.clone())
@@ -2132,12 +2279,6 @@ fn layer_header(doc: &Document, (out_w, out_h): (u32, u32)) -> SurfaceHeader {
             let taskbar = if doc.name == "sidebar" { layout.taskbar_height } else { 0 };
             size.height = Some(out_h.saturating_sub(margin.top + margin.bottom + taskbar).max(1));
         }
-        // #EDE-65 lane I: the chat fills the panel like a maximised window.
-        if doc.name == "chat" {
-            let (w, h) = engine::window_max((out_w, out_h));
-            size.width = Some(w);
-            size.height = Some(h);
-        }
         if doc.name == "sidebar" {
             size.width = Some(layout.rail_width);
             if *exclusive_zone > 0 {
@@ -2153,12 +2294,16 @@ fn layer_header(doc: &Document, (out_w, out_h): (u32, u32)) -> SurfaceHeader {
 /// its window's height (#EDE-168: [`taskbar_popup_room`]).
 fn size_root(doc: &mut Document, header: &SurfaceHeader) {
     if let (SurfaceHeader::Popup { popup, .. }, ede_ui::Body::Nested(root)) = (header, &mut doc.body) {
-        let room = popup.size.height;
+        let (room, room_w) = (popup.size.height, popup.size.width);
         let style = root.style.get_or_insert_with(Default::default);
         if style.get("height").and_then(Value::as_f64).is_some_and(|h| h > room as f64) {
             style.insert("height".into(), json!(room));
         }
         style.insert("maxHeight".into(), json!(room));
+        // #EDE-259: a root wider than its window takes the window's width.
+        if style.get("width").and_then(Value::as_f64).is_some_and(|w| w > room_w as f64) {
+            style.insert("width".into(), json!(room_w));
+        }
         return;
     }
     let SurfaceHeader::Layer { size, .. } = header else { return };
@@ -2189,25 +2334,32 @@ fn layer_rank(doc: &Document) -> (u8, String) {
 }
 
 /// THE document as the shell draws it (#EDE-141): the file's, without the
-/// IDE's sidebar parts, the chat's composer as `/chatting` says (its busy,
-/// placeholder and + menu are literal props), the root at the surface's
-/// size, the header it opens with. Every load goes through it: an open, an
-/// edit on disk, an output change, a composer change.
-fn as_drawn(doc: &Document, header: SurfaceHeader, chatting: Option<&Value>) -> Document {
+/// IDE's sidebar parts, the root at the surface's size, the header it opens
+/// with. Every load goes through it: an open, an edit on disk, an output
+/// change.
+fn as_drawn(doc: &Document, header: SurfaceHeader) -> Document {
     let mut doc = doc.clone();
     drawn(&mut doc);
-    patch_chat(chatting, &mut doc);
     size_root(&mut doc, &header);
     doc.surface = header;
     doc
 }
 
-/// [`as_drawn`] on the output and `/chatting` of now.
+/// [`as_drawn`] on the output of now.
 fn drawn_now(shell: &Shell, doc: &Document) -> Document {
-    as_drawn(doc, header_for(shell, doc), shell.feed.get("/chatting"))
+    as_drawn(doc, header_for(shell, doc))
 }
 
+/// #EDE-238: documents eDE never draws: the left rail (the start menu's
+/// tree is the navigation; the IDE still mounts `sidebar`); #EDE-239 the
+/// chat overlay (the Assistant is the holder's window; the IDE's chat tab
+/// still draws `chat`).
+pub(crate) const NOT_DRAWN: &[&str] = &["sidebar", "chat"];
+
 fn open_layer(shell: &SharedShell, doc: &Document, cx: &mut App) {
+    if NOT_DRAWN.contains(&doc.name.as_str()) {
+        return;
+    }
     let (doc, feed) = {
         let s = shell.borrow();
         (drawn_now(&s, doc), s.feed.clone())
@@ -2216,13 +2368,6 @@ fn open_layer(shell: &SharedShell, doc: &Document, cx: &mut App) {
         let mut s = shell.borrow_mut();
         let next = s.layers_opened.values().max().map_or(1, |n| n + 1);
         s.layers_opened.insert(doc.name.clone(), next);
-    }
-    // #EXP-1780: the chat's rows follow the newest one.
-    if doc.name == "chat" {
-        let view = shell.borrow().surfaces.region("chat").map(|r| r.view.clone());
-        if let Some(view) = view {
-            view.update(cx, uicore_gpui::follow_chat);
-        }
     }
 }
 
@@ -2239,7 +2384,7 @@ fn toggle_popup(shell: &SharedShell, name: &str, cx: &mut App) {
     // #EDE-168: at the room the output has for it.
     let doc = drawn_now(&shell.borrow(), &doc);
     if let SurfaceHeader::Popup { popup, .. } = &doc.surface {
-        shell.borrow_mut().popup_rooms.insert(name.to_string(), popup.size.height);
+        shell.borrow_mut().popup_rooms.insert(name.to_string(), (popup.size.width, popup.size.height));
     }
     let feed = shell.borrow().feed.clone();
     shell.borrow_mut().popups_opened.insert(name.to_string(), now_ms());
@@ -2265,7 +2410,7 @@ fn apply_change(shell: &SharedShell, change: Change, cx: &mut App) {
                 }
                 (false, SurfaceHeader::Layer { on_demand: false, .. }) => open_layer(shell, &doc, cx),
                 // An on-demand surface (the switcher, the OSD) waits for its hotkey, a popup for its anchor.
-                (false, SurfaceHeader::Layer { on_demand: true, .. }) | (false, SurfaceHeader::Popup { .. }) => {
+                (false, SurfaceHeader::Layer { on_demand: true, .. }) | (false, SurfaceHeader::Popup { .. }) | (false, SurfaceHeader::Window { .. }) => {
                     if let Some(line) = loaded_frame(false, &doc) {
                         println!("{line}");
                     }
@@ -2299,7 +2444,7 @@ fn shell_theme(base: &eui_core::theme::ResolvedTheme) -> std::sync::Arc<eui_core
 /// proves the edit (one that breaks once opened crashes the shell, and
 /// three crashes revert it). An open or opening surface reports its frame.
 fn loaded_frame(open: bool, doc: &Document) -> Option<String> {
-    let closed = !open && matches!(doc.surface, SurfaceHeader::Layer { on_demand: true, .. } | SurfaceHeader::Popup { .. });
+    let closed = !open && matches!(doc.surface, SurfaceHeader::Layer { on_demand: true, .. } | SurfaceHeader::Popup { .. } | SurfaceHeader::Window { .. });
     closed.then(|| FrameLine::line_for_digest(&doc.name, &doc.digest))
 }
 
@@ -2311,14 +2456,51 @@ fn refresh(shell: &SharedShell, cx: &mut App) {
 
 /// `/shell` from the model, then every view.
 fn model_changed(shell: &SharedShell, cx: &mut App) {
+    urgent_flash(shell, cx);
     {
         let mut s = shell.borrow_mut();
         let favourites: Vec<String> = s.model.taskbar.pinned.clone();
         let value = uicore_data::shell_feed(&s.model, &s.menu_apps, &favourites);
         let value = decorate_shell(&s, value);
         s.feed.set("/shell", value);
+        // #EDE-239: the taskbar's session area over the holder's sessions.
+        let sessions = sessions_area::feed(&s.holder_feeds, popup_output_size(&s).0);
+        s.feed.set("/sessions", sessions);
+        // #EDE-266: the computer-use tray's steps come from the same feed.
+        let tray = cu_tray_feed(&s);
+        s.feed.set("/cuTray", tray);
     }
     refresh(shell, cx);
+}
+
+/// #EDE-255: the urgent groups' clocks (a group turning urgent starts its
+/// flash, an answered one forgets it), and a redraw every flash interval
+/// while one still flashes.
+fn urgent_flash(shell: &SharedShell, cx: &mut App) {
+    let flashing = {
+        let mut s = shell.borrow_mut();
+        let urgent: Vec<String> = uicore_model::taskbar_buttons(&s.model).into_iter().filter(|b| b.urgent).map(|b| b.key).collect();
+        s.urgent_since.retain(|key, _| urgent.contains(key));
+        let now = Instant::now();
+        for key in urgent {
+            s.urgent_since.entry(key).or_insert(now);
+        }
+        let flash_for = Duration::from_millis(5 * uicore_model::TASKBAR_FLASH_MS);
+        let flashing = !demo() && s.urgent_since.values().any(|t| t.elapsed() < flash_for);
+        let start = flashing && !s.flash_ticking;
+        s.flash_ticking |= start;
+        start
+    };
+    if !flashing {
+        return;
+    }
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(Duration::from_millis(uicore_model::TASKBAR_FLASH_MS)).await;
+        shell.borrow_mut().flash_ticking = false;
+        let _ = cx.update(|cx| model_changed(&shell, cx));
+    })
+    .detach();
 }
 
 /// One event through the reducer, then `/shell` into every view.
@@ -2341,7 +2523,7 @@ fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, wor
         for e in uicore_data::workspace_events(&s.model, &workspaces) {
             s.model = reduce(&s.model, &e);
         }
-        for e in uicore_data::window_events(&s.model, &list) {
+        for e in uicore_data::window_events(&s.model, &s.windows, &list) {
             s.model = reduce(&s.model, &e);
         }
         let active = s.model.workspaces.active;
@@ -2387,7 +2569,7 @@ fn relayout(shell: &SharedShell, cx: &mut App) {
     for doc in docs {
         let (doc, feed) = {
             let s = shell.borrow();
-            (relaid(&doc, header_for(&s, &doc), s.feed.get("/chatting")), s.feed.clone())
+            (relaid(&doc, header_for(&s, &doc)), s.feed.clone())
         };
         let Some(doc) = doc else { continue };
         shell.borrow_mut().surfaces.resize_layer(&doc, &feed, cx);
@@ -2396,16 +2578,19 @@ fn relayout(shell: &SharedShell, cx: &mut App) {
 
 /// An open layer document as [`relayout`] resizes it to `header`, `None`
 /// when it has that size already.
-fn relaid(doc: &Document, header: SurfaceHeader, chatting: Option<&Value>) -> Option<Document> {
-    (header != doc.surface).then(|| as_drawn(doc, header, chatting))
+fn relaid(doc: &Document, header: SurfaceHeader) -> Option<Document> {
+    (header != doc.surface).then(|| as_drawn(doc, header))
 }
 
-/// Mint's click on a taskbar button: launch, focus, minimize, or the
-/// previews of a group.
-fn taskbar_press(shell: &SharedShell, app: &str, cx: &mut App) {
-    let press = uicore_model::taskbar_press(&shell.borrow().model, app);
+/// Mint's click on a taskbar button: launch, or toggle the group's last
+/// focused window (#EDE-254; previews show on hover only).
+fn taskbar_press(shell: &SharedShell, key: &str, cx: &mut App) {
+    let (press, app) = {
+        let s = shell.borrow();
+        (uicore_model::taskbar_press(&s.model, key), uicore_model::button_windows(&s.model, key).0)
+    };
     match press {
-        TaskbarPress::Launch => launch_app(shell, app),
+        TaskbarPress::Launch => launch_or_own(shell, &app, cx),
         TaskbarPress::Focus { id } => {
             if let Ok(id) = ede_protocol::WindowId::new(&id) {
                 with_ede(shell, |ede| ede.focus(id));
@@ -2416,17 +2601,115 @@ fn taskbar_press(shell: &SharedShell, app: &str, cx: &mut App) {
                 with_ede(shell, |ede| minimize(ede, id));
             }
         }
-        TaskbarPress::Previews => {
-            let open = shell.borrow().model.taskbar.previews.as_deref() == Some(app);
-            previews_set(shell, (!open).then(|| app.to_string()), cx);
+    }
+}
+
+/// #EDE-254: a row of a group's menu (`uicore_model::taskbar_menu`'s values)
+/// on the group's last focused window, or the whole group.
+fn taskbar_menu_pick(shell: &SharedShell, key: &str, value: &str, cx: &mut App) {
+    let (last, group, app) = {
+        let s = shell.borrow();
+        let last = uicore_model::last_focused(&s.model, key).map(|w| w.id.clone());
+        let (app, windows) = uicore_model::button_windows(&s.model, key);
+        (last, windows.iter().map(|w| w.id.clone()).collect::<Vec<String>>(), app)
+    };
+    let app = app.as_str();
+    let id = |s: &str| ede_protocol::WindowId::new(s).ok();
+    let last_id = last.as_deref().and_then(id);
+    match value {
+        "about" => panel_menu(shell, "history", cx),
+        "configure" => panel_menu(shell, "settings", cx),
+        "minimize" => {
+            if let Some(w) = last_id {
+                with_ede(shell, |ede| minimize(ede, w));
+            }
+        }
+        "restore" => {
+            if let Some(w) = last_id {
+                with_ede(shell, |ede| ede.focus(w));
+            }
+        }
+        // #EDE-255: Visible on all workspaces / Only on this workspace.
+        "stick" | "unstick" => {
+            if let Some(w) = last_id {
+                let action = if value == "stick" { ede_protocol::WindowAction::Stick } else { ede_protocol::WindowAction::Unstick };
+                with_ede(shell, |ede| ede.window_action(w, action));
+            }
+        }
+        "maximize" | "unmaximize" => {
+            if let Some(w) = last_id {
+                let action = if value == "maximize" { ede_protocol::WindowAction::Maximize } else { ede_protocol::WindowAction::Unmaximize };
+                with_ede(shell, |ede| ede.window_action(w, action));
+            }
+        }
+        "close" => {
+            if let Some(w) = last_id {
+                with_ede(shell, |ede| ede.close_window(w));
+            }
+        }
+        // Cinnamon's Close all asks the app to quit: every window of the group.
+        "close-all" | "close-others" => {
+            for w in group.iter().filter(|w| value == "close-all" || Some(w.as_str()) != last.as_deref()).filter_map(|w| id(w.as_str())) {
+                with_ede(shell, |ede| ede.close_window(w));
+            }
+        }
+        _ => {
+            if let Some(index) = value.strip_prefix("workspace:").and_then(|i| i.parse::<usize>().ok()) {
+                if let Some(w) = last_id {
+                    with_ede(shell, |ede| ede.move_to_workspace(w, index));
+                }
+            } else if let Some(index) = value.strip_prefix("monitor:").and_then(|i| i.parse::<usize>().ok()) {
+                if let Some(w) = last_id {
+                    move_to_output(shell, w, index);
+                }
+            } else if let Some(uri) = value.strip_prefix("recent:") {
+                // Cinnamon opens the file with its type's default application.
+                person_launch(shell, &format!("xdg-open '{}'", uri.replace('\'', "'\\''")));
+            } else if let Some(action) = value.strip_prefix("action:") {
+                let exec = app_entry(&shell.borrow(), app).and_then(|e| taskbar_menu::actions(&e.id).into_iter().find(|a| a.id == action)).map(|a| a.exec);
+                match exec {
+                    Some(exec) => person_launch(shell, &exec),
+                    None => tracing::warn!(app, action, "no such desktop action"),
+                }
+            } else {
+                tracing::warn!(value, "unknown taskbar menu entry");
+            }
         }
     }
+}
+
+/// #EDE-254: Cinnamon's `move_to_monitor`: the window keeps its place
+/// relative to the output's corner (pulled in to fit), a maximized one is
+/// maximized again there; then it takes the focus.
+fn move_to_output(shell: &SharedShell, window: ede_protocol::WindowId, index: usize) {
+    let target = {
+        let s = shell.borrow();
+        let Some(info) = s.windows.iter().find(|w| w.id == window).cloned() else { return };
+        let Some(to) = s.person_outputs.get(index).copied() else { return };
+        let from = output_of(&s.person_outputs, &info).unwrap_or(to);
+        let (x, y) = moved_into(from, to, (info.x, info.y, info.width, info.height));
+        (x, y, info.maximized)
+    };
+    let (x, y, maximized) = target;
+    with_ede(shell, |ede| ede.move_window(window.clone(), x, y));
+    if maximized {
+        with_ede(shell, |ede| ede.window_action(window.clone(), ede_protocol::WindowAction::Maximize));
+    }
+    with_ede(shell, |ede| ede.focus(window));
+}
+
+/// Where a window at `w` (x, y, width, height) on output `from` lands on
+/// `to`: the same offset from the corner, kept on `to`.
+fn moved_into(from: (i32, i32, i32, i32), to: (i32, i32, i32, i32), w: (i32, i32, i32, i32)) -> (i32, i32) {
+    let dx = (w.0 - from.0).clamp(0, (to.2 - w.2).max(0));
+    let dy = (w.1 - from.1).clamp(0, (to.3 - w.3).max(0));
+    (to.0 + dx, to.1 + dy)
 }
 
 /// The hover previews of a group: `/previews` lists its windows with live
 /// thumbnails while `app` is set.
 fn previews_set(shell: &SharedShell, app: Option<String>, cx: &mut App) {
-    dispatch(shell, ShellEvent::TaskbarPreviews { app }, cx);
+    dispatch(shell, ShellEvent::TaskbarPreviews { key: app }, cx);
     previews_refresh(shell);
     thumbnails_retarget(shell);
     refresh(shell, cx);
@@ -2466,14 +2749,14 @@ fn previews_refresh(shell: &SharedShell) {
 /// window wears its page's concept icon (`concept`, from the holder), any
 /// other window its app's icon.
 fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, icon: impl Fn(&str) -> String, thumbnail: impl Fn(&str) -> String) -> Value {
-    let Some(app) = model.taskbar.previews.clone() else {
+    let Some(key) = model.taskbar.previews.clone() else {
         return json!({"app": null, "windows": []});
     };
+    // #EDE-276: the button's windows (ungrouped, its one window).
+    let (app, shown) = uicore_model::button_windows(model, &key);
     let app_icon = icon(&app);
-    let windows: Vec<Value> = model
-        .windows
-        .iter()
-        .filter(|w| w.app == app && w.workspace == model.workspaces.active)
+    let windows: Vec<Value> = shown
+        .into_iter()
         .map(|w| {
             let page = holder.page(&w.app, &w.title);
             json!({
@@ -2490,129 +2773,26 @@ fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, ico
             })
         })
         .collect();
-    json!({"app": app, "windows": windows})
+    json!({"app": key, "windows": windows})
 }
 
-/// The chat surface (the Assistant's composer) opens or closes with the model.
-fn chat_toggle(shell: &SharedShell, cx: &mut App) {
-    dispatch(shell, ShellEvent::ChatToggle, cx);
-    let open = shell.borrow().model.chat.open;
-    if open {
-        chatting_changed(shell, cx);
-        // `#` ranks the start menu's issue pool: build it when nothing did yet.
-        if shell.borrow().issue_index.is_empty() {
-            issues_reindex(shell, cx);
-        }
-        open_on_demand(shell, "chat", cx);
-        refresh(shell, cx);
-    } else {
-        close(shell, "chat", cx);
-    }
+/// #EDE-239: Super+A and the taskbar's Assistant: the Assistant is ONE
+/// window of the holder (`exponential-app`), opened over the session bus on
+/// the page key its feeds carry (`agent:<id>`, else `home`), coming forward
+/// with an xdg-activation token of the press like a start menu page.
+fn assistant_open(shell: &SharedShell, _cx: &mut App) {
+    let key = assistant_key(&shell.borrow().holder_feeds);
+    let token = start_menu_token(shell);
+    holder_feeds::open_page(key, token);
+}
+
+/// The Assistant's page key in the holder's feeds (`home` without one).
+fn assistant_key(feeds: &holder_feeds::HolderFeeds) -> String {
+    feeds.feeds["assistant"]["key"].as_str().map_or_else(|| "home".to_string(), String::from)
 }
 
 fn demo() -> bool {
     std::env::var_os("EDE_SHELL_DEMO").is_some_and(|v| !v.is_empty() && v != "0")
-}
-
-/// #EDE-65: where the rail's chats are read, the current entry's sessions:
-/// the team's synced store or the Local desktop's (whose changes the shell
-/// then watches).
-fn chats_source(shell: &SharedShell) -> Option<chats::Source> {
-    let current = shell.borrow().model.switcher.current.clone();
-    shell.borrow_mut().local_sessions = None;
-    if current.kind == uicore_model::SwitcherKind::Local {
-        let desktop = local_desktop(shell)?;
-        shell.borrow_mut().local_sessions = Some(desktop.store.subscribe());
-        Some(chats::Source::Local { store: desktop.store.clone(), team_id: desktop.executor.team_id().to_string() })
-    } else {
-        let store = current.account.as_deref().and_then(|a| shell.borrow().workspaces.store(a))?;
-        Some(chats::Source::Team { store, team_id: current.id })
-    }
-}
-
-fn chats_apply(shell: &SharedShell, chats: Vec<uicore_model::chats::ChatInput>, cx: &mut App) {
-    if shell.borrow().chats != chats {
-        shell.borrow_mut().chats = chats;
-        model_changed(shell, cx);
-    }
-}
-
-/// #EDE-65: the rail's chats of the entry just made current (a pick, the
-/// start): read here, once, so the rail never shows the entry before.
-fn chats_refresh(shell: &SharedShell, cx: &mut App) {
-    if demo() {
-        return;
-    }
-    shell.borrow_mut().chats_epoch += 1;
-    let chats = chats_source(shell).map(|source| source.read()).unwrap_or_default();
-    chats_apply(shell, chats, cx);
-}
-
-/// #EDE-204: a delta moved the current entry's sessions or read marks: the
-/// rail's chats again, read off the main loop like the tray's inbox
-/// (#EDE-141, [`off_loop::read`]): one read at a time, a burst of deltas is
-/// two reads at most and the last one starts after the last delta.
-fn chats_moved(shell: &SharedShell, cx: &mut App) {
-    if demo() {
-        return;
-    }
-    let epoch = shell.borrow().chats_epoch;
-    off_loop::read(
-        shell,
-        |s| &mut s.chats_gate,
-        |shell| {
-            let source = chats_source(shell);
-            move || source.map(|source| source.read()).unwrap_or_default()
-        },
-        move |shell, chats, cx| {
-            // A pick meanwhile read its own entry's chats: these are the entry's before.
-            if shell.borrow().chats_epoch == epoch {
-                chats_apply(shell, chats, cx);
-            }
-        },
-        chats_moved,
-        cx,
-    );
-}
-
-/// Where a rail chat opens (#EDE-65): eDE's chat (lane I's document) on a
-/// Local desktop, and on a team whose chat has the session synced; the
-/// Exponential app (`exponential://session/<id>`) only as the fallback,
-/// when the team's chat cannot open it (no account store yet, or the
-/// session is not among its rows).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RailChat {
-    Chat,
-    HandOff,
-}
-
-/// `team_has_session`: the team chat's rows carry the session (`None` = no
-/// team chat).
-fn rail_chat_route(on_local: bool, team_has_session: Option<bool>) -> RailChat {
-    match (on_local, team_has_session) {
-        (true, _) | (false, Some(true)) => RailChat::Chat,
-        _ => RailChat::HandOff,
-    }
-}
-
-/// `ede_chat {sessionId}`, a chat of the rail: the chat on that session,
-/// shown ([`rail_chat_route`]).
-fn rail_chat_open(shell: &SharedShell, id: &str, cx: &mut App) {
-    if id.is_empty() {
-        return;
-    }
-    let local = on_local(shell);
-    let team_has_session = if local || demo() { None } else { team_chat(shell).map(|(_, rows)| rows.account.sessions.iter().any(|s| s.id == id)) };
-    if !demo() && rail_chat_route(local, team_has_session) == RailChat::HandOff {
-        hand_off(shell, &accounts::session_deep_link(id));
-        return;
-    }
-    if !demo() {
-        chat_open(shell, Some(id), cx);
-    }
-    if !shell.borrow().model.chat.open {
-        chat_toggle(shell, cx);
-    }
 }
 
 /// #EDE-65: the new-issue button: the Exponential app's new issue (on the
@@ -2661,633 +2841,9 @@ fn open_in_holder(shell: &SharedShell, link: Option<&str>) -> bool {
     matches!(reply, Some(Reply::Done))
 }
 
-/// The Exponential app's desktop entry.
-const EXPONENTIAL_APP: &str = "at.exponential";
-
 /// Is the switcher on a Local desktop?
 fn on_local(shell: &SharedShell) -> bool {
     shell.borrow().model.switcher.current.kind == uicore_model::SwitcherKind::Local
-}
-
-/// The chat on the current Local desktop, its runner started once (#EDE-58).
-fn chat_local(shell: &SharedShell) -> bool {
-    if !on_local(shell) {
-        return false;
-    }
-    // #EDE-223: the start waits for the signed-in account's team: its
-    // Assistant, never the CLI on the machine under the account's name.
-    if shell.borrow().pending_pick.account.is_some() {
-        return false;
-    }
-    let Some(desktop) = local_desktop(shell) else { return false };
-    let stale = shell.borrow().chat_local.as_ref().is_some_and(|c| c.desktop.entry.id != desktop.entry.id);
-    if stale {
-        if let Some(old) = shell.borrow_mut().chat_local.take() {
-            old.stop();
-        }
-    }
-    if shell.borrow().chat_local.is_none() {
-        // #VAPP-273: the desktop's own agent edits the shell through `shell_edit` (never an
-        // app) and reaches the running apps' exposed tools (`<app>__<tool>`).
-        let ui_dir = shell.borrow().ui.lock().unwrap_or_else(|p| p.into_inner()).dir().to_path_buf();
-        // #EDE-141: the seats the Engine's boots replace, so this chat's
-        // tools reach the apps that run, whichever Engine booted them.
-        let seats = shell.borrow().engine_seats.clone();
-        let host = engine::exposes::local_host(Arc::new(engine::shell_edit::ShellEdit::new(ui_dir)), engine::shell_edit::ShellEdit::note(), seats, elocal::runs::local_tools(desktop.clone()));
-        let chat = local_runs::LocalChat::start(desktop, Some(host));
-        shell.borrow_mut().chat_local = Some(chat);
-    }
-    true
-}
-
-/// EXP-1513: Set up Claude Code (the chat's empty state on a Local desktop
-/// without a usable CLI): one setup at a time ([`cli_setup`]).
-fn chat_setup_start(shell: &SharedShell, cx: &mut App) {
-    if shell.borrow().chat_setup.running() {
-        return;
-    }
-    {
-        let mut s = shell.borrow_mut();
-        s.chat_setup = cli_setup::Step::Installing;
-        s.chat_setup_rx = Some(cli_setup::start());
-    }
-    chatting_changed(shell, cx);
-}
-
-/// EXP-1513: the demo's setup step for a capture (`EDE_SHELL_DEMO_SETUP` =
-/// idle, installing, signingIn or failed); unset = the real chat.
-fn demo_setup() -> Option<cli_setup::Step> {
-    match std::env::var("EDE_SHELL_DEMO_SETUP").ok()?.as_str() {
-        "idle" => Some(cli_setup::Step::Idle),
-        "installing" => Some(cli_setup::Step::Installing),
-        "signingIn" => Some(cli_setup::Step::SigningIn { url: None }),
-        "failed" => Some(cli_setup::Step::Failed("Anthropic's installer exited with status 1.".into())),
-        _ => None,
-    }
-}
-
-/// A setup step arrived. `Ready` restarts the desktop's agent so its runner
-/// finds the CLI; `Ready` and `Failed` end the setup.
-fn chat_setup_step(shell: &SharedShell, step: cli_setup::Step, cx: &mut App) {
-    let done = !step.running();
-    if step == cli_setup::Step::Ready {
-        if let Some(chat) = shell.borrow_mut().chat_local.take() {
-            chat.stop();
-        }
-    }
-    {
-        let mut s = shell.borrow_mut();
-        s.chat_setup = if step == cli_setup::Step::Ready { cli_setup::Step::Idle } else { step };
-        if done {
-            s.chat_setup_rx = None;
-        }
-    }
-    chatting_changed(shell, cx);
-}
-
-/// `/chatting` into the views (#EDE-65 lane I): the chat model of the
-/// current conversation: the desktop's own agent on a Local desktop; on a
-/// team, until the shell syncs its sessions, the home with the Assistant.
-fn chatting_changed(shell: &SharedShell, cx: &mut App) {
-    let demo = std::env::var_os("EDE_SHELL_DEMO").is_some_and(|v| !v.is_empty() && v != "0");
-    let local = !demo && chat_local(shell);
-    // This draws the chat: whatever moved is drawn with it (#EDE-141).
-    let team = if demo || local { None } else { team_chat_rows(shell, true).map(|(chat, rows, _)| (chat, rows)) };
-    // The open session's CLI (the `/` menu's builtins), `None` = the CLI default.
-    let (mut input, no_cli, cli, prompts, members) = {
-        let s = shell.borrow();
-        match (demo, s.chat_local.as_ref().filter(|_| local), team) {
-            (true, _, _) if on_local(shell) => (local_runs::demo_input(), false, None, Vec::new(), Vec::new()),
-            (true, _, _) => {
-                *s.chat_glyphs.borrow_mut() = team_chat::demo_glyphs();
-                (team_chat::demo_input(), false, None, Vec::new(), Vec::new())
-            }
-            (false, Some(chat), _) => {
-                *s.chat_glyphs.borrow_mut() = chat.agents().1;
-                (chat.input(), chat.agent.is_empty(), chat.session_cli(), chat.prompts(), Vec::new())
-            }
-            (false, None, Some((chat, rows))) => {
-                *s.chat_glyphs.borrow_mut() = team_chat::glyphs(&rows.account, &chat.team_id);
-                let cli = chat.session_id.as_deref().and_then(|id| rows.account.sessions.iter().find(|r| r.id == id)).and_then(|r| r.cli.clone());
-                let prompts = inbox_prompts(&rows, &chat.team_id);
-                let members = team_chat::members(&rows, &chat.team_id);
-                (team_chat::input(&rows, &chat, now_ms()), false, cli, prompts, members)
-            }
-            _ => (local_runs::assistant_home(), false, None, Vec::new(), Vec::new()),
-        }
-    };
-    // A session's menu offers its CLI's builtins; the home (no session) none.
-    shell.borrow_mut().chat_cli = input.session_id.as_ref().map(|_| chat::session_agent(cli.as_deref()).to_string());
-    shell.borrow_mut().chat_prompts = chat::ordered_prompts(prompts);
-    shell.borrow_mut().chat_members = members;
-    chat_menu_changed(shell);
-    // #EDE-65 lane O: the "+" rows eDE serves (the paperclip's file chooser, the prompts).
-    input.plus = chat::plus_rows(&shell.borrow().chat_prompts);
-    input.agent_id = shell.borrow().chat_agent.clone().or(input.agent_id);
-    // eDE's composer has THE `/` menu: the conversation promises it (chat.json slashCommands).
-    input.slash_commands = true;
-    // #EDE-129: find in chat over the synced bubbles.
-    let (find_value, land) = chat_find_apply(shell, &mut input.rows);
-    let view = uicore_model::chat::chat_view(&input);
-    let mut value = chat::chatting(&view);
-    value["find"] = find_value;
-    value["noCli"] = json!(no_cli);
-    value["setup"] = shell.borrow().chat_setup.to_value();
-    shell.borrow_mut().feed.set("/chatting", value);
-    chat_composer(shell, &view.composer, cx);
-    refresh(shell, cx);
-    if let Some(index) = land {
-        shell.borrow().surfaces.scroll_to_index("chat", uicore_gpui::CHAT_SCROLL, index as u32, "center", cx);
-    }
-}
-
-/// #EDE-129: find in chat's state (find-in-chat.json): the query, the stops
-/// of the last frame, the current one, a landing asked for.
-#[derive(Default)]
-struct ChatFind {
-    query: String,
-    stops: Vec<domain::find_in_chat::FindStop>,
-    current: Option<domain::find_in_chat::FindStop>,
-    land: bool,
-}
-
-/// #EDE-129: eDE's rows are the SYNCED bubbles (no transcript): counts
-/// each bubble's genUI highlight, keeps the current stop (a new query
-/// starts at the newest), sets every bubble's `highlight`; returns
-/// `/chatting/find` and the row index to centre (a landing).
-fn chat_find_apply(shell: &SharedShell, rows: &mut [uicore_model::chat::ChatRowInput]) -> (Value, Option<usize>) {
-    use domain::find_in_chat as find;
-    use uicore_model::chat::ChatRowInput;
-    let mut s = shell.borrow_mut();
-    let Some(state) = s.chat_find.as_mut() else { return (json!({"open": false, "counter": "", "status": ""}), None) };
-    if state.query.is_empty() {
-        state.stops.clear();
-        state.current = None;
-        return (json!({"open": true, "counter": "", "status": ""}), None);
-    }
-    let query = state.query.clone();
-    let find_rows: Vec<(usize, find::FindRow)> = rows
-        .iter()
-        .enumerate()
-        .filter_map(|(ix, row)| match row {
-            ChatRowInput::Message { id, body, .. } => Some((ix, find::FindRow { key: find::message_key(id), count: eui_gpui::paint::highlight::markdown_highlight_count(body, &query), group: None, output_hit: false })),
-            _ => None,
-        })
-        .collect();
-    let stops = find::stops(&find_rows.iter().map(|(_, row)| row.clone()).collect::<Vec<_>>(), &[]);
-    let index = state
-        .current
-        .as_ref()
-        .and_then(|was| stops.iter().position(|stop| stop.key == was.key && stop.local == was.local))
-        .or_else(|| find::step(None, stops.len(), find::FindStep::Start));
-    state.current = index.and_then(|index| stops.get(index).cloned());
-    state.stops = stops;
-    let current = state.current.clone();
-    for row in rows.iter_mut() {
-        if let ChatRowInput::Message { id, highlight, .. } = row {
-            let local = current.as_ref().filter(|stop| stop.key == find::message_key(id)).map(|stop| stop.local);
-            *highlight = Some(match local {
-                Some(local) => json!({"query": query, "current": local}),
-                None => json!({"query": query}),
-            });
-        }
-    }
-    let land = std::mem::take(&mut state.land)
-        .then(|| current.as_ref().and_then(|stop| find_rows.iter().find(|(_, row)| row.key == stop.key).map(|(ix, _)| *ix)))
-        .flatten();
-    let counter = find::counter(index, state.stops.len(), true, false);
-    (json!({"open": true, "counter": counter, "status": ""}), land)
-}
-
-/// The conversation composer's placeholder and busy (and the "+" Menu's
-/// items, #EDE-65 lane O) are literal props (genUI binds only a Composer's
-/// value): set by id, redrawn on a change.
-fn chat_composer(shell: &SharedShell, composer: &uicore_model::chat::ChatComposer, cx: &mut App) {
-    // EXP-1513: the setup's failure reason is a literal prop too (`chat_cli_failed`).
-    let message = shell.borrow().chat_setup.to_value()["message"].clone();
-    let props = json!({"placeholder": composer.placeholder, "busy": composer.busy, "items": composer.menu, "setupMessage": message});
-    if shell.borrow().chat_composer == props {
-        return;
-    }
-    shell.borrow_mut().chat_composer = props;
-    if !shell.borrow().surfaces.is_open("chat") {
-        return;
-    }
-    let Some(doc) = document(&shell.borrow(), "chat") else { return };
-    let (doc, feed) = {
-        let s = shell.borrow();
-        (drawn_now(&s, &doc), s.feed.clone())
-    };
-    shell.borrow_mut().surfaces.redraw(&doc, &feed, cx);
-}
-
-/// The chat model's composer (`/chatting/composer`) into the chat
-/// document's literal props.
-fn patch_chat(chatting: Option<&Value>, doc: &mut Document) {
-    if doc.name != "chat" {
-        return;
-    }
-    let Some(composer) = chatting.map(|c| &c["composer"]) else { return };
-    for prop in ["placeholder", "busy"] {
-        if let Some(value) = composer.get(prop) {
-            uicore_gpui::inline::set_prop(doc, "chat_composer", prop, value.clone());
-        }
-    }
-    // #EDE-65 lane O: the "+" Menu's items are a literal prop too.
-    if let Some(menu) = composer.get("menu") {
-        for id in ["chat_plus", "chat_home_plus"] {
-            uicore_gpui::inline::set_prop(doc, id, "items", menu.clone());
-        }
-    }
-    if let Some(message) = chatting.map(|c| &c["setup"]["message"]).filter(|m| m.is_string()) {
-        uicore_gpui::inline::set_prop(doc, "chat_cli_failed", "description", message.clone());
-    }
-}
-
-/// The chat on the current team (its account's synced rows), kept on its
-/// session while the team stays current; `None` off a team or before its
-/// account's store opened.
-fn team_chat(shell: &SharedShell) -> Option<(team_chat::TeamChat, Rc<team_chat::TeamRows>)> {
-    team_chat_rows(shell, false).map(|(chat, rows, _)| (chat, rows))
-}
-
-/// [`team_chat`] (#EDE-141: [`chat_rows::ChatRows`] reads only what the
-/// sync noted, the open tree's messages only); `paint` = the caller draws
-/// the chat now, so it learns whether the open chat's rows moved since the
-/// last paint (and it is no longer owed).
-fn team_chat_rows(shell: &SharedShell, paint: bool) -> Option<(team_chat::TeamChat, Rc<team_chat::TeamRows>, bool)> {
-    let current = shell.borrow().model.switcher.current.clone();
-    let account_id = current.account.clone().filter(|_| current.kind == uicore_model::SwitcherKind::Team)?;
-    let (account, store) = {
-        let s = shell.borrow();
-        (s.workspaces.account(&account_id)?, s.workspaces.store(&account_id)?)
-    };
-    let mut chat = team_chat::TeamChat { account_id: account_id.clone(), team_id: current.id.clone(), session_id: None };
-    if let Some(open) = shell.borrow().chat_team.as_ref().filter(|c| c.account_id == chat.account_id && c.team_id == chat.team_id) {
-        chat.session_id = open.session_id.clone();
-    }
-    shell.borrow_mut().chat_team = Some(chat.clone());
-    // Sealed chats open with the keys the Exponential app holds.
-    let mut rows = match shell.borrow_mut().chat_rows.take().filter(|r| r.account_id() == account_id) {
-        Some(rows) => rows,
-        None => chat_rows::ChatRows::new(&account_id, &account.user_id, Arc::new(sealed::opener(&account_id)), sealed::keyring_path(&account_id)),
-    };
-    rows.refresh(&store, &chat);
-    let moved = paint && rows.take_owed();
-    let read = rows.rows();
-    shell.borrow_mut().chat_rows = Some(rows);
-    Some((chat, read, moved))
-}
-
-/// The composer's text: to the desktop's agent (#EDE-58), or on a team
-/// through `sessions.send` (the IDE's path): the open session, else the
-/// picked agent; the chat then shows the session the server names.
-fn chat_send(shell: &SharedShell, text: &str, cx: &mut App) {
-    // #EDE-134: the composer emptied its field at the press (composer-send.json):
-    // every exit that did not send hands the text back.
-    if shell.borrow().chat_uploading {
-        chat_keep_draft(shell, text, cx);
-        return;
-    }
-    if chat_local(shell) {
-        // #EDE-65 lane L: the staged attachments go into the desktop's blob store first.
-        let jobs = shell.borrow().chat_files.jobs();
-        let stored = {
-            let s = shell.borrow();
-            match s.chat_local.as_ref() {
-                Some(chat) => api::attachment_upload::upload_all(jobs, |filename, content_type, bytes| chat.attach(filename, content_type, bytes)),
-                None => Ok(Vec::new()),
-            }
-        };
-        let resolved = match stored {
-            Ok(resolved) => resolved,
-            Err((landed, e)) => {
-                shell.borrow_mut().chat_files.note_uploaded(&landed);
-                failed_action(shell, "upload", "the attachment", &e, cx);
-                chat_keep_draft(shell, text, cx);
-                return;
-            }
-        };
-        shell.borrow_mut().chat_files.note_uploaded(&resolved);
-        let picked = shell.borrow().chat_agent.clone();
-        let ids = chat_files::attachment_ids(&resolved);
-        let sent = shell.borrow_mut().chat_local.as_mut().map(|c| c.send_with(text, picked.as_deref(), ids)).unwrap_or(Ok(()));
-        match sent {
-            Ok(()) => {
-                chat_files_sent(shell, &resolved, cx);
-                chat_clear_draft(shell, cx);
-            }
-            Err(e) => {
-                failed_action(shell, "send", "the message", &e, cx);
-                chat_keep_draft(shell, text, cx);
-            }
-        }
-        return;
-    }
-    let Some((chat, rows)) = team_chat(shell) else {
-        chat_keep_draft(shell, text, cx);
-        launch_app(shell, "at.exponential");
-        return;
-    };
-    let picked = shell.borrow().chat_agent.clone().or_else(|| team_chat::agents(&rows.account, &chat.team_id).first().map(|a| a.id.clone()));
-    let jobs = shell.borrow().chat_files.jobs();
-    let Some(mut input) = team_chat::send_input(&chat, picked.as_deref(), text, !jobs.is_empty()) else {
-        chat_keep_draft(shell, text, cx);
-        return;
-    };
-    let tree = team_chat::send_tree(&rows.account, &input);
-    let Some(account) = shell.borrow().workspaces.account(&chat.account_id) else {
-        chat_keep_draft(shell, text, cx);
-        return;
-    };
-    let trpc = shell.borrow().workspaces.trpc(&account);
-    let transport = shell.borrow().workspaces.attachments(&account);
-    let team_id = chat.team_id.clone();
-    shell.borrow_mut().chat_uploading = !jobs.is_empty();
-    let shell = shell.clone();
-    let typed = text.to_string();
-    use api::attachment_upload::{AttachmentTransport as _, UploadSendError};
-    cx.spawn(async move |cx| {
-        // #EDE-65 lane L: the IDE's path: the staged files upload into the
-        // team's session files, then the send carries their ids.
-        let sent = cx
-            .background_executor()
-            .spawn(async move {
-                let refused = |why: String| {
-                    tracing::warn!("team chat: not sent, it could not be encrypted: {why}");
-                    UploadSendError::Send(Vec::new(), no_key())
-                };
-                // #EDE-131: a tree this shell cannot seal for refuses before anything uploads.
-                let wire = team_chat::wire_for(&team_chat::Server(&trpc), &tree).map_err(refused)?;
-                let resolved = api::attachment_upload::upload_all(jobs, |filename, content_type, bytes| transport.upload_team_session_file(&team_id, filename, content_type, bytes))
-                    .map_err(|(landed, e)| UploadSendError::Upload(landed, e))?;
-                let ids = chat_files::attachment_ids(&resolved);
-                // #EDE-134: sealed with the attachments' lines inside it.
-                if let Some(text) = input.text.take() {
-                    input.text = Some(wire.text(&text, &ids).map_err(|why| match refused(why) {
-                        UploadSendError::Send(_, e) => UploadSendError::Send(resolved.clone(), e),
-                        other => other,
-                    })?);
-                }
-                input.attachment_ids = Some(ids).filter(|ids| !ids.is_empty());
-                match api::sessions::send(&trpc, &input) {
-                    Ok(out) => Ok((out, resolved)),
-                    Err(e) => Err(UploadSendError::Send(resolved, e)),
-                }
-            })
-            .await;
-        shell.borrow_mut().chat_uploading = false;
-        match sent {
-            // The draft goes once the server took it; a failure hands it back.
-            Ok((out, resolved)) => {
-                if let Some(open) = shell.borrow_mut().chat_team.as_mut().filter(|c| c.team_id == chat.team_id) {
-                    open.session_id = Some(out.session_id);
-                }
-                cx.update(|cx| {
-                    chat_files_sent(&shell, &resolved, cx);
-                    chat_clear_draft(&shell, cx);
-                });
-            }
-            // What landed stays noted: a retry uploads only the rest.
-            Err(UploadSendError::Upload(landed, e)) => cx.update(|cx| {
-                shell.borrow_mut().chat_files.note_uploaded(&landed);
-                failed_action(&shell, "upload", "the attachment", &e, cx);
-                chat_keep_draft(&shell, &typed, cx);
-            }),
-            Err(UploadSendError::Send(landed, e)) => cx.update(|cx| {
-                shell.borrow_mut().chat_files.note_uploaded(&landed);
-                failed_action(&shell, "send", "the message", &e.user_message(), cx);
-                chat_keep_draft(&shell, &typed, cx);
-            }),
-        }
-    })
-    .detach();
-}
-
-/// #EDE-65 lane L: the composer's attach control: the desktop's file
-/// chooser (the xdg portal's), the picks staged above the composer; a pick
-/// that does not fit is the IDE's notice as a toast.
-fn chat_attach(shell: &SharedShell, cx: &mut App) {
-    let on_tap: eengine_desktop::OnTap = Arc::new(|_| {});
-    let Some(dialogs) = eengine_desktop::dialogs(&eengine_desktop::DesktopConfig::new("Exponential", on_tap)) else { return };
-    let request = eengine_desktop::OpenRequest { title: "Attach".into(), filter: Default::default(), multiple: true };
-    let shell = shell.clone();
-    cx.spawn(async move |cx| {
-        let picked = cx.background_executor().spawn(async move { dialogs.open(&request) }).await;
-        let paths = match picked {
-            Ok(Some(paths)) if !paths.is_empty() => paths,
-            Ok(_) => return,
-            Err(e) => {
-                let message = match e {
-                    eengine_desktop::NativeError::Failed(message) => message,
-                    other => format!("{other:?}"),
-                };
-                cx.update(|cx| failed_action(&shell, "open", "the file chooser", &message, cx));
-                return;
-            }
-        };
-        cx.update(|cx| {
-            let field = chat_field(&shell.borrow());
-            chat_stage(&shell, field, &paths, cx);
-        });
-    })
-    .detach();
-}
-
-/// #EXP-1845: the chat's drawn composer: the home's on the start face,
-/// the conversation's otherwise.
-fn chat_field(s: &Shell) -> &'static str {
-    if s.feed.get("/chatting").and_then(|c| c["face"].as_str()) == Some("home") {
-        "chat_home_composer"
-    } else {
-        "chat_composer"
-    }
-}
-
-/// The composer `field`'s live text and caret (bytes); before the chat is
-/// drawn, the host's draft with the caret at its end.
-fn chat_field_draft(shell: &SharedShell, field: &str, cx: &App) -> (String, usize) {
-    let s = shell.borrow();
-    s.surfaces
-        .region("chat")
-        .and_then(|region| {
-            let view = region.view.read(cx);
-            Some((view.field_text(field, cx)?, view.field_caret(field, cx)?))
-        })
-        .unwrap_or_else(|| (s.chat_draft.clone(), s.chat_draft.len()))
-}
-
-/// #EXP-1845: a pick (the "+", a paste, a drop) staged the app composers'
-/// way (`domain::composer_attachments`): an `[Image #N]` per taken image
-/// typed at `field`'s caret, each refusal its own error toast.
-fn chat_stage(shell: &SharedShell, field: &str, paths: &[std::path::PathBuf], cx: &mut App) {
-    let (text, caret) = chat_field_draft(shell, field, cx);
-    let outcome = shell.borrow_mut().chat_files.stage_paths(paths, &text, caret);
-    for message in &outcome.toasts {
-        toast(shell, message, "", cx);
-    }
-    if let Some((at, inserted)) = &outcome.inserted {
-        // The field types it (its caret, its undo); its change follows.
-        let region = shell.borrow().surfaces.region("chat").cloned();
-        let typed = region.is_some_and(|region| {
-            region.handle.update(cx, |_, window, cx| region.view.update(cx, |view, cx| view.insert_into_field(field, *at, inserted, window, cx))).unwrap_or(false)
-        });
-        if typed {
-            shell.borrow_mut().chat_draft = outcome.text.clone();
-            chat_menu_changed(shell);
-        } else {
-            chat_set_draft(shell, &outcome.text, cx);
-        }
-    }
-    chat_files_changed(shell, cx);
-}
-
-/// #EXP-1845: a chip's X: an image's markers leave the draft, the higher
-/// ones slide down, and the caret keeps the writer's place.
-fn chat_unattach(shell: &SharedShell, key: u64, cx: &mut App) {
-    let field = chat_field(&shell.borrow());
-    let (text, caret) = chat_field_draft(shell, field, cx);
-    let rewritten = shell.borrow_mut().chat_files.remove(key, &text, caret);
-    if let Some((next, caret)) = rewritten {
-        let region = shell.borrow().surfaces.region("chat").cloned();
-        match region {
-            Some(region) => {
-                // A programmatic write: the field adopts it even focused.
-                region.view.update(cx, |view, cx| {
-                    view.caret_on_write(field, caret);
-                    let _ = view.assign_data("/chat/draft", Some(json!(next)), cx);
-                });
-                shell.borrow_mut().chat_draft = next;
-                chat_menu_changed(shell);
-            }
-            None => chat_set_draft(shell, &next, cx),
-        }
-    }
-    chat_files_changed(shell, cx);
-}
-
-/// A send landed: what went out leaves the strip.
-fn chat_files_sent(shell: &SharedShell, resolved: &[api::attachment_upload::Uploaded], cx: &mut App) {
-    if resolved.is_empty() {
-        return;
-    }
-    let sent: Vec<u64> = resolved.iter().map(|(key, _, _)| *key).collect();
-    shell.borrow_mut().chat_files.settle_sent(&sent);
-    chat_files_changed(shell, cx);
-}
-
-/// The strip above the composer (`/chatFiles`).
-fn chat_files_changed(shell: &SharedShell, cx: &mut App) {
-    let feed = shell.borrow().chat_files.feed();
-    shell.borrow_mut().feed.set("/chatFiles", feed);
-    refresh(shell, cx);
-}
-
-/// A question's option: on a team `sessions.answer` stamps it in the card
-/// (the IDE's path); the desktop's runs take it as the next message.
-fn chat_answer(shell: &SharedShell, message_id: &str, label: &str, cx: &mut App) {
-    if label.trim().is_empty() {
-        return;
-    }
-    if chat_local(shell) {
-        let answered = shell.borrow_mut().chat_local.as_mut().map(|c| c.answer(label));
-        if let Some(Err(e)) = answered {
-            failed_action(shell, "answer", "the question", &e, cx);
-        }
-        chatting_changed(shell, cx);
-        return;
-    }
-    let Some((chat, rows)) = team_chat(shell) else { return };
-    let Some(account) = shell.borrow().workspaces.account(&chat.account_id) else { return };
-    let trpc = shell.borrow().workspaces.trpc(&account);
-    let input = api::sessions::AnswerInput { message_id: message_id.to_string(), answer: Some(label.to_string()), answers: Some(json!([label])), ..Default::default() };
-    // #EDE-131: a sealed card's answer re-sealed; a card this shell cannot
-    // seal for is refused here, never sent in clear.
-    let input = match team_chat::answer_wire(&rows, &input) {
-        Ok(input) => input,
-        Err(why) => {
-            failed_action(shell, "answer", "the question", &why, cx);
-            return;
-        }
-    };
-    let shell = shell.clone();
-    cx.spawn(async move |cx| {
-        let answered = cx.background_executor().spawn(async move { api::sessions::answer(&trpc, &input) }).await;
-        if let Err(e) = answered {
-            cx.update(|cx| failed_action(&shell, "answer", "the question", &e.user_message(), cx));
-        }
-    })
-    .detach();
-}
-
-/// Lane Q, #EXP-2077: an Embed's inner event on chat row `message_id` (a
-/// show card, an Express block's surface), answered the way the IDE does
-/// (`domain::chat_document::card_reply`, chat-express.json ACTIONS): EVERY
-/// event posts ONE person message with THE `action` card (a reply's text
-/// or `userMessage` as its body); a too-large one posts nothing, THE
-/// failed-action toast. `event` = the Embed's payload `{name, context,
-/// userMessage?}`.
-fn chat_card(shell: &SharedShell, message_id: &str, event: &Value, cx: &mut App) {
-    if chat_local(shell) {
-        let replied = shell.borrow_mut().chat_local.as_mut().map(|c| c.card(message_id, event));
-        match replied {
-            Some(Err(local_runs::CardError::TooLarge)) => action_too_large(shell, cx),
-            Some(Err(local_runs::CardError::Send(e))) => failed_action(shell, "send", "the message", &e, cx),
-            _ => {}
-        }
-        chatting_changed(shell, cx);
-        return;
-    }
-    let Some((chat, rows)) = team_chat(shell) else { return };
-    let Some(reply) = team_chat::card_reply(&rows, &chat, message_id, event, now_ms()) else { return };
-    let Some((mut input, card)) = team_chat::reply_input(&chat, &reply) else {
-        action_too_large(shell, cx);
-        return;
-    };
-    let tree = team_chat::send_tree(&rows.account, &input);
-    let Some(account) = shell.borrow().workspaces.account(&chat.account_id) else { return };
-    let trpc = shell.borrow().workspaces.trpc(&account);
-    let shell = shell.clone();
-    cx.spawn(async move |cx| {
-        let sent = cx
-            .background_executor()
-            .spawn(async move {
-                // #EDE-131: sealed (the body AND the card), plaintext only
-                // into a clear tree.
-                let wire = team_chat::wire_for(&team_chat::Server(&trpc), &tree).map_err(|why| {
-                    tracing::warn!("team chat: not sent, it could not be encrypted: {why}");
-                    no_key()
-                })?;
-                let sealed = |why: String| {
-                    tracing::warn!("team chat: not sent, it could not be encrypted: {why}");
-                    no_key()
-                };
-                if let Some(text) = input.text.take() {
-                    input.text = Some(wire.text(&text, &[]).map_err(sealed)?);
-                }
-                input.action_card = Some(wire.action_card(&card).map_err(sealed)?);
-                api::sessions::send(&trpc, &input)
-            })
-            .await;
-        if let Err(e) = sent {
-            cx.update(|cx| failed_action(&shell, "send", "the message", &e.user_message(), cx));
-        }
-    })
-    .detach();
-}
-
-/// chat-express.json `copy.actionTooLarge` (feedback-states.json): the
-/// failed-action toast of a press that carries too much, nothing posted.
-fn action_too_large(shell: &SharedShell, cx: &mut App) {
-    let title = domain::chat_express::CHAT_EXPRESS.copy.action_too_large.clone();
-    tracing::warn!("chat card: {title}");
-    notification_push(shell, own_toast(title, String::new(), now_ms()), cx);
-}
-
-/// #EDE-97: a send that could not be sealed (`noKeyRefusal`, the toast's
-/// description).
-fn no_key() -> api::ApiError {
-    api::ApiError::Http { status: 400, message: team_chat::NO_KEY_REFUSAL.to_string() }
 }
 
 /// A failed action the person just took (feedback-states.json `errors`):
@@ -3405,197 +2961,6 @@ fn own_toast(summary: String, body: String, received_ms: i64) -> dbus::Notificat
     }
 }
 
-/// A card's or a rail chat's session (`None` = New chat: the home).
-fn chat_open(shell: &SharedShell, session_id: Option<&str>, cx: &mut App) {
-    let session_id = session_id.filter(|id| !id.is_empty());
-    if chat_local(shell) {
-        if let Some(chat) = shell.borrow_mut().chat_local.as_mut() {
-            match session_id {
-                Some(id) => chat.open(id),
-                None => chat.new_chat(),
-            }
-        }
-    } else if team_chat(shell).is_some() {
-        if let Some(chat) = shell.borrow_mut().chat_team.as_mut() {
-            chat.session_id = session_id.map(str::to_string);
-        }
-    }
-    chatting_changed(shell, cx);
-}
-
-/// The draft is the document's: hand it an empty one, then let it own it again.
-fn chat_clear_draft(shell: &SharedShell, cx: &mut App) {
-    shell.borrow_mut().chat_draft.clear();
-    shell.borrow_mut().feed.set("/chat", json!({"draft": ""}));
-    chatting_changed(shell, cx);
-    shell.borrow_mut().feed.remove("/chat");
-}
-
-/// The composer's text set by the host (a `/` menu row's insertion), then
-/// the document's own again.
-fn chat_set_draft(shell: &SharedShell, text: &str, cx: &mut App) {
-    shell.borrow_mut().chat_draft = text.to_string();
-    chat_menu_changed(shell);
-    shell.borrow_mut().feed.set("/chat", json!({"draft": text}));
-    refresh(shell, cx);
-    shell.borrow_mut().feed.remove("/chat");
-}
-
-/// #EDE-134: a send that did not go hands its text back to the composer,
-/// once its own emptying has landed; a field typed in since keeps what it
-/// holds (composer-send.json `failed`).
-fn chat_keep_draft(shell: &SharedShell, text: &str, cx: &mut App) {
-    if text.trim().is_empty() {
-        return;
-    }
-    let (shell, text) = (shell.clone(), text.to_string());
-    cx.defer(move |cx| {
-        if shell.borrow().chat_draft.trim().is_empty() {
-            chat_set_draft(&shell, &text, cx);
-        }
-    });
-}
-
-/// #EDE-134: the busy composer's Stop (chat.json: submit becomes stop):
-/// the open session's turn stops; on a Local desktop its run here, on a
-/// team `sessions.stop` (the IDE's `stop_session`).
-fn chat_stop(shell: &SharedShell, cx: &mut App) {
-    if chat_local(shell) {
-        let stopped = shell.borrow().chat_local.as_ref().and_then(|c| c.stop_session());
-        if let Some((summary, body)) = stopped.and_then(|delivered| stop_toast(Ok(delivered))) {
-            toast(shell, &summary, &body, cx);
-        }
-        chatting_changed(shell, cx);
-        return;
-    }
-    let Some((chat, _)) = team_chat(shell) else { return };
-    let Some(session_id) = chat.session_id else { return };
-    let Some(account) = shell.borrow().workspaces.account(&chat.account_id) else { return };
-    let trpc = shell.borrow().workspaces.trpc(&account);
-    let shell = shell.clone();
-    cx.spawn(async move |cx| {
-        let stopped = cx.background_executor().spawn(async move { api::sessions::stop(&trpc, &session_id) }).await;
-        if let Some((summary, body)) = stop_toast(stopped.map(|out| !out.not_delivered()).map_err(|e| e.user_message())) {
-            cx.update(|cx| toast(&shell, &summary, &body, cx));
-        }
-    })
-    .detach();
-}
-
-/// [`chat_stop`]'s toast (chats.json `copy.stopTurn`, the IDE's): a
-/// refusal = `failed` with the reason, a stop no run got = `notDelivered`.
-fn stop_toast(outcome: Result<bool, String>) -> Option<(String, String)> {
-    let copy = &domain::chats::CHATS.copy.stop_turn;
-    match outcome {
-        Ok(true) => None,
-        Ok(false) => Some((copy.not_delivered.clone(), String::new())),
-        Err(message) => Some((copy.failed.clone(), domain::action_error::description_of(&message).unwrap_or_default())),
-    }
-}
-
-/// THE `/` menu over the composer's draft (`/chatMenu`); shut for the
-/// draft a pick closed it on.
-fn chat_menu_changed(shell: &SharedShell) {
-    let mut s = shell.borrow_mut();
-    let (mut menu, keep) = if s.chat_menu_dismissed.as_deref() == Some(s.chat_draft.as_str()) {
-        (json!({"open": false, "rows": []}), false)
-    } else {
-        // The IDE's rule: an Escape lasts exactly as long as its draft.
-        s.chat_menu_dismissed = None;
-        // `@` / `#` behind the caret first, else THE `/` menu.
-        let current = &s.model.switcher.current;
-        let query = domain::typeahead::detect_trigger(&s.chat_draft, s.chat_draft.len()).filter(|t| t.trigger == domain::typeahead::CompletionTrigger::IssueRef).map(|t| t.query);
-        let ranked = query.map(|q| issues::rank_in(&s.issue_index, &current.kind, &current.id, &q, domain::typeahead::MAX_ITEMS)).unwrap_or_default();
-        let ranked: Vec<chat::MentionIssue> = ranked.into_iter().map(Into::into).collect();
-        match chat::mention_menu(&s.chat_draft, &s.chat_members, &ranked) {
-            Some(menu) => (menu, false),
-            None => (chat::slash_menu(&s.chat_draft, s.chat_cli.as_deref(), &s.chat_prompts), true),
-        }
-    };
-    s.chat_menu_selected = chat::highlight(&mut menu, s.chat_menu_selected, keep);
-    s.chat_menu = menu.clone();
-    s.feed.set("/chatMenu", menu);
-}
-
-/// A menu row picked (its press, or Enter/Tab on the highlight): a prompt
-/// loads its body, a builtin or a typeahead row puts its insertion in the
-/// composer, which keeps the menu shut for it; nothing sends.
-fn chat_menu_pick(shell: &SharedShell, insert: &str, prompt: &str, cx: &mut App) {
-    if !prompt.is_empty() {
-        return chat_load_prompt(shell, prompt, cx);
-    }
-    shell.borrow_mut().chat_menu_dismissed = Some(insert.to_string());
-    chat_set_draft(shell, insert, cx);
-}
-
-/// The composer's menu keys (`ede_chat key {key}`, `chat::menu_key`, the IDE's).
-fn chat_menu_key(shell: &SharedShell, key: &str, cx: &mut App) {
-    let (rows, selected) = {
-        let s = shell.borrow();
-        (s.chat_menu["rows"].as_array().cloned().unwrap_or_default(), s.chat_menu_selected)
-    };
-    match chat::menu_key(key, selected, rows.len()) {
-        chat::MenuKey::Highlight(index) => {
-            let mut s = shell.borrow_mut();
-            let mut menu = s.chat_menu.clone();
-            s.chat_menu_selected = chat::highlight(&mut menu, index, true);
-            s.chat_menu = menu.clone();
-            s.feed.set("/chatMenu", menu);
-        }
-        chat::MenuKey::Pick(index) => {
-            let field = |key: &str| rows[index][key].as_str().unwrap_or("").to_string();
-            return chat_menu_pick(shell, &field("insert"), &field("prompt"), cx);
-        }
-        chat::MenuKey::Dismiss => {
-            let draft = shell.borrow().chat_draft.clone();
-            shell.borrow_mut().chat_menu_dismissed = Some(draft);
-            chat_menu_changed(shell);
-        }
-        chat::MenuKey::Ignore => return,
-    }
-    refresh(shell, cx);
-}
-
-/// The current team's prompts off its account's store.
-fn inbox_prompts(rows: &team_chat::TeamRows, team_id: &str) -> Vec<domain::rows::PromptRow> {
-    rows.prompts.iter().filter(|p| p.team_id.as_deref() == Some(team_id)).cloned().collect()
-}
-
-/// NEW-2 (the IDE's `pick_prompt`): a picked prompt's BODY (`prompts.get`,
-/// the shape is body-less) replaces the `/name` draft, to edit and send; a
-/// draft that moved on meanwhile is left alone; a failure is the `Couldn't
-/// load <name>` toast. The menu stays shut for the draft it was picked on.
-fn chat_load_prompt(shell: &SharedShell, id: &str, cx: &mut App) {
-    let name = shell.borrow().chat_prompts.iter().find(|p| p.id == id).and_then(|p| p.name.clone()).unwrap_or_else(|| "the prompt".into());
-    let client = if chat_local(shell) {
-        shell.borrow().chat_local.as_ref().map(|c| c.desktop.client())
-    } else {
-        let account = shell.borrow().chat_team.as_ref().and_then(|c| shell.borrow().workspaces.account(&c.account_id));
-        account.map(|a| shell.borrow().workspaces.trpc(&a))
-    };
-    {
-        let mut s = shell.borrow_mut();
-        s.chat_menu_dismissed = Some(s.chat_draft.clone());
-    }
-    chat_menu_changed(shell);
-    refresh(shell, cx);
-    let Some(client) = client else {
-        failed_action(shell, "load", &name, "", cx);
-        return;
-    };
-    let id = id.to_string();
-    let shell = shell.clone();
-    cx.spawn(async move |cx| {
-        let got = cx.background_executor().spawn(async move { api::prompts::get(&client, &id) }).await;
-        cx.update(|cx| match got {
-            Ok(prompt) if domain::slash_menu::slash_query(&shell.borrow().chat_draft).is_some() => chat_set_draft(&shell, &prompt.body, cx),
-            Ok(_) => {}
-            Err(e) => failed_action(&shell, "load", &name, &e.user_message(), cx),
-        });
-    })
-    .detach();
-}
-
 /// The start menu: the popup document `start-menu` (or the older `menu`),
 /// with a fresh search every time.
 fn start_menu_toggle(shell: &SharedShell, cx: &mut App) {
@@ -3606,6 +2971,7 @@ fn start_menu_toggle(shell: &SharedShell, cx: &mut App) {
         dispatch(shell, ShellEvent::StartMenuClose, cx);
         return;
     }
+    let started = std::time::Instant::now();
     {
         let mut s = shell.borrow_mut();
         let filtered = apps::filter(&s.apps, "");
@@ -3617,35 +2983,143 @@ fn start_menu_toggle(shell: &SharedShell, cx: &mut App) {
     toggle_popup(shell, name, cx);
     refresh(shell, cx);
     shell.borrow().surfaces.focus_component(name, "search", cx);
+    // #EDE-258: the menu is built from the feeds it already has (< 100 ms).
+    tracing::info!(ms = started.elapsed().as_secs_f64() * 1000.0, "start menu opened");
 }
 
-/// #EDE-92: Up or Down pressed in `window`: in the start menu with results
-/// of a search, the selection moves (and its row scrolls into view) and the
-/// key is the menu's; anywhere else, or with nothing to select, it is not.
-fn start_menu_step(shell: &SharedShell, window: gpui::AnyWindowHandle, step: i64, cx: &mut App) -> bool {
+/// #EDE-92, #EDE-258: an arrow pressed in `window`: in the start menu it
+/// moves the keyboard's place (a category, a row, the column) and the key
+/// is the menu's; anywhere else, or when the menu has nothing for it (Left
+/// and Right while the box has text: its caret), it is not.
+fn start_menu_step(shell: &SharedShell, window: gpui::AnyWindowHandle, key: start_menu::Key, cx: &mut App) -> bool {
     let moved = {
         let Ok(mut s) = shell.try_borrow_mut() else { return false };
         let Some(name) = ["start-menu", "menu"].into_iter().find(|name| s.surfaces.region(name).is_some_and(|r| gpui::AnyWindowHandle::from(r.handle) == window)) else { return false };
-        let Some(menu) = s.feed.get("/shell").map(|shell| shell["startMenu"].clone()) else { return false };
-        let query = menu["query"].as_str().unwrap_or_default().to_string();
-        let Some(row) = s.menu_selection.step(&query, start_menu::rows(&menu), step) else { return false };
-        let apps = menu["apps"].as_array().map_or(0, Vec::len);
-        (name, row, if row < apps { ("apps", row) } else { ("issues", row - apps) })
+        let Some(nav) = s.feed.get("/shell").map(|shell| shell["startMenu"]["nav"].clone()) else { return false };
+        let query = s.model.start_menu.query.clone();
+        let Some(moved) = s.menu_selection.key(&nav, &query, key) else { return false };
+        (name, moved)
     };
     // The key is still being dispatched in that window: its view redraws after it.
     let shell = shell.clone();
     cx.defer(move |cx| {
-        model_changed(&shell, cx);
-        let (name, row, (list, index)) = moved;
-        // The results' ScrollArea: a list that cannot scroll is left alone (its rows would go blank).
-        // #EDE-133: the first row = the results' top, its group heading included.
-        if row == 0 {
-            shell.borrow().surfaces.reveal_top(name, "apps_scroll", cx);
-        } else {
-            shell.borrow().surfaces.reveal_row(name, "apps_scroll", list, index, cx);
+        let (name, moved) = moved;
+        match moved {
+            start_menu::Moved::Category(category) => {
+                dispatch(&shell, ShellEvent::StartMenuCategory { category }, cx);
+                shell.borrow().surfaces.reveal_top(name, "rows_scroll", cx);
+                let at = shell.borrow().feed.get("/shell").and_then(|v| v["startMenu"]["nav"]["categories"].as_array().and_then(|c| c.iter().position(|c| c["selected"] == true)));
+                if let Some(at) = at {
+                    shell.borrow().surfaces.reveal_row(name, "categories_scroll", "categories", at, cx);
+                }
+            }
+            start_menu::Moved::Row(row) => {
+                model_changed(&shell, cx);
+                match row {
+                    // #EDE-133: the first row = the results' top, its group heading included.
+                    Some(0) => {
+                        shell.borrow().surfaces.reveal_top(name, "rows_scroll", cx);
+                    }
+                    Some(row) => {
+                        shell.borrow().surfaces.reveal_row(name, "rows_scroll", "rows", row, cx);
+                    }
+                    None => {}
+                }
+            }
         }
     });
     true
+}
+
+/// #EDE-258: Enter in the search box: the selected row opens; on a
+/// category its page opens (Home, Chats, the Assistant…), or the keyboard
+/// goes into its contents when it has none (a team, Devices).
+fn start_menu_activate(shell: &SharedShell, cx: &mut App) -> Option<Value> {
+    let (activation, nav) = {
+        let s = shell.borrow();
+        let nav = s.feed.get("/shell").map(|v| v["startMenu"]["nav"].clone())?;
+        (s.menu_selection.activation(&nav, &s.model.start_menu.query), nav)
+    };
+    match activation? {
+        start_menu::Activation::Target(target) => Some(target),
+        start_menu::Activation::Category(category) => {
+            let key = shell.borrow().holder_feeds.tree().iter().find(|node| node["id"] == category.as_str()).and_then(|node| node["key"].as_str().map(String::from));
+            if key.is_none() && shell.borrow_mut().menu_selection.enter_contents(&nav) {
+                model_changed(shell, cx);
+            }
+            key.map(|key| json!({"page": key}))
+        }
+    }
+}
+
+impl Host {
+    /// #EDE-258: a row's target: an app launches as a press on it in the
+    /// menu did (`ede_launch`); the rest is [`start_menu_open`].
+    fn start_menu_open(&self, target: Value, event: &FunctionCallEvent, cx: &mut App) {
+        if let Some(app) = target["app"].as_str() {
+            self.on_function_call(&FunctionCallEvent { name: "ede_launch".into(), args: json!({"app": app}), ..event.clone() }, cx);
+            close(&self.shell, "start-menu", cx);
+            dispatch(&self.shell, ShellEvent::StartMenuClose, cx);
+            return;
+        }
+        start_menu_open(&self.shell, target, cx);
+    }
+}
+
+/// #EDE-258: a row of the menu opens, and the menu closes: a page as its own
+/// window through the holder's focus-or-open, an app, a Settings module, an
+/// issue, a Local desktop's board.
+fn start_menu_open(shell: &SharedShell, target: Value, cx: &mut App) {
+    let text = |key: &str| target[key].as_str().map(String::from);
+    if let Some(page) = text("settings") {
+        settings_open_page(shell, &page, cx);
+    } else if let Some(key) = text("page") {
+        close(shell, "start-menu", cx);
+        dispatch(shell, ShellEvent::StartMenuClose, cx);
+        let token = start_menu_token(shell);
+        // #EDE-258: a Local desktop's holder goes back to the account first.
+        holder_back_from_local(shell, cx);
+        holder_feeds::open_page(key, token);
+    } else if let Some(identifier) = text("issue") {
+        let source = issues::issue_source(&json!({"source": target["source"], "sourceId": target["sourceId"]}));
+        close(shell, "start-menu", cx);
+        dispatch(shell, ShellEvent::StartMenuClose, cx);
+        let current = shell.borrow().model.switcher.current.clone();
+        if let Some((kind, id)) = source.filter(|(kind, id)| !(current.kind == *kind && current.id == *id)) {
+            switcher_picked(shell, kind, &id, cx);
+        }
+        ide_open(shell, Some(&issues::issue_deep_link(&identifier)));
+    } else if let Some(desktop) = text("local") {
+        close(shell, "start-menu", cx);
+        dispatch(shell, ShellEvent::StartMenuClose, cx);
+        let current = shell.borrow().model.switcher.current.clone();
+        if !(current.kind == uicore_model::SwitcherKind::Local && current.id == desktop) {
+            switcher_picked(shell, uicore_model::SwitcherKind::Local, &desktop, cx);
+        }
+        let token = start_menu_token(shell);
+        match text("board") {
+            Some(board) => holder_feeds::open_page(format!("board:{board}"), token),
+            None => ide_open(shell, None),
+        }
+    }
+}
+
+/// The holder on a Local desktop goes back to the person's account (the
+/// tree's pages are the account's).
+fn holder_back_from_local(shell: &SharedShell, cx: &mut App) {
+    let (on_local, account_team) = {
+        let s = shell.borrow();
+        let team = s.model.switcher.entries.iter().find(|e| e.kind == uicore_model::SwitcherKind::Team).map(|e| e.id.clone());
+        (s.model.switcher.current.kind == uicore_model::SwitcherKind::Local, team)
+    };
+    if let (true, Some(team)) = (on_local, account_team) {
+        switcher_picked(shell, uicore_model::SwitcherKind::Team, &team, cx);
+    }
+}
+
+/// An xdg-activation token for the window a menu press opens.
+fn start_menu_token(shell: &SharedShell) -> Option<String> {
+    with_ede(shell, |ede| ede.launch_token())
 }
 
 /// #EDE-65: the start menu's query: the apps at once, the issues once the
@@ -3659,7 +3133,7 @@ fn start_menu_query(shell: &SharedShell, query: String, cx: &mut App) {
     // (Enter's flush of the same text keeps the place).
     if changed {
         for name in ["start-menu", "menu"] {
-            shell.borrow().surfaces.reveal_top(name, "apps_scroll", cx);
+            shell.borrow().surfaces.reveal_top(name, "rows_scroll", cx);
         }
     }
     issues_search(shell, cx);
@@ -3684,7 +3158,18 @@ fn issues_search(shell: &SharedShell, cx: &mut App) {
         }) else {
             return;
         };
-        let hits = cx.background_executor().spawn(async move { issues::search(&index, &query) }).await;
+        // #EDE-258: the teams' issues are the holder's (its one store), the
+        // Local desktops' the shell's own; team hits first, as the engine
+        // ranks within each.
+        let hits = cx
+            .background_executor()
+            .spawn(async move {
+                let mut hits = holder_feeds::search(&query);
+                hits.extend(issues::search(&index, &query));
+                hits.truncate(uicore_model::START_MENU_ISSUE_LIMIT);
+                hits
+            })
+            .await;
         if shell.borrow().issue_search != generation {
             return;
         }
@@ -3706,6 +3191,12 @@ fn issues_reindex(shell: &SharedShell, cx: &mut App) {
         };
         tracing::debug!(issues = index.len(), "start menu issue pool");
         shell.borrow_mut().issue_index = Arc::new(index);
+        let desktops = shell.borrow().workspaces.local_desktops();
+        if !shell.borrow().workspaces.demo() {
+            let local = cx.background_executor().spawn(async move { issues::local_tree(desktops) }).await;
+            shell.borrow_mut().local_tree = local;
+        }
+        cx.update(|cx| model_changed(&shell, cx));
         cx.update(|cx| issues_search(&shell, cx));
     })
     .detach();
@@ -3718,7 +3209,7 @@ fn open_on_demand(shell: &SharedShell, name: &str, cx: &mut App) {
     }
     let doc = document(&shell.borrow(), name);
     match doc {
-        Some(doc) if matches!(doc.surface, SurfaceHeader::Layer { .. }) => open_layer(shell, &doc, cx),
+        Some(doc) if matches!(doc.surface, SurfaceHeader::Layer { .. } | SurfaceHeader::Window { .. }) => open_layer(shell, &doc, cx),
         _ => tracing::warn!(document = name, "no such layer document"),
     }
 }
@@ -3749,7 +3240,7 @@ fn hotkey(shell: &SharedShell, name: &str, at: i64, cx: &mut App) {
         "switcher.commit" => switcher_commit(shell, None, cx),
         "switcher.cancel" => switcher_close(shell, cx),
         "menu.toggle" => start_menu_toggle(shell, cx),
-        "agent.toggle" => chat_toggle(shell, cx),
+        "agent.toggle" => assistant_open(shell, cx),
         // #EDE-243: Cinnamon's notifications applet keys and the grouped window list's Super+1…9.
         "notifications.open" => toggle_popup(shell, "notification-center", cx),
         "notifications.clear" => notifications_clear(shell, cx),
@@ -3760,6 +3251,14 @@ fn hotkey(shell: &SharedShell, name: &str, at: i64, cx: &mut App) {
         }
         "expo.toggle" => overlay_toggle(shell, "expo", cx),
         "scale.toggle" => overlay_toggle(shell, "scale", cx),
+        // #EDE-263: Escape (the compositor keeps it while one is open) closes Expo and Scale, as on Cinnamon.
+        "overlay.close" => {
+            for name in ["expo", "scale"] {
+                if shell.borrow().surfaces.is_open(name) {
+                    overlay_close(shell, name, cx);
+                }
+            }
+        }
         "volume.up" | "volume.down" => osd_show(shell, system::volume_step(name == "volume.up"), cx),
         "volume.mute" => osd_show(shell, system::volume_toggle_mute(), cx),
         "mic.mute" => osd_show(shell, system::mic_toggle_mute(), cx),
@@ -3829,7 +3328,7 @@ fn taskbar_hotkey(shell: &SharedShell, index: usize, launch: bool, cx: &mut App)
         let next = if launch || button.windows.is_empty() {
             None
         } else if button.focused {
-            match uicore_model::taskbar_scroll(&s.model, &button.app, uicore_model::ScrollDirection::Down) {
+            match uicore_model::taskbar_scroll(&s.model, &button.key, uicore_model::ScrollDirection::Down) {
                 Some(TaskbarPress::Focus { id }) => Some(id),
                 _ => None,
             }
@@ -3842,9 +3341,8 @@ fn taskbar_hotkey(shell: &SharedShell, index: usize, launch: bool, cx: &mut App)
         Some(id) => {
             with_ede(shell, |ede| ede.focus(id));
         }
-        None => launch_app(shell, &app),
+        None => launch_or_own(shell, &app, cx),
     }
-    let _ = cx;
 }
 
 /// Expo / Scale (#EDE-49): an on-demand overlay document with every
@@ -3965,8 +3463,8 @@ fn thumbnail_windows(s: &Shell) -> Vec<String> {
         s.model.windows.iter().map(|w| w.id.clone()).collect()
     } else if s.model.alt_tab.shown {
         uicore_model::alt_tab_order(&s.model)
-    } else if let Some(app) = s.model.taskbar.previews.as_deref() {
-        s.model.windows.iter().filter(|w| w.app == app).map(|w| w.id.clone()).collect()
+    } else if let Some(key) = s.model.taskbar.previews.as_deref() {
+        uicore_model::button_windows(&s.model, key).1.into_iter().map(|w| w.id.clone()).collect()
     } else {
         Vec::new()
     }
@@ -3985,12 +3483,14 @@ fn spaces_list_open(s: &Shell) -> bool {
 }
 
 /// #EXP-2024: why a space's picture cannot be seen now: the lock; a
-/// fullscreen window over the first display; the chat or Settings opened
+/// fullscreen window over the first display; Settings opened
 /// after the view (a later top layer lies above an earlier one).
 fn spaces_pause(s: &Shell) -> spaces::Pause {
     let opened = |name: &str| s.surfaces.is_open(name).then(|| s.layers_opened.get(name).copied().unwrap_or(0));
     let view = opened(spaces::VIEW).unwrap_or(u64::MAX);
-    let view_covered = ["chat", "settings"].iter().any(|n| opened(n).is_some_and(|at| at > view));
+    // #EDE-273: Settings is a normal window now, under every layer: nothing covers the view.
+    let view_covered = false;
+    let _ = (opened(spaces::VIEW), view);
     spaces::Pause { locked: s.locked, fullscreen: spaces::fullscreen_over(&s.windows, s.model.workspaces.active, s.first_output), view_covered }
 }
 
@@ -3999,7 +3499,7 @@ fn spaces_pause(s: &Shell) -> spaces::Pause {
 /// nothing while locked; the loop wakes only when it moved.
 fn thumbnails_retarget(shell: &SharedShell) {
     let s = shell.borrow();
-    let plan = spaces::plan(thumbnail_windows(&s), &s.spaces, s.surfaces.is_open(spaces::VIEW), spaces_list_open(&s), spaces_pause(&s), first_display(&s));
+    let plan = spaces::plan(thumbnail_windows(&s), &s.spaces, s.surfaces.is_open(spaces::VIEW), spaces_list_open(&s), s.surfaces.is_open(spaces::TRAY), spaces_pause(&s), first_display(&s));
     s.captures.set_plan(plan);
 }
 
@@ -4029,6 +3529,19 @@ fn capture_out(shell: &SharedShell, out: captures::Out, cx: &mut App) {
             shell.borrow_mut().spaces.picture(&space, view, String::new());
             spaces_feed(shell);
         }
+        captures::Out::Parked(list) => {
+            let new_session = {
+                let mut s = shell.borrow_mut();
+                let known: HashSet<String> = s.spaces.sessions.iter().map(|x| x.id.clone()).collect();
+                let new = list.iter().any(|x| !known.contains(x));
+                s.spaces.parked(list);
+                new
+            };
+            if new_session {
+                exp_tray_refresh(shell, cx);
+            }
+            spaces_feed(shell);
+        }
         captures::Out::Gone { space } => {
             shell.borrow_mut().spaces.gone(&space);
             shell.borrow().captures.ask(captures::Ask::List);
@@ -4037,13 +3550,111 @@ fn capture_out(shell: &SharedShell, out: captures::Out, cx: &mut App) {
     }
 }
 
-/// `/spaces` and `/spaceView` from what the shell knows now.
+/// `/spaces`, `/spaceView` and `/cuTray` from what the shell knows now.
 fn spaces_feed(shell: &SharedShell) {
     let mut s = shell.borrow_mut();
     let display = first_display(&s);
-    let (list, view) = (s.spaces.feed(), s.spaces.view_feed(display));
+    let (list, view, tray) = (s.spaces.feed(), s.spaces.view_feed(display), cu_tray_feed(&s));
     s.feed.set("/spaces", list);
     s.feed.set("/spaceView", view);
+    s.feed.set("/cuTray", tray);
+}
+
+/// #EDE-266: the computer-use tray over the holder's `sessions` feed (each
+/// chat's working sessions and their steps).
+fn cu_tray_feed(s: &Shell) -> Value {
+    let sessions: Vec<uicore_model::spaces::TraySession> =
+        s.holder_feeds.feeds["sessions"].as_array().into_iter().flatten().filter_map(|e| serde_json::from_value(e.clone()).ok()).collect();
+    let sessions = if s.spaces.demo && sessions.is_empty() { spaces::demo_tray_sessions() } else { sessions };
+    s.spaces.tray_feed(&sessions, s.surfaces.is_open(spaces::VIEW))
+}
+
+/// #EDE-266: a press in the computer-use tray, on the space it names (else
+/// the tray's selected one).
+fn cu_press(shell: &SharedShell, press: spaces::TrayPress, space: Option<String>, cx: &mut App) {
+    let target = {
+        let s = shell.borrow();
+        let id = space.clone().or_else(|| s.spaces.tray_space().map(|sp| sp.id.to_string()));
+        id.and_then(|id| s.spaces.list.iter().find(|sp| sp.id.as_str() == id).map(|sp| (id, sp.session_id.to_string())))
+    };
+    match press {
+        spaces::TrayPress::Select(id) => shell.borrow_mut().spaces.selected = Some(id),
+        spaces::TrayPress::Watch => {
+            if let Some((_, session)) = target {
+                shell.borrow_mut().spaces.pin(Some(&session), None);
+            }
+        }
+        spaces::TrayPress::Unwatch => shell.borrow_mut().spaces.pin(None, None),
+        // #EDE-272: Stop parks the session's computer use first (its next
+        // call is refused "stopped by user" instead of making a new space),
+        // then ends the space.
+        spaces::TrayPress::Stop => {
+            if let Some((id, session)) = target {
+                let s = shell.borrow();
+                s.captures.ask(captures::Ask::Park { session, parked: true });
+                s.captures.ask(captures::Ask::Close(id));
+            }
+        }
+        spaces::TrayPress::Allow(session) => {
+            shell.borrow().captures.ask(captures::Ask::Park { session, parked: false });
+        }
+        spaces::TrayPress::Control(control) => {
+            let Some((id, session)) = target else { return };
+            // Take over drives through the pinned view: pin it first.
+            if control == uicore_model::spaces::SpaceControl::Person {
+                shell.borrow_mut().spaces.pin(Some(&session), None);
+            }
+            shell.borrow_mut().spaces.asked.insert(id, control);
+        }
+    }
+    spaces_changed(shell, cx);
+}
+
+/// #EDE-266: what the compositor is told of who drives each space: a space
+/// the person drives gets its pinned view's picture rect (again when the
+/// view grows or shrinks); one whose view went (closed, pinned elsewhere)
+/// is paused, never handed back unasked; the rest as the tray asked.
+fn cu_control_sync(shell: &SharedShell) {
+    let asks = {
+        let mut s = shell.borrow_mut();
+        let display = first_display(&s);
+        let view_open = s.surfaces.is_open(spaces::VIEW);
+        let viewed = s.spaces.view(display).filter(|_| view_open).map(|(space, view)| (space.id.to_string(), view));
+        // spaces.json `constants`: the view's border and header over its picture.
+        let (border, header) = (1, 40);
+        let mut asks = Vec::new();
+        for (space, control) in s.spaces.controls() {
+            let (control, view) = match control {
+                uicore_model::spaces::SpaceControl::Person => match viewed.as_ref().filter(|(id, _)| *id == space) {
+                    Some((_, view)) => {
+                        let rect = ede_protocol::SpaceViewRect { namespace: ede_protocol::SPACE_VIEW_NAMESPACE.into(), x: border, y: border + header, width: view.picture.width as i32, height: view.picture.height as i32 };
+                        (control, Some(rect))
+                    }
+                    // The view went (closed, pinned elsewhere): the agent waits.
+                    None => (uicore_model::spaces::SpaceControl::Paused, None),
+                },
+                other => (other, None),
+            };
+            let wanted = (control, view.clone());
+            // What the compositor already says needs no ask.
+            let listed = s.spaces.list.iter().find(|sp| sp.id.as_str() == space).map(|sp| spaces::control_of(sp.control));
+            if !s.spaces.sent.contains_key(&space) && view.is_none() && listed == Some(control) {
+                s.spaces.sent.insert(space, wanted);
+                continue;
+            }
+            if s.spaces.sent.get(&space) != Some(&wanted) {
+                s.spaces.sent.insert(space.clone(), wanted);
+                if control != uicore_model::spaces::SpaceControl::Person || view.is_some() {
+                    s.spaces.asked.insert(space.clone(), control);
+                }
+                asks.push(captures::Ask::Control { space, control: spaces::wire_control(control), view });
+            }
+        }
+        asks
+    };
+    for ask in asks {
+        shell.borrow().captures.ask(ask);
+    }
 }
 
 /// The spaces, the titles or the pin moved: the feeds, the pinned view's
@@ -4081,7 +3692,12 @@ fn spaces_changed(shell: &SharedShell, cx: &mut App) {
         }
         _ => {}
     }
-    // The last space ended: the list closes with its button.
+    cu_control_sync(shell);
+    spaces_feed(shell);
+    // The last space ended: the list (and #EDE-266's tray popup) closes with its button.
+    if none && shell.borrow().surfaces.is_open(spaces::TRAY) {
+        close(shell, spaces::TRAY, cx);
+    }
     if none {
         let hosted: Vec<_> = shell.borrow().surfaces.hosted_layers().into_iter().filter(|(_, owner)| owner == spaces::LIST).collect();
         uicore_gpui::dismiss_hosted(hosted, cx);
@@ -4369,6 +3985,71 @@ fn needs_you_open(shell: &SharedShell, key: &str, cx: &mut App) {
 }
 
 /// The outputs as the Displays page binds them (#EDE-14).
+/// #EDE-250: what `name` runs at now, as the Display page shows it.
+fn current_output_setting(s: &Shell, name: &str) -> display_confirm::OutputSetting {
+    let outputs = s.feed.get("/outputs").and_then(Value::as_array).cloned().unwrap_or_default();
+    let o = outputs.iter().find(|o| o["name"].as_str() == Some(name));
+    display_confirm::OutputSetting {
+        mode: o.and_then(|o| o["current"].as_str()).filter(|m| !m.is_empty()).map(String::from),
+        scale: o.and_then(|o| o["scale"].as_f64()),
+    }
+}
+
+/// A kept Display change into `compositor.toml`.
+fn persist_display(name: &str, setting: &display_confirm::OutputSetting) {
+    if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale) {
+        tracing::warn!("compositor.toml: {e}");
+    }
+}
+
+/// One second at a time until Keep, Revert, a newer change, or the end:
+/// then the output goes back. `/display/confirm` shows the seconds.
+fn display_countdown(shell: &SharedShell, generation: u64, cx: &mut App) {
+    let shell = shell.clone();
+    {
+        let mut s = shell.borrow_mut();
+        let confirm = s.display_confirm.json();
+        s.feed.set("/display/confirm", confirm);
+    }
+    cx.spawn(async move |cx| loop {
+        cx.background_executor().timer(Duration::from_secs(1)).await;
+        let ran_out = {
+            let mut s = shell.borrow_mut();
+            if s.display_confirm.generation() != generation {
+                return;
+            }
+            let ran_out = s.display_confirm.tick(generation);
+            let confirm = s.display_confirm.json();
+            s.feed.set("/display/confirm", confirm);
+            ran_out
+        };
+        let done = ran_out.is_some();
+        if let Some((name, setting)) = ran_out {
+            tracing::info!("display change on {name} not kept: back to {:?} at {:?}", setting.mode, setting.scale);
+            with_ede(&shell, |ede| ede.set_output(&name, setting.mode.as_deref(), setting.scale, None));
+            let _ = cx.update(|cx| outputs_refresh_relayout(&shell, cx));
+        }
+        let _ = cx.update(|cx| refresh(&shell, cx));
+        if done {
+            return;
+        }
+    })
+    .detach();
+}
+
+/// [`outputs_refresh`], and the open layer surfaces take the output's new
+/// logical size when it changed. #EDE-250: a scale picked on the Display
+/// page refreshed `/outputs` itself before the compositor's event came, so
+/// the event saw no change and the taskbar and Settings kept the old size
+/// (overflowing the output at a larger scale, short of it at a smaller one).
+fn outputs_refresh_relayout(shell: &SharedShell, cx: &mut App) {
+    let before = output_size(&shell.borrow());
+    outputs_refresh(shell);
+    if output_size(&shell.borrow()) != before {
+        relayout(shell, cx);
+    }
+}
+
 fn outputs_refresh(shell: &SharedShell) {
     let outputs = with_ede(shell, |ede| ede.outputs()).unwrap_or_default();
     let mut s = shell.borrow_mut();
@@ -4402,11 +4083,8 @@ fn tray_press(shell: &SharedShell, service: &str) {
 /// #EDE-252: a row of the start button's or the clock's context menu.
 fn panel_menu(shell: &SharedShell, value: &str, cx: &mut App) {
     match value {
-        "settings" => {
-            open_on_demand(shell, "settings", cx);
-            refresh(shell, cx);
-        }
-        "datetime" => settings_open_page(shell, "datetime", cx),
+        "settings" => settings_show(shell, cx),
+        "datetime" => settings_open_page(shell, "date-and-time", cx),
         "history" => {
             history_refresh(shell);
             open_on_demand(shell, "history", cx);
@@ -4420,6 +4098,70 @@ fn panel_menu(shell: &SharedShell, value: &str, cx: &mut App) {
         }
         other => tracing::warn!(value = other, "unknown panel menu entry"),
     }
+}
+
+/// #EDE-253: the compositor's `window.menu` (the window menu opens at its
+/// point, placed again when it was open) and `keyboard.layout` (the
+/// keyboard applet).
+fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
+    if kind == ede_protocol::events::KEYBOARD_LAYOUT {
+        let Ok(layouts) = serde_json::from_value::<ede_protocol::KeyboardLayouts>(data) else { return };
+        shell.borrow_mut().feed.set("/keyboard", window_menu::keyboard_feed(&layouts));
+        refresh(shell, cx);
+        return;
+    }
+    let Ok(menu) = serde_json::from_value::<ede_protocol::WindowMenu>(data) else { return };
+    close(shell, window_menu::DOCUMENT, cx);
+    {
+        let mut s = shell.borrow_mut();
+        s.feed.set("/windowMenu", window_menu::feed(Some(&menu), true));
+        s.window_menu = Some(menu);
+    }
+    open_on_demand(shell, window_menu::DOCUMENT, cx);
+    refresh(shell, cx);
+}
+
+/// #EDE-253: the window menu's pick, then it closes.
+fn window_menu_pick(shell: &SharedShell, value: &str, cx: &mut App) {
+    let menu = shell.borrow().window_menu.clone();
+    if let Some(menu) = menu.as_ref() {
+        let id = menu.window.clone();
+        match window_menu::pick(value, menu) {
+            Some(window_menu::Pick::Action(action)) => {
+                with_ede(shell, |ede| ede.window_action(id, action));
+            }
+            Some(window_menu::Pick::Workspace(index)) => {
+                with_ede(shell, |ede| ede.move_to_workspace(id, index));
+            }
+            Some(window_menu::Pick::Close) => {
+                with_ede(shell, |ede| ede.close_window(id));
+            }
+            Some(window_menu::Pick::Dismiss) => {}
+            None => tracing::warn!(value, "unknown window menu entry"),
+        }
+    }
+    shell.borrow_mut().feed.set("/windowMenu", window_menu::feed(menu.as_ref(), false));
+    close(shell, window_menu::DOCUMENT, cx);
+}
+
+/// #EDE-253: the keyboard applet's pick: a layout, or Keyboard settings.
+fn keyboard_pick(shell: &SharedShell, value: &str, cx: &mut App) {
+    if value == "settings" {
+        settings_open_page(shell, "keyboard", cx);
+        return;
+    }
+    let Ok(index) = value.parse::<usize>() else { return };
+    if let Some(layouts) = with_ede(shell, |ede| ede.set_keyboard_layout(index)) {
+        shell.borrow_mut().feed.set("/keyboard", window_menu::keyboard_feed(&layouts));
+        refresh(shell, cx);
+    }
+}
+
+/// #EDE-276: the taskbar button an event or call names: its `key` (the
+/// factory taskbar's), else `app` (a document from before #EDE-276; while
+/// grouped the key is the app).
+fn button_key(args: &Value) -> Option<&str> {
+    args.get("key").or_else(|| args.get("app")).and_then(Value::as_str)
 }
 
 /// The taskbar's pins, kept in the shell's own file.
@@ -4474,7 +4216,9 @@ fn lists(calls: &mut ede_protocol::Client) -> Option<(Vec<ede_protocol::WindowIn
 
 /// The sample windows of the goldens (`EDE_SHELL_DEMO=1`): three apps, one grouped.
 fn demo_windows() -> Vec<ede_protocol::WindowInfo> {
-    let w = |id: &str, app: &str, title: &str, focused: bool| ede_protocol::WindowInfo { id: ede_protocol::WindowId::new(id).unwrap(), title: Some(title.into()), app_id: Some(app.into()), x: 0, y: 0, width: 800, height: 600, focused, fullscreen: false, protected: false, x11: false, workspace: 0, minimized: false, space: None };
+    // #EDE-255: `EDE_SHELL_DEMO_URGENT=<app>` = that app's windows ask for attention.
+    let urgent = std::env::var("EDE_SHELL_DEMO_URGENT").unwrap_or_default();
+    let w = |id: &str, app: &str, title: &str, focused: bool| ede_protocol::WindowInfo { id: ede_protocol::WindowId::new(id).unwrap(), title: Some(title.into()), app_id: Some(app.into()), x: 0, y: 0, width: 800, height: 600, focused, fullscreen: false, protected: false, x11: false, workspace: 0, minimized: false, maximized: false, sticky: false, urgent: !focused && urgent == app, space: None };
     vec![w("w1", "firefox", "Firefox", false), w("w2", "terminal", "Terminal", true), w("w3", "nemo", "Files", false), w("w4", "firefox", "Exponential — Firefox", false)]
 }
 
@@ -4523,6 +4267,8 @@ fn main() {
     // Window events and hotkeys from the compositor on their own connection.
     let (windows_tx, windows_rx) = mpsc::channel::<(Vec<ede_protocol::WindowInfo>, Vec<ede_protocol::WorkspaceInfo>)>();
     let (hotkeys_tx, hotkeys_rx) = mpsc::channel::<(String, i64)>();
+    // #EDE-253: `window.menu` and `keyboard.layout` (and the layouts at each connect).
+    let (menus_tx, menus_rx) = mpsc::channel::<(String, Value)>();
     let (outputs_tx, outputs_rx) = mpsc::channel::<()>();
     // #EXP-2024: the session's lock (the capture loop stops while it holds).
     let (locks_tx, locks_rx) = mpsc::channel::<bool>();
@@ -4538,6 +4284,13 @@ fn main() {
                 if !demo {
                     if let Some(list) = lists(&mut calls) {
                         if windows_tx.send(list).is_err() {
+                            return false;
+                        }
+                    }
+                    // #EDE-253: the keyboard applet's layouts as they are now
+                    // (an older compositor answers none: the applet stays hidden).
+                    if let Ok(layouts) = calls.keyboard_layouts() {
+                        if menus_tx.send((ede_protocol::events::KEYBOARD_LAYOUT.to_string(), serde_json::to_value(layouts).unwrap_or_default())).is_err() {
                             return false;
                         }
                     }
@@ -4563,6 +4316,10 @@ fn main() {
                             if hotkeys_tx.send((name.to_string(), event.at)).is_err() {
                                 return false;
                             }
+                        }
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT {
+                        if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
+                            return false;
                         }
                     } else if event.kind.starts_with("output.") {
                         if outputs_tx.send(()).is_err() {
@@ -4667,7 +4424,7 @@ fn main() {
         Ok(w) => w,
         Err(e) => fail_start("the desktops and accounts could not be opened", e.to_string()),
     };
-    workspaces.start_sync();
+    // #EDE-238: no sync of its own: the holder's store, watched.
     let team_deltas = workspaces.deltas();
     let account_changes = workspaces.account_changes();
     let (connect_tx, connect_rx) = mpsc::channel::<connect::Event>();
@@ -4683,8 +4440,14 @@ fn main() {
     let share = share::Share::new(share_tx);
     // #EDE-237: the holder's page windows (their icons and titles).
     let (holder_windows_tx, holder_windows_rx) = mpsc::channel::<holder_windows::HolderWindows>();
+    // #EDE-258: the start menu's tree, recents and Assistant.
+    let (holder_feeds_tx, holder_feeds_rx) = mpsc::channel::<holder_feeds::HolderFeeds>();
+    // #EDE-267: the Voice tray's board (its own long poll: the call's level ticks).
+    let (voice_tx, voice_rx) = mpsc::channel::<Value>();
     if !demo {
         holder_windows::follow(holder_windows_tx);
+        holder_feeds::follow(holder_feeds_tx);
+        voice_tray::follow(voice_tx);
     }
 
     gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
@@ -4709,9 +4472,6 @@ fn main() {
         feed.set("/osd", json!({"icon": "media-volume-up", "level": 0, "label": ""}));
         feed.set("/config", settings::config_json());
         feed.set("/pages", settings_pages::pages_json());
-        if let Some(state) = settings_pages::demo_state() {
-            feed.set("/settings", state);
-        }
         feed.set("/user", settings::user_json());
         feed.set("/notifications", json!({"toasts": [], "list": [], "count": 0}));
         feed.set("/needsYou", json!({"count": 0, "rows": []}));
@@ -4720,40 +4480,24 @@ fn main() {
         // The goldens open the Agent spaces list through its bound `open`.
         let demo_spaces = spaces::demo_mode().filter(|_| demo);
         feed.set("/spacesList", json!({"open": demo_spaces.as_deref() == Some("list")}));
+        feed.set("/voice", if demo { voice_tray::demo().unwrap_or_else(voice_tray::hidden) } else { voice_tray::hidden() });
+        // #EDE-253: the goldens' window menu (open) and, with
+        // EDE_SHELL_DEMO_KEYBOARD=1 (`open`: its menu open), two keyboard layouts.
+        if demo {
+            feed.set("/windowMenu", window_menu::feed(Some(&window_menu::demo_menu()), true));
+            let keyboard = std::env::var("EDE_SHELL_DEMO_KEYBOARD").unwrap_or_default();
+            if keyboard == "1" || keyboard == "open" {
+                let mut value = window_menu::keyboard_feed(&window_menu::demo_keyboard());
+                value["open"] = json!(keyboard == "open");
+                feed.set("/keyboard", value);
+            }
+        }
         feed.set("/connecting", connect.feed());
         feed.set("/accounts", workspaces.accounts_json());
         feed.set("/account", json!({"signingOut": false}));
         let installs = if demo { session_account::Installs::demo() } else { session_account::Installs::default() };
         feed.set("/installs", installs.feed());
         feed.set("/sharing", settings_pages::demo_sharing().unwrap_or_else(|| share.feed()));
-        // The goldens: the sample conversation (Local, or a demo team's).
-        let on_team = workspaces.current_local().is_some_and(|e| e.kind == uicore_model::SwitcherKind::Team);
-        // EXP-1513: `EDE_SHELL_DEMO_SETUP` = a Local desktop without a CLI at that setup step.
-        let setup = demo_setup().filter(|_| demo && !on_team);
-        let mut chat = match (demo, on_team) {
-            (true, false) if setup.is_none() => local_runs::demo_input(),
-            (true, true) => team_chat::demo_input(),
-            // #EDE-223: a Local start's home is the CLI on the machine.
-            _ if matches!(workspaces.start_on(), Some(accounts::StartOn::Local(_))) => local_runs::local_home(""),
-            _ => local_runs::assistant_home(),
-        };
-        // #EDE-65 lane O: the "+" (Photo or file; the prompts arrive with a team's rows).
-        chat.plus = chat::plus_rows(&[]);
-        let mut chatting = chat::chatting(&uicore_model::chat::chat_view(&chat));
-        if let Some(step) = &setup {
-            chatting["noCli"] = json!(true);
-            chatting["setup"] = step.to_value();
-        }
-        feed.set("/chatting", chatting);
-        feed.set("/chatFiles", if demo && std::env::var_os("EDE_SHELL_DEMO_ATTACH").is_some() { chat_files::demo().feed() } else { chat_files::ChatFiles::default().feed() });
-        // The goldens: `EDE_SHELL_DEMO_DRAFT` types into the demo composer (`/` opens the menu).
-        if let Some(draft) = std::env::var("EDE_SHELL_DEMO_DRAFT").ok().filter(|_| demo) {
-            feed.set("/chat", json!({"draft": draft}));
-            let mut menu = chat::mention_menu(&draft, &chat::demo_members(), &chat::demo_issues().into_iter().map(Into::into).collect::<Vec<chat::MentionIssue>>()).unwrap_or_else(|| chat::slash_menu(&draft, Some("claude"), &chat::demo_prompts()));
-            // `EDE_SHELL_DEMO_HIGHLIGHT` = the row the menu keys moved to.
-            chat::highlight(&mut menu, std::env::var("EDE_SHELL_DEMO_HIGHLIGHT").ok().and_then(|i| i.parse().ok()).unwrap_or(0), true);
-            feed.set("/chatMenu", menu);
-        }
         if demo {
             feed.set("/osd", json!({"icon": "media-volume-down", "level": 45, "label": "45%"}));
             // #EDE-252: the demo's tray items, the first with a menu.
@@ -4783,6 +4527,9 @@ fn main() {
         for app in saved.get("pinned").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
             model = reduce(&model, &ShellEvent::TaskbarPin { app: pinned_as(app, &standalone) });
         }
+        // #EDE-276: Group windows by application (on unless the file says off; the demo: EDE_SHELL_DEMO_UNGROUPED).
+        let grouped = if demo { std::env::var_os("EDE_SHELL_DEMO_UNGROUPED").is_none() } else { saved.get("grouped").and_then(Value::as_bool).unwrap_or(true) };
+        model = reduce(&model, &ShellEvent::TaskbarGrouped { grouped });
         // The switcher: the Local desktops and the accounts' teams, the
         // index's current desktop selected.
         let entries = workspaces.entries();
@@ -4824,17 +4571,12 @@ fn main() {
         feed.set("/applets", applets);
 
         let shell_cell: Rc<RefCell<Option<SharedShell>>> = Rc::new(RefCell::new(None));
-        // The agents' glyphs, shared by the shell and every host (a host is
-        // made while the shell is borrowed: it never borrows the shell for them).
-        let chat_glyphs: AgentGlyphs = Rc::new(RefCell::new(if demo { team_chat::demo_glyphs() } else { HashMap::new() }));
         let plugin_for: uicore_gpui::PluginFor = {
             let cell = shell_cell.clone();
             let hosted_tx = hosted_tx.clone();
-            let chat_glyphs = chat_glyphs.clone();
             Rc::new(move |document: &str| {
                 let shell = cell.borrow().clone().expect("the shell exists before a surface opens");
-                let glyphs = chat_glyphs.clone();
-                Rc::new(Host { shell, document: document.to_string(), hosted_tx: hosted_tx.clone(), glyphs }) as Rc<dyn HostPlugin>
+                Rc::new(Host { shell, document: document.to_string(), hosted_tx: hosted_tx.clone() }) as Rc<dyn HostPlugin>
             })
         };
         let on_frame: uicore_gpui::OnFrame = Rc::new(|name, digest| println!("{}", FrameLine::line_for_digest(name, digest)));
@@ -4846,7 +4588,6 @@ fn main() {
             surfaces,
             feed,
             model,
-            chats: if demo { chats::demo_chats() } else { Vec::new() },
             ede: control::connect().ok(),
             apps: installed,
             menu_apps,
@@ -4854,13 +4595,20 @@ fn main() {
             windows: Vec::new(),
             thumbnails: HashMap::new(),
             holder_windows: Default::default(),
+            // #EDE-258: the goldens' menu draws the draft's sample tree.
+            holder_feeds: if demo { holder_feeds::demo() } else { Default::default() },
+            local_tree: if demo { holder_feeds::demo_local() } else { Vec::new() },
             captures: captures_shared,
             spaces: demo_spaces.as_deref().map(spaces::Spaces::demo).unwrap_or_default(),
             locked: false,
             first_output: None,
+            display_confirm: Default::default(),
+            urgent_since: HashMap::new(),
+            flash_ticking: false,
             person_outputs: Vec::new(),
             layers_opened: HashMap::new(),
             osd_until: None,
+            window_menu: demo.then(window_menu::demo_menu),
             popups_opened: HashMap::new(),
             popup_rooms: HashMap::new(),
             switcher_generation: 0,
@@ -4879,8 +4627,6 @@ fn main() {
             },
             needs_you: Vec::new(),
             tray_gate: off_loop::Gate::default(),
-            chats_gate: off_loop::Gate::default(),
-            chats_epoch: 0,
             demo,
             // The demo toasts only through `--open notifications`.
             started_ms: if demo { i64::MAX / 2 } else { now_ms() },
@@ -4895,27 +4641,6 @@ fn main() {
             local: None,
             // #EDE-65: the team picked last, once its account's teams are listed.
             pending_pick,
-            chat_local: None,
-            chat_setup: cli_setup::Step::Idle,
-            chat_setup_rx: None,
-            local_sessions: None,
-            chat_agent: None,
-            chat_draft: String::new(),
-            // #EDE-129: `EDE_SHELL_DEMO_FIND` opens the bar on a query (the goldens, the pictures).
-            chat_find: std::env::var("EDE_SHELL_DEMO_FIND").ok().filter(|q| demo && !q.is_empty()).map(|query| ChatFind { query: domain::find_in_chat::query(&query), land: true, ..Default::default() }),
-            // The goldens: `EDE_SHELL_DEMO_ATTACH` stages a screenshot.
-            chat_files: if demo && std::env::var_os("EDE_SHELL_DEMO_ATTACH").is_some() { chat_files::demo() } else { chat_files::ChatFiles::default() },
-            chat_uploading: false,
-            chat_cli: None,
-            chat_prompts: Vec::new(),
-            chat_members: Vec::new(),
-            chat_menu_dismissed: None,
-            chat_menu: Value::Null,
-            chat_menu_selected: 0,
-            chat_team: None,
-            chat_rows: None,
-            chat_glyphs,
-            chat_composer: Value::Null,
             engine: None,
             engine_seats: engine::exposes::seats(Vec::new()),
             launches: system::LaunchGuard::default(),
@@ -4927,14 +4652,34 @@ fn main() {
             issue_hits: Vec::new(),
             issue_search: 0,
             menu_selection: start_menu::Selection::default(),
+            settings_nav: {
+                let mut nav = system_settings::Nav::probe(demo);
+                // The goldens: `EDE_SHELL_SETTINGS_PAGE=<module>` opens on that module.
+                if let Some(module) = settings_pages::demo_module() {
+                    nav.step(&uicore_model::settings::SettingsEvent::Link { target: module });
+                }
+                nav
+            },
             time_changes: Vec::new(),
             _watcher: watcher,
         }));
-        // #EDE-92: Up and Down in the start menu's search move its selection.
+        // #EDE-92, #EDE-258: the arrows in the start menu (Cinnamon's columns).
         {
             let s = shell.clone();
             cx.intercept_keystrokes(move |event, window, cx| {
-                let Some(step) = start_menu::key_step(&event.keystroke.key, event.keystroke.modifiers.modified()) else { return };
+                // #EDE-273: Alt+Left in System Settings = its back button.
+                let m = &event.keystroke.modifiers;
+                let held = window.modifiers();
+                if system_settings::is_back_key(&event.keystroke.key, m.alt || held.alt, m.control || m.shift || m.platform) {
+                    let in_settings = s.borrow().surfaces.region(system_settings::DOCUMENT).is_some_and(|r| gpui::AnyWindowHandle::from(r.handle) == window.window_handle());
+                    if in_settings {
+                        let s = s.clone();
+                        cx.defer(move |cx| settings_step(&s, uicore_model::settings::SettingsEvent::Back, false, cx));
+                        cx.stop_propagation();
+                        return;
+                    }
+                }
+                let Some(step) = start_menu::key_of(&event.keystroke.key, event.keystroke.modifiers.modified()) else { return };
                 if start_menu_step(&s, window.window_handle(), step, cx) {
                     cx.stop_propagation();
                 }
@@ -4942,7 +4687,6 @@ fn main() {
             .detach();
         }
         *shell_cell.borrow_mut() = Some(shell.clone());
-        chats_refresh(&shell, cx);
         history_refresh(&shell);
         overlays_refresh(&shell);
         exp_tray_refresh(&shell, cx);
@@ -5010,8 +4754,6 @@ fn main() {
             let (mut tray_pending, mut last_tray) = (false, Instant::now());
             let mut last_installs = Instant::now();
             let mut first_login = !demo && connect::first_login(&config_dir, s.borrow().workspaces.session_account().is_some());
-            // #EDE-65 lane I: an open team chat repaints at most every 250 ms while a reply streams.
-            let (mut chat_pending, mut last_chat) = (false, Instant::now());
             loop {
                 let mut dirty = false;
                 while let Ok(changes) = changes_rx.try_recv() {
@@ -5025,6 +4767,9 @@ fn main() {
                 while let Ok((name, at)) = hotkeys_rx.try_recv() {
                     cx.update(|cx| hotkey(&s, &name, at, cx));
                 }
+                while let Ok((kind, data)) = menus_rx.try_recv() {
+                    cx.update(|cx| menu_event(&s, &kind, data, cx));
+                }
                 while let Ok(out) = captures_rx.try_recv() {
                     cx.update(|cx| capture_out(&s, out, cx));
                     dirty = true;
@@ -5035,6 +4780,19 @@ fn main() {
                 }
                 while let Ok(event) = dbus_rx.try_recv() {
                     cx.update(|cx| dbus_event(&s, event, cx));
+                }
+                if let Some(voice) = voice_rx.try_iter().last() {
+                    s.borrow_mut().feed.set("/voice", voice);
+                    dirty = true;
+                }
+                if let Some(feeds) = holder_feeds_rx.try_iter().last() {
+                    holder_feeds::keep(&mut s.borrow_mut().holder_feeds, feeds);
+                    // #EDE-275: the Exponential modules follow the holder's account.
+                    let signed_in = !s.borrow().holder_feeds.feeds["account"].is_null();
+                    s.borrow_mut().settings_nav.set_holder(signed_in);
+                    settings_feed(&s);
+                    cx.update(|cx| model_changed(&s, cx));
+                    dirty = true;
                 }
                 if let Some(windows) = holder_windows_rx.try_iter().last() {
                     s.borrow_mut().holder_windows = windows;
@@ -5051,11 +4809,7 @@ fn main() {
                     dirty = true;
                 }
                 if outputs_rx.try_iter().count() > 0 {
-                    let before = output_size(&s.borrow());
-                    outputs_refresh(&s);
-                    if output_size(&s.borrow()) != before {
-                        cx.update(|cx| relayout(&s, cx));
-                    }
+                    cx.update(|cx| outputs_refresh_relayout(&s, cx));
                     // #EXP-2024: the pinned view's box follows the display
                     // (relayout resized its layer through header_for).
                     spaces_feed(&s);
@@ -5070,6 +4824,7 @@ fn main() {
                 // reports itself empty, then again once its data is in; the
                 // window opens at the second size instead of the first.
                 for (document, layers) in latest_reports(hosted_rx.try_iter()) {
+                    let layers = without_windowless_previews(&s.borrow().model, layers);
                     cx.update(|cx| s.borrow_mut().surfaces.sync_hosted(&document, &layers, cx));
                     // #EDE-252: a menu opening closes the hover previews (Cinnamon's
                     // right click hides the thumbnails); with the shell free (#EDE-75).
@@ -5082,28 +4837,14 @@ fn main() {
                 // #EDE-56: a team store changed, a callback URL arrived, Connect reported.
                 let mut teams_changed = false;
                 let mut records_changed = false;
-                let mut chats_changed = false;
                 let mut tray_changed = false;
-                let mut team_chat_changed = false;
                 while let Ok(delta) = team_deltas.try_recv() {
-                    if let sync::ShapeDelta::Applied { shape, account_id, keys, full_replace, .. } = &delta {
+                    if let sync::ShapeDelta::Applied { shape, account_id, .. } = &delta {
                         if inbox::refreshes_tray(shape) {
                             tray_changed = true;
                         }
-                        // #EDE-65 lane I: the team chat's rows moved; #EDE-141: noted
-                        // (no read), the tick reads them and repaints only for the open chat's.
-                        let noted = {
-                            let mut sh = s.borrow_mut();
-                            let rows = sh.chat_rows.as_mut().filter(|r| r.account_id() == account_id.as_str());
-                            rows.map(|r| r.note(shape, keys, *full_replace)).is_some()
-                        };
-                        if noted && team_chat::SHAPES.contains(shape) {
-                            team_chat_changed = true;
-                        }
                         match *shape {
                             "teams" | "team_members" => teams_changed = true,
-                            // #EDE-65: the current team's chats.
-                            "sessions" | "session_reads" => chats_changed |= s.borrow().model.switcher.current.account.as_ref() == Some(account_id),
                             // #VAPP-273: the connected team's apps and records.
                             "apps" | "app_records" => {
                                 if s.borrow().team_stores.as_ref().is_some_and(|t| &t.account_id == account_id) {
@@ -5185,35 +4926,10 @@ fn main() {
                 }
                 // #EDE-65: the tray's inbox and Needs you, at most once a second while a sync streams.
                 tray_pending |= tray_changed;
-                chat_pending |= team_chat_changed;
-                if chat_pending && last_chat.elapsed() >= Duration::from_millis(250) {
-                    chat_pending = false;
-                    last_chat = Instant::now();
-                    let open = s.borrow().surfaces.is_open("chat");
-                    if open && team_chat_rows(&s, true).is_some_and(|(_, _, moved)| moved) {
-                        cx.update(|cx| chatting_changed(&s, cx));
-                    }
-                }
                 if tray_pending && last_tray.elapsed() >= Duration::from_secs(1) {
                     tray_pending = false;
                     last_tray = Instant::now();
                     cx.update(|cx| exp_tray_refresh(&s, cx));
-                }
-                // EXP-1513: the chat's Claude Code setup moved on.
-                let setup = s.borrow().chat_setup_rx.as_ref().and_then(|rx| rx.drain().last());
-                if let Some(step) = setup {
-                    cx.update(|cx| chat_setup_step(&s, step, cx));
-                }
-                // #EDE-58: the local agent's runs changed a session or its messages.
-                let chat_changed = s.borrow().chat_local.as_ref().and_then(|c| c.changes.as_ref()).map(|rx| rx.drain().count() > 0).unwrap_or(false);
-                if chat_changed {
-                    cx.update(|cx| chatting_changed(&s, cx));
-                }
-                // #EDE-134: the other app's runner wrote (a reply, a status): the rail too.
-                chats_changed |= chat_changed;
-                chats_changed |= s.borrow().local_sessions.as_ref().is_some_and(|rx| rx.drain().any(|d| d.table == "sessions"));
-                if chats_changed {
-                    cx.update(|cx| chats_moved(&s, cx));
                 }
                 let expired = s.borrow_mut().notifications.expire(Instant::now());
                 if expired {
@@ -5253,6 +4969,8 @@ fn main() {
             if name == "switcher" {
                 switcher_step(&shell, ShellEvent::AltTabNext, cx);
                 switcher_show(&shell, cx);
+            } else if name == system_settings::DOCUMENT {
+                settings_show(&shell, cx);
             } else {
                 open_on_demand(&shell, &name, cx);
             }
@@ -5625,22 +5343,6 @@ mod function_names {
 }
 
 #[cfg(test)]
-mod switcher_pick {
-    /// #EDE-144: a pick boots the Engine before the chat starts, so the
-    /// Local agent's app tools and note are the picked desktop's
-    /// (`engine::exposes::local_host`, tested there), not the place's before.
-    #[test]
-    fn a_pick_boots_the_apps_before_the_chat_starts() {
-        let source = include_str!("main.rs");
-        let body = &source[source.find("\nfn switcher_picked(").expect("switcher_picked")..];
-        let body = &body[..body.find("\n}\n").expect("its end")];
-        let boot = body.find("engine_boot(shell, cx);").expect("the pick boots the apps");
-        let chat = body.find("chatting_changed(shell, cx);").expect("the pick starts the chat");
-        assert!(boot < chat, "the Engine boots before the chat starts");
-    }
-}
-
-#[cfg(test)]
 mod switcher {
     use super::*;
 
@@ -5727,7 +5429,7 @@ mod switcher {
     #[test]
     fn the_switcher_is_sized_to_the_focused_windows_output() {
         let outputs = [(0, 0, 1920, 1080), (1920, 0, 1280, 800)];
-        let window = |x: i32, width: i32| ede_protocol::WindowInfo { id: ede_protocol::WindowId::new("w").unwrap(), title: None, app_id: None, x, y: 100, width, height: 600, focused: true, fullscreen: false, protected: false, x11: false, workspace: 0, minimized: false, space: None };
+        let window = |x: i32, width: i32| ede_protocol::WindowInfo { id: ede_protocol::WindowId::new("w").unwrap(), title: None, app_id: None, x, y: 100, width, height: 600, focused: true, fullscreen: false, protected: false, x11: false, workspace: 0, minimized: false, maximized: false, sticky: false, urgent: false, space: None };
         assert_eq!(output_of(&outputs, &window(100, 800)), Some(outputs[0]));
         assert_eq!(output_of(&outputs, &window(1920, 1280)), Some(outputs[1]));
         // Across the edge: where most of it is.
@@ -5798,8 +5500,8 @@ mod layer_sizes {
         let popup_height = |name: &str, out_h: u32| {
             let doc = factory(name);
             let mut header = doc.surface.clone();
-            taskbar_popup_room(&mut header, out_h);
-            let drawn = as_drawn(&doc, header.clone(), None);
+            taskbar_popup_room(&mut header, (1920, out_h));
+            let drawn = as_drawn(&doc, header.clone());
             let SurfaceHeader::Popup { popup, .. } = header else { panic!("{name}: a popup header") };
             let ede_ui::Body::Nested(root) = &drawn.body else { panic!("{name}: a nested body") };
             let style = root.style.clone().unwrap_or_default();
@@ -5823,13 +5525,46 @@ mod layer_sizes {
         }
     }
 
+    /// #EDE-259: on that 854×534 output the 860×620 start menu was cut off
+    /// at the right and the bottom. Like Cinnamon's, every taskbar popup
+    /// shrinks to the work area: no wider than the output less the panel's
+    /// margin either side, its root no wider than its window, so its columns
+    /// shrink and the contents scroll. 1280×720 keeps the menu's width.
+    #[test]
+    fn a_taskbar_popup_fits_a_small_output() {
+        let margin = shell_layout().panel_margin;
+        let sized = |name: &str, out: (u32, u32)| {
+            let doc = factory(name);
+            let mut header = doc.surface.clone();
+            taskbar_popup_room(&mut header, out);
+            let drawn = as_drawn(&doc, header.clone());
+            let SurfaceHeader::Popup { popup, .. } = header else { panic!("{name}: a popup header") };
+            let ede_ui::Body::Nested(root) = &drawn.body else { panic!("{name}: a nested body") };
+            let style = root.style.clone().unwrap_or_default();
+            if let Some(w) = style.get("width").and_then(Value::as_u64) {
+                assert!(w <= popup.size.width as u64, "{name}: root {w} in a {} window", popup.size.width);
+            }
+            (popup.size.width, popup.size.height)
+        };
+        assert_eq!(sized("start-menu", (854, 534)), (854 - 2 * margin, 534 - 48 - margin));
+        assert_eq!(sized("start-menu", (1280, 720)), (860, 620), "1280×720 has room for all of it");
+        assert_eq!(sized("sessions-panel", (854, 534)).0, 460, "a popup that fits keeps its width");
+        for d in uicore_docs::DOCS.iter() {
+            let doc = factory(d.name);
+            if matches!(&doc.surface, SurfaceHeader::Popup { popup, .. } if popup.parent == "taskbar") {
+                let (w, h) = sized(d.name, (854, 534));
+                assert!(w <= 854 - 2 * margin && h <= 534 - 48 - margin, "{}: {w}×{h}", d.name);
+            }
+        }
+    }
+
     /// #EXP-2024 (section 8, 6d): the pinned view of an agent space is an
     /// on-demand top layer at the bottom right, above the taskbar, that
-    /// never takes the keyboard; the taskbar lists the spaces in a hosted
-    /// Popover (never a popup document: those take the keyboard) and may
-    /// call the two functions the view and the list use.
+    /// never takes the keyboard. #EDE-266: the taskbar's computer-use status
+    /// icon is a Menu (the applet menu on a right click) around the button
+    /// its popup document anchors at, and the taskbar may call `ede_cu`.
     #[test]
-    fn the_space_view_takes_no_keyboard_and_the_list_is_hosted() {
+    fn the_space_view_takes_no_keyboard_and_the_tray_is_an_applet() {
         let view = factory(spaces::VIEW);
         let SurfaceHeader::Layer { layer, anchor, keyboard, on_demand, functions, margin, .. } = &view.surface else { panic!("a layer") };
         assert_eq!((*layer, *keyboard, *on_demand), (DocLayer::Top, ede_ui::surface::Keyboard::None, true));
@@ -5847,42 +5582,56 @@ mod layer_sizes {
                 _ => None,
             }
         }
-        let list = node(&taskbar["root"], spaces::LIST).expect("the Agent spaces list");
-        assert_eq!(list["component"], "Popover", "the list is a hosted Popover of the taskbar");
-        assert_eq!(list["slots"]["trigger"]["props"]["label"], "Agent spaces");
-        assert!(!uicore_docs::DOCS.iter().any(|d| d.json()["surface"]["popup"]["anchor"] == "agent_spaces"), "no popup document anchors at it");
+        assert!(node(&taskbar["root"], spaces::LIST).is_none(), "the Agent spaces list is gone");
+        let menu = node(&taskbar["root"], "cu_tray_menu").expect("the computer-use applet menu");
+        assert_eq!((menu["component"].as_str(), menu["props"]["openOn"].as_str()), (Some("Menu"), Some("contextmenu")));
+        let button = node(&taskbar["root"], "cu_tray").expect("the computer-use status icon");
+        assert_eq!(button["props"]["label"], "Computer use");
+        let tray = factory(spaces::TRAY);
+        let SurfaceHeader::Popup { popup, functions, .. } = &tray.surface else { panic!("a popup") };
+        assert_eq!((popup.parent.as_str(), popup.anchor.as_str()), ("taskbar", "cu_tray"));
+        assert_eq!(functions, &vec!["ede_cu".to_string()]);
         let functions: Vec<&str> = taskbar["surface"]["functions"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-        assert!(functions.contains(&"ede_space") && functions.contains(&"ede_space_close"));
+        assert!(functions.contains(&"ede_cu"));
     }
 
-    /// #EDE-65: Settings open into the sidebar like the IDE's: over the
-    /// rail and the ground, standing on the taskbar, the nav as wide as the
-    /// IDE's settings column.
+    /// #EDE-266: the tray's presses (spaces.json `tray` values).
     #[test]
-    fn settings_take_the_sidebar_and_the_ground() {
+    fn the_trays_presses_parse() {
+        use spaces::TrayPress;
+        use uicore_model::spaces::SpaceControl;
+        let press = |v: Value| spaces::tray_press(&v).map(|(p, s)| (p, s));
+        assert_eq!(press(json!({"action": "takeOver", "space": "space-1"})), Some((TrayPress::Control(SpaceControl::Person), Some("space-1".into()))));
+        assert_eq!(press(json!({"action": "handBack"})), Some((TrayPress::Control(SpaceControl::Agent), None)));
+        assert_eq!(press(json!({"action": "pause"})), Some((TrayPress::Control(SpaceControl::Paused), None)));
+        assert_eq!(press(json!({"action": "resume"})), Some((TrayPress::Control(SpaceControl::Agent), None)));
+        assert_eq!(press(json!({"action": "select", "space": "space-2"})), Some((TrayPress::Select("space-2".into()), Some("space-2".into()))));
+        assert_eq!(press(json!({"action": "select"})), None, "a pick names its space");
+        assert_eq!(press(json!({"action": "stop"})), Some((TrayPress::Stop, None)));
+        assert_eq!(press(json!({"action": "nonsense"})), None);
+        // #EDE-272: the popup's button names the session, the menu's item carries it.
+        assert_eq!(press(json!({"action": "allow", "session": "s1"})), Some((TrayPress::Allow("s1".into()), None)));
+        assert_eq!(press(json!({"action": "allow:s2"})), Some((TrayPress::Allow("s2".into()), None)));
+        assert_eq!(press(json!({"action": "allow"})), None, "Allow names its session");
+        assert_eq!(press(json!({"action": "allow:"})), None);
+    }
+
+    /// #EDE-273: System Settings is one normal window of the shell
+    /// (cinnamon-settings): eDE's frame, its own taskbar entry under the
+    /// start menu's System Settings, the grid's header and body filling it.
+    #[test]
+    fn settings_is_one_window() {
         let settings = factory("settings");
-        for out in [(1280, 720), (1920, 1080)] {
-            assert_eq!(size(&layer_header(&settings, out)), (Some(out.0), Some(out.1 - 48), -1), "{out:?}");
-        }
-        let SurfaceHeader::Layer { margin, on_demand, .. } = &settings.surface else { panic!("a layer") };
-        assert_eq!((margin.bottom, *on_demand), (shell_layout().taskbar_height, true));
+        let SurfaceHeader::Window { window, functions } = &settings.surface else { panic!("a window") };
+        assert_eq!((window.title.as_str(), window.app_id.as_str(), window.size.width, window.size.height), ("System Settings", crate::system_settings::APP_ID, 1040, 700));
+        assert!(functions.iter().any(|f| f == "ede_settings_nav"));
+        assert!(builtin_apps(true).iter().any(|a| a.id == format!("{}.desktop", crate::system_settings::APP_ID)), "the start menu's entry names the window");
         let doc: Value = uicore_docs::doc("settings").unwrap().json();
-        let nav = &doc["root"]["children"][0];
-        assert_eq!((nav["component"].as_str(), nav["props"]["width"].as_u64()), (Some("Sidebar"), Some(shell_layout().settings_width as u64)));
+        assert_eq!(doc["root"]["style"]["width"], "100%", "the document follows the window's size");
     }
 
     /// The taskbar opens before the sidebar: its exclusive zone takes the
     /// whole bottom edge, the rail stands on it.
-    /// #EDE-65 (after #2308): a team's rail chat opens in eDE's chat like a
-    /// Local one; the Exponential app only when the team chat cannot.
-    #[test]
-    fn a_rail_chat_opens_in_edes_chat_and_hands_off_only_as_the_fallback() {
-        assert_eq!(rail_chat_route(true, None), RailChat::Chat);
-        assert_eq!(rail_chat_route(false, Some(true)), RailChat::Chat);
-        assert_eq!(rail_chat_route(false, Some(false)), RailChat::HandOff, "a session the team chat has not synced");
-        assert_eq!(rail_chat_route(false, None), RailChat::HandOff, "no team chat (no account store yet)");
-    }
-
     #[test]
     fn the_taskbar_maps_before_the_rail() {
         assert!(layer_rank(&factory("taskbar")) < layer_rank(&factory("sidebar")));
@@ -5906,102 +5655,6 @@ mod layer_sizes {
         assert!(row.contains(r#""functionCall":{"@call":"ede_chat","args":{"sessionId":{"@path":"id"}}}"#), "the rail's chat calls ede_chat {{sessionId}}");
     }
 
-    /// #EDE-65 lane P: both composers hand their menu keys to the shell
-    /// while /chatMenu is open, and both menus paint the highlighted row.
-    #[test]
-    fn the_chat_composers_hand_the_menu_keys_to_the_shell() {
-        let doc: Value = uicore_docs::doc("chat").unwrap().json();
-        let mut composers = 0;
-        let mut rows = 0;
-        let mut walk = vec![&doc["root"]];
-        while let Some(node) = walk.pop() {
-            match node["id"].as_str() {
-                Some("chat_home_composer" | "chat_composer") => {
-                    assert_eq!(node["props"]["menuKeys"], json!({"@path": "/chatMenu/open"}));
-                    assert_eq!(node["on"]["key"], json!({"event": {"name": "ede_chat", "context": {"action": "key"}}}));
-                    composers += 1;
-                }
-                Some("chat_home_slash_row" | "chat_slash_row") => {
-                    assert_eq!(node["props"]["selected"], json!({"@path": "selected"}));
-                    rows += 1;
-                }
-                _ => {}
-            }
-            walk.extend(node["children"].as_array().into_iter().flatten());
-        }
-        assert_eq!((composers, rows), (2, 2));
-    }
-
-    /// #EDE-134: a busy composer's submit is `stop` (chat.json), routed to
-    /// `ede_chat {action: stop}`; its toasts are chats.json's `stopTurn`.
-    #[test]
-    fn the_busy_composers_stop_reaches_the_shell_and_says_what_failed() {
-        let doc: Value = uicore_docs::doc("chat").unwrap().json();
-        let mut stops = 0;
-        let mut walk = vec![&doc["root"]];
-        while let Some(node) = walk.pop() {
-            // The home's composer is never busy (no turn runs there yet).
-            if node["id"] == json!("chat_composer") {
-                assert_eq!(node["on"]["stop"], json!({"functionCall": {"@call": "ede_chat", "args": {"action": "stop"}}}));
-                stops += 1;
-            }
-            walk.extend(node["children"].as_array().into_iter().flatten());
-        }
-        assert_eq!(stops, 1);
-        assert_eq!(super::stop_toast(Ok(true)), None);
-        assert_eq!(super::stop_toast(Ok(false)), Some(("The device didn't get the stop".into(), String::new())));
-        assert_eq!(super::stop_toast(Err(" The session ended. ".into())), Some(("Couldn't stop the turn".into(), "The session ended.".into())));
-    }
-}
-
-#[cfg(test)]
-mod chat_as_drawn {
-    use super::*;
-
-    fn factory(name: &str) -> Document {
-        uicore_gpui::inline::document(uicore_docs::DOCS.iter().find(|d| d.name == name).expect(name))
-    }
-
-    fn node<'a>(n: &'a Value, id: &str) -> Option<&'a Value> {
-        if n.get("id").and_then(Value::as_str) == Some(id) {
-            return Some(n);
-        }
-        match n {
-            Value::Object(m) => m.values().find_map(|v| node(v, id)),
-            Value::Array(a) => a.iter().find_map(|v| node(v, id)),
-            _ => None,
-        }
-    }
-
-    fn prop(doc: &Document, id: &str, prop: &str) -> Value {
-        let ede_ui::Body::Nested(tree) = &doc.body else { panic!("a nested chat") };
-        let tree = serde_json::to_value(tree).unwrap();
-        node(&tree, id).unwrap_or_else(|| panic!("no {id}"))["props"].get(prop).cloned().unwrap_or(Value::Null)
-    }
-
-    /// #EDE-141: the chat's composer stays as `/chatting` says (busy, its
-    /// placeholder, the + menu) through an output change (`relayout`) and
-    /// an edit of chat.json on disk (`apply_change`). Both reloaded the
-    /// document as the file has it (`busy: false`, `items: []`), and
-    /// `chat_composer` never repaired it (its model had not changed).
-    #[test]
-    fn the_chat_keeps_its_composer_through_a_relayout_and_an_edit_on_disk() {
-        let chatting = json!({"composer": {"placeholder": "Reply to Triage", "busy": true, "menu": [{"id": "photo", "label": "Photo or file"}]}, "setup": {}});
-        let doc = factory("chat");
-        assert_eq!(prop(&doc, "chat_composer", "busy"), json!(false), "the file's literal");
-        let relaid = relaid(&doc, layer_header(&doc, (1920, 1080)), Some(&chatting)).expect("the chat takes the output's new size");
-        let redrawn = as_drawn(&doc, layer_header(&doc, (1280, 720)), Some(&chatting));
-        for (how, drawn) in [("relayout", &relaid), ("an edit on disk", &redrawn)] {
-            assert_eq!(prop(drawn, "chat_composer", "busy"), json!(true), "{how}");
-            assert_eq!(prop(drawn, "chat_composer", "placeholder"), json!("Reply to Triage"), "{how}");
-            for plus in ["chat_plus", "chat_home_plus"] {
-                assert_eq!(prop(drawn, plus, "items"), chatting["composer"]["menu"], "{how}: {plus}");
-            }
-        }
-        let ede_ui::Body::Nested(root) = &relaid.body else { panic!("a nested chat") };
-        let (w, h) = engine::window_max((1920, 1080));
-        assert_eq!(root.style.as_ref().map(|s| (s["width"].clone(), s["height"].clone())), Some((json!(w), json!(h))), "relayout's size");
-    }
 }
 
 #[cfg(test)]
@@ -6013,7 +5666,7 @@ mod previews {
     #[test]
     fn exponential_thumbnails_wear_their_pages_icon_and_title() {
         use uicore_model::{ShellState, ShellWindow};
-        let window = |id: &str, app: &str, title: &str| ShellWindow { id: id.into(), app: app.into(), title: title.into(), focused: false, workspace: 0, minimized: false };
+        let window = |id: &str, app: &str, title: &str| ShellWindow { id: id.into(), app: app.into(), title: title.into(), focused: false, workspace: 0, minimized: false, urgent: false };
         let mut model = ShellState::default();
         model.windows = vec![window("w1", "at.exponential", "Desktop"), window("w2", "at.exponential", "EXP-1 Crash"), window("w3", "nemo", "Files"), window("w4", "at.exponential", "Unknown")];
         model.taskbar.previews = Some("at.exponential".into());
@@ -6033,6 +5686,22 @@ mod previews {
         assert_eq!(previews_feed(&ShellState::default(), &holder, |_| String::new(), |_| String::new())["windows"], serde_json::json!([]));
     }
 
+    /// #EDE-276: ungrouped, a window's button previews that window alone.
+    #[test]
+    fn an_ungrouped_buttons_previews_are_its_one_window() {
+        use uicore_model::{reduce, ShellEvent, ShellState, ShellWindow};
+        let window = |id: &str| ShellWindow { id: id.into(), app: "nemo".into(), title: format!("Files {id}"), focused: false, workspace: 0, minimized: false, urgent: false };
+        let mut model = ShellState::default();
+        model.windows = vec![window("w1"), window("w2")];
+        model = reduce(&model, &ShellEvent::TaskbarGrouped { grouped: false });
+        model = reduce(&model, &ShellEvent::TaskbarPreviews { key: Some("w2".into()) });
+        let feed = previews_feed(&model, &Default::default(), |app| format!("icon:{app}"), |id| format!("thumb:{id}"));
+        let windows = feed["windows"].as_array().unwrap();
+        assert_eq!(windows.iter().map(|w| w["id"].as_str().unwrap()).collect::<Vec<_>>(), ["w2"]);
+        assert_eq!(windows[0]["icon"], "icon:nemo");
+        assert_eq!(feed["app"], "w2", "the button's key");
+    }
+
     /// #EDE-252: a menu of the taskbar opening closes the hover previews.
     #[test]
     fn a_menu_closes_the_hover_previews() {
@@ -6040,6 +5709,20 @@ mod previews {
         let previews = layer("Popover", "previews.nemo");
         assert!(previews_under_a_menu(&[previews.clone()]).is_empty(), "previews alone stay");
         assert_eq!(previews_under_a_menu(&[previews, layer("Menu", "group.nemo"), layer("Popover", "agent_spaces")]), vec!["previews.nemo".to_string()]);
+    }
+
+    /// #EDE-257: a windowless button's hover shows no empty thumbnail box;
+    /// once its windows are back it does.
+    #[test]
+    fn a_windowless_buttons_previews_never_open_empty() {
+        use uicore_model::{reduce, ShellEvent, ShellState};
+        let layer = |kind: &str, owner: &str| -> eui_core::surface::Layer { serde_json::from_value(serde_json::json!({"layer": 1, "kind": kind, "owner": owner, "root": 0, "hosted": true, "position": "top", "class": "overlay", "frames": []})).unwrap() };
+        let owners = |layers: Vec<eui_core::surface::Layer>| layers.into_iter().map(|l| l.owner).collect::<Vec<_>>();
+        let mut model = reduce(&ShellState::default(), &ShellEvent::TaskbarPin { app: "at.exponential".into() });
+        let report = || vec![layer("Popover", "previews.at~1exponential"), layer("Menu", "group.nemo")];
+        assert_eq!(owners(super::without_windowless_previews(&model, report())), ["group.nemo"], "the holder restarting: no windows yet");
+        model = reduce(&model, &ShellEvent::WindowOpened { id: "w1".into(), app: "at.exponential".into(), title: "Home".into(), workspace: 0 });
+        assert_eq!(owners(super::without_windowless_previews(&model, report())), ["previews.at~1exponential", "group.nemo"]);
     }
 
     /// #EDE-89: a press on Start while a preview is open: the compositor's
@@ -6166,31 +5849,28 @@ mod start_menu_document {
         (f["@call"].as_str().unwrap_or_default(), &f["args"])
     }
 
-    /// #EDE-65: the start menu holds the desktop/team switcher (the
-    /// sidebar's entries and rules, moved) and the Settings button.
+    /// #EDE-258: Cinnamon's layout: the favourites and power on the left,
+    /// the search on top, the categories and the contents; no switcher.
     #[test]
-    fn the_start_menu_holds_the_switcher_and_settings() {
+    fn the_start_menu_is_cinnamons_with_the_tree_and_no_switcher() {
         let doc: Value = uicore_docs::doc("start-menu").expect("the start menu").json();
-        let functions: Vec<&str> = doc["surface"]["functions"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-        assert!(functions.contains(&"ede_switcher") && functions.contains(&"ede_open_document"), "{functions:?}");
         let root = &doc["root"];
-        let left = node(root, "left").expect("the left column");
-        assert!(node(left, "switcher").is_some(), "the switcher sits in the person's column");
-        let menu = node(root, "switcher_menu").expect("the switcher's menu");
-        assert_eq!(menu["props"]["anchor"], "switcher");
-        assert_eq!(node(menu, "switcher_sections").unwrap()["template"]["path"], "/shell/switcher/sections");
-        let (f, args) = call(node(menu, "switcher_entry").unwrap());
-        assert_eq!((f, args["action"].as_str()), ("ede_switcher", Some("pick")));
-        for (id, action) in [("switcher_new", "new"), ("switcher_share", "share"), ("switcher_connect", "connect")] {
-            let (f, args) = call(node(menu, id).expect(id));
-            assert_eq!((f, args["action"].as_str()), ("ede_switcher", Some(action)), "{id}");
+        let side = node(root, "side").expect("the left sidebar");
+        assert_eq!(node(side, "favourites").unwrap()["template"]["path"], "/shell/startMenu/favourites");
+        for (id, f) in [("lock", "ede_lock"), ("logout", "ede_logout")] {
+            assert_eq!(call(node(side, id).expect(id)).0, f, "{id}");
         }
-        let visible = |id: &str| node(menu, id).unwrap()["visible"].to_string();
-        assert!(visible("switcher_share").contains("/shell/switcher/connection/onLocal"));
-        assert!(visible("switcher_connect").contains("/shell/switcher/connection/connected") && visible("switcher_connect").contains("\"not\""));
-        assert!(!doc.to_string().contains("/shell/ide/"), "the IDE's rows stay in its sidebar");
-        let (f, args) = call(node(root, "settings").expect("the Settings button"));
-        assert_eq!((f, args["name"].as_str()), ("ede_open_document", Some("settings")));
+        assert!(node(side, "power").is_some());
+        assert!(node(node(root, "top").unwrap(), "search").is_some(), "the search on top");
+        assert_eq!(node(root, "categories").unwrap()["template"]["path"], "/shell/startMenu/nav/categories");
+        assert_eq!(node(root, "rows").unwrap()["template"]["path"], "/shell/startMenu/nav/rows");
+        let hover = &node(root, "category").unwrap()["on"]["hover"]["functionCall"];
+        assert_eq!((hover["@call"].as_str(), &hover["args"]), (Some("ede_start_menu"), &serde_json::json!({"category": {"@path": "id"}})), "a hovered category switches");
+        let (f, args) = call(node(root, "row_item").unwrap());
+        assert_eq!((f, &args["open"]), ("ede_start_menu", &serde_json::json!({"@path": "id"})));
+        let text = doc.to_string();
+        assert!(!text.contains("ede_switcher") && !text.contains("/shell/switcher"), "no team switcher (#EDE-238)");
+        assert!(text.contains("/shell/startMenu/assistant/messages"), "the Assistant pane");
     }
 
     /// #EDE-214: every tray popup's settings link opens Settings on its own
@@ -6198,47 +5878,34 @@ mod start_menu_document {
     #[test]
     fn the_tray_popups_settings_links_name_their_page() {
         let settings = uicore_docs::doc("settings").expect("settings").json().to_string();
-        for (applet, id, page) in [("applet-sound", "sound_settings", "sound"), ("applet-network", "network_settings", "network"), ("applet-battery", "power_settings", "power"), ("applet-bluetooth", "bluetooth_settings", "bluetooth"), ("applet-calendar", "datetime_settings", "datetime")] {
+        for (applet, id, page) in [("applet-sound", "sound_settings", "sound"), ("applet-network", "network_settings", "network"), ("applet-battery", "power_settings", "power-management"), ("applet-bluetooth", "bluetooth_settings", "bluetooth"), ("applet-calendar", "datetime_settings", "date-and-time")] {
             let doc: Value = uicore_docs::doc(applet).expect(applet).json();
             let (f, args) = call(node(&doc["root"], id).expect(id));
             assert_eq!((f, args["name"].as_str(), args["page"].as_str()), ("ede_open_document", Some("settings"), Some(page)), "{applet}");
-            assert!(settings.contains(&format!("\"value\":\"{page}\"")), "{page} is a Settings page");
-            let state = crate::settings_pages::state_for(page);
-            assert_eq!((state["page"].as_str(), state["deviceOpen"].as_bool()), (Some(page), Some(true)), "{page}");
+            let mut nav = crate::system_settings::Nav::default();
+            let module = nav.step(&uicore_model::settings::SettingsEvent::Link { target: page.into() }).state.module;
+            assert!(!module.is_empty(), "{page} lands on a module");
+            assert!(settings.contains(&format!("\"b\":\"{module}\"")), "{module} is a module of the window");
         }
     }
 
-    /// #EDE-65: the search lists Apps, then Issues (each opening in the app).
+    /// #EDE-92: the rows draw the shell's selection with the Row's selected
+    /// state; Enter in the search box asks the shell to open it, the
+    /// composer asks the Assistant.
     #[test]
-    fn the_start_menu_lists_apps_then_issues() {
-        let doc: Value = uicore_docs::doc("start-menu").expect("the start menu").json();
-        assert!(doc["surface"]["functions"].as_array().unwrap().iter().any(|f| f == "ede_issue"));
-        let scroll = node(&doc["root"], "apps_scroll").expect("the results");
-        let order: Vec<&str> = scroll["children"].as_array().unwrap().iter().filter_map(|c| c["id"].as_str()).collect();
-        assert_eq!(order, ["apps_label", "apps", "app", "issues_label", "issues", "issue", "no_apps"]);
-        assert_eq!(node(scroll, "issues").unwrap()["template"]["path"], "/shell/startMenu/issues");
-        let (f, args) = call(node(scroll, "issue").unwrap());
-        assert_eq!((f, &args["identifier"]), ("ede_issue", &serde_json::json!({"@path": "identifier"})));
-    }
-
-    /// #EDE-92: the result rows draw the shell's selection with the Row's
-    /// selected state, and Enter in the search box asks the shell to run it;
-    /// the footer's buttons keep their own presses.
-    #[test]
-    fn the_start_menu_selects_a_result_and_enter_runs_it() {
+    fn the_start_menu_selects_a_row_and_enter_opens_it() {
         let source = uicore_docs::doc("start-menu").expect("the start menu").source;
         let doc: Value = uicore_docs::doc("start-menu").expect("the start menu").json();
         let root = &doc["root"];
-        for id in ["app", "issue"] {
+        for id in ["row_item", "category_row"] {
             assert_eq!(node(root, id).expect(id)["props"]["selected"], serde_json::json!({"@path": "selected"}), "{id}");
         }
         let submit = &node(root, "search").expect("the search box")["on"]["submit"]["functionCall"];
         assert_eq!((submit["@call"].as_str(), &submit["args"]), (Some("ede_start_menu"), &serde_json::json!({"activate": true})));
+        let ask = &node(root, "assistant_composer").expect("the composer")["on"]["submit"]["functionCall"];
+        assert_eq!(ask["args"]["ask"], serde_json::json!({"@path": "/shell/startMenu/ask"}));
         assert!(source.lines().any(|l| l.starts_with('#') && l.contains("#EDE-92")), "the document says what the keys do");
-        for (id, f) in [("whats_new", "ede_launch"), ("account", "ede_open_document"), ("devices", "ede_launch"), ("settings", "ede_open_document")] {
-            assert_eq!(call(node(root, id).expect(id)).0, f, "{id}");
-        }
-        assert_eq!(doc.to_string().matches("\"activate\"").count(), 1, "only the search box runs the selection");
+        assert_eq!(doc.to_string().matches("\"activate\"").count(), 1, "only the search box opens the selection");
     }
 }
 
@@ -6272,23 +5939,6 @@ mod failed_actions {
         assert_eq!(toast_for(Answer::Cancelled, TimeChange::Ntp(false)), Some(("Couldn't turn off automatic time".into(), "Permission denied".into())));
         assert_eq!(toast_for(Answer::Fails, TimeChange::TimeZone("Asia/Tokyo".into())), Some(("Couldn't change the time zone".into(), "Invalid or not installed time zone 'Asia/Tokyo'".into())));
         assert_eq!(toast_for(Answer::Takes, TimeChange::Ntp(true)), None);
-    }
-}
-
-#[cfg(test)]
-mod sender_avatar {
-    /// #EDE-65 lane O: every sender avatar's glyph resolves to a plain icon
-    /// when it is no host glyph (the Assistant's brand mark, the session's
-    /// and a person's), so the disc never falls back to genUI's placeholder.
-    #[test]
-    fn a_sender_avatar_paints_plain_icons() {
-        let white = gpui::Hsla::white();
-        for name in [crate::team_chat::ASSISTANT_ICON, "coding-assistant", "user"] {
-            assert!(super::plain_icon(name, 18.0, white).is_some(), "{name}");
-        }
-        assert!(super::plain_icon("no-such-icon", 18.0, white).is_none());
-        // Whatever size genUI's Icon hands over: the IDE's 32 px disc, 18 px glyph.
-        assert_eq!(super::avatar_sizes(), (domain::transcript_grouping::layout().avatar, 18.0));
     }
 }
 

@@ -62,6 +62,24 @@ class CiRunViewTest {
         sha = o.str("sha")!!,
         startedAt = o.str("startedAt"),
         completedAt = o.str("completedAt"),
+        ref = o.str("ref"),
+        provider = o.str("provider") ?: "exponential",
+        externalUrl = o.str("externalUrl"),
+        externalAccess = o.str("externalAccess"),
+        title = o.str("title"),
+        createdAt = o.str("createdAt") ?: "",
+    )
+
+    /** #EXP-2214: the model's `context` (ci-page.json `ciRunContext`). */
+    private fun context(o: JsonObject) = CiPage.RunContext(
+        kind = o.str("kind")!!,
+        badge = o.str("badge")!!,
+        title = o.str("title"),
+        caption = o.str("caption"),
+        outcome = o.getValue("outcome").jsonArray.map { e ->
+            val r = e.jsonObject
+            CiPage.RunOutcome(r.str("pullRequestId")!!, r.str("identifier")!!, r.str("title")!!, r.str("text")!!, r.str("glyph")!!, r.str("tone")!!, r.str("jobId"))
+        },
     )
 
     private fun settings(o: JsonObject) = RunnerSettings.Settings(
@@ -69,6 +87,8 @@ class CiRunViewTest {
         labels = o.getValue("labels").jsonArray.map { it.jsonPrimitive.content },
         slots = o.getValue("slots").jsonPrimitive.int,
         timeoutMin = o.getValue("timeoutMin").jsonPrimitive.int,
+        memoryMaxMb = o.getValue("memoryMaxMb").jsonPrimitive.int,
+        pauseWhenBusy = o.getValue("pauseWhenBusy").jsonPrimitive.boolean,
     )
 
     /** Numbers compare by value (web's `2` and Kotlin's `2` alike). */
@@ -86,6 +106,7 @@ class CiRunViewTest {
             val model = case.getValue("model").jsonObject
             val busy = when (case.str("busy")) {
                 "rerun" -> CiRunView.Busy.Rerun
+                "rerunAll" -> CiRunView.Busy.RerunAll
                 "cancel" -> CiRunView.Busy.Cancel
                 else -> null
             }
@@ -97,6 +118,11 @@ class CiRunViewTest {
                 nowMs = WireTimestamps.parseEpochMs(case.str("now")!!)!!,
                 phone = case.getValue("phone").jsonPrimitive.boolean,
                 busy = busy,
+                repository = model.str("repository"),
+                pullRequest = (model["pullRequest"] as? JsonObject)?.let { CiRun.PullRequest(it.getValue("number").jsonPrimitive.int, it.str("base")!!) },
+                author = model.str("author"),
+                jobOpen = (case["jobOpen"] as? JsonPrimitive)?.content == "true",
+                context = (model["context"] as? JsonObject)?.let(::context),
             )
             assertEquals(case.str("name"), normalize(case.getValue("tree")), normalize(actual))
         }
@@ -113,6 +139,7 @@ class CiRunViewTest {
             val actual = CiRunView.runnerSectionTree(
                 client = case.str("client")!!,
                 caps = case.getValue("caps").jsonArray.map { it.jsonPrimitive.content },
+                kind = case.str("kind"),
                 platform = case.str("platform"),
                 settings = settings(case.getValue("settings").jsonObject),
                 owner = case.getValue("owner").jsonPrimitive.boolean,

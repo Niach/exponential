@@ -1505,6 +1505,7 @@
             "nav-boards",
             "nav-changelog",
             "nav-chats",
+            "nav-ci",
             "nav-computer",
             "nav-create-issue",
             "nav-devices",
@@ -2232,14 +2233,31 @@
             "sql",
             "yaml",
             "markdown",
-            "ansi"
+            "ansi",
+            "go",
+            "java",
+            "c",
+            "cpp",
+            "csharp",
+            "ruby",
+            "php",
+            "lua",
+            "scss",
+            "xml",
+            "toml",
+            "dockerfile",
+            "diff"
           ],
-          "description": "Syntax colouring.",
-          "default": "plain"
+          "description": "Syntax colouring; unset = from `title`'s extension, else plain."
         },
         "title": {
           "type": "string",
           "description": "Header line (a file name)."
+        },
+        "header": {
+          "type": "boolean",
+          "description": "false = no header line (title, copy).",
+          "default": true
         },
         "lineNumbers": {
           "type": "boolean",
@@ -2298,6 +2316,43 @@
           "description": "sm = compact.",
           "default": "default"
         },
+        "anchors": {
+          "type": "boolean",
+          "description": "Linkable line numbers.",
+          "default": false
+        },
+        "selection": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "Anchor `L6-L9`."
+        },
+        "gutter": {
+          "enum": [
+            "numbers",
+            "blame"
+          ],
+          "description": "blame = author column.",
+          "default": "numbers"
+        },
+        "blame": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/blameEntry"
+              }
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ],
+          "description": "By start line; below `sm` age + avatar only."
+        },
+        "on": {
+          "$ref": "#/$defs/On_CodeBlock"
+        },
         "style": {
           "$ref": "#/$defs/Style"
         },
@@ -2316,7 +2371,10 @@
             "kind": "native",
             "group": "text",
             "lite": true,
-            "children": "none"
+            "children": "none",
+            "events": [
+              "select"
+            ]
           }
         }
       }
@@ -2704,6 +2762,7 @@
                 "nav-boards",
                 "nav-changelog",
                 "nav-chats",
+                "nav-ci",
                 "nav-computer",
                 "nav-create-issue",
                 "nav-devices",
@@ -3705,6 +3764,7 @@
             "nav-boards",
             "nav-changelog",
             "nav-chats",
+            "nav-ci",
             "nav-computer",
             "nav-create-issue",
             "nav-devices",
@@ -4655,6 +4715,7 @@
             "nav-boards",
             "nav-changelog",
             "nav-chats",
+            "nav-ci",
             "nav-computer",
             "nav-create-issue",
             "nav-devices",
@@ -5386,6 +5447,7 @@
             "nav-boards",
             "nav-changelog",
             "nav-chats",
+            "nav-ci",
             "nav-computer",
             "nav-create-issue",
             "nav-devices",
@@ -6056,6 +6118,7 @@
             "nav-boards",
             "nav-changelog",
             "nav-chats",
+            "nav-ci",
             "nav-computer",
             "nav-create-issue",
             "nav-devices",
@@ -7138,6 +7201,7 @@
                 "nav-boards",
                 "nav-changelog",
                 "nav-chats",
+                "nav-ci",
                 "nav-computer",
                 "nav-create-issue",
                 "nav-devices",
@@ -8488,7 +8552,7 @@
     },
     "SearchList": {
       "type": "object",
-      "description": "Search field over rows: typing filters, arrows move, Enter picks.",
+      "description": "Search field over rows: typing filters (fuzzy), matched characters marked, arrows move, Enter picks.",
       "properties": {
         "component": {
           "const": "SearchList"
@@ -9342,6 +9406,7 @@
                 "nav-boards",
                 "nav-changelog",
                 "nav-chats",
+                "nav-ci",
                 "nav-computer",
                 "nav-create-issue",
                 "nav-devices",
@@ -18461,6 +18526,7 @@
             "nav-boards",
             "nav-changelog",
             "nav-chats",
+            "nav-ci",
             "nav-computer",
             "nav-create-issue",
             "nav-devices",
@@ -19152,6 +19218,7 @@
             "nav-boards",
             "nav-changelog",
             "nav-chats",
+            "nav-ci",
             "nav-computer",
             "nav-create-issue",
             "nav-devices",
@@ -19795,6 +19862,7 @@
             "nav-boards",
             "nav-changelog",
             "nav-chats",
+            "nav-ci",
             "nav-computer",
             "nav-create-issue",
             "nav-devices",
@@ -20477,6 +20545,7 @@
             "nav-boards",
             "nav-changelog",
             "nav-chats",
+            "nav-ci",
             "nav-computer",
             "nav-create-issue",
             "nav-devices",
@@ -21397,6 +21466,7 @@
             "nav-boards",
             "nav-changelog",
             "nav-chats",
+            "nav-ci",
             "nav-computer",
             "nav-create-issue",
             "nav-devices",
@@ -22102,6 +22172,7 @@
             "nav-boards",
             "nav-changelog",
             "nav-chats",
+            "nav-ci",
             "nav-computer",
             "nav-create-issue",
             "nav-devices",
@@ -22641,6 +22712,89 @@
       ],
       "additionalProperties": false
     },
+    "jobGraphJob": {
+      "type": "object",
+      "description": "One JobGraph job.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Reported by `select`; `needs` name it."
+        },
+        "name": {
+          "type": "string",
+          "description": "Node text (default: the id)."
+        },
+        "stage": {
+          "type": "string",
+          "description": "Stage column title."
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "running",
+            "queued",
+            "cancelled",
+            "skipped"
+          ],
+          "description": "Job status (default: queued)."
+        },
+        "duration": {
+          "type": "string",
+          "description": "Shown duration (`1m 12s`)."
+        },
+        "needs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Upstream job ids."
+        },
+        "matrix": {
+          "type": "string",
+          "description": "Matrix key: jobs sharing it draw as one node (`3/5`)."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "blameEntry": {
+      "type": "object",
+      "description": "One CodeBlock blame block.",
+      "properties": {
+        "start": {
+          "type": "number",
+          "description": "First line of the block (1-based)."
+        },
+        "author": {
+          "type": "string",
+          "description": "Commit author (avatar name)."
+        },
+        "age": {
+          "type": "string",
+          "description": "Muted age (`3d`)."
+        },
+        "message": {
+          "type": "string",
+          "description": "Commit summary line."
+        },
+        "commit": {
+          "type": "string",
+          "description": "Commit sha."
+        },
+        "seed": {
+          "type": "string",
+          "description": "Avatar hue seed."
+        }
+      },
+      "required": [
+        "start",
+        "author"
+      ],
+      "additionalProperties": false
+    },
     "On_Box": {
       "type": "object",
       "properties": {
@@ -22795,6 +22949,15 @@
           "$ref": "#/$defs/EuiAction"
         },
         "action": {
+          "$ref": "#/$defs/EuiAction"
+        }
+      },
+      "additionalProperties": false
+    },
+    "On_CodeBlock": {
+      "type": "object",
+      "properties": {
+        "select": {
           "$ref": "#/$defs/EuiAction"
         }
       },

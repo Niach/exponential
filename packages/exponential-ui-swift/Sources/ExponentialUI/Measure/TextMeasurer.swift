@@ -22,6 +22,9 @@ import AppKit
 /// `sans-serif` = the set's default (else the system font), `ui-monospace` /
 /// `monospace` = the set's alias (else the system monospaced font),
 /// `ui-serif` / `serif` = the set's alias (else the system serif, New York).
+/// Every font cascades to `Inter Symbols` (the set's faces of that name, else
+/// the package's own), right after its family and ahead of the system's
+/// fallback: the CSS stack `"Geist", "Inter Symbols", …` of the web recipes.
 public enum TextFonts {
     /// One face of a family.
     public struct Face: @unchecked Sendable {
@@ -42,6 +45,38 @@ public enum TextFonts {
 
     /// The `wght` variation axis tag.
     static let wghtAxis = 0x7767_6874
+
+    /// The key-symbol fallback family (packages/exponential-ui/fonts/inter-symbols.json:
+    /// Inter subset to ⌘⌥⇧⌃, the arrows and the other key symbols; Geist and
+    /// Nunito have no ⌘). Drift-gated by `src/web/inter-symbols.test.ts`.
+    public static let symbolsFamily = "Inter Symbols"
+    /// Its faces in `Resources/Fonts` (400, 500, 600, 700).
+    static let symbolFiles = ["InterSymbols-Regular", "InterSymbols-Medium", "InterSymbols-SemiBold", "InterSymbols-Bold"]
+
+    /// The bundled faces, registered with the process once.
+    private static let bundledSymbolFaces: [Face] = {
+        var set = Set()
+        let urls = symbolFiles.compactMap { Bundle.module.url(forResource: $0, withExtension: "ttf", subdirectory: "Fonts") }
+        set.add(family: symbolsFamily, files: urls)
+        return set.faces[symbolsFamily] ?? []
+    }()
+
+    /// The bundled Inter faces (`ExponentialUIPrimitives`' `InterFont`),
+    /// registered with the process once.
+    private static let bundledInterFaces: [Face] = {
+        var set = Set()
+        set.add(family: InterFont.family, files: InterFont.urls)
+        return set.faces[InterFont.family] ?? []
+    }()
+
+    /// The faces `Inter Symbols` cascades to: the installed set's (the
+    /// conformance harness loads the same files), else the bundled ones.
+    static func symbolFaces() -> [Face] {
+        lock.lock()
+        let own = installed?.faces[symbolsFamily]
+        lock.unlock()
+        return own ?? bundledSymbolFaces
+    }
 
     /// An explicit font set: family name → its faces, theme family names →
     /// the family that stands in for them (`Nunito` → `Inter`), and the
@@ -157,6 +192,12 @@ public enum TextFonts {
         return (set?.defaultFamily, false, false)
     }
 
+    /// The installed set's faces of a family, nil without one.
+    static func installedFaces(of family: String) -> [Face]? {
+        lock.lock(); defer { lock.unlock() }
+        return installed?.faces[family]
+    }
+
     /// The faces of a family (the installed set's, else CoreText's).
     static func faces(of family: String) -> [Face] {
         lock.lock()
@@ -165,7 +206,10 @@ public enum TextFonts {
         lock.unlock()
         let probe = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
         let found = (CTFontDescriptorCreateMatchingFontDescriptors(probe, Swift.Set([kCTFontFamilyNameAttribute as String]) as CFSet) as? [CTFontDescriptor]) ?? []
-        let list = found.filter { (CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String) == family }.map(face(of:))
+        var list = found.filter { (CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String) == family }.map(face(of:))
+        // #EXP-2215: `Inter` (the exponential theme's sans) the host never
+        // registered = the faces `ExponentialUIPrimitives` bundles.
+        if list.isEmpty, family == InterFont.family { list = bundledInterFaces }
         lock.lock()
         familyCache[family] = list
         lock.unlock()
@@ -200,7 +244,12 @@ public enum TextFonts {
         lock.unlock()
         let (resolved, mono, serif) = resolve(family)
         var font: CTFont
-        if let resolved, let face = match(faces(of: resolved), weight: weight, italic: italic) {
+        if italic, resolved == InterFont.family, installedFaces(of: InterFont.family) == nil {
+            // #EXP-2221: the bundled Inter's italic = `Inter-Italic` under
+            // 500, else the weight's face slanted (`InterFont.face`), never
+            // the 400 italic for a bold run.
+            font = InterFont.ctFont(weight: weight, size: size, italic: true)
+        } else if let resolved, let face = match(faces(of: resolved), weight: weight, italic: italic) {
             var descriptor = face.descriptor
             // A variable face paints the requested weight itself (CSS), not
             // its nearest named instance.
@@ -219,6 +268,12 @@ public enum TextFonts {
             // `tnum`: the monospaced-numbers selector of the number-spacing feature.
             let feature: [CFString: Any] = [kCTFontFeatureTypeIdentifierKey: kNumberSpacingType, kCTFontFeatureSelectorIdentifierKey: kMonospacedNumbersSelector]
             let d = CTFontDescriptorCreateWithAttributes([kCTFontFeatureSettingsAttribute: [feature]] as CFDictionary)
+            font = CTFontCreateCopyWithAttributes(font, size, nil, d)
+        }
+        // A glyph the family lacks (⌘ in Geist) comes from Inter Symbols at the
+        // CSS-matched weight, before CoreText's own cascade.
+        if resolved != symbolsFamily, let symbols = match(symbolFaces(), weight: weight, italic: italic) {
+            let d = CTFontDescriptorCreateWithAttributes([kCTFontCascadeListAttribute: [symbols.descriptor]] as CFDictionary)
             font = CTFontCreateCopyWithAttributes(font, size, nil, d)
         }
         lock.lock()
@@ -428,13 +483,18 @@ public enum TextShaper {
 
     /// Greedy line breaking at `wrap` (nil = the hard breaks only); each
     /// line without its hanging spaces. The lines a painter draws verbatim.
-    public static func lines(_ text: String, _ ts: TextStyle, wrap: CGFloat?) -> [String] {
+    /// `anywhere` = CSS `overflow-wrap: anywhere` (a Table cell, #EXP-2220):
+    /// a segment wider than a whole line breaks between its graphemes, the
+    /// last piece then sharing its line with what follows.
+    public static func lines(_ text: String, _ ts: TextStyle, wrap: CGFloat?, anywhere: Bool = false) -> [String] {
         guard let limit = wrap else { return hardLines(text).map(hang) }
         var lines: [String] = []
         var line = ""
         var lineFull: CGFloat = 0
         var open = false
-        for s in segments(text) {
+        var pieces = segments(text)
+        if anywhere { pieces = pieces.flatMap { split($0, ts, limit: limit) } }
+        for s in pieces {
             let full = width(s.text, ts)
             let trimmedText = hang(s.text)
             let trimmed = trimmedText.count == s.text.count ? full : width(trimmedText, ts)
@@ -455,6 +515,25 @@ public enum TextShaper {
         }
         if open || lines.isEmpty { lines.append(hang(line)) }
         return lines
+    }
+
+    /// A segment wider than `limit` (its hanging spaces aside) as pieces
+    /// that each fit, cut between graphemes (at least one per piece); the
+    /// spaces and the hard break stay on the last piece.
+    static func split(_ s: Segment, _ ts: TextStyle, limit: CGFloat) -> [Segment] {
+        let word = hang(s.text)
+        guard word.count > 1, width(word, ts) > limit + 0.5 else { return [s] }
+        var out: [Segment] = []
+        var piece = ""
+        for c in word {
+            if !piece.isEmpty, width(piece + String(c), ts) > limit + 0.5 {
+                out.append(Segment(text: piece, hard: false))
+                piece = ""
+            }
+            piece.append(c)
+        }
+        out.append(Segment(text: piece + s.text.dropFirst(word.count), hard: s.hard))
+        return out
     }
 
     /// The height of `attributed` (rich runs) wrapped at `wrap` (nil = no

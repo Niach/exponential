@@ -61,6 +61,7 @@ import com.exponential.app.ui.components.PromptAlert
 import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.SkeletonRows
 import com.exponential.app.ui.components.actionGlyph
+import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.TextEmphasis
@@ -191,7 +192,8 @@ fun PromptsSettingsScreen(
                 .padding(padding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(16.dp)
+                .pageEnd(),
         )
     }
 }

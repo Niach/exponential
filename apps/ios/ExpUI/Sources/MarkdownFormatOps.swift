@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+internal import ExponentialUIPrimitives
 
 /// Pure formatting operations behind the editor's formatting rail (EXP-568).
 ///
@@ -653,15 +654,23 @@ public enum MarkdownFormatOps {
         _ trait: UIFontDescriptor.SymbolicTraits,
         from font: PlatformFont
     ) -> PlatformFont {
+        // #EXP-2221: Inter's marks are its face (and slant), not traits
+        // CoreText can strip: rebuild the face without the one removed.
+        if let inter = InterFont.style(of: font as CTFont) {
+            let weight = trait == .traitBold && inter.weight >= 600 ? 400 : inter.weight
+            let italic = trait == .traitItalic ? false : inter.italic
+            if weight == inter.weight && italic == inter.italic { return font }
+            return .inter(size: font.pointSize, cssWeight: weight, italic: italic)
+        }
         let descriptor = font.fontDescriptor
         var traits = descriptor.symbolicTraits
         guard traits.contains(trait) else { return font }
         traits.remove(trait)
         // `withSymbolicTraits` returns nil for descriptors it cannot resolve;
-        // rebuilding a plain system font of the same size is the safe fallback
+        // rebuilding a plain face of the same size is the safe fallback
         // (the mark is gone either way, which is what the user asked for).
         guard let newDescriptor = descriptor.withSymbolicTraits(traits) else {
-            return PlatformFont.systemFont(ofSize: font.pointSize)
+            return expFont(traits: traits, size: font.pointSize) ?? .inter(size: font.pointSize)
         }
         return PlatformFont(descriptor: newDescriptor, size: font.pointSize)
     }

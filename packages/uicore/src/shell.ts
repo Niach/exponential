@@ -34,6 +34,8 @@ export interface ShellWindow {
   focused: boolean
   workspace: number
   minimized: boolean
+  /** #EDE-255: asks for attention until focused (absent when false). */
+  urgent?: boolean
 }
 
 export interface ShellState {
@@ -41,9 +43,9 @@ export interface ShellState {
   windows: ShellWindow[]
   mru: string[]
   workspaces: { active: number; count: number }
-  taskbar: { pinned: string[]; hover: string | null; previews: string | null; menu: string | null }
+  /** hover, previews and menu name a button by its KEY (taskbarButtons' `key`: the app while grouped); #EDE-276: `grouped` false = one button per window (absent while true). */
+  taskbar: { pinned: string[]; hover: string | null; previews: string | null; menu: string | null; grouped?: false }
   startMenu: { open: boolean; query: string; category: string }
-  chat: { open: boolean }
   altTab: { open: boolean; selected: number; shown: boolean; app: string | null }
 }
 
@@ -57,20 +59,22 @@ export type ShellEvent =
   | { kind: `window.minimized`; id: string }
   | { kind: `window.restored`; id: string }
   | { kind: `window.moved`; id: string; workspace: number }
+  | { kind: `window.urgent`; id: string; urgent: boolean }
   | { kind: `workspace.switched`; active: number }
   | { kind: `workspace.count`; count: number }
   | { kind: `taskbar.pin`; app: string }
   | { kind: `taskbar.unpin`; app: string }
-  | { kind: `taskbar.hover`; app: string }
+  | { kind: `taskbar.move`; key: string; before?: string; after?: string }
+  | { kind: `taskbar.hover`; key: string }
   | { kind: `taskbar.unhover` }
-  | { kind: `taskbar.previews`; app: string | null }
-  | { kind: `taskbar.menu`; app: string | null }
+  | { kind: `taskbar.previews`; key: string | null }
+  | { kind: `taskbar.menu`; key: string | null }
+  | { kind: `taskbar.grouped`; grouped: boolean }
   | { kind: `startMenu.toggle` }
   | { kind: `startMenu.open` }
   | { kind: `startMenu.close` }
   | { kind: `startMenu.query`; query: string }
   | { kind: `startMenu.category`; category: string }
-  | { kind: `chat.toggle` }
   | { kind: `altTab.next` }
   | { kind: `altTab.prev` }
   | { kind: `altTab.nextApp` }
@@ -90,14 +94,18 @@ export function hydrate(partial: Partial<ShellState> | undefined): ShellState {
 
 export const clone = (state: ShellState): ShellState => structuredClone(state)
 
-const closedStartMenu = (): ShellState[`startMenu`] => ({ open: false, query: ``, category: `all` })
+const closedStartMenu = (): ShellState[`startMenu`] => ({ open: false, query: ``, category: `` })
 const closedAltTab = (): ShellState[`altTab`] => ({ open: false, selected: 0, shown: false, app: null })
 
 function focus(state: ShellState, id: string): void {
-  if (!state.windows.some((w) => w.id === id)) return
+  const hit = state.windows.find((w) => w.id === id)
+  if (!hit) return
+  // #EDE-277: grouped-window-list's onFocusChange: a focus in a group ends the group's call for attention (its button stops flashing); ungrouped, only the window's own.
+  const grouped = state.taskbar.grouped !== false
   for (const w of state.windows) {
     w.focused = w.id === id
     if (w.focused) w.minimized = false
+    if (w.focused || (grouped && w.app === hit.app && w.workspace === hit.workspace)) delete w.urgent
   }
   state.mru = [id, ...state.mru.filter((m) => m !== id)]
 }
@@ -143,7 +151,7 @@ export function reduce(given: ShellState, event: ShellEvent): ShellState {
       if (!gone) break
       s.windows = s.windows.filter((w) => w.id !== id)
       s.mru = s.mru.filter((m) => m !== id)
-      if (s.taskbar.previews === gone.app && !s.windows.some((w) => w.app === gone.app)) s.taskbar.previews = null
+      if ((s.taskbar.previews === gone.app && !s.windows.some((w) => w.app === gone.app)) || (s.taskbar.grouped === false && s.taskbar.previews === gone.id)) s.taskbar.previews = null
       clampAltTab(s)
       break
     }
@@ -166,6 +174,14 @@ export function reduce(given: ShellState, event: ShellEvent): ShellState {
     case `window.restored`: {
       const w = s.windows.find((x) => x.id === e.id)
       if (w) w.minimized = false
+      break
+    }
+    case `window.urgent`: {
+      const w = s.windows.find((x) => x.id === e.id)
+      if (w) {
+        if (e.urgent === true && !w.focused) w.urgent = true
+        else delete w.urgent
+      }
       break
     }
     case `window.moved`: {
@@ -194,26 +210,40 @@ export function reduce(given: ShellState, event: ShellEvent): ShellState {
     case `taskbar.unpin`:
       s.taskbar.pinned = s.taskbar.pinned.filter((a) => a !== e.app)
       break
+    case `taskbar.move`:
+      moveButton(s, e.key as string, e.before as string | undefined, e.after as string | undefined)
+      break
     case `taskbar.hover`:
-      s.taskbar.hover = e.app as string
+      s.taskbar.hover = e.key as string
       break
     case `taskbar.unhover`:
       s.taskbar.hover = null
       break
     case `taskbar.previews`:
-      s.taskbar.previews = (e.app as string | null) ?? null
+      s.taskbar.previews = (e.key as string | null) ?? null
       if (s.taskbar.previews !== null) {
         s.taskbar.menu = null
         s.startMenu = closedStartMenu()
       }
       break
     case `taskbar.menu`:
-      s.taskbar.menu = (e.app as string | null) ?? null
+      s.taskbar.menu = (e.key as string | null) ?? null
       if (s.taskbar.menu !== null) {
         s.taskbar.previews = null
         s.startMenu = closedStartMenu()
       }
       break
+    case `taskbar.grouped`: {
+      // #EDE-276: grouped-window-list's group-apps: the list is built again (refreshAllWorkspaces), so its popups close.
+      const grouped = e.grouped === true
+      if (grouped === (s.taskbar.grouped !== false)) break
+      if (grouped) delete s.taskbar.grouped
+      else s.taskbar.grouped = false
+      s.taskbar.hover = null
+      s.taskbar.previews = null
+      s.taskbar.menu = null
+      break
+    }
     case `startMenu.toggle`:
       if (s.startMenu.open) s.startMenu = closedStartMenu()
       else openStartMenu(s)
@@ -229,9 +259,6 @@ export function reduce(given: ShellState, event: ShellEvent): ShellState {
       break
     case `startMenu.category`:
       s.startMenu.category = e.category as string
-      break
-    case `chat.toggle`:
-      s.chat.open = !s.chat.open
       break
     case `altTab.next`:
     case `altTab.prev`:
@@ -273,6 +300,47 @@ export function reduce(given: ShellState, event: ShellEvent): ShellState {
   return s
 }
 
+/** #EDE-255: grouped-window-list's drag (applet.js handleDragOver / moveLauncher): pinned and unpinned buttons stay apart. #EDE-276: keys name buttons; a window dragged onto another of its app (ungrouped) goes right before or after it in `windows`, any other pair moves their apps. */
+function moveButton(s: ShellState, key: string, before: string | undefined, after: string | undefined): void {
+  const targetKey = before ?? after
+  if (targetKey === undefined || targetKey === key) return
+  const buttons = taskbarButtons(s)
+  const src = buttons.find((b) => b.key === key)
+  const dst = buttons.find((b) => b.key === targetKey)
+  if (!src || !dst) return
+  if (s.taskbar.grouped === false && src.app === dst.app) {
+    const moved = s.windows.find((w) => w.id === src.key)
+    if (!moved || src.windows.length === 0 || dst.windows.length === 0) return
+    const rest = s.windows.filter((w) => w.id !== moved.id)
+    const i = rest.findIndex((w) => w.id === dst.key)
+    rest.splice(before !== undefined ? i : i + 1, 0, moved)
+    s.windows = rest
+    return
+  }
+  moveApp(s, src.app, before !== undefined ? dst.app : undefined, before !== undefined ? undefined : dst.app)
+}
+
+function moveApp(s: ShellState, app: string, before: string | undefined, after: string | undefined): void {
+  const target = before ?? after
+  if (target === undefined || target === app) return
+  const pinned = s.taskbar.pinned
+  const mine = pinned.includes(app)
+  if (mine !== pinned.includes(target)) return
+  if (mine) {
+    const rest = pinned.filter((a) => a !== app)
+    const i = rest.indexOf(target)
+    rest.splice(before !== undefined ? i : i + 1, 0, app)
+    s.taskbar.pinned = rest
+    return
+  }
+  const moved = s.windows.filter((w) => w.app === app)
+  if (moved.length === 0 || !s.windows.some((w) => w.app === target)) return
+  const rest = s.windows.filter((w) => w.app !== app)
+  const i = before !== undefined ? rest.findIndex((w) => w.app === target) : rest.map((w) => w.app).lastIndexOf(target) + 1
+  rest.splice(i, 0, ...moved)
+  s.windows = rest
+}
+
 function openStartMenu(s: ShellState): void {
   s.startMenu.open = true
   s.taskbar.previews = null
@@ -282,24 +350,28 @@ function openStartMenu(s: ShellState): void {
 // ---- selectors -------------------------------------------------------------
 
 export interface TaskbarButton {
+  /** #EDE-276: what names the button (its template key, the taskbar events' and selectors' `key`): the app while grouped; ungrouped, its window's id (a pinned app without a window: the app). */
+  key: string
   app: string
   pinned: boolean
   windows: string[]
   focused: boolean
   minimized: boolean
   running: boolean
+  /** #EDE-255: one of its windows asks for attention (absent when false). */
+  urgent?: boolean
 }
 
 const onActive = (state: ShellState): ShellWindow[] => state.windows.filter((w) => w.workspace === state.workspaces.active)
 
-/** Mint's grouped window list: pinned apps first in pin order, then the running unpinned apps in the order their first window appeared; the active workspace only. */
+/** Mint's grouped window list: pinned apps first in pin order, then the running unpinned apps in the order their first window appeared; the active workspace only. #EDE-276: ungrouped (group-apps off), each group becomes one button per window in its order (a pinned app without a window keeps its launcher). */
 export function taskbarButtons(state: ShellState): TaskbarButton[] {
   const active = onActive(state)
   const apps: string[] = [...state.taskbar.pinned]
   for (const w of active) if (!apps.includes(w.app)) apps.push(w.app)
-  return apps.map((app) => {
-    const ws = active.filter((w) => w.app === app)
-    return {
+  const button = (key: string, app: string, ws: ShellWindow[]): TaskbarButton => {
+    const b: TaskbarButton = {
+      key,
       app,
       pinned: state.taskbar.pinned.includes(app),
       windows: ws.map((w) => w.id),
@@ -307,22 +379,140 @@ export function taskbarButtons(state: ShellState): TaskbarButton[] {
       minimized: ws.length > 0 && ws.every((w) => w.minimized),
       running: ws.length > 0,
     }
+    if (ws.some((w) => w.urgent === true)) b.urgent = true
+    return b
+  }
+  return apps.flatMap((app) => {
+    const ws = active.filter((w) => w.app === app)
+    if (state.taskbar.grouped !== false || ws.length === 0) return [button(app, app, ws)]
+    return ws.map((w) => button(w.id, app, [w]))
   })
 }
 
-export type TaskbarPress = { action: `launch` } | { action: `minimize`; id: string } | { action: `focus`; id: string } | { action: `previews` }
+/** #EDE-276: the windows a button acts on: its own (an ungrouped window's button: that window), else the app's on the active workspace (a key no button carries is an app). */
+function buttonWindows(state: ShellState, key: string): { app: string; windows: ShellWindow[] } {
+  const hit = taskbarButtons(state).find((b) => b.key === key)
+  const active = onActive(state)
+  if (hit) return { app: hit.app, windows: active.filter((w) => hit.windows.includes(w.id)) }
+  return { app: key, windows: active.filter((w) => w.app === key) }
+}
 
-/** Mint's click on a button: launch, minimize the focused single window, focus it otherwise, or open the previews of a group. */
-export function taskbarPress(state: ShellState, app: string): TaskbarPress {
-  const ws = onActive(state).filter((w) => w.app === app)
-  if (ws.length === 0) return { action: `launch` }
-  if (ws.length === 1) return ws[0].focused && !ws[0].minimized ? { action: `minimize`, id: ws[0].id } : { action: `focus`, id: ws[0].id }
-  return { action: `previews` }
+export type TaskbarPress = { action: `launch` } | { action: `minimize`; id: string } | { action: `focus`; id: string }
+
+/** #EDE-254: the group's last focused window: of the button's windows (the app's active-workspace ones while grouped) the one earliest in the mru, else the first. */
+export function lastFocused(state: ShellState, key: string): ShellWindow | null {
+  const ws = buttonWindows(state, key).windows
+  const byMru = (list: ShellWindow[]): ShellWindow | null => {
+    for (const id of state.mru) {
+      const hit = list.find((w) => w.id === id)
+      if (hit) return hit
+    }
+    return list[0] ?? null
+  }
+  // #EDE-255: an urgent one first (Cinnamon makes the window that demands attention the group's lastFocused).
+  return byMru(ws.filter((w) => w.urgent === true)) ?? byMru(ws)
+}
+
+/** #EDE-255: grouped-window-list's flash (FLASH_INTERVAL 500 ms, FLASH_MAX_COUNT 4): is an urgent group's highlight lit `ms` after the call? */
+export const TASKBAR_FLASH_MS = 500
+export function urgentLit(ms: number): boolean {
+  const phase = Math.floor(ms / TASKBAR_FLASH_MS)
+  return phase >= 5 || phase % 2 === 1
+}
+
+/** Mint's click on a button (grouped-window-list's left-click-action 2): launch, else toggle the group's last focused window (minimize it while it has the focus, focus it otherwise). */
+export function taskbarPress(state: ShellState, key: string): TaskbarPress {
+  const w = lastFocused(state, key)
+  if (!w) return { action: `launch` }
+  return w.focused && !w.minimized ? { action: `minimize`, id: w.id } : { action: `focus`, id: w.id }
+}
+
+/** #EDE-254: the middle button (middle-click-action 3): the group's last focused window closes. */
+export function taskbarMiddle(state: ShellState, key: string): { action: `close`; id: string } | null {
+  const w = lastFocused(state, key)
+  return w ? { action: `close`, id: w.id } : null
+}
+
+export interface MenuRow {
+  kind?: `separator` | `submenu` | `checkbox`
+  label?: string
+  value?: string
+  icon?: string
+  checked?: boolean
+  disabled?: boolean
+  items?: MenuRow[]
+}
+
+export interface TaskbarMenuContext {
+  outputs?: number
+  windows?: Record<string, { output?: number; maximized?: boolean; sticky?: boolean }>
+  recent?: { name: string; uri: string }[]
+  actions?: { id: string; name: string }[]
+  entry?: boolean
+}
+
+const RECENT_MAX = 10
+
+/** #EDE-254: a group's right-click menu, grouped-window-list's menus.js in its order (shell.json's $comment). */
+export function taskbarMenu(state: ShellState, key: string, context: TaskbarMenuContext = {}): MenuRow[] {
+  const outputs = context.outputs ?? 1
+  const { app, windows: ws } = buttonWindows(state, key)
+  const w = lastFocused(state, key)
+  const facts = (w && context.windows?.[w.id]) || {}
+  const rows: MenuRow[] = []
+  const sep = () => rows.push({ kind: `separator` })
+  if (w) {
+    if (outputs >= 2) {
+      const own = facts.output ?? 0
+      for (let i = 0; i < outputs; i++) if (i !== own) rows.push({ label: outputs === 2 ? `Move to the other monitor` : `Move to monitor ${i + 1}`, value: `monitor:${i}` })
+    }
+    const count = state.workspaces.count
+    // #EDE-255: menus.js: a sticky window offers to stay on this workspace only, any other to be on all, then the moves.
+    if (count >= 2 && facts.sticky) rows.push({ label: `Only on this workspace`, value: `unstick` })
+    else if (count >= 2) {
+      rows.push({ label: `Visible on all workspaces`, value: `stick` })
+      const items: MenuRow[] = []
+      for (let i = 0; i < count; i++) items.push(i === w.workspace ? { label: `Workspace ${i + 1}`, value: `workspace:${i}`, disabled: true } : { label: `Workspace ${i + 1}`, value: `workspace:${i}` })
+      rows.push({ kind: `submenu`, label: `Move to another workspace`, items })
+    }
+    sep()
+  }
+  rows.push({ kind: `submenu`, label: `Applet preferences`, items: [{ label: `About...`, value: `about`, icon: `ui-help` }, { label: `Configure...`, value: `configure`, icon: `nav-settings` }] })
+  sep()
+  const recent = context.recent ?? []
+  if (recent.length > 0) {
+    rows.push({ kind: `submenu`, label: `Recent`, items: recent.slice(0, RECENT_MAX).map((r) => ({ label: r.name, value: `recent:${r.uri}`, icon: `ui-add` })) })
+    sep()
+  }
+  if (context.entry ?? true) {
+    sep()
+    for (const a of context.actions ?? []) rows.push({ label: a.name, value: `action:${a.id}`, icon: `nav-apps` })
+    sep()
+    rows.push({ kind: `checkbox`, label: `Pinned to the taskbar`, value: `pin`, icon: `ui-pin`, checked: state.taskbar.pinned.includes(app) })
+  } else {
+    sep()
+  }
+  sep()
+  if (w) {
+    rows.push(w.minimized ? { label: `Restore`, value: `restore`, icon: `ui-redock` } : { label: `Minimize`, value: `minimize`, icon: `ui-minimize` })
+    rows.push(facts.maximized ? { label: `Unmaximize`, value: `unmaximize`, icon: `ui-fullscreen-exit` } : { label: `Maximize`, value: `maximize`, icon: `ui-maximize` })
+    if (ws.length > 1) rows.push({ label: `Close others`, value: `close-others`, icon: `ui-close` }, { label: `Close all`, value: `close-all`, icon: `nav-sign-out` })
+    else rows.push({ label: `Close`, value: `close`, icon: `ui-close` })
+    sep()
+  }
+  // Cinnamon's PopupMenu hides a leading, a trailing and a doubled separator.
+  const out: MenuRow[] = []
+  for (const r of rows) {
+    if (r.kind === `separator` && (out.length === 0 || out[out.length - 1].kind === `separator`)) continue
+    out.push(r)
+  }
+  while (out.length > 0 && out[out.length - 1].kind === `separator`) out.pop()
+  return out
 }
 
 /** Mint's scroll on a button: cycles the group's windows from the focused one (down = next, up = previous, wrapping); none focused = the first (down) or the last (up). */
-export function taskbarScroll(state: ShellState, app: string, direction: `up` | `down`): { action: `focus`; id: string } | null {
-  const ws = onActive(state).filter((w) => w.app === app)
+export function taskbarScroll(state: ShellState, key: string, direction: `up` | `down`): { action: `focus`; id: string } | null {
+  const ws = buttonWindows(state, key).windows
   if (ws.length === 0) return null
   const at = ws.findIndex((w) => w.focused)
   const n = ws.length
@@ -561,4 +751,361 @@ export function chatRows(chats: RailChatInput[]): RailChatRow[] {
       const count = countBadgeLabel(badge.count) || null
       return { id: c.id, title: c.title.trim() || `Untitled`, icon: chatIcon(c.agent), count, tone: count === null ? null : badge.tone, working: c.busy }
     })
+}
+
+/** #EDE-258: one root of the IDE sidebar tree as the holder publishes it (the feeds' `tree`). */
+export interface StartMenuNode {
+  id: string
+  kind: string
+  title: string
+  icon: string
+  image?: string | null
+  count?: number
+  tone?: string | null
+  key: string | null
+  items: StartMenuItem[]
+}
+
+/** #EDE-258: one row inside a tree node. */
+export interface StartMenuItem {
+  id: string
+  kind: string
+  title: string
+  subtitle?: string | null
+  icon: string
+  image?: string | null
+  depth?: number
+  count?: number
+  tone?: string | null
+  key: string | null
+}
+
+/** #EDE-258: domain-contract `sidebarLocalRows` with each row's name. */
+export interface StartMenuLocalRow {
+  kind: `local` | `desktop` | `board`
+  id: string
+  desktopId: string | null
+  depth: number
+  title: string
+}
+
+/** #EDE-258: one settings module the search can open. */
+export interface StartMenuSetting {
+  id: string
+  title: string
+  icon: string
+  keywords: string
+}
+
+export interface StartMenuNavCategory {
+  id: string
+  kind: string
+  title: string
+  icon: string
+  image: string | null
+  count: number
+  tone: string | null
+  separator: boolean
+  selected: boolean
+}
+
+export interface StartMenuRow {
+  id: string
+  kind: string
+  title: string
+  subtitle: string | null
+  icon: string
+  image: string | null
+  depth: number
+  count: number
+  tone: string | null
+  identifier: string | null
+  heading: string | null
+  target: Record<string, unknown> | null
+}
+
+export interface StartMenuNav {
+  category: string
+  categories: StartMenuNavCategory[]
+  assistant: boolean
+  rows: StartMenuRow[]
+}
+
+/** The app groups' icons in the category column (concepts). */
+export const START_MENU_GROUP_ICONS: Readonly<Record<string, string>> = {
+  all: `layout-grid`,
+  favourites: `star`,
+  exponential: `brand-exponential`,
+  accessories: `wrench`,
+  administration: `settings`,
+  education: `graduation-cap`,
+  games: `gamepad-2`,
+  graphics: `palette`,
+  internet: `globe`,
+  office: `briefcase`,
+  programming: `code`,
+  science: `flask-conical`,
+  "sound-video": `music`,
+  other: `nav-apps`,
+}
+
+export const START_MENU_PLACES_LIMIT = 8
+export const START_MENU_SETTINGS_LIMIT = 4
+export const START_MENU_APPS_LIMIT = 8
+
+const row = (r: Partial<StartMenuRow> & Pick<StartMenuRow, `id` | `kind` | `title` | `icon`>): StartMenuRow => ({
+  subtitle: null,
+  image: null,
+  depth: 0,
+  count: 0,
+  tone: null,
+  identifier: null,
+  heading: null,
+  target: null,
+  ...r,
+})
+
+/** 0 = the title starts with the query, 1 = every word starts a word of the title, 2 = every word is in the title (or `extra`); -1 = out. */
+function titleRank(title: string, query: string, extra = ``): number {
+  const words = query.split(/\s+/).filter(Boolean)
+  const lower = title.toLowerCase()
+  if (lower.startsWith(query)) return 0
+  const titleWords = lower.split(/\s+/)
+  if (words.every((w) => titleWords.some((t) => t.startsWith(w)))) return 1
+  const haystack = `${lower} ${extra.toLowerCase()}`
+  return words.every((w) => haystack.includes(w)) ? 2 : -1
+}
+
+/** Stable: the best rank first, ties keep the given order. */
+function ranked<T>(list: T[], rank: (x: T) => number): T[] {
+  return list
+    .map((x, i) => ({ x, i, r: rank(x) }))
+    .filter((e) => e.r >= 0)
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((e) => e.x)
+}
+
+const itemRow = (item: StartMenuItem): StartMenuRow =>
+  row({
+    id: item.id,
+    kind: item.kind,
+    title: item.title,
+    subtitle: item.subtitle ?? null,
+    icon: item.icon,
+    image: item.image ?? null,
+    depth: item.depth ?? 0,
+    count: item.count ?? 0,
+    tone: item.tone ?? null,
+    target: item.key ? { page: item.key } : null,
+  })
+
+const appRow = (app: StartMenuEntry): StartMenuRow =>
+  row({ id: `app:${app.id}`, kind: `app`, title: app.name, subtitle: app.comment, icon: `nav-apps`, target: { app: app.id } })
+
+const localRow = (r: StartMenuLocalRow, depth: number): StartMenuRow =>
+  row({
+    id: r.kind === `desktop` ? `local:${r.id}` : `local:${r.desktopId}:${r.id}`,
+    kind: r.kind,
+    title: r.title,
+    icon: r.kind === `desktop` ? `computer` : `square-kanban`,
+    depth,
+    target: { local: r.desktopId, board: r.kind === `board` ? r.id : null },
+  })
+
+const headed = (rows: StartMenuRow[], heading: string): StartMenuRow[] =>
+  rows.map((r, i) => (i === 0 ? { ...r, heading } : r))
+
+/** #EDE-258: the start menu as navigation: the sidebar tree's roots, Local, the app groups; a query = Places, Settings, Apps, Issues. */
+export function startMenuNav(
+  state: ShellState,
+  tree: StartMenuNode[],
+  local: StartMenuLocalRow[],
+  apps: StartMenuApp[],
+  favourites: string[],
+  settings: StartMenuSetting[],
+  issues: StartMenuIssue[]
+): StartMenuNav {
+  const categories: StartMenuNavCategory[] = tree.map((node) => ({
+    id: node.id,
+    kind: node.kind,
+    title: node.title,
+    icon: node.icon,
+    image: node.image ?? null,
+    count: node.count ?? 0,
+    tone: node.tone ?? null,
+    separator: false,
+    selected: false,
+  }))
+  const localTitle = `Local`
+  if (local.length > 0) {
+    categories.push({ id: `local`, kind: `local`, title: localTitle, icon: `computer`, image: null, count: 0, tone: null, separator: false, selected: false })
+  }
+  const firstApp = categories.length
+  for (const group of startMenuCategories(apps, favourites)) {
+    categories.push({ id: group.id, kind: `apps`, title: group.label, icon: START_MENU_GROUP_ICONS[group.id] ?? `nav-apps`, image: null, count: 0, tone: null, separator: false, selected: false })
+  }
+  const firstPlace = categories.findIndex((c) => c.kind === `team` || c.kind === `local`)
+  if (firstPlace >= 0) categories[firstPlace].separator = true
+  if (firstApp < categories.length) categories[firstApp].separator = true
+
+  const wanted = state.startMenu.category
+  const category = categories.some((c) => c.id === wanted)
+    ? wanted
+    : (categories.find((c) => c.kind === `team`)?.id ?? (local.length > 0 ? `local` : (tree[0]?.id ?? `all`)))
+  for (const c of categories) c.selected = c.id === category
+  const current = categories.find((c) => c.id === category)
+
+  const query = state.startMenu.query.trim().toLowerCase()
+  if (query.length === 0) {
+    let rows: StartMenuRow[] = []
+    if (current?.kind === `local`) rows = local.filter((r) => r.kind !== `local`).map((r) => localRow(r, Math.max(0, r.depth - 1)))
+    else if (current?.kind === `apps`) rows = startMenuApps({ ...state, startMenu: { ...state.startMenu, category } }, apps, favourites).map(appRow)
+    else if (current && current.kind !== `assistant`) rows = (tree.find((n) => n.id === category)?.items ?? []).map(itemRow)
+    return { category, categories, assistant: current?.kind === `assistant`, rows }
+  }
+
+  const places: StartMenuRow[] = []
+  const seen = new Set<string>()
+  const add = (r: StartMenuRow) => {
+    if (seen.has(r.id)) return
+    seen.add(r.id)
+    places.push({ ...r, depth: 0 })
+  }
+  for (const node of tree) {
+    if (node.key) {
+      add(row({ id: node.id, kind: node.kind, title: node.title, icon: node.icon, image: node.image ?? null, count: node.count ?? 0, tone: node.tone ?? null, target: { page: node.key } }))
+    }
+    for (const item of node.items) if (item.key) add({ ...itemRow(item), subtitle: node.title })
+  }
+  for (const r of local) if (r.kind !== `local`) add({ ...localRow(r, 0), subtitle: localTitle })
+
+  const placeRows = ranked(places, (r) => titleRank(r.title, query)).slice(0, START_MENU_PLACES_LIMIT)
+  const settingRows = ranked(settings, (s) => titleRank(s.title, query, s.keywords))
+    .slice(0, START_MENU_SETTINGS_LIMIT)
+    .map((s) => row({ id: `settings:${s.id}`, kind: `settings`, title: s.title, icon: s.icon, target: { settings: s.id } }))
+  const appRows = startMenuApps(state, apps, favourites).slice(0, START_MENU_APPS_LIMIT).map(appRow)
+  const issueRows = startMenuIssues(state, issues).map((i) =>
+    row({
+      id: `issue:${i.id}`,
+      kind: `issue`,
+      title: i.title,
+      subtitle: i.context,
+      icon: i.icon,
+      identifier: i.identifier,
+      target: { issue: i.identifier, source: i.source, sourceId: i.sourceId },
+    })
+  )
+  return {
+    category,
+    categories,
+    assistant: false,
+    rows: [...headed(placeRows, `Places`), ...headed(settingRows, `Settings`), ...headed(appRows, `Apps`), ...headed(issueRows, `Issues`)],
+  }
+}
+
+/** #EDE-239: one session of the taskbar's session area as the holder publishes it (the feeds' `sessions`: the IDE sidebar's Active band, in its order). */
+export interface SessionAreaInput {
+  id: string
+  title: string
+  /** The sidebar's run mark's agent (`claude`, `codex`), null = none known. */
+  agent: string | null
+  state: `running` | `needs` | `idle`
+  team: string | null
+  device: string | null
+  /** The chat's page (`chat:<root>`). */
+  key: string
+  /** The working sessions Stop stops. */
+  stop: string[]
+  /** The waiting card answered in place: a plan's decisions or a question's options (none = Open only). */
+  ask: { messageId: string; kind: `plan` | `question`; title: string; options: ({ decision: `approved` | `rejected` } | { answer: string })[] } | null
+  trace: { title: string; icon: string; status: `running` | `done` | `error` }[]
+}
+
+export interface SessionAreaChip {
+  id: string
+  title: string
+  icon: string
+  running: boolean
+  needs: boolean
+}
+
+export interface SessionAreaAction {
+  id: string
+  label: string
+  primary: boolean
+  messageId: string
+  decision: `approved` | `rejected` | null
+  answer: string | null
+}
+
+export interface SessionAreaRow {
+  id: string
+  title: string
+  subtitle: string
+  icon: string
+  running: boolean
+  needs: boolean
+  badge: string | null
+  trace: SessionAreaInput[`trace`]
+  question: string | null
+  actions: SessionAreaAction[]
+  stop: boolean
+  key: string
+}
+
+export interface SessionArea {
+  count: number
+  needs: number
+  chips: SessionAreaChip[]
+  more: number
+  rows: SessionAreaRow[]
+}
+
+const AREA = fixture.sessionArea
+
+const sessionIcon = (agent: string | null): string => (agent === `codex` ? `brand-codex` : agent === `claude` ? `brand-claude` : `action-chat`)
+
+/** #EDE-239: the taskbar's session area over the holder's `sessions`: the first `chipsMax` (or the host's `room`, at least 1) as chips (the band's order), the rest a count; every session a row of the panel. */
+export function sessionArea(sessions: SessionAreaInput[], room: number = AREA.chipsMax): SessionArea {
+  const rows = sessions.map((s): SessionAreaRow => {
+    const title = s.title.trim() || AREA.copy.untitled
+    const agent = s.agent ? (AREA.copy.agents as Record<string, string>)[s.agent] ?? null : null
+    const subtitle = [agent, s.team, s.device].map((p) => (p ?? ``).trim()).filter((p) => p !== ``).join(` · `)
+    const needs = s.state === `needs`
+    const running = s.state === `running`
+    const ask = needs ? s.ask : null
+    const options = ask ? ask.options : []
+    const plan = options.filter((o): o is { decision: `approved` | `rejected` } => `decision` in o)
+    const ordered = plan.length > 0
+      ? [...plan.filter((o) => o.decision === `rejected`), ...plan.filter((o) => o.decision === `approved`)]
+      : options.slice(0, AREA.optionsMax)
+    const actions = ordered.map((o, i): SessionAreaAction => {
+      const decision = `decision` in o ? o.decision : null
+      const answer = `answer` in o ? o.answer : null
+      return {
+        id: `${s.id}:${i}`,
+        label: decision === `approved` ? AREA.copy.approve : decision === `rejected` ? AREA.copy.decline : (answer ?? ``),
+        primary: decision ? decision === `approved` : i === 0,
+        messageId: ask?.messageId ?? ``,
+        decision,
+        answer,
+      }
+    })
+    return {
+      id: s.id,
+      title,
+      subtitle,
+      icon: sessionIcon(s.agent),
+      running,
+      needs,
+      badge: needs ? AREA.copy.needsYou : running ? AREA.copy.running : null,
+      trace: s.trace.slice(-AREA.traceMax),
+      question: ask ? ask.title.trim() || null : null,
+      actions,
+      stop: s.stop.length > 0,
+      key: s.key,
+    }
+  })
+  const chips = rows.slice(0, Math.max(1, Math.min(room, AREA.chipsMax))).map((r) => ({ id: r.id, title: r.title, icon: r.icon, running: r.running, needs: r.needs }))
+  return { count: rows.length, needs: rows.filter((r) => r.needs).length, chips, more: rows.length - chips.length, rows }
 }

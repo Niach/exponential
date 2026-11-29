@@ -22,7 +22,7 @@ nothing from the Exponential app.
 
 | path | what |
 |---|---|
-| `catalog/core.catalog.json` | THE source: ids, enums, shared shapes, functions (the basic 14 + the 19 core ones, `functions.core`), the built-in glyphs (`builtinIcons`), 89 components (87 offered + the hidden TreeGuides part and Unknown placeholder; round 4 removed the round-3 aliases; EXP-1259 added `SearchList`, EXP-1324 `Trace` + `TraceItem`, EXP-1280 `ChoiceTiles`, NEW-77 `VoiceWave`, VAPP-162 `MessageBubble`, `CallSurface`, `Plan`, `QrCode`, `QrScanner`) with props + descriptions |
+| `catalog/core.catalog.json` | THE source: ids, enums, shared shapes, functions (the basic 14 + the 19 core ones, `functions.core`), the built-in glyphs (`builtinIcons`), 120 components (117 offered + the hidden TreeGuides and LogLines parts and the Unknown placeholder; round 4 removed the round-3 aliases; EXP-1259 added `SearchList`, EXP-1324 `Trace` + `TraceItem`, EXP-1280 `ChoiceTiles`, NEW-77 `VoiceWave`, VAPP-162 `MessageBubble`, `CallSurface`, `Plan`, `QrCode`, `QrScanner`) with props + descriptions |
 | `catalog/macros.json` | the declarative expansion table, one template per macro component |
 | `catalog/basic-map.json` | A2UI basic → core: components (+ named transforms), icons, functions |
 | `catalog/style.json` | the `Box` style whitelist (VAPP-4), one source for TS / schema / natives |
@@ -50,6 +50,7 @@ nothing from the Exponential app.
 | `docs/round-2-contract.md` | round 2: Resizable, sticky, backdrop blur, animations, the Formatter, sections + scrollToIndex, the 53 gpui-vs-web decisions; a checklist per renderer |
 | `docs/round-3-contract.md` | round 3 (VAPP-102): ONE Row / Section / Chip / Segmented / Menu, the core-computed tree guides (`src/tree-guides.ts`, `fixtures/tree-guides.json`), the 16 names round 4 removed, the lite prune |
 | `docs/round-5-contract.md` | round 5 (VAPP-162): MessageBubble, CallSurface, Plan, QrCode (the core's Nayuki port, `fixtures/qr-code.json`), QrScanner (host-owned camera), Segmented `orientation` (the rail) + `option.count`, VoiceWave `bars`, Button `hold`, TraceItem done/skipped, the serif family; a checklist per renderer |
+| `docs/ci-components-contract.md` | #EXP-2204: the CI pieces: THE status table (`ciStatus`), line anchors, LogView over the hidden LogLines native (`src/ci-log.ts`, `fixtures/ci-log.json`), JobGraph (`src/job-graph.ts`, `fixtures/job-graph.json`), CodeBlock `anchors`/`selection`/`gutter: blame`; a checklist per renderer |
 | `src/host/` | the host API reference: router, decoders, policy, sources, packages, the `ExponentialHost` runtime + transports |
 | `src/connector/` | the Exponential connector (MCP OAuth + `exp:` sources over MCP) and `createAppHost` |
 | `conformance/` | the conformance suite: `manifest.json` (generated), `report.schema.json`, the runner guide; round 1's real-font harness beside it (`run.ts`, `dump.ts`, `compare.ts`, `fonts.json`); the shared web runner (`browser-suites.ts`) and the web-parity check (`parity.ts`: Solid and the web component against React) |
@@ -107,7 +108,9 @@ measure contract (`src/geometry.ts`, `fixtures/control-geometry.json`).
   oklch/hsl/rgb (`importShadcnCss`). Shadows live under `modes` (they differ
   in the dark); every other group under `tokens`. Fonts are referenced by
   family; the host registers the files per platform (`fonts` says what to
-  fall back to).
+  fall back to). Every renderer puts the SDK's own `Inter Symbols`
+  (`fonts/inter-symbols.json`: ⌘⌥⇧⌃, arrows and the other key symbols) right
+  after the family, ahead of that fallback, without host setup.
 - **Recipes**: `recipes.<Component>.<part>` = a list of rules; a rule applies
   when every `when` entry matches (`state` = every listed state is active;
   any other key = the recipe prop equals the value or is in the list). Rules

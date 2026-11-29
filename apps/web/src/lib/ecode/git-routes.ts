@@ -211,6 +211,10 @@ async function afterPush(caller: Caller, updates: RefUpdate[]): Promise<void> {
         : { kind: `pushed` as const, branch: u.ref.slice(HEADS.length), sha: u.new }
     )
   await pgEcodeHost.publish(repo, events).catch((err: unknown) => console.error(`[ecode] push events failed`, err))
+  // #EXP-2226: the code reads' pack index and `repo_commits`, off the push's path.
+  void import(`@/lib/ecode/code/object-store`)
+    .then(({ indexAfterPush }) => indexAfterPush(caller.repo.id))
+    .catch((err: unknown) => console.error(`[ecode] indexing the push failed`, err))
   if ((await livePacks(caller.repo.id)).length >= REPACK_AT) {
     const { queueMaintenance } = await import(`@/lib/ecode/jobs`)
     await queueMaintenance(caller.repo, { op: `repack` }).catch(() => null)

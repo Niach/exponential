@@ -15,6 +15,7 @@ public enum RepoCiView {
         public static let required = "repo-ci-required"
         public static let githubStatuses = "repo-ci-github-statuses"
         public static let actionsRunners = "repo-ci-actions-runners"
+        public static let pullRequestSecrets = "repo-ci-pull-request-secrets"
         public static let deleteSecret = "repo-ci-delete-secret"
         public static let addSecret = "repo-ci-add-secret"
 
@@ -22,6 +23,7 @@ public enum RepoCiView {
             switch key {
             case .githubStatuses: githubStatuses
             case .actionsRunners: actionsRunners
+            case .pullRequestSecrets: pullRequestSecrets
             }
         }
     }
@@ -31,14 +33,6 @@ public enum RepoCiView {
     public static let requiredPath = "/required"
     /// At most this many required checks (`ci.setRepoConfig`'s cap).
     public static let maxRequired = 64
-
-    private static func iconTone(_ tone: PrChecks.Tone) -> String {
-        switch tone {
-        case .muted: "neutral"
-        case .green: "success"
-        case .red: "danger"
-        }
-    }
 
     /// repo-page.json `copy.checks[state].tone` → the Chip's dot token (web `DOT`).
     private static func dot(_ state: String) -> String {
@@ -74,26 +68,6 @@ public enum RepoCiView {
         node(id, "Stack", props: ["direction": .string("vertical"), "gap": .string("none"), "align": .string("stretch")], children: children)
     }
 
-    /// PHONES: one `Row` per run (leading glyph tinted, `#n`, the name,
-    /// `ref · sha7 · trigger`, the duration); a press opens the run page.
-    public static func runsTree(_ rows: [RepoCi.RunRow]) -> CardJSON {
-        let ids = RepoCi.TestIds.self
-        return node(ids.runs, "Section", children: rows.map { row in
-            var props: [String: CardJSON] = [
-                "identifier": .string(row.identifier),
-                "title": .string(row.title),
-                "subtitle": .string(row.subtitle),
-                "pressable": .bool(true),
-            ]
-            if let duration = row.duration { props["meta"] = .string(duration) }
-            var extra = on("press", Events.openRun, context: ["run": .string(row.id)])
-            extra["slots"] = .object(["leading": node("\(ids.runRow).\(row.id).glyph", "Icon", props: [
-                "name": .string(row.glyph.rawValue), "tone": .string(iconTone(row.tone)), "size": .string("sm"),
-            ])])
-            return node("\(ids.runRow).\(row.id)", "Row", props: props, extra: extra)
-        })
-    }
-
     /// The CI section, PHONE layout (web `repoCiSectionTree`): a `Section` CI
     /// → the pipelines (`Row` + trailing `Chip{dot}`; none = muted Text) →
     /// `SettingsRow` Required checks holding the `ChipInput` → `Heading` h4
@@ -109,6 +83,7 @@ public enum RepoCiView {
         secrets: [RepoCi.Secret]?,
         githubStatuses: Bool,
         actionsRunners: Bool,
+        pullRequestSecrets: Bool = false,
         manager: Bool
     ) -> CardJSON {
         let ids = RepoCi.TestIds.self
@@ -181,7 +156,11 @@ public enum RepoCiView {
         }
         for key in RepoCi.switches(provider: provider) {
             let copy = RepoCi.Copy.switch(key)
-            let checked = key == .githubStatuses ? githubStatuses : actionsRunners
+            let checked = switch key {
+            case .githubStatuses: githubStatuses
+            case .actionsRunners: actionsRunners
+            case .pullRequestSecrets: pullRequestSecrets
+            }
             children.append(node(
                 "\(key.testId)-row", "SettingsRow",
                 props: ["label": .string(copy.label), "description": .string(copy.description)],

@@ -44,7 +44,8 @@ struct AvatarLeaf: View {
     var body: some View {
         let name = cx.props.str("name")
         let seed = AvatarFallback.hueKey(id: cx.props.str("seed"), name: name) ?? ""
-        let fallback = cx.part("Avatar", "fallback")
+        // #EXP-2224: an Avatar PART (CodeBlock's `blameAvatar`) sizes its letters by its own `size`.
+        let fallback = cx.node.part != nil ? cx.part("Avatar", "fallback", props: cx.props) : cx.part("Avatar", "fallback")
         let image = cx.part("Avatar", "image")
         let size = min(cx.size.width, cx.size.height)
         let fs = fallback.px("fontSize") ?? (size / 2).rounded()

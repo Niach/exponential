@@ -24,8 +24,29 @@
 //!   thumbnails and window list wear them. The holder keeps them on a
 //!   [`WindowBoard`].
 //!
-//! Later phases ride the same socket (the shell's feeds): new ops, new
-//! replies.
+//! - **Feeds (#EDE-258):** what the shell's start menu navigates, from the
+//!   holder's store: [`Request::Feeds`] long-polls one JSON object (the
+//!   IDE sidebar's tree, the recent chats, the Assistant's last messages,
+//!   the account; the holder keeps it on a [`FeedBoard`]).
+//!   [`Request::Page`] opens a page by its #EDE-237 window key,
+//!   [`Request::Search`] ranks the holder's issues, [`Request::Ask`] sends a
+//!   line to the viewer's Assistant. A reply may be large: a client reads
+//!   one up to [`MAX_REPLY`].
+//!
+//! - **Sessions (#EDE-239):** the feeds also carry `sessions`, the IDE
+//!   sidebar's Active band (each with its trace and its waiting card), the
+//!   taskbar's session area. [`Request::Stop`] stops a chat's working
+//!   sessions, [`Request::Answer`] answers its waiting card in place
+//!   (approve or decline a plan, an option of a question), both as the IDE
+//!   does them; [`Request::Ask`] lands in the Assistant's window.
+//!
+//! - **Voice (#EDE-267):** in eDE the shell's status icon is the voice
+//!   tray: [`Request::Voice`] long-polls the holder's tray object
+//!   (`etalk::voice::ede_voice_tray`, voice.json EDE TRAY) on a board of its
+//!   own ([`VoiceBoard`], so a call's level tick never re-sends the feeds);
+//!   [`Request::VoiceAct`] calls the Assistant, mutes or ends the call, or
+//!   clicks a tray row. A holder before [`VERSION`] 5 answers both
+//!   [`Reply::Unsupported`].
 
 use std::{
     io::{self, BufRead, BufReader, Read as _, Write},
@@ -44,10 +65,13 @@ use serde::{Deserialize, Serialize};
 pub const SOCKET: &str = "exp-desktop.bus";
 
 /// This end's version of the bus (in [`Reply::Hello`]).
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 5;
 
-/// The longest line either end reads (a link, a command, a token).
+/// The longest request line the holder reads (a link, a command, a token).
 pub const MAX_LINE: usize = 64 * 1024;
+
+/// #EDE-258: the longest reply line a client reads (the feeds).
+pub const MAX_REPLY: usize = 8 * 1024 * 1024;
 
 /// How long a client waits for the holder to take and answer a request.
 pub const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -59,6 +83,21 @@ pub const WINDOWS_WAIT: Duration = Duration::from_secs(25);
 
 /// A [`Request::Windows`] client's read timeout.
 pub const WINDOWS_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// #EDE-258: [`WINDOWS_WAIT`] for [`Request::Feeds`].
+pub const FEEDS_WAIT: Duration = Duration::from_secs(25);
+
+/// A [`Request::Feeds`] client's read timeout.
+pub const FEEDS_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// #EDE-267: [`WINDOWS_WAIT`] for [`Request::Voice`].
+pub const VOICE_WAIT: Duration = Duration::from_secs(25);
+
+/// A [`Request::Voice`] client's read timeout.
+pub const VOICE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// #EDE-267: the [`Request::VoiceAct`] actions.
+pub const VOICE_ACTIONS: [&str; 4] = ["call", "mute", "end", "menu"];
 
 /// The bus socket of the app whose data directory is `data_dir`.
 pub fn socket_path(data_dir: &Path) -> PathBuf {
@@ -94,6 +133,61 @@ pub enum Request {
     Windows {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<u64>,
+    },
+    /// #EDE-258: the start menu's feeds ([`Reply::Feeds`]), long-polled
+    /// like [`Request::Windows`] ([`FEEDS_WAIT`]).
+    Feeds {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<u64>,
+    },
+    /// #EDE-258: focus the window holding the page `key` (an #EDE-237
+    /// window key, `board:<id>`, `chat:<root>`, `home`, …), else open it;
+    /// it comes to the front with `activation_token`. [`Reply::Done`], or
+    /// [`Reply::Refused`] for a key that names no page.
+    Page {
+        key: String,
+        #[serde(default, rename = "activationToken", skip_serializing_if = "Option::is_none")]
+        activation_token: Option<String>,
+    },
+    /// #EDE-258: the holder's issues ranked for `query` ([`Reply::Search`]).
+    Search { query: String },
+    /// #EDE-258: send `text` to the viewer's Assistant; #EDE-239: its one
+    /// window comes up (with `activation_token`, else in the background).
+    /// [`Reply::Done`], or [`Reply::Refused`] with no Assistant.
+    Ask {
+        text: String,
+        #[serde(default, rename = "activationToken", skip_serializing_if = "Option::is_none")]
+        activation_token: Option<String>,
+    },
+    /// #EDE-239: stop the working sessions of the chat `root` (the IDE's
+    /// Stop: `sessions.stop` each). [`Reply::Done`], or [`Reply::Refused`]
+    /// for a chat with nothing working.
+    Stop { root: String },
+    /// #EDE-239: answer the waiting card `message_id` in place: a plan's
+    /// `decision` (`approved` / `declined`), a question's `answer` (an
+    /// option's label). [`Reply::Done`] once sent, or [`Reply::Refused`].
+    Answer {
+        #[serde(rename = "messageId")]
+        message_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        decision: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        answer: Option<String>,
+    },
+    /// #EDE-267: the voice tray object ([`Reply::Voice`]), long-polled like
+    /// [`Request::Feeds`] ([`VOICE_WAIT`]) on its own board.
+    Voice {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<u64>,
+    },
+    /// #EDE-267: one of the tray's acts ([`VOICE_ACTIONS`]): `call` (the
+    /// Assistant), `mute` (the call's toggle), `end` (End call / Cancel),
+    /// `menu` with `item` = a menu row's value (the tray's own handler).
+    /// [`Reply::Done`], or [`Reply::Refused`] with the reason.
+    VoiceAct {
+        action: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        item: Option<String>,
     },
 }
 
@@ -142,6 +236,15 @@ pub enum Reply {
     /// #EDE-237: the holder's windows at `generation`, oldest first; its
     /// toplevels carry the app id `app_id`.
     Windows { generation: u64, #[serde(rename = "appId")] app_id: String, windows: Vec<WindowMeta> },
+    /// #EDE-258: the feeds object at `generation`.
+    Feeds { generation: u64, feeds: serde_json::Value },
+    /// #EDE-258: the ranked issues, at most 8, each a start menu issue
+    /// (`id`, `identifier`, `title`, `status`, `source`, `sourceId`,
+    /// `sourceName`, `board`) plus its page `key` (`issue:<id>`).
+    Search { issues: Vec<serde_json::Value> },
+    /// #EDE-267: the voice tray object at `generation` (`null` until the
+    /// holder published one: not eDE's component).
+    Voice { generation: u64, voice: serde_json::Value },
 }
 
 /// #EDE-237: the holder's windows as the bus hands them out: the
@@ -179,6 +282,52 @@ impl WindowBoard {
         (state.0, state.1.clone())
     }
 }
+
+/// #EDE-258: the start menu's feeds as the bus hands them out: the
+/// foreground [`FeedBoard::set`]s them, a [`Request::Feeds`] waits on them
+/// from a bus thread ([`WindowBoard`]'s twin).
+pub struct FeedBoard {
+    state: std::sync::Mutex<(u64, serde_json::Value)>,
+    changed: std::sync::Condvar,
+}
+
+impl Default for FeedBoard {
+    fn default() -> Self {
+        FeedBoard { state: std::sync::Mutex::new((0, serde_json::Value::Null)), changed: std::sync::Condvar::new() }
+    }
+}
+
+impl FeedBoard {
+    /// The feeds now; a change bumps the generation and wakes the waits.
+    pub fn set(&self, feeds: serde_json::Value) {
+        let Ok(mut state) = self.state.lock() else { return };
+        if state.1 == feeds {
+            return;
+        }
+        state.0 += 1;
+        state.1 = feeds;
+        self.changed.notify_all();
+    }
+
+    /// The generation and the feeds, once the generation is past `after`
+    /// (`None` = at once) or `wait` ran out. Nothing published = `null`.
+    pub fn wait(&self, after: Option<u64>, wait: Duration) -> (u64, serde_json::Value) {
+        let Ok(state) = self.state.lock() else { return (0, serde_json::Value::Null) };
+        let state = match after {
+            Some(after) => match self.changed.wait_timeout_while(state, wait, |state| state.0 <= after) {
+                Ok((state, _)) => state,
+                Err(poisoned) => poisoned.into_inner().0,
+            },
+            None => state,
+        };
+        (state.0, state.1.clone())
+    }
+}
+
+/// #EDE-267: the voice tray object as the bus hands it out: a board of its
+/// own ([`FeedBoard`]'s twin), so the call's level tick never wakes the
+/// feeds' waits.
+pub type VoiceBoard = FeedBoard;
 
 /// The other end of a bus connection, as the kernel says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,10 +372,15 @@ pub fn same_user(peer: &Peer) -> bool {
     peer.uid == own_uid()
 }
 
-/// Reads one request or reply line; `None` at the end of the stream.
+/// Reads one request line; `None` at the end of the stream.
 fn read_line<T: for<'de> Deserialize<'de>>(reader: &mut impl BufRead) -> io::Result<Option<Result<T, String>>> {
+    read_line_max(reader, MAX_LINE)
+}
+
+/// Reads one line of at most `max` bytes; `None` at the end of the stream.
+fn read_line_max<T: for<'de> Deserialize<'de>>(reader: &mut impl BufRead, max: usize) -> io::Result<Option<Result<T, String>>> {
     let mut line = Vec::new();
-    let n = reader.take(MAX_LINE as u64 + 1).read_until(b'\n', &mut line)?;
+    let n = reader.take(max as u64 + 1).read_until(b'\n', &mut line)?;
     if n == 0 {
         return Ok(None);
     }
@@ -307,7 +461,7 @@ impl Client {
     /// One request, its reply.
     pub fn call(&mut self, request: &Request) -> io::Result<Reply> {
         write_line(&mut self.writer, request)?;
-        match read_line::<Reply>(&mut self.reader)? {
+        match read_line_max::<Reply>(&mut self.reader, MAX_REPLY)? {
             Some(Ok(reply)) => Ok(reply),
             // A reply this end does not know (a newer holder).
             Some(Err(_)) => Ok(Reply::Unsupported),
@@ -319,6 +473,30 @@ impl Client {
 /// One request to the holder at `path` on a connection of its own.
 pub fn call(path: &Path, request: &Request) -> io::Result<Reply> {
     Client::connect(path, CALL_TIMEOUT)?.call(request)
+}
+
+impl Client {
+    /// #EDE-267: the voice tray object past `after` (connect with
+    /// [`VOICE_TIMEOUT`]); `None` = the holder does not serve it (an older
+    /// one, or a refusal).
+    pub fn voice(&mut self, after: Option<u64>) -> io::Result<Option<(u64, serde_json::Value)>> {
+        Ok(match self.call(&Request::Voice { after })? {
+            Reply::Voice { generation, voice } => Some((generation, voice)),
+            _ => None,
+        })
+    }
+}
+
+/// #EDE-267: one tray act on a connection of its own: `Ok(Ok(()))` done,
+/// `Ok(Err(reason))` refused (an older holder: `unsupported`).
+pub fn voice_act(path: &Path, action: &str, item: Option<&str>) -> io::Result<Result<(), String>> {
+    let request = Request::VoiceAct { action: action.to_string(), item: item.map(str::to_string) };
+    Ok(match call(path, &request)? {
+        Reply::Done => Ok(()),
+        Reply::Refused { message } => Err(message),
+        Reply::Unsupported => Err("unsupported".into()),
+        other => Err(format!("unexpected reply {other:?}")),
+    })
 }
 
 #[cfg(test)]
@@ -366,7 +544,7 @@ mod tests {
         assert_eq!(client.call(&open).unwrap(), Reply::Done);
         assert_eq!(client.call(&Request::Handover).unwrap(), Reply::Refused { message: "no".into() });
         // A newer client's op: answered, the connection stays.
-        write_line(&mut client.writer, &serde_json::json!({"op": "feeds"})).unwrap();
+        write_line(&mut client.writer, &serde_json::json!({"op": "later-phase"})).unwrap();
         assert_eq!(read_line::<Reply>(&mut client.reader).unwrap().unwrap().unwrap(), Reply::Unsupported);
         assert_eq!(client.call(&Request::Hello).unwrap(), Reply::Hello { version: VERSION, pid: std::process::id(), role: Role::Standalone });
         assert_eq!(seen.lock().unwrap().len(), 4, "the unknown op never reached the handler");
@@ -407,6 +585,116 @@ mod tests {
         board.set(vec![meta("a"), meta("b")]);
         let (generation, windows) = waiter.join().unwrap();
         assert_eq!((generation, windows.len()), (2, 2));
+    }
+
+    #[test]
+    fn feeds_page_search_and_ask_keep_their_wire_shape() {
+        assert_eq!(serde_json::to_value(Request::Feeds { after: None }).unwrap(), serde_json::json!({"op": "feeds"}));
+        assert_eq!(serde_json::to_value(Request::Feeds { after: Some(2) }).unwrap(), serde_json::json!({"op": "feeds", "after": 2}));
+        let page = Request::Page { key: "board:b1".into(), activation_token: Some("t0k".into()) };
+        assert_eq!(serde_json::to_value(&page).unwrap(), serde_json::json!({"op": "page", "key": "board:b1", "activationToken": "t0k"}));
+        assert_eq!(serde_json::from_value::<Request>(serde_json::json!({"op": "page", "key": "home"})).unwrap(), Request::Page { key: "home".into(), activation_token: None });
+        assert_eq!(serde_json::to_value(Request::Search { query: "crash".into() }).unwrap(), serde_json::json!({"op": "search", "query": "crash"}));
+        let ask = Request::Ask { text: "hi".into(), activation_token: None };
+        assert_eq!(serde_json::to_value(&ask).unwrap(), serde_json::json!({"op": "ask", "text": "hi"}));
+        let feeds = serde_json::json!({"tree": [], "recents": [], "assistant": null, "account": null, "onLocal": false});
+        assert_eq!(
+            serde_json::to_value(Reply::Feeds { generation: 5, feeds: feeds.clone() }).unwrap(),
+            serde_json::json!({"reply": "feeds", "generation": 5, "feeds": feeds})
+        );
+        let issue = serde_json::json!({"id": "i1", "identifier": "EXP-1", "title": "A", "status": "backlog", "source": "team", "sourceId": "t1", "sourceName": "Exponential", "board": "Core", "key": "issue:i1"});
+        let search = Reply::Search { issues: vec![issue.clone()] };
+        assert_eq!(serde_json::to_value(&search).unwrap(), serde_json::json!({"reply": "search", "issues": [issue]}));
+        assert_eq!(serde_json::from_value::<Reply>(serde_json::to_value(&search).unwrap()).unwrap(), search);
+    }
+
+    #[test]
+    fn stop_and_answer_keep_their_wire_shape() {
+        assert_eq!(serde_json::to_value(Request::Stop { root: "r1".into() }).unwrap(), serde_json::json!({"op": "stop", "root": "r1"}));
+        let approve = Request::Answer { message_id: "m1".into(), decision: Some("approved".into()), answer: None };
+        assert_eq!(serde_json::to_value(&approve).unwrap(), serde_json::json!({"op": "answer", "messageId": "m1", "decision": "approved"}));
+        let pick = serde_json::json!({"op": "answer", "messageId": "m2", "answer": "Yes"});
+        assert_eq!(serde_json::from_value::<Request>(pick).unwrap(), Request::Answer { message_id: "m2".into(), decision: None, answer: Some("Yes".into()) });
+    }
+
+    #[test]
+    fn a_feeds_wait_answers_on_a_change_or_when_it_runs_out() {
+        let board = Arc::new(FeedBoard::default());
+        assert_eq!(board.wait(None, Duration::ZERO), (0, serde_json::Value::Null));
+        board.set(serde_json::json!({"tree": []}));
+        board.set(serde_json::json!({"tree": []}));
+        assert_eq!(board.wait(None, Duration::ZERO).0, 1, "the same feeds are no change");
+        let started = std::time::Instant::now();
+        assert_eq!(board.wait(Some(1), Duration::from_millis(50)).0, 1);
+        assert!(started.elapsed() >= Duration::from_millis(50));
+        let waiter = { let board = board.clone(); std::thread::spawn(move || board.wait(Some(1), Duration::from_secs(10))) };
+        std::thread::sleep(Duration::from_millis(30));
+        board.set(serde_json::json!({"tree": [1]}));
+        let (generation, feeds) = waiter.join().unwrap();
+        assert_eq!((generation, feeds), (2, serde_json::json!({"tree": [1]})));
+    }
+
+    #[test]
+    fn voice_and_voice_act_keep_their_wire_shape() {
+        assert_eq!(serde_json::to_value(Request::Voice { after: None }).unwrap(), serde_json::json!({"op": "voice"}));
+        assert_eq!(serde_json::to_value(Request::Voice { after: Some(7) }).unwrap(), serde_json::json!({"op": "voice", "after": 7}));
+        let mute = Request::VoiceAct { action: "mute".into(), item: None };
+        assert_eq!(serde_json::to_value(&mute).unwrap(), serde_json::json!({"op": "voice-act", "action": "mute"}));
+        let menu = serde_json::json!({"op": "voice-act", "action": "menu", "item": "wakeWord"});
+        assert_eq!(serde_json::from_value::<Request>(menu.clone()).unwrap(), Request::VoiceAct { action: "menu".into(), item: Some("wakeWord".into()) });
+        assert_eq!(serde_json::to_value(serde_json::from_value::<Request>(menu.clone()).unwrap()).unwrap(), menu);
+        let voice = serde_json::json!({"show": true, "dot": "none", "agent": "Max", "level": 0.42});
+        let reply = Reply::Voice { generation: 3, voice: voice.clone() };
+        assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({"reply": "voice", "generation": 3, "voice": voice}));
+        assert_eq!(serde_json::from_value::<Reply>(serde_json::to_value(&reply).unwrap()).unwrap(), reply);
+        assert!(VOICE_ACTIONS.contains(&"menu"));
+    }
+
+    #[test]
+    fn the_voice_helpers_read_their_replies_and_an_old_holder_refuses() {
+        let (dir, old_dir) = (dir(), dir());
+        let path = socket_path(&dir);
+        serve(&path, |_, request| match request {
+            Request::Voice { after } => Reply::Voice { generation: after.unwrap_or(0) + 1, voice: serde_json::json!({"show": true}) },
+            Request::VoiceAct { action, .. } if action == "end" => Reply::Refused { message: "no call".into() },
+            Request::VoiceAct { .. } => Reply::Done,
+            _ => Reply::Unsupported,
+        })
+        .unwrap();
+        let mut client = Client::connect(&path, VOICE_TIMEOUT).unwrap();
+        assert_eq!(client.voice(Some(4)).unwrap(), Some((5, serde_json::json!({"show": true}))));
+        assert_eq!(voice_act(&path, "mute", None).unwrap(), Ok(()));
+        assert_eq!(voice_act(&path, "end", None).unwrap(), Err("no call".into()));
+        // A holder before version 5: the new ops are unknown, answered.
+        let old = socket_path(&old_dir);
+        serve(&old, |_, _| Reply::Unsupported).unwrap();
+        assert_eq!(Client::connect(&old, VOICE_TIMEOUT).unwrap().voice(None).unwrap(), None);
+        assert_eq!(voice_act(&old, "call", None).unwrap(), Err("unsupported".into()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&old_dir);
+    }
+
+    #[test]
+    fn a_voice_board_is_its_own() {
+        let feeds = FeedBoard::default();
+        let voice = VoiceBoard::default();
+        voice.set(serde_json::json!({"level": 0.1}));
+        voice.set(serde_json::json!({"level": 0.1}));
+        voice.set(serde_json::json!({"level": 0.2}));
+        assert_eq!(voice.wait(None, Duration::ZERO).0, 2, "an equal object is no change");
+        assert_eq!(feeds.wait(None, Duration::ZERO).0, 0, "the level never moves the feeds");
+    }
+
+    #[test]
+    fn a_client_reads_a_reply_past_the_request_limit() {
+        let dir = dir();
+        let path = socket_path(&dir);
+        let big = serde_json::json!({"blob": "x".repeat(MAX_LINE * 4)});
+        let feeds = big.clone();
+        serve(&path, move |_, _| Reply::Feeds { generation: 1, feeds: feeds.clone() }).unwrap();
+        let reply = call(&path, &Request::Feeds { after: None }).unwrap();
+        assert_eq!(reply, Reply::Feeds { generation: 1, feeds: big });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

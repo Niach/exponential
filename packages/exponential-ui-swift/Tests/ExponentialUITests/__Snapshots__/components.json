@@ -8117,6 +8117,202 @@
       }
     ]
   },
+  "CodeBlock\/anchors=false" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          16,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
+  "CodeBlock\/anchors=true" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          16,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
   "CodeBlock\/copyable=false" : {
     "height" : 76.75,
     "nodes" : [
@@ -8594,6 +8790,374 @@
       }
     ]
   },
+  "CodeBlock\/gutter=blame" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          16,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          13,
+          41,
+          72,
+          22.75
+        ],
+        "id" : "code_block.blame.0",
+        "part" : "blame"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          93,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          109,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
+  "CodeBlock\/gutter=numbers" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          16,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
+  "CodeBlock\/header=false" : {
+    "height" : 48.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          48.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          13,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          13,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
+  "CodeBlock\/header=true" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          16,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
   "CodeBlock\/language=ansi" : {
     "height" : 76.75,
     "nodes" : [
@@ -8790,6 +9354,300 @@
       }
     ]
   },
+  "CodeBlock\/language=c" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          8,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
+  "CodeBlock\/language=cpp" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          24,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
+  "CodeBlock\/language=csharp" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          48,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
   "CodeBlock\/language=css" : {
     "height" : 76.75,
     "nodes" : [
@@ -8888,7 +9746,399 @@
       }
     ]
   },
+  "CodeBlock\/language=diff" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          32,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
+  "CodeBlock\/language=dockerfile" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          80,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
+  "CodeBlock\/language=go" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          16,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
   "CodeBlock\/language=html" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          32,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
+  "CodeBlock\/language=java" : {
     "height" : 76.75,
     "nodes" : [
       {
@@ -9280,6 +10530,104 @@
       }
     ]
   },
+  "CodeBlock\/language=lua" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          24,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
   "CodeBlock\/language=markdown" : {
     "height" : 76.75,
     "nodes" : [
@@ -9313,6 +10661,104 @@
           13,
           13,
           64,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
+  "CodeBlock\/language=php" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          24,
           20
         ],
         "id" : "code_block.title",
@@ -9574,7 +11020,203 @@
       }
     ]
   },
+  "CodeBlock\/language=ruby" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          32,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
   "CodeBlock\/language=rust" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          32,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
+  "CodeBlock\/language=scss" : {
     "height" : 76.75,
     "nodes" : [
       {
@@ -9868,6 +11510,104 @@
       }
     ]
   },
+  "CodeBlock\/language=toml" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          32,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
   "CodeBlock\/language=ts" : {
     "height" : 76.75,
     "nodes" : [
@@ -9967,6 +11707,104 @@
     ]
   },
   "CodeBlock\/language=tsx" : {
+    "height" : 76.75,
+    "nodes" : [
+      {
+        "bg" : "#ffffff0a",
+        "border" : 1,
+        "component" : "CodeBlock",
+        "frame" : [
+          0,
+          0,
+          390,
+          76.75
+        ],
+        "id" : "code_block",
+        "radius" : 12
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          13,
+          388,
+          20
+        ],
+        "id" : "code_block.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          13,
+          13,
+          24,
+          20
+        ],
+        "id" : "code_block.title",
+        "part" : "title"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Button",
+        "frame" : [
+          353,
+          11,
+          24,
+          24
+        ],
+        "id" : "code_block.copy",
+        "part" : "copy",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          1,
+          41,
+          388,
+          22.75
+        ],
+        "id" : "code_block.line.0",
+        "part" : "line"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          21,
+          41,
+          8,
+          22.75
+        ],
+        "id" : "code_block.lineNumber.0",
+        "opacity" : 0.699999988079071,
+        "part" : "lineNumber"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          37,
+          41,
+          248,
+          22.75
+        ],
+        "id" : "code_block.code.0",
+        "part" : "code"
+      }
+    ]
+  },
+  "CodeBlock\/language=xml" : {
     "height" : 76.75,
     "nodes" : [
       {
@@ -17661,6 +19499,21 @@
       }
     ]
   },
+  "JobGraph\/example" : {
+    "height" : 120,
+    "nodes" : [
+      {
+        "component" : "JobGraph",
+        "frame" : [
+          0,
+          0,
+          390,
+          120
+        ],
+        "id" : "job_graph"
+      }
+    ]
+  },
   "Kbd\/example" : {
     "height" : 20,
     "nodes" : [
@@ -18448,6 +20301,131 @@
           20
         ],
         "id" : "list_child"
+      }
+    ]
+  },
+  "LogView\/example" : {
+    "height" : 288,
+    "nodes" : [
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          390,
+          288
+        ],
+        "id" : "log_view"
+      },
+      {
+        "component" : "LogLines",
+        "frame" : [
+          0,
+          0,
+          390,
+          288
+        ],
+        "id" : "log_view.log"
+      }
+    ]
+  },
+  "LogView\/follow=false" : {
+    "height" : 288,
+    "nodes" : [
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          390,
+          288
+        ],
+        "id" : "log_view"
+      },
+      {
+        "component" : "LogLines",
+        "frame" : [
+          0,
+          0,
+          390,
+          288
+        ],
+        "id" : "log_view.log"
+      }
+    ]
+  },
+  "LogView\/follow=true" : {
+    "height" : 288,
+    "nodes" : [
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          390,
+          288
+        ],
+        "id" : "log_view"
+      },
+      {
+        "component" : "LogLines",
+        "frame" : [
+          0,
+          0,
+          390,
+          288
+        ],
+        "id" : "log_view.log"
+      }
+    ]
+  },
+  "LogView\/timestamps=false" : {
+    "height" : 288,
+    "nodes" : [
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          390,
+          288
+        ],
+        "id" : "log_view"
+      },
+      {
+        "component" : "LogLines",
+        "frame" : [
+          0,
+          0,
+          390,
+          288
+        ],
+        "id" : "log_view.log"
+      }
+    ]
+  },
+  "LogView\/timestamps=true" : {
+    "height" : 288,
+    "nodes" : [
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          390,
+          288
+        ],
+        "id" : "log_view"
+      },
+      {
+        "component" : "LogLines",
+        "frame" : [
+          0,
+          0,
+          390,
+          288
+        ],
+        "id" : "log_view.log"
       }
     ]
   },
@@ -39572,6 +41550,278 @@
     ]
   },
   "Table\/example" : {
+    "height" : 99,
+    "nodes" : [
+      {
+        "component" : "Table",
+        "frame" : [
+          0,
+          0,
+          390,
+          99
+        ],
+        "id" : "table"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          390,
+          33
+        ],
+        "id" : "table.header",
+        "part" : "header"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          0,
+          0,
+          130,
+          32
+        ],
+        "id" : "table.headerCell.0",
+        "part" : "headerCell"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          130,
+          0,
+          130,
+          32
+        ],
+        "id" : "table.headerCell.1",
+        "part" : "headerCell"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          260,
+          0,
+          130,
+          32
+        ],
+        "id" : "table.headerCell.2",
+        "part" : "headerCell"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          33,
+          390,
+          66
+        ],
+        "id" : "table.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          33,
+          390,
+          33
+        ],
+        "id" : "table.row.a",
+        "part" : "row"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          0,
+          33,
+          130,
+          32
+        ],
+        "id" : "table.cell.a.0",
+        "part" : "cell"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          130,
+          33,
+          130,
+          32
+        ],
+        "id" : "table.cell.a.1",
+        "part" : "cell"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          260,
+          33,
+          130,
+          32
+        ],
+        "id" : "table.cell.a.2",
+        "part" : "cell"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          66,
+          390,
+          33
+        ],
+        "id" : "table.row.b",
+        "part" : "row"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          0,
+          66,
+          130,
+          32
+        ],
+        "id" : "table.cell.b.0",
+        "part" : "cell"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          130,
+          66,
+          130,
+          32
+        ],
+        "id" : "table.cell.b.1",
+        "part" : "cell"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          260,
+          66,
+          130,
+          32
+        ],
+        "id" : "table.cell.b.2",
+        "part" : "cell"
+      }
+    ]
+  },
+  "Table\/header=false" : {
+    "height" : 66,
+    "nodes" : [
+      {
+        "component" : "Table",
+        "frame" : [
+          0,
+          0,
+          390,
+          66
+        ],
+        "id" : "table"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          390,
+          66
+        ],
+        "id" : "table.body",
+        "part" : "body"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          390,
+          33
+        ],
+        "id" : "table.row.a",
+        "part" : "row"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          0,
+          0,
+          130,
+          32
+        ],
+        "id" : "table.cell.a.0",
+        "part" : "cell"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          130,
+          0,
+          130,
+          32
+        ],
+        "id" : "table.cell.a.1",
+        "part" : "cell"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          260,
+          0,
+          130,
+          32
+        ],
+        "id" : "table.cell.a.2",
+        "part" : "cell"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          33,
+          390,
+          33
+        ],
+        "id" : "table.row.b",
+        "part" : "row"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          0,
+          33,
+          130,
+          32
+        ],
+        "id" : "table.cell.b.0",
+        "part" : "cell"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          130,
+          33,
+          130,
+          32
+        ],
+        "id" : "table.cell.b.1",
+        "part" : "cell"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          260,
+          33,
+          130,
+          32
+        ],
+        "id" : "table.cell.b.2",
+        "part" : "cell"
+      }
+    ]
+  },
+  "Table\/header=true" : {
     "height" : 99,
     "nodes" : [
       {

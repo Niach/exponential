@@ -68,13 +68,6 @@ export function isForeignKeyViolation(err: unknown): boolean {
   return code === `23503` || causeCode === `23503`
 }
 
-// "repository backs N boards" — the CONFLICT message when a delete is blocked
-// by a board still pointing at the repo. A trashed board keeps its repo FK
-// (restrict) but is hidden from the synced "in use by" chips, so name that case.
-export function repoInUseMessage(count: number): string {
-  return `Can't remove this repository. It backs ${count} board${count === 1 ? `` : `s`}. Retarget or delete those boards first (a board in the trash may still use it).`
-}
-
 const fullNameSchema = z
   .string()
   .min(1)
@@ -644,6 +637,13 @@ function clientRepository<T extends { providerConfig?: unknown }>(
   return { ...rest, installationId: installationIdOf(providerConfig) }
 }
 
+/** A Code tab read's place: a ref (branch, tag, sha) and a repo path ('' = root). */
+const codeAt = z.object({
+  repositoryId: z.string().uuid(),
+  ref: z.string().min(1).max(255),
+  path: z.string().max(4096).optional(),
+})
+
 export const repositoriesRouter = router({
   // Member-readable: the team's repos + the boards each one backs (for the
   // settings "in use by" chips and mobile pickers).
@@ -846,8 +846,9 @@ export const repositoriesRouter = router({
       return { repository }
     }),
 
-  // Sharer or owner: hard-delete. Blocked (CONFLICT) while any board still
-  // points at the repo — the `boards.repository_id` FK is `restrict`.
+  // Sharer or owner: hard-delete. #EXP-2171: a board naming it as its
+  // DEFAULT loses the default (`boards.repository_id` is `set null`); the
+  // clients confirm first, naming those boards.
   remove: authedProcedure
     .input(z.object({ repositoryId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
@@ -859,23 +860,7 @@ export const repositoriesRouter = router({
         return { ok: true as const }
       }
       await assertRepoManager(ctx.session.user.id, repo)
-      try {
-        await ctx.db
-          .delete(repositories)
-          .where(eq(repositories.id, input.repositoryId))
-      } catch (err) {
-        if (isForeignKeyViolation(err)) {
-          const backing = await ctx.db
-            .select({ id: boards.id })
-            .from(boards)
-            .where(eq(boards.repositoryId, input.repositoryId))
-          throw new TRPCError({
-            code: `CONFLICT`,
-            message: repoInUseMessage(backing.length),
-          })
-        }
-        throw err
-      }
+      await ctx.db.delete(repositories).where(eq(repositories.id, input.repositoryId))
       return { ok: true as const }
     }),
 
@@ -1000,6 +985,8 @@ export const repositoriesRouter = router({
         name: ecodeRepoName,
         defaultBranch: branchName.optional(),
         mirrorUrl: z.string().max(400).nullable().optional(),
+        // #EXP-2171 (New › Repository): a line under the name.
+        description: z.string().max(400).nullable().optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -1007,6 +994,40 @@ export const repositoriesRouter = router({
       const row = await createEcodeRepository(ctx.session.user.id, input)
       return { repository: clientRepository(row) }
     }),
+
+  // ── #EXP-2225 / #EXP-2226: the Code tab (member-readable, both forges;
+  // lib/ecode/code-reads.ts gates, caches and rate-limits every read) ──
+  refs: authedProcedure
+    .input(z.object({ repositoryId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeRefs(ctx.session.user.id, input)),
+
+  tree: authedProcedure
+    .input(codeAt)
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeTree(ctx.session.user.id, input)),
+
+  blob: authedProcedure
+    .input(codeAt)
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeBlob(ctx.session.user.id, input)),
+
+  readme: authedProcedure
+    .input(codeAt)
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeReadme(ctx.session.user.id, input)),
+
+  lastCommits: authedProcedure
+    .input(codeAt)
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeLastCommits(ctx.session.user.id, input)),
+
+  log: authedProcedure
+    .input(codeAt.extend({ cursor: z.string().max(400).nullish(), limit: z.number().int().min(1).max(100).optional() }))
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeLog(ctx.session.user.id, input)),
+
+  blame: authedProcedure
+    .input(codeAt)
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeBlame(ctx.session.user.id, input)),
+
+  files: authedProcedure
+    .input(z.object({ repositoryId: z.string().uuid(), ref: z.string().min(1).max(255) }))
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeFiles(ctx.session.user.id, input)),
 
   // #EXP-1616: the repo page's Settings tab (member-readable).
   settings: authedProcedure
@@ -1034,10 +1055,13 @@ export const repositoriesRouter = router({
 
   // #EXP-1616: owner: restore a bundle backup (a device job).
   restore: authedProcedure
-    .input(z.object({ repositoryId: z.string().uuid(), backupId: z.string().uuid() }))
+    // #EXP-2201: `force` unset = a person confirmed the restore in the
+    // repo's Settings (the clients' AlertDialog): forced. Agents (MCP) pass
+    // false and get the refusal naming the refs.
+    .input(z.object({ repositoryId: z.string().uuid(), backupId: z.string().uuid(), force: z.boolean().optional() }))
     .mutation(async ({ ctx, input }) => {
       const { restoreEcodeBackup } = await import(`@/lib/ecode/repos`)
-      return restoreEcodeBackup(ctx.session.user.id, input)
+      return restoreEcodeBackup(ctx.session.user.id, { ...input, force: input.force ?? true })
     }),
 
   // The launcher's clone-target resolution: issue → board → repositoryId.

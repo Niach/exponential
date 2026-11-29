@@ -1,4 +1,4 @@
-//! The 37 synced shapes (masterplan-v3 §5.9) — the registry the `SyncManager`
+//! The 40 synced shapes (masterplan-v3 §5.9) — the registry the `SyncManager`
 //! iterates and the store builds its schema from. gpui-free.
 //!
 //! Each [`ShapeSpec`] carries the SQLite table name, the kebab-case proxy URL
@@ -88,13 +88,13 @@ impl ShapeSpec {
     }
 }
 
-/// The 37 shapes, in §5.9 order (#EXP-1656 appended `skills`; #FEED-219
+/// The 40 shapes, in §5.9 order (#EXP-1656 appended `skills`; #FEED-219
 /// added `composer_drafts` after `issue_drafts`; #EXP-1804 appended
-/// `ci_runs` + `ci_jobs`; #EXP-1832 appended `sidebar_layout`). Column sets mirror `packages/db-schema`
+/// `ci_runs` + `ci_jobs`; #EXP-1832 appended `sidebar_layout`; #EXP-2171 appended `repositories`; #EXP-2214 appended `merge_trains` + `merge_train_events`). Column sets mirror `packages/db-schema`
 /// (minus the §5.4 exclusions: no `email` on `issue_subscribers`, web-only
 /// billing fields dropped from `users`, no `body` on `actions`, no scoping
 /// mirrors on `device_worktrees`).
-pub const SHAPES: [ShapeSpec; 37] = [
+pub const SHAPES: [ShapeSpec; 40] = [
     ShapeSpec {
         name: "teams",
         path: "/api/shapes/teams",
@@ -984,6 +984,14 @@ pub const SHAPES: [ShapeSpec; 37] = [
             "created_by_user_id",
             "started_at",
             "completed_at",
+            "provider",
+            "external_id",
+            "external_url",
+            "external_attempt",
+            "external_access",
+            "title",
+            // #EXP-2214: the merge queue run it tests.
+            "merge_train_id",
             "created_at",
             "updated_at",
         ],
@@ -1017,6 +1025,9 @@ pub const SHAPES: [ShapeSpec; 37] = [
             "queued_at",
             "started_at",
             "completed_at",
+            "provider",
+            "external_id",
+            "external_url",
             "created_at",
             "updated_at",
         ],
@@ -1047,10 +1058,89 @@ pub const SHAPES: [ShapeSpec; 37] = [
         ],
         pk: PkKind::Id,
     },
+    ShapeSpec {
+        name: "repositories",
+        path: "/api/shapes/repositories",
+        // #EXP-2171: the team's (unarchived) repositories, an item kind of
+        // the sidebar's team list (sidebar-tree.json `teamItems`).
+        // Member-only by `team_id`; byte-matches the proxy's
+        // REPOSITORY_COLUMNS (apps/web routes/api/shapes/repositories.ts:
+        // `provider_config`, `remote_url`, `ci_config` stay behind it); an
+        // older server 404s it ([`ShapeSpec::may_be_absent`]).
+        columns: &[
+            "id",
+            "team_id",
+            "provider",
+            "full_name",
+            "slug",
+            "description",
+            "sync",
+            "default_branch",
+            "default_branch_override",
+            "private",
+            "inaccessible_at",
+            "shared_by_user_id",
+            "sort_order",
+            "created_at",
+            "updated_at",
+        ],
+        pk: PkKind::Id,
+    },
+    ShapeSpec {
+        name: "merge_trains",
+        path: "/api/shapes/merge-trains",
+        // #EXP-2214 (ci-page.json MERGE QUEUE TAB): the merge queue's runs,
+        // member-only by `team_id`. Byte-matches the proxy's
+        // MERGE_TRAIN_COLUMNS (`heads`, `run_ref`, `conflicts`, `error` stay
+        // behind it); an older server 404s it ([`ShapeSpec::may_be_absent`]).
+        columns: &[
+            "id",
+            "team_id",
+            "repository_id",
+            "base",
+            "base_sha",
+            "units",
+            "state",
+            "attempt",
+            "bisect_of",
+            "pending",
+            "untested",
+            "tested_sha",
+            "finished_at",
+            "created_at",
+            "updated_at",
+        ],
+        pk: PkKind::Id,
+    },
+    ShapeSpec {
+        name: "merge_train_events",
+        path: "/api/shapes/merge-train-events",
+        // #EXP-2214: the merge queue's history (Landed, Sent back),
+        // member-only by `team_id`. Byte-matches MERGE_TRAIN_EVENT_COLUMNS.
+        columns: &[
+            "id",
+            "team_id",
+            "repository_id",
+            "pull_request_id",
+            "merge_train_id",
+            "kind",
+            "base",
+            "attempt",
+            "reason",
+            "checks",
+            "ci_job_id",
+            "job_url",
+            "files",
+            "sha",
+            "by_user_id",
+            "created_at",
+        ],
+        pk: PkKind::Id,
+    },
 ];
 
 /// Shapes a server older than this build may not serve (#FEED-219).
-pub const MAY_BE_ABSENT: &[&str] = &["composer_drafts", "ci_runs", "ci_jobs", "sidebar_layout"];
+pub const MAY_BE_ABSENT: &[&str] = &["composer_drafts", "ci_runs", "ci_jobs", "sidebar_layout", "repositories", "merge_trains", "merge_train_events"];
 
 /// Look a shape up by its table name.
 pub fn shape_by_name(name: &str) -> Option<&'static ShapeSpec> {
@@ -1062,8 +1152,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn registry_has_37_shapes_with_kebab_paths() {
-        assert_eq!(SHAPES.len(), 37);
+    fn registry_has_40_shapes_with_kebab_paths() {
+        assert_eq!(SHAPES.len(), 40);
         for spec in &SHAPES {
             assert!(spec.path.starts_with("/api/shapes/"), "{}", spec.name);
             assert!(!spec.path.contains('_'), "paths are kebab-case: {}", spec.path);
@@ -1097,6 +1187,8 @@ mod tests {
             let start = source.find(&format!("export const {constant} = [")).expect("the constant");
             let body = &source[start..];
             let body = &body[body.find('[').unwrap() + 1..body.find(']').unwrap()];
+            // #EXP-2172: the proxies comment their column groups.
+            let body: String = body.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
             body.split(',')
                 .map(|item| item.trim().trim_matches('`').to_string())
                 .filter(|item| !item.is_empty())
@@ -1107,6 +1199,11 @@ mod tests {
             ("ci_runs", "ci-runs.ts", "CI_RUN_COLUMNS"),
             ("ci_jobs", "ci-jobs.ts", "CI_JOB_COLUMNS"),
             ("sidebar_layout", "sidebar-layout.ts", "SIDEBAR_LAYOUT_COLUMNS"),
+            // #EXP-2171: `repositories` the same way.
+            ("repositories", "repositories.ts", "REPOSITORY_COLUMNS"),
+            // #EXP-2214: the merge queue's runs and history.
+            ("merge_trains", "merge-trains.ts", "MERGE_TRAIN_COLUMNS"),
+            ("merge_train_events", "merge-train-events.ts", "MERGE_TRAIN_EVENT_COLUMNS"),
         ] {
             let spec = shape_by_name(name).unwrap();
             assert_eq!(spec.pk, PkKind::Id);

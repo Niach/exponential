@@ -1,5 +1,5 @@
 {
-  "id": "49c9b16d-746e-4c3f-ac33-1662adb240b5",
+  "id": "6f7d8f7c-f3fb-4778-bdc5-03560b368614",
   "prevId": "d4064d17-e770-481e-b430-9a0516484ae7",
   "version": "7",
   "dialect": "postgresql",
@@ -2824,6 +2824,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "requeued_at": {
+          "name": "requeued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "log_chunks": {
           "name": "log_chunks",
           "type": "jsonb",
@@ -4483,38 +4489,6 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.data_migrations": {
-      "name": "data_migrations",
-      "schema": "",
-      "columns": {
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "report": {
-          "name": "report",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

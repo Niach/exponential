@@ -392,11 +392,6 @@ extension TextLabel {
     }
 
     static func italicFont(_ f: PlatformFont) -> PlatformFont {
-        #if canImport(UIKit)
-        guard let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitItalic)) else { return f }
-        return UIFont(descriptor: d, size: f.pointSize)
-        #else
-        return NSFontManager.shared.convert(f, toHaveTrait: .italicFontMask)
-        #endif
+        ExponentialUIFonts.italicized(f, size: f.pointSize)
     }
 }

@@ -99,6 +99,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.URI
 import com.exponential.app.ui.components.PromptAlert
+import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.domain.Prompts
 
 /** Web's name for a passkey made on an Android device (`suggestedPasskeyName`). */
@@ -702,7 +703,8 @@ fun ServerDetailScreen(
                 .padding(padding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .pageEnd(),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             // Signed in: the ACCOUNT identity (avatar + "Firstname Lastname" +

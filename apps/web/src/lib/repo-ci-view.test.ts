@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest"
 import type { NestedNode } from "@exponential_app/eui"
 import fixture from "@exp/domain-contract/fixtures/repo-ci.json"
-import { runRows, secretName } from "@exp/domain-contract/repo-ci"
+import { secretName } from "@exp/domain-contract/repo-ci"
 import {
   REPO_CI_EVENTS,
   REPO_CI_PATHS,
   SECRET_NAME_PATTERN,
   repoCiConfigAfter,
   repoCiSectionTree,
-  repoRunInput,
-  repoRunsTree,
   secretFromSubmit,
   type RepoCiSectionInput,
 } from "./repo-ci-view"
@@ -30,48 +28,7 @@ function all(node: NestedNode, component: string): NestedNode[] {
 
 const ids = fixture.testIds
 const copy = fixture.copy
-const sample = fixture.runRows[0]!
-const rows = runRows(sample.runs, sample.jobs, sample.now)
 
-describe(`repoRunsTree (repo-ci.json RUNS TAB)`, () => {
-  it(`wide: a Table with the fixture's columns in order, a status slot, rowPress opens the run`, () => {
-    const tree = repoRunsTree(rows, false)
-    expect(tree.id).toBe(ids.runs)
-    expect(tree.component).toBe(`Table`)
-    const columns = tree.props?.columns as Array<{ key: string; label: string; type?: string }>
-    expect(columns.map((c) => c.label)).toEqual(Object.values(copy.runs.columns))
-    expect(columns[0]).toMatchObject({ type: `slot`, slot: `status` })
-    expect(columns[6]!.type).toBe(`relativeTime`)
-    const tableRows = tree.props?.rows as Array<Record<string, unknown>>
-    expect(tableRows.map((r) => r.id)).toEqual(rows.map((r) => r.id))
-    expect(tableRows[1]).toMatchObject({ run: `#12 ci`, commit: `ccccccc`, ref: `feat/x`, trigger: `Pull request`, status: `Running`, duration: `5m 0s` })
-    // Not started: no duration.
-    expect(tableRows[0]!.duration).toBe(``)
-    expect(tableRows.find((r) => r.id === `r11`)).toMatchObject({ glyph: `ci-failed`, iconTone: `danger`, ref: `—` })
-    expect(tree.on?.rowPress?.event?.name).toBe(REPO_CI_EVENTS.openRun)
-    expect(tree.slots?.status?.component).toBe(`Stack`)
-  })
-
-  it(`phones: one pressable Row per run (glyph, #n, name, subtitle, duration)`, () => {
-    const tree = repoRunsTree(rows, true)
-    const rs = all(tree, `Row`)
-    expect(rs).toHaveLength(rows.length)
-    expect(rs[1]!.id).toBe(`${ids.runRow}.r12`)
-    expect(rs[1]!.props).toMatchObject({ identifier: `#12`, title: `ci`, subtitle: `feat/x · ccccccc · Pull request`, meta: `5m 0s`, pressable: true })
-    expect(rs[0]!.props?.meta).toBeUndefined()
-    expect(rs[1]!.slots?.leading?.props).toMatchObject({ name: `ci-running`, tone: `neutral` })
-    expect(rs[1]!.on?.press?.event).toEqual({ name: REPO_CI_EVENTS.openRun, context: { run: `r12` } })
-  })
-
-  it(`repoRunInput turns synced Dates into ISO strings`, () => {
-    const at = new Date(`2026-11-13T10:00:00.000Z`)
-    expect(repoRunInput({ id: `a`, number: 1, name: `ci`, sha: `x`, trigger: `push`, state: `pending`, startedAt: at, completedAt: null })).toMatchObject({
-      ref: null,
-      startedAt: `2026-11-13T10:00:00.000Z`,
-      completedAt: null,
-    })
-  })
-})
 
 const base = (over: Partial<RepoCiSectionInput> = {}): RepoCiSectionInput => ({
   phone: false,
@@ -111,8 +68,8 @@ describe(`repoCiSectionTree (repo-ci.json SETTINGS TAB)`, () => {
     expect(find(tree, `repo-ci-secret-dialog`)?.component).toBe(`Dialog`)
     expect(find(tree, `repo-ci-secret-value`)?.props?.type).toBe(`password`)
     expect(find(tree, `repo-ci-delete-secret`)?.props).toMatchObject({ title: copy.ci.secrets.deleteTitle, confirmLabel: copy.ci.secrets.deleteConfirm, destructive: true })
-    // eCode: no GitHub switches.
-    expect(all(tree, `Switch`)).toHaveLength(0)
+    // eCode: no GitHub switches, only the secrets for pull requests (#EXP-2180).
+    expect(all(tree, `Switch`).map((s) => s.id)).toEqual([ids.pullRequestSecrets])
   })
 
   it(`no runs, no secrets: the muted texts`, () => {
@@ -121,11 +78,12 @@ describe(`repoCiSectionTree (repo-ci.json SETTINGS TAB)`, () => {
     expect(find(tree, ids.secrets)?.props).toMatchObject({ text: copy.ci.secrets.empty, variant: `muted` })
   })
 
-  it(`GitHub: both switches in order with the stored values`, () => {
-    const tree = repoCiSectionTree(base({ provider: `github`, config: { githubStatuses: true } }))
+  it(`GitHub: the switches in order with the stored values`, () => {
+    const tree = repoCiSectionTree(base({ provider: `github`, config: { githubStatuses: true, pullRequestSecrets: true } }))
     const switches = all(tree, `Switch`)
-    expect(switches.map((s) => s.id)).toEqual([ids.githubStatuses, ids.actionsRunners])
-    expect(switches.map((s) => s.props?.checked)).toEqual([true, false])
+    expect(switches.map((s) => s.id)).toEqual([ids.githubStatuses, ids.actionsRunners, ids.pullRequestSecrets])
+    expect(switches.map((s) => s.props?.checked)).toEqual([true, false, true])
+    expect(find(tree, `${ids.pullRequestSecrets}-row`)?.props?.label).toBe(copy.ci.pullRequestSecrets.label)
     expect(find(tree, `${ids.githubStatuses}-row`)?.props?.label).toBe(copy.ci.githubStatuses.label)
   })
 
@@ -163,6 +121,8 @@ describe(`events`, () => {
   it(`switches write their own key`, () => {
     expect(repoCiConfigAfter(current, REPO_CI_EVENTS.githubStatuses, { checked: true })).toEqual({ githubStatuses: true })
     expect(repoCiConfigAfter(current, REPO_CI_EVENTS.actionsRunners, { checked: false })).toBeNull()
+    expect(repoCiConfigAfter(current, REPO_CI_EVENTS.pullRequestSecrets, { checked: true })).toEqual({ pullRequestSecrets: true })
+    expect(repoCiConfigAfter(current, REPO_CI_EVENTS.pullRequestSecrets, { checked: false })).toBeNull()
   })
   it(`a secret submit passes secretName`, () => {
     expect(secretFromSubmit({ values: { name: `NPM_TOKEN`, value: `x` } })).toEqual({ name: `NPM_TOKEN`, value: `x` })

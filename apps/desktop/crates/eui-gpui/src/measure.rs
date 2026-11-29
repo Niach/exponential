@@ -31,6 +31,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::extension::ExtensionPainter;
 use crate::host::HostPlugin;
+use crate::symbol_fonts::INTER_SYMBOLS_FAMILY;
 use crate::paint::markdown::{self, Inline, MdStyles, MdText, TextSpec};
 use crate::paint::parts::{control, default_family, mono_family, part_props, px_prop, spacing};
 use crate::text;
@@ -38,7 +39,9 @@ use crate::text;
 /// The base of the identity the core keys its memo on.
 const GPUI_MEASURE_BASE: u64 = 0x6770_7569;
 
-/// Glyph fallbacks (CJK, emoji, symbols) after a sans family.
+/// Glyph fallbacks (CJK, emoji, symbols) after a sans family. The bundled
+/// `Inter Symbols` (key symbols, [`crate::symbol_fonts`]) comes FIRST, right
+/// after the theme family, as on every renderer.
 ///
 /// #EDE-65: no COLOUR emoji family on Linux. gpui's cosmic text system
 /// (vendor/gpui-pre-wgpu) shapes every cluster with emoji presentation in the
@@ -47,6 +50,7 @@ const GPUI_MEASURE_BASE: u64 = 0x6770_7569;
 /// here once removed it from the font database.
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 pub(crate) const SANS_FALLBACKS: &[&str] = &[
+    INTER_SYMBOLS_FAMILY,
     ".SystemUIFont",
     "Noto Sans",
     "Noto Sans CJK SC",
@@ -62,6 +66,7 @@ pub(crate) const SANS_FALLBACKS: &[&str] = &[
 ];
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub(crate) const SANS_FALLBACKS: &[&str] = &[
+    INTER_SYMBOLS_FAMILY,
     ".SystemUIFont",
     "Noto Sans",
     "Noto Sans CJK SC",
@@ -120,6 +125,7 @@ pub(crate) struct Fonts {
 
 impl Fonts {
     pub fn new(host: Rc<dyn HostPlugin>, theme: Option<&ResolvedTheme>, text_system: Arc<TextSystem>) -> Fonts {
+        crate::symbol_fonts::register_symbol_fonts(&text_system);
         let mut f = Fonts {
             host,
             text_system,
@@ -128,8 +134,8 @@ impl Fonts {
             wraps: RefCell::new(HashMap::new()),
             default: SharedString::default(),
             mono: SharedString::default(),
-            sans_fallbacks: FontFallbacks::from_fonts(SANS_FALLBACKS.iter().map(|s| s.to_string()).collect()),
-            mono_fallbacks: FontFallbacks::from_fonts(MONO_CANDIDATES.iter().chain(SANS_FALLBACKS.iter()).map(|s| s.to_string()).collect()),
+            sans_fallbacks: sans_chain(),
+            mono_fallbacks: mono_chain(),
             epoch: Cell::new(0),
         };
         f.set_theme(theme);
@@ -219,7 +225,8 @@ impl Fonts {
         let fam = self.family(family);
         let mono = fam == self.mono || looks_mono(&fam);
         let fallbacks = if mono { self.mono_fallbacks.clone() } else { self.sans_fallbacks.clone() };
-        plain_font(fam, weight, italic, Some(fallbacks))
+        let font = plain_font(fam, weight, italic, Some(fallbacks));
+        if mono { without_ligatures(font) } else { font }
     }
 
     /// The font of a resolved text style; `fontVariantNumeric:
@@ -263,6 +270,7 @@ impl Fonts {
 /// builds its fallback cascade (milliseconds each); a host calls this on a
 /// background thread so a surface's first frame finds them loaded.
 pub fn prewarm_fonts(text_system: &TextSystem, default_family: &str) -> Vec<Font> {
+    crate::symbol_fonts::register(text_system, None);
     let loads = |family: &SharedString| {
         family.starts_with('.') || {
             let id = text_system.resolve_font(&plain_font(family.clone(), 400, false, None));
@@ -271,13 +279,14 @@ pub fn prewarm_fonts(text_system: &TextSystem, default_family: &str) -> Vec<Font
     };
     let mono = MONO_CANDIDATES.iter().map(|m| SharedString::from(*m)).find(|m| loads(m)).unwrap_or_else(|| SharedString::from(".SystemUIFont"));
     let sans = SharedString::from(default_family.to_string());
-    let sans_fallbacks = FontFallbacks::from_fonts(SANS_FALLBACKS.iter().map(|s| s.to_string()).collect());
-    let mono_fallbacks = FontFallbacks::from_fonts(MONO_CANDIDATES.iter().chain(SANS_FALLBACKS.iter()).map(|s| s.to_string()).collect());
+    let (sans_fallbacks, mono_fallbacks) = (sans_chain(), mono_chain());
     let mut fonts = Vec::new();
-    for (family, fallbacks) in [(sans, sans_fallbacks), (mono, mono_fallbacks)] {
+    for (family, fallbacks, code) in [(sans, sans_fallbacks, false), (mono, mono_fallbacks, true)] {
         for weight in [400, 500, 600, 700] {
             for italic in [false, true] {
                 let font = plain_font(family.clone(), weight, italic, Some(fallbacks.clone()));
+                // The mono face paints without ligatures (`Fonts::font`).
+                let font = if code { without_ligatures(font) } else { font };
                 text_system.resolve_font(&font);
                 fonts.push(font);
             }
@@ -286,9 +295,34 @@ pub fn prewarm_fonts(text_system: &TextSystem, default_family: &str) -> Vec<Font
     fonts
 }
 
-/// A font of `family` at `weight` (italic when asked).
+/// A font of `family` at `weight`, with the glyph fallback chain its kind
+/// gets (mono or sans).
 pub fn make_font(family: SharedString, weight: u16) -> Font {
-    plain_font(family, weight, false, None)
+    let chain = chain_for(&family);
+    plain_font(family, weight, false, Some(chain))
+}
+
+/// The sans glyph fallback chain: `Inter Symbols`, then [`SANS_FALLBACKS`].
+pub(crate) fn sans_chain() -> FontFallbacks {
+    static CHAIN: std::sync::OnceLock<FontFallbacks> = std::sync::OnceLock::new();
+    CHAIN.get_or_init(|| FontFallbacks::from_fonts(SANS_FALLBACKS.iter().map(|s| s.to_string()).collect())).clone()
+}
+
+/// The mono glyph fallback chain: `Inter Symbols` first, then the mono
+/// families, then the rest of the sans chain.
+pub(crate) fn mono_chain() -> FontFallbacks {
+    static CHAIN: std::sync::OnceLock<FontFallbacks> = std::sync::OnceLock::new();
+    CHAIN
+        .get_or_init(|| {
+            let rest = SANS_FALLBACKS.iter().filter(|f| **f != INTER_SYMBOLS_FAMILY);
+            FontFallbacks::from_fonts(std::iter::once(&INTER_SYMBOLS_FAMILY).chain(MONO_CANDIDATES.iter()).chain(rest).map(|s| s.to_string()).collect())
+        })
+        .clone()
+}
+
+/// The chain a family gets: mono for a monospace name, else sans.
+pub(crate) fn chain_for(family: &str) -> FontFallbacks {
+    if looks_mono(family) { mono_chain() } else { sans_chain() }
 }
 
 fn plain_font(family: SharedString, weight: u16, italic: bool, fallbacks: Option<FontFallbacks>) -> Font {
@@ -312,9 +346,18 @@ pub fn tabular_text(id: &str, owner: Option<&str>, part: Option<&str>) -> bool {
     tabular_nums(owner, part) || id.ends_with(".header.value")
 }
 
-/// `font` with tabular figures (`tnum`).
+/// `font` with tabular figures (`tnum`), its other features kept.
 pub fn with_tabular_nums(font: Font) -> Font {
-    Font { features: FontFeatures(Arc::new(vec![("tnum".into(), 1)])), ..font }
+    let mut features: Vec<(String, u32)> = font.features.tag_value_list().iter().filter(|(tag, _)| tag != "tnum").cloned().collect();
+    features.push(("tnum".into(), 1));
+    Font { features: FontFeatures(Arc::new(features)), ..font }
+}
+
+/// #EXP-2224: a mono (code) face never joins characters: contextual
+/// alternates and standard ligatures off (`calt`, `liga`), so `!==` stays
+/// three glyphs as on the web, not a programming font's `≢`.
+pub fn without_ligatures(font: Font) -> Font {
+    Font { features: FontFeatures(Arc::new(vec![("calt".into(), 0), ("liga".into(), 0)])), ..font }
 }
 
 fn run(text: &str, font: Font) -> TextRun {
@@ -1353,7 +1396,8 @@ impl<'a> GpuiMeasure<'a> {
             _ if is_inline_field(leaf.component, leaf.part) => self.inline_field(leaf),
             ("Select" | "DatePicker" | "DateRangePicker" | "TimePicker", Some("trigger")) => self.trigger(leaf),
             // Round 4 (fixtures/text-runs.json): runs and the drop cap.
-            ("Text", None) if crate::paint::rich_text::rich_spans(props, ts.text_transform.as_deref()).is_some() => self.rich_text(leaf, inner),
+            // #EXP-2224: a part too (SearchList's marked label).
+            ("Text", _) if crate::paint::rich_text::rich_spans(props, ts.text_transform.as_deref()).is_some() => self.rich_text(leaf, inner),
             ("Text", part) => {
                 let count_w = props.get("count").or_else(|| props.get("trailing")).map(|v| display_text(Some(v))).filter(|s| !s.is_empty()).map(|s| self.line(&s, ts)).unwrap_or(0.0);
                 // #EXP-1778: a `button` menu row's check: its recipe width.
@@ -1434,6 +1478,16 @@ impl<'a> GpuiMeasure<'a> {
             }
             ("Skeleton", _) => plain(self.skeleton(props, inner)),
             ("Chart", _) => plain(self.chart(leaf, inner)),
+            // #EXP-2204: a LogLines fills the width it is offered (the core
+            // sets its height: toolbar + maxLines lines); a JobGraph is its
+            // graph's box (the list: the rows, as wide as offered).
+            ("LogLines", None) => plain((inner.filter(|w| *w > 0.0).unwrap_or(320.0), 0.0)),
+            ("JobGraph", None) => {
+                let compact = props.get("compact").and_then(Value::as_bool) == Some(true);
+                let l = eui_core::job_graph::job_graph_layout(props.get("jobs"), compact, &eui_core::job_graph::JOB_GRAPH);
+                let w = if compact { inner.filter(|w| *w > 0.0).unwrap_or(320.0) } else { l.width as f32 };
+                plain((w, l.height as f32))
+            }
             ("Composer", _) => plain(self.composer(leaf, inner)),
             // depth × `treeGuideColumn` wide; no height of its own (it
             // stretches to its row, round 2 §7).

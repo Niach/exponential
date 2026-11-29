@@ -1,14 +1,17 @@
 //! #EXP-1616 THE REPO PAGE (repo-page.json, its `$comment` is the ×4 spec):
-//! Settings › Repositories › one repository. A genUI document: the `AppBar`
-//! (the repo's name, its provider `Badge`, back to Repositories) over the
-//! `Tabs{pill}` of `domain::repo_page::REPO_PAGE.tabs`:
+//! Settings › Repositories › one repository, and its own work tab. #EXP-2169
+//! ("one look"): the device page's entity heading (the repositories glyph +
+//! the repo's full name, no back) over a genUI document: the `Tabs{pill}` of
+//! `domain::repo_page::REPO_PAGE.tabs`:
 //!
 //! - Pull requests: `Section{tree}` of `repo_pr_tree` rows over the synced
 //!   `pull_requests` (`Row{depth, identifier, title, subtitle}`, the checks
 //!   `Chip{dot}` and the merge-train pill as its trailing meta);
-//! - Runs (#EXP-1617 E4, repo-ci.json): a `Table` of `repo_ci::run_rows`
-//!   over the synced `ci_runs` / `ci_jobs` (the glyph `Icon` tinted by its
-//!   tone), a row opens the CI run page; none = the `EmptyState`;
+//! - Runs (#EXP-2169 / #EXP-2214, ci-page-view.json `repositoryId` cases):
+//!   a `Segmented` of the CI page's first three tabs (Merge queue · Pull
+//!   requests · Releases, bound at `/pane/runsTab`) over that panel of this
+//!   repository (`ci_page::repo_runs_tree` over the CI page's data); a row
+//!   opens the CI run page, Open log the run page on its job;
 //! - Branches: `repo_branches` rows (`repositories.branches` for eCode,
 //!   `repositories.listBranches` names for GitHub);
 //! - Settings: `SettingsRow`s (provider, default branch, clone URL,
@@ -97,10 +100,25 @@ pub struct RepoPage {
     shot: Option<Pinned>,
     binding: Entity<Binding<Value>>,
     view: Entity<SurfaceView>,
+    /// #EXP-2171: drawn as its own work tab ([`RepoScreen`]), not inside
+    /// Settings: back goes back, a removal lands on Home.
+    screen: bool,
     _subscriptions: Vec<Subscription>,
 }
 
 const PATH: &str = "/pane";
+
+/// #EXP-2171: a sidebar repository menu's Pull requests / Runs / Settings:
+/// the tab the repository's page opens on next (taken once by the page).
+#[derive(Default)]
+struct RepoTabRequest(Option<(String, &'static str)>);
+
+impl gpui::Global for RepoTabRequest {}
+
+/// Open repository `id`'s page on `tab` (repo-page.json `repoTab`).
+pub(crate) fn request_tab(id: &str, tab: &str, cx: &mut App) {
+    cx.set_global(RepoTabRequest(Some((id.to_string(), domain::repo_page::repo_tab(Some(tab))))));
+}
 
 impl RepoPage {
     pub fn new(nav: Entity<Navigation>, key: String, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
@@ -110,6 +128,9 @@ impl RepoPage {
             subscriptions.push(cx.observe(&collections.pull_requests, |_, _, cx| cx.notify()));
             subscriptions.push(cx.observe(&collections.ci_runs, |_, _, cx| cx.notify()));
             subscriptions.push(cx.observe(&collections.ci_jobs, |_, _, cx| cx.notify()));
+            subscriptions.push(cx.observe(&collections.repositories, |_, _, cx| cx.notify()));
+            subscriptions.push(cx.observe(&collections.merge_trains, |_, _, cx| cx.notify()));
+            subscriptions.push(cx.observe(&collections.merge_train_events, |_, _, cx| cx.notify()));
         }
         let page = cx.weak_entity();
         let handle = window.window_handle();
@@ -121,19 +142,22 @@ impl RepoPage {
         let binding = cx.new(|_| {
             let mut binding = Binding::new(
                 PATH,
-                json!({"tab": tab, "mirrorUrl": "", "mirrorEnabled": false, "restoreOpen": false,
-                    "required": [], "githubStatuses": false, "actionsRunners": false,
-                    "secretOpen": false, "secretName": "", "secretValue": "", "secretInvalid": false, "deleteOpen": false, "deleteName": ""}),
+                json!({"tab": tab, "mirrorUrl": "", "mirrorEnabled": false, "restoreOpen": false, "removeOpen": false,
+                    "required": [], "githubStatuses": false, "actionsRunners": false, "pullRequestSecrets": false,
+                    "secretOpen": false, "secretName": "", "secretValue": "", "secretInvalid": false, "deleteOpen": false, "deleteName": "",
+                    "runsTab": "train"}),
                 |state: &Value, _| state.clone(),
             );
             binding.set_toasts(Rc::new(IdeToasts));
             for name in [
-                "back", "retry", "tab", "pr", "copy", "branch", "restore", "restore_confirm", "restore_cancel", "mirror_edit", "mirror_save", "mirror_toggle",
-                "run", "required", "ci_switch", "secret_add", "secret_edit", "secret_save", "secret_cancel", "secret_dialog", "secret_delete", "delete_confirm", "delete_cancel",
+                "retry", "tab", "pr", "copy", "branch", "restore", "restore_confirm", "restore_cancel", "mirror_edit", "mirror_save", "mirror_toggle",
+                crate::ci_page::EVENT_OPEN_RUN, "required", "ci_switch", "secret_add", "secret_edit", "secret_save", "secret_cancel", "secret_dialog", "secret_delete", "delete_confirm", "delete_cancel",
+                "remove", "remove_confirm", "remove_cancel",
             ] {
                 let page = page.clone();
                 binding.on_action(name, move |_, event, cx| {
-                    let key = event.context.get("key").and_then(Value::as_str).unwrap_or_default().to_string();
+                    // `ci-open-run` carries `{run}` (the CI page's rows).
+                    let key = event.context.get("key").or_else(|| event.context.get("run")).and_then(Value::as_str).unwrap_or_default().to_string();
                     let payload = event.payload.clone().unwrap_or(Value::Null);
                     let page = page.clone();
                     cx.defer(move |cx| {
@@ -144,10 +168,31 @@ impl RepoPage {
                     None
                 });
             }
+            // #EXP-2214: the Runs tab's CI events (the inner tab, Open log,
+            // the queue's Merge now / Hold / Resume) carry their whole context.
+            for name in [
+                crate::ci_page::EVENT_TAB,
+                crate::ci_page::EVENT_OPEN_JOB,
+                crate::ci_page::EVENT_OPEN_URL,
+                crate::ci_page::EVENT_OPEN_PR,
+                crate::ci_page::EVENT_QUEUE_MENU,
+                crate::ci_page::EVENT_RESUME,
+            ] {
+                let page = page.clone();
+                binding.on_action(name, move |_, event, cx| {
+                    let (event, page) = (event.clone(), page.clone());
+                    cx.defer(move |cx| {
+                        let _ = page.update(cx, |page, cx| page.ci_event(&event, cx));
+                    });
+                    None
+                });
+            }
             binding
         });
+        // #EXP-2169: the native tab switcher reads the bound tab.
+        subscriptions.push(cx.observe(&binding, |_, _, cx| cx.notify()));
         let view = mount_with("settings-repo", document(&Ink::of(cx), &json!({"phase": "loading"})), &binding, Rc::new(super::doc::ide_plugin()), true, window, cx);
-        Self { nav, key, fetched: Fetched::default(), started: false, built: None, shot: None, binding, view, _subscriptions: subscriptions }
+        Self { nav, key, fetched: Fetched::default(), started: false, built: None, shot: None, binding, view, screen: false, _subscriptions: subscriptions }
     }
 
     #[cfg(test)]
@@ -259,6 +304,35 @@ impl RepoPage {
         (runs, jobs)
     }
 
+    /// #EXP-2169: the CI page's data for the Runs tab (web `RepoRunsTab`):
+    /// the synced rows (a pinned page: its own runs and jobs), `repos` =
+    /// this repository alone.
+    fn ci_input(&self, repo: &RepoRow, runs: &[CiRunRow], jobs: &[CiJobRow], cx: &App) -> domain::ci_page::CiPageInput {
+        let own = domain::ci_page::CiPageRepo { id: repo.id.clone(), full_name: repo.full_name.clone(), default_branch: None };
+        if !self.pinned() {
+            // #EXP-2214: the synced repositories (the default branch decides
+            // a release run), this one at least.
+            let mut repos = crate::ci_page::page_repos(cx);
+            if !repos.iter().any(|known| known.id == repo.id) {
+                repos.push(own.clone());
+            }
+            if let Some(input) = crate::ci_page::synced_input(repos.clone(), cx) {
+                return input;
+            }
+        }
+        let repos = vec![own];
+        let now_ms = self.now_ms();
+        let now = chrono::DateTime::from_timestamp_millis(now_ms).unwrap_or_default().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        domain::ci_page::CiPageInput {
+            runs: runs.iter().map(crate::ci_page::page_run).collect(),
+            jobs: jobs.iter().map(crate::ci_page::page_job).collect(),
+            repos,
+            now,
+            utc_offset_minutes: i64::from(chrono::Local::now().offset().local_minus_utc() / 60),
+            ..Default::default()
+        }
+    }
+
     fn now_ms(&self) -> i64 {
         self.shot.as_ref().and_then(|pinned| pinned.now_ms).unwrap_or_else(crate::session_data::now_ms)
     }
@@ -272,6 +346,7 @@ impl RepoPage {
             state["required"] = json!(config.required_checks.clone().unwrap_or_default());
             state["githubStatuses"] = json!(config.github_statuses.unwrap_or(false));
             state["actionsRunners"] = json!(config.actions_runners.unwrap_or(false));
+            state["pullRequestSecrets"] = json!(config.pull_request_secrets.unwrap_or(false));
         }, cx));
     }
 
@@ -288,15 +363,30 @@ impl RepoPage {
         let (Some(team_id), Some(trpc)) = (screen_team_id(&self.nav, cx), queries::trpc_client(cx)) else { return };
         self.started = true;
         let key = self.key.clone();
+        // #EXP-2171 (repo-page.json): a slug resolves ONLY against the synced
+        // rows' `slug`, never the name's last segment.
+        let slug_id = Store::try_global(cx).and_then(|store| store.collections().repositories.read(cx).iter().find(|row| row.team_id == team_id && row.slug.as_deref() == Some(key.as_str())).map(|row| row.id.clone()));
+        // #EXP-2171: the synced row answers while the list is out of reach.
+        let synced: Option<RepoRow> = Store::try_global(cx)
+            .and_then(|store| store.collections().repositories.read(cx).iter().find(|row| row.id == key || slug_id.as_deref() == Some(row.id.as_str())).cloned())
+            .and_then(|row| {
+                let shared = row.shared_by_user_id.clone().map(|id| json!({"id": id}));
+                serde_json::from_value(json!({"id": row.id, "fullName": row.full_name, "provider": row.provider, "defaultBranch": row.effective_default_branch(), "private": row.private.unwrap_or(false), "inaccessibleAt": row.inaccessible_at, "sharedBy": shared})).ok()
+            });
         cx.spawn(async move |this, cx| {
             let fetched = cx
                 .background_executor()
                 .spawn(async move {
-                    let repo = fetch_repositories(&trpc, &team_id).map_err(|err| err.user_message()).and_then(|rows| {
+                    let listed = fetch_repositories(&trpc, &team_id).map_err(|err| err.user_message());
+                    let listed = match (listed, synced) {
+                        (Err(_), Some(row)) => Ok(vec![row]),
+                        (listed, _) => listed,
+                    };
+                    let repo = listed.and_then(|rows| {
                         rows.into_iter()
                             .find(|row| match key.strip_prefix(BY_NAME) {
                                 Some(name) => row.full_name.ends_with(&format!("/{name}")),
-                                None => row.id == key,
+                                None => row.id == key || slug_id.as_deref() == Some(row.id.as_str()),
                             })
                             .ok_or_else(|| "This repository is gone.".to_string())
                     });
@@ -325,6 +415,16 @@ impl RepoPage {
             });
         })
         .detach();
+    }
+
+    /// #EXP-2171: a sidebar menu's tab for this repository, taken once.
+    fn take_tab_request(&mut self, cx: &mut gpui::Context<Self>) {
+        let Some((id, tab)) = cx.try_global::<RepoTabRequest>().and_then(|request| request.0.clone()) else { return };
+        if id != self.key && self.repo().is_none_or(|repo| repo.id != id) {
+            return;
+        }
+        cx.set_global(RepoTabRequest(None));
+        self.binding.update(cx, |binding, cx| binding.update_state(|state| state["tab"] = json!(tab), cx));
     }
 
     /// Re-read the branches and settings after a write.
@@ -358,7 +458,6 @@ impl RepoPage {
     fn action(&mut self, name: &str, key: &str, payload: &Value, window: &mut Window, cx: &mut gpui::Context<Self>) {
         let value = payload.get("value").and_then(Value::as_str).map(str::to_string);
         match name {
-            "back" => crate::sidebar::select_settings_section(window, cx, SettingsSection::Repositories),
             "retry" => {
                 self.started = false;
                 self.fetched = Fetched::default();
@@ -394,6 +493,26 @@ impl RepoPage {
                 }, cx));
             }
             "restore_cancel" => self.binding.update(cx, |binding, cx| binding.update_state(|state| state["restoreOpen"] = json!(false), cx)),
+            // #EXP-2171: Remove (its managers) behind prompts.json
+            // `remove-repository`; the boards defaulting to it keep none.
+            "remove" => self.binding.update(cx, |binding, cx| binding.update_state(|state| state["removeOpen"] = json!(true), cx)),
+            "remove_cancel" => self.binding.update(cx, |binding, cx| binding.update_state(|state| state["removeOpen"] = json!(false), cx)),
+            "remove_confirm" => {
+                self.binding.update(cx, |binding, cx| binding.update_state(|state| state["removeOpen"] = json!(false), cx));
+                let (Some(repo), Some(trpc)) = (self.repo().cloned(), queries::trpc_client(cx)) else { return };
+                let handle = window.window_handle();
+                let screen = self.screen;
+                cx.spawn(async move |_, cx| {
+                    let id = repo.id.clone();
+                    let result = cx.background_executor().spawn(async move { api::repositories::remove(&trpc, &id) }).await;
+                    let _ = handle.update(cx, |_, window, cx| match result {
+                        Ok(_) if screen => crate::navigation::navigate(window, cx, crate::navigation::Screen::Home),
+                        Ok(_) => crate::sidebar::select_settings_section(window, cx, SettingsSection::Repositories),
+                        Err(err) => crate::action_error::failed_action_err("remove", &repo.full_name, &err, cx),
+                    });
+                })
+                .detach();
+            }
             "restore_confirm" => {
                 let backup = self.binding.read(cx).state()["restoreId"].as_str().unwrap_or_default().to_string();
                 self.binding.update(cx, |binding, cx| binding.update_state(|state| state["restoreOpen"] = json!(false), cx));
@@ -427,14 +546,38 @@ impl RepoPage {
         }
     }
 
+    /// #EXP-2214: the Runs tab's CI events (web `RepoRunsTab`): `ci-tab`
+    /// moves the inner tab, a PR opens on the forge, the rest are the CI
+    /// page's own ([`crate::ci_page::on_shared_action`]).
+    fn ci_event(&mut self, event: &eui_gpui::host::ActionEvent, cx: &mut gpui::Context<Self>) {
+        if event.name == crate::ci_page::EVENT_TAB {
+            if let Some(tab) = crate::ci_page::event_value(event).filter(|tab| ["train", "prs", "releases"].contains(&tab.as_str())) {
+                self.binding.update(cx, |binding, cx| binding.update_state(|state| state["runsTab"] = json!(tab), cx));
+            }
+            return;
+        }
+        if self.pinned() {
+            return;
+        }
+        if event.name == crate::ci_page::EVENT_OPEN_PR {
+            let pr = event.context["pr"].as_str().unwrap_or_default();
+            let url = Store::try_global(cx).and_then(|store| store.collections().pull_requests.read(cx).get(pr).and_then(|pr| pr.url.clone()));
+            if let Some(url) = url {
+                super::open_url(cx, url);
+            }
+            return;
+        }
+        crate::ci_page::on_shared_action(event, cx);
+    }
+
     /// #EXP-1617: the Runs tab and the CI section's events.
     fn ci_action(&mut self, name: &str, key: &str, payload: &Value, window: &mut Window, cx: &mut gpui::Context<Self>) {
         let value = payload.get("value").and_then(Value::as_str).map(str::to_string);
         let set = |page: &mut Self, cx: &mut gpui::Context<Self>, apply: &dyn Fn(&mut Value)| page.binding.update(cx, |binding, cx| binding.update_state(|state| apply(state), cx));
         match name {
-            // A table row: the run page.
-            "run" => {
-                let run_id = payload.get("key").and_then(Value::as_str).filter(|id| !id.is_empty()).unwrap_or(key).to_string();
+            // A run row (the CI page's): the run page.
+            crate::ci_page::EVENT_OPEN_RUN => {
+                let run_id = key.to_string();
                 if !run_id.is_empty() && !self.pinned() {
                     crate::navigation::navigate(window, cx, crate::navigation::Screen::CiRun { run_id, job: None });
                 }
@@ -461,6 +604,7 @@ impl RepoPage {
                 match field.as_str() {
                     "githubStatuses" => input.github_statuses = Some(checked),
                     "actionsRunners" => input.actions_runners = Some(checked),
+                    "pullRequestSecrets" => input.pull_request_secrets = Some(checked),
                     _ => return,
                 }
                 set(self, cx, &|state| state[field.as_str()] = json!(checked));
@@ -563,6 +707,7 @@ impl RepoPage {
             Some(Ok(repo)) => repo,
         };
         let copy = &REPO_PAGE.copy;
+        let remove = domain::prompts::remove_repository(&repo.full_name);
         let ecode = repo.provider() == "ecode";
         let owner = self.owner(cx);
         let rows = self.pull_rows(&repo.id, cx);
@@ -609,14 +754,8 @@ impl RepoPage {
             })
             .collect();
         let (runs, jobs) = self.ci_rows(&repo.id, cx);
-        let run_rows: Vec<Value> = repo_ci::run_rows(&runs, &jobs, self.now_ms())
-            .into_iter()
-            .map(|row| {
-                json!({"id": row.id, "glyph": row.glyph.concept(), "tone": icon_tone(row.tone), "statusLabel": row.status_label,
-                    "run": format!("{} {}", row.identifier, row.title), "commit": row.commit, "ref": row.r#ref, "trigger": row.trigger,
-                    "duration": row.duration.unwrap_or_default(), "started": row.started_at})
-            })
-            .collect();
+        let runs_tab = self.binding.read(cx).state()["runsTab"].as_str().and_then(domain::ci_page::CiTab::parse).unwrap_or_default();
+        let runs_tree = crate::ci_page::repo_runs_tree(&self.ci_input(repo, &runs, &jobs, cx), &repo.id, runs_tab, false);
         let pipelines: Vec<Value> = repo_ci::pipeline_rows(&runs).into_iter().map(|row| json!({"name": row.name, "state": row.state})).collect();
         let ci = match &self.fetched.ci {
             None => Value::Null,
@@ -630,12 +769,13 @@ impl RepoPage {
         };
         json!({
             "phase": "ready",
+            "tab": self.binding.read(cx).state()["tab"].clone(),
             "name": repo.full_name,
             "provider": copy.provider.label(repo.provider()),
             "ecode": ecode,
             "owner": owner,
             "manager": self.manager(cx),
-            "runs": run_rows,
+            "runsTree": runs_tree,
             "pipelines": pipelines,
             "ci": ci,
             "switches": repo_ci::switches(repo.provider()),
@@ -645,6 +785,7 @@ impl RepoPage {
             "branchNames": names,
             "cloneUrl": self.clone_url(),
             "backups": backups,
+            "removePrompt": {"title": remove.title, "body": remove.body, "confirm": remove.action("remove").label},
         })
     }
 }
@@ -667,6 +808,7 @@ impl Render for RepoPage {
     fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "RepoPage").entered();
         self.ensure_loaded(cx);
+        self.take_tab_request(cx);
         let data = self.data(cx);
         if self.built.as_ref() != Some(&data) {
             let tree: eui_core::NestedNode = serde_json::from_value(document(&Ink::of(cx), &data)).expect("the repo page parses");
@@ -675,7 +817,26 @@ impl Render for RepoPage {
             });
             self.built = Some(data);
         }
-        div().w_full().min_w_0().child(self.view.clone())
+        // #EXP-2169 ("one look"): the device page's entity heading (the
+        // repositories glyph + the full name, no back) over the document.
+        let title = self.repo().map(|repo| repo.full_name.clone()).or_else(|| self.key.strip_prefix(BY_NAME).map(str::to_string));
+        let heading = title.map(|title| {
+            crate::controls::web_rem(crate::scroll_pane::page_heading(gpui_component::Icon::new(crate::icons::registry::SETTINGS_REPOSITORIES), title.into(), cx))
+        });
+        let tab = self.binding.read(cx).state()["tab"].as_str().unwrap_or_default().to_string();
+        let binding = self.binding.clone();
+        let on_pick: Rc<dyn Fn(String, &mut Window, &mut App)> = Rc::new(move |value, _, cx| {
+            let tab = domain::repo_page::repo_tab(Some(&value));
+            binding.update(cx, |binding, cx| binding.update_state(|state| state["tab"] = json!(tab), cx));
+        });
+        let tabs: Vec<crate::controls::PageTab> = REPO_PAGE
+            .tabs
+            .iter()
+            .map(|tab| crate::controls::PageTab { value: tab.id.clone(), label: tab.label.clone(), count: None })
+            .collect();
+        let ready = self.repo().is_some();
+        let tabs = ready.then(|| crate::controls::page_tabs("repo-tabs", tabs, &tab, on_pick, cx));
+        gpui_component::v_flex().w_full().min_w_0().gap_6().children(heading).children(tabs).child(self.view.clone())
     }
 }
 
@@ -696,7 +857,7 @@ fn empty(id: &str, icon: &str, title: &str) -> Value {
 }
 
 fn column(id: &str, children: Vec<Value>) -> Value {
-    json!({"id": id, "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 12, "width": "100%", "minWidth": 0, "paddingTop": 12}, "children": children})
+    json!({"id": id, "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 12, "width": "100%", "minWidth": 0}, "children": children})
 }
 
 /// The Pull requests tab: the PR tree, or its empty state.
@@ -766,41 +927,11 @@ fn branches_tab(data: &Value) -> Value {
     column("branches", vec![json!({"id": "branches_list", "component": "Section", "children": rows})])
 }
 
-/// A pr-checks tone as the `Icon`'s (ci_run's `ICON_TONE`).
-fn icon_tone(tone: domain::pr_checks::CheckTone) -> &'static str {
-    match tone {
-        domain::pr_checks::CheckTone::Muted => "neutral",
-        domain::pr_checks::CheckTone::Green => "success",
-        domain::pr_checks::CheckTone::Red => "danger",
-    }
-}
-
-/// #EXP-1617 the Runs tab: a `Table` of the runs (a row opens its run
-/// page), or the empty state.
+/// #EXP-2169 / #EXP-2214 the Runs tab: the CI page's Merge queue · Pull
+/// requests · Releases of this repository (`ci_page::repo_runs_tree`,
+/// ci-page-view.json).
 fn runs_tab(data: &Value) -> Value {
-    let rows = data["runs"].as_array().cloned().unwrap_or_default();
-    if rows.is_empty() {
-        return column("runs", vec![empty("runs_empty", "ci-queued", &REPO_PAGE.copy.runs.empty)]);
-    }
-    let columns: Vec<Value> = repo_ci::run_columns()
-        .into_iter()
-        .map(|(key, label)| match key {
-            "status" => json!({"key": key, "label": label, "type": "slot", "slot": "status", "width": 128}),
-            "run" => json!({"key": key, "label": label, "truncate": true}),
-            "commit" => json!({"key": key, "label": label, "width": 84}),
-            "ref" => json!({"key": key, "label": label, "truncate": true}),
-            "trigger" => json!({"key": key, "label": label, "width": 112}),
-            "duration" => json!({"key": key, "label": label, "width": 88, "align": "end"}),
-            _ => json!({"key": key, "label": label, "type": "relativeTime", "width": 144, "truncate": true}),
-        })
-        .collect();
-    let status = json!({"id": "runs_status", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 6, "minWidth": 0},
-        "children": [
-            {"id": "runs_status_glyph", "component": "Icon", "props": {"name": {"@path": "glyph"}, "tone": {"@path": "tone"}, "size": "sm"}},
-            {"id": "runs_status_label", "component": "Text", "props": {"text": {"@path": "statusLabel"}, "lines": 1}},
-        ]});
-    column("runs", vec![json!({"id": "runs_table", "component": "Table", "props": {"columns": columns, "rows": rows, "density": "compact"},
-        "on": {"rowPress": {"event": {"name": "run"}}}, "slots": {"status": status}})])
+    column("runs", vec![data["runsTree"].clone()])
 }
 
 /// #EXP-1617 the Settings tab's `CI` `Section`: pipelines, required checks,
@@ -934,6 +1065,12 @@ fn settings_tab(data: &Value) -> Value {
             "on": {"change": {"event": {"name": "mirror_edit"}}, "submit": {"event": {"name": "mirror_save"}}}})]));
     }
     rows.push(ci_section(data));
+    // #EXP-2171: removing the repository (its sharer or a team owner) asks
+    // first (prompts.json `remove-repository`).
+    if data["manager"].as_bool() == Some(true) {
+        rows.push(setting("set_remove", &copy.remove, vec![json!({"id": "set_remove_button", "component": "Button", "props": {"label": data["removePrompt"]["confirm"], "variant": "destructive", "size": "sm"},
+            "on": {"press": {"event": {"name": "remove"}}}})]));
+    }
     column("settings", rows)
 }
 
@@ -945,28 +1082,27 @@ fn document(ink: &Ink, data: &Value) -> Value {
         Some("failed") => return root(vec![failed_state(ink, "failed", "settings-repositories", &REPO_PAGE.copy.pulls.empty, json!(true))]),
         _ => return root(vec![json!({"id": "skeleton", "component": "Skeleton", "props": {"rows": crate::feedback::SKELETON_ROWS}})]),
     }
-    // The bar holds the title only (repo-page.json): the provider lives in
-    // the Settings tab.
-    let bar = json!({"id": "bar", "component": "AppBar", "props": {"title": data["name"], "back": true}, "on": {"back": {"event": {"name": "back"}}}});
-    let tabs: Vec<Value> = REPO_PAGE.tabs.iter().map(|tab| json!({"label": tab.label, "value": tab.id})).collect();
-    let panels: Vec<Value> = REPO_PAGE
-        .tabs
-        .iter()
-        .map(|tab| match tab.id.as_str() {
-            "pulls" => pulls_tab(data),
-            "branches" => branches_tab(data),
-            "settings" => settings_tab(data),
-            _ => runs_tab(data),
-        })
-        .collect();
-    let tabs = json!({"id": "tabs", "component": "Tabs", "props": {"tabs": tabs, "value": {"@path": "/pane/tab"}, "variant": "pill"}, "on": {"change": {"event": {"name": "tab"}}}, "children": panels});
+    // #EXP-2169: the title is the page's entity heading (drawn natively
+    // above, the device page's); the provider lives in the Settings tab.
+    // #EXP-2169: the tab switcher is the app's segmented capsule (drawn
+    // natively above, web's `SegmentedControl`); the document holds the
+    // current tab's panel.
+    let panel = match data["tab"].as_str().unwrap_or_default() {
+        "runs" => runs_tab(data),
+        "branches" => branches_tab(data),
+        "settings" => settings_tab(data),
+        _ => pulls_tab(data),
+    };
     let restore = json!({"id": "restore_alert", "component": "AlertDialog",
         "props": {"open": {"@path": "/pane/restoreOpen"}, "title": REPO_PAGE.copy.settings.restore_title, "confirmLabel": REPO_PAGE.copy.settings.restore_confirm, "destructive": true},
         "on": {"confirm": {"event": {"name": "restore_confirm"}}, "cancel": {"event": {"name": "restore_cancel"}}}});
     let delete = json!({"id": "secret_delete_alert", "component": "AlertDialog",
         "props": {"open": {"@path": "/pane/deleteOpen"}, "title": repo_ci::copy("ci.secrets.deleteTitle"), "confirmLabel": repo_ci::copy("ci.secrets.deleteConfirm"), "cancelLabel": repo_ci::copy("ci.secrets.cancel"), "destructive": true},
         "on": {"confirm": {"event": {"name": "delete_confirm"}}, "cancel": {"event": {"name": "delete_cancel"}}}});
-    root(vec![bar, tabs, restore, delete, secret_dialog()])
+    let remove = json!({"id": "remove_alert", "component": "AlertDialog",
+        "props": {"open": {"@path": "/pane/removeOpen"}, "title": data["removePrompt"]["title"], "description": data["removePrompt"]["body"], "confirmLabel": data["removePrompt"]["confirm"], "destructive": true},
+        "on": {"confirm": {"event": {"name": "remove_confirm"}}, "cancel": {"event": {"name": "remove_cancel"}}}});
+    root(vec![panel, restore, delete, remove, secret_dialog()])
 }
 
 #[cfg(test)]
@@ -974,17 +1110,17 @@ mod tests {
     use super::*;
 
     fn ready() -> Value {
-        json!({"phase": "ready", "name": "web", "provider": "Exponential", "ecode": true, "owner": true,
+        json!({"phase": "ready", "tab": "pulls", "name": "web", "provider": "Exponential", "ecode": true, "owner": true,
             "pulls": [{"key": "p1", "identifier": "#2", "title": "Root", "subtitle": "exp/a → main", "depth": 0, "checks": "success", "pill": "Checks running", "pillGlyph": "spinner"},
                       {"key": "p2", "identifier": "#3", "title": "Child", "subtitle": "exp/b → exp/a", "depth": 1, "checks": null, "pill": "Draft", "pillGlyph": "pr-draft"}],
             "branches": [{"name": "main", "sha": "0123456", "isDefault": true, "pr": null}],
             "defaultBranch": "main", "branchNames": ["main"], "cloneUrl": "exp://acme/web",
             "backups": [{"key": "b1", "title": "2026-11-12 10:00", "subtitle": "3 refs · 4 KB"}],
-            "manager": true, "switches": ["githubStatuses", "actionsRunners"],
-            "runs": [{"id": "r12", "glyph": "ci-running", "tone": "neutral", "statusLabel": "Running", "run": "#12 ci", "commit": "ccccccc", "ref": "feat/x", "trigger": "Pull request", "duration": "5m 0s", "started": "2026-11-13T10:25:00.000Z"},
-                     {"id": "r13", "glyph": "ci-queued", "tone": "neutral", "statusLabel": "Queued", "run": "#13 ci", "commit": "ddddddd", "ref": "main", "trigger": "Merge train", "duration": "", "started": null}],
+            "manager": true, "switches": ["githubStatuses", "actionsRunners", "pullRequestSecrets"],
+            "runsTree": crate::ci_page::repo_runs_tree(&domain::ci_page::scenario(), "repo-engine", domain::ci_page::CiTab::Train, false),
             "pipelines": [{"name": "ci", "state": "pending"}, {"name": "nightly", "state": "failure"}],
-            "ci": {"suggestions": [{"label": "lint", "value": "lint"}], "secrets": [{"name": "NPM_TOKEN", "updated": "2026-11-12T09:00:00.000Z"}]}})
+            "ci": {"suggestions": [{"label": "lint", "value": "lint"}], "secrets": [{"name": "NPM_TOKEN", "updated": "2026-11-12T09:00:00.000Z"}]},
+            "removePrompt": {"title": "Remove acme/web from this team?", "body": "Its pull requests and runs go with it.", "confirm": "Remove"}})
     }
 
     #[test]
@@ -995,7 +1131,7 @@ mod tests {
         bare["branches"] = json!([]);
         bare["backups"] = json!([]);
         bare["ecode"] = json!(false);
-        bare["runs"] = json!([]);
+        bare["runsTree"] = crate::ci_page::repo_runs_tree(&domain::ci_page::CiPageInput::default(), "repo-engine", domain::ci_page::CiTab::Train, false);
         bare["pipelines"] = json!([]);
         bare["ci"] = json!({"suggestions": [], "secrets": []});
         bare["manager"] = json!(false);
@@ -1005,7 +1141,20 @@ mod tests {
         skeleton["ci"] = Value::Null;
         let mut failed_ci = ready();
         failed_ci["ci"] = json!({"failed": true});
-        for data in [ready(), bare, skeleton, failed_ci, json!({"phase": "loading"}), json!({"phase": "failed"})] {
+        let tabs = |data: Value| -> Vec<Value> {
+            ["pulls", "runs", "branches", "settings"]
+                .into_iter()
+                .map(|tab| {
+                    let mut data = data.clone();
+                    if data["phase"] == "ready" {
+                        data["tab"] = json!(tab);
+                    }
+                    data
+                })
+                .collect()
+        };
+        let cases: Vec<Value> = [ready(), bare, skeleton, failed_ci, json!({"phase": "loading"}), json!({"phase": "failed"})].into_iter().flat_map(tabs).collect();
+        for data in cases {
             let tree = document(&ink, &data);
             let bound = super::super::doc::bound_values(&tree);
             let mut surface = eui_core::surface::Surface::new("settings-repo", Default::default());
@@ -1013,5 +1162,46 @@ mod tests {
             let issues = super::super::doc::unexpected_issues(&bound, &outcome.issues);
             assert!(issues.is_empty(), "{issues:?}");
         }
+    }
+}
+
+/// #EXP-2171 `Screen::Repository`: a repository's page as its own work tab
+/// (sidebar-menus.json `tabs.pages`), the same document as the Settings one.
+pub(crate) struct RepoScreen {
+    page: Option<(String, Entity<RepoPage>)>,
+    scroll: gpui::ScrollHandle,
+}
+
+impl RepoScreen {
+    pub(crate) fn new(_window: &mut Window, _cx: &mut gpui::Context<Self>) -> Self {
+        Self { page: None, scroll: gpui::ScrollHandle::new() }
+    }
+
+    /// Point the tab at `repository_id`; the same id is a no-op.
+    pub(crate) fn set_repository(&mut self, repository_id: String, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        if self.page.as_ref().is_some_and(|(id, _)| *id == repository_id) {
+            return;
+        }
+        let nav = crate::navigation::nav_for_window(window, cx);
+        let key = repository_id.clone();
+        let page = cx.new(|cx| {
+            let mut page = RepoPage::new(nav, key, window, cx);
+            page.screen = true;
+            page
+        });
+        self.page = Some((repository_id, page));
+        self.scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
+        cx.notify();
+    }
+}
+
+impl Render for RepoScreen {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        let _span = tracing::trace_span!("render", view = "RepoScreen").entered();
+        let body = match &self.page {
+            Some((_, page)) => page.clone().into_any_element(),
+            None => div().into_any_element(),
+        };
+        crate::scroll_pane::page_scaffold("repository-page-scroll", &self.scroll, div().w_full().child(body), window, cx)
     }
 }

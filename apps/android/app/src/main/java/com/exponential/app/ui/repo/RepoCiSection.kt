@@ -25,14 +25,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import at.exponential.ui.primitives.EmptyStateSize
 import com.exponential.app.data.api.RepoCiSettings
-import com.exponential.app.domain.PrChecks
+import com.exponential.app.domain.CiPage
+import com.exponential.app.domain.CiPageView
 import com.exponential.app.domain.RepoCi
 import com.exponential.app.domain.RepoPage
 import com.exponential.app.ui.ci.CiSurface
 import com.exponential.app.ui.ci.CiSurfaceHandle
-import com.exponential.app.ui.components.EmptyState
 import com.exponential.app.ui.components.GlassAlert
 import com.exponential.app.ui.components.GlassAlertAction
 import com.exponential.app.ui.components.GlassPill
@@ -61,14 +60,13 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-// #EXP-1617 E4 part 4 (fixtures/repo-ci.json): the repo page's Runs tab and
-// the CI section of its Settings tab, phone layout, as the genUI trees web
-// builds (`apps/web/src/lib/repo-ci-view.ts`: `repoRunsTree`,
-// `repoCiSectionTree`), painted by [CiSurface] like the run page and the
-// runner section. The two overlays stay E3's: Delete's AlertDialog =
+// #EXP-1617 E4 part 4 (fixtures/repo-ci.json): the repo page's Runs tab (since
+// #EXP-2169 the CI page's run Sections, [CiPageView.ciRepoRunsTree]) and the
+// CI section of its Settings tab, phone layout, as the genUI trees web builds
+// (`apps/web/src/lib/repo-ci-view.ts` `repoCiSectionTree`), painted by
+// [CiSurface] like the run page and the runner section. The two overlays stay E3's: Delete's AlertDialog =
 // GlassAlert, Add secret's phone Drawer = GlassSheet ([AddSecretSheet]).
 
-private const val OPEN_RUN = "repo-run-open"
 private const val REQUIRED_PATH = "/required"
 private const val MAX_REQUIRED = 64
 
@@ -86,57 +84,12 @@ private fun node(
     if (children != null) put("children", JsonArray(children))
 }
 
-private fun iconTone(tone: PrChecks.Tone): String = when (tone) {
-    PrChecks.Tone.Muted -> "neutral"
-    PrChecks.Tone.Green -> "success"
-    PrChecks.Tone.Red -> "danger"
-}
-
-/** PHONES: one `Row` per run (leading glyph tinted, `#n`, the name,
- *  `ref · sha7 · trigger`, the duration); a press opens the run page. */
-internal fun repoRunsTree(rows: List<RepoCi.RunRow>): JsonObject = node(
-    RepoCi.TestIds.RUNS,
-    "Section",
-    null,
-    rows.map { row ->
-        node(
-            "${RepoCi.TestIds.RUN_ROW}.${row.id}",
-            "Row",
-            {
-                put("title", row.title)
-                put("identifier", row.identifier)
-                put("subtitle", row.subtitle)
-                row.duration?.let { put("meta", it) }
-                put("pressable", true)
-            },
-        ) {
-            putJsonObject("slots") {
-                put(
-                    "leading",
-                    node("${RepoCi.TestIds.RUN_ROW}.${row.id}.glyph", "Icon", {
-                        put("name", row.glyph.wire)
-                        put("tone", iconTone(row.tone))
-                        put("size", "sm")
-                    }),
-                )
-            }
-            putJsonObject("on") {
-                putJsonObject("press") {
-                    putJsonObject("event") {
-                        put("name", OPEN_RUN)
-                        putJsonObject("context") { put("run", row.id) }
-                    }
-                }
-            }
-        }
-    },
-)
-
 /** Events the CI section's tree fires (web `REPO_CI_EVENTS`). */
 private object CiEvents {
     const val REQUIRED = "repo-ci-required"
     const val GITHUB_STATUSES = "repo-ci-github-statuses"
     const val ACTIONS_RUNNERS = "repo-ci-actions-runners"
+    const val PULL_REQUEST_SECRETS = "repo-ci-pull-request-secrets"
     const val DELETE_SECRET = "repo-ci-delete-secret"
     const val ADD_SECRET = "repo-ci-add-secret"
 }
@@ -178,6 +131,7 @@ internal fun repoCiSectionTree(
     githubStatuses: Boolean,
     actionsRunners: Boolean,
     manager: Boolean,
+    pullRequestSecrets: Boolean = false,
 ): JsonObject {
     val ids = RepoCi.TestIds
     val disabled = !manager
@@ -277,6 +231,7 @@ internal fun repoCiSectionTree(
         val (id, event, checked) = when (switch) {
             RepoCi.Switch.GithubStatuses -> Triple(ids.GITHUB_STATUSES, CiEvents.GITHUB_STATUSES, githubStatuses)
             RepoCi.Switch.ActionsRunners -> Triple(ids.ACTIONS_RUNNERS, CiEvents.ACTIONS_RUNNERS, actionsRunners)
+            RepoCi.Switch.PullRequestSecrets -> Triple(ids.PULL_REQUEST_SECRETS, CiEvents.PULL_REQUEST_SECRETS, pullRequestSecrets)
         }
         children += node(
             "$id-row",
@@ -295,17 +250,20 @@ internal fun repoCiSectionTree(
     return node(ids.CI, "Section", { put("title", RepoCi.Copy.Ci.SECTION) }, children)
 }
 
-/** RUNS: `runRows` newest first; none = the EmptyState. */
+/** RUNS (#EXP-2169 "one look", ci-page-view.json `repositoryId` cases):
+ *  #EXP-2214 the CI page's Merge queue · Pull requests · Releases for this
+ *  repository, its own Segmented inside the tree ([CiPageView.ciRepoRunsTree]).
+ *  [input] = the CI page's data (now + clock offset set); every event goes
+ *  to [onEvent]. */
 @Composable
-internal fun RepoRunsTab(rows: List<RepoCi.RunRow>, onOpenRun: (String) -> Unit) {
-    if (rows.isEmpty()) {
-        EmptyState(title = RepoPage.Copy.Runs.EMPTY, size = EmptyStateSize.List)
-        return
-    }
-    val tree = remember(rows) { repoRunsTree(rows) }
-    CiSurface(surfaceId = "repo-runs", tree = tree, modifier = Modifier.fillMaxWidth().testTag(RepoCi.TestIds.RUNS)) { name, context, _ ->
-        if (name == OPEN_RUN) (context?.get("run") as? JsonPrimitive)?.contentOrNull?.let(onOpenRun)
-    }
+internal fun RepoRunsTab(
+    input: CiPage.Input,
+    repositoryId: String,
+    tab: String,
+    onEvent: (name: String, context: JsonObject?, payload: JsonObject?) -> Unit,
+) {
+    val tree = remember(input, repositoryId, tab) { CiPageView.ciRepoRunsTree(input, repositoryId, tab, phone = true) }
+    CiSurface(surfaceId = "repo-runs-$repositoryId-$tab", tree = tree, modifier = Modifier.fillMaxWidth().testTag(RepoCi.TestIds.RUNS), onAction = onEvent)
 }
 
 /**
@@ -333,8 +291,9 @@ internal fun RepoCiSection(
     val suggestions = remember(runs, jobs, required) { RepoCi.requiredSuggestions(runs, jobs, required) }
     val githubStatuses = ci?.config?.githubStatuses == true
     val actionsRunners = ci?.config?.actionsRunners == true
-    val tree = remember(provider, pipelines, suggestions, ci?.secrets, githubStatuses, actionsRunners, canManage) {
-        repoCiSectionTree(provider, pipelines, suggestions, ci?.secrets, githubStatuses, actionsRunners, canManage)
+    val pullRequestSecrets = ci?.config?.pullRequestSecrets == true
+    val tree = remember(provider, pipelines, suggestions, ci?.secrets, githubStatuses, actionsRunners, pullRequestSecrets, canManage) {
+        repoCiSectionTree(provider, pipelines, suggestions, ci?.secrets, githubStatuses, actionsRunners, canManage, pullRequestSecrets)
     }
     val handle = remember { CiSurfaceHandle() }
     fun values(list: List<String>) = JsonArray(list.map(::JsonPrimitive))
@@ -358,6 +317,9 @@ internal fun RepoCiSection(
             }
             CiEvents.GITHUB_STATUSES -> checked()?.let { if (canManage && it != githubStatuses) onSetSwitch(RepoCi.Switch.GithubStatuses, it) }
             CiEvents.ACTIONS_RUNNERS -> checked()?.let { if (canManage && it != actionsRunners) onSetSwitch(RepoCi.Switch.ActionsRunners, it) }
+            CiEvents.PULL_REQUEST_SECRETS -> checked()?.let {
+                if (canManage && it != pullRequestSecrets) onSetSwitch(RepoCi.Switch.PullRequestSecrets, it)
+            }
             CiEvents.DELETE_SECRET -> if (canManage) deleting = (context?.get("name") as? JsonPrimitive)?.contentOrNull
             CiEvents.ADD_SECRET -> if (canManage) adding = true
         }

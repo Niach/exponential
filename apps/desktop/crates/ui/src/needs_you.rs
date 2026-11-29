@@ -426,7 +426,7 @@ pub(crate) fn with_stuck_rows(base: Vec<NeedsYouRow>, stuck: Vec<(NeedsYouRow, S
 #[derive(Clone, PartialEq, Eq)]
 struct RowsKey {
     /// The shares' generation (the sessions, the agents that name them, the
-    /// links and issues that title them), the PRs, the devices.
+    /// links and issues that title them), the PRs, the devices' presence.
     revisions: [u64; 3],
     /// #PERF-10: each member team's merge mode (a rename of a team folds
     /// nothing), and whether the viewer owns it.
@@ -437,6 +437,21 @@ struct RowsKey {
     group_chat_ids: Vec<String>,
     /// The ages move with the minute.
     minute: i64,
+}
+
+/// #PERF-20: what the fold reads off the devices ([`opener_offline_since`]):
+/// each row's machine, owner, presence and, while offline, its last
+/// heartbeat. A heartbeat of an online device (every minute, per device)
+/// moves none of it: it folded every member team again inside its
+/// `sync.apply(devices)`.
+fn devices_presence(now: i64, cx: &App) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for row in Store::global(cx).collections().devices.read(cx).iter() {
+        let online = crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now);
+        (row.device_id.as_deref(), row.user_id.as_deref(), online, (!online).then_some(row.last_seen_at.as_deref())).hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 #[derive(Default)]
@@ -464,7 +479,7 @@ pub(crate) fn rows_in_all_teams(cx: &mut App) -> Rc<NeedsYouRows> {
         revisions: [
             shares,
             collections.pull_requests.read(cx).revision(),
-            collections.devices.read(cx).revision(),
+            devices_presence(now, cx),
         ],
         teams,
         owners,

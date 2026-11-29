@@ -45,6 +45,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -103,9 +105,11 @@ import com.exponential.app.ui.components.LocalBottomBarSuppression
 import com.exponential.app.ui.components.LocalOverlayToaster
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.PhoneDock
+import com.exponential.app.ui.components.PhoneMoreMenu
 import com.exponential.app.ui.components.PhoneNewMenu
 import com.exponential.app.ui.components.ToastHost
-import com.exponential.app.ui.components.aboveDock
+import com.exponential.app.ui.components.DockClearance
+import com.exponential.app.ui.components.LocalDockClearance
 import com.exponential.app.ui.components.BlockingOverlayHost
 import com.exponential.app.ui.components.Toaster
 import com.exponential.app.ui.icons.ExpIcons
@@ -257,7 +261,12 @@ fun AppNavHost() {
         // received before login resumes once the token lands (token is a key).
         if (state.token == null) return@LaunchedEffect
         // A cold start's push for the Assistant lands on its tab too.
-        AssistantTab.ref = withTimeoutOrNull(ASSISTANT_WAIT_MS) { viewModel.assistantNow() }
+        val assistantRef = withTimeoutOrNull(ASSISTANT_WAIT_MS) { viewModel.assistantNow() }
+        // The navigation below moves NavBackStackEntry lifecycles, which only
+        // the main thread may do: come back to it whatever thread ended the
+        // wait (a Compose UI test's effect context resumes on that thread,
+        // the styleguide walk's invite link crashed on it).
+        withContext(Dispatchers.Main.immediate) { AssistantTab.ref = assistantRef }
         when (target) {
             // A real push, never launchSingleTop (EXP-528): single top REPLACES
             // the top entry and the replacement keeps its id, so its
@@ -668,8 +677,13 @@ private fun AuthenticatedNav(
         else -> newIssueBoardId
     }
     var newOpen by remember { mutableStateOf(false) }
-    // Leaving the page (or the bar hiding) closes the popup.
-    LaunchedEffect(backStackEntry?.id, barShown) { newOpen = false }
+    // #EXP-2171 (chats.json `shell.moreMenu`): the More tab's menu.
+    var moreOpen by remember { mutableStateOf(false) }
+    // Leaving the page (or the bar hiding) closes the popups.
+    LaunchedEffect(backStackEntry?.id, barShown) {
+        newOpen = false
+        moreOpen = false
+    }
     // The page header's circles (`shell.header.buttons`), the same on every
     // page: search pushes the phone search, the inbox the inbox page.
     val pageHeaderActions = PageHeaderActions(
@@ -787,6 +801,12 @@ private fun AuthenticatedNav(
                     navController.navigate(section?.let { Routes.teamSettings(teamId, it) } ?: Routes.teamSettingsRoot(teamId))
                 },
                 onOpenComposer = { navController.navigateDeepLink(AGENT_ROUTE) },
+                // #EXP-2171: the repository rows and New › Repository.
+                onOpenRepository = { teamId, id, tab -> navController.navigate(Routes.repo(teamId, id, tab)) },
+                onNewRepoChat = { teamId, id ->
+                    navController.navigateDeepLink(agentRoute(AgentComposerSeed(teamId = teamId, repositoryId = id)))
+                },
+                onNewRepository = { teamId -> navController.navigate(Routes.newRepository(teamId)) },
                 chats = chatsVm,
                 viewModel = teamsVm,
             )
@@ -1342,11 +1362,26 @@ private fun AuthenticatedNav(
         ) {
             // #EXP-1804 (ci-run.json): THE run page of our own CI; Re-run
             // failed opens the new run in its place.
+            val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
             com.exponential.app.ui.ci.CiRunScreen(
                 onBack = { navController.popBackStack() },
                 onOpenRun = { id ->
                     navController.navigate(Routes.ciRun(id)) { popUpTo(Routes.CI_RUN_PATTERN) { inclusive = true } }
                 },
+                // #EXP-2172: Fix with an agent = the new-chat composer, seeded.
+                onFix = { seed -> navController.navigateDeepLink(agentRoute(seed)) },
+                // #EXP-2214: a What happened row opens its pull request.
+                onOpenPullRequest = { target -> navController.openCiTarget(target, uriHandler) },
+            )
+        }
+        // #EXP-2172 (ci-page.json): THE CI page across every team: a run
+        // opens its run page, a train row its PR's chat (else the PR on
+        // GitHub), a runner its device page.
+        composable(Routes.CI) {
+            val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+            com.exponential.app.ui.ci.CiPageScreen(
+                onBack = { navController.popBackStack() },
+                onOpen = { target -> navController.openCiTarget(target, uriHandler) },
             )
         }
         // #EXP-1616 (repo-page.json): the repo page; the ViewModel reads
@@ -1362,10 +1397,24 @@ private fun AuthenticatedNav(
                 },
             ),
         ) {
+            val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
             com.exponential.app.ui.repo.RepoPageScreen(
                 onBack = { navController.popBackStack() },
-                // #EXP-1617 (repo-ci.json): a run row opens THE run page.
-                onOpenRun = { runId -> navController.navigate(Routes.ciRun(runId)) },
+                // #EXP-1617 (repo-ci.json): a run row opens THE run page;
+                // #EXP-2214 the Runs tab's queue opens logs and pull requests too.
+                onOpen = { target -> navController.openCiTarget(target, uriHandler) },
+            )
+        }
+        composable(Routes.NEW_REPOSITORY_PATTERN) {
+            com.exponential.app.ui.repo.NewRepositoryScreen(
+                onBack = { navController.popBackStack() },
+                // A created repository REPLACES this page with its own.
+                onCreated = { teamId, id ->
+                    val newId = navController.currentBackStackEntry?.destination?.id
+                    navController.navigate(Routes.repo(teamId, id)) {
+                        if (newId != null) popUpTo(newId) { inclusive = true }
+                    }
+                },
             )
         }
         composable(Routes.MCP_ACTIVITY_PATTERN) {
@@ -1439,6 +1488,20 @@ private fun AuthenticatedNav(
 
     // After the NavHost, so the popup's back wins over the NavHost's pop.
     BackHandler(enabled = newOpen) { newOpen = false }
+    BackHandler(enabled = moreOpen) { moreOpen = false }
+    AnimatedVisibility(
+        visible = moreOpen && barShown,
+        enter = fadeIn(Motion.standard(reduceMotion)),
+        exit = fadeOut(Motion.standard(reduceMotion)),
+    ) {
+        PhoneMoreMenu(
+            onPick = { item ->
+                moreOpen = false
+                guarded { navController.openMoreItem(item, tabSwitch) }
+            },
+            onDismiss = { moreOpen = false },
+        )
+    }
     AnimatedVisibility(
         visible = newOpen && barShown,
         enter = fadeIn(Motion.standard(reduceMotion)),
@@ -1471,12 +1534,18 @@ private fun AuthenticatedNav(
         PhoneDock(
             selected = lit.value,
             newOpen = newOpen,
+            moreOpen = moreOpen,
             badges = dockBadges(chatsVm, teamsVm, assistant, chatsBadge),
             onSelect = { tab ->
                 if (tab == "new") {
+                    moreOpen = false
                     newOpen = !newOpen
+                } else if (tab == "more") {
+                    newOpen = false
+                    moreOpen = !moreOpen
                 } else {
                     newOpen = false
+                    moreOpen = false
                     // EXP-1210: every tab SWITCHES to a sibling root (a re-tap
                     // pops back to it).
                     navController.selectTab(tab, tabSwitch)
@@ -1507,13 +1576,45 @@ private fun dockBadges(
         "chats" to chatsBadge,
         "teams" to teamsBadge,
         "assistant" to (rows[ref?.sessionId] ?: NavBadges.NONE),
+        // #EXP-2171 nav-badges.json `more`: the sum of its items' badges
+        // (`shell.moreMenu.badges`, by destination; none of today's counts).
+        "more" to moreBadge(emptyMap()),
     )
 }
 
-/** A page the docked bar stands on, its content kept above the bar. */
+/** The More cell's badge: [destinations]' badges summed over its rows. */
+private fun moreBadge(destinations: Map<String, NavBadges.Badge>): NavBadges.Badge =
+    NavBadges.sumBadges(
+        com.exponential.app.domain.Chats.Shell.MoreMenu.ITEMS.mapNotNull { item ->
+            com.exponential.app.domain.Chats.Shell.MoreMenu.BADGES[item]?.let(destinations::get)
+        },
+    )
+
+/**
+ * #EXP-2171 a More menu row: its page riding the More tab (the Settings tab
+ * root of old): Settings = that root, Devices = the devices list on it.
+ */
+private fun NavHostController.openMoreItem(item: String, marker: TabSwitchMarker) {
+    when (item) {
+        "settings" -> selectTab(MainTabs.SETTINGS, marker, restore = false)
+        "devices" -> {
+            selectTab(MainTabs.SETTINGS, marker, restore = false)
+            navigate(Routes.DEVICES) { launchSingleTop = true }
+        }
+    }
+}
+
+/**
+ * A page the docked bar stands on (#EXP-2217): it runs under the glass to the
+ * screen's foot, and its scroll ends [DockClearance] lower ([pageEnd]) so the
+ * last row scrolls clear of the raised Assistant disc. None while the keyboard
+ * hides the bar.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Docked(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().aboveDock()) { content() }
+    val clearance = if (WindowInsets.isImeVisible) 0.dp else DockClearance
+    CompositionLocalProvider(LocalDockClearance provides clearance) { content() }
 }
 
 /** A team settings category, or the Teams page while the team is unknown. */
@@ -1759,5 +1860,21 @@ private fun androidx.navigation.NavHostController.replaceWith(route: String) {
     val here = currentBackStackEntry?.destination?.id
     navigate(route) {
         if (here != null) popUpTo(here) { inclusive = true }
+    }
+}
+
+/** #EXP-2172 / #EXP-2214: what a CI tree's press opens: a run (our job's log =
+ *  its run page with `?job=`), a forge's job page, a PR's chat (else the PR on
+ *  GitHub), a runner's device page. */
+private fun NavHostController.openCiTarget(target: com.exponential.app.ui.ci.CiPageTarget, uriHandler: androidx.compose.ui.platform.UriHandler) {
+    when (target) {
+        is com.exponential.app.ui.ci.CiPageTarget.Run -> navigate(Routes.ciRun(target.runId))
+        is com.exponential.app.ui.ci.CiPageTarget.Job -> navigate(Routes.ciRun(target.runId, target.jobId))
+        is com.exponential.app.ui.ci.CiPageTarget.Url -> runCatching { uriHandler.openUri(target.url) }
+        is com.exponential.app.ui.ci.CiPageTarget.PullRequest -> when {
+            target.rootSessionId != null -> navigate(Routes.chat(target.rootSessionId))
+            target.url.isNotEmpty() -> runCatching { uriHandler.openUri(target.url) }
+        }
+        is com.exponential.app.ui.ci.CiPageTarget.Runner -> navigate(Routes.deviceSettings(target.deviceRowId))
     }
 }

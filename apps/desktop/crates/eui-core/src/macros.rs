@@ -281,6 +281,11 @@ fn expand_template(tpl: &MacroTemplate, exp: &mut Expansion, ctx: &ExprContext, 
         Decided::Bool(true) => None,
         Decided::Dynamic(v) => Some(v),
     };
+    // #EXP-2216: a `$wrap` that decides false leaves the part out; its built
+    // children take its place (ids as if they were the parent's own parts).
+    if tpl.wrap.is_some() && matches!(decide(tpl.wrap.as_ref(), None, ctx), Decided::Bool(false)) {
+        return build_node(tpl, exp, ctx, parent_id.to_string(), None).children;
+    }
     let id = if tpl.part == "root" { exp.source.id.clone() } else { format!("{parent_id}.{}", tpl.part) };
     vec![build_node(tpl, exp, ctx, id, visible)]
 }
@@ -506,10 +511,12 @@ fn expand_macro(node: UiNode, macro_: &str, def: &MacroDef, view: &CatalogView, 
     let variants = responsive_variants(&node.props);
     let mut exp = Expansion { view, macro_, def, source: &node, base_props: base_props.clone(), variants, claimed: HashSet::new(), issues: Vec::new(), built: Vec::new() };
     // #VAPP-284: `{childCount}` = the author's children (an alternative root's test);
-    // `{slotCount}` = the author's slots.
+    // `{slotCount}` = the author's slots; #EXP-2216: `{hasSlot.<name>}` = true per author slot.
     let mut vars = IndexMap::new();
     vars.insert("childCount".to_string(), crate::json::number(node.children.len() as f64));
     vars.insert("slotCount".to_string(), crate::json::number(node.slots.as_ref().map_or(0, |s| s.len()) as f64));
+    let has_slot: Map<String, Value> = node.slots.iter().flat_map(|s| s.keys()).map(|name| (name.clone(), Value::Bool(true))).collect();
+    vars.insert("hasSlot".to_string(), Value::Object(has_slot));
     let ctx = ExprContext { id: &node.id, props: &base_props, vars, types: view.components.get(&node.component).map(|d| &d.props) };
     let alternative = def.alternatives.iter().find(|a| matches!(eval_condition_value(Some(&a.if_), &ctx), Decided::Bool(true)));
     let mut root = match alternative {

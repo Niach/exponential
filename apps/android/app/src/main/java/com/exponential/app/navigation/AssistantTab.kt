@@ -7,12 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.exponential.app.domain.AgentSettings
-import com.exponential.app.domain.Chats
 import com.exponential.app.ui.apps.ArgsStore
 import com.exponential.app.ui.chat.AgentConversationScreen
 import com.exponential.app.ui.chat.ChatScreen
@@ -95,8 +93,7 @@ fun AssistantTabScreen(
     val ready by ensure.state.collectAsStateWithLifecycle()
     val assistant by ref.collectAsStateWithLifecycle()
     val landing by AssistantTab.landing.collectAsStateWithLifecycle()
-    val raise = (Chats.Shell.Dock.RAISE + Chats.Shell.Dock.RING).dp
-    Box(Modifier.fillMaxSize().aboveDock(extra = raise).testTag("assistant-tab")) {
+    Box(Modifier.fillMaxSize().aboveDock().testTag("assistant-tab")) {
         val agentId = assistant?.agentId ?: (ready as? AssistantSettingsRouteViewModel.State.Ready)?.agentId
         val sessionId = assistant?.sessionId
         when {

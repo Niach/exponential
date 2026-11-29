@@ -70,13 +70,6 @@ pub struct AccountRows {
     pub pull_requests: Vec<PullRequestRow>,
 }
 
-/// A shape's rows off the account's store, typed (rows that do not parse
-/// drop out). #EDE-141: the chat reads through [`crate::chat_rows`] now.
-#[cfg(test)]
-pub fn read_rows<T: DeserializeOwned>(store: &sync::store::ShapeStore, shape: &str) -> Vec<T> {
-    rows(store, shape)
-}
-
 fn rows<T: DeserializeOwned>(store: &sync::store::ShapeStore, shape: &str) -> Vec<T> {
     let Some(spec) = sync::shapes::shape_by_name(shape) else { return Vec::new() };
     store.read_all(spec).unwrap_or_default().into_iter().filter_map(|row| serde_json::from_value(Value::Object(row)).ok()).collect()
@@ -718,7 +711,7 @@ mod tests {
         }
 
         fn space(id: &str, session: &str) -> ede_protocol::SpaceInfo {
-            ede_protocol::SpaceInfo { id: ede_protocol::SpaceId::new(id).unwrap(), session_id: ede_protocol::SessionId::new(session).unwrap(), output: id.into(), width: 1280, height: 800, wayland_display: String::new() }
+            ede_protocol::SpaceInfo { id: ede_protocol::SpaceId::new(id).unwrap(), session_id: ede_protocol::SessionId::new(session).unwrap(), output: id.into(), width: 1280, height: 800, wayland_display: String::new(), control: Default::default() }
         }
 
         /// The opener the shell reads the titles with, over `data_dir`.

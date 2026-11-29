@@ -28,7 +28,7 @@ that the IDE will host too (`ide = shell + uicore`): `uicore-model`, the
 pure shell reducer (`reduce(state, event)` + selectors: the desktop/team
 switcher, the windows and their MRU, the rail's chats (#EDE-65),
 Mint's grouped taskbar with pins, the start menu's categories and search,
-the chat toggle, Alt-Tab), byte-locked by `packages/uicore/fixtures/shell.json`
+Alt-Tab), byte-locked by `packages/uicore/fixtures/shell.json`
 and its TypeScript reference; `uicore-data`, what the documents bind (the
 `Feed` of paths, the desktop entries, the clock, the compositor's window
 list as reducer events, `/shell` from the model); `uicore-gpui`, the
@@ -53,10 +53,10 @@ frame line, which the supervisor reads.
 Data every document may bind: `/time` + `/date` + `/dateText` (local; the
 calendar applet's weekday and date words), `/windows` (the
 active workspace's windows over ede-protocol: id, title, app, focused,
-minimized), `/shell` (the model: `chats` (the rail's), `taskbar.buttons` (Mint's groups:
+minimized), `/shell` (the model: `taskbar.buttons` (Mint's groups:
 app, pinned, windows, focused, minimized, running), `taskbar.previews`,
 `workspaces.badges`, `startMenu` (open, query, category, categories, apps),
-`chat.open`, `altTab`), `/apps` + `/query` (the launcher: the desktop
+`altTab`), `/apps` + `/query` (the launcher: the desktop
 entries of the XDG data directories, filtered as the person types),
 `/switcher` (Alt-Tab's order with the selection and live thumbnails),
 `/previews` (a taskbar group's windows with thumbnails while they show),
@@ -69,11 +69,14 @@ switcher), `ede_alt_tab_select {window}` (a hovered Alt-Tab tile selects it), an
 `~/.config/exponential-desktop/shell.json`), `ede_taskbar {app}` (Mint's
 click: launch, focus, minimize, or the previews of a group),
 `ede_taskbar_scroll {app, direction}`, `ede_previews {app|null}`,
-`ede_start_menu {open?, query?, category?}`, `ede_chat` (toggle; `{sessionId}`
-opens a chat of the rail, #EDE-65), `ede_workspace {index}`,
-`ede_history {action: undo|reset}` (the shell documents' history),
+`ede_start_menu {open?, query?, category?}`, `ede_chat` (the Assistant: the
+Exponential app's one window on its page key, #EDE-239), `ede_workspace {index}`,
+`ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
 `ede_account {action: sign-out}`, `ede_install {action: approve|remove, id, code}`
-(#EDE-226);
+(#EDE-226), `ede_sessions {menu | open | stop | answer, decision?, text?}` (#EDE-239:
+the session area's applet menu and panel, done by the holder over the session bus);
+`/sessions` feeds the session area (uicore shell.json `sessionArea` over the holder's
+`sessions`, the IDE sidebar's Active band);
 `/expo`, `/scale` and `/history` feed the overlays and the history.
 Icons resolve by concept from `packages/icons` (the IDE's Lucide files and
 fonts are embedded); app icons come from the installed icon themes as
@@ -84,13 +87,19 @@ margin), `sidebar.express` (left, the IDE's 56 px icon rail for good, #EDE-65:
 only the chats, each the agent's mark with its dot; the IDE mounts the same
 document and eDE prunes the IDE's header and corners), `taskbar.express`
 (bottom, 48 px exclusive zone along the whole edge: the Exponential start
-button, the chat button and the new-issue button bottom-left under the rail,
+button, the Assistant button and the new-issue button bottom-left under the rail,
 then Mint's grouped window list with pins, hover previews
-and a context menu, the applets, the tray, the bell and the clock),
+and a context menu, the session area (#EDE-239: the running and waiting sessions as
+chips, `sessions-panel.express` on a click), the applets, the tray, the computer-use status icon
+(#EDE-266: while an agent space exists; `cu-tray.express` on a click: the space's live tile, its
+session's steps, Stop, Pause, Watch and Take over / Hand back, which drive the compositor's
+`control_space`; #EDE-272: Stop also parks the session's computer use, `park_session`, so its
+agent's next call is refused "stopped by user" until Allow computer use again; its applet menu on a right click), the Voice status icon (#EDE-267: on the voice
+device, fed by the holder's voice board; `voice-tray.express` on a click: Call the Assistant, the call's
+wave, lines, Mute, Open chat, End; the tray's own rows on a right click), the bell and the clock),
 `start-menu.express` (the start button's popup: Mint's three columns and the
 search box; its own entries are Files (Nemo, else the default file manager),
-Version history and the Exponential app when installed, #EDE-53), `chat.express`
-(the Assistant's composer, on demand), `history.express` (Version history: the
+Version history and the Exponential app when installed, #EDE-53), `history.express` (Version history: the
 shell documents' commits with Undo and Reset to factory, on demand),
 `switcher.express`, `expo.express` and `scale.express` (`onDemand` overlays the shell
 opens on a hotkey and closes again: Alt+Tab, Ctrl+Alt+Up with one tile per
@@ -265,54 +274,70 @@ never agent-editable (`crates/ede-compositor/src/{text,frames,recovery}.rs`):
 - Fallback focus cycling (Alt+Tab without a shell) is in [Hotkeys](#hotkeys-ede-12).
 - The consent shield and the takeover banner wait for the agent spaces (M2).
 
-## Settings (#EDE-14, #EDE-47)
+## System Settings (#EDE-14, #EDE-47, #EDE-273)
 
 `settings.express`, a shell document like the rest (editable, in the
-history), not an eApps package. #EDE-65: Settings open into the sidebar
-like the IDE's: ONE on-demand top layer over the rail and the ground,
-standing on the taskbar (`exclusiveZone` -1, `margin.bottom` 48; the
-menu's Settings rows open it with `ede_open_document`, its close button
-`ede_close_document`): the settings nav takes the rail's place, 272 px
-(`settingsWidth`, the IDE's settings column), and the page sits on the
-ground's rounded panel, no tile overview. The nav: **This device** (Display: every output's
-modes and scale, `ede_output` applies live and writes `[[outputs]]`; Sound:
-volumes, mute, the output and input devices, the playback streams; Network:
-Wi-Fi, wired, the networks in reach, VPN; Bluetooth; Power: battery,
-profile, suspend/restart/shut down; Themes: the bridge's switch and what it
-resolved, #EDE-19; Keyboard: the xkb layouts of `evdev.lst` to pick from,
-repeat; Mouse & Touchpad; Date & Time: NTP, the time zone, the clock, the
-inline calendar on `/date`; Users; Notifications: this desktop's, then the
-Exponential app's email/push rows; Workspaces; Windows: edge tiling, the
-snap distance, the panel margin; Startup apps: the XDG autostart entries
-with a switch; Default apps: the xdg-mime roles with the installed handlers;
-then the folded **Coding** group, the IDE's This device group: Tools, Coding
-CLIs, Worktrees, Sessions), **Personal** (Account, Devices, Security, What's
-new, About with the system check, updates and printers) and **Team**, headed
-by the shell's desktop/team switcher (its entries as a Popover; picking one
-here changes the window only, never the shell's desktop): a Local desktop
-shows General (the name, Share as a team…), Agents, Apps; a team entry the
-IDE's Team, Boards, Agents and Apps groups of `settings-nav.json` (eDE has
-none yet, #EDE-54). Pages bind `/services/<domain>` (#EDE-13), `/outputs`,
-`/config`, `/user`, `/shell`, `/date` and `/pages` (the shell's own:
-`crates/ede-shell/src/settings_pages.rs` reads the layouts, the time zone,
-the autostart entries, the mime defaults, `[windows]`); a control is two-way
-bound and calls `ede_service {domain, action, args}`, `ede_output`,
-`ede_config {theme}` or `ede_settings {page, key, value}` (the one host
-function for the shell's pages: `[keyboard]` and `[windows]` in
-`compositor.toml` + a reload, timedated's `SetNTP`/`SetTimezone` over the
-system bus, the user's autostart override with `Hidden`, `xdg-mime
-default`). What polkit guards (Date & Time, the Power page's and the start
-menu's power, the other services' actions) runs off the UI thread on calls
-that allow interactive authorization, so the person's polkit agent asks
-instead of the daemon refusing; a refusal (a cancelled prompt, the wrong
-password) is the failed action's toast (#EDE-182). A setting the machine cannot apply yet
-(the pointer options, the workspace count and wrap-around, the 24-hour
-clock) is a read-only value row, never a dead control; what needs the
-Exponential app (the Coding pages, Devices, Security, the notification
-preferences, a team's pages) is an honest empty state until it runs on this
-desktop. `EDE_SHELL_SETTINGS_PAGE=<page>[,switcher]` under `EDE_SHELL_DEMO`
-opens a golden on that page (the goldens `ede-settings`,
-`ede-settings-team`).
+history), is Mint's cinnamon-settings (#EDE-241): ONE normal window of the
+shell, a `window` surface (`surface.json`: a toplevel with eDE's frame, the
+app id `at.exponential.settings` the start menu's own System Settings entry
+names, so the taskbar gives it its button), a single instance (asked again,
+it comes to the front; closed from its frame, the next open starts on the
+grid). The grid: Cinnamon's categories Appearance, Preferences, Hardware,
+then Exponential and Administration, every module an icon tile; the search
+in the header filters them live by name and keywords (Cinnamon's substring
+rule), Enter opens the first. A module opens in the same window with the
+back button (Alt+Left too), its name in the header and as the window's
+title; its page is a centred column of framed groups. The catalogue (ids,
+Cinnamon's names, icons, keywords, `module | later | launch`), the grid and
+the navigation are uicore's `packages/uicore/fixtures/system-settings.json`
+(`uicore_model::settings`, `settingsGrid` / `settingsNavigate`); the shell
+(`crates/ede-shell/src/system_settings.rs`) keeps the window's place, feeds
+`/settings` and takes `ede_settings_nav {action: open|back|query|submit|link}`.
+`~/settings/<module>` (the start menu's search, an applet's link, the panel
+menu; an old page id like `datetime` through the fixture's `aliases`) opens
+a module directly. A later module is listed and its page says it is not on
+this desktop yet; Administration's modules and Printers launch Mint's own
+tools (`driver-manager`, `gufw`, `lightdm-settings`, `mintsources`,
+`cinnamon-settings-users`, `system-config-printer`), a missing one says it
+is not installed. Pages bind what the shell feeds: `/services/<domain>`
+(#EDE-13), `/outputs`, `/config`, `/user`, `/shell`, `/date` and `/pages`
+(the shell's own: `crates/ede-shell/src/settings_pages.rs` reads the
+layouts, the time zone, the autostart entries, the mime defaults,
+`[windows]`); a control is two-way bound and calls `ede_service {domain,
+action, args}`, `ede_output`, `ede_config {theme}` or `ede_settings {page,
+key, value}` (the one host function for the shell's pages: `[keyboard]` and
+`[windows]` in `compositor.toml` + a reload, timedated's
+`SetNTP`/`SetTimezone` over the system bus, the user's autostart override
+with `Hidden`, `xdg-mime default`). What polkit guards (Date & Time, the
+Power page's and the start menu's power, the other services' actions) runs
+off the UI thread on calls that allow interactive authorization, so the
+person's polkit agent asks instead of the daemon refusing; a refusal (a
+cancelled prompt, the wrong password) is the failed action's toast
+(#EDE-182). A setting the machine cannot apply yet (the pointer options,
+the workspace count and wrap-around, the 24-hour clock) is a read-only
+value row, never a dead control; #EDE-275: the Exponential category's Account, This Device, Agents,
+Computer Use and Voice are the holder's own settings pages: a tile opens
+the holder's window over the session bus (`open {link: ~/settings/…}` or
+`page {key: device:}`, with the press's activation token), one
+implementation of those pages, as Cinnamon's tiles that are tools of
+their own; signed out, the module's page in the window asks to Connect
+Exponential. The holder hands a settings link's section to the window
+that shows Settings (the one holding it, or the one opened for it), and
+the shell brings its own settings window forward through the compositor
+(a single instance raised without a token would only ask for attention). Share Desktop (the Local desktop's Share as a team…) stays
+the shell's own module. #EDE-274: a module with pages (Sound, Windows, Keyboard) has
+cinnamon-settings' stack switcher in the header (`tab`); on the grid the
+keyboard is in the search (the window opening, Back, Alt+Left). Themes
+and Font Selection pick the bridge's GTK, icon and cursor themes and fonts
+(`[theme]` + `exponential-theme sync`), Hot Corners writes `[hot_corners]`,
+Screensaver `[idle] lock_after` and `[lock] on_suspend` (`ede_settings
+{page: hotcorners|screensaver}`), General holds the scaling switches;
+Backgrounds, Panel and Privacy are read-only rows of what eDE does; Users
+and Groups without Mint's tool is the Users list with Manage users. The
+goldens never start a Mint tool (none counts as installed under the demo).
+`EDE_SHELL_SETTINGS_PAGE=<module>` under `EDE_SHELL_DEMO` opens a
+golden on that module (the goldens `ede-settings`, `ede-settings-module`,
+`ede-settings-share`).
 
 ## The portal: `xdg-desktop-portal-exponential` (#EDE-15)
 

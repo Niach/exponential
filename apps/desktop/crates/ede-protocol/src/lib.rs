@@ -83,6 +83,10 @@ pub mod events {
     /// The keyboard layout changed (#EDE-243, Super+Space): `{"index": 1,
     /// "layouts": ["English (US)", "German"]}`, for the keyboard applet.
     pub const KEYBOARD_LAYOUT: &str = "keyboard.layout";
+    /// The person asked for a window's menu (#EDE-253, Muffin's window
+    /// menu: Alt+Space, Alt+middle-click, a right click on our title bar):
+    /// [`super::WindowMenu`], for the shell to show at `x`, `y`.
+    pub const WINDOW_MENU: &str = "window.menu";
     pub const SESSION_LOCKED: &str = "session.locked";
     pub const SESSION_UNLOCKED: &str = "session.unlocked";
     pub const CONFIG_RELOADED: &str = "config.reloaded";
@@ -156,6 +160,17 @@ pub enum Request {
     /// of the active workspace to the taskbar, the next one brings them
     /// back. The panel's corner bar; Super+D in the compositor.
     ToggleDesktop,
+    /// One of the window menu's entries on `window` (#EDE-253, Cinnamon's
+    /// windowMenu.js): [`WindowAction`]. Close and the workspaces are
+    /// `close_window` and `move_to_workspace`.
+    WindowAction { window: WindowId, action: WindowAction },
+    /// The keyboard layouts of `[keyboard] layout` and the active one
+    /// (#EDE-253, the keyboard applet): [`KeyboardLayouts`].
+    ListKeyboardLayouts,
+    /// Makes layout `index` (of [`Request::ListKeyboardLayouts`]) the
+    /// active one, as Super+Space does: [`KeyboardLayouts`] after it, and
+    /// `keyboard.layout` to subscribers.
+    SetKeyboardLayout { index: usize },
     /// Pixels of an output or a window; protected windows are black in an
     /// output capture and refused as a window capture, a locked session is
     /// black. `since` = the `serial` of the last capture: when nothing was
@@ -315,6 +330,33 @@ pub enum Request {
     CreateSpace { width: i32, height: i32 },
     /// Closes a space: its clients and what was launched into it end.
     DestroySpace { space: SpaceId },
+    /// #EDE-266: who drives `space` now (the computer-use tray's Pause,
+    /// Take over and Hand back). While it is not [`SpaceControl::Agent`],
+    /// the space grant's input, focus, close, launch and clipboard set are
+    /// `conflict`; its captures and lists still answer. [`SpaceControl::Person`]
+    /// needs `view` (`invalid` without): the person's pointer over that
+    /// rect drives the space, a press in its picture gives the space their
+    /// keys. `view` is ignored with the other two.
+    ControlSpace {
+        space: SpaceId,
+        control: SpaceControl,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        view: Option<SpaceViewRect>,
+    },
+    /// #EDE-272: the computer-use tray's Stop parks a session's computer
+    /// use until the person allows it again: while parked, the session's
+    /// space grant's `create_space` and its driving ops (input, focus,
+    /// close, launch, clipboard set) are `conflict` ([`STOPPED_BY_USER`]).
+    /// `session` and `parked` both = set it; either absent = only read.
+    /// Answers every parked session, `Vec<SessionId>`. The park lives in
+    /// the compositor (a holder's restart keeps it, a compositor's ends it
+    /// with the spaces).
+    ParkSession {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<SessionId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parked: Option<bool>,
+    },
     /// The caller's space, or every space for `system`: `Vec<SpaceInfo>`.
     ListSpaces,
     /// Starts `argv` inside the caller's space: [`Launched`]. The
@@ -393,11 +435,47 @@ pub const SPACE_VIEW_NAMESPACE: &str = "exponential-shell:space-view";
 /// it black in every capture of the person's output, as it draws the view.
 pub const SPACE_LIST_NAMESPACE: &str = "exponential-shell:taskbar:agent_spaces";
 
+/// #EDE-266: the namespace of the taskbar's computer-use tray popup (the
+/// `cu-tray` document, an `xdg_popup` of the taskbar), which shows the
+/// spaces' pictures as the Agent spaces list does: black in every capture
+/// of the person's output, the shell's alone. The list's name stays for
+/// older shells.
+pub const SPACE_TRAY_NAMESPACE: &str = "exponential-shell:cu-tray";
+
 /// #EDE-225: the namespaces of the shell's overlays a fullscreen window
 /// does not hide (the Alt-Tab switcher, Expo, Scale, the OSD): drawn above
 /// it at the refresh rate, and opened on the output of the focused window.
 /// Only the shell's own layers count; its toasts stay hidden.
 pub const ABOVE_FULLSCREEN_NAMESPACES: [&str; 4] = ["exponential-shell:switcher", "exponential-shell:expo", "exponential-shell:scale", "exponential-shell:osd"];
+
+/// #EDE-272: the words of the `conflict` a parked session's space grant
+/// gets ([`Request::ParkSession`]); a client tells it by its start.
+pub const STOPPED_BY_USER: &str = "stopped by user: the person stopped computer use for this session in the computer-use tray; it stays off until they allow it again";
+
+/// #EDE-266: who drives an agent space: its agent (the default), nobody (paused by the person), or the person through the shell's pinned view.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SpaceControl {
+    #[default]
+    Agent,
+    Paused,
+    Person,
+}
+
+/// #EDE-266: where the shell draws a space's picture for the person to drive it: a rect (logical px, layer-local) of the shell's layer surface whose namespace is `namespace`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpaceViewRect {
+    pub namespace: String,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// #EDE-263: the shell's overlays Escape closes, as Cinnamon's Expo and
+/// Scale do: while one is mapped the compositor keeps Escape and tells the
+/// shell (`overlay.close`), wherever the keyboard is.
+pub const ESCAPE_CLOSES_NAMESPACES: [&str; 2] = ["exponential-shell:expo", "exponential-shell:scale"];
 
 /// An agent space ([`Request::CreateSpace`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -411,6 +489,10 @@ pub struct SpaceInfo {
     pub height: i32,
     /// The absolute path of its Wayland socket (a `WAYLAND_DISPLAY`).
     pub wayland_display: String,
+    /// #EDE-266: who drives it ([`Request::ControlSpace`]); an older
+    /// compositor sends none: its agent.
+    #[serde(default)]
+    pub control: SpaceControl,
 }
 
 /// What ties a process to an agent space ([`ProcessSpace::by`]).
@@ -648,14 +730,14 @@ impl Request {
     /// The capability the op needs; `None` = any valid grant.
     pub fn capability(&self) -> Option<Capability> {
         match self {
-            Request::Hello { .. } | Request::ListWindows | Request::ListOutputs | Request::ListWorkspaces | Request::Subscribe | Request::PointerPosition | Request::SpaceReadiness => None,
+            Request::Hello { .. } | Request::ListWindows | Request::ListOutputs | Request::ListWorkspaces | Request::ListKeyboardLayouts | Request::Subscribe | Request::PointerPosition | Request::SpaceReadiness => None,
             // #EDE-172: what the channel holds is checked against the grant.
             Request::OpenChannel { .. } => None,
             // #EDE-172 (P4): the supervisor's own channel only (the arm checks).
             Request::OpenWayland => None,
             // #EDE-172 (P13): what the connection holds, the arm checks.
             Request::OpenServices { .. } => None,
-            Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
+            Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
             Request::Input { .. } | Request::HoldInput | Request::ReleaseInput => Some(Capability::InputPerson),
@@ -666,7 +748,7 @@ impl Request {
             // #EDE-172: `system` ends any grant, a holder its own lineage (checked in the arm).
             Request::RevokeGrant { .. } => None,
             Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy => Some(Capability::Space),
-            Request::DestroySpace { .. } | Request::ListSpaces => Some(Capability::System),
+            Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces => Some(Capability::System),
             // #EDE-172: whether a pid is in an agent space tells nothing of
             // the desk: any grant (the polkit agent's holds no capability).
             Request::SpaceOfProcess { .. } => None,
@@ -681,11 +763,12 @@ impl Request {
         match self {
             Request::Hello { .. } | Request::ListOutputs | Request::SpaceReadiness => true,
             Request::ListWindows | Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop => false,
+            Request::WindowAction { .. } | Request::ListKeyboardLayouts | Request::SetKeyboardLayout { .. } => false,
             Request::Capture { .. } | Request::PickRegion { .. } | Request::Input { .. } | Request::PointerPosition | Request::HoldInput | Request::ReleaseInput => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::SetOutput { .. } => false,
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
-            Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy => false,
+            Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy => false,
         }
     }
 
@@ -702,11 +785,14 @@ impl Request {
             Request::Capture { target, .. } => matches!(target, CaptureTarget::Output { .. } | CaptureTarget::Space { .. }),
             Request::Input { bindings, .. } => !bindings,
             Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } => false,
+            Request::WindowAction { .. } | Request::ListKeyboardLayouts | Request::SetKeyboardLayout { .. } => false,
             Request::HoldInput | Request::ReleaseInput | Request::Subscribe | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } | Request::SetOutput { .. } => false,
             // The person's own hand on their own screen: never a space's.
             Request::PickRegion { .. } => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken => false,
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } => false,
+            // #EDE-266: the person's hand on a space, never the space's own.
+            Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
         }
     }
 }
@@ -889,6 +975,19 @@ pub struct WindowInfo {
     /// geometry kept for the restore.
     #[serde(default)]
     pub minimized: bool,
+    /// #EDE-254: maximized (the taskbar menu's Unmaximize). Absent on the
+    /// wire when false: a reply reads as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maximized: bool,
+    /// #EDE-255: Always on Visible Workspace (the taskbar menu's "Only on
+    /// this workspace"). Absent on the wire when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sticky: bool,
+    /// #EDE-255: it asks for the person's attention (X11 urgency, a refused
+    /// xdg-activation) until it is focused: the taskbar flashes its group.
+    /// Absent on the wire when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub urgent: bool,
     /// The agent space it lives in; `None` = the person's desk (#EDE-91).
     /// Absent on the wire when `None`: a reply reads as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -907,6 +1006,72 @@ pub struct WorkspaceInfo {
     pub index: usize,
     pub active: bool,
     pub windows: Vec<WindowId>,
+}
+
+/// What [`Request::WindowAction`] does (#EDE-253: the window menu's
+/// entries, Muffin's `meta_window_*` calls behind Cinnamon's windowMenu.js).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowAction {
+    Minimize,
+    Maximize,
+    Unmaximize,
+    /// Alt+F7's keyboard move: the window follows the pointer until a click.
+    Move,
+    /// Alt+F8's keyboard resize.
+    Resize,
+    /// Moves it so its title bar is on an output again.
+    MoveTitlebarOnscreen,
+    /// Always on Top on / off.
+    Above,
+    NotAbove,
+    /// Always on Visible Workspace / Only on This Workspace.
+    Stick,
+    Unstick,
+}
+
+/// `window.menu`'s data (#EDE-253): the window, where to show the menu
+/// (global logical coordinates) and what its entries say.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowMenu {
+    pub window: WindowId,
+    pub x: i32,
+    pub y: i32,
+    #[serde(default)]
+    pub maximized: bool,
+    /// Always on Top.
+    #[serde(default)]
+    pub above: bool,
+    /// Always on Visible Workspace.
+    #[serde(default)]
+    pub sticky: bool,
+    /// Its title bar is on no output (Move Titlebar Onscreen shows).
+    #[serde(default)]
+    pub offscreen: bool,
+    /// Can the person resize it (fixed-size dialogs cannot)?
+    #[serde(default = "yes")]
+    pub resizable: bool,
+    #[serde(default)]
+    pub workspace: usize,
+    /// How many workspaces there are (the workspace entries show past one).
+    #[serde(default)]
+    pub workspaces: usize,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The keyboard layouts and the active one (#EDE-253): `keyboard.layout`'s
+/// data and [`Request::ListKeyboardLayouts`]'s reply. `layouts` are xkb's
+/// names (`English (US)`), `short` their short labels (`us`, `de`) as
+/// `[keyboard] layout` names them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct KeyboardLayouts {
+    pub index: usize,
+    pub layouts: Vec<String>,
+    #[serde(default)]
+    pub short: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1542,8 +1707,28 @@ impl Client {
         self.call(Request::RestoreWindow { window }).map(|_| ())
     }
 
+    /// Moves `window`'s top-left corner to `x`, `y` (a tiled one leaves its tile).
+    pub fn move_window(&mut self, window: WindowId, x: i32, y: i32) -> Result<(), Error> {
+        self.call(Request::MoveWindow { window, x, y }).map(|_| ())
+    }
+
     pub fn toggle_desktop(&mut self) -> Result<(), Error> {
         self.call(Request::ToggleDesktop).map(|_| ())
+    }
+
+    /// #EDE-253: a window menu entry on `window`.
+    pub fn window_action(&mut self, window: WindowId, action: WindowAction) -> Result<(), Error> {
+        self.call(Request::WindowAction { window, action }).map(|_| ())
+    }
+
+    /// #EDE-253: the keyboard layouts and the active one.
+    pub fn keyboard_layouts(&mut self) -> Result<KeyboardLayouts, Error> {
+        self.call_as(Request::ListKeyboardLayouts)
+    }
+
+    /// #EDE-253: makes layout `index` the active one.
+    pub fn set_keyboard_layout(&mut self, index: usize) -> Result<KeyboardLayouts, Error> {
+        self.call_as(Request::SetKeyboardLayout { index })
     }
 
     pub fn lock(&mut self) -> Result<(), Error> {
@@ -1598,6 +1783,18 @@ impl Client {
 
     pub fn destroy_space(&mut self, space: SpaceId) -> Result<(), Error> {
         self.call(Request::DestroySpace { space }).map(|_| ())
+    }
+
+    /// [`Request::ControlSpace`] (#EDE-266): who drives `space` now.
+    pub fn control_space(&mut self, space: SpaceId, control: SpaceControl, view: Option<SpaceViewRect>) -> Result<(), Error> {
+        self.call(Request::ControlSpace { space, control, view }).map(|_| ())
+    }
+
+    /// [`Request::ParkSession`] (#EDE-272): parks `session` (or lets it
+    /// go) and answers every parked session; `None` = only read them.
+    pub fn park_session(&mut self, change: Option<(SessionId, bool)>) -> Result<Vec<SessionId>, Error> {
+        let (session, parked) = change.map_or((None, None), |(s, p)| (Some(s), Some(p)));
+        self.call_as(Request::ParkSession { session, parked })
     }
 
     pub fn spaces(&mut self) -> Result<Vec<SpaceInfo>, Error> {
@@ -1824,7 +2021,7 @@ mod tests {
     }
 
     fn window(space: Option<&str>) -> WindowInfo {
-        WindowInfo { id: WindowId::new("w1").unwrap(), title: Some("a".into()), app_id: None, x: 0, y: 0, width: 1, height: 1, focused: true, fullscreen: false, protected: false, x11: false, workspace: 0, minimized: false, space: space.map(|s| SpaceId::new(s).unwrap()) }
+        WindowInfo { id: WindowId::new("w1").unwrap(), title: Some("a".into()), app_id: None, x: 0, y: 0, width: 1, height: 1, focused: true, fullscreen: false, protected: false, x11: false, workspace: 0, minimized: false, maximized: false, sticky: false, urgent: false, space: space.map(|s| SpaceId::new(s).unwrap()) }
     }
 
     fn output(space: Option<&str>) -> OutputInfo {
@@ -1897,6 +2094,14 @@ mod tests {
         for (request, json) in [
             (Request::CreateSpace { width: 1280, height: 800 }, serde_json::json!({"id": 1, "op": "create_space", "width": 1280, "height": 800})),
             (Request::DestroySpace { space: space() }, serde_json::json!({"id": 1, "op": "destroy_space", "space": "space-1"})),
+            (Request::ControlSpace { space: space(), control: SpaceControl::Paused, view: None }, serde_json::json!({"id": 1, "op": "control_space", "space": "space-1", "control": "paused"})),
+            (
+                Request::ControlSpace { space: space(), control: SpaceControl::Person, view: Some(SpaceViewRect { namespace: SPACE_VIEW_NAMESPACE.into(), x: 8, y: 40, width: 384, height: 240 }) },
+                serde_json::json!({"id": 1, "op": "control_space", "space": "space-1", "control": "person", "view": {"namespace": "exponential-shell:space-view", "x": 8, "y": 40, "width": 384, "height": 240}}),
+            ),
+            (Request::ControlSpace { space: space(), control: SpaceControl::Agent, view: None }, serde_json::json!({"id": 1, "op": "control_space", "space": "space-1", "control": "agent"})),
+            (Request::ParkSession { session: Some(SessionId::new("run-1").unwrap()), parked: Some(true) }, serde_json::json!({"id": 1, "op": "park_session", "session": "run-1", "parked": true})),
+            (Request::ParkSession { session: None, parked: None }, serde_json::json!({"id": 1, "op": "park_session"})),
             (Request::ListSpaces, serde_json::json!({"id": 1, "op": "list_spaces"})),
             (Request::Launch { argv: vec!["foot".into()], env: Default::default(), cwd: None }, serde_json::json!({"id": 1, "op": "launch", "argv": ["foot"]})),
             (
@@ -1909,9 +2114,22 @@ mod tests {
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
             assert_eq!(serde_json::from_value::<Call>(json).unwrap(), call);
         }
-        let info = SpaceInfo { id: space(), session_id: SessionId::new("run-1").unwrap(), output: "space-1".into(), width: 1280, height: 800, wayland_display: "/run/user/1000/exponential-desktop/wayland-1.spaces/space-1/wayland-0".into() };
+        let mut info = SpaceInfo { id: space(), session_id: SessionId::new("run-1").unwrap(), output: "space-1".into(), width: 1280, height: 800, wayland_display: "/run/user/1000/exponential-desktop/wayland-1.spaces/space-1/wayland-0".into(), control: SpaceControl::Agent };
+        assert_eq!(serde_json::from_value::<SpaceInfo>(serde_json::to_value(&info).unwrap()).unwrap(), info);
+        info.control = SpaceControl::Person;
+        assert_eq!(serde_json::to_value(&info).unwrap()["control"], "person");
         assert_eq!(serde_json::from_value::<SpaceInfo>(serde_json::to_value(&info).unwrap()).unwrap(), info);
         assert_eq!(serde_json::to_value(Launched { pid: 7 }).unwrap(), serde_json::json!({"pid": 7}));
+    }
+
+    /// #EDE-266: an older compositor's `SpaceInfo` has no `control`: its agent drives it.
+    #[test]
+    fn space_info_without_control_is_the_agents() {
+        let old = serde_json::json!({"id": "space-1", "session_id": "run-1", "output": "space-1", "width": 640, "height": 480, "wayland_display": "/run/x/wayland-0"});
+        assert_eq!(serde_json::from_value::<SpaceInfo>(old).unwrap().control, SpaceControl::Agent);
+        for (control, wire) in [(SpaceControl::Agent, "agent"), (SpaceControl::Paused, "paused"), (SpaceControl::Person, "person")] {
+            assert_eq!(serde_json::to_value(control).unwrap(), wire);
+        }
     }
 
     /// `pick_region`, its modes and its answer on the wire; `null` = cancelled.
@@ -2164,6 +2382,9 @@ mod tests {
             (Request::MinimizeWindow { window: w() }, false),
             (Request::RestoreWindow { window: w() }, false),
             (Request::ToggleDesktop, false),
+            (Request::WindowAction { window: w(), action: WindowAction::Above }, false),
+            (Request::ListKeyboardLayouts, false),
+            (Request::SetKeyboardLayout { index: 1 }, false),
             (Request::Capture { target: CaptureTarget::Output { name: "space-1".into() }, since: None }, true),
             (Request::Capture { target: CaptureTarget::Space { space: space() }, since: Some(3) }, true),
             (Request::Capture { target: CaptureTarget::Window { window: w() }, since: None }, false),
@@ -2194,6 +2415,8 @@ mod tests {
             (Request::LaunchToken, false),
             (Request::CreateSpace { width: 1280, height: 800 }, true),
             (Request::DestroySpace { space: space() }, true),
+            (Request::ControlSpace { space: space(), control: SpaceControl::Paused, view: None }, false),
+            (Request::ParkSession { session: None, parked: None }, false),
             (Request::ListSpaces, true),
             (Request::Launch { argv: vec!["foot".into()], env: Default::default(), cwd: None }, true),
             (Request::SpaceOfProcess { pid: 42 }, false),
@@ -2208,11 +2431,13 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 44, "one row per variant at least");
+        assert_eq!(seen.len(), 49, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
         assert_eq!(Request::DestroySpace { space: space() }.capability(), Some(Capability::System));
+        assert_eq!(Request::ControlSpace { space: space(), control: SpaceControl::Person, view: None }.capability(), Some(Capability::System), "#EDE-266: the person's hand, the shell's");
+        assert_eq!(Request::ParkSession { session: None, parked: None }.capability(), Some(Capability::System), "#EDE-272: the person's Stop, the shell's");
         assert_eq!(Request::ListSpaces.capability(), Some(Capability::System));
         assert_eq!(Request::SpaceOfProcess { pid: 42 }.capability(), None, "#EDE-172: any grant");
         // #EXP-1514: any person-scope grant asks it, as `list_windows`.
@@ -2234,6 +2459,9 @@ mod tests {
             Request::MinimizeWindow { .. } => "minimize_window",
             Request::RestoreWindow { .. } => "restore_window",
             Request::ToggleDesktop => "toggle_desktop",
+            Request::WindowAction { .. } => "window_action",
+            Request::ListKeyboardLayouts => "list_keyboard_layouts",
+            Request::SetKeyboardLayout { .. } => "set_keyboard_layout",
             Request::Capture { .. } => "capture",
             Request::PickRegion { .. } => "pick_region",
             Request::Input { .. } => "input",
@@ -2261,6 +2489,8 @@ mod tests {
             Request::LaunchToken => "launch_token",
             Request::CreateSpace { .. } => "create_space",
             Request::DestroySpace { .. } => "destroy_space",
+            Request::ControlSpace { .. } => "control_space",
+            Request::ParkSession { .. } => "park_session",
             Request::ListSpaces => "list_spaces",
             Request::Launch { .. } => "launch",
             Request::SpaceOfProcess { .. } => "space_of_process",
@@ -2512,6 +2742,9 @@ mod tests {
             Request::MinimizeWindow { window: w() },
             Request::RestoreWindow { window: w() },
             Request::ToggleDesktop,
+            Request::WindowAction { window: w(), action: WindowAction::Move },
+            Request::ListKeyboardLayouts,
+            Request::SetKeyboardLayout { index: 0 },
             Request::Capture { target: CaptureTarget::Output { name: "o".into() }, since: None },
             Request::PickRegion { mode: PickMode::Point },
             Request::Input { event: InputEvent::Key { key: 30, pressed: true }, bindings: false },
@@ -2542,6 +2775,8 @@ mod tests {
             Request::LaunchToken,
             Request::CreateSpace { width: 1, height: 1 },
             Request::DestroySpace { space: space() },
+            Request::ControlSpace { space: space(), control: SpaceControl::Agent, view: None },
+            Request::ParkSession { session: None, parked: None },
             Request::ListSpaces,
             Request::Launch { argv: vec![], env: Default::default(), cwd: None },
             Request::SpaceOfProcess { pid: 1 },
@@ -2556,7 +2791,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 44, "every op has a row");
+        assert_eq!(seen.len(), 49, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

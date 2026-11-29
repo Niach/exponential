@@ -22,6 +22,8 @@ import {
   selectPullRequestCheckSchema,
   selectCiRunSchema,
   selectCiJobSchema,
+  selectMergeTrainSchema,
+  selectMergeTrainEventSchema,
   selectSyncedPullRequestIssueSchema,
   selectAttachmentSchema,
   selectCommentSchema,
@@ -39,6 +41,7 @@ import {
   selectNotificationSchema,
   selectSidebarLayoutSchema,
   selectBoardSchema,
+  selectSyncedRepositorySchema,
   selectUserSchema,
   selectTeamInviteSchema,
   selectTeamMemberSchema,
@@ -464,6 +467,38 @@ export const ciRunCollection = createCollection(
     id: `ci_runs`,
     shapeOptions: shapeOptions(`/api/shapes/ci-runs`),
     schema: selectCiRunSchema,
+    getKey: (item) => item.id,
+  })
+)
+
+// #EXP-2171: the team's repositories (the 34th shape: the sidebar's item
+// kind, the repo page by slug); the server's columns stay behind its
+// allowlist.
+export const repositoryCollection = createCollection(
+  electricCollectionOptions({
+    id: `repositories`,
+    shapeOptions: shapeOptions(`/api/shapes/repositories`),
+    schema: selectSyncedRepositorySchema,
+    getKey: (item) => item.id,
+  })
+)
+
+// #EXP-2214: the merge queue's runs (what is being tested, on which base
+// commit) and its history (Landed, Sent back): the CI page's Merge queue tab.
+export const mergeTrainCollection = createCollection(
+  electricCollectionOptions({
+    id: `merge_trains`,
+    shapeOptions: shapeOptions(`/api/shapes/merge-trains`),
+    schema: selectMergeTrainSchema,
+    getKey: (item) => item.id,
+  })
+)
+
+export const mergeTrainEventCollection = createCollection(
+  electricCollectionOptions({
+    id: `merge_train_events`,
+    shapeOptions: shapeOptions(`/api/shapes/merge-train-events`),
+    schema: selectMergeTrainEventSchema,
     getKey: (item) => item.id,
   })
 )

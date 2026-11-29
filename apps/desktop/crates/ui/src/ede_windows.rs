@@ -64,6 +64,7 @@ pub(crate) fn window_key(screen: &Screen, chat_root: impl Fn(&str) -> Option<Str
         Screen::Agent { agent_id } => format!("agent:{agent_id}"),
         Screen::Device { device_id } => format!("device:{device_id}"),
         Screen::DeviceSettings { device_id } => format!("device-settings:{device_id}"),
+        Screen::Repository { repository_id } => format!("repository:{repository_id}"),
         // An app's run view and its editor are one page (one tab before).
         Screen::AppRun { app } | Screen::App { app } => format!("app:{app}"),
         Screen::IssueDraft { draft_id, .. } => format!("draft:{draft_id}"),
@@ -73,6 +74,7 @@ pub(crate) fn window_key(screen: &Screen, chat_root: impl Fn(&str) -> Option<Str
         Screen::NeedsYou => "needs-you".into(),
         Screen::Chats => "chats".into(),
         Screen::Drafts => "drafts".into(),
+        Screen::Ci => "ci-page".into(),
         Screen::Settings => "settings".into(),
         Screen::Files => "files".into(),
         Screen::SourceControl => "source-control".into(),
@@ -85,6 +87,7 @@ fn new_item_word(kind: NewItemKind) -> &'static str {
         NewItemKind::Board => "board",
         NewItemKind::Agent => "agent",
         NewItemKind::App => "app",
+        NewItemKind::Repository => "repository",
     }
 }
 
@@ -103,6 +106,7 @@ pub(crate) fn screen_of_key(key: &str) -> Option<Screen> {
         // `device:` = this device.
         "device" => Some(Screen::Device { device_id: id }),
         "device-settings" => Some(Screen::DeviceSettings { device_id: id }),
+        "repository" => with_id(Screen::Repository { repository_id: id.clone() }),
         // The run view: reopening the editor would start its live session.
         "app" => with_id(Screen::AppRun { app: id.clone() }),
         "draft" => with_id(Screen::IssueDraft { draft_id: id.clone(), board_id: String::new(), status_id: None }),
@@ -111,6 +115,7 @@ pub(crate) fn screen_of_key(key: &str) -> Option<Screen> {
         "needs-you" => Some(Screen::NeedsYou),
         "chats" => Some(Screen::Chats),
         "drafts" => Some(Screen::Drafts),
+        "ci-page" => Some(Screen::Ci),
         "settings" => Some(Screen::Settings),
         "files" => Some(Screen::Files),
         "source-control" => Some(Screen::SourceControl),
@@ -129,6 +134,7 @@ pub(crate) fn kind_and_icon(screen: &Screen) -> (&'static str, &'static str) {
         Screen::Agent { .. } => ("agent", "settings-agents"),
         Screen::Device { .. } => ("device", "nav-devices"),
         Screen::DeviceSettings { .. } => ("device-settings", "nav-settings"),
+        Screen::Repository { .. } => ("repository", "action-repository"),
         Screen::AppRun { .. } | Screen::App { .. } => ("app", "nav-apps"),
         Screen::IssueDraft { .. } => ("draft", "nav-create-issue"),
         Screen::NewItem { .. } => ("new", "ui-add"),
@@ -137,6 +143,7 @@ pub(crate) fn kind_and_icon(screen: &Screen) -> (&'static str, &'static str) {
         Screen::NeedsYou => ("needs-you", "nav-needs-you"),
         Screen::Chats => ("chats", "nav-chats"),
         Screen::Drafts => ("drafts", "nav-drafts"),
+        Screen::Ci => ("ci-page", "nav-ci"),
         Screen::Settings => ("settings", "nav-settings"),
         Screen::Files => ("files", "nav-files"),
         Screen::SourceControl => ("source-control", "nav-source-control"),
@@ -205,6 +212,30 @@ struct PageWindows {
 
 impl Global for PageWindows {}
 
+/// #EDE-275: the settings section a link asked for (System Settings'
+/// Exponential tiles open `~/settings/<section>`), handed to the window that
+/// shows Settings: this one, the one holding it, or the one opened for it.
+#[derive(Default)]
+struct SettingsSectionHandoff(Option<crate::settings::SettingsSection>);
+
+impl Global for SettingsSectionHandoff {}
+
+/// A link's settings section, for the window that will show Settings.
+pub(crate) fn hand_settings_section(section: crate::settings::SettingsSection, cx: &mut App) {
+    cx.set_global(SettingsSectionHandoff(Some(section)));
+}
+
+/// `window` shows Settings: it takes the section a link handed over.
+pub(crate) fn take_settings_section(window: &mut Window, cx: &mut App) {
+    let shows = shown(window.window_handle().window_id(), cx) == Some(Screen::Settings);
+    if !shows {
+        return;
+    }
+    if let Some(section) = cx.default_global::<SettingsSectionHandoff>().0.take() {
+        crate::sidebar::select_settings_section(window, cx, section);
+    }
+}
+
 /// The holder's windows as the bus hands them out.
 pub fn window_board() -> Arc<WindowBoard> {
     static BOARD: OnceLock<Arc<WindowBoard>> = OnceLock::new();
@@ -259,6 +290,7 @@ pub(crate) fn register(window: &mut Window, cx: &mut App) {
         }
         if let Some(screen) = page.screen {
             navigation::navigate_from_rail(window, cx, screen);
+            take_settings_section(window, cx);
         }
         let handle = window.window_handle();
         cx.defer(move |cx| {
@@ -381,6 +413,7 @@ pub(crate) fn route(window: &Window, screen: &Screen, cx: &mut App) -> bool {
                     // The same page, maybe another state of it (a session
                     // of the chat, the app's editor): a move in its window.
                     navigation::navigate(window, cx, landing);
+                    take_settings_section(window, cx);
                     window.activate_window();
                 });
                 // A window opened for this navigation is not needed.
@@ -419,6 +452,27 @@ pub(crate) fn open_from_bus(link: Option<String>, cx: &mut App) {
         }
         (None, None) => open_page(None, None, None, Vec::new(), cx),
     }
+}
+
+/// #EDE-258: the bus's `page {key}` (the start menu's rows): the window
+/// holding the page `key` comes forward, else a window opens for it.
+/// `false` = the key names no page.
+pub(crate) fn open_key(key: &str, cx: &mut App) -> bool {
+    let Some(screen) = screen_of_key(key) else { return false };
+    let holding = cx.try_global::<PageWindows>().and_then(|windows| {
+        let (id, _) = windows.meta.iter().find(|(_, meta)| meta.key == key)?;
+        windows.order.iter().find(|handle| handle.window_id() == *id).copied()
+    });
+    match holding {
+        Some(window) => {
+            let _ = window.update(cx, |_, window, _| window.activate_window());
+        }
+        // #EDE-239: a page whose window is on its way opens once (two
+        // presses on the Assistant before it is up are one window).
+        None if cx.try_global::<PageWindows>().is_some_and(|windows| windows.pending.iter().any(|page| page.screen.as_ref() == Some(&screen))) => {}
+        None => open_page(Some(screen), None, None, Vec::new(), cx),
+    }
+    true
 }
 
 /// `Shell`'s render in eDE mode: the window's title is its page's, and
@@ -564,6 +618,7 @@ mod tests {
             Screen::NeedsYou,
             Screen::Chats,
             Screen::Drafts,
+            Screen::Ci,
             Screen::Settings,
         ] {
             let key = window_key(&screen, no_chat).unwrap();
@@ -612,6 +667,7 @@ mod tests {
             Screen::NeedsYou,
             Screen::Chats,
             Screen::Drafts,
+            Screen::Ci,
             Screen::Settings,
             Screen::Files,
             Screen::SourceControl,

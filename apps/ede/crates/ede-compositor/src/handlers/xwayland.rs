@@ -33,7 +33,7 @@ use smithay::{
         xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
     },
     xwayland::{
-        xwm::{Reorder, ResizeEdge as X11ResizeEdge, XwmId},
+        xwm::{Reorder, ResizeEdge as X11ResizeEdge, WmWindowProperty, XwmId},
         X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler,
     },
 };
@@ -68,11 +68,16 @@ pub(crate) struct PersonX11 {
     /// The compositor's tag in the cookie files' names (its socket's).
     tag: Option<String>,
     /// One cookie for the compositor's life, every server's.
-    cookie: Option<[u8; 16]>,
+    pub(crate) cookie: Option<[u8; 16]>,
     /// The deaths in a row.
     deaths: u32,
     /// When the server that runs now became ready.
     ready_at: Option<Instant>,
+    /// Its Wayland client: its client scale is the X11 scale (#EDE-250).
+    pub(crate) client: Option<smithay::reexports::wayland_server::Client>,
+    /// The scale X11 apps were last told (XSETTINGS, resources); `None` =
+    /// not yet, on this server.
+    pub(crate) told_scale: Option<f64>,
 }
 
 impl Drop for PersonX11 {
@@ -144,6 +149,13 @@ impl Ede {
                 tracing::error!("{}: {e}", xauthority.display());
             }
         }
+        self.person_x11.client = Some(client.clone());
+        self.person_x11.told_scale = None;
+        // #EDE-250: X11 coordinates are pixels of the most scaled output
+        // from its first connection on.
+        if let Some(data) = client.get_data::<smithay::xwayland::XWaylandClientData>() {
+            data.compositor_state.set_client_scale(self.person_x11_scale());
+        }
         let inserted = self.loop_handle.insert_source(xwayland, move |event, _, state| match event {
             XWaylandEvent::Ready { x11_socket, display_number } => {
                 match X11Wm::start_wm(state.loop_handle.clone(), &state.display_handle, x11_socket, client.clone()) {
@@ -154,6 +166,7 @@ impl Ede {
                         state.person_x11.ready_at = Some(Instant::now());
                         // What the person copied while it was not there.
                         state.xwm_selection_now(DeskId::PERSON);
+                        state.update_x11_scale();
                     }
                     Err(e) => tracing::error!("X11 window manager failed: {e}"),
                 }
@@ -227,6 +240,8 @@ impl Ede {
         }
         self.xwm = None;
         let x11 = &mut self.person_x11;
+        x11.client = None;
+        x11.told_scale = None;
         if x11.ready_at.take().is_some_and(|at| at.elapsed() >= RAN_WELL) {
             x11.deaths = 0;
         }
@@ -299,6 +314,12 @@ impl Ede {
 
     fn x11_window(&self, surface: &X11Surface) -> Option<Window> {
         self.desk.space.elements().find(|w| w.x11_surface() == Some(surface)).cloned()
+    }
+
+    /// [`Self::x11_window`] on screen, parked on another workspace or
+    /// minimized.
+    fn any_x11_window(&self, surface: &X11Surface) -> Option<Window> {
+        self.all_windows().into_iter().find(|w| w.x11_surface() == Some(surface))
     }
 }
 
@@ -483,6 +504,28 @@ impl XwmHandler for Ede {
         if let Some(window) = self.x11_window(&surface) {
             if surface.is_override_redirect() {
                 self.desk.space.map_element(window, geometry.loc, false);
+            }
+        }
+    }
+
+    /// #EDE-255: `_NET_WM_STATE_DEMANDS_ATTENTION` set by the client.
+    fn demands_attention_request(&mut self, xwm: XwmId, surface: X11Surface) {
+        if !matches!(self.desk_of_xwm(xwm), XwmDesk::Person) {
+            return;
+        }
+        if let Some(w) = self.any_x11_window(&surface) {
+            self.mark_urgent(&w);
+        }
+    }
+
+    /// #EDE-255: WM_HINTS' UrgencyHint set (Muffin's `window-marked-urgent`).
+    fn property_notify(&mut self, xwm: XwmId, surface: X11Surface, property: WmWindowProperty) {
+        if property != WmWindowProperty::Hints || !matches!(self.desk_of_xwm(xwm), XwmDesk::Person) {
+            return;
+        }
+        if surface.hints().is_some_and(|h| h.urgent) {
+            if let Some(w) = self.any_x11_window(&surface) {
+                self.mark_urgent(&w);
             }
         }
     }

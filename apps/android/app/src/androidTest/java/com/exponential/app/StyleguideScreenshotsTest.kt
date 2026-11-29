@@ -41,11 +41,14 @@ import com.exponential.app.domain.AgentHome
 import com.exponential.app.domain.AppExport
 import com.exponential.app.domain.AppRecords
 import com.exponential.app.domain.Apps
+import com.exponential.app.domain.AgentComposerPrompt
 import com.exponential.app.domain.AgentSettings
 import com.exponential.app.domain.ComposerAgentRow
 import com.exponential.app.domain.ComposerMenu
 import com.exponential.app.domain.ComposerMenuRowId
 import com.exponential.app.domain.SessionScreen
+import com.exponential.app.domain.SidebarMenus
+import com.exponential.app.ui.repo.NEW_REPOSITORY_TEST_ID
 import com.exponential.app.domain.SessionTree
 import com.exponential.app.domain.ResultsTab
 import com.exponential.app.domain.SearchList
@@ -94,6 +97,8 @@ import com.exponential.app.ui.styleguide.CallPillSpecimenTestId
 import com.exponential.app.ui.styleguide.VoiceCallSpecimenScreen
 import com.exponential.app.ui.styleguide.VoiceCallSpecimenTestId
 import com.exponential.app.ui.styleguide.DeviceReadinessSpecimenScreen
+import com.exponential.app.ui.styleguide.CiPageSpecimenScreen
+import com.exponential.app.ui.styleguide.CiPageSpecimenTestId
 import com.exponential.app.ui.styleguide.CiRunSpecimenScreen
 import com.exponential.app.ui.styleguide.CiRunSpecimenTestId
 import com.exponential.app.ui.styleguide.RunnerSettingsSpecimenScreen
@@ -171,7 +176,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_issue-create · sg_search · sg_my-issues · sg_agents ·
  *   sg_chat · sg_composer-menu · sg_chat-issues ·
  *   sg_machine-settings · sg_chats ·
- *   sg_session-row · sg_pr-row · sg_pr-checks · sg_ci-run · sg_runner-settings ·
+ *   sg_session-row · sg_pr-row · sg_pr-checks · sg_ci-run · sg_ci · sg_runner-settings ·
  *   sg_settings-root · sg_settings-team ·
  *   sg_settings-account · sg_onboarding · sg_onboarding-create-team ·
  *   sg_invite-accept · sg_onboarding-invite ·
@@ -186,7 +191,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_app-record-undo · sg_app-csv-import · sg_app-settings-links · sg_app-settings-automations ·
  *   sg_app-events (#EXP-1850) ·
  *   sg_device-attention · sg_os-live-activity · sg_os-live-activity-island · sg_os-notification-actions ·
- *   sg_teams · sg_teams-menu · sg_assistant-tab · sg_app-run (VAPP-242) · sg_app · sg_chat-list · sg_phone-tab-bar · sg_chat-transcript ·
+ *   sg_teams · sg_teams-menu · sg_new-repository (#EXP-2171) · sg_assistant-tab · sg_app-run (VAPP-242) · sg_app · sg_chat-list · sg_phone-tab-bar · sg_chat-transcript ·
  *   sg_chat-menus · sg_chat-selection · sg_sealed-locked · sg_schedule-picker · sg_mention-pill · sg_app-consent ·
  *   sg_app-export · sg_app-import · sg_app-draft · sg_app-versions · sg_app-settings · sg_app-data · sg_voice-call · sg_call-controls · sg_call-pill · sg_settings-assistant · sg_device-readiness ·
  *   sg_session-synced-tail · sg_chat-results · sg_plan-page · sg_needs-you · sg_results-tab ·
@@ -278,6 +283,8 @@ class StyleguideScreenshotsTest {
             "sg_pr-checks",
             // #EXP-1804: THE CI run page + a device's CI runner section.
             "sg_ci-run", "sg_runner-settings",
+            // #EXP-2172: THE CI page (#EXP-2214 Merge queue tab over ci-page.json `scenario`).
+            "sg_ci",
             // #EXP-1617: the repo page's Runs tab + its CI settings section.
             "sg_repo-runs", "sg_repo-ci",
             // Session 58cb32df: the Chats pieces + the minutes schedule.
@@ -577,6 +584,23 @@ class StyleguideScreenshotsTest {
             flow.screenshot("sg_teams-menu")
             Espresso.pressBack()
             flow.waitForGone(hasTestTag("team-row-menu"), NAV_TIMEOUT)
+        }
+        // --- sg_new-repository (#EXP-2171, repo-page.json NEW › REPOSITORY): the
+        // first team row's + (THE New list) › Repository, on its preselected
+        // Host on Exponential tile; Back returns to the tree.
+        if (ScreenshotFlow.isShotWanted("sg_new-repository")) {
+            step("new-repository") {
+                openTeamPage()
+                composeRule.onAllNodes(hasContentDescription("${SidebarMenus.COPY.getValue("new")}, ", substring = true)).onFirst().performClick()
+                flow.waitFor(hasTestTag("team-menu-new-repository"), NAV_TIMEOUT)
+                composeRule.onNode(hasTestTag("team-menu-new-repository")).performClick()
+                flow.waitFor(hasTestTag(NEW_REPOSITORY_TEST_ID), NAV_TIMEOUT)
+                flow.waitFor(hasTestTag("new-repo-create"), NAV_TIMEOUT)
+                flow.settle(longer = true)
+                flow.screenshot("sg_new-repository")
+                composeRule.onNode(hasContentDescription("Back")).performClick()
+                flow.waitForGone(hasTestTag(NEW_REPOSITORY_TEST_ID), NAV_TIMEOUT)
+            }
         }
         step("assistant-tab") {
             composeRule.onNode(hasTestTag(Chats.TestIds.TAB_ASSISTANT)).performClick()
@@ -922,10 +946,18 @@ class StyleguideScreenshotsTest {
         step("chat") {
             openNewChat()
             flow.waitFor(hasTestTag("agent-composer"), NAV_TIMEOUT)
-            // EXP-827: the submit is the round send glyph, so its contract label
-            // ("Start chat") is its NAME — still the proof that the composer
-            // resolved its subject.
-            flow.waitFor(hasContentDescription("Start chat"), NAV_TIMEOUT)
+            // S-3 (composer-home.json `agentRow`, iOS parity): the agent row
+            // stands over the card with the viewer's Assistant preselected:
+            // that is sg_chat. EXP-827: the submit is the round send glyph, so
+            // its contract label (an agent's "Send") is its NAME, the proof
+            // the composer resolved its recipient ("Start chat" is the
+            // Temporary session's, checked below).
+            flow.waitFor(
+                hasTestTag(ComposerAgentRow.TEST_ID_LABEL) and
+                    hasText(ComposerAgentRow.COPY_TO.replace("{name}", AgentSettings.Assistant.NAME)),
+                SYNC_TIMEOUT,
+            )
+            flow.waitFor(hasContentDescription(AgentComposerPrompt.AGENT_SUBMIT), NAV_TIMEOUT)
             // The machine pool resolves after the page; the options pills are
             // the demo machine's, so the shot must not precede them.
             flow.waitForGone(hasText("No desktop online", substring = true), NETWORK_TIMEOUT)
@@ -996,6 +1028,8 @@ class StyleguideScreenshotsTest {
                 hasTestTag(ComposerAgentRow.TEST_ID_LABEL) and hasText(ComposerAgentRow.COPY_TEMPORARY),
                 NAV_TIMEOUT,
             )
+            // The submit label proves the composer resolved its subject (a chat).
+            flow.waitFor(hasContentDescription(AgentComposerPrompt.submitTitle(AgentComposerPrompt.Subject.None)), NAV_TIMEOUT)
             flow.waitForGone(hasText("No desktop online", substring = true), NETWORK_TIMEOUT)
             composeRule.onNode(hasTestTag(ComposerMenu.PLUS_TEST_ID)).performClick()
             flow.waitFor(hasTestTag(ComposerMenu.MENU_TEST_ID), NAV_TIMEOUT)
@@ -1044,11 +1078,11 @@ class StyleguideScreenshotsTest {
             check(chipLefts == chipLefts.sorted()) { "chips out of pick order: $CHAT_ISSUE_IDENTS" }
             flow.settle()
             flow.screenshot("sg_chat-issues")
-            // A tab now (Back would leave the app): the Team tab's Devices row
-            // returns.
-            openDevices()
+            // New › Chat PUSHED the page over the tab, which shows no bar:
+            // Back returns to the tab (nothing was sent).
+            backToTabs()
             flow.waitForGone(hasTestTag("agent-page"), NAV_TIMEOUT)
-            flow.waitFor(hasText(DEMO_DEVICE_NAME, substring = true), SYNC_TIMEOUT)
+            flow.waitFor(hasTestTag(Chats.TestIds.TAB_MORE), NAV_TIMEOUT)
             flow.settle(longer = true)
         }
 
@@ -1321,7 +1355,9 @@ class StyleguideScreenshotsTest {
                 flow.waitForGone(hasTestTag("app-menu-sheet"), NAV_TIMEOUT)
                 composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Versions))).performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.VERSIONS), NAV_TIMEOUT)
-                flow.waitFor(hasText("Migrating records", substring = true), SYNC_TIMEOUT)
+                // #EXP-2222: the seeded sweep is pinned (`migration_pinned`):
+                // the watchdog never supersedes it, so the line is always there.
+                flow.waitFor(hasText(Apps.Copy.MIGRATING, substring = true), SYNC_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_app-versions-sweep")
                 composeRule.onAllNodes(hasTestTag(Apps.TestIds.VERSION_PREVIEW))[0].performClick()
@@ -2004,9 +2040,15 @@ class StyleguideScreenshotsTest {
         flow.screenshot("sg_ci-run")
         show(RunnerSettingsSpecimenTestId) { RunnerSettingsSpecimenScreen() }
         flow.screenshot("sg_runner-settings")
+        // --- sg_ci (#EXP-2172, ci-page.json): THE CI page over the fixture's
+        // `scenario` (#EXP-2214: its Merge queue tab, the one it opens on),
+        // the genUI tree web builds (CiPageView).
+        show(CiPageSpecimenTestId) { CiPageSpecimenScreen() }
+        flow.screenshot("sg_ci")
 
         // --- sg_repo-runs · sg_repo-ci (#EXP-1617, repo-ci.json): the repo
-        // page's Runs tab over runRows[0] (phone Rows) and the Settings tab's
+        // page's Runs tab (#EXP-2214: the CI page's Merge queue of acme/engine,
+        // ci-page-view.json `repositoryId` cases) and the Settings tab's
         // CI section of a GitHub repo over the same runs (RepoCi specimen).
         show(RepoRunsSpecimenTestId) { RepoRunsSpecimenScreen() }
         flow.screenshot("sg_repo-runs")
@@ -2198,10 +2240,12 @@ class StyleguideScreenshotsTest {
         flow.waitFor(hasTestTag(AgentHome.HOME_TEST_ID), NAV_TIMEOUT)
     }
 
+    /** #EXP-2171: More (the last tab) › Settings. */
     private fun openSettingsRoot() {
-        composeRule.onNode(hasTestTag(Chats.TestIds.TAB_SETTINGS)).performClick()
-        flow.settle()
-        if (!flow.exists(hasTestTag("settings-tab"))) composeRule.onNode(hasTestTag(Chats.TestIds.TAB_SETTINGS)).performClick()
+        val row = hasTestTag("${Chats.TestIds.MORE_MENU_ROW}-settings")
+        composeRule.onNode(hasTestTag(Chats.TestIds.TAB_MORE)).performClick()
+        flow.waitFor(row, NAV_TIMEOUT)
+        composeRule.onNode(row).performClick()
         flow.waitFor(hasTestTag("settings-tab"), NAV_TIMEOUT)
     }
 
@@ -2444,11 +2488,12 @@ class StyleguideScreenshotsTest {
         flow.settle()
     }
 
-    /** #EXP-2109: Devices = a Settings row, pushed. */
+    /** #EXP-2171: Devices = More › Devices. */
     private fun openDevices() {
-        openSettingsRoot()
-        composeRule.onAllNodes(hasTestTag("settings-${SettingsNav.DEVICES}")).onFirst().performScrollTo()
-            .performSemanticsAction(SemanticsActions.OnClick)
+        val row = hasTestTag("${Chats.TestIds.MORE_MENU_ROW}-devices")
+        composeRule.onNode(hasTestTag(Chats.TestIds.TAB_MORE)).performClick()
+        flow.waitFor(row, NAV_TIMEOUT)
+        composeRule.onNode(row).performClick()
         flow.waitFor(hasText(Chats.Copy.HEADERS.getValue("devices")), NAV_TIMEOUT)
     }
 }

@@ -593,6 +593,12 @@ fn quit_engine_wait(
 /// that clock starts.
 pub fn install_quit_hook(cx: &mut App) {
     cx.on_app_quit(|cx| {
+        // #EXP-2174: running CI jobs are cut and handed back to the server
+        // (queued again once) before the app goes.
+        if ci_runner::running() > 0 {
+            let left = ci_runner::stop_all(crate::ci_runner_host::STOP_WAIT);
+            log::info!("[ui] quit: CI jobs handed back ({left} still stopping)");
+        }
         // EXP-746: an ACP run's agent is OUR child, not a PTY's — nothing
         // SIGHUPs it when we go. Suspend every engine first so the child dies
         // with us and the end sequence has the quit window to land in.
@@ -930,7 +936,9 @@ pub fn build_coding_deps(cx: &mut App) -> Option<CodingDeps> {
         worktrees: Arc::new(coding::GitWorktrees),
         codex_sessions_root: None,
         claude_projects_root: None,
-        device_id: Some(steer::persistent_device_id(&data_dir)),
+        // #PERF-21: the cached id (the file read sat on every pickup step's
+        // main-thread share).
+        device_id: Some(if cx.has_global::<AuthContext>() { queries::own_device_id(cx) } else { steer::persistent_device_id(&data_dir) }),
         // EXP-746: the engine runs its session on the steer runtime, so no
         // runtime means no ACP host — decided at prepare time.
         acp_available: crate::steer_wiring::runtime(cx).is_some(),
@@ -1335,6 +1343,7 @@ impl StartCodingControl {
             board_name: board.name.clone(),
             board_slug: board.slug.clone().unwrap_or_default(),
             repository_id: board.repository_id.clone(),
+            team_repository_count: Store::global(cx).collections().repositories_in_team(&board.team_id, cx).len(),
         })
     }
 

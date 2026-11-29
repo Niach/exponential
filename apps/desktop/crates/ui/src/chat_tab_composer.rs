@@ -145,7 +145,7 @@ fn limits_preview(limits: &coding::AccountLimits) -> Value {
             json!({
                 "id": format!("limit_{index}"),
                 "component": "Box",
-                "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 5.25, "width": "100%"},
+                "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 0.375 * theme::REM_PX, "width": "100%"},
                 "children": [
                     {"id": format!("limit_{index}_label"), "component": "Text", "props": {"text": label, "variant": "muted", "lines": 1}, "style": {"width": 28, "flexShrink": 0, "fontSize": 10}},
                     {"id": format!("limit_{index}_bar"), "component": "Progress", "props": {"value": (used.clamp(0., 1.) * 100.).round(), "tone": tone}, "style": {"flexGrow": 1, "minWidth": 0}},
@@ -153,7 +153,7 @@ fn limits_preview(limits: &coding::AccountLimits) -> Value {
             })
         })
         .collect();
-    json!({"root": {"id": "limits", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 3.5, "width": "100%"}, "children": rows}, "data": {}})
+    json!({"root": {"id": "limits", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 0.25 * theme::REM_PX, "width": "100%"}, "children": rows}, "data": {}})
 }
 
 /// #EDE-65 lane T: the draft state behind the drawn Composer takes `text`
@@ -1422,8 +1422,13 @@ thread_local! {
 fn implement_issue_items(team_id: &str, cx: &App) -> Vec<ChatPlusItem> {
     type Key = (String, gpui::EntityId, [u64; 5]);
     thread_local! {
-        static MEMO: std::cell::RefCell<Option<(Key, Vec<ChatPlusItem>)>> = const { std::cell::RefCell::new(None) };
+        static MEMO: std::cell::RefCell<Option<(Key, std::time::Instant, Vec<ChatPlusItem>)>> = const { std::cell::RefCell::new(None) };
     }
+    /// #PERF-22: a busy team writes PRs (their checks) every few seconds,
+    /// and each write re-listed every open issue in every open composer's
+    /// frame: an issues write re-lists at once, a status, board or PR write
+    /// at most this often (a picker's PR marks a few seconds old are fine).
+    const RELIST_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
     let Some(store) = sync::Store::try_global(cx) else { return Vec::new() };
     let c = store.collections();
     let key: Key = (
@@ -1437,7 +1442,13 @@ fn implement_issue_items(team_id: &str, cx: &App) -> Vec<ChatPlusItem> {
             c.pull_request_issues.read(cx).revision(),
         ],
     );
-    if let Some(items) = MEMO.with(|memo| memo.borrow().as_ref().filter(|(at, _)| *at == key).map(|(_, items)| items.clone())) {
+    let hit = MEMO.with(|memo| {
+        memo.borrow()
+            .as_ref()
+            .filter(|(at, listed, _)| *at == key || (at.0 == key.0 && at.1 == key.1 && at.2[0] == key.2[0] && listed.elapsed() < RELIST_EVERY))
+            .map(|(_, _, items)| items.clone())
+    });
+    if let Some(items) = hit {
         return items;
     }
     let items: Vec<ChatPlusItem> = crate::picker::issue_picker::snapshot_rows(cx, team_id, &Default::default())
@@ -1447,7 +1458,7 @@ fn implement_issue_items(team_id: &str, cx: &App) -> Vec<ChatPlusItem> {
             ChatPlusItem { label: row.title, value: row.identifier.clone(), identifier: Some(row.identifier), icon: Some(icon.into()), icon_color: Some(format!("$color.{}", tone_token(tone))), ..Default::default() }
         })
         .collect();
-    MEMO.with(|memo| *memo.borrow_mut() = Some((key, items.clone())));
+    MEMO.with(|memo| *memo.borrow_mut() = Some((key, std::time::Instant::now(), items.clone())));
     items
 }
 

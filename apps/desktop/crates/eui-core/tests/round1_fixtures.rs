@@ -170,7 +170,7 @@ fn style_conditions_every_case_flattens_like_resolve_conditions() {
 fn code_tokens_every_case_tokenizes_like_the_reference() {
     let file = fixture("code-tokens.json");
     let cases = file["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 23);
+    assert_eq!(cases.len(), 36, "#EXP-2224: + go … diff (13)");
     let mut languages = std::collections::HashSet::new();
     for c in cases {
         let name = c["name"].as_str().unwrap();

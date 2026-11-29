@@ -6,6 +6,9 @@
 //!   query is typed) over the `body`: a `list` of `item` rows (`icon`,
 //!   mono `identifier`, `label`, the picked row's `check`) at most
 //!   `maxRows` tall, scrolling, under a bottom `fade` while rows sit below.
+//!   #EXP-2224: rows match FUZZILY (`text_highlight::fuzzy_ranges`, label
+//!   or identifier) and the label marks its matched characters (Text
+//!   `runs`, `mark: highlight`), also when the host filters.
 //!   The HIGHLIGHTED row (`selected` state) is core state: the field's
 //!   arrows move it (no wrap), Enter or Tab picks it, a hover moves it,
 //!   typing puts it back on the top row.
@@ -31,6 +34,31 @@ pub const SEARCH_LIST_ROWS: usize = 8;
 pub fn search_matches(label: &str, identifier: &str, query: &str) -> bool {
     let needle = query.trim().to_lowercase();
     needle.is_empty() || label.to_lowercase().contains(&needle) || identifier.to_lowercase().contains(&needle)
+}
+
+/// #EXP-2224 (`fixtures/search-match.json`): does a SearchList row match
+/// the query FUZZILY (label or identifier)?
+pub fn search_matches_fuzzy(label: &str, identifier: &str, query: &str) -> bool {
+    crate::text_highlight::fuzzy_ranges(label, query).is_some() || (!identifier.is_empty() && crate::text_highlight::fuzzy_ranges(identifier, query).is_some())
+}
+
+/// #EXP-2224: a SearchList label's Text runs with its fuzzy marks
+/// (`mark: highlight`), `None` = no marks (plain text).
+pub fn search_label_runs(label: &str, query: &str) -> Option<Value> {
+    let ranges = crate::text_highlight::fuzzy_ranges(label, query).filter(|r| !r.is_empty())?;
+    let mut runs = Vec::new();
+    let mut at = 0;
+    for r in ranges {
+        if r.start > at {
+            runs.push(json!({"text": &label[at..r.start]}));
+        }
+        runs.push(json!({"text": &label[r.clone()], "mark": "highlight"}));
+        at = r.end;
+    }
+    if at < label.len() {
+        runs.push(json!({"text": &label[at..]}));
+    }
+    Some(Value::Array(runs))
 }
 
 /// The scroll offset that keeps row `active` (fixed `row` px rows) inside a
@@ -114,7 +142,7 @@ impl Builder<'_, '_> {
         let shown: Vec<(usize, &Value)> = items
             .iter()
             .enumerate()
-            .filter(|(_, it)| host_filters || search_matches(&it.get("label").map(js).unwrap_or_default(), &it.get("identifier").map(js).unwrap_or_default(), &query))
+            .filter(|(_, it)| host_filters || search_matches_fuzzy(&it.get("label").map(js).unwrap_or_default(), &it.get("identifier").map(js).unwrap_or_default(), &query))
             .collect();
         let max_rows = Self::max_rows(&owner.props);
         let show_count = owner.props.get("showCount").and_then(Value::as_bool).unwrap_or(true) && !query.trim().is_empty();
@@ -143,7 +171,11 @@ impl Builder<'_, '_> {
             if let Some(identifier) = item.get("identifier").map(js).filter(|s| !s.is_empty()) {
                 self.part_in(row, &owner, "identifier", "Text", NodeKind::Leaf, json!({"flexShrink": 0}), json!({"text": identifier, "lines": 1}), &suffix);
             }
-            self.part_in(row, &owner, "label", "Text", NodeKind::Leaf, json!({"flexGrow": 1, "flexShrink": 1, "minWidth": 0}), json!({"text": label, "lines": 1}), &suffix);
+            let mut label_props = json!({"text": label, "lines": 1});
+            if let Some(runs) = search_label_runs(&label, &query) {
+                label_props["runs"] = runs;
+            }
+            self.part_in(row, &owner, "label", "Text", NodeKind::Leaf, json!({"flexGrow": 1, "flexShrink": 1, "minWidth": 0}), label_props, &suffix);
             if !picked.is_empty() && value == picked {
                 self.icon_part(row, &owner, "check", "SearchList.check", &suffix);
             }

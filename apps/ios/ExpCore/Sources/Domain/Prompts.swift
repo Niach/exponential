@@ -256,7 +256,7 @@ public enum Prompts {
             texts: [
                 "title": "Merge PR #{number} now?",
                 "titleStack": "Merge the stack now?",
-                "body": "It skips the merge train's tests.",
+                "body": "It skips the merge queue's tests.",
             ],
             params: ["number"], answer: "merge", label: "Merge"
         )
@@ -449,7 +449,10 @@ public enum Prompts {
     public enum RemoveRepository {
         public static let entry = destructive(
             "remove-repository",
-            texts: ["title": "Remove {fullName} from this team?"],
+            texts: [
+                "title": "Remove {fullName} from this team?",
+                "body": "Its pull requests and runs go with it. Boards that use it as their default repository keep none.",
+            ],
             params: ["fullName"], answer: "remove", label: "Remove"
         )
         public static func copy(fullName: String) -> PromptCopy {

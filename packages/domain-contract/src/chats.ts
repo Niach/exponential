@@ -49,7 +49,7 @@ export const CHATS_TEST_IDS = fixture.testIds
 export const CHATS_SHELL = fixture.shell
 
 /** #EXP-2109: the phone's docked bar. */
-export type PhoneTabId = `chats` | `teams` | `assistant` | `new` | `settings`
+export type PhoneTabId = `chats` | `teams` | `assistant` | `new` | `more`
 export const PHONE_TABS = fixture.shell.tabs as PhoneTabId[]
 export type PhoneRootPage = keyof typeof fixture.shell.pages
 
@@ -460,11 +460,20 @@ export function agentChatRows(input: {
 }): AgentChatRow[] {
   if (input.view === `archived`) return []
   const reads = input.reads ?? []
+  // #PERF-26: each row reads only its conversation's messages (grouped once,
+  // not filtered out of every team message three times per agent).
+  const bySession = new Map<string, TreeMessage[]>()
+  for (const m of input.messages) {
+    const list = bySession.get(m.sessionId)
+    if (list) list.push(m)
+    else bySession.set(m.sessionId, [m])
+  }
   return input.agents.map((agent): AgentChatRow => {
     const conversation = agentChatOf({ agent, sessions: input.sessions, me: input.me })
     const id = conversation?.id ?? null
+    const messages = (id && bySession.get(id)) || []
     const newest = id
-      ? input.messages
+      ? messages
           .filter((m) => m.sessionId === id && (m.authorKind === `user` || m.authorKind === `agent`))
           .reduce<string | null>((at, m) => ((ms(m.createdAt) ?? 0) > (ms(at) ?? -1) ? m.createdAt : at), null)
       : null
@@ -477,11 +486,11 @@ export function agentChatRows(input: {
       color: agent.color,
       assistant: agent.assistant,
       preview: id
-        ? chatPreview({ rootId: id, messages: input.messages, needsYou: agent.needsYou, busy: agent.busy, me: input.me, members: input.members })
+        ? chatPreview({ rootId: id, messages, needsYou: agent.needsYou, busy: agent.busy, me: input.me, members: input.members })
         : { kind: `empty`, text: fixture.copy.preview.empty },
       time: activityAt ? chatTimeLabel(activityAt, input.now, input.utcOffsetMinutes) : ``,
       activityAt,
-      unreadCount: id ? unreadCount(id, input.messages, reads) : 0,
+      unreadCount: id ? unreadCount(id, messages, reads) : 0,
       needsYou: agent.needsYou,
       busy: agent.busy,
     }

@@ -1,6 +1,5 @@
 import * as React from "react"
 import {
-  Outlet,
   HeadContent,
   Scripts,
   createRootRoute,
@@ -16,6 +15,7 @@ import {
 } from "@/lib/observability/client"
 import { APP_TITLE, appUrl } from "@/lib/page-title"
 import { installStaleBuildRecovery } from "@/lib/stale-build"
+import { AppShellOutlet } from "@/components/team/app-shell-outlet"
 
 import "../styles.css?url"
 
@@ -154,7 +154,8 @@ function RootComponent() {
         <LinkToast />
         {/* #EXP-1945: THE image menu (Copy image) for every content picture. */}
         <ImageMenuHost />
-        <Outlet />
+        {/* #PERF-26: the app chrome stays mounted across its pages. */}
+        <AppShellOutlet />
         {showRouterDevtools && <TanStackRouterDevtools />}
       </TooltipProvider>
     </SessionProvider>

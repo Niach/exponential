@@ -16,7 +16,15 @@ struct RepoPageView: View {
     @Environment(\.accountId) private var accountId
     @Environment(\.toaster) private var toaster
     @Environment(\.pushRoute) private var pushRoute
-    @State private var tab: RepoPage.Tab = .pulls
+    @Environment(\.dismiss) private var dismiss
+    @State private var tab: RepoPage.Tab
+
+    init(teamId: String, repositoryId: String, isOwner: Bool, initialTab: RepoPage.Tab = .pulls) {
+        self.teamId = teamId
+        self.repositoryId = repositoryId
+        self.isOwner = isOwner
+        _tab = State(initialValue: initialTab)
+    }
     /// nil = the first load is in flight (skeletons).
     @State private var repo: TeamRepo?
     @State private var loaded = false
@@ -51,43 +59,30 @@ struct RepoPageView: View {
 
     // MARK: - Tabs
 
-    /// THE pill tabs over `copy.tabs` (the `SessionScreenTabs` pattern: each
-    /// segment hugs its label, the strip scrolls sideways past the width).
     private var tabs: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            GlassSegmentedControl(
-                options: RepoPage.tabs,
-                selection: tab,
-                label: \.label,
-                identifier: { "repo-tab-\($0.rawValue)" },
-                hugging: true,
-                onSelect: { tab = $0 }
-            )
-            .padding(.horizontal, 16)
-        }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 8)
+        RepoTabStrip(tab: tab) { tab = $0 }
     }
 
     @ViewBuilder
     private var content: some View {
         if !loaded {
             SkeletonRows(rowHeight: ListItem.prRowPhone)
-                .glassSection()
         } else if let repo {
             switch tab {
             case .pulls:
                 RepoPullsTab(prs: prs)
             case .runs:
-                // #EXP-1617 (repo-ci.json): a row opens THE run page.
-                RepoRunsLive(model: ci) { runId in
-                    pushRoute(.ciRun(accountId: accountId, runId: runId))
-                }
+                // #EXP-2214: the CI page's Merge queue, Pull requests and
+                // Releases of this repository; a row opens THE run page.
+                RepoRunsLive(repositoryId: repo.id)
             case .branches:
                 RepoBranchesTab(repo: repo, prs: prs)
             case .settings:
-                RepoSettingsTab(repo: repo, isOwner: isOwner, ci: ci, ciManager: isManager(repo))
+                RepoSettingsTab(repo: repo, isOwner: isOwner, ci: ci, ciManager: isManager(repo)) {
+                    // #EXP-2171: removed: back to where it was opened from.
+                    RepositoryDirectory.invalidate(accountId: accountId, teamId: teamId)
+                    dismiss()
+                }
             }
         } else {
             EmptyState(title: "Repository not found", icon: AppIcons.settingsRepositories, size: .list)
@@ -132,6 +127,30 @@ struct RepoPageView: View {
     }
 }
 
+/// THE pill tabs over `copy.tabs` (the `SessionScreenTabs` pattern: each
+/// segment hugs its label, the strip scrolls sideways past the width).
+struct RepoTabStrip: View {
+    let tab: RepoPage.Tab
+    var onSelect: (RepoPage.Tab) -> Void = { _ in }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            GlassSegmentedControl(
+                options: RepoPage.tabs,
+                selection: tab,
+                label: \.label,
+                identifier: { "repo-tab-\($0.rawValue)" },
+                hugging: true,
+                onSelect: onSelect
+            )
+            .padding(.horizontal, 16)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 8)
+    }
+}
+
 // MARK: - Pills
 
 /// The provider `Badge` (`copy.provider`).
@@ -170,10 +189,27 @@ struct RepoChecksPill: View {
     }
 }
 
+/// #EXP-2169 ("one look"): a PR row's checks mark on phones: THE status
+/// dot alone (no pill around it), its label the accessibility label; the
+/// merge-train pill is the row's one pill.
+struct RepoChecksDot: View {
+    let state: String
+
+    var body: some View {
+        if let check = RepoPage.Copy.checks(state) {
+            Circle()
+                .fill(RepoChecksPill.color(check.tone))
+                .frame(width: GlassPillTokens.dotSize, height: GlassPillTokens.dotSize)
+                .accessibilityLabel(check.label)
+        }
+    }
+}
+
 // MARK: - Pull requests
 
 /// `Section{tree}` of `RepoPage.prTree` rows: THE PR row with its tree
-/// guides; trailing the checks chip, then the merge-train status pill.
+/// guides, flat on the page (#EXP-2169: no card); trailing the checks dot,
+/// then the merge-train status pill.
 private struct RepoPullsTab: View {
     let prs: [PullRequestEntity]
 
@@ -189,7 +225,7 @@ private struct RepoPullsTab: View {
                     PrRow(identifier: row.identifier, title: row.title, subtitle: row.subtitle, guide: guides[index]) {
                         HStack(spacing: 6) {
                             if let checks = row.checks {
-                                RepoChecksPill(state: checks, dotOnly: true)
+                                RepoChecksDot(state: checks)
                             }
                             if let pr = byId[row.id] {
                                 MergeStatusPill(
@@ -203,7 +239,6 @@ private struct RepoPullsTab: View {
                     .accessibilityIdentifier("repo-pr-row")
                 }
             }
-            .glassSection()
             .accessibilityIdentifier("repo-pulls")
         }
     }
@@ -238,12 +273,10 @@ private struct RepoBranchesTab: View {
                             branchRow(row)
                         }
                     }
-                    .glassSection()
                     .accessibilityIdentifier("repo-branches")
                 }
             } else {
                 SkeletonRows(rowHeight: 52)
-                    .glassSection()
             }
         }
         .task(id: repo.id) { await load() }
@@ -267,7 +300,7 @@ private struct RepoBranchesTab: View {
             Spacer(minLength: 8)
             if let number = row.prNumber {
                 Text("#\(number)")
-                    .font(.caption)
+                    .font(.expCaption)
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                     .fixedSize()
             }
@@ -304,7 +337,10 @@ private struct RepoSettingsTab: View {
     let repo: TeamRepo
     let isOwner: Bool
     let ci: RepoCiModel
+    /// A team owner or the repo's sharer: CI settings and Remove.
     let ciManager: Bool
+    /// #EXP-2171: the repository was removed.
+    var onRemoved: @MainActor () -> Void = {}
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
@@ -314,6 +350,7 @@ private struct RepoSettingsTab: View {
     @State private var mirrorUrl = ""
     @State private var busy = false
     @State private var restoreTarget: EcodeRepoSettings.Backup?
+    @State private var confirmRemove = false
 
     var body: some View {
         Group {
@@ -329,6 +366,9 @@ private struct RepoSettingsTab: View {
                     }
                     // #EXP-1617: the CI section, after the repo's own rows.
                     RepoCiLive(model: ci, repositoryId: repo.id, provider: repo.provider, manager: ciManager)
+                    // #EXP-2171: removing it, behind prompts.json
+                    // `remove-repository` (its boards keep no default).
+                    if ciManager { removeSection }
                 }
                 .accessibilityIdentifier("repo-settings")
             }
@@ -359,6 +399,24 @@ private struct RepoSettingsTab: View {
     }
 
     private var defaultBranch: String { settings?.defaultBranch ?? repo.defaultBranch }
+
+    private var removeSection: some View {
+        let copy = Prompts.RemoveRepository.copy(fullName: repo.fullName)
+        // THE destructive button, under the page, left-aligned, on no card.
+        return DestructiveButton(RepoPage.Copy.Settings.remove, enabled: !busy, loading: busy) { confirmRemove = true }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("repo-remove")
+        .background {
+            Color.clear
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .glassAlert(isPresented: $confirmRemove) {
+                    GlassAlert(prompt: copy, handlers: [
+                        "remove": { remove() },
+                    ])
+                }
+        }
+    }
 
     private var generalSection: some View {
         VStack(spacing: 0) {
@@ -421,7 +479,7 @@ private struct RepoSettingsTab: View {
                                     .lineLimit(1)
                                 Spacer(minLength: 8)
                                 Text(Self.bytes(backup.bytes))
-                                    .font(.caption)
+                                    .font(.expCaption)
                                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                                     .fixedSize()
                                 if isOwner {
@@ -509,6 +567,24 @@ private struct RepoSettingsTab: View {
                 FeedbackStates.Errors.title(verb: "load", thing: "the repository settings"),
                 description: error.trpcUserMessage
             )
+        }
+    }
+
+    /// The page goes with it; a failure = a toast with Retry.
+    private func remove() {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await deps.repositoriesApi.remove(accountId: accountId, repositoryId: repo.id)
+                onRemoved()
+            } catch {
+                toaster.error(
+                    FeedbackStates.Errors.title(verb: "remove", thing: "the repository"),
+                    description: error.trpcUserMessage,
+                    action: ToastAction(label: FeedbackStates.Errors.retry) { Task { @MainActor in remove() } }
+                )
+            }
         }
     }
 

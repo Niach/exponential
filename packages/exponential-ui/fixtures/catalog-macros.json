@@ -30967,6 +30967,439 @@
       }
     },
     {
+      "name": "LogView/example",
+      "input": {
+        "id": "log_view",
+        "component": "LogView",
+        "props": {
+          "lines": [
+            "##[group]Install",
+            "$ bun install",
+            "Resolved 1204 packages",
+            "##[endgroup]",
+            "##[group]Test",
+            "\u001b[31m(fail)\u001b[0m store > get",
+            "##[error]1 test failed",
+            "##[endgroup]"
+          ],
+          "sections": [
+            {
+              "status": "passed",
+              "duration": "12s"
+            },
+            {
+              "status": "failed",
+              "duration": "41s"
+            }
+          ],
+          "maxLines": 8
+        }
+      },
+      "expected": {
+        "id": "log_view",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "log_view.log",
+            "component": "LogLines",
+            "props": {
+              "lines": [
+                "##[group]Install",
+                "$ bun install",
+                "Resolved 1204 packages",
+                "##[endgroup]",
+                "##[group]Test",
+                "\u001b[31m(fail)\u001b[0m store > get",
+                "##[error]1 test failed",
+                "##[endgroup]"
+              ],
+              "sections": [
+                {
+                  "status": "passed",
+                  "duration": "12s"
+                },
+                {
+                  "status": "failed",
+                  "duration": "41s"
+                }
+              ],
+              "maxLines": 8
+            },
+            "children": [],
+            "recipe": {
+              "macro": "LogView",
+              "part": "log",
+              "props": {}
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.md",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "LogView",
+          "part": "root",
+          "props": {}
+        },
+        "accessibility": {
+          "role": "region",
+          "label": "$string.logView"
+        }
+      }
+    },
+    {
+      "name": "LogView/follow=true",
+      "input": {
+        "id": "log_view",
+        "component": "LogView",
+        "props": {
+          "lines": [
+            "##[group]Install",
+            "$ bun install",
+            "Resolved 1204 packages",
+            "##[endgroup]",
+            "##[group]Test",
+            "\u001b[31m(fail)\u001b[0m store > get",
+            "##[error]1 test failed",
+            "##[endgroup]"
+          ],
+          "sections": [
+            {
+              "status": "passed",
+              "duration": "12s"
+            },
+            {
+              "status": "failed",
+              "duration": "41s"
+            }
+          ],
+          "maxLines": 8,
+          "follow": true
+        }
+      },
+      "expected": {
+        "id": "log_view",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "log_view.log",
+            "component": "LogLines",
+            "props": {
+              "lines": [
+                "##[group]Install",
+                "$ bun install",
+                "Resolved 1204 packages",
+                "##[endgroup]",
+                "##[group]Test",
+                "\u001b[31m(fail)\u001b[0m store > get",
+                "##[error]1 test failed",
+                "##[endgroup]"
+              ],
+              "sections": [
+                {
+                  "status": "passed",
+                  "duration": "12s"
+                },
+                {
+                  "status": "failed",
+                  "duration": "41s"
+                }
+              ],
+              "follow": true,
+              "maxLines": 8
+            },
+            "children": [],
+            "recipe": {
+              "macro": "LogView",
+              "part": "log",
+              "props": {}
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.md",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "LogView",
+          "part": "root",
+          "props": {}
+        },
+        "accessibility": {
+          "role": "region",
+          "label": "$string.logView"
+        }
+      }
+    },
+    {
+      "name": "LogView/follow=false",
+      "input": {
+        "id": "log_view",
+        "component": "LogView",
+        "props": {
+          "lines": [
+            "##[group]Install",
+            "$ bun install",
+            "Resolved 1204 packages",
+            "##[endgroup]",
+            "##[group]Test",
+            "\u001b[31m(fail)\u001b[0m store > get",
+            "##[error]1 test failed",
+            "##[endgroup]"
+          ],
+          "sections": [
+            {
+              "status": "passed",
+              "duration": "12s"
+            },
+            {
+              "status": "failed",
+              "duration": "41s"
+            }
+          ],
+          "maxLines": 8,
+          "follow": false
+        }
+      },
+      "expected": {
+        "id": "log_view",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "log_view.log",
+            "component": "LogLines",
+            "props": {
+              "lines": [
+                "##[group]Install",
+                "$ bun install",
+                "Resolved 1204 packages",
+                "##[endgroup]",
+                "##[group]Test",
+                "\u001b[31m(fail)\u001b[0m store > get",
+                "##[error]1 test failed",
+                "##[endgroup]"
+              ],
+              "sections": [
+                {
+                  "status": "passed",
+                  "duration": "12s"
+                },
+                {
+                  "status": "failed",
+                  "duration": "41s"
+                }
+              ],
+              "follow": false,
+              "maxLines": 8
+            },
+            "children": [],
+            "recipe": {
+              "macro": "LogView",
+              "part": "log",
+              "props": {}
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.md",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "LogView",
+          "part": "root",
+          "props": {}
+        },
+        "accessibility": {
+          "role": "region",
+          "label": "$string.logView"
+        }
+      }
+    },
+    {
+      "name": "LogView/timestamps=true",
+      "input": {
+        "id": "log_view",
+        "component": "LogView",
+        "props": {
+          "lines": [
+            "##[group]Install",
+            "$ bun install",
+            "Resolved 1204 packages",
+            "##[endgroup]",
+            "##[group]Test",
+            "\u001b[31m(fail)\u001b[0m store > get",
+            "##[error]1 test failed",
+            "##[endgroup]"
+          ],
+          "sections": [
+            {
+              "status": "passed",
+              "duration": "12s"
+            },
+            {
+              "status": "failed",
+              "duration": "41s"
+            }
+          ],
+          "maxLines": 8,
+          "timestamps": true
+        }
+      },
+      "expected": {
+        "id": "log_view",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "log_view.log",
+            "component": "LogLines",
+            "props": {
+              "lines": [
+                "##[group]Install",
+                "$ bun install",
+                "Resolved 1204 packages",
+                "##[endgroup]",
+                "##[group]Test",
+                "\u001b[31m(fail)\u001b[0m store > get",
+                "##[error]1 test failed",
+                "##[endgroup]"
+              ],
+              "sections": [
+                {
+                  "status": "passed",
+                  "duration": "12s"
+                },
+                {
+                  "status": "failed",
+                  "duration": "41s"
+                }
+              ],
+              "timestamps": true,
+              "maxLines": 8
+            },
+            "children": [],
+            "recipe": {
+              "macro": "LogView",
+              "part": "log",
+              "props": {}
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.md",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "LogView",
+          "part": "root",
+          "props": {}
+        },
+        "accessibility": {
+          "role": "region",
+          "label": "$string.logView"
+        }
+      }
+    },
+    {
+      "name": "LogView/timestamps=false",
+      "input": {
+        "id": "log_view",
+        "component": "LogView",
+        "props": {
+          "lines": [
+            "##[group]Install",
+            "$ bun install",
+            "Resolved 1204 packages",
+            "##[endgroup]",
+            "##[group]Test",
+            "\u001b[31m(fail)\u001b[0m store > get",
+            "##[error]1 test failed",
+            "##[endgroup]"
+          ],
+          "sections": [
+            {
+              "status": "passed",
+              "duration": "12s"
+            },
+            {
+              "status": "failed",
+              "duration": "41s"
+            }
+          ],
+          "maxLines": 8,
+          "timestamps": false
+        }
+      },
+      "expected": {
+        "id": "log_view",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "log_view.log",
+            "component": "LogLines",
+            "props": {
+              "lines": [
+                "##[group]Install",
+                "$ bun install",
+                "Resolved 1204 packages",
+                "##[endgroup]",
+                "##[group]Test",
+                "\u001b[31m(fail)\u001b[0m store > get",
+                "##[error]1 test failed",
+                "##[endgroup]"
+              ],
+              "sections": [
+                {
+                  "status": "passed",
+                  "duration": "12s"
+                },
+                {
+                  "status": "failed",
+                  "duration": "41s"
+                }
+              ],
+              "timestamps": false,
+              "maxLines": 8
+            },
+            "children": [],
+            "recipe": {
+              "macro": "LogView",
+              "part": "log",
+              "props": {}
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.md",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "LogView",
+          "part": "root",
+          "props": {}
+        },
+        "accessibility": {
+          "role": "region",
+          "label": "$string.logView"
+        }
+      }
+    },
+    {
       "name": "FieldGroup/example",
       "input": {
         "id": "field_group",
@@ -75422,6 +75855,603 @@
       }
     },
     {
+      "name": "LogView/bound:lines",
+      "input": {
+        "id": "log_view",
+        "component": "LogView",
+        "props": {
+          "lines": {
+            "@path": "/lines"
+          },
+          "sections": [
+            {
+              "status": "passed",
+              "duration": "12s"
+            },
+            {
+              "status": "failed",
+              "duration": "41s"
+            }
+          ],
+          "maxLines": 8
+        }
+      },
+      "expected": {
+        "id": "log_view",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "log_view.log",
+            "component": "LogLines",
+            "props": {
+              "lines": {
+                "@path": "/lines"
+              },
+              "sections": [
+                {
+                  "status": "passed",
+                  "duration": "12s"
+                },
+                {
+                  "status": "failed",
+                  "duration": "41s"
+                }
+              ],
+              "maxLines": 8
+            },
+            "children": [],
+            "recipe": {
+              "macro": "LogView",
+              "part": "log",
+              "props": {}
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.md",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "LogView",
+          "part": "root",
+          "props": {}
+        },
+        "accessibility": {
+          "role": "region",
+          "label": "$string.logView"
+        }
+      }
+    },
+    {
+      "name": "LogView/bound:sections",
+      "input": {
+        "id": "log_view",
+        "component": "LogView",
+        "props": {
+          "lines": [
+            "##[group]Install",
+            "$ bun install",
+            "Resolved 1204 packages",
+            "##[endgroup]",
+            "##[group]Test",
+            "\u001b[31m(fail)\u001b[0m store > get",
+            "##[error]1 test failed",
+            "##[endgroup]"
+          ],
+          "sections": {
+            "@path": "/sections"
+          },
+          "maxLines": 8
+        }
+      },
+      "expected": {
+        "id": "log_view",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "log_view.log",
+            "component": "LogLines",
+            "props": {
+              "lines": [
+                "##[group]Install",
+                "$ bun install",
+                "Resolved 1204 packages",
+                "##[endgroup]",
+                "##[group]Test",
+                "\u001b[31m(fail)\u001b[0m store > get",
+                "##[error]1 test failed",
+                "##[endgroup]"
+              ],
+              "sections": {
+                "@path": "/sections"
+              },
+              "maxLines": 8
+            },
+            "children": [],
+            "recipe": {
+              "macro": "LogView",
+              "part": "log",
+              "props": {}
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.md",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "LogView",
+          "part": "root",
+          "props": {}
+        },
+        "accessibility": {
+          "role": "region",
+          "label": "$string.logView"
+        }
+      }
+    },
+    {
+      "name": "LogView/bound:open",
+      "input": {
+        "id": "log_view",
+        "component": "LogView",
+        "props": {
+          "lines": [
+            "##[group]Install",
+            "$ bun install",
+            "Resolved 1204 packages",
+            "##[endgroup]",
+            "##[group]Test",
+            "\u001b[31m(fail)\u001b[0m store > get",
+            "##[error]1 test failed",
+            "##[endgroup]"
+          ],
+          "sections": [
+            {
+              "status": "passed",
+              "duration": "12s"
+            },
+            {
+              "status": "failed",
+              "duration": "41s"
+            }
+          ],
+          "maxLines": 8,
+          "open": {
+            "@path": "/open"
+          }
+        }
+      },
+      "expected": {
+        "id": "log_view",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "log_view.log",
+            "component": "LogLines",
+            "props": {
+              "lines": [
+                "##[group]Install",
+                "$ bun install",
+                "Resolved 1204 packages",
+                "##[endgroup]",
+                "##[group]Test",
+                "\u001b[31m(fail)\u001b[0m store > get",
+                "##[error]1 test failed",
+                "##[endgroup]"
+              ],
+              "sections": [
+                {
+                  "status": "passed",
+                  "duration": "12s"
+                },
+                {
+                  "status": "failed",
+                  "duration": "41s"
+                }
+              ],
+              "open": {
+                "@path": "/open"
+              },
+              "maxLines": 8
+            },
+            "children": [],
+            "recipe": {
+              "macro": "LogView",
+              "part": "log",
+              "props": {}
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.md",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "LogView",
+          "part": "root",
+          "props": {}
+        },
+        "accessibility": {
+          "role": "region",
+          "label": "$string.logView"
+        }
+      }
+    },
+    {
+      "name": "LogView/bound:query",
+      "input": {
+        "id": "log_view",
+        "component": "LogView",
+        "props": {
+          "lines": [
+            "##[group]Install",
+            "$ bun install",
+            "Resolved 1204 packages",
+            "##[endgroup]",
+            "##[group]Test",
+            "\u001b[31m(fail)\u001b[0m store > get",
+            "##[error]1 test failed",
+            "##[endgroup]"
+          ],
+          "sections": [
+            {
+              "status": "passed",
+              "duration": "12s"
+            },
+            {
+              "status": "failed",
+              "duration": "41s"
+            }
+          ],
+          "maxLines": 8,
+          "query": {
+            "@path": "/query"
+          }
+        }
+      },
+      "expected": {
+        "id": "log_view",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "log_view.log",
+            "component": "LogLines",
+            "props": {
+              "lines": [
+                "##[group]Install",
+                "$ bun install",
+                "Resolved 1204 packages",
+                "##[endgroup]",
+                "##[group]Test",
+                "\u001b[31m(fail)\u001b[0m store > get",
+                "##[error]1 test failed",
+                "##[endgroup]"
+              ],
+              "sections": [
+                {
+                  "status": "passed",
+                  "duration": "12s"
+                },
+                {
+                  "status": "failed",
+                  "duration": "41s"
+                }
+              ],
+              "query": {
+                "@path": "/query"
+              },
+              "maxLines": 8
+            },
+            "children": [],
+            "recipe": {
+              "macro": "LogView",
+              "part": "log",
+              "props": {}
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.md",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "LogView",
+          "part": "root",
+          "props": {}
+        },
+        "accessibility": {
+          "role": "region",
+          "label": "$string.logView"
+        }
+      }
+    },
+    {
+      "name": "LogView/bound:selection",
+      "input": {
+        "id": "log_view",
+        "component": "LogView",
+        "props": {
+          "lines": [
+            "##[group]Install",
+            "$ bun install",
+            "Resolved 1204 packages",
+            "##[endgroup]",
+            "##[group]Test",
+            "\u001b[31m(fail)\u001b[0m store > get",
+            "##[error]1 test failed",
+            "##[endgroup]"
+          ],
+          "sections": [
+            {
+              "status": "passed",
+              "duration": "12s"
+            },
+            {
+              "status": "failed",
+              "duration": "41s"
+            }
+          ],
+          "maxLines": 8,
+          "selection": {
+            "@path": "/selection"
+          }
+        }
+      },
+      "expected": {
+        "id": "log_view",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "log_view.log",
+            "component": "LogLines",
+            "props": {
+              "lines": [
+                "##[group]Install",
+                "$ bun install",
+                "Resolved 1204 packages",
+                "##[endgroup]",
+                "##[group]Test",
+                "\u001b[31m(fail)\u001b[0m store > get",
+                "##[error]1 test failed",
+                "##[endgroup]"
+              ],
+              "sections": [
+                {
+                  "status": "passed",
+                  "duration": "12s"
+                },
+                {
+                  "status": "failed",
+                  "duration": "41s"
+                }
+              ],
+              "selection": {
+                "@path": "/selection"
+              },
+              "maxLines": 8
+            },
+            "children": [],
+            "recipe": {
+              "macro": "LogView",
+              "part": "log",
+              "props": {}
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.md",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "LogView",
+          "part": "root",
+          "props": {}
+        },
+        "accessibility": {
+          "role": "region",
+          "label": "$string.logView"
+        }
+      }
+    },
+    {
+      "name": "LogView/bound:follow",
+      "input": {
+        "id": "log_view",
+        "component": "LogView",
+        "props": {
+          "lines": [
+            "##[group]Install",
+            "$ bun install",
+            "Resolved 1204 packages",
+            "##[endgroup]",
+            "##[group]Test",
+            "\u001b[31m(fail)\u001b[0m store > get",
+            "##[error]1 test failed",
+            "##[endgroup]"
+          ],
+          "sections": [
+            {
+              "status": "passed",
+              "duration": "12s"
+            },
+            {
+              "status": "failed",
+              "duration": "41s"
+            }
+          ],
+          "maxLines": 8,
+          "follow": {
+            "@path": "/follow"
+          }
+        }
+      },
+      "expected": {
+        "id": "log_view",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "log_view.log",
+            "component": "LogLines",
+            "props": {
+              "lines": [
+                "##[group]Install",
+                "$ bun install",
+                "Resolved 1204 packages",
+                "##[endgroup]",
+                "##[group]Test",
+                "\u001b[31m(fail)\u001b[0m store > get",
+                "##[error]1 test failed",
+                "##[endgroup]"
+              ],
+              "sections": [
+                {
+                  "status": "passed",
+                  "duration": "12s"
+                },
+                {
+                  "status": "failed",
+                  "duration": "41s"
+                }
+              ],
+              "follow": {
+                "@path": "/follow"
+              },
+              "maxLines": 8
+            },
+            "children": [],
+            "recipe": {
+              "macro": "LogView",
+              "part": "log",
+              "props": {}
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.md",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "LogView",
+          "part": "root",
+          "props": {}
+        },
+        "accessibility": {
+          "role": "region",
+          "label": "$string.logView"
+        }
+      }
+    },
+    {
+      "name": "LogView/bound:timestamps",
+      "input": {
+        "id": "log_view",
+        "component": "LogView",
+        "props": {
+          "lines": [
+            "##[group]Install",
+            "$ bun install",
+            "Resolved 1204 packages",
+            "##[endgroup]",
+            "##[group]Test",
+            "\u001b[31m(fail)\u001b[0m store > get",
+            "##[error]1 test failed",
+            "##[endgroup]"
+          ],
+          "sections": [
+            {
+              "status": "passed",
+              "duration": "12s"
+            },
+            {
+              "status": "failed",
+              "duration": "41s"
+            }
+          ],
+          "maxLines": 8,
+          "timestamps": {
+            "@path": "/timestamps"
+          }
+        }
+      },
+      "expected": {
+        "id": "log_view",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "log_view.log",
+            "component": "LogLines",
+            "props": {
+              "lines": [
+                "##[group]Install",
+                "$ bun install",
+                "Resolved 1204 packages",
+                "##[endgroup]",
+                "##[group]Test",
+                "\u001b[31m(fail)\u001b[0m store > get",
+                "##[error]1 test failed",
+                "##[endgroup]"
+              ],
+              "sections": [
+                {
+                  "status": "passed",
+                  "duration": "12s"
+                },
+                {
+                  "status": "failed",
+                  "duration": "41s"
+                }
+              ],
+              "timestamps": {
+                "@path": "/timestamps"
+              },
+              "maxLines": 8
+            },
+            "children": [],
+            "recipe": {
+              "macro": "LogView",
+              "part": "log",
+              "props": {}
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.md",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "LogView",
+          "part": "root",
+          "props": {}
+        },
+        "accessibility": {
+          "role": "region",
+          "label": "$string.logView"
+        }
+      }
+    },
+    {
       "name": "FormActions/bound:submit",
       "input": {
         "id": "form_actions",
@@ -107179,6 +108209,970 @@
           "authored": [
             "direction"
           ]
+        }
+      }
+    },
+    {
+      "name": "Row/fold:slots",
+      "input": {
+        "id": "pr",
+        "component": "Row",
+        "props": {
+          "title": "Fix the merge queue",
+          "subtitle": "#3700",
+          "open": true,
+          "pressable": true
+        },
+        "slots": {
+          "leading": {
+            "id": "pr_status",
+            "component": "Icon",
+            "props": {
+              "name": "pr-open",
+              "size": "sm",
+              "tone": "success"
+            }
+          },
+          "trailing": {
+            "id": "pr_meta",
+            "component": "Stack",
+            "props": {
+              "direction": "horizontal",
+              "gap": "sm",
+              "align": "center"
+            },
+            "children": [
+              {
+                "id": "pr_age",
+                "component": "Text",
+                "props": {
+                  "text": "2h",
+                  "variant": "muted"
+                }
+              },
+              {
+                "id": "pr_ci",
+                "component": "Chip",
+                "props": {
+                  "label": "CI passed",
+                  "tone": "success"
+                }
+              }
+            ]
+          }
+        },
+        "children": [
+          {
+            "id": "pr_run",
+            "component": "Row",
+            "props": {
+              "title": "gate",
+              "subtitle": "4m 12s",
+              "icon": "ci-passed",
+              "density": "compact",
+              "pressable": true
+            }
+          }
+        ]
+      },
+      "expected": {
+        "id": "pr",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "pr.head",
+            "component": "Box",
+            "props": {
+              "pressable": true
+            },
+            "children": [
+              {
+                "id": "pr_status",
+                "component": "Icon",
+                "props": {
+                  "name": "pr-open",
+                  "size": "sm",
+                  "tone": "success"
+                },
+                "children": []
+              },
+              {
+                "id": "pr.head.body",
+                "component": "Box",
+                "props": {},
+                "children": [
+                  {
+                    "id": "pr.head.body.title",
+                    "component": "Text",
+                    "props": {
+                      "text": "Fix the merge queue",
+                      "variant": "body",
+                      "lines": 1
+                    },
+                    "children": [],
+                    "recipe": {
+                      "macro": "Row",
+                      "part": "title",
+                      "props": {
+                        "selected": false,
+                        "density": "default",
+                        "surface": "flat",
+                        "depth": 0
+                      }
+                    }
+                  },
+                  {
+                    "id": "pr.head.body.subtitle",
+                    "component": "Text",
+                    "props": {
+                      "text": "#3700",
+                      "variant": "muted",
+                      "lines": 1,
+                      "hostLinks": true
+                    },
+                    "children": [],
+                    "recipe": {
+                      "macro": "Row",
+                      "part": "subtitle",
+                      "props": {
+                        "selected": false,
+                        "density": "default",
+                        "surface": "flat",
+                        "depth": 0
+                      }
+                    }
+                  }
+                ],
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "column",
+                  "gap": "$spacing.xxs",
+                  "flexGrow": 1,
+                  "minWidth": 0,
+                  "paddingVertical": "$spacing.xs"
+                },
+                "recipe": {
+                  "macro": "Row",
+                  "part": "body",
+                  "props": {
+                    "selected": false,
+                    "density": "default",
+                    "surface": "flat",
+                    "depth": 0
+                  }
+                }
+              },
+              {
+                "id": "pr.head.trail",
+                "component": "Box",
+                "props": {},
+                "children": [
+                  {
+                    "id": "pr_meta",
+                    "component": "Box",
+                    "props": {},
+                    "children": [
+                      {
+                        "id": "pr_age",
+                        "component": "Text",
+                        "props": {
+                          "text": "2h",
+                          "variant": "muted"
+                        },
+                        "children": []
+                      },
+                      {
+                        "id": "pr_ci",
+                        "component": "Box",
+                        "props": {
+                          "pressable": false
+                        },
+                        "children": [
+                          {
+                            "id": "pr_ci.label",
+                            "component": "Text",
+                            "props": {
+                              "text": "CI passed",
+                              "variant": "caption",
+                              "lines": 1
+                            },
+                            "children": [],
+                            "recipe": {
+                              "macro": "Chip",
+                              "part": "label",
+                              "props": {
+                                "shape": "pill",
+                                "selected": false,
+                                "tone": "success"
+                              }
+                            }
+                          }
+                        ],
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "row",
+                          "alignItems": "center",
+                          "gap": "$spacing.xs",
+                          "paddingHorizontal": "$spacing.sm",
+                          "alignSelf": "flex-start",
+                          "height": "$control.pill",
+                          "borderRadius": "$radius.full"
+                        },
+                        "recipe": {
+                          "macro": "Chip",
+                          "part": "root",
+                          "props": {
+                            "shape": "pill",
+                            "selected": false,
+                            "tone": "success"
+                          }
+                        },
+                        "accessibility": {
+                          "role": "none"
+                        }
+                      }
+                    ],
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "row",
+                      "flexWrap": "nowrap",
+                      "gap": "$spacing.sm",
+                      "alignItems": "center",
+                      "justifyContent": "start"
+                    },
+                    "recipe": {
+                      "macro": "Stack",
+                      "part": "root",
+                      "props": {}
+                    }
+                  },
+                  {
+                    "id": "pr.head.trail.fold",
+                    "component": "Box",
+                    "props": {
+                      "pressable": true
+                    },
+                    "children": [
+                      {
+                        "id": "pr.head.trail.fold.foldIcon",
+                        "component": "Icon",
+                        "props": {
+                          "name": "ui-chevron-right",
+                          "size": "sm",
+                          "tone": "neutral"
+                        },
+                        "children": [],
+                        "recipe": {
+                          "macro": "Row",
+                          "part": "foldIcon",
+                          "props": {
+                            "selected": false,
+                            "density": "default",
+                            "surface": "flat",
+                            "depth": 0,
+                            "open": true
+                          }
+                        }
+                      }
+                    ],
+                    "style": {
+                      "display": "flex",
+                      "alignItems": "center",
+                      "justifyContent": "center",
+                      "flexShrink": 0,
+                      "borderRadius": "$radius.sm",
+                      "cursor": "pointer"
+                    },
+                    "recipe": {
+                      "macro": "Row",
+                      "part": "fold",
+                      "props": {
+                        "selected": false,
+                        "density": "default",
+                        "surface": "flat",
+                        "depth": 0
+                      }
+                    },
+                    "accessibility": {
+                      "role": "button",
+                      "label": "$string.collapse",
+                      "expanded": true
+                    }
+                  }
+                ],
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "row",
+                  "alignItems": "center",
+                  "gap": "$spacing.sm",
+                  "flexShrink": 0
+                },
+                "recipe": {
+                  "macro": "Row",
+                  "part": "trail",
+                  "props": {
+                    "selected": false,
+                    "density": "default",
+                    "surface": "flat",
+                    "depth": 0
+                  }
+                }
+              }
+            ],
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center",
+              "gap": "$spacing.sm",
+              "minHeight": "$control.row",
+              "paddingHorizontal": "$spacing.md",
+              "borderRadius": "$radius.md"
+            },
+            "recipe": {
+              "macro": "Row",
+              "part": "root",
+              "props": {
+                "selected": false,
+                "density": "default",
+                "surface": "flat",
+                "depth": 0
+              }
+            },
+            "accessibility": {
+              "role": "button",
+              "selected": false,
+              "expanded": true
+            }
+          },
+          {
+            "id": "pr.children",
+            "component": "Box",
+            "props": {},
+            "children": [
+              {
+                "id": "pr_run",
+                "component": "Box",
+                "props": {
+                  "pressable": true
+                },
+                "children": [
+                  {
+                    "id": "pr_run.icon",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ci-passed",
+                      "size": "sm"
+                    },
+                    "children": [],
+                    "recipe": {
+                      "macro": "Row",
+                      "part": "icon",
+                      "props": {
+                        "selected": false,
+                        "density": "compact",
+                        "surface": "flat",
+                        "depth": 0
+                      }
+                    }
+                  },
+                  {
+                    "id": "pr_run.body",
+                    "component": "Box",
+                    "props": {},
+                    "children": [
+                      {
+                        "id": "pr_run.body.title",
+                        "component": "Text",
+                        "props": {
+                          "text": "gate",
+                          "variant": "body",
+                          "lines": 1
+                        },
+                        "children": [],
+                        "recipe": {
+                          "macro": "Row",
+                          "part": "title",
+                          "props": {
+                            "selected": false,
+                            "density": "compact",
+                            "surface": "flat",
+                            "depth": 0
+                          }
+                        }
+                      },
+                      {
+                        "id": "pr_run.body.subtitle",
+                        "component": "Text",
+                        "props": {
+                          "text": "4m 12s",
+                          "variant": "muted",
+                          "lines": 1,
+                          "hostLinks": true
+                        },
+                        "children": [],
+                        "recipe": {
+                          "macro": "Row",
+                          "part": "subtitle",
+                          "props": {
+                            "selected": false,
+                            "density": "compact",
+                            "surface": "flat",
+                            "depth": 0
+                          }
+                        }
+                      }
+                    ],
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "gap": "$spacing.xxs",
+                      "flexGrow": 1,
+                      "minWidth": 0,
+                      "paddingVertical": "$spacing.xs"
+                    },
+                    "recipe": {
+                      "macro": "Row",
+                      "part": "body",
+                      "props": {
+                        "selected": false,
+                        "density": "compact",
+                        "surface": "flat",
+                        "depth": 0
+                      }
+                    }
+                  }
+                ],
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "row",
+                  "alignItems": "center",
+                  "gap": "$spacing.sm",
+                  "minHeight": "$control.rowCompact",
+                  "paddingHorizontal": "$spacing.md",
+                  "borderRadius": "$radius.md"
+                },
+                "recipe": {
+                  "macro": "Row",
+                  "part": "root",
+                  "props": {
+                    "selected": false,
+                    "density": "compact",
+                    "surface": "flat",
+                    "depth": 0
+                  }
+                },
+                "accessibility": {
+                  "role": "button",
+                  "selected": false
+                }
+              }
+            ],
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "gap": "$spacing.xxs",
+              "paddingInlineStart": "$spacing.lg",
+              "minWidth": 0
+            },
+            "recipe": {
+              "macro": "Row",
+              "part": "children",
+              "props": {
+                "selected": false,
+                "density": "default",
+                "surface": "flat",
+                "depth": 0
+              }
+            },
+            "accessibility": {
+              "role": "group",
+              "label": "Fix the merge queue"
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.xxs",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "Row",
+          "part": "group",
+          "props": {
+            "selected": false,
+            "density": "default",
+            "surface": "flat",
+            "depth": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "Row/fold:plain-slots",
+      "input": {
+        "id": "pr",
+        "component": "Row",
+        "props": {
+          "title": "Fix the merge queue",
+          "subtitle": "#3700",
+          "open": true
+        },
+        "slots": {
+          "leading": {
+            "id": "pr_status",
+            "component": "Icon",
+            "props": {
+              "name": "pr-open",
+              "size": "sm",
+              "tone": "success"
+            }
+          },
+          "trailing": {
+            "id": "pr_meta",
+            "component": "Stack",
+            "props": {
+              "direction": "horizontal",
+              "gap": "sm",
+              "align": "center"
+            },
+            "children": [
+              {
+                "id": "pr_age",
+                "component": "Text",
+                "props": {
+                  "text": "2h",
+                  "variant": "muted"
+                }
+              },
+              {
+                "id": "pr_ci",
+                "component": "Chip",
+                "props": {
+                  "label": "CI passed",
+                  "tone": "success"
+                }
+              }
+            ]
+          }
+        },
+        "children": [
+          {
+            "id": "pr_run",
+            "component": "Row",
+            "props": {
+              "title": "gate",
+              "subtitle": "4m 12s",
+              "icon": "ci-passed",
+              "density": "compact",
+              "pressable": true
+            }
+          }
+        ]
+      },
+      "expected": {
+        "id": "pr",
+        "component": "Box",
+        "props": {},
+        "children": [
+          {
+            "id": "pr.head",
+            "component": "Box",
+            "props": {
+              "pressable": true
+            },
+            "children": [
+              {
+                "id": "pr_status",
+                "component": "Icon",
+                "props": {
+                  "name": "pr-open",
+                  "size": "sm",
+                  "tone": "success"
+                },
+                "children": []
+              },
+              {
+                "id": "pr.head.body",
+                "component": "Box",
+                "props": {},
+                "children": [
+                  {
+                    "id": "pr.head.body.title",
+                    "component": "Text",
+                    "props": {
+                      "text": "Fix the merge queue",
+                      "variant": "body",
+                      "lines": 1
+                    },
+                    "children": [],
+                    "recipe": {
+                      "macro": "Row",
+                      "part": "title",
+                      "props": {
+                        "selected": false,
+                        "density": "default",
+                        "surface": "flat",
+                        "depth": 0
+                      }
+                    }
+                  },
+                  {
+                    "id": "pr.head.body.subtitle",
+                    "component": "Text",
+                    "props": {
+                      "text": "#3700",
+                      "variant": "muted",
+                      "lines": 1,
+                      "hostLinks": true
+                    },
+                    "children": [],
+                    "recipe": {
+                      "macro": "Row",
+                      "part": "subtitle",
+                      "props": {
+                        "selected": false,
+                        "density": "default",
+                        "surface": "flat",
+                        "depth": 0
+                      }
+                    }
+                  }
+                ],
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "column",
+                  "gap": "$spacing.xxs",
+                  "flexGrow": 1,
+                  "minWidth": 0,
+                  "paddingVertical": "$spacing.xs"
+                },
+                "recipe": {
+                  "macro": "Row",
+                  "part": "body",
+                  "props": {
+                    "selected": false,
+                    "density": "default",
+                    "surface": "flat",
+                    "depth": 0
+                  }
+                }
+              },
+              {
+                "id": "pr.head.trail",
+                "component": "Box",
+                "props": {},
+                "children": [
+                  {
+                    "id": "pr_meta",
+                    "component": "Box",
+                    "props": {},
+                    "children": [
+                      {
+                        "id": "pr_age",
+                        "component": "Text",
+                        "props": {
+                          "text": "2h",
+                          "variant": "muted"
+                        },
+                        "children": []
+                      },
+                      {
+                        "id": "pr_ci",
+                        "component": "Box",
+                        "props": {
+                          "pressable": false
+                        },
+                        "children": [
+                          {
+                            "id": "pr_ci.label",
+                            "component": "Text",
+                            "props": {
+                              "text": "CI passed",
+                              "variant": "caption",
+                              "lines": 1
+                            },
+                            "children": [],
+                            "recipe": {
+                              "macro": "Chip",
+                              "part": "label",
+                              "props": {
+                                "shape": "pill",
+                                "selected": false,
+                                "tone": "success"
+                              }
+                            }
+                          }
+                        ],
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "row",
+                          "alignItems": "center",
+                          "gap": "$spacing.xs",
+                          "paddingHorizontal": "$spacing.sm",
+                          "alignSelf": "flex-start",
+                          "height": "$control.pill",
+                          "borderRadius": "$radius.full"
+                        },
+                        "recipe": {
+                          "macro": "Chip",
+                          "part": "root",
+                          "props": {
+                            "shape": "pill",
+                            "selected": false,
+                            "tone": "success"
+                          }
+                        },
+                        "accessibility": {
+                          "role": "none"
+                        }
+                      }
+                    ],
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "row",
+                      "flexWrap": "nowrap",
+                      "gap": "$spacing.sm",
+                      "alignItems": "center",
+                      "justifyContent": "start"
+                    },
+                    "recipe": {
+                      "macro": "Stack",
+                      "part": "root",
+                      "props": {}
+                    }
+                  },
+                  {
+                    "id": "pr.head.trail.foldIcon",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ui-chevron-right",
+                      "size": "sm",
+                      "tone": "neutral"
+                    },
+                    "children": [],
+                    "recipe": {
+                      "macro": "Row",
+                      "part": "foldIcon",
+                      "props": {
+                        "selected": false,
+                        "density": "default",
+                        "surface": "flat",
+                        "depth": 0,
+                        "open": true
+                      }
+                    },
+                    "accessibility": {
+                      "hidden": true
+                    }
+                  }
+                ],
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "row",
+                  "alignItems": "center",
+                  "gap": "$spacing.sm",
+                  "flexShrink": 0
+                },
+                "recipe": {
+                  "macro": "Row",
+                  "part": "trail",
+                  "props": {
+                    "selected": false,
+                    "density": "default",
+                    "surface": "flat",
+                    "depth": 0
+                  }
+                }
+              }
+            ],
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center",
+              "gap": "$spacing.sm",
+              "minHeight": "$control.row",
+              "paddingHorizontal": "$spacing.md",
+              "borderRadius": "$radius.md"
+            },
+            "recipe": {
+              "macro": "Row",
+              "part": "root",
+              "props": {
+                "selected": false,
+                "density": "default",
+                "surface": "flat",
+                "depth": 0
+              }
+            },
+            "accessibility": {
+              "role": "button",
+              "selected": false,
+              "expanded": true
+            }
+          },
+          {
+            "id": "pr.children",
+            "component": "Box",
+            "props": {},
+            "children": [
+              {
+                "id": "pr_run",
+                "component": "Box",
+                "props": {
+                  "pressable": true
+                },
+                "children": [
+                  {
+                    "id": "pr_run.icon",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ci-passed",
+                      "size": "sm"
+                    },
+                    "children": [],
+                    "recipe": {
+                      "macro": "Row",
+                      "part": "icon",
+                      "props": {
+                        "selected": false,
+                        "density": "compact",
+                        "surface": "flat",
+                        "depth": 0
+                      }
+                    }
+                  },
+                  {
+                    "id": "pr_run.body",
+                    "component": "Box",
+                    "props": {},
+                    "children": [
+                      {
+                        "id": "pr_run.body.title",
+                        "component": "Text",
+                        "props": {
+                          "text": "gate",
+                          "variant": "body",
+                          "lines": 1
+                        },
+                        "children": [],
+                        "recipe": {
+                          "macro": "Row",
+                          "part": "title",
+                          "props": {
+                            "selected": false,
+                            "density": "compact",
+                            "surface": "flat",
+                            "depth": 0
+                          }
+                        }
+                      },
+                      {
+                        "id": "pr_run.body.subtitle",
+                        "component": "Text",
+                        "props": {
+                          "text": "4m 12s",
+                          "variant": "muted",
+                          "lines": 1,
+                          "hostLinks": true
+                        },
+                        "children": [],
+                        "recipe": {
+                          "macro": "Row",
+                          "part": "subtitle",
+                          "props": {
+                            "selected": false,
+                            "density": "compact",
+                            "surface": "flat",
+                            "depth": 0
+                          }
+                        }
+                      }
+                    ],
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "gap": "$spacing.xxs",
+                      "flexGrow": 1,
+                      "minWidth": 0,
+                      "paddingVertical": "$spacing.xs"
+                    },
+                    "recipe": {
+                      "macro": "Row",
+                      "part": "body",
+                      "props": {
+                        "selected": false,
+                        "density": "compact",
+                        "surface": "flat",
+                        "depth": 0
+                      }
+                    }
+                  }
+                ],
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "row",
+                  "alignItems": "center",
+                  "gap": "$spacing.sm",
+                  "minHeight": "$control.rowCompact",
+                  "paddingHorizontal": "$spacing.md",
+                  "borderRadius": "$radius.md"
+                },
+                "recipe": {
+                  "macro": "Row",
+                  "part": "root",
+                  "props": {
+                    "selected": false,
+                    "density": "compact",
+                    "surface": "flat",
+                    "depth": 0
+                  }
+                },
+                "accessibility": {
+                  "role": "button",
+                  "selected": false
+                }
+              }
+            ],
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "gap": "$spacing.xxs",
+              "paddingInlineStart": "$spacing.lg",
+              "minWidth": 0
+            },
+            "recipe": {
+              "macro": "Row",
+              "part": "children",
+              "props": {
+                "selected": false,
+                "density": "default",
+                "surface": "flat",
+                "depth": 0
+              }
+            },
+            "accessibility": {
+              "role": "group",
+              "label": "Fix the merge queue"
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "$spacing.xxs",
+          "minWidth": 0
+        },
+        "recipe": {
+          "macro": "Row",
+          "part": "group",
+          "props": {
+            "selected": false,
+            "density": "default",
+            "surface": "flat",
+            "depth": 0
+          }
         }
       }
     },

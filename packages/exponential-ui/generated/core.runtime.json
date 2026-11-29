@@ -260,7 +260,20 @@
       "sql",
       "yaml",
       "markdown",
-      "ansi"
+      "ansi",
+      "go",
+      "java",
+      "c",
+      "cpp",
+      "csharp",
+      "ruby",
+      "php",
+      "lua",
+      "scss",
+      "xml",
+      "toml",
+      "dockerfile",
+      "diff"
     ],
     "codeToken": [
       "plain",
@@ -422,6 +435,18 @@
     "countBadgeTone": [
       "attention",
       "muted"
+    ],
+    "ciStatus": [
+      "passed",
+      "failed",
+      "running",
+      "queued",
+      "cancelled",
+      "skipped"
+    ],
+    "codeBlockGutter": [
+      "numbers",
+      "blame"
     ]
   },
   "defs": {
@@ -956,6 +981,60 @@
         "tone": {
           "type": "enum",
           "enum": "tone"
+        }
+      }
+    },
+    "jobGraphJob": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "required": true
+        },
+        "name": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "status": {
+          "type": "enum",
+          "enum": "ciStatus"
+        },
+        "duration": {
+          "type": "string"
+        },
+        "needs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "matrix": {
+          "type": "string"
+        }
+      }
+    },
+    "blameEntry": {
+      "properties": {
+        "start": {
+          "type": "number",
+          "required": true
+        },
+        "author": {
+          "type": "string",
+          "required": true
+        },
+        "age": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "string"
         }
       }
     }
@@ -2044,11 +2123,14 @@
         },
         "language": {
           "type": "enum",
-          "enum": "codeLanguage",
-          "default": "plain"
+          "enum": "codeLanguage"
         },
         "title": {
           "type": "string"
+        },
+        "header": {
+          "type": "boolean",
+          "default": true
         },
         "lineNumbers": {
           "type": "boolean",
@@ -2085,8 +2167,32 @@
           "type": "enum",
           "enum": "codeBlockSize",
           "default": "default"
+        },
+        "anchors": {
+          "type": "boolean",
+          "default": false
+        },
+        "selection": {
+          "type": "string",
+          "bindable": true
+        },
+        "gutter": {
+          "type": "enum",
+          "enum": "codeBlockGutter",
+          "default": "numbers"
+        },
+        "blame": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "shape": "blameEntry"
+          },
+          "bindable": true
         }
-      }
+      },
+      "events": [
+        "select"
+      ]
     },
     "Kbd": {
       "kind": "macro",
@@ -3023,11 +3129,17 @@
           "type": "enum",
           "enum": "menuOpenOn",
           "default": "press"
+        },
+        "open": {
+          "type": "boolean",
+          "default": false,
+          "bindable": true
         }
       },
       "events": [
         "select",
-        "action"
+        "action",
+        "change"
       ]
     },
     "Toast": {
@@ -3542,6 +3654,10 @@
           "enum": "density",
           "default": "default"
         },
+        "header": {
+          "type": "boolean",
+          "default": true
+        },
         "stickyHeader": {
           "type": "boolean",
           "default": false
@@ -3700,6 +3816,92 @@
       },
       "events": [
         "press"
+      ]
+    },
+    "LogView": {
+      "kind": "macro",
+      "group": "data",
+      "lite": false,
+      "children": "none",
+      "slots": [
+        "annotations"
+      ],
+      "props": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "required": true,
+          "bindable": true
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "bindable": true
+        },
+        "open": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "bindable": true
+        },
+        "query": {
+          "type": "string",
+          "bindable": true
+        },
+        "selection": {
+          "type": "string",
+          "bindable": true
+        },
+        "follow": {
+          "type": "boolean",
+          "default": true,
+          "bindable": true
+        },
+        "timestamps": {
+          "type": "boolean",
+          "default": false,
+          "bindable": true
+        },
+        "maxLines": {
+          "type": "number",
+          "default": 24
+        }
+      },
+      "events": [
+        "select",
+        "toggle",
+        "search",
+        "follow",
+        "timestamps"
+      ]
+    },
+    "JobGraph": {
+      "kind": "native",
+      "group": "data",
+      "lite": false,
+      "children": "none",
+      "props": {
+        "jobs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "shape": "jobGraphJob"
+          },
+          "required": true,
+          "bindable": true
+        },
+        "value": {
+          "type": "string",
+          "bindable": true
+        }
+      },
+      "events": [
+        "select"
       ]
     },
     "Button": {
@@ -5099,6 +5301,66 @@
           }
         }
       }
+    },
+    "LogLines": {
+      "kind": "native",
+      "group": "data",
+      "lite": false,
+      "children": "none",
+      "hidden": true,
+      "props": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "required": true,
+          "bindable": true
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "bindable": true
+        },
+        "open": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "bindable": true
+        },
+        "query": {
+          "type": "string",
+          "bindable": true
+        },
+        "selection": {
+          "type": "string",
+          "bindable": true
+        },
+        "follow": {
+          "type": "boolean",
+          "default": true,
+          "bindable": true
+        },
+        "timestamps": {
+          "type": "boolean",
+          "default": false,
+          "bindable": true
+        },
+        "maxLines": {
+          "type": "number",
+          "default": 24
+        }
+      },
+      "events": [
+        "select",
+        "toggle",
+        "search",
+        "follow",
+        "timestamps"
+      ]
     },
     "Unknown": {
       "kind": "native",

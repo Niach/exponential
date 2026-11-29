@@ -372,6 +372,55 @@ pub struct SidebarLayoutRow {
     pub updated_at: Option<String>,
 }
 
+/// `repositories` shape row (#EXP-2171, the 34th web shape): one of the
+/// team's (unarchived) repositories, an item kind of the sidebar's team
+/// list (sidebar-tree.json `teamItems`). `provider` = github | ecode,
+/// `slug` = the repo page's route key (repo-page.json), `sync` = jsonb
+/// `{mode, url?, lastSyncedAt?, lastError?}`. Every non-key field tolerant.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct RepositoryRow {
+    pub id: String,
+    pub team_id: String,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub full_name: String,
+    #[serde(default)]
+    pub slug: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub sync: Option<serde_json::Value>,
+    #[serde(default)]
+    pub default_branch: Option<String>,
+    #[serde(default)]
+    pub default_branch_override: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_bool")]
+    pub private: Option<bool>,
+    #[serde(default)]
+    pub inaccessible_at: Option<String>,
+    #[serde(default)]
+    pub shared_by_user_id: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_f64")]
+    pub sort_order: Option<f64>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
+impl RepositoryRow {
+    /// `github` | `ecode` (absent = github, the older rows).
+    pub fn provider(&self) -> &str {
+        self.provider.as_deref().unwrap_or("github")
+    }
+
+    /// The branch the repo page and new chats start from.
+    pub fn effective_default_branch(&self) -> &str {
+        self.default_branch_override.as_deref().or(self.default_branch.as_deref()).unwrap_or("main")
+    }
+}
+
 /// `composer_drafts` shape row (#FEED-219, composer-draft.json) — one
 /// composer's synced draft, from a STATIC per-user shape (`user_id = me`).
 /// `key` = `<kind>:<id>` ([`crate::composer_draft::parse_key`]); a row whose
@@ -1722,10 +1771,104 @@ pub struct CiRunRow {
     pub started_at: Option<String>,
     #[serde(default)]
     pub completed_at: Option<String>,
+    /// #EXP-2172: `exponential` (ours) | `github` (a GitHub Actions run).
+    #[serde(default)]
+    pub provider: Option<String>,
+    /// #EXP-2172 redesign: what the run is about (the commit / PR line).
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub external_id: Option<String>,
+    /// The run on GitHub (Open on GitHub).
+    #[serde(default)]
+    pub external_url: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_i64")]
+    pub external_attempt: Option<i64>,
+    /// `read` | `write`: whether the installation accepted Actions: write.
+    #[serde(default)]
+    pub external_access: Option<String>,
+    /// #EXP-2214: the merge queue run it tests (`merge_trains.id`).
+    #[serde(default)]
+    pub merge_train_id: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
     pub updated_at: Option<String>,
+}
+
+/// #EXP-2214 `merge_trains` shape row (ci-page.json MERGE QUEUE TAB): one
+/// merge queue run: what is tested on which base commit. `units` = jsonb
+/// PR ids per unit, `pending` = the bisect halves still to test. `heads`,
+/// `run_ref`, `conflicts` and `error` stay server-only.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct MergeTrainRow {
+    pub id: String,
+    #[serde(default)]
+    pub team_id: Option<String>,
+    #[serde(default)]
+    pub repository_id: String,
+    #[serde(default)]
+    pub base: String,
+    #[serde(default)]
+    pub base_sha: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub units: Option<serde_json::Value>,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default, deserialize_with = "tolerant_opt_i64")]
+    pub attempt: Option<i64>,
+    #[serde(default)]
+    pub bisect_of: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub pending: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "tolerant_opt_bool")]
+    pub untested: Option<bool>,
+    #[serde(default)]
+    pub tested_sha: Option<String>,
+    #[serde(default)]
+    pub finished_at: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
+/// #EXP-2214 `merge_train_events` shape row: the merge queue's history
+/// (Landed, Sent back): `kind` = landed | failing | conflict | held |
+/// requeued | merge_now | resumed; `checks` / `files` = jsonb string lists.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct MergeTrainEventRow {
+    pub id: String,
+    #[serde(default)]
+    pub team_id: Option<String>,
+    #[serde(default)]
+    pub repository_id: String,
+    #[serde(default)]
+    pub pull_request_id: String,
+    #[serde(default)]
+    pub merge_train_id: Option<String>,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub base: String,
+    #[serde(default, deserialize_with = "tolerant_opt_i64")]
+    pub attempt: Option<i64>,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub checks: Option<serde_json::Value>,
+    #[serde(default)]
+    pub ci_job_id: Option<String>,
+    #[serde(default)]
+    pub job_url: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub files: Option<serde_json::Value>,
+    #[serde(default)]
+    pub sha: Option<String>,
+    #[serde(default)]
+    pub by_user_id: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
 }
 
 /// #EXP-1617 `ci_jobs` shape row: one planned check of a run. `status` /
@@ -1773,6 +1916,13 @@ pub struct CiJobRow {
     pub started_at: Option<String>,
     #[serde(default)]
     pub completed_at: Option<String>,
+    /// #EXP-2172: `exponential` | `github`.
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub external_id: Option<String>,
+    #[serde(default)]
+    pub external_url: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]

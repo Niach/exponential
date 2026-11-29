@@ -92,6 +92,8 @@ pub fn shell_feed(state: &ShellState, apps: &[StartMenuApp], favourites: &[Strin
             "hover": state.taskbar.hover,
             "previews": state.taskbar.previews,
             "menu": state.taskbar.menu,
+            // #EDE-276: Panel › Group windows by application.
+            "grouped": state.taskbar.grouped,
             "buttons": taskbar_buttons(state),
         },
         "startMenu": {
@@ -101,7 +103,6 @@ pub fn shell_feed(state: &ShellState, apps: &[StartMenuApp], favourites: &[Strin
             "categories": start_menu_categories(apps, favourites),
             "apps": start_menu_apps(state, apps, favourites),
         },
-        "chat": state.chat,
         "altTab": {
             "open": state.alt_tab.open,
             "selected": state.alt_tab.selected,
@@ -116,7 +117,7 @@ mod tests {
     use ede_protocol::{WindowId, WindowInfo};
 
     fn window(id: &str, app: Option<&str>, workspace: usize, focused: bool) -> WindowInfo {
-        WindowInfo { id: WindowId::new(id).unwrap(), title: Some(format!("{id} title")), app_id: app.map(String::from), x: 0, y: 0, width: 100, height: 100, focused, fullscreen: false, protected: false, x11: false, workspace, minimized: false, space: None }
+        WindowInfo { id: WindowId::new(id).unwrap(), title: Some(format!("{id} title")), app_id: app.map(String::from), x: 0, y: 0, width: 100, height: 100, focused, fullscreen: false, protected: false, x11: false, workspace, minimized: false, maximized: false, sticky: false, urgent: false, space: None }
     }
 
     #[test]
@@ -153,6 +154,8 @@ mod tests {
     fn shell_feed_resolves_the_selectors() {
         let mut state = ShellState::default();
         state.taskbar.pinned.push("firefox".into());
+        // #EDE-258: the start menu opens on `` (startMenuNav's default); All lists every app.
+        state.start_menu.category = "all".into();
         let apps = vec![StartMenuApp { id: "firefox".into(), name: "Firefox".into(), comment: "Browse".into(), categories: vec!["Network".into()], keywords: String::new() }];
         let v = shell_feed(&state, &apps, &["firefox".into()]);
         assert_eq!(v["taskbar"]["buttons"][0]["app"], "firefox");

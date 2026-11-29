@@ -10,6 +10,7 @@ import at.exponential.ui.model.fieldEdited
 import at.exponential.ui.model.fieldFocused
 import at.exponential.ui.model.focus
 import at.exponential.ui.model.hover
+import at.exponential.ui.model.dismissLayer
 import at.exponential.ui.model.isMenuPreviewLayer
 import at.exponential.ui.model.press
 import at.exponential.ui.model.setOpen
@@ -193,6 +194,82 @@ class MenuPreviewTest {
             assertTrue(m.escape())
             runCurrent()
             assertFalse("$name: Escape closed the menu", m.layers.any { it.owner == "m" })
+        }
+    }
+
+    /**
+     * #EDE-253 `menuOpen`: a Menu's bindable `open` (Popover's rule) through
+     * the core: a host write opens a press Menu and a context Menu; Escape,
+     * an outside press (the layer's dismiss), a pick or the trigger's press
+     * writes /open and fires `change {open}`; a host write fires nothing.
+     */
+    @Test
+    fun menuOpenCases() = runTest {
+        val fx = f["menuOpen"]!!
+        val cases = fx["cases"]?.array.orEmpty()
+        assertTrue(cases.isNotEmpty())
+        for (c in cases) {
+            val name = c["name"]?.string ?: "?"
+            val host = RecordingHost()
+            val m = SurfaceModel("menu", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, backgroundScope, noShaper)
+            m.fixedMeasure = true
+            m.setNested(fx["surfaces"]!![c["surface"]!!.string!!]!!.json)
+            m.setViewport(390f, 800f)
+            for ((k, v) in c["data"]?.obj.orEmpty()) m.setData("/$k", v)
+            runCurrent()
+            for ((i, step) in c["steps"]?.array.orEmpty().withIndex()) {
+                val at = "$name: step $i (${step["do"]?.string})"
+                val before = host.actions.size
+                when (step["do"]?.string) {
+                    "open" -> m.setData("/open", JsonValue.Bool(true))
+                    "close" -> m.setData("/open", JsonValue.Bool(false))
+                    "escape" -> assertTrue("$at: Escape handled", m.escape())
+                    "outside" -> m.dismissLayer("m")
+                    "pick" -> m.press("m.item.0")
+                    "pressTrigger" -> m.press("t")
+                }
+                runCurrent()
+                assertEquals("$at: shown", step["shown"]?.bool, m.layers.any { it.owner == "m" && !m.isMenuPreviewLayer(it) })
+                step["data"]?.bool?.let { assertEquals("$at: /open", it, m.data["open"]?.bool) }
+                val fired = host.actions.drop(before)
+                assertEquals("$at: changes", step["changes"]?.array.orEmpty().map { it.bool }, fired.filter { it.name == "change" }.map { it.context["open"]?.bool })
+                assertEquals("$at: selects", step["selects"]?.array.orEmpty().map { it.string }, fired.filter { it.name == "select" }.map { it.context["value"]?.string })
+            }
+        }
+    }
+
+    /**
+     * #EDE-264 / #EDE-270 `eventArgs` through the core: an action's relative
+     * paths read the event's payload first (a Menu `select`'s {value} in a
+     * host function's args, a `set`'s value, the event's context), then the
+     * scope; a Toggle with only `on.change` is a press target (`pressable`,
+     * what the tap gesture keys on) and each press runs its function.
+     */
+    @Test
+    fun eventArgsCases() = runTest {
+        val fx = f["eventArgs"]!!
+        val cases = fx["cases"]?.array.orEmpty()
+        assertTrue(cases.isNotEmpty())
+        for (c in cases) {
+            val name = c["name"]?.string ?: "?"
+            val host = RecordingHost()
+            val m = SurfaceModel("ea", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, backgroundScope, noShaper)
+            m.fixedMeasure = true
+            val surface = fx["surfaces"]!![c["surface"]!!.string!!] as JsonValue.Obj
+            val kids = (surface.v["children"] as JsonValue.Arr).v
+            val first = JsonValue.Obj((kids[0] as JsonValue.Obj).v + ("on" to c["on"]!!))
+            m.setNested(JsonValue.Obj(surface.v + ("children" to JsonValue.Arr(listOf(first) + kids.drop(1)))).json)
+            m.setViewport(390f, 800f)
+            for ((k, v) in c["data"]?.obj.orEmpty()) m.setData("/$k", v)
+            runCurrent()
+            c["pressable"]?.bool?.let { want -> assertEquals("$name: pressable", want, m.indexOf("t")?.let(m::node)?.pressable) }
+            for (step in c["steps"]?.array.orEmpty()) {
+                m.press(if (step.string == "pick") "m.item.0" else "t")
+                runCurrent()
+            }
+            assertEquals("$name: calls", c["calls"], JsonValue.Arr(host.calls.map { JsonValue.Obj(mapOf("name" to JsonValue.Str(it.name), "args" to JsonValue.Obj(it.args))) }))
+            assertEquals("$name: events", c["events"], JsonValue.Arr(host.actions.map { JsonValue.Obj(mapOf("name" to JsonValue.Str(it.name), "context" to it.context)) }))
+            for ((k, v) in c["after"]?.obj.orEmpty()) assertEquals("$name: /$k", v, m.data[k])
         }
     }
 }

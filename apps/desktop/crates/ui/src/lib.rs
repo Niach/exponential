@@ -21,6 +21,7 @@
 //! stays reachable behind `EXP_DEV_BOARD=1`.
 
 mod account_switch;
+mod ci_runner_host;
 mod call_view;
 // #EXP-1958: taps on sealed replies / suggestions cards.
 mod card_taps;
@@ -203,6 +204,7 @@ mod pr_merge;
 // #EXP-1611: CI on the chat's PR (Checks submenu, failing-merge confirm).
 mod pr_checks;
 // #EXP-1804: the CI run page and a device's CI runner section (genUI documents).
+mod ci_page;
 mod ci_run;
 // EXP-1248: THE pull-request row + the stack rail (web pr-row.tsx).
 mod pr_rows;
@@ -227,6 +229,15 @@ pub mod ede_windows;
 #[cfg(not(unix))]
 #[path = "ede_windows_stub.rs"]
 pub mod ede_windows;
+/// #EDE-258: the start menu's feeds over the session bus (Linux: eDE's).
+#[cfg(target_os = "linux")]
+pub mod ede_feeds;
+/// #EDE-239: the taskbar's session area (the sidebar's Active band).
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_sessions;
+/// #EDE-267: the voice tray over the session bus (eDE's status icon).
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_voice;
 #[cfg(target_os = "linux")]
 pub mod session_bus;
 mod session_extras;
@@ -325,6 +336,8 @@ mod rail_bench;
 #[cfg(test)]
 mod real_data_bench;
 #[cfg(test)]
+mod hang_bench;
+#[cfg(test)]
 pub(crate) mod span_clock;
 #[cfg(test)]
 mod settings_bench;
@@ -335,6 +348,8 @@ mod settings_bench;
 mod accessible_names;
 #[cfg(test)]
 mod picker_bench;
+#[cfg(test)]
+mod ci_bench;
 #[cfg(test)]
 mod composer_bench;
 
