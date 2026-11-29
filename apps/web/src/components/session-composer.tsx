@@ -37,6 +37,7 @@ import {
 } from "@/components/composer-inline-tools"
 import {
   ComposerOptionsMenu,
+  type ComposerComputerUseBinding,
   type ComposerMcpBinding,
   type ComposerRunnerBinding,
   type ComposerTeamsBinding,
@@ -49,7 +50,11 @@ import { useTeamMemberships, useTeamsUsers } from "@/hooks/use-team-data"
 import { useSessionChatTeams, type ChatTeams } from "@/hooks/use-chat-teams"
 import { ChatTeamsScope } from "@/components/chat/chat-teams-scope"
 import { useSessionAccountSwitch } from "@/components/session-account-switch"
-import type { ComposerMenuSurface } from "@/components/launch-dialog/composer-menu"
+import {
+  computerUseOffered,
+  computerUseSendKey,
+  type ComposerMenuSurface,
+} from "@/components/launch-dialog/composer-menu"
 import {
   SlashCommandMenu,
   useSlashCommandMenu,
@@ -324,6 +329,38 @@ function useAgentMcpPick({
   }
 }
 
+/** #FEED-316 (composer-menu.json `conditions.computerUsePick`): an agent
+ *  chat's Computer use toggle, offered off the agent's device (its
+ *  conversation's, else the agent row's). It starts ON for each chat; every
+ *  send carries the pick (`computerUseSendKey`), the turn's, which the roots
+ *  the agent starts for it inherit. null off an agent chat. */
+function useAgentComputerUse({
+  enabled,
+  deviceId,
+  chatKey,
+}: {
+  enabled: boolean
+  deviceId: string | null
+  chatKey: string | null
+}): { binding: ComposerComputerUseBinding; sendKey: boolean | undefined } | null {
+  const lookup = enabled ? deviceId : null
+  const { data: rows } = useLiveQuery(
+    (query) =>
+      lookup
+        ? query.from({ devices: deviceCollection }).where(({ devices }) => eq(devices.deviceId, lookup))
+        : undefined,
+    [lookup]
+  )
+  const [on, setOn] = useState(true)
+  useEffect(() => setOn(true), [chatKey])
+  if (!enabled) return null
+  const available = ((rows ?? []) as Parameters<typeof computerUseOffered>[0][]).some((row) => computerUseOffered(row))
+  return {
+    binding: { on, available, onChange: setOn },
+    sendKey: computerUseSendKey(`agent`, available, on),
+  }
+}
+
 function teamsPickChips(pick: ComposerTeamsBinding | null): boolean {
   if (!pick || pick.picked === null) return false
   const count = pick.teams.filter((team) => pick.picked!.includes(team.id)).length
@@ -501,6 +538,14 @@ export function SessionComposer({
     sessionId,
     agentId: row ? (row.parentId === null ? row.agentId : null) : (agentId ?? null),
   })
+  // #FEED-316: an agent chat's Computer use (the turn's pick).
+  const agentRowId = row ? (row.parentId === null ? row.agentId : null) : (agentId ?? null)
+  const { agent: chatAgent } = useAgentRow(surface === `agent` ? agentRowId : null)
+  const computerUse = useAgentComputerUse({
+    enabled: surface === `agent`,
+    deviceId: row?.deviceId ?? chatAgent?.deviceId ?? null,
+    chatKey: sessionId ?? agentRowId,
+  })
   // A picked prompt's body (`prompts.get`, the only body path) REPLACES the
   // `/name` draft the menu was open on, to be edited and sent.
   const pickPrompt = (prompt: { id: string; name: string }) => {
@@ -579,6 +624,7 @@ export function SessionComposer({
     const sentText = text
     const sentFiles = files
     const sentMcpPick = mcpPick?.sendPick
+    const sentComputerUse = computerUse?.sendKey
     const clearSent = () => {
       const after = composerTextAfterSend(sentText, textRef.current)
       setText(after, { now: true })
@@ -600,6 +646,7 @@ export function SessionComposer({
         const extra = {
           ...(teamsScope !== undefined ? { scopeTeamIds: teamsScope } : {}),
           ...(sentMcpPick ? { mcpServerIds: sentMcpPick } : {}),
+          ...(sentComputerUse !== undefined ? { computerUse: sentComputerUse } : {}),
         }
         sendThroughOutbox({
           teamId,
@@ -628,6 +675,7 @@ export function SessionComposer({
         ...(ended && heldRunner ? heldRunner.send : {}),
         ...(teamsScope !== undefined ? { scopeTeamIds: teamsScope } : {}),
         ...(sentMcpPick ? { mcpServerIds: sentMcpPick } : {}),
+        ...(sentComputerUse !== undefined ? { computerUse: sentComputerUse } : {}),
       })
       if (sentMcpPick) mcpPick?.sent(sentMcpPick)
       clearSent()
@@ -762,6 +810,7 @@ export function SessionComposer({
               prompts={{ prompts, onPick: insertPrompt }}
               teams={teamsPick ?? undefined}
               mcp={mcpPick?.binding}
+              computerUse={computerUse?.binding}
               onAttach={(choice) => toolsRef.current?.attach(choice)}
               // #EXP-1729: an app editor's ENDED root revives on the next send.
               rowsDisabled={row !== null && ended && appId === undefined}

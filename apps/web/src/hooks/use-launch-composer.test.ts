@@ -272,6 +272,12 @@ describe(`buildSendInput`, () => {
       issueIds: [`i1`],
     })
   })
+  it(`#FEED-316: a message to an agent carries the turn's Computer use pick, both ways`, () => {
+    const send = { teamId: `t1`, deviceId: `dev-1`, options, text: `go`, attachmentIds: [], subject: null, repoId: ``, agentId: `ag-1` }
+    expect(buildSendInput({ ...send, agentComputerUse: true })).toMatchObject({ computerUse: true })
+    expect(buildSendInput({ ...send, agentComputerUse: false })).toMatchObject({ computerUse: false })
+    expect(buildSendInput(send)).not.toHaveProperty(`computerUse`)
+  })
 })
 
 describe(`useLaunchComposer subject`, () => {

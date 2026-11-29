@@ -103,6 +103,15 @@ export interface ComposerOptionsBinding {
   toggleSkill: (id: string) => void
 }
 
+/** #FEED-316 (composer-menu.json `conditions.computerUsePick`): THE
+ *  Computer use toggle of a send to an agent (the turn's pick), offered off
+ *  the agent's own device. */
+export interface ComposerComputerUseBinding {
+  on: boolean
+  available: boolean
+  onChange: (value: boolean) => void
+}
+
 /** S-3: the runner submenus, each present only where it can change
  *  (composer-menu.json `conditions`: device / account / model). */
 export interface ComposerRunnerBinding {
@@ -197,6 +206,7 @@ export function ComposerOptionsMenu({
   prompts,
   teams,
   mcp,
+  computerUse,
   onAttach,
   disabled,
   rowsDisabled,
@@ -217,6 +227,9 @@ export function ComposerOptionsMenu({
   teams?: ComposerTeamsBinding
   /** An agent chat's MCP servers › (the launch reads `options`). */
   mcp?: ComposerMcpBinding
+  /** #FEED-316: a send to an agent's Computer use (a Temporary launch reads
+   *  `options`). */
+  computerUse?: ComposerComputerUseBinding
   /** Opens a file chooser (the composer owns the hidden inputs); no
    *  choice = any file. */
   onAttach: (choice?: ComposerFileChoiceId) => void
@@ -244,6 +257,13 @@ export function ComposerOptionsMenu({
           }
         : undefined
 
+  // #FEED-316: Computer use, a temporary launch's run pick or an agent send's turn pick.
+  const computerUseBinding: ComposerComputerUseBinding | undefined = work
+    ? { on: options.computerUse, available: options.computerUseAvailable, onChange: options.setComputerUse }
+    : surface === `session`
+      ? undefined
+      : computerUse
+
   const effortOptions: ValueChoice[] = [
     { value: CLI_DEFAULT_EFFORT, label: CLI_DEFAULT_LABEL },
     ...agentEffortValues(agent).map((value) => ({
@@ -266,7 +286,8 @@ export function ComposerOptionsMenu({
     mcp: (mcpBinding?.servers.length ?? 0) > 0,
     mcpPick: surface === `launch` ? temporary : surface === `agent`,
     skills: work && options.skills.length > 0,
-    computerUse: work && options.computerUseAvailable,
+    computerUse: computerUseBinding?.available ?? false,
+    computerUsePick: computerUseBinding !== undefined,
     prompts: (prompts?.prompts.length ?? 0) > 0,
     assistant: teams !== undefined,
     teams: (teams?.teams.length ?? 0) > 1,
@@ -499,13 +520,13 @@ export function ComposerOptionsMenu({
           ),
         }
       case `computer-use`:
-        if (!options) return null
+        if (!computerUseBinding) return null
         return {
           ...base,
           kind: `toggle`,
-          checked: options.computerUse,
+          checked: computerUseBinding.on,
           disabled: rowsDisabled,
-          onChange: options.setComputerUse,
+          onChange: computerUseBinding.onChange,
         }
     }
   }
@@ -783,6 +804,7 @@ export function ComposerPlusMenu({
       // The `/` menu's pick: the prompt becomes the new session's subject.
       prompts={{ prompts: model.prompts, onPick: (prompt) => model.pickPrompt(prompt.id) }}
       teams={model.teams ?? undefined}
+      computerUse={model.agentComputerUse ?? undefined}
       onAttach={onAttach}
       disabled={disabled}
       highlighted={subject !== null || model.images.length > 0}

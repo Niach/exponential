@@ -12,6 +12,7 @@ import {
   composerMenuLayout,
   composerMenuRowTestId,
   computerUseOffered,
+  computerUseSendKey,
   implementButtonLabel,
   type ComposerMenuConditions,
   type ComposerMenuSurface,
@@ -59,6 +60,7 @@ describe(`composerMenuLayout`, () => {
       mcpPick: true,
       skills: true,
       computerUse: true,
+      computerUsePick: true,
       prompts: true,
       assistant: true,
       teams: true,
@@ -152,5 +154,12 @@ describe.each(fixture.computerUse.offered)(`computerUse.offered: $name`, (row) =
         launchDefaults: { computerUse: row.launchDefault },
       })
     ).toBe(row.offered)
+  })
+})
+
+// #FEED-316: the key a send carries (composer-menu.json `computerUse.sendCases`).
+describe.each(fixture.computerUse.sendCases)(`computerUse.sendCases: $name`, (row) => {
+  it(`carries ${String(row.expected)}`, () => {
+    expect(computerUseSendKey(row.target as `temporary` | `agent`, row.offered, row.on) ?? null).toBe(row.expected)
   })
 })

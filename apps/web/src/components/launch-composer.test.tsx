@@ -126,6 +126,7 @@ function fakeModel(overrides: Partial<LaunchComposerModel> = {}): LaunchComposer
   return {
     teamId: `t1`,
     teams: null,
+    agentComputerUse: null,
     subject: null,
     selectedPrompt: null,
     prompts: [teamPrompt(`pr-1`, `Triage`), teamPrompt(`pr-2`, `Release train`)],

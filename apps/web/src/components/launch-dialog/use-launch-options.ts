@@ -31,7 +31,7 @@ import {
   lastUsedAccountOption,
   type AccountOption,
 } from "@/lib/accounts/account-option"
-import { computerUseOffered } from "@/components/launch-dialog/composer-menu"
+import { computerUseOffered, computerUseSendKey } from "@/components/launch-dialog/composer-menu"
 import { agentLabel } from "@exp/ui"
 
 // EXP-615: the launch-options cluster every start-coding surface shares —
@@ -402,7 +402,7 @@ export function useLaunchOptions({
     ...(skillIds.length > 0 ? { skillIds: [...skillIds] } : {}),
     // #EXP-1899: only an opt-out rides out; otherwise the key is omitted
     // and the session follows the device's switch.
-    ...(computerUseAvailable && !computerUse ? { computerUse: false } : {}),
+    ...(computerUseSendKey(`temporary`, computerUseAvailable, computerUse) === false ? { computerUse: false } : {}),
     // EXP-1158: the picked profile rides out VERBATIM; an unpinned option
     // (id ``) sends none = the machine's last used profile.
     ...(pickedOption && pickedOption.agent === agent && pickedOption.id
