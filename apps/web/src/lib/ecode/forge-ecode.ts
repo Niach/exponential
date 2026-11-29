@@ -501,6 +501,33 @@ export function createEcodeForge(host: EcodeHost): Forge {
       }
     },
 
+    // #EXP-2226 fills these from the packs (no device online); until then
+    // the Code tab answers "unsupported" for exp:// repos.
+    async refs() {
+      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    },
+    async resolveRef() {
+      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    },
+    async tree() {
+      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    },
+    async listPaths() {
+      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    },
+    async blob() {
+      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    },
+    async lastCommits() {
+      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    },
+    async log() {
+      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    },
+    async blame() {
+      refuse(`unsupported`, `Code reads on Exponential repositories are not available yet`)
+    },
+
     async squashMerge(repo, { number, title, expectedHead }): Promise<DirectMergeResult> {
       try {
         return { ok: true, sha: await squash(repo, number, expectedHead, title, true) }

@@ -49,6 +49,7 @@ import {
   type ForgeRepo,
 } from "@/lib/ecode/forge"
 import { checkFromGithubStatus } from "@/lib/ecode/github-status"
+import { githubCodeReads } from "@/lib/ecode/forge-github-code"
 
 /** The pipeline's workflow file (#EXP-1708 ships it into the repo). */
 export const GITHUB_TRAIN_WORKFLOW = `train.yml`
@@ -193,6 +194,7 @@ export const githubForge: Forge & {
 } = {
   kind: `github`,
   capabilities: capabilityValues.filter((capability) => supports(`github`, capability)),
+  ...githubCodeReads,
 
   async openPullRequest(repo, { head, base, title, body, draft }) {
     const token = await requireToken(repo)
