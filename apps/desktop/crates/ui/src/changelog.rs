@@ -46,14 +46,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-11-29-github-sync",
-    date: "2026-11-29",
-    title: "Sync hosted repositories with GitHub",
-    summary: "A hosted repository can now mirror to GitHub on every change, or import a GitHub repository once.",
-    body: r#"- **Mirror to GitHub**: every push, new or deleted branch and landing reaches the mirror within about a minute. Exponential stays the source.
-- **Import once**: copy a GitHub repository, even a large one, into a new hosted repository.
-- **Sync status**: the repository's Settings show the last sync and any error. A failed sync is also an event in your team's stream.
-- **Other hosts**: mirrors to GitLab or Gitea use a deploy token stored encrypted for that repository."#,
+    id: "2026-11-30-device-sandbox",
+    date: "2026-11-30",
+    title: "A sandbox for shared team devices",
+    summary: "Teammates' sessions on a machine you share with your team now run in a sandbox: no access to your files, logins, local network or screen.",
+    body: r#"- **Sandbox switch**: Device settings of a shared server have a Sandbox switch. The first share turns it on, and turning it off asks first.
+- **What a sandboxed session sees**: its own worktree, a separate copy of the repository per team, its team's build caches and one login's short-lived token. It reaches the internet, but not your home folder, SSH keys, other logins, your local network, VPN, docker or screen.
+- **Allowed hosts**: let sandboxed sessions reach chosen hosts on your network, such as a package registry, as host:port.
+- **Badges**: shared devices show Sandboxed, Full access or Sandbox unavailable, and a sandboxed session says so in its header.
+- **Already shared machines**: the sandbox is on for them now, and their owners get a notification. It runs on Linux servers; elsewhere teammates' sessions wait until the owner allows full access."#,
 };
 
 /// An earlier head entry, kept so the mirror's history reads in place.
