@@ -1454,6 +1454,10 @@ export interface RepositorySync {
   url?: string | null
   lastSyncedAt?: string | null
   lastError?: string | null
+  /** #EXP-2176: when the error was recorded (a failed mirror retries after a pause). */
+  failedAt?: string | null
+  /** #EXP-2176: the newest ref change a mirror has to carry (ISO). */
+  changedAt?: string | null
 }
 
 export interface RepositoryCiConfig {
@@ -4035,14 +4039,19 @@ export const repositories = pgTable(
     // repository). NULL = none.
     description: text(),
     // #EXP-2171: moved out of `provider_config` (`mirrorUrl`/`mirrorEnabled`):
-    // `mode` none | mirror (Exponential is the source, pushed after each
-    // landing) | import (a one-time copy); `url` the other side;
+    // `mode` none | mirror (Exponential is the source, pushed on every ref
+    // change, #EXP-2176) | import (a one-time copy); `url` the other side;
     // `lastSyncedAt` / `lastError` its last outcome. Synced (the URL is a
     // remote, never a credential: tokens are minted per push).
     sync: jsonb()
       .$type<RepositorySync>()
       .notNull()
       .default({ mode: `none` }),
+    // #EXP-2176 (SERVER-ONLY, never in the shape): the sealed deploy token a
+    // non-GitHub mirror or import authenticates with (eMCP vault, slot
+    // `repositories.sync_token_ciphertext.<id>`; `user:token` or a token).
+    // NULL = none (GitHub gets the App's installation token per job).
+    syncTokenCiphertext: text(`sync_token_ciphertext`),
     // The git remote devices fetch and push (`repositories.credentials`
     // hands it out). NULL = the provider's default (GitHub:
     // `https://github.com/<full_name>.git`).

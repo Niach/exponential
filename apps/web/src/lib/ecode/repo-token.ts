@@ -42,9 +42,11 @@ export function mintRepoToken(input: {
   userId: string
   scope?: RepoTokenScope
   now?: number
+  /** #EXP-2176: a longer job (an import, a first mirror push). */
+  ttlMs?: number
 }): { token: string; expiresAt: Date } {
   const scope = input.scope ?? `member`
-  const exp = (input.now ?? Date.now()) + (scope === `job` ? JOB_TOKEN_TTL_MS : REPO_TOKEN_TTL_MS)
+  const exp = (input.now ?? Date.now()) + (input.ttlMs ?? (scope === `job` ? JOB_TOKEN_TTL_MS : REPO_TOKEN_TTL_MS))
   const payload: RepoTokenPayload = { r: input.repositoryId, u: input.userId, s: scope, exp }
   const body = Buffer.from(JSON.stringify(payload)).toString(`base64url`)
   return { token: `expg_${body}.${sign(body, secret())}`, expiresAt: new Date(exp) }

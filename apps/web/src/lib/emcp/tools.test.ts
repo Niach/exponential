@@ -619,7 +619,7 @@ const descriptors: Array<Descriptor> = [
     args: { teamId: WS, fullName: `dogfood`, provider: `exponential` },
     resolved: { repository: { id: REPO, fullName: `t/dogfood` } },
     expected: { id: REPO, fullName: `t/dogfood` },
-    calledWith: { teamId: WS, name: `dogfood`, mirrorUrl: null },
+    calledWith: { teamId: WS, name: `dogfood` },
   },
   {
     tool: `exponential_boards_delete`,

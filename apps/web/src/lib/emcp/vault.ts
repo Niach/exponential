@@ -182,6 +182,11 @@ export function ciSecretSlot(id: string): VaultSlot {
   return { table: `ci_secrets`, column: `value_ciphertext`, rowId: id }
 }
 
+/** #EXP-2176: a repository's mirror / import deploy token. */
+export function syncTokenSlot(id: string): VaultSlot {
+  return { table: `repositories`, column: `sync_token_ciphertext`, rowId: id }
+}
+
 export const ACCOUNT_TOKEN_COLUMNS = [`access_token`, `refresh_token`, `id_token`] as const
 export type AccountTokenColumn = (typeof ACCOUNT_TOKEN_COLUMNS)[number]
 

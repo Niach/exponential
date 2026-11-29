@@ -4065,7 +4065,7 @@ export function registerExponentialTools(
   server.registerTool(
     `exponential_repositories_add`,
     {
-      description: `Register a GitHub repository ("owner/name") in a team so boards can be backed by it: any member, the repo must be one YOUR GitHub connection grants. provider "exponential" = a new empty repository hosted on Exponential (fullName = its name; owners; mirrorUrl = an optional https GitHub mirror).`,
+      description: `Register a GitHub repository ("owner/name") in a team so boards can be backed by it: any member, the repo must be one YOUR GitHub connection grants. provider "exponential" = a new empty repository hosted on Exponential (fullName = its name; owners; sync = {mode: "mirror" (pushed on every change) | "import" (copied once), url: https}).`,
       inputSchema: strictInput({
         teamId: uuidString,
         fullName: z.string().min(1).max(255),
@@ -4073,10 +4073,10 @@ export function registerExponentialTools(
         defaultBranch: z.string().min(1).max(255).optional(),
         private: z.boolean().optional(),
         installationId: z.number().int().optional(),
-        mirrorUrl: z.string().max(400).optional(),
+        sync: z.object({ mode: z.enum([`mirror`, `import`]), url: z.string().min(1).max(400) }).strict().optional(),
       }),
     },
-    async ({ provider, mirrorUrl, ...input }) => {
+    async ({ provider, sync, ...input }) => {
       try {
         assertTeamFullyGranted(access, input.teamId)
         if (provider === `exponential`) {
@@ -4084,7 +4084,7 @@ export function registerExponentialTools(
             teamId: input.teamId,
             name: input.fullName,
             ...(input.defaultBranch ? { defaultBranch: input.defaultBranch } : {}),
-            mirrorUrl: mirrorUrl ?? null,
+            ...(sync ? { sync } : {}),
           })
           return ok(result.repository)
         }

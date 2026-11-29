@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   uploads: [] as unknown[],
   published: [] as unknown[],
   indexed: [] as string[],
+  changed: [] as unknown[],
 }))
 
 vi.mock(`@/db/connection`, () => ({
@@ -67,6 +68,9 @@ vi.mock(`@/lib/billing`, () => ({
 }))
 vi.mock(`@/lib/ecode/code/object-store`, () => ({
   indexAfterPush: async (repositoryId: string) => void h.indexed.push(repositoryId),
+}))
+vi.mock(`@/lib/ecode/sync`, () => ({
+  noteRefChangeLater: (repositoryId: string, refs: unknown) => void h.changed.push([repositoryId, refs]),
 }))
 vi.mock(`@/lib/ecode/ecode-host`, () => ({
   pgEcodeHost: {
@@ -156,9 +160,10 @@ describe(`/api/ecode/git (#EXP-1616)`, () => {
     expect(h.published).toEqual([{ kind: `pushed`, branch: `topic`, sha: SHA_B }])
     // #EXP-2226: the pack index and repo_commits follow in the background.
     await vi.waitFor(() => expect(h.indexed).toEqual([REPO]))
-    // A deleted branch goes on the bus (the mirror deletes it too).
+    // A deleted branch goes on the bus, and every pushed ref to the mirror (#EXP-2176).
     await call(`push`, member(), { body: { updates: [{ ref: `refs/heads/topic`, old: SHA_B, new: null }] } })
     expect(h.published.at(-1)).toEqual({ kind: `branch_deleted`, branch: `topic` })
+    expect(h.changed.at(-1)).toEqual([REPO, [`refs/heads/topic`]])
     h.pushResult = { ok: false, rejected: `refs/heads/main` }
     const moved = await call(`push`, member(), { body: { pack: null, updates: [{ ref: `refs/heads/main`, old: SHA_B, new: SHA_A }] } })
     expect(moved.status).toBe(409)
@@ -185,5 +190,7 @@ describe(`/api/ecode/git (#EXP-1616)`, () => {
     expect((await call(`restore`, member(), { body: { pack, refs: {} } })).status).toBe(403)
     expect((await call(`restore`, job(), { body: { pack, refs: { "refs/heads/main": SHA_A } } })).status).toBe(200)
     expect(h.restores[0]).toMatchObject({ pack: { key: pack, bytes: 1234 }, refs: { "refs/heads/main": SHA_A } })
+    // #EXP-2176: a restore moves every ref; the mirror follows.
+    expect(h.changed.at(-1)).toEqual([REPO, `all`])
   })
 })

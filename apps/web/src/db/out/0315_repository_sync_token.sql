@@ -1,0 +1,1 @@
+ALTER TABLE "repositories" ADD COLUMN "sync_token_ciphertext" text;
