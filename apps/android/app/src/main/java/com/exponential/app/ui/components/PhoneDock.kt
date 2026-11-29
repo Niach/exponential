@@ -7,6 +7,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -31,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -397,16 +402,54 @@ private fun PhoneDockMenu(
 }
 
 /**
- * A page the docked bar stands on keeps its content above it: [extra] on top
- * of the bar's height, beside the screen's own nav-bar inset, and nothing
- * while the keyboard is up (the bar hides).
+ * chats.json `shell.dock`: what a page under the docked bar reserves above
+ * the nav-bar inset, the bar and the part of the Assistant disc's ring that
+ * rises above it (iOS `PhoneDockMetrics.clearance`, web `PAGE_END_CLEARANCE`).
  */
-fun Modifier.aboveDock(extra: Dp = 0.dp): Modifier = composed {
+val DockClearance: Dp = (Chats.Shell.Dock.HEIGHT + Chats.Shell.Dock.RAISE + Chats.Shell.Dock.RING).dp
+
+/**
+ * #EXP-2217: the clearance of the page on screen: [DockClearance] on a page
+ * the bar stands on (the shell's `Docked` provides it), 0 elsewhere and while
+ * the keyboard hides the bar. Spent INSIDE the page's scroll ([pageEnd]), so
+ * the last row scrolls clear of the raised disc while the page still runs
+ * under the glass, as on iOS (`phoneDockInset`) and the web.
+ */
+val LocalDockClearance = compositionLocalOf { 0.dp }
+
+/**
+ * The end of a scrolling page's content: chain it INSIDE the scroll, after
+ * the page's own padding (`.verticalScroll(…).padding(16.dp).pageEnd()`).
+ * A no-op off the dock.
+ */
+fun Modifier.pageEnd(): Modifier = composed { padding(bottom = LocalDockClearance.current) }
+
+/** [pageEnd] for a lazy list: its contentPadding with the dock clearance
+ *  added to the bottom. */
+@Composable
+fun PaddingValues.pageEnd(): PaddingValues {
+    val clearance = LocalDockClearance.current
+    if (clearance == 0.dp) return this
+    val direction = LocalLayoutDirection.current
+    return PaddingValues(
+        start = calculateStartPadding(direction),
+        top = calculateTopPadding(),
+        end = calculateEndPadding(direction),
+        bottom = calculateBottomPadding() + clearance,
+    )
+}
+
+/**
+ * A page whose content must stay WHOLLY above the bar (the Assistant tab's
+ * pinned composer) ends [DockClearance] above the screen's own nav-bar inset,
+ * and lower by the keyboard while it is up (the bar hides).
+ */
+fun Modifier.aboveDock(): Modifier = composed {
     val ime = WindowInsets.ime
     val nav = WindowInsets.navigationBars
     layout { measurable, constraints ->
         val keyboard = (ime.getBottom(this) - nav.getBottom(this)).coerceAtLeast(0)
-        val inset = ((Chats.Shell.Dock.HEIGHT.dp + extra).roundToPx() - keyboard).coerceAtLeast(0)
+        val inset = (DockClearance.roundToPx() - keyboard).coerceAtLeast(0)
         val height = (constraints.maxHeight - inset).coerceAtLeast(0)
         val placeable = measurable.measure(constraints.copy(minHeight = minOf(constraints.minHeight, height), maxHeight = height))
         layout(placeable.width, placeable.height + inset) { placeable.place(0, 0) }

@@ -436,6 +436,10 @@ pub struct MacroTemplate {
     pub if_: Option<Value>,
     #[serde(default, rename = "$any", skip_serializing_if = "Option::is_none")]
     pub any: Option<Vec<Value>>,
+    /// #EXP-2216: decided false = the part is left out and its built
+    /// children take its place (in a slot, the first one).
+    #[serde(default, rename = "$wrap", skip_serializing_if = "Option::is_none")]
+    pub wrap: Option<Value>,
     #[serde(default, rename = "$each", skip_serializing_if = "Option::is_none")]
     pub each: Option<Value>,
     #[serde(default, rename = "$as", skip_serializing_if = "Option::is_none")]
@@ -479,7 +483,7 @@ pub struct MacroDef {
     pub pass: Vec<MacroPass>,
     /// #VAPP-284: other roots, tried in order: the first whose `$if` holds
     /// AT EXPANSION (a bound condition never picks one) replaces `root`; its
-    /// root part keeps the author's id. The conditions see `{childCount}` and `{slotCount}`.
+    /// root part keeps the author's id. The conditions see `{childCount}`, `{slotCount}` and `{hasSlot.<name>}`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alternatives: Vec<MacroAlternative>,
     /// #EXP-1760: parts of the ROOT native the macro styles too (an

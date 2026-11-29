@@ -40,6 +40,7 @@ import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.electric.SyncStats
 import com.exponential.app.ui.components.EmptyState
 import com.exponential.app.ui.components.SectionHeader
+import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassRow
@@ -92,7 +93,7 @@ fun SyncDiagnosticsScreen(
         }
         LazyColumn(
             modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(16.dp).pageEnd(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             item {

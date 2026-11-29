@@ -133,6 +133,7 @@ import com.exponential.app.ui.components.SwitchRow
 import com.exponential.app.ui.components.TextFieldRow
 import com.exponential.app.ui.components.BranchPickerSheet
 import com.exponential.app.ui.components.LocalToaster
+import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.theme.glassGroup
 import com.exponential.app.domain.RepoPage
 import com.exponential.app.ui.repo.ChecksPill
@@ -273,7 +274,8 @@ fun TeamSettingsScreen(
                 .padding(padding)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(16.dp)
+                .pageEnd(),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             val all = section == null

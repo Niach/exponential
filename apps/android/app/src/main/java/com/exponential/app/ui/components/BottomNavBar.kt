@@ -78,10 +78,11 @@ import kotlinx.coroutines.launch
 // far above / below cancels).
 
 // Bottom contentPadding for scrollable content on screens the docked bar
-// overlays (`shell.dock`: its height + the Assistant disc's raise + breathing
-// room, above the system nav inset). Every LazyColumn under the bar must use
-// this so its last row scrolls clear (EXP-36).
-val BottomBarInset = 96.dp
+// overlays: [DockClearance] (`shell.dock`) + the page's own 16 of breathing
+// room, above the system nav inset (EXP-36). A page wrapped in the shell's
+// `Docked` spends [pageEnd] instead, which is the same end on the dock and
+// the plain 16 off it.
+val BottomBarInset = DockClearance + 16.dp
 
 /**
  * The nav bar's off switch (EXP-698 r5, Mechanism A — iOS `TabBarChrome`).

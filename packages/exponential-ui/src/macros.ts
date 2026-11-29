@@ -192,6 +192,9 @@ function expandTemplate(
   }
   const decided = decideConditions(tpl, ctx)
   if (decided === false) return []
+  // #EXP-2216: a `$wrap` that decides false leaves the part out; its built
+  // children take its place (ids as if they were the parent's own parts).
+  if (tpl.$wrap !== undefined && decideConditions({ $if: tpl.$wrap }, ctx) === false) return buildNode(tpl, exp, ctx, parentId, undefined).children
   const visible = decided === true ? undefined : decided
   const id = tpl.part === `root` ? exp.source.id : `${parentId}.${tpl.part}`
   return [buildNode(tpl, exp, ctx, id, visible)]
@@ -340,8 +343,9 @@ function expandMacro(node: UiNode, macro: string, def: MacroDef, view: CatalogVi
   }
   const exp: Expansion = { view, macro, def, source: node, baseProps, variants: responsiveVariants(node.props), claimed: new Set(), issues, built: [] }
   // #VAPP-284: `{childCount}` = the author's children (an alternative root's test);
-  // `{slotCount}` = the author's slots.
-  const ctx: ExprContext = { id: node.id, props: baseProps, vars: { childCount: node.children.length, slotCount: Object.keys(node.slots ?? {}).length }, types: view.components[macro]?.props }
+  // `{slotCount}` = the author's slots; #EXP-2216: `{hasSlot.<name>}` = true per author slot.
+  const slotNames = Object.keys(node.slots ?? {})
+  const ctx: ExprContext = { id: node.id, props: baseProps, vars: { childCount: node.children.length, slotCount: slotNames.length, hasSlot: Object.fromEntries(slotNames.map((name) => [name, true])) }, types: view.components[macro]?.props }
   const alternative = def.alternatives?.find((a) => evalConditionValue(a.$if, ctx) === true)
   const [root] = alternative ? [buildNode(alternative.root, exp, ctx, node.id, undefined)] : expandTemplate(def.root, exp, ctx, node.id)
   root.style = mergeStyle(root.style, node.style)
