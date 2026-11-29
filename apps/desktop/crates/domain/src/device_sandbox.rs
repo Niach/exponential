@@ -26,6 +26,8 @@ pub struct SandboxBadgeCopy {
 #[serde(rename_all = "camelCase")]
 pub struct DeviceSandboxCopy {
     pub toggle: String,
+    /// The doctor row's label (never the switch's).
+    pub doctor_label: String,
     pub hosts: String,
     pub hosts_placeholder: String,
     pub host_invalid: String,

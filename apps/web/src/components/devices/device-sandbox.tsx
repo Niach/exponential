@@ -65,9 +65,10 @@ export function deviceSandboxBadge(device: SandboxDeviceInput) {
   })
 }
 
-/** THE tag: the card's `Shared` tag (hairline, 10px, muted), the fixture's
- *  tone; `sandboxed` leads with the shield. */
-const TAG_CLASS = `inline-flex h-4 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-sm border px-1 text-[10px] leading-none`
+/** THE tag, ONE size everywhere (the session chip and the card's `Shared`
+ *  tag too): hairline, 20px high, the meta text's size; the fixture's tone;
+ *  `sandboxed` leads with the shield. */
+export const DEVICE_TAG_CLASS = `inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 text-xs leading-none`
 
 /** THE badge (`badgeCases`): quiet when sandboxed, the warning tone else. */
 export function SandboxBadge({
@@ -84,9 +85,9 @@ export function SandboxBadge({
       data-testid={DEVICE_SANDBOX_TEST_IDS.badge}
       data-badge={badge.badge}
       data-tone={badge.tone}
-      className={cn(TAG_CLASS, warning ? `border-yellow-400/40 text-yellow-400` : `border-border/60 text-muted-foreground`, className)}
+      className={cn(DEVICE_TAG_CLASS, warning ? `border-yellow-400/40 text-yellow-400` : `border-border/60 text-muted-foreground`, className)}
     >
-      {badge.badge === `sandboxed` && <ShieldCheckIcon aria-hidden className="size-2.5" />}
+      {badge.badge === `sandboxed` && <ShieldCheckIcon aria-hidden className="size-3" />}
       {COPY.badge[badge.badge]}
     </span>
   )
@@ -107,9 +108,9 @@ export function SandboxSessionChip({ device }: { device: string | null | undefin
       data-testid={DEVICE_SANDBOX_TEST_IDS.chip}
       title={text}
       aria-label={text}
-      className={cn(TAG_CLASS, `h-5 gap-1 border-border/60 px-1.5 text-xs text-muted-foreground max-md:border-transparent max-md:px-0`)}
+      className={cn(DEVICE_TAG_CLASS, `border-border/60 text-muted-foreground max-md:border-transparent max-md:px-0`)}
     >
-      <ShieldCheckIcon aria-hidden className="size-3.5" />
+      <ShieldCheckIcon aria-hidden className="size-3" />
       <span aria-hidden className="max-md:hidden">{text}</span>
     </span>
   )

@@ -18,7 +18,7 @@
     "speech": "Speech",
     "wake": "Wake word",
     "disk": "Disk",
-    "member_space": "Members' Assistants", "sandbox": "Sandbox"
+    "member_space": "Members' Assistants", "sandbox": "Sandbox support"
   },
   "states": {
     "ok": { "glyph": "check", "tone": "success" },

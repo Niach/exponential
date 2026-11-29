@@ -740,7 +740,7 @@ pub fn add_sandbox(doctor: &mut DeviceDoctor, probed: &Result<(), String>) {
         Ok(()) => item(KEY_SANDBOX, DoctorGroup::Storage, DoctorState::Ok).detail(READY),
         Err(reason) => item(KEY_SANDBOX, DoctorGroup::Storage, DoctorState::Missing).detail(reason),
     };
-    row.label = Some(domain::device_sandbox::DEVICE_SANDBOX.copy.toggle.clone());
+    row.label = Some(domain::device_sandbox::DEVICE_SANDBOX.copy.doctor_label.clone());
     doctor.items.push(row);
 }
 
@@ -1110,7 +1110,7 @@ mod tests {
                 continue;
             }
             let row = &json["items"][0];
-            assert_eq!((row["key"].as_str(), row["group"].as_str(), row["label"].as_str()), (Some("sandbox"), Some("storage"), Some("Sandbox")));
+            assert_eq!((row["key"].as_str(), row["group"].as_str(), row["label"].as_str()), (Some("sandbox"), Some("storage"), Some("Sandbox support")));
             assert_eq!(sandbox_doctor_state(Some(&json)).as_deref(), Some(state));
             assert_eq!(sandbox_available(Some("linux"), Some(state)), state == "ok");
             if let Err(reason) = &probed {

@@ -88,7 +88,7 @@ import {
   loginLabel,
   type AgentProfileUsageRow,
 } from "@/lib/agent-usage"
-import { DeviceSandboxBadge } from "@/components/devices/device-sandbox"
+import { DEVICE_TAG_CLASS, DeviceSandboxBadge } from "@/components/devices/device-sandbox"
 
 // This is a MULTI-CLIENT surface (iOS/Android/desktop render the same list)
 // — concepts, never raw lucide glyphs (CLAUDE.md icon rule).
@@ -562,7 +562,7 @@ function DeviceCard({
             <DeviceStatusLine online={online} lastSeenAt={device.lastSeenAt} />
             {shared && (
               <span
-                className="shrink-0 rounded-sm border border-border/60 px-1 text-[10px] text-muted-foreground"
+                className={cn(DEVICE_TAG_CLASS, `border-border/60 text-muted-foreground`)}
                 title={
                   teamId && device.sharedTeamIds?.includes(teamId)
                     ? `Shared with this team — teammates can start coding sessions on this device.`
