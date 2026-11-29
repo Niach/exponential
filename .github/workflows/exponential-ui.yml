@@ -692,6 +692,20 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/apps/desktop/target
         run: bash apps/desktop/crates/exponential-ui-ffi/run-binding-tests.sh kotlin
+      # The tests' jars before the tests, retried: the seed carries them, but a
+      # seed older than a dependency bump does not, and Maven Central answers a
+      # burst of cold runners with 429 (nativeruntime-dist-compat, 2026-11-28).
+      - name: Fetch the unit tests' runtime jars
+        working-directory: packages/exponential-ui-compose
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          for wait in 30 90 0; do
+            ./gradlew --init-script "$GITHUB_WORKSPACE/.github/gradle/unit-test-runtime.gradle" \
+              :ui-compose:resolveUnitTestRuntime :ui-compose-primitives:resolveUnitTestRuntime --no-daemon && exit 0
+            [ "$wait" = 0 ] && exit 1
+            echo "::warning::fetching the test jars failed; retrying in ${wait}s"
+            sleep "$wait"
+          done
       - name: Compose painter tests (Compose conformance)
         working-directory: packages/exponential-ui-compose
         env:
