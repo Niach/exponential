@@ -348,7 +348,7 @@ pub fn tabular_text(id: &str, owner: Option<&str>, part: Option<&str>) -> bool {
 
 /// `font` with tabular figures (`tnum`), its other features kept.
 pub fn with_tabular_nums(font: Font) -> Font {
-    let mut features: Vec<(String, u32)> = font.features.tag_value_list().to_vec();
+    let mut features: Vec<(String, u32)> = font.features.tag_value_list().iter().filter(|(tag, _)| tag != "tnum").cloned().collect();
     features.push(("tnum".into(), 1));
     Font { features: FontFeatures(Arc::new(features)), ..font }
 }

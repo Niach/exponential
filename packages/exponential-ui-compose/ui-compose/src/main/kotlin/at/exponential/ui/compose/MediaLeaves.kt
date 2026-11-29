@@ -391,7 +391,8 @@ internal fun IconLeaf(cx: LeafContext) {
 internal fun AvatarLeaf(cx: LeafContext) {
     val name = cx.props.str("name")
     val seed = AvatarFallback.hueKey(cx.props.str("seed"), name).orEmpty()
-    val fallback = cx.part("Avatar", "fallback")
+    // #EXP-2224: an Avatar PART (CodeBlock's `blameAvatar`) sizes its letters by its own `size`.
+    val fallback = if (cx.node.part != null) cx.part("Avatar", "fallback", cx.props) else cx.part("Avatar", "fallback")
     val size = min(cx.size.width, cx.size.height)
     val fs = fallback.px("fontSize")
     val picture = rememberLeafImage(cx, cx.props.str("src"))

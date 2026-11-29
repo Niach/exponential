@@ -791,8 +791,14 @@ pub(crate) fn percent_decode(s: &str) -> Vec<u8> {
 /// `Avatar/fallback` recipe colours), sized + weighted by
 /// the fallback recipe.
 pub fn avatar(cx: &LeafCx, window: &mut Window, app: &mut App) -> AnyElement {
-    let fallback = cx.part("Avatar", "fallback", &[]);
-    let fallback_props = cx.part_props("Avatar", "fallback", &[]);
+    // #EXP-2224: an Avatar PART (CodeBlock's `blameAvatar`) sizes its
+    // initials by its own `size`, not its owner's props.
+    let own = cx.node.part.is_some().then_some(&cx.node.props);
+    let fallback_props = match own {
+        Some(props) => crate::paint::parts::part_props(cx.theme, cx.mode, "Avatar", "fallback", props, &[]),
+        None => cx.part_props("Avatar", "fallback", &[]),
+    };
+    let fallback = PaintStyle::from_visual(&eui_core::style::visual(&fallback_props, eui_core::style::BoxKind::Leaf));
     let key = eui_core::avatar::avatar_hue_key(cx.str("seed"), cx.str("name"), "").unwrap_or("");
     let (bg, fg) = avatar_colors(key, fallback.bg, fallback.color.unwrap_or(cx.ink));
     let size = cx.w.min(cx.h);
