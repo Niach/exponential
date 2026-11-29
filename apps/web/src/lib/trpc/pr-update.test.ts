@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { TRPCError } from "@trpc/server"
+import { partialForgeForTests, setForgeForTests, type ForgeRepo } from "@/lib/ecode/forge"
 import { patchPullDescription } from "@/lib/trpc/pr-update"
+
+// #EXP-2192: the repository row's provider picks the forge.
+const rows = vi.hoisted(() => ({ provider: `github` as string, asked: [] as unknown[] }))
+vi.mock(`@/lib/ecode/provider-config`, async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ecode/provider-config")>()),
+  forgeRepoOf: async (repo: { id?: string | null; fullName: string }, token?: string | null) => {
+    rows.asked.push(repo)
+    return { id: repo.id ?? ``, fullName: repo.fullName, ...(rows.provider === `ecode` ? { provider: `ecode` } : {}), token }
+  },
+}))
 
 // FEED-74: `exponential_pr_update` answered "GitHub update failed:" with
 // nothing after the colon on a 500 with an empty body. The wrapper names the
@@ -21,6 +32,7 @@ function response(status: number, text: string) {
 async function failure(status: number, text: string): Promise<TRPCError> {
   vi.stubGlobal(`fetch`, vi.fn(async () => response(status, text)))
   const err = await patchPullDescription({
+    repositoryId: `repo-1`,
     repoFullName: `o/r`,
     prNumber: 977,
     token: `tok`,
@@ -60,5 +72,24 @@ describe(`patchPullDescription`, () => {
   it(`maps 404 onto NOT_FOUND`, async () => {
     const err = await failure(404, `{"message":"Not Found"}`)
     expect(err.code).toBe(`NOT_FOUND`)
+  })
+
+  it(`a hosted repo's PR is updated on eCode's forge, never GitHub's (#EXP-2192)`, async () => {
+    rows.provider = `ecode`
+    const seen: ForgeRepo[] = []
+    const update = vi.fn(async () => {})
+    setForgeForTests((repo) => {
+      seen.push(repo)
+      return repo.provider === `ecode` ? partialForgeForTests({ kind: `ecode`, update }) : null
+    })
+    const github = vi.fn()
+    vi.stubGlobal(`fetch`, github)
+    await patchPullDescription({ repositoryId: `repo-1`, repoFullName: `team/app`, prNumber: 3, token: ``, fields: { title: `T` } })
+    expect(rows.asked.at(-1)).toEqual({ id: `repo-1`, fullName: `team/app` })
+    expect(seen.map((repo) => repo.provider)).toEqual([`ecode`])
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ provider: `ecode` }), { number: 3, title: `T`, body: undefined })
+    expect(github).not.toHaveBeenCalled()
+    setForgeForTests(null)
+    rows.provider = `github`
   })
 })

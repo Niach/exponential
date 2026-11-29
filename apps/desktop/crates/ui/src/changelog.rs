@@ -46,6 +46,19 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-29-hosted-repos-cleaner-trains",
+    date: "2026-11-29",
+    title: "Hosted repositories: tidier merge queue, one CI run per landing",
+    summary: "A landing on a hosted repository runs CI once, leaves no merge queue branch behind, and its pull request replies show your own CI's checks.",
+    body: r#"- **One CI run per landing**: a pull request the merge queue lands no longer runs CI a second time on the default branch when the queue already tested that commit.
+- **No leftover branches**: the merge queue deletes its `exp-train/…` branch once a batch lands or stops.
+- **Checks on hosted pull requests**: agents read your own CI's checks on a hosted pull request instead of a note about GitHub.
+- **Repository sharer**: whoever creates a hosted repository can manage it, as with a connected GitHub repository."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_399: ChangelogEntry = ChangelogEntry {
     id: "2026-11-29-apps-and-cards-a2ui-1",
     date: "2026-11-29",
     title: "Apps and cards speak A2UI 1.0",

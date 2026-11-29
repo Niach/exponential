@@ -1123,6 +1123,8 @@ export async function advanceRepository(repositoryId: string, now: Date = new Da
     .orderBy(asc(mergeTrains.createdAt))
     .limit(1)
   let busy = live ? await pollRun(repo, live, forge, now) : false
+  // #EXP-2192: a finished train (landed, red, cancelled, an error) leaves no ref.
+  if (forge.releasePipelines) await releaseTrains(repo, forge)
   await landEarlierLandings(repo, await livePrs(repo.id), forge, now)
 
   const until = backoff.get(repo.id)
@@ -1181,6 +1183,16 @@ export async function advanceRepository(repositoryId: string, now: Date = new Da
         isNotNull(pullRequests.mergePosition)
       )
     )
+}
+
+async function releaseTrains(repo: RepoRow, forge: Forge): Promise<void> {
+  const live = await db
+    .select({ id: mergeTrains.id })
+    .from(mergeTrains)
+    .where(and(eq(mergeTrains.repositoryId, repo.id), inArray(mergeTrains.state, [...LIVE_RUN_STATES])))
+  await forge.releasePipelines!(forgeRepo(repo), live.map((row) => row.id)).catch((err: unknown) =>
+    console.error(`[merge-train] ${repo.fullName}: releasing train refs failed`, err)
+  )
 }
 
 // ── serialization, edges, the tick ───────────────────────────────────────
