@@ -302,6 +302,108 @@ fn sweep_each(
     swept
 }
 
+// ---- #FEED-331: a leftover scope that holds the slice over its limit ----
+//
+// 2026-11-30, mint: `run-exp-d2821233-…-3068217x9.scope` held 8.1 GB of
+// expbg.slice's 25.4 (memory.high 24 GB) for hours. Its owner (the app
+// process 3068217) had quit at 01:28; d2821233 never started again because
+// the guard refused every start on that very pressure, so nothing ever
+// stopped the leftover cargo build in its scope. Under pressure the sweep
+// now stops the heaviest scope whose owner process is gone (an earlier app
+// or daemon) of a session no run here drives. A live process's scope (this
+// one's starts and idle runs, the daemon beside the app) is never touched,
+// nor a session any process here runs.
+
+/// One session scope as the reap reads it ([`reap_pick`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopeSeen {
+    pub unit: String,
+    pub session: String,
+    /// The scope's `memory.current`.
+    pub bytes: u64,
+    /// Its parent slice is over its `memory.high` right now.
+    pub over_high: bool,
+}
+
+/// The process that started a scope: its nonce's pid
+/// (`run-exp-<session>-<pid>x<n>.scope`, `eagent::run_scope`).
+pub fn scope_owner_pid(unit: &str) -> Option<u32> {
+    let rest = unit.strip_suffix(".scope")?;
+    let (_, nonce) = rest.rsplit_once('-')?;
+    nonce.split_once('x')?.0.parse().ok()
+}
+
+/// #FEED-331 (pure): the scope the sweep stops, if any: under pressure, the
+/// heaviest one of a session neither in `live` nor in `live_elsewhere`,
+/// whose owner is no longer `alive` (never `self_pid`: a start in flight
+/// here is no run yet).
+pub fn reap_pick<'a>(
+    scopes: &'a [ScopeSeen],
+    live: &HashSet<String>,
+    live_elsewhere: &dyn Fn(&str) -> bool,
+    self_pid: u32,
+    alive: &dyn Fn(u32) -> bool,
+) -> Option<&'a ScopeSeen> {
+    scopes
+        .iter()
+        .filter(|scope| scope.over_high && !live.contains(&scope.session))
+        .filter(|scope| scope_owner_pid(&scope.unit).is_some_and(|pid| pid != self_pid && !alive(pid)))
+        .filter(|scope| !live_elsewhere(&scope.session))
+        .max_by_key(|scope| scope.bytes)
+}
+
+/// The scope's cgroup directory (`systemctl show -p ControlGroup`).
+fn scope_cgroup(unit: &str) -> Option<PathBuf> {
+    let output = eagent::process::background_command("systemctl")
+        .args(["--user", "show", "-p", "ControlGroup", "--value", unit])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let group = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!group.is_empty()).then(|| Path::new(eagent::engine::starved::CGROUP_ROOT).join(group.trim_start_matches('/')))
+}
+
+fn read_u64(path: &Path) -> Option<u64> {
+    std::fs::read_to_string(path).ok()?.trim().parse().ok()
+}
+
+/// #FEED-331: the hosts' sweep beat: under memory pressure, stops the
+/// heaviest leftover scope ([`reap_pick`]), one per beat. Linux only;
+/// blocking (systemctl). Returns the unit it stopped.
+pub fn reap_scope_under_pressure(data_dir: &Path, live: &HashSet<String>) -> Option<String> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let mut scopes = Vec::new();
+    for session in eagent::run_scope::sessions_with_scopes() {
+        if live.contains(&session) {
+            continue;
+        }
+        for unit in eagent::run_scope::session_scope_units(&session) {
+            let Some(dir) = scope_cgroup(&unit) else { continue };
+            let bytes = read_u64(&dir.join("memory.current")).unwrap_or(0);
+            let over_high = dir.parent().is_some_and(|slice| {
+                matches!(
+                    (read_u64(&slice.join("memory.current")), read_u64(&slice.join("memory.high"))),
+                    (Some(current), Some(high)) if current > high
+                )
+            });
+            scopes.push(ScopeSeen { unit, session: session.clone(), bytes, over_high });
+        }
+    }
+    let alive = |pid: u32| Path::new(&format!("/proc/{pid}")).exists();
+    let elsewhere = |session: &str| live_on_host(data_dir, session);
+    let pick = reap_pick(&scopes, live, &elsewhere, std::process::id(), &alive)?;
+    log::warn!(
+        "session teardown [{}]: {} holds {:.1} GB of a slice over its limit and no run drives it: stopping it",
+        pick.session,
+        pick.unit,
+        pick.bytes as f64 / (1u64 << 30) as f64
+    );
+    eagent::run_scope::stop_scope_units(std::slice::from_ref(&pick.unit)).then(|| pick.unit.clone())
+}
+
 /// The sweep (pure): the sessions with a scope on this host whose
 /// synced row is ENDED and that no run here drives right now. A row this
 /// host cannot see (another team, not synced yet) is never swept.
@@ -743,5 +845,40 @@ sibling\t/repos/acme.worktrees/exp-session-c026c74a2\t/repos/acme.worktrees/exp-
             ["ended", "idle", "live", "working", "unknown"].iter().map(|s| s.to_string()).collect();
         let live: HashSet<String> = ["live".to_string()].into();
         assert_eq!(ended_with_scopes(&rows, &scoped, &live), vec!["ended".to_string()]);
+    }
+
+    /// #FEED-331: under pressure the heaviest scope no run drives goes,
+    /// never a live session's nor a sibling process's.
+    #[test]
+    fn the_heaviest_leftover_scope_goes_under_pressure() {
+        let scope = |unit: &str, session: &str, gb: u64, over_high: bool| ScopeSeen {
+            unit: unit.to_string(),
+            session: session.to_string(),
+            bytes: gb << 30,
+            over_high,
+        };
+        assert_eq!(scope_owner_pid("run-exp-d2821233-ecfa-45f1-abd0-b7ecab54d163-3068217x9.scope"), Some(3068217));
+        assert_eq!(scope_owner_pid("run-exp-aaaa-1-1x0.scope"), Some(1));
+        assert_eq!(scope_owner_pid("ssh.service"), None);
+        let alive = |pid: u32| pid == 2649 || pid == 10;
+        let nobody = |_: &str| false;
+        let live: HashSet<String> = HashSet::from(["live".to_string()]);
+        let scopes = vec![
+            scope("run-exp-orphan-3068217x9.scope", "orphan", 8, true),
+            scope("run-exp-small-3068217x2.scope", "small", 1, true),
+            scope("run-exp-live-3068217x1.scope", "live", 12, true),
+            scope("run-exp-sibling-2649x0.scope", "sibling", 20, true),
+        ];
+        let pick = |scopes: &[ScopeSeen], elsewhere: &dyn Fn(&str) -> bool| {
+            reap_pick(scopes, &live, elsewhere, 10, &alive).map(|scope| scope.session.clone())
+        };
+        assert_eq!(pick(&scopes, &nobody), Some("orphan".to_string()), "the mint case");
+        assert_eq!(pick(&scopes, &|session: &str| session == "orphan"), Some("small".to_string()), "run by another process here");
+        // This process's own scopes (a start in flight, an idle run) stay.
+        let own = vec![scope("run-exp-idle-10x3.scope", "idle", 2, true)];
+        assert_eq!(pick(&own, &nobody), None);
+        // No pressure: nothing goes.
+        let calm: Vec<ScopeSeen> = scopes.iter().cloned().map(|scope| ScopeSeen { over_high: false, ..scope }).collect();
+        assert_eq!(pick(&calm, &nobody), None);
     }
 }

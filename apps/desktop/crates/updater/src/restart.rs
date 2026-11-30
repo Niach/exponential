@@ -60,6 +60,10 @@ pub struct Observed {
     /// The server refuses this build (below `CLIENT_MIN_VERSION`, HTTP 426),
     /// or a person asked for the update now: nothing is waited for.
     pub required: bool,
+    /// #FEED-321: some session's engine is live here (mid-turn or between
+    /// turns). With none (and nothing working) a drain has no turn to wait
+    /// for: the gate never drains then.
+    pub live: bool,
     /// Some live session has a turn or a background task (EXP-1675: a build,
     /// a test run) in flight.
     pub working: bool,
@@ -104,6 +108,13 @@ fn decide_sessions(seen: &Observed, rested: Duration, waited: Duration) -> Resta
     // what the person just typed: neither holds any turns.
     if holdable && (seen.engaged || seen.typed_ago.is_some_and(|ago| ago < TYPING_GAP)) {
         return RestartGate::Wait;
+    }
+    // #FEED-321: nothing live, nothing working: no turn could reach an edge,
+    // so holding new ones back only strands them (mint drained 67 min with 0
+    // live and picked up no new root). A start still in flight holds it
+    // without a drain (its host bounds how long one counts); else go now.
+    if !seen.live && !seen.working {
+        return if holdable && seen.unresumable { RestartGate::Wait } else { RestartGate::Now };
     }
     let draining = waited >= DRAIN_AFTER;
     let wait = if draining { RestartGate::Drain } else { RestartGate::Wait };
@@ -154,9 +165,17 @@ mod tests {
 
     const SEC: Duration = Duration::from_secs(1);
     const MIN: Duration = Duration::from_secs(60);
-    const WORKING: Observed =
-        Observed { required: false, working: true, unresumable: false, typed_ago: None, engaged: false, ci_left: None };
+    const WORKING: Observed = Observed {
+        required: false,
+        live: true,
+        working: true,
+        unresumable: false,
+        typed_ago: None,
+        engaged: false,
+        ci_left: None,
+    };
     const RESTING: Observed = Observed { working: false, ..WORKING };
+    const EMPTY: Observed = Observed { live: false, ..RESTING };
 
     /// Ticks every 5 s with what `seen` says at that offset; the offset and
     /// the gates up to the restart.
@@ -281,8 +300,29 @@ mod tests {
 
     #[test]
     fn a_refused_build_restarts_at_once_whatever_runs() {
-        let seen = Observed { required: true, working: true, unresumable: true, typed_ago: Some(SEC), engaged: true, ci_left: Some(MIN) };
+        let seen = Observed { unresumable: true, typed_ago: Some(SEC), engaged: true, ci_left: Some(MIN), required: true, ..WORKING };
         assert_eq!(run(|_| seen).0, Duration::ZERO);
+    }
+
+    /// #FEED-321 (mint, 0.14.189): nothing live, a start in flight. It held
+    /// a drain for 67 minutes and new roots waited; now new turns keep
+    /// starting beside it and the restart goes the moment it clears.
+    #[test]
+    fn nothing_live_never_drains() {
+        let starting = Observed { unresumable: true, ..EMPTY };
+        let (at, gates) = run(|at| if at < 2 * MAX_WAIT { starting } else { EMPTY });
+        assert_eq!(at, 2 * MAX_WAIT);
+        assert!(gates.iter().all(|gate| *gate == RestartGate::Wait), "new roots start meanwhile");
+        // Past the drain bound with nothing live: at once, no drain first.
+        assert_eq!(decide(&EMPTY, Duration::MAX, DRAIN_AFTER + MIN), RestartGate::Now);
+        assert_eq!(decide(&starting, Duration::MAX, DRAIN_AFTER + MIN), RestartGate::Wait);
+        // Still bounded, and a person typing still holds it.
+        assert_eq!(decide(&starting, Duration::MAX, HOLD_MAX), RestartGate::Now);
+        let typing = Observed { typed_ago: Some(SEC), ..EMPTY };
+        assert_eq!(decide(&typing, Duration::MAX, DRAIN_AFTER), RestartGate::Wait);
+        // A live session between turns with a start beside it drains as before.
+        let beside = Observed { unresumable: true, ..RESTING };
+        assert_eq!(decide(&beside, Duration::MAX, DRAIN_AFTER), RestartGate::Drain);
     }
 
     /// The clock is the update's: work before it counts for the gap only.

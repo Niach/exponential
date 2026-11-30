@@ -811,6 +811,7 @@ impl VoiceTray {
         // the IDE up any more (macOS keeps running as always).
         #[cfg(not(target_os = "macos"))]
         if hidden && cx.windows().is_empty() {
+            log::info!("[ui] quit requested: the voice tray hid with no window open");
             cx.quit();
         }
         #[cfg(target_os = "macos")]
@@ -864,7 +865,10 @@ impl VoiceTray {
             // S-3: Push to talk · {key} is an action: the key is recorded in
             // Settings → Voice.
             TrayItemId::Settings | TrayItemId::PushToTalk => host::open(Surface::VoiceSettings, cx),
-            TrayItemId::Quit => cx.quit(),
+            TrayItemId::Quit => {
+                log::info!("[ui] quit requested: the tray's Quit");
+                cx.quit();
+            }
             // NEW-55: call the voice agent (deferred: the call stops this
             // tray's speaker and redraws it).
             TrayItemId::Call => {

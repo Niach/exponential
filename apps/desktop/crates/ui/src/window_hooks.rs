@@ -127,7 +127,7 @@ pub(crate) fn init(cx: &mut App) {
     #[cfg(not(target_os = "macos"))]
     cx.on_window_closed(|cx, _| {
         if nothing_keeps_running(cx) {
-            cx.quit();
+            crate::quit_reason::quit("the last window closed", cx);
         }
     })
     .detach();

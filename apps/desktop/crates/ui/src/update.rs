@@ -464,6 +464,8 @@ fn observe(blocked: bool, now: Instant, cx: &App) -> (updater::restart::Observed
     let working = live.iter().filter(|engine| engine.agent_busy()).count();
     let seen = updater::restart::Observed {
         required: blocked,
+        // #FEED-321: none live = no drain (new roots keep starting).
+        live: !live.is_empty(),
         working: working > 0 || starting,
         unresumable: starting
             || crate::session_pickup::starting(cx)
@@ -590,6 +592,7 @@ pub(crate) fn relaunch(restart_path: Option<PathBuf>, cx: &mut App) {
         if let Some(path) = restart_path {
             cx.set_restart_path(path);
         }
+        crate::quit_reason::note("an update's restart");
         cx.restart();
         return;
     };
@@ -604,10 +607,11 @@ pub(crate) fn relaunch(restart_path: Option<PathBuf>, cx: &mut App) {
         cx.update(|cx| match spawned {
             Ok(()) => {
                 log::info!("[ui] update: relaunch started, quitting");
-                cx.quit();
+                crate::quit_reason::quit("an update's relaunch", cx);
             }
             Err(err) => {
                 log::warn!("[ui] update: relaunch failed to start ({err}), using gpui's restart");
+                crate::quit_reason::note("an update's restart");
                 cx.restart();
             }
         });

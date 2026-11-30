@@ -160,6 +160,11 @@ pub struct HeartbeatInput<'a> {
     /// Skipped when `None` or empty.
     #[serde(skip_serializing_if = "skip_activity")]
     pub session_activity: Option<&'a [SessionActivity]>,
+    /// #FEED-321: this host drains for an update's restart (new turns wait
+    /// for the new process): why a queued root reads unclaimed meanwhile.
+    /// Skipped when false (the historic body).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub draining_for_update: bool,
 }
 
 /// EXP-1374: one `sessionActivity` entry of the heartbeat.
@@ -1122,6 +1127,7 @@ mod tests {
                 doctor: None,
                 live_session_ids: None,
                 session_activity: None,
+                draining_for_update: false,
             },
         )
         .unwrap();
@@ -1230,6 +1236,20 @@ mod tests {
         .unwrap();
         let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(!request.contains("sessionActivity"), "{request}");
+    }
+
+    /// #FEED-321: a draining host says so; otherwise the body is unchanged.
+    #[test]
+    fn heartbeat_posts_draining_only_while_draining() {
+        let (base, captured) = one_shot_server(200, r#"{"result":{"data":{"ok":true}}}"#);
+        heartbeat(&client(&base), &HeartbeatInput { device_id: "dev-1", draining_for_update: true, ..HeartbeatInput::default() })
+            .unwrap();
+        let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(request.ends_with(r#""drainingForUpdate":true}"#), "{request}");
+        let (base, captured) = one_shot_server(200, r#"{"result":{"data":{"ok":true}}}"#);
+        heartbeat(&client(&base), &HeartbeatInput { device_id: "dev-1", ..HeartbeatInput::default() }).unwrap();
+        let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(!request.contains("drainingForUpdate"), "{request}");
     }
 
     /// EXP-484: registration carries the accounts (never the usage — the

@@ -927,6 +927,7 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
 
 /// #EXP-2144: this host drains for an update's restart (see
 /// [`hold_turns`]).
+#[cfg_attr(test, allow(dead_code))]
 static TURNS_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// #EXP-2144: hold new turns back on this host (`updater::restart`'s drain),
@@ -934,12 +935,25 @@ static TURNS_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 /// unconsumed message), so the next pass, or the process after the restart,
 /// starts it. Returns whether that changed.
 pub fn hold_turns(hold: bool) -> bool {
-    TURNS_HELD.swap(hold, std::sync::atomic::Ordering::SeqCst) != hold
+    #[cfg(test)]
+    return TEST_TURNS_HELD.with(|held| held.replace(hold)) != hold;
+    #[cfg(not(test))]
+    return TURNS_HELD.swap(hold, std::sync::atomic::Ordering::SeqCst) != hold;
 }
 
 /// Whether [`hold_turns`] holds new turns back.
 pub fn turns_held() -> bool {
-    TURNS_HELD.load(std::sync::atomic::Ordering::SeqCst)
+    #[cfg(test)]
+    return TEST_TURNS_HELD.with(std::cell::Cell::get);
+    #[cfg(not(test))]
+    return TURNS_HELD.load(std::sync::atomic::Ordering::SeqCst);
+}
+
+// The unit tests run in parallel threads: one holding turns must not skip
+// another's launch.
+#[cfg(test)]
+thread_local! {
+    static TEST_TURNS_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl PickupAction {
@@ -968,6 +982,27 @@ pub fn drop_held_turns(actions: &mut Vec<PickupAction>) {
     if turns_held() {
         actions.retain(|action| !action.starts_turn());
     }
+}
+
+/// #FEED-321: [`launch_queued`]'s skip while [`turns_held`]: a host draining
+/// for an update claims nothing (the drop above runs at planning time; a
+/// step planned before the drain began reaches its claim after it). The row
+/// stays queued for the next pass or the process after the restart; hosts
+/// retry it on their timer, never park it.
+pub const SKIPPED_DRAINING: &str = "draining for an update";
+
+/// #FEED-321: the longest an attempt in flight (a launch, a wake, a switch)
+/// counts as STARTING for the restart (`updater::restart::Observed::
+/// unresumable`). A start that hangs past it (a claim answer that never
+/// came, a stuck prepare) held mint's update drain for 67 minutes with
+/// nothing live; past this bound the restart may cut it (the new process
+/// replies `Unstarted` for it).
+pub const START_HOLD_MAX: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// #FEED-321: whether any attempt begun at `begun` still counts as starting
+/// at `now` ([`START_HOLD_MAX`]). Pure.
+pub fn starts_in_flight(begun: impl IntoIterator<Item = std::time::Instant>, now: std::time::Instant) -> bool {
+    begun.into_iter().any(|at| now.saturating_duration_since(at) < START_HOLD_MAX)
 }
 
 /// EXP-849: the profile a live session must move to — its row names an
@@ -2690,6 +2725,11 @@ pub fn launch_queued(row: &SessionRow, deps: &PickupDeps) -> Result<LaunchQueued
         if !readable {
             return Ok(LaunchQueued::Skipped { reason: "waiting for its chat key" });
         }
+    }
+    // #FEED-321: never a claim while draining: a claim the drain holds
+    // reads as a start in flight, and that holds the drain (a deadlock).
+    if turns_held() {
+        return Ok(LaunchQueued::Skipped { reason: SKIPPED_DRAINING });
     }
     let Some(claim) = ClaimLock::try_acquire(&deps.coding.data_dir, &row.id)? else {
         return Ok(LaunchQueued::Skipped { reason: "claimed by another process" });
@@ -6729,6 +6769,35 @@ mod tests {
         let again = launch_queued(&row, &host.deps).unwrap();
         assert!(matches!(again, LaunchQueued::Skipped { reason: "already live" }));
         assert_eq!(requests.lock().unwrap().len(), 4);
+    }
+
+    /// #FEED-321: a host draining for an update claims nothing: the claim
+    /// would read as a start in flight and hold the drain itself.
+    #[test]
+    fn a_draining_host_claims_nothing() {
+        let dir = temp_dir("pickup-drain");
+        let (base, requests) = canned_server_recording(vec![]);
+        let host = host(&base, &dir.0, |_| {});
+        let row = session("sess-1", "queued", DEV, "t");
+        assert!(hold_turns(true));
+        let outcome = launch_queued(&row, &host.deps).unwrap();
+        hold_turns(false);
+        assert!(matches!(outcome, LaunchQueued::Skipped { reason: SKIPPED_DRAINING }));
+        assert!(requests.lock().unwrap().is_empty(), "no claim");
+        assert!(!host.deps.live.is_unsettled("sess-1"));
+        // The claim lock is free again for the next pass.
+        assert!(ClaimLock::try_acquire(&dir.0, "sess-1").unwrap().is_some());
+    }
+
+    /// #FEED-321: an attempt counts as starting for a bounded while only.
+    #[test]
+    fn a_start_in_flight_counts_until_the_bound() {
+        let now = std::time::Instant::now();
+        assert!(!starts_in_flight([], now));
+        assert!(starts_in_flight([now], now));
+        assert!(starts_in_flight([now - (START_HOLD_MAX - std::time::Duration::from_secs(1))], now));
+        assert!(!starts_in_flight([now - START_HOLD_MAX], now), "a hung start holds no restart");
+        assert!(starts_in_flight([now - START_HOLD_MAX * 2, now], now), "a fresh one beside it does");
     }
 
     #[test]
