@@ -368,6 +368,10 @@ impl HostPlugin for EmbedHost {
         self.inner.on_image_press(src, window, cx)
     }
 
+    fn on_chip_hover(&self, chip_id: &str, href: &str, bounds: Option<gpui::Bounds<gpui::Pixels>>, window: &mut Window, cx: &mut App) {
+        self.inner.on_chip_hover(chip_id, href, bounds, window, cx)
+    }
+
     // #EXP-1947: the host's image rules and image menu reach its nested
     // surfaces (an image is never fetched past the host's source rule).
     fn image_source(&self, src: &str, alt: &str) -> Option<crate::host::ImageSourceVerdict> {

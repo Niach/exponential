@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useState, type ComponentType, type MouseEvent, type SVGProps } from "react"
-import { AppMarkdown, ICON_COMPONENTS, ImagePreviewDialog } from "@exp/ui"
+import { AppMarkdown, ICON_COMPONENTS, ImagePreviewDialog, useIsMobile } from "@exp/ui"
 import type { HostPlugin, IconComponent } from "@exponential_app/eui-react"
 import type { MarkdownOptions, TextLinkSegment } from "@exponential_app/eui/web"
 import type { IconName } from "@exp/icons"
 import { ENTITY_REF_ICON } from "@exp/domain-contract/entity-preview"
+import { ReadIssueRefHoverLayer } from "@/components/issue-editor/issue-ref-hover-layer"
 import { useIssueRefs, type IssueRefContextValue } from "@/components/issue-ref-provider"
 import { useMentions, type MentionContextValue } from "@/components/mention-provider"
 import { useAppLinkClick } from "@/hooks/use-app-link-click"
@@ -289,9 +290,15 @@ export function ReadMarkdown({ text, surface = `chat`, ariaLabel, hardBreaks, ag
     [onLinkClick]
   )
   const row = preview ? attachmentCollection.get(attachmentIdFromSrc(preview) ?? ``) : undefined
+  // #EXP-2246: the `#IDENT` chips' hover preview (EXP-760): pointer devices
+  // only, and only where the refs resolve (the chips' own condition).
+  const isMobile = useIsMobile()
+  const hoverable = useIssueRefs() !== null && !isMobile
+  const [root, setRoot] = useState<HTMLDivElement | null>(null)
   return (
-    <div onClickCapture={onClickCapture}>
+    <div ref={setRoot} onClickCapture={onClickCapture}>
       <AppMarkdown text={shown} host={host} ariaLabel={ariaLabel} className={className} highlight={highlight} />
+      {hoverable ? <ReadIssueRefHoverLayer root={root} /> : null}
       {preview ? (
         <ImagePreviewDialog
           open

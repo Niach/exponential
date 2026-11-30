@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Markdown chips report their hover (#EXP-2246): `HostPlugin::on_chip_hover(chip_id, href, bounds, ..)` when the pointer enters (`Some`: the chip's painted box) or leaves (`None`) a `text_links` chip, forwarded through bindings and Embeds; the default does nothing. The IDE hangs its issue preview off it.
 - Icon `color`: the glyph paints in `LeafCx::prop_color` (a `$color.<name>` token of the theme, else the host's hex) over the tone's ink and a mark's own fill; unreadable = ignored.
 
 ## 0.22.0 (2026-11-29)

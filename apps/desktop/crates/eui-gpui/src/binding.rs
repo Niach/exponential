@@ -339,6 +339,10 @@ impl<S: 'static> HostPlugin for BindingHost<S> {
         self.inner.on_image_press(src, window, cx)
     }
 
+    fn on_chip_hover(&self, chip_id: &str, href: &str, bounds: Option<gpui::Bounds<gpui::Pixels>>, window: &mut gpui::Window, cx: &mut App) {
+        self.inner.on_chip_hover(chip_id, href, bounds, window, cx)
+    }
+
     fn image_source(&self, src: &str, alt: &str) -> Option<crate::host::ImageSourceVerdict> {
         self.inner.image_source(src, alt)
     }

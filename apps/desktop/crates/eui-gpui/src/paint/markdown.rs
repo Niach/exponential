@@ -2331,6 +2331,9 @@ pub struct MdPaint {
     pub icon: IconPainter,
     /// #VAPP-258: `on_image_press` (`None` = a block image is not pressable).
     pub image_press: Option<LinkHandler>,
+    /// #EXP-2246: the host's `on_chip_hover` (`None` = chips report no
+    /// hover).
+    pub chip_hover: Option<ChipHover>,
     /// #EXP-1947: a RENDERED block image `(id, src, alt, picture)` wrapped in
     /// the host's image menu (`None` = the host has none).
     pub image_menu: Option<ImageMenuWrap>,
@@ -2407,6 +2410,9 @@ pub type TaskBox = Rc<dyn Fn(bool) -> AnyElement>;
 
 /// What a markdown link press calls (the href).
 pub type LinkHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+/// #EXP-2246: what the pointer entering (`Some`: the chip's painted box) or
+/// leaving (`None`) a host chip calls: the chip's painted id, its href.
+pub type ChipHover = Rc<dyn Fn(&str, &str, Option<gpui::Bounds<gpui::Pixels>>, &mut Window, &mut App)>;
 /// A block image's src → what `img()` paints (`None` = denied).
 pub type ImageResolver = Rc<dyn Fn(&str) -> Option<gpui::ImageSource>>;
 
@@ -2634,14 +2640,25 @@ fn inline_chip(id: SharedString, chip: &InlineChip, href: Option<String>, (x, y,
         let runs = p.fallback(&text, vec![TextRun { len: text.len(), font: ident_font, color: ident_color, background_color: None, underline: None, strikethrough: None }]);
         row = row.child(div().flex_none().relative().top(px(shift)).text_size(px(spec.size)).line_height(px(spec.line_height)).whitespace_nowrap().text_color(ident_color).child(StyledText::new(text).with_runs(runs)));
     }
-    let row = row.child(label_el.child(StyledText::new(label).with_runs(runs))).id(id);
+    let row = row.child(label_el.child(StyledText::new(label).with_runs(runs))).id(id.clone());
     match href {
         Some(href) => {
             let on_link = p.on_link.clone();
-            row.cursor_pointer()
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(move |_, window, cx| on_link(&href, window, cx))
-                .into_any_element()
+            let pressed = href.clone();
+            let row = row.cursor_pointer().on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_click(move |_, window, cx| on_link(&pressed, window, cx));
+            match p.chip_hover.clone() {
+                // #EXP-2246: the chip's painted box is what a hover hangs
+                // off, read at prepaint (a hover listener is handed the
+                // pointer's state, not the element).
+                Some(hover) => {
+                    let anchor = Rc::new(std::cell::Cell::new(gpui::Bounds::<gpui::Pixels>::default()));
+                    let painted = anchor.clone();
+                    row.child(gpui::canvas(move |bounds, _, _| painted.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                        .on_hover(move |hovered, window, cx| hover(&id, &href, hovered.then(|| anchor.get()), window, cx))
+                        .into_any_element()
+                }
+                None => row.into_any_element(),
+            }
         }
         None => row.into_any_element(),
     }
@@ -3424,6 +3441,59 @@ mod tests {
         // The file row opens its policed href.
         cx.simulate_click(b.origin + gpui::point(px(40.0), px(file_top + 10.0)), gpui::Modifiers::default());
         assert_eq!(host.opened.borrow().last().map(String::as_str), Some("https://app.example/api/attachments/report.pdf"));
+    }
+
+    /// #EXP-2246: the pointer entering a host chip reaches the host with the
+    /// chip's href and its painted box (what a preview hangs off); leaving
+    /// it reports `None` for the same chip.
+    #[gpui::test]
+    fn a_chip_hover_reaches_the_host(cx: &mut gpui::TestAppContext) {
+        use crate::view::{SurfaceView, SurfaceViewOptions};
+        use std::cell::RefCell;
+        type Hover = (String, String, Option<gpui::Bounds<gpui::Pixels>>);
+        #[derive(Default, Clone)]
+        struct Host {
+            hovers: Rc<RefCell<Vec<Hover>>>,
+        }
+        impl crate::host::HostPlugin for Host {
+            fn url_policy(&self) -> Option<eui_core::host::UrlPolicy> {
+                Some(FakeHost::load().policy)
+            }
+            fn text_links(&self, text: &str, _: &App) -> Option<Vec<eui_core::host::TextLink>> {
+                FakeHost::load().text_links(text)
+            }
+            fn on_chip_hover(&self, chip_id: &str, href: &str, bounds: Option<gpui::Bounds<gpui::Pixels>>, _: &mut Window, _: &mut App) {
+                self.hovers.borrow_mut().push((chip_id.to_string(), href.to_string(), bounds));
+            }
+        }
+        cx.update(gpui_component::init);
+        let host = Host::default();
+        let options = SurfaceViewOptions { theme: eui_core::themes::builtin_theme("neutral"), mode: Mode::Light, host: Rc::new(host.clone()), width: Some(400.0), ..Default::default() };
+        let (view, cx) = cx.add_window_view(move |window, cx| SurfaceView::new(options, window, cx));
+        let tree = serde_json::json!({"id": "root", "component": "Box", "style": {"width": 400}, "children": [
+            {"id": "md", "component": "Markdown", "props": {"text": "see #ABC-1 now"}}
+        ]});
+        view.update(cx, |v, cx| {
+            v.set_nested(serde_json::from_value(tree).unwrap(), cx);
+            v.record_bounds(true);
+        });
+        for _ in 0..2 {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+        }
+        let b = view.read_with(cx, |v, _| v.painted_bounds("md")).expect("painted");
+        // The chip sits after "see " on the one line.
+        let on_chip = b.origin + gpui::point(px(60.0), b.size.height / 2.0);
+        cx.simulate_mouse_move(on_chip, None, gpui::Modifiers::default());
+        let (chip_id, href, bounds) = host.hovers.borrow().last().cloned().expect("the chip reports the pointer entering");
+        assert_eq!(href, "https://app.example/i/ABC-1");
+        let bounds = bounds.expect("entering carries the chip's box");
+        assert!(bounds.contains(&on_chip), "the box is the painted chip: {bounds:?} holds {on_chip:?}");
+        assert!(bounds.size.width < px(200.0) && bounds.size.height <= b.size.height, "the chip, not the line: {bounds:?}");
+        // Off the chip (the line's first word): the same chip reports leaving.
+        cx.simulate_mouse_move(b.origin + gpui::point(px(4.0), b.size.height / 2.0), None, gpui::Modifiers::default());
+        assert_eq!(host.hovers.borrow().len(), 2);
+        assert_eq!(host.hovers.borrow().last().cloned(), Some((chip_id, href, None)));
     }
 
     #[test]

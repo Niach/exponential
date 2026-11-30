@@ -1624,6 +1624,7 @@ impl SurfaceView {
             },
             image_menu: None,
             image_press: None,
+            chip_hover: None,
             task_press: None,
             window_selection: None,
             visible: None,
@@ -1781,6 +1782,10 @@ impl SurfaceView {
             image_press: self.host.image_pressable(cx).then(|| {
                 let host = self.host.clone();
                 Rc::new(move |src: &str, window: &mut Window, cx: &mut gpui::App| host.on_image_press(src, window, cx)) as markdown::LinkHandler
+            }),
+            chip_hover: Some({
+                let host = self.host.clone();
+                Rc::new(move |chip: &str, href: &str, bounds: Option<gpui::Bounds<gpui::Pixels>>, window: &mut Window, cx: &mut gpui::App| host.on_chip_hover(chip, href, bounds, window, cx)) as markdown::ChipHover
             }),
             task_press: self.host.tasks_pressable(cx).then(|| {
                 let host = self.host.clone();

@@ -314,6 +314,13 @@ pub trait HostPlugin: 'static {
     /// lightbox. Only asked when [`Self::image_pressable`].
     fn on_image_press(&self, _src: &str, _window: &mut gpui::Window, _cx: &mut gpui::App) {}
 
+    /// #EXP-2246: the pointer entered (`Some(bounds)`: the chip's painted
+    /// box, window coordinates) or left (`None`) a Markdown chip of
+    /// [`Self::text_links`]. `chip_id` names that one chip within the
+    /// surface, `href` is its policed href. What a chip shows on hover (the
+    /// app's issue preview) is the host's; the default shows nothing.
+    fn on_chip_hover(&self, _chip_id: &str, _href: &str, _bounds: Option<gpui::Bounds<gpui::Pixels>>, _window: &mut gpui::Window, _cx: &mut gpui::App) {}
+
     /// #EXP-1947 (`fixtures/image-actions.json` `imageSource`): which content
     /// pictures load at all (`Image` + the Carousel / Mosaic slides,
     /// `ZoomableImage`, Markdown block images), asked with the RAW src and
