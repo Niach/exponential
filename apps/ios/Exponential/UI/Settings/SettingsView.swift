@@ -97,6 +97,7 @@ struct SettingsTabView: View {
             }
         }
         .pageHeader(Chats.Copy.Headers.settings)
+        .tabSwitchContent(.settings, ready: true)
         .task(id: accountId) { await observeUser() }
         .task(id: "\(accountId)/\(firstTeamId ?? "")") {
             if let firstTeamId {

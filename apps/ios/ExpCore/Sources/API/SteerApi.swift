@@ -640,7 +640,7 @@ public struct SteerDevice: Sendable, Identifiable {
 /// `devices.latestVersions`' result: the instance's latest client versions
 /// per channel (`CLIENT_LATEST_VERSION_DESKTOP` / `_CLI`; null = the server
 /// doesn't know). EXP-420: gates the server rows' Update affordance.
-public struct LatestVersions: Decodable, Sendable {
+public struct LatestVersions: Decodable, Sendable, Equatable {
     public let desktop: String?
     public let cli: String?
 

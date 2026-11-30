@@ -71,6 +71,23 @@ final class SteerDeviceRowMappingTests: XCTestCase {
         XCTAssertNil(versions.cli)
     }
 
+    /// #EXP-2243: an answer stands in for a read while younger than
+    /// `maxAge`, per account; a stale one is still what a page draws first.
+    func testLatestVersionsCacheServesFreshAnswersPerAccount() {
+        let cache = LatestVersionsCache()
+        let at = Date(timeIntervalSince1970: 1_000)
+        XCTAssertNil(cache.value(accountId: "a"))
+        XCTAssertNil(cache.fresh(accountId: "a", now: at))
+        cache.store(LatestVersions(desktop: "1.2.3", cli: nil), accountId: "a", now: at)
+        XCTAssertEqual(cache.fresh(accountId: "a", now: at.addingTimeInterval(LatestVersionsCache.maxAge - 1))?.desktop, "1.2.3")
+        XCTAssertNil(cache.fresh(accountId: "a", now: at.addingTimeInterval(LatestVersionsCache.maxAge)))
+        XCTAssertNil(cache.fresh(accountId: "a", now: at.addingTimeInterval(-1)))
+        XCTAssertEqual(cache.value(accountId: "a"), LatestVersions(desktop: "1.2.3", cli: nil))
+        XCTAssertNil(cache.value(accountId: "b"))
+        cache.store(LatestVersions(desktop: "1.2.4", cli: "0.9.0"), accountId: "a", now: at.addingTimeInterval(5))
+        XCTAssertEqual(cache.value(accountId: "a")?.desktop, "1.2.4")
+    }
+
     /// EXP-420: the Update affordance may only claim a newer version exists
     /// with evidence — unknown/unparsable on either side compares false, and
     /// the compare is numeric, not lexicographic.

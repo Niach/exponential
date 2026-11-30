@@ -403,6 +403,7 @@ struct ChatScreen: View {
         .cardChatTeams(chatTeamIds, ownTeamSynced: ownTeamSynced)
         .onAppear(perform: appear)
         .onDisappear(perform: disappear)
+        .tabSwitchContent(.assistant, ready: model?.rows != nil && model?.view != nil)
         // A held item that arrived opens; an open item that vanished (an
         // unlinked issue) closes.
         .onChange(of: reachable) { _, _ in
@@ -2086,7 +2087,19 @@ struct AgentChatRoute: View {
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
+    @Environment(SessionListsModel.self) private var lists: SessionListsModel?
     @State private var model = AgentChannelModel()
+
+    /// #EXP-2243: until the route's own read lands, the navigator's lists
+    /// (the same `agentChatOf` rule) name the chat: no skeleton before it.
+    /// An app's agent waits for the read (its page is the app's editor).
+    private var conversationId: String? {
+        if model.loaded { return model.conversationId }
+        guard let lists, lists.loaded,
+              !lists.appsByTeam.values.contains(where: { $0.contains { $0.agentId == agentId } })
+        else { return nil }
+        return lists.agentConversations[agentId]
+    }
 
     var body: some View {
         Group {
@@ -2107,7 +2120,7 @@ struct AgentChatRoute: View {
 
     private var channel: some View {
         Group {
-            if let conversationId = model.conversationId {
+            if let conversationId {
                 ChatScreen(rootId: conversationId, initialPage: page ?? (settings ? .settings : .conversation))
                     .id(conversationId)
             } else if let agent = model.agent {
@@ -2149,6 +2162,8 @@ final class AgentChannelModel {
     private(set) var missing = false
     /// #EXP-1849: the live app whose agent this is (nil = a plain agent).
     private(set) var appId: String?
+    /// #EXP-2243: the first read landed.
+    private(set) var loaded = false
 
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var graceTask: Task<Void, Never>?
@@ -2175,6 +2190,7 @@ final class AgentChannelModel {
                     self.agent = agent
                     self.conversationId = conversationId
                     self.appId = appId
+                    if !self.loaded { self.loaded = true }
                     if agent != nil || conversationId != nil { self.missing = false }
                 }
             } catch {}

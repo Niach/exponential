@@ -143,7 +143,11 @@ final class SessionListsModel {
         // The inputs are read either way, so the caller observes them.
         let groups = groups, messages = chatMessages, reads = reads, prStates = prStates, words = words, sessions = sessions
         let viewerId = viewerId, memberNames = memberNames
-        let key = "\(revision)|\(view)|\(now)|\(utcOffsetMinutes)"
+        // #EXP-2243: `now` only names the DAY the time labels read
+        // (`chatTimeLabel`), so the memo holds for its whole minute
+        // (`yyyy-MM-ddTHH:mm`): a list built again inside it (a tab switch
+        // back) hits.
+        let key = "\(revision)|\(view)|\(now.prefix(16))|\(utcOffsetMinutes)"
         if let memo = chatListMemo[view], memo.key == key { return memo.list }
         let list = Chats.chatList(
             groups: groups,
