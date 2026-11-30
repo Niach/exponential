@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { CHATS_COPY } from "@exp/domain-contract/chats"
 import { phoneTeamsEmpty, SIDEBAR_TREE_COPY, sidebarTeamOpenKey } from "@exp/domain-contract/sidebar-tree"
-import { Button, conceptIcon, GlassGroup, HeaderAction, Menu, SkeletonRows } from "@exp/ui"
+import { Button, conceptIcon, HeaderAction, Menu, SkeletonRows } from "@exp/ui"
 import type { Team } from "@/db/schema"
 import { CreateTeamDialog } from "@/components/create-team-dialog"
 import { Empty } from "@/components/empty"
@@ -24,7 +24,7 @@ import type { ChatsListRow } from "@/lib/session-tree"
 
 // #EXP-2109 (sidebar-tree.json `phone`, ×3 with iOS and Android): the phones'
 // TEAMS tab = the sidebar's own team trees (`SidebarTeamSections`) at touch
-// density in one glass group: teams and folders fold in place, a leaf opens
+// density as flat edge-to-edge rows (#EXP-2230): teams and folders fold in place, a leaf opens
 // its target, a long-press opens the row's menu.
 
 const AddIcon = conceptIcon(`ui-add`)
@@ -90,7 +90,8 @@ export function PhoneTeams({ me, teamSlug }: { me: string; teamSlug?: string }) 
           <SkeletonRows rowHeight={48} />
         ) : (
           <SidebarTreeDensityContext value="touch">
-            <GlassGroup ref={listRef} className="divide-y-0 py-1" data-testid="teams-tree">
+            {/* #EXP-2230: flat edge-to-edge rows like the Chats list, no group fill. */}
+            <div ref={listRef} className="-mx-4 flex flex-col" data-testid="teams-tree">
               <SidebarTeamSections
                 teams={teams}
                 owners={owners}
@@ -100,7 +101,7 @@ export function PhoneTeams({ me, teamSlug }: { me: string; teamSlug?: string }) 
                 active={NO_ACTIVE}
                 onCount={onCount}
               />
-            </GlassGroup>
+            </div>
           </SidebarTreeDensityContext>
         )}
         {empty && <EmptyTeam team={empty} owner={owners.has(empty.id)} />}
