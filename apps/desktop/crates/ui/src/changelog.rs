@@ -64,6 +64,20 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
 
 /// An earlier head entry, kept so the mirror's history reads in place.
 #[allow(dead_code)]
+const PREVIOUS_404: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-30-code-tab",
+    date: "2026-11-30",
+    title: "Browse your code in Exponential",
+    summary: "Every repository page opens on a Code tab now: browse folders and files, read blame, jump to any file with t and follow a file's history, on the web, desktop and phones.",
+    body: r##"- **Code tab**: pick a branch or tag, see the latest commit and every folder's files with their last change, and read the README below.
+- **Files**: line numbers you can link to (`#L16-L22`), Blame, Markdown preview, Raw, Copy and Download; images show inline, large, binary and Git LFS files say so.
+- **Go to file**: press t (or the search button) and type a few letters of any path.
+- **Commits**: a new tab with every commit by day; History on a file or folder opens it for that path.
+- **Phones**: folders and files open as pages you drill into, with the same tabs scrolling sideways."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
 const PREVIOUS_403: ChangelogEntry = ChangelogEntry {
     id: "2026-11-30-long-chats-open-without-a-jump",
     date: "2026-11-30",

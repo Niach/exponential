@@ -925,8 +925,9 @@ final class StyleguideScreenshots: XCTestCase {
                     snapshot("sg_settings-repositories", settle: 2)
                 }
                 // ── sg_repo (#EXP-1616, repo-page.json): the seeded
-                // Exponential repo's page on its Pull requests tab, gated on
-                // the seeded PR tree's root title; Back returns here.
+                // Exponential repo's page on its default tab (#EXP-2227:
+                // Code, the seeded history's root), gated on the painted
+                // Code surface; Back returns here.
                 if ScreenshotShots.isWanted("sg_repo") {
                     let open = app.buttons.matching(
                         NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "repo-row-open", "acme/engine")
@@ -935,12 +936,8 @@ final class StyleguideScreenshots: XCTestCase {
                     expect(open, within: Wait.nav, "The Repositories page lists no acme/engine row")
                     open.tap()
                     expect(anyElement(app, identified: "repo-page"), within: Wait.nav, "acme/engine opened no repo page")
-                    expect(
-                        anyElement(app, containing: "Pack cursor for incremental fetches"),
-                        within: Wait.sync,
-                        "The repo page never listed the seeded PR tree"
-                    )
-                    snapshot("sg_repo", settle: 2)
+                    expect(anyElement(app, identified: "repo-code"), within: Wait.sync, "The repo page never showed its Code tab")
+                    snapshot("sg_repo", settle: 4)
                     goBack(app)
                     expect(anyElement(app, identified: "team-settings-page"), within: Wait.nav, "Did not return to Repositories")
                 }

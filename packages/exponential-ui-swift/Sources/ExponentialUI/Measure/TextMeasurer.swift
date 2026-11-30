@@ -264,10 +264,22 @@ public enum TextFonts {
         } else {
             font = ExponentialUIFonts.systemFont(weight: weight, size: size, italic: italic) as CTFont
         }
+        var features: [[CFString: Any]] = []
         if tabular {
             // `tnum`: the monospaced-numbers selector of the number-spacing feature.
-            let feature: [CFString: Any] = [kCTFontFeatureTypeIdentifierKey: kNumberSpacingType, kCTFontFeatureSelectorIdentifierKey: kMonospacedNumbersSelector]
-            let d = CTFontDescriptorCreateWithAttributes([kCTFontFeatureSettingsAttribute: [feature]] as CFDictionary)
+            features.append([kCTFontFeatureTypeIdentifierKey: kNumberSpacingType, kCTFontFeatureSelectorIdentifierKey: kMonospacedNumbersSelector])
+        }
+        if CTFontGetSymbolicTraits(font).contains(.traitMonoSpace) {
+            // #EXP-2227: code reads as typed (web `font-variant-ligatures:
+            // none`): a mono face's ligatures and contextual alternates off,
+            // so JetBrains Mono's `!==` stays three glyphs. The font is
+            // shared by the measurer and the label, so both agree.
+            for tag in ["liga", "clig", "dlig", "calt"] {
+                features.append([kCTFontOpenTypeFeatureTag: tag, kCTFontOpenTypeFeatureValue: 0])
+            }
+        }
+        if !features.isEmpty {
+            let d = CTFontDescriptorCreateWithAttributes([kCTFontFeatureSettingsAttribute: features] as CFDictionary)
             font = CTFontCreateCopyWithAttributes(font, size, nil, d)
         }
         // A glyph the family lacks (⌘ in Geist) comes from Inter Symbols at the

@@ -113,6 +113,18 @@ class TextShaper(val measurer: TextMeasurer, val density: Float, val fonts: Font
         return n == "ui-monospace" || n == "monospace" || n == "ui-mono" || "mono" in n || "code" in n || "courier" in n || "consolas" in n || "menlo" in n
     }
 
+    /**
+     * #EXP-2227: code reads as typed (web `font-variant-ligatures: none`): a
+     * mono family's ligatures and contextual alternates off, so JetBrains
+     * Mono's `!==` stays three glyphs. [features] = the style's own
+     * (`tnum`), kept ahead.
+     */
+    fun featuresFor(name: String?, features: String?): String? {
+        val n = name ?: defaultFamily
+        if (n == null || !looksMono(n)) return features
+        return if (features.isNullOrEmpty()) NO_LIGATURES else "$features, $NO_LIGATURES"
+    }
+
     /** The Compose style a resolved text style renders with (fontScale-free sp = dp). */
     fun style(ts: ResolvedTextStyle, italic: Boolean = ts.italic, family: String? = null, align: TextAlign? = null, rtl: Boolean? = null): TextStyle = TextStyle(
         fontSize = ts.fontSize.sp,
@@ -121,7 +133,7 @@ class TextShaper(val measurer: TextMeasurer, val density: Float, val fonts: Font
         fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
         fontFamily = family(family ?: ts.fontFamily),
         letterSpacing = ts.letterSpacing?.takeIf { it != 0f }?.sp ?: TextUnit.Unspecified,
-        fontFeatureSettings = ts.fontFeatures,
+        fontFeatureSettings = featuresFor(family ?: ts.fontFamily, ts.fontFeatures),
         textAlign = align ?: TextAlign.Unspecified,
         // The bidi paragraph direction = the node's direction (round 2 §2).
         textDirection = when (rtl) {
@@ -293,6 +305,8 @@ class TextShaper(val measurer: TextMeasurer, val density: Float, val fonts: Font
                     fontStyle = if (span.italic) FontStyle.Italic else null,
                     fontSize = if (pill) code!!.size(spec).sp else TextUnit.Unspecified,
                     fontFamily = if (span.code) family(mono ?: "ui-monospace") else null,
+                    // #EXP-2227: inline code without ligatures, like a CodeBlock.
+                    fontFeatureSettings = if (span.code) featuresFor(mono ?: "ui-monospace", null) else null,
                     textDecoration = if (decorations.isEmpty()) null else TextDecoration.combine(decorations),
                     background = if (span.code && codeBackground != null) codeBackground else Color.Unspecified,
                 ),
@@ -309,6 +323,9 @@ class TextShaper(val measurer: TextMeasurer, val density: Float, val fonts: Font
 
     private companion object {
         val WHITESPACE = Regex("\\s+")
+
+        /** CSS `font-variant-ligatures: none` as OpenType settings. */
+        const val NO_LIGATURES = "\"liga\" 0, \"clig\" 0, \"dlig\" 0, \"calt\" 0"
     }
 }
 

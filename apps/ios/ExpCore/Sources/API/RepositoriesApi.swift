@@ -495,3 +495,68 @@ public final class RepositoriesApi: Sendable {
         )
     }
 }
+
+// MARK: - Code reads (#EXP-2227, code-view.json)
+
+private struct CodeAtInput: Encodable {
+    let repositoryId: String
+    let ref: String
+    let path: String
+}
+
+private struct CodeLogInput: Encodable {
+    let repositoryId: String
+    let ref: String
+    let path: String
+    let cursor: String?
+    let limit: Int
+}
+
+private struct CodeRefInput: Encodable {
+    let repositoryId: String
+    let ref: String
+}
+
+extension RepositoriesApi {
+    /// The repo's branches and tags (both forges).
+    public func codeRefs(accountId: String, repositoryId: String) async throws -> CodeRefs {
+        try await trpc.query(accountId: accountId, path: "repositories.refs", input: RepositoryIdInput(repositoryId: repositoryId))
+    }
+
+    /// One folder at `ref` (nil = no such folder).
+    public func codeTree(accountId: String, repositoryId: String, ref: String, path: String) async throws -> CodeTree? {
+        try await trpc.query(accountId: accountId, path: "repositories.tree", input: CodeAtInput(repositoryId: repositoryId, ref: ref, path: path))
+    }
+
+    /// One file as the file view shows it (nil = no such file).
+    public func codeBlob(accountId: String, repositoryId: String, ref: String, path: String) async throws -> CodeBlob? {
+        try await trpc.query(accountId: accountId, path: "repositories.blob", input: CodeAtInput(repositoryId: repositoryId, ref: ref, path: path))
+    }
+
+    /// The last commit per entry of one folder.
+    public func codeLastCommits(accountId: String, repositoryId: String, ref: String, path: String) async throws -> CodeLastCommits? {
+        try await trpc.query(
+            accountId: accountId, path: "repositories.lastCommits", input: CodeAtInput(repositoryId: repositoryId, ref: ref, path: path)
+        )
+    }
+
+    /// A file's blame at `ref`.
+    public func codeBlame(accountId: String, repositoryId: String, ref: String, path: String) async throws -> CodeBlame? {
+        try await trpc.query(accountId: accountId, path: "repositories.blame", input: CodeAtInput(repositoryId: repositoryId, ref: ref, path: path))
+    }
+
+    /// One page of a path's history ('' = the whole ref).
+    public func codeLog(
+        accountId: String, repositoryId: String, ref: String, path: String, cursor: String? = nil, limit: Int = 30
+    ) async throws -> CodeLog {
+        try await trpc.query(
+            accountId: accountId, path: "repositories.log",
+            input: CodeLogInput(repositoryId: repositoryId, ref: ref, path: path, cursor: cursor, limit: limit)
+        )
+    }
+
+    /// Every file path at `ref` (Go to file, the wide left Tree).
+    public func codeFiles(accountId: String, repositoryId: String, ref: String) async throws -> CodeFiles {
+        try await trpc.query(accountId: accountId, path: "repositories.files", input: CodeRefInput(repositoryId: repositoryId, ref: ref))
+    }
+}
