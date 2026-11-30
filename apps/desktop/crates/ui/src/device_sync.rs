@@ -408,6 +408,7 @@ fn presence_input<'a>(
         defaults_synced_at,
         live_session_ids,
         session_activity: Some(session_activity),
+        draining_for_update: coding::pickup::turns_held(),
         ..api::devices::HeartbeatInput::default()
     }
 }
@@ -862,6 +863,8 @@ fn beat(
             live_session_ids: snapshot.heartbeat_live_ids.as_deref(),
             // EXP-1374: skipped when empty.
             session_activity: Some(&snapshot.session_activity),
+            // #FEED-321: skipped when false.
+            draining_for_update: coding::pickup::turns_held(),
         },
     );
     lap("heartbeat", &mut phases);

@@ -464,6 +464,8 @@ fn observe(blocked: bool, now: Instant, cx: &App) -> (updater::restart::Observed
     let working = live.iter().filter(|engine| engine.agent_busy()).count();
     let seen = updater::restart::Observed {
         required: blocked,
+        // #FEED-321: none live = no drain (new roots keep starting).
+        live: !live.is_empty(),
         working: working > 0 || starting,
         unresumable: starting
             || crate::session_pickup::starting(cx)
