@@ -11,6 +11,11 @@
 //! command reveals the one field that approves such a code in place (the
 //! same claim + approve calls as the web `/auth/device` page).
 //!
+//! #EXP-2175 (runner-settings.json `onboarding`): under the two cards,
+//! [`RunnerSwitches`] holds one "Run CI on this computer" switch per own
+//! desktop/server device (`domain::ci_run::runner_onboarding_rows`), writing
+//! the same `ci.setRunner` as the device's runner section.
+//!
 //! Hosts: the "Add device" dialog ([`crate::machines::open_add_server_dialog`],
 //! which also shows [`desktop_card`] above it) and the onboarding wizard's
 //! devices step (server card only: the user is already on the desktop app).
@@ -470,6 +475,154 @@ impl Render for ServerCard {
     }
 }
 
+// ---------------------------------------------------------------------------
+// The runner switches (#EXP-2175)
+// ---------------------------------------------------------------------------
+
+/// A switch's change event: the prefix + the device ROW id.
+const RUNNER_EVENT_PREFIX: &str = "runner-onboarding.";
+
+/// The switches as ONE genUI document (runner-settings.json `onboarding`):
+/// per row a Section titled with the device label, the notice Alert (the
+/// runner section's copy) when not null, then a SettingsRow holding the
+/// Switch. `None` = no rows, nothing drawn.
+pub(crate) fn runner_switches_tree(rows: &[domain::ci_run::RunnerOnboardingRow]) -> Option<serde_json::Value> {
+    use domain::ci_run as model;
+    use serde_json::json;
+    if rows.is_empty() {
+        return None;
+    }
+    let sections: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|row| {
+            let id = format!("runner-onboarding-{}", row.device_id);
+            let mut children = Vec::new();
+            if let Some(notice) = row.notice {
+                let key = format!("notice.{}", notice.id());
+                children.push(json!({
+                    "id": format!("{id}-notice"),
+                    "component": "Alert",
+                    "props": {
+                        "type": model::runner_copy(&format!("{key}.type")),
+                        "title": model::runner_copy(&format!("{key}.title")),
+                        "message": model::runner_copy(&format!("{key}.message")),
+                    },
+                }));
+            }
+            children.push(json!({
+                "id": format!("{id}-row"),
+                "component": "SettingsRow",
+                "props": {"label": model::runner_onboarding_label()},
+                "children": [{
+                    "id": format!("{id}-switch"),
+                    "component": "Switch",
+                    "props": {"label": "", "name": format!("{id}-switch"), "checked": row.checked, "disabled": row.disabled},
+                    "on": {"change": {"event": {"name": format!("{RUNNER_EVENT_PREFIX}{}", row.device_id)}}},
+                }],
+            }));
+            json!({"id": id, "component": "Section", "props": {"title": row.title}, "children": children})
+        })
+        .collect();
+    Some(json!({
+        "id": "runner-onboarding",
+        "component": "Stack",
+        "props": {"direction": "vertical", "gap": "md", "align": "stretch"},
+        "children": sections,
+    }))
+}
+
+/// The caller's own listed devices, desktops before servers (the block's
+/// card order), each kind in sync order.
+fn own_setup_devices(cx: &App) -> Vec<domain::rows::DeviceRow> {
+    let Some(store) = sync::Store::try_global(cx) else { return Vec::new() };
+    let Some(me) = queries::active_account(cx).map(|account| account.user_id) else { return Vec::new() };
+    let devices = store.collections().devices.read(cx);
+    let mut own: Vec<domain::rows::DeviceRow> = devices
+        .iter()
+        .filter(|row| row.user_id.as_deref() == Some(me.as_str()) && !row.is_space())
+        .cloned()
+        .collect();
+    own.sort_by_key(|row| row.kind.as_deref() != Some("desktop"));
+    own
+}
+
+/// The device-setup block's runner switches (under its two cards).
+pub(crate) struct RunnerSwitches {
+    view: Entity<eui_gpui::view::SurfaceView>,
+    last: serde_json::Value,
+    /// Checked as last written here (row id), until the row echoes it.
+    pending: std::collections::HashMap<String, bool>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl RunnerSwitches {
+    pub(crate) fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        let weak = cx.entity().downgrade();
+        let on_action: std::rc::Rc<dyn Fn(eui_gpui::host::ActionEvent, &mut App)> = std::rc::Rc::new(move |event, cx| {
+            let _ = weak.update(cx, |this, cx| this.on_action(event, cx));
+        });
+        let view = crate::ci_run::mount("runner-onboarding", on_action, window, cx);
+        let mut subscriptions = Vec::new();
+        if let Some(store) = sync::Store::try_global(cx) {
+            subscriptions.push(cx.observe(&store.collections().devices.clone(), |_, _, cx| cx.notify()));
+        }
+        Self { view, last: serde_json::Value::Null, pending: Default::default(), _subscriptions: subscriptions }
+    }
+
+    fn rows(&mut self, cx: &App) -> Vec<domain::ci_run::RunnerOnboardingRow> {
+        let mut rows = domain::ci_run::runner_onboarding_rows(&own_setup_devices(cx));
+        self.pending.retain(|id, checked| rows.iter().any(|row| &row.device_id == id && row.checked != *checked));
+        for row in &mut rows {
+            if let Some(checked) = self.pending.get(&row.device_id) {
+                row.checked = *checked;
+            }
+        }
+        rows
+    }
+
+    fn on_action(&mut self, event: eui_gpui::host::ActionEvent, cx: &mut gpui::Context<Self>) {
+        let Some(row_id) = event.name.strip_prefix(RUNNER_EVENT_PREFIX).map(str::to_string) else { return };
+        let Some(device) = own_setup_devices(cx).into_iter().find(|row| row.id == row_id) else { return };
+        // The runner section's settings-of and its enabled-switch rule.
+        let current = domain::ci_run::runner_settings(device.runner.as_ref());
+        let current = match self.pending.get(&row_id) {
+            Some(checked) => domain::ci_run::RunnerSettings { enabled: *checked, ..current },
+            None => current,
+        };
+        let (next, _) = crate::ci_run::runner_settings_after(&current, crate::ci_run::EVENT_ENABLED, &event.context);
+        let Some(next) = next else { return };
+        let Some(trpc) = queries::trpc_client(cx) else { return };
+        self.pending.insert(row_id.clone(), next.enabled);
+        cx.notify();
+        let write = crate::ci_run::runner_write(&device, &next);
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { api::ci::set_runner(&trpc, &write) }).await;
+            if let Err(err) = result {
+                let _ = this.update(cx, |this: &mut Self, cx| {
+                    this.pending.remove(&row_id);
+                    crate::action_error::failed_action_err("save", "the CI runner", &err, cx);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+}
+
+impl Render for RunnerSwitches {
+    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        let _span = tracing::trace_span!("render", view = "RunnerSwitches").entered();
+        let rows = self.rows(cx);
+        match runner_switches_tree(&rows) {
+            Some(tree) => {
+                crate::ci_run::show(&self.view, &mut self.last, tree, cx);
+                div().w_full().min_w_0().child(self.view.clone())
+            }
+            None => div(),
+        }
+    }
+}
+
 /// The signed-in account's instance, session token and auth client.
 fn credentials(cx: &App) -> Option<(String, String, std::sync::Arc<api::AuthClient>)> {
     let auth = cx.try_global::<AuthContext>()?;
@@ -585,6 +738,32 @@ mod tests {
         };
         assert_eq!(approval_outcome(offline(), || panic!("no approve")), Err(copy::FAILED));
         assert_eq!(approval_outcome(accepted(Some("pending")), offline), Err(copy::FAILED));
+    }
+
+    /// #EXP-2175: one Section per row, its Alert only with a notice, then
+    /// the labelled SettingsRow's Switch carrying the row's state.
+    #[test]
+    fn device_setup_runner_switches_tree() {
+        use domain::ci_run::{RunnerNotice, RunnerOnboardingRow};
+        assert_eq!(runner_switches_tree(&[]), None);
+        let rows = vec![
+            RunnerOnboardingRow { device_id: "d1".into(), title: "mint".into(), notice: None, checked: true, disabled: false },
+            RunnerOnboardingRow { device_id: "d2".into(), title: "MacBook".into(), notice: Some(RunnerNotice::Unsupported), checked: false, disabled: true },
+        ];
+        let tree = runner_switches_tree(&rows).unwrap();
+        let sections = tree["children"].as_array().unwrap();
+        assert_eq!(sections.len(), 2);
+        assert_eq!(sections[0]["component"], "Section");
+        assert_eq!(sections[0]["props"]["title"], "mint");
+        assert_eq!(sections[0]["children"].as_array().unwrap().len(), 1);
+        let row = &sections[0]["children"][0];
+        assert_eq!(row["component"], "SettingsRow");
+        assert_eq!(row["props"]["label"], "Run CI on this computer");
+        assert!(row["props"].get("description").is_none());
+        assert_eq!(row["children"][0]["props"]["checked"], true);
+        assert_eq!(row["children"][0]["on"]["change"]["event"]["name"], "runner-onboarding.d1");
+        assert_eq!(sections[1]["children"][0]["component"], "Alert");
+        assert_eq!(sections[1]["children"][1]["children"][0]["props"]["disabled"], true);
     }
 
     #[test]

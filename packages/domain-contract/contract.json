@@ -672,6 +672,17 @@
         "result": "issue"
       },
       {
+        "name": "issues_move",
+        "title": "Move issue",
+        "blurb": "Moves an issue to another board of its team under a new identifier.",
+        "progressive": "Moving issue",
+        "done": "Moved issue",
+        "progressiveMany": "Moving {n} issues",
+        "doneMany": "Moved {n} issues",
+        "subjectKey": "id",
+        "result": "issue"
+      },
+      {
         "name": "issues_delete",
         "title": "Delete issue",
         "blurb": "Moves an issue to the team's trash; it can be restored for 30 days.",
@@ -2242,6 +2253,7 @@
       { "name": "issues_show", "refs": "list:issue@" },
       { "name": "issues_create", "refs": "issue@" },
       { "name": "issues_update", "refs": "issue@" },
+      { "name": "issues_move", "refs": "issue@" },
       { "name": "issues_delete", "refs": "" },
       { "name": "issues_restore", "refs": "issue@$id" },
       { "name": "issues_trash", "refs": "list:issue@" },

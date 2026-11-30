@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.exponential.app.data.ARG_TEAM
 import com.exponential.app.data.screenTeamFlow
 import com.exponential.app.data.api.IntegrationsApi
+import com.exponential.app.data.api.RepositoriesApi
+import com.exponential.app.domain.RunnerSettings
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.ExponentialDatabase
@@ -49,6 +51,7 @@ class GettingStartedViewModel @Inject constructor(
     private val auth: AuthRepository,
     holder: DatabaseHolder,
     private val integrationsApi: IntegrationsApi,
+    private val repositoriesApi: RepositoriesApi,
 ) : ViewModel() {
 
     private val dbFlow = accountDatabaseFlow(auth, holder)
@@ -67,10 +70,24 @@ class GettingStartedViewModel @Inject constructor(
      */
     private val _githubStatus = MutableStateFlow<Pair<String, Boolean>?>(null)
 
+    /** #EXP-2175 (`push`): `repositories.hasCode` TAGGED with its team, like
+     *  [_githubStatus]; re-asked by [refreshHasCode] (the screen re-appears or
+     *  the app comes back to the foreground: the push happens in a terminal). */
+    private val _hasCode = MutableStateFlow<Pair<String, Boolean>?>(null)
+    private val hasCodeTick = MutableStateFlow(0)
+
+    /** Re-ask `repositories.hasCode` (until it answers yes). */
+    fun refreshHasCode() {
+        hasCodeTick.value += 1
+    }
+
+    /** Every synced device row (own or shared with the team). */
+    private val allDevices = dbFlow.scopedQuery(emptyList()) { it.deviceDao().observeAll() }
+
     /** Own machines by kind — the devices shape already carries only rows the
      *  caller may see, but `shared_team_ids` puts teammates' servers in it too. */
     private val ownDevices = combine(
-        dbFlow.scopedQuery(emptyList()) { it.deviceDao().observeAll() },
+        allDevices,
         auth.userId,
     ) { devices, userId ->
         if (userId == null) emptyList() else devices.listed().filter { it.userId == userId }
@@ -81,6 +98,16 @@ class GettingStartedViewModel @Inject constructor(
     }
     private val codingSessions = teamScoped(emptyList()) { db, teamId ->
         db.sessionDao().observeByTeam(teamId)
+    }
+    /** #EXP-2175: the team's repositories (hosted or linked), sidebar order. */
+    private val repositories = teamScoped(emptyList()) { db, teamId ->
+        db.repositoryDao().observeByTeam(teamId)
+    }
+    private val hasGreenRun = teamScoped(false) { db, teamId ->
+        db.ciRunDao().observeHasSuccess(teamId)
+    }
+    private val teamSlug = teamScoped<String?>(null) { db, teamId ->
+        db.teamDao().observeById(teamId).map { it?.slug }
     }
     private val members = teamScoped(emptyList()) { db, teamId ->
         db.teamMemberDao().observeByTeam(teamId)
@@ -98,6 +125,19 @@ class GettingStartedViewModel @Inject constructor(
         userId != null && rows.firstOrNull { it.userId == userId }?.role == "owner"
     }
 
+    /** #EXP-2175: repository, runner and green-run signals. */
+    private val ciSignals = combine(
+        repositories,
+        allDevices,
+        hasGreenRun,
+    ) { repos, devices, green ->
+        Triple(
+            repos.isNotEmpty(),
+            devices.listed().any { RunnerSettings.parse(it.runner)?.enabled == true },
+            green,
+        )
+    }
+
     private val signals = combine(
         ownDevices,
         boards,
@@ -107,15 +147,15 @@ class GettingStartedViewModel @Inject constructor(
         combine(members, invites) { memberRows, inviteRows ->
             memberRows.size > 1 || pendingInvites(inviteRows).isNotEmpty()
         },
-    ) { devices, boardRows, sessions, invitedTeam ->
+        ciSignals,
+    ) { devices, boardRows, sessions, invitedTeam, (hasRepository, hasRunner, green) ->
         // The MCP and widget steps never render on phones (`phones: false`),
         // so their signals stay false here.
         GettingStartedSignals(
             hasBoard = boardRows.isNotEmpty(),
-            // A repo-backed board proves a teammate connected GitHub for the
-            // team: the step is done for everyone, not only for whoever
-            // linked it (OR'd with the status read below).
-            githubInstalled = boardRows.any { it.repositoryId != null },
+            hasRepository = hasRepository,
+            hasRunner = hasRunner,
+            hasGreenRun = green,
             hasDesktopDevice = devices.any { it.kind == "desktop" },
             hasServerDevice = devices.any { it.kind == "server" },
             hasCodingSession = sessions.isNotEmpty(),
@@ -131,21 +171,23 @@ class GettingStartedViewModel @Inject constructor(
     val state: StateFlow<GettingStartedState> = combine(
         signals,
         _githubStatus,
+        _hasCode,
         isOwner,
         screenTeam,
-    ) { base, status, owner, teamId ->
-        // The status only counts for the team it was read for.
+    ) { base, status, code, owner, teamId ->
+        // The answers only count for the team they were read for.
         val github = status?.takeIf { it.first == teamId }?.second
+        val hasCode = code?.takeIf { it.first == teamId }?.second
         // Until every signal has resolved the checklist renders NOTHING (web
         // renders its entries neutral for the same reason): deriving against a
         // not-yet-known GitHub status would show "Connect GitHub" with a live
         // pill and a wrong done/total, then flip both a moment later.
-        if (teamId == null || github == null) {
+        if (teamId == null || github == null || hasCode == null) {
             GettingStartedState(loading = true)
         } else {
             GettingStartedState(
                 model = GettingStarted.derive(
-                    base.copy(githubInstalled = github || base.githubInstalled),
+                    base.copy(githubInstalled = github, hasPushedCode = hasCode),
                     GettingStartedPermissions(canManageMembers = owner, canManageWidgets = owner),
                     GettingStartedPlatform.Phone,
                 ),
@@ -168,7 +210,41 @@ class GettingStartedViewModel @Inject constructor(
                 _githubStatus.value = teamId to installed
             }
         }
+        viewModelScope.launch {
+            combine(
+                auth.activeAccountId,
+                screenTeam,
+                hasCodeTick,
+                // A new repository re-asks too (web: the repo count).
+                repositories.map { it.size }.distinctUntilChanged(),
+            ) { accountId, teamId, _, _ -> accountId to teamId }
+                .collectLatest { (accountId, teamId) ->
+                    if (accountId == null || teamId == null) return@collectLatest
+                    // A yes stays a yes: code never leaves a repository.
+                    if (_hasCode.value == (teamId to true)) return@collectLatest
+                    // A failed read means "no code as far as we can tell".
+                    val hasCode = runCatching { repositoriesApi.hasCode(accountId, teamId) }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                        .getOrDefault(false)
+                    _hasCode.value = teamId to hasCode
+                }
+        }
     }
+
+    /**
+     * #EXP-2175 (`push`): the Push your code sheet's commands for the team's
+     * first HOSTED (`ecode`) repository in sidebar order and its default
+     * branch; null while the team has none (the step opens New repository
+     * then).
+     */
+    val pushCommands: StateFlow<String?> = combine(teamSlug, repositories) { slug, repos ->
+        val repo = repos.firstOrNull { it.provider == "ecode" }
+        if (slug == null || repo == null) {
+            null
+        } else {
+            pushCommands(slug, repo.fullName, repo.defaultBranchOverride ?: repo.defaultBranch)
+        }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** The `EXP_INSTANCE` the server install one-liner points at. */
     val instanceOrigin: StateFlow<String?> = auth.instanceUrl

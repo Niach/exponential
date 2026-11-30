@@ -64,6 +64,8 @@
     "stuck": "No sign of life for {minutes} minutes while busy (no message, tool call, push or background task). Check whether it is still needed.",
     "unresumed": "Interrupted {minutes}+ minutes ago and not continued by its device. A person sees it under Needs you; a message continues it.",
     "offline": "Interrupted: its device has been offline for {minutes}+ minutes. A person sees it under Needs you; it continues when the device is back.",
+    "offlineInput": "Waiting for {device} to come back: it is offline, so its input waits there. A person sees it under Needs you.",
+    "offlineDevice": "its device",
     "prOpened": "Opened PR #{number}: {url}",
     "private": "{lead}\nRead it with exponential_sessions({op: \"get\", id: \"{id}\"}) if your account may see it.",
     "privateReplyLead": "A private chat replied.",
@@ -116,6 +118,7 @@
     "subagentFailed": "Failed: {summary}",
     "subagentFailedBare": "Failed.",
     "watchAt": "It is {label}, the time you asked to be woken at.",
+    "watchAtLate": "You asked to be woken at {label}; your device was offline then, so this wake waited for it. Check the time before you act.",
     "watchInvalid": "A watch names its pull request or issue, or a time (at).",
     "tooManyWatches": "A session waits on at most {max} things at once; cancel one first (exponential_sessions_send {wakeOn: [\"-<id>\"]})."
   },
@@ -159,7 +162,8 @@
     },
     "device": {
       "lastSeenAt": 0,
-      "liveSessionIds": null
+      "liveSessionIds": null,
+      "label": null
     },
     "agent": {
       "role": "agent",

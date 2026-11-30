@@ -203,7 +203,9 @@ CLIs), `code <ISSUE>` (start a coding session for an issue, e.g.
 `exponential code EXP-42 --agent claude`), `run <prompt>` (run a team's
 saved prompt by id or name), `devices`, `sessions` (list, or
 `show|log|message|stop|end <id>`), `mcp list|connect|set-secret|disconnect`
-(team MCP servers and your connection to each), `daemon
+(team MCP servers and your connection to each), `repo add <team>/<name>
+[--create]` (add the team's hosted repository as the `exponential` git
+remote of the current repo, then `git push -u exponential main`), `daemon
 install` (register a Linux or macOS machine as an always-on agent box,
 visible under Devices -> My devices in the web app), `update`.
 `code` and `run` share `--agent claude|codex`, `--model`, `--effort`,

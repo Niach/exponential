@@ -546,11 +546,14 @@ fn fires(watch: &Watch, kind: &str, subject_id: &str, status: Option<&str>) -> b
 
 /// #NEW-49: a watch fired: ONE pending line into its live watcher (user-authored, the host's text), its host nudged
 /// once per event; every watch it fired is gone.
-fn fire_watches(ctx: &mut Ctx, matches: impl Fn(&Watch) -> bool, text_: impl Fn(&Watch) -> String) {
+/// `text_` also hears whether the watcher's host is offline (#FEED-320: the line waits for it).
+fn fire_watches(ctx: &mut Ctx, matches: impl Fn(&Watch) -> bool, text_: impl Fn(&Watch, bool) -> String) {
     let mut nudged = HashSet::new();
     // `sessions` is a BTreeMap: its keys already come by id.
     let ids: Vec<String> = ctx.state.sessions.keys().cloned().collect();
     for id in ids {
+        let row = ctx.row(&id);
+        let offline = !online(ctx, &row.device_id) && !spoke_lately(ctx, row);
         let row = ctx.row_mut(&id);
         if !is_live(row) {
             continue;
@@ -564,7 +567,7 @@ fn fire_watches(ctx: &mut Ctx, matches: impl Fn(&Watch) -> bool, text_: impl Fn(
             Post {
                 author_kind: AuthorKind::User,
                 author_session_id: None,
-                body: text_(&first),
+                body: text_(&first, offline),
                 card: Some(Card::Event(EventCard { watch_id: Some(first.id.clone()), ..EventCard::session("watch_fired", &id) })),
                 sealed: false,
                 waking: true,
@@ -1455,7 +1458,12 @@ fn consume(ctx: &mut Ctx, data: ConsumeData) -> Step<StepResult> {
     if let Some(id) = data.session_id.as_ref().filter(|id| !ids.is_empty() && ctx.state.sessions.contains_key(*id)) {
         let row = ctx.row(id);
         if is_working(row) && row.started_at.is_some() {
-            clear_blocked(ctx, &id.clone(), Some(BlockedKind::Unclaimed));
+            let id = id.clone();
+            clear_blocked(ctx, &id, Some(BlockedKind::Unclaimed));
+            // #FEED-319: an offline-input flag (not mid-turn): its device is back and took the input in.
+            if ctx.row(&id).blocked.as_ref().is_some_and(|b| b.kind == BlockedKind::DeviceOffline && b.resume != Field::Value(true)) {
+                clear_blocked(ctx, &id, None);
+            }
         }
     }
     Ok(StepResult { session_id: data.session_id, ..StepResult::default() })
@@ -1482,7 +1490,12 @@ fn heartbeat(ctx: &mut Ctx, data: BeatData) -> Step<StepResult> {
     let now = ctx.now;
     let device_id = data.device_id.unwrap_or_default();
     let live = data.live_session_ids.map(|ids| clean_live_session_ids(&ids).0);
-    ctx.state.devices.insert(device_id.clone(), HubDevice { id: device_id.clone(), last_seen_at: now, live_session_ids: live.clone() });
+    ctx.state.devices.insert(device_id.clone(), HubDevice {
+        id: device_id.clone(),
+        last_seen_at: now,
+        live_session_ids: live.clone(),
+        label: ctx.state.devices.get(&device_id).and_then(|d| d.label.clone()),
+    });
     // #EXP-1731: a subagent lives and dies with its parent's process, never in the device's live list.
     let hosted: Vec<String> =
         ordered(&ctx.state).into_iter().filter(|id| ctx.row(id).device_id == device_id && !is_subagent(ctx.row(id))).collect();
@@ -1706,6 +1719,28 @@ fn tick(ctx: &mut Ctx) -> Step<StepResult> {
             row.updated_at = now;
         }
     }
+    // #FEED-319 Offline input: input waiting past undeliveredMinutes on a claimed session between turns (or a failed
+    // start) whose known host is offline = `device_offline` without resume, on a person, said once; it stays on its device.
+    for id in watched.clone() {
+        let row = ctx.row(&id);
+        if !is_working(row) || row.busy || row.started_at.is_none() || row.blocked.as_ref().is_some_and(|b| b.kind != BlockedKind::StartFailed) {
+            continue;
+        }
+        let Some(device) = ctx.state.devices.get(&row.device_id) else { continue };
+        if online(ctx, &row.device_id) || spoke_lately(ctx, row) {
+            continue;
+        }
+        if !ctx.state.messages.iter().any(|m| m.session_id == id && m.pending && m.at < cutoff && is_pending_input(m)) {
+            continue;
+        }
+        let body = copy::offline_input_text(device.label.as_deref());
+        let row = ctx.row_mut(&id);
+        row.blocked = Some(interruption(BlockedKind::DeviceOffline, now, false, None));
+        row.needs_input = true;
+        row.updated_at = now;
+        let row = row.clone();
+        bus_line(ctx, &row, "session_interrupted", body, true, None, true);
+    }
     // Unresumed: an interruption its device has not continued resumeMinutes after it could = on a person, said once.
     for id in watched.clone() {
         let row = ctx.row(&id);
@@ -1748,7 +1783,10 @@ fn tick(ctx: &mut Ctx) -> Step<StepResult> {
         }
     }
     // #NEW-49: a time watch whose time came fires (one line per watcher, the earliest due one's label).
-    fire_watches(ctx, |watch| watch.kind == WatchKind::At && watch.at.is_some_and(|at| at <= now), |fired| copy::watch_at_text(&fired.label));
+    fire_watches(ctx, |watch| watch.kind == WatchKind::At && watch.at.is_some_and(|at| at <= now), |fired, offline| {
+        // #FEED-320: due while its host is offline = it waits for the device, so the line says when it was due.
+        copy::watch_at_text(&fired.label, offline)
+    });
     Ok(StepResult::default())
 }
 
@@ -1979,7 +2017,7 @@ fn step(ctx: &mut Ctx, event: &HubEvent, data: &Value) -> Step<StepResult> {
             let subject_id = data_str(data, "subjectId").unwrap_or_default();
             let status = data_str(data, "status");
             let body = data_str(data, "text").unwrap_or_default().to_string();
-            fire_watches(ctx, |watch| fires(watch, kind, subject_id, status), |_| body.clone());
+            fire_watches(ctx, |watch| fires(watch, kind, subject_id, status), |_, _| body.clone());
             Ok(StepResult::default())
         }
         "session.end" => {

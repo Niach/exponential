@@ -402,7 +402,7 @@ export const githubForge: Forge & {
   },
 
   async defaultBranch(repo) {
-    return resolveRepoDefaultBranchCached(repo.fullName)
+    return (await resolveRepoDefaultBranchCached(repo.fullName))?.defaultBranch ?? null
   },
 
   async readPullRequest(repo, number) {

@@ -383,6 +383,28 @@ final class CiRunTests: XCTestCase {
         }
     }
 
+    // #EXP-2175: the device-setup block's runner switches (`onboarding`).
+    func testRunnerOnboardingRows() throws {
+        let onboarding = try XCTUnwrap(try ciFixture("runner-settings.json")["onboarding"] as? [String: Any])
+        XCTAssertEqual(onboarding["label"] as? String, RunnerSettings.Onboarding.label)
+        let items = try XCTUnwrap(onboarding["cases"] as? [[String: Any]])
+        XCTAssertFalse(items.isEmpty)
+        for item in items {
+            let devices = try XCTUnwrap(item["devices"] as? [[String: Any]]).map { raw in
+                RunnerSettings.Onboarding.Device(
+                    id: try XCTUnwrap(ciString(raw["id"])), label: try XCTUnwrap(ciString(raw["label"])),
+                    kind: ciString(raw["kind"]), platform: ciString(raw["platform"]),
+                    caps: (raw["caps"] as? [String]) ?? [],
+                    runnerEnabled: ((raw["runner"] as? [String: Any])?["enabled"] as? Bool) ?? false
+                )
+            }
+            let rows = RunnerSettings.runnerOnboardingRows(devices).map { row -> [String: Any] in
+                ["deviceId": row.deviceId, "title": row.title, "notice": row.notice ?? NSNull(), "checked": row.checked, "disabled": row.disabled]
+            }
+            XCTAssertEqual(rows as NSArray, item["expected"] as? NSArray, "\(item["name"] ?? "")")
+        }
+    }
+
     private func runnerJob(_ raw: [String: Any]) throws -> RunnerSettings.Job {
         RunnerSettings.Job(
             id: try XCTUnwrap(ciString(raw["id"])), runnerDeviceId: ciString(raw["runnerDeviceId"]),

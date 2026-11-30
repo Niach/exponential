@@ -23,7 +23,9 @@ import {
   unclaimedText,
   undeliveredText,
   offlineText,
+  offlineInputText,
   unresumedText,
+  watchAtText,
 } from "./copy"
 import type {
   Blocked,
@@ -429,7 +431,7 @@ function fires(watch: Watch, kind: string, subjectId: string, status: string | n
 
 /** #NEW-49: a watch fired: ONE pending line into its live watcher (user-authored, the host's text), its host nudged
  *  once per event; every watch it fired is gone. */
-function fireWatches(ctx: Ctx, match: (watch: Watch) => boolean, text: (fired: Watch) => string) {
+function fireWatches(ctx: Ctx, match: (watch: Watch) => boolean, text: (fired: Watch, row: HubSession) => string) {
   const nudged = new Set<string>()
   for (const row of Object.values(ctx.state.sessions).sort((a, b) => (a.id < b.id ? -1 : 1))) {
     if (!isLive(row)) continue
@@ -439,7 +441,7 @@ function fireWatches(ctx: Ctx, match: (watch: Watch) => boolean, text: (fired: W
     post(ctx, row.id, {
       authorKind: `user`,
       authorSessionId: null,
-      body: text(fired[0]!),
+      body: text(fired[0]!, row),
       card: { kind: `event`, event: `watch_fired`, sessionId: row.id, watchId: fired[0]!.id },
       sealed: false,
       waking: true,
@@ -981,7 +983,11 @@ function consume(ctx: Ctx, data: { sessionId?: string; messageIds?: string[] }):
   }
   // #FEED-235: its device took input in = no longer undelivered.
   const row = ctx.state.sessions[data.sessionId ?? ``]
-  if (row && ids.size > 0 && isWorking(row) && row.startedAt !== null) clearBlocked(ctx, row, `unclaimed`)
+  if (row && ids.size > 0 && isWorking(row) && row.startedAt !== null) {
+    clearBlocked(ctx, row, `unclaimed`)
+    // #FEED-319: an offline-input flag (not mid-turn): its device is back and took the input in.
+    if (row.blocked?.kind === `device_offline` && row.blocked.resume !== true) clearBlocked(ctx, row)
+  }
   return { sessionId: data.sessionId }
 }
 
@@ -994,7 +1000,7 @@ interface BeatData {
 function heartbeat(ctx: Ctx, data: BeatData): StepResult {
   const deviceId = data.deviceId ?? ``
   const live = data.liveSessionIds ? cleanLiveSessionIds(data.liveSessionIds).ids : null
-  ctx.state.devices[deviceId] = { id: deviceId, lastSeenAt: ctx.now, liveSessionIds: live }
+  ctx.state.devices[deviceId] = { id: deviceId, lastSeenAt: ctx.now, liveSessionIds: live, label: ctx.state.devices[deviceId]?.label ?? null }
   // #EXP-1731: a subagent lives and dies with its parent's process, never in the device's live list.
   const hosted = ordered(ctx.state).filter((row) => row.deviceId === deviceId && !isSubagent(row))
   // An offline-parked session: a listed one survived (busy again), an unlisted mid-turn one waits for its
@@ -1138,6 +1144,16 @@ function tick(ctx: Ctx): StepResult {
   for (const row of watched) {
     if (row.status === `running` && !row.busy && !online(ctx, row.deviceId)) Object.assign(row, { status: `idle`, updatedAt: now })
   }
+  // #FEED-319 Offline input: input waiting past undeliveredMinutes on a claimed session between turns (or a failed
+  // start) whose host is offline = `device_offline` without resume, on a person, said once; it stays on its device.
+  for (const row of watched) {
+    if (!isWorking(row) || row.busy || row.startedAt === null || (row.blocked && row.blocked.kind !== `start_failed`)) continue
+    if (!ctx.state.devices[row.deviceId] || online(ctx, row.deviceId) || spokeLately(ctx, row)) continue
+    const cutoff = now - w.undeliveredMinutes * MIN
+    if (!ctx.state.messages.some((m) => m.sessionId === row.id && m.pending && m.at < cutoff && isPendingInput(m))) continue
+    Object.assign(row, { blocked: interruption(`device_offline`, now, false, null), needsInput: true, updatedAt: now })
+    busLine(ctx, row, `session_interrupted`, offlineInputText(ctx.state.devices[row.deviceId]?.label ?? null), { waking: true })
+  }
   // Unresumed: an interruption its device has not continued resumeMinutes after it could = on a person, said once.
   for (const row of watched) {
     const b = row.blocked
@@ -1164,7 +1180,8 @@ function tick(ctx: Ctx): StepResult {
   fireWatches(
     ctx,
     (watch) => watch.kind === `at` && watch.at !== null && watch.at <= now,
-    (fired) => fill(copy.watchAt, { label: fired.label })
+    // #FEED-320: due while its host is offline = it waits for the device, so the line says when it was due.
+    (fired, row) => watchAtText(fired.label, !online(ctx, row.deviceId) && !spokeLately(ctx, row))
   )
   return {}
 }
@@ -1391,7 +1408,7 @@ export function reduce(state: HubState, event: HubEvent): Outcome {
 export function hydrate(given: {
   sessions?: Array<Partial<HubSession> & { id: string }>
   messages?: Array<Partial<HubMessage> & { id: string; sessionId: string }>
-  devices?: Array<Partial<{ lastSeenAt: number; liveSessionIds: string[] | null }> & { id: string }>
+  devices?: Array<Partial<{ lastSeenAt: number; liveSessionIds: string[] | null; label: string | null }> & { id: string }>
   agents?: Array<Partial<import("./model").HubAgent> & { id: string; ownerId: string; rootSessionId: string }>
   /** #EXP-1735: teamId → its lead Assistant. */
   leads?: Record<string, string>

@@ -60,7 +60,7 @@ vi.mock(`@/lib/integrations/github-pr`, () => ({
   unstack: vi.fn(async () => {}),
 }))
 vi.mock(`@/lib/integrations/github-app`, () => ({
-  resolveRepoDefaultBranchCached: vi.fn(async () => `master`),
+  resolveRepoDefaultBranchCached: vi.fn(async () => ({ defaultBranch: `master`, private: false })),
 }))
 vi.mock(`@/lib/integrations/pr-files`, () => ({
   loadPrFiles: vi.fn(async () => ({

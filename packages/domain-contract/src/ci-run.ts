@@ -344,6 +344,42 @@ export function runnerNotice(
   return null
 }
 
+/** #EXP-2175 (runner-settings.json `onboarding`): a device as the
+ *  device-setup block's runner switch reads it. */
+export interface RunnerOnboardingDevice {
+  id: string
+  label: string
+  kind: string | null | undefined
+  platform: string | null | undefined
+  caps: readonly string[] | null | undefined
+  runner: { enabled?: boolean } | null | undefined
+}
+
+export interface RunnerOnboardingRow {
+  deviceId: string
+  title: string
+  notice: `unsupported` | `update` | null
+  checked: boolean
+  disabled: boolean
+}
+
+export const RUNNER_ONBOARDING_LABEL = runnerFixture.onboarding.label
+
+/** One switch per own desktop or server device, in the given order. */
+export function runnerOnboardingRows(devices: readonly RunnerOnboardingDevice[]): RunnerOnboardingRow[] {
+  return devices
+    .filter((device) => device.kind === `desktop` || device.kind === `server`)
+    .map((device) => {
+      const notice = runnerUnsupported(device.kind, device.platform)
+        ? (`unsupported` as const)
+        : (device.caps ?? []).includes(`ci-runner`)
+          ? null
+          : (`update` as const)
+      const checked = device.runner?.enabled === true
+      return { deviceId: device.id, title: device.label, notice, checked, disabled: notice !== null && !checked }
+    })
+}
+
 /** The OS label a runner always has. */
 export function runnerOsLabel(platform: string | null | undefined): string | null {
   if (platform === `linux`) return `linux`

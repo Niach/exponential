@@ -10,6 +10,7 @@ pub mod mcp;
 pub mod members;
 pub mod motion;
 pub mod remote;
+pub mod repo;
 pub mod run;
 pub mod sessions;
 pub mod sweep_target;

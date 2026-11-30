@@ -27,6 +27,10 @@ sealed interface EntityTarget {
      *  the owner-only General page. */
     data class Team(val teamId: String?) : EntityTarget
     data object Inbox : EntityTarget
+    /** #EXP-2175 (getting-started.json `new-repository`): New › Repository. */
+    data class NewRepository(val teamId: String) : EntityTarget
+    /** #EXP-2175 (getting-started.json `ci`): THE CI page. */
+    data object Ci : EntityTarget
 }
 
 fun interface EntityNavigator {
