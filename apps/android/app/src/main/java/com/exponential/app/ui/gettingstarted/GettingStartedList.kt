@@ -42,7 +42,11 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
+import com.exponential.app.navigation.EntityTarget
+import com.exponential.app.navigation.LocalEntityNavigator
 import com.exponential.app.ui.components.AddDeviceSheet
+import com.exponential.app.ui.components.CodeBlock
 import com.exponential.app.ui.components.CircleIconButton
 import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.GlassSubmitButton
@@ -258,9 +262,12 @@ private fun NextRow(entry: GettingStartedEntry, onClick: () -> Unit) {
 /** The step's concept glyph (`steps[].icon`). */
 internal fun stepIcon(key: GettingStartedStepKey): ImageVector = when (key) {
     GettingStartedStepKey.Board -> ExpIcons.uiFolder
+    GettingStartedStepKey.Repository -> ExpIcons.uiRepository
     GettingStartedStepKey.Github -> ExpIcons.uiGithub
     GettingStartedStepKey.Device -> ExpIcons.uiDevice
+    GettingStartedStepKey.Push -> ExpIcons.scPush
     GettingStartedStepKey.Run -> ExpIcons.actionRun
+    GettingStartedStepKey.Ci -> ExpIcons.navCi
     GettingStartedStepKey.Invite -> ExpIcons.uiInvite
     GettingStartedStepKey.Server -> ExpIcons.uiServer
     GettingStartedStepKey.Mcp -> ExpIcons.uiMcp
@@ -270,7 +277,9 @@ internal fun stepIcon(key: GettingStartedStepKey): ImageVector = when (key) {
 /**
  * The block WITH its targets bound, for every host (an empty board, the
  * Agent home with no board, the More row's sheet): create-board = the
- * create-board sheet, github = the web connect page, add-device / add-server
+ * create-board sheet, new-repository = New › Repository, push = the Push your
+ * code sheet (one copyable [CodeBlock]), ci = the CI page, github = the web
+ * connect page, add-device / add-server
  * = the ONE device-setup sheet, invite = the invite link, agent = [onOpenAgent]
  * (the Agent page with its composer focused). Renders nothing while loading
  * or once complete.
@@ -286,6 +295,14 @@ fun GettingStartedSection(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val teamId by viewModel.selectedTeamId.collectAsStateWithLifecycle()
     val origin by viewModel.instanceOrigin.collectAsStateWithLifecycle()
+    val push by viewModel.pushCommands.collectAsStateWithLifecycle()
+    val navigator = LocalEntityNavigator.current
+    // #EXP-2175: `repositories.hasCode` is re-asked whenever the block
+    // re-appears or the app comes back (the push happens in a terminal).
+    LifecycleStartEffect(viewModel) {
+        viewModel.refreshHasCode()
+        onStopOrDispose { }
+    }
     val context = LocalContext.current
     var sheet by remember { mutableStateOf<GettingStartedTarget?>(null) }
     val model = state.model
@@ -295,6 +312,8 @@ fun GettingStartedSection(
             onTarget = { target ->
                 when (target) {
                     GettingStartedTarget.Agent -> onOpenAgent()
+                    GettingStartedTarget.NewRepository -> teamId?.let { navigator.open(EntityTarget.NewRepository(it)) }
+                    GettingStartedTarget.Ci -> navigator.open(EntityTarget.Ci)
                     // Phones open the web page for the GitHub step (the
                     // contract's phone target).
                     GettingStartedTarget.Github -> origin?.let {
@@ -319,6 +338,19 @@ fun GettingStartedSection(
         )
         GettingStartedTarget.AddDevice, GettingStartedTarget.AddServer ->
             AddDeviceSheet(onDismiss = { sheet = null })
+        GettingStartedTarget.Push -> GlassSheet(
+            title = GettingStartedCopy.PUSH_TITLE,
+            onDismiss = { sheet = null },
+        ) {
+            CodeBlock(
+                code = push.orEmpty(),
+                title = GettingStartedCopy.PUSH_LANGUAGE,
+                modifier = Modifier
+                    .padding(horizontal = GlassSheetDefaults.HorizontalPadding)
+                    .padding(bottom = 16.dp)
+                    .testTag(GettingStartedCopy.PUSH_TEST_ID),
+            )
+        }
         GettingStartedTarget.Invite -> teamId?.let { id ->
             GlassSheet(title = GettingStarted.step(GettingStartedStepKey.Invite).title, onDismiss = { sheet = null }) {
                 InviteLinkCard(

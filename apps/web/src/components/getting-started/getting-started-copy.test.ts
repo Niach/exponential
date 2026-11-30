@@ -41,17 +41,21 @@ describe(`getting-started copy`, () => {
     expect(spec.row.heightPhone).toBeGreaterThanOrEqual(spec.row.height)
   })
 
-  it(`ships eight steps in the agreed order`, () => {
+  it(`ships the steps in the agreed order, GitHub last and optional (#EXP-2175)`, () => {
     expect(spec.steps.map((step) => step.key)).toEqual([
       `board`,
-      `github`,
+      `repository`,
       `device`,
+      `push`,
       `run`,
+      `ci`,
       `invite`,
       `server`,
       `mcp`,
       `widget`,
+      `github`,
     ])
+    expect(spec.steps.filter((step) => `optional` in step && step.optional).map((step) => step.key)).toEqual([`github`])
   })
 
   it(`gives every step ONE sentence of why and a button label`, () => {

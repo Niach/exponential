@@ -1,5 +1,5 @@
 {
-  "$comment": "THE WATCHDOG (lib/sessions/watchdog.ts, trpc devices.heartbeat, sessions.report). `watchdog.tick` runs every minute; within one tick the rules run in this order, each over the sessions oldest first: (1) UNCLAIMED: queued, never started, not blocked, created more than unclaimedMinutes ago = blocked `unclaimed` + needsInput, said once (waking; with nobody listening, on itself). The claim clears it. (2) NUDGE: a running/idle session not parked `device_offline` whose host device is known and which holds pending input older than nudgeMinutes = a `nudge` of its device, once per device per tick, every tick while it lasts (no row write). (2a) UNDELIVERED (#FEED-235): a running/idle session, not busy, not blocked, claimed (startedAt set), whose host is ONLINE and which holds input no turn ran for: pending input older than undeliveredMinutes (the nudges did not help), or, claimed more than undeliveredMinutes ago, an input row but nothing of its own yet (the claim delivered its first Request and no turn closed: no agent row of its own and no lastTurnAt; #FEED-267: a turn that closed quiet writes no row, its report's close stamps lastTurnAt) = blocked `unclaimed` (the card's amber 'Not picked up', no new word) + needsInput, said once as `session_unclaimed` with copy.undelivered (waking; with nobody listening, on itself). Its clearers: a consume of any of its messages (its device took input in), a report with busy true (a turn started), a claim; a report without busy keeps it. An offline host is rule 4's, never this one's. (3) STUCK: running/idle, busy, not blocked, NO SIGN OF LIFE for stuckMinutes (liveness = the later of updatedAt and lastActivityAt: a report, a reply, the heartbeat's per-session activity), not listed live by its ONLINE host; a `background` run is alive for backgroundStuckMinutes first = blocked `stuck` + needsInput, said once (copy.stuck with the whole silent minutes, never fewer than the threshold). The device's next report or a heartbeat listing it clears it (needsInput re-derived from open cards). (4) OFFLINE: a busy running/idle session whose host was not seen within onlineWindowSeconds, and that did not itself speak to the server within it either (#FEED-210: lastActivityAt, an MCP call or a push by the run, proves the run and its device up whatever the beat says), = idle, not busy, blocked `device_offline` with resume (mid-turn) and resumeSince null: an INTERRUPTION, SILENT at first (no line, needsInput untouched; rule 5b after offlineMinutes); a running one between turns on a dead host just reads idle. (4a, runs just before 4) SPOKE AGAIN (#FEED-211): a `device_offline` with resume whose run itself spoke to the server AFTER the flag (lastActivityAt later than its since) and within onlineWindowSeconds = running + busy again, the flag cleared (needsInput re-derived from open cards), silent: the run is demonstrably alive though its device's beat is still late. A `restarted` run is never moved by it (its process died under a living device). (5) UNRESUMED: an interruption with resume whose resumeSince is more than resumeMinutes ago and that is not yet on a person = needsInput, said once as `session_interrupted` (copy.unresumed, waking). (5b) OFFLINE TOO LONG (#EXP-1675): a `device_offline` with resume, resumeSince still null (its device never came back), since more than offlineMinutes ago and not yet on a person = needsInput, said once as `session_interrupted` (copy.offline, waking); needsInput stays until the flag clears, so the resume clock never says it again. (6) WALLS: a `rate_limit` whose RFC 3339 resetsAt has passed = cleared silently (unparseable = the device's to clear). EXP-2099: the clear wakes nobody; the DEVICE keeps the reset of a turn its wall ended and continues that session with one turn of its own once it passed (also after a restart), unless another turn started, a Stop or the end came first. HEARTBEAT (`device.heartbeat {liveSessionIds?, activity?}`): the device is seen now; its `device_offline` sessions: no list (an older device) or not mid-turn = cleared; listed = running + busy again; unlisted mid-turn = keeps the flag, `resumeSince` stamped now (the resume clock starts when the device is back). Activity entries (valid ids, never later than now) move lastActivityAt forward on its running/idle sessions. With a list: every running + busy session of the device NOT listed (an empty list = all of them) = idle + blocked `restarted`, resume, resumeSince now (its process died; silent); a listed `stuck` one is cleared. ANY device report clears `stuck` and the interruptions (the device is back on it); #FEED-267: one naming neither busy nor status that clears a mid-turn `device_offline` (resume) is the run itself speaking, so it is running + busy again, as the heartbeat listing it would make it; a `lost` report (process_lost / daemon_restart) never ends: idle, and mid-turn = `restarted` with resume (silent), a usage wall stays. Ids in the live list follow eCore's id rule; anything else is dropped (`liveIdCases`). (2b) DRAINED (#FEED-257): a running/idle claimed session (startedAt set) flagged `unclaimed` that holds NO pending input any more (its device never consumed it: a newer pr_merge line superseded a hold notice, a person removed it) and is no unanswered first Request (an input row, nothing of its own and no closed turn) = the flag cleared, silent, needsInput re-derived from its open cards. This is also the repair of flags stored before the rule. #NEW-49 TIME WATCHES: every tick (after the other rules) fires each live session's `at` watches whose time came (wakeups.json WATCH EVENTS): ONE line per watcher, copy.watchAt with the earliest-listed due watch's label, all its due watches gone; a later one waits.",
+  "$comment": "THE WATCHDOG (lib/sessions/watchdog.ts, trpc devices.heartbeat, sessions.report). `watchdog.tick` runs every minute; within one tick the rules run in this order, each over the sessions oldest first: (1) UNCLAIMED: queued, never started, not blocked, created more than unclaimedMinutes ago = blocked `unclaimed` + needsInput, said once (waking; with nobody listening, on itself). The claim clears it. (2) NUDGE: a running/idle session not parked `device_offline` whose host device is known and which holds pending input older than nudgeMinutes = a `nudge` of its device, once per device per tick, every tick while it lasts (no row write). (2a) UNDELIVERED (#FEED-235): a running/idle session, not busy, not blocked, claimed (startedAt set), whose host is ONLINE and which holds input no turn ran for: pending input older than undeliveredMinutes (the nudges did not help), or, claimed more than undeliveredMinutes ago, an input row but nothing of its own yet (the claim delivered its first Request and no turn closed: no agent row of its own and no lastTurnAt; #FEED-267: a turn that closed quiet writes no row, its report's close stamps lastTurnAt) = blocked `unclaimed` (the card's amber 'Not picked up', no new word) + needsInput, said once as `session_unclaimed` with copy.undelivered (waking; with nobody listening, on itself). Its clearers: a consume of any of its messages (its device took input in), a report with busy true (a turn started), a claim; a report without busy keeps it. An offline host is rule 4's, never this one's. (3) STUCK: running/idle, busy, not blocked, NO SIGN OF LIFE for stuckMinutes (liveness = the later of updatedAt and lastActivityAt: a report, a reply, the heartbeat's per-session activity), not listed live by its ONLINE host; a `background` run is alive for backgroundStuckMinutes first = blocked `stuck` + needsInput, said once (copy.stuck with the whole silent minutes, never fewer than the threshold). The device's next report or a heartbeat listing it clears it (needsInput re-derived from open cards). (4) OFFLINE: a busy running/idle session whose host was not seen within onlineWindowSeconds, and that did not itself speak to the server within it either (#FEED-210: lastActivityAt, an MCP call or a push by the run, proves the run and its device up whatever the beat says), = idle, not busy, blocked `device_offline` with resume (mid-turn) and resumeSince null: an INTERRUPTION, SILENT at first (no line, needsInput untouched; rule 5b after offlineMinutes); a running one between turns on a dead host just reads idle. (4a, runs just before 4) SPOKE AGAIN (#FEED-211): a `device_offline` with resume whose run itself spoke to the server AFTER the flag (lastActivityAt later than its since) and within onlineWindowSeconds = running + busy again, the flag cleared (needsInput re-derived from open cards), silent: the run is demonstrably alive though its device's beat is still late. A `restarted` run is never moved by it (its process died under a living device). (4b) OFFLINE INPUT (#FEED-319, #FEED-320: mint's app was quit for 16 h and a message and a due time watch waited on it, nobody told): a running/idle, NOT busy, claimed (startedAt set) session, not blocked or blocked `start_failed` (its relaunch cannot come either), whose host device is KNOWN (as rule 2 reads it: one never registered cannot come back) and offline as rule 4 reads it (not seen within onlineWindowSeconds, the session itself not spoken to the server within it either) and which holds pending input older than undeliveredMinutes = blocked `device_offline` with resume FALSE (nothing was cut mid-turn) and resumeSince null, + needsInput, said once as `session_interrupted` with copy.offlineInput, {device} = its host device's `label` (null = copy.offlineDevice) (waking; with nobody listening, on itself). The session stays on its device: nothing moves it. Its clearers: the heartbeat (not mid-turn = cleared), any device report (an interruption), a consume of any of its messages (its device took the input in); needsInput re-derived from its open cards. A busy run on an offline host is rule 4's (5b says it after offlineMinutes). The server's sessions.send also says it at once: a message into a live session whose host is offline carries `warning` (server only: the hub knows no device labels on a send). (5) UNRESUMED: an interruption with resume whose resumeSince is more than resumeMinutes ago and that is not yet on a person = needsInput, said once as `session_interrupted` (copy.unresumed, waking). (5b) OFFLINE TOO LONG (#EXP-1675): a `device_offline` with resume, resumeSince still null (its device never came back), since more than offlineMinutes ago and not yet on a person = needsInput, said once as `session_interrupted` (copy.offline, waking); needsInput stays until the flag clears, so the resume clock never says it again. (6) WALLS: a `rate_limit` whose RFC 3339 resetsAt has passed = cleared silently (unparseable = the device's to clear). EXP-2099: the clear wakes nobody; the DEVICE keeps the reset of a turn its wall ended and continues that session with one turn of its own once it passed (also after a restart), unless another turn started, a Stop or the end came first. HEARTBEAT (`device.heartbeat {liveSessionIds?, activity?}`): the device is seen now; its `device_offline` sessions: no list (an older device) or not mid-turn = cleared; listed = running + busy again; unlisted mid-turn = keeps the flag, `resumeSince` stamped now (the resume clock starts when the device is back). Activity entries (valid ids, never later than now) move lastActivityAt forward on its running/idle sessions. With a list: every running + busy session of the device NOT listed (an empty list = all of them) = idle + blocked `restarted`, resume, resumeSince now (its process died; silent); a listed `stuck` one is cleared. ANY device report clears `stuck` and the interruptions (the device is back on it); #FEED-267: one naming neither busy nor status that clears a mid-turn `device_offline` (resume) is the run itself speaking, so it is running + busy again, as the heartbeat listing it would make it; a `lost` report (process_lost / daemon_restart) never ends: idle, and mid-turn = `restarted` with resume (silent), a usage wall stays. Ids in the live list follow eCore's id rule; anything else is dropped (`liveIdCases`). (2b) DRAINED (#FEED-257): a running/idle claimed session (startedAt set) flagged `unclaimed` that holds NO pending input any more (its device never consumed it: a newer pr_merge line superseded a hold notice, a person removed it) and is no unanswered first Request (an input row, nothing of its own and no closed turn) = the flag cleared, silent, needsInput re-derived from its open cards. This is also the repair of flags stored before the rule. #NEW-49 TIME WATCHES: every tick (after the other rules) fires each live session's `at` watches whose time came (wakeups.json WATCH EVENTS): ONE line per watcher, copy.watchAt with the earliest-listed due watch's label, all its due watches gone; a later one waits. #FEED-320: when the watcher's host is offline at that tick (rule 4's reading) the line is copy.watchAtLate instead (it waits for the device, so it reaches the agent late and says when it was due); either way its host is nudged once.",
   "cases": [
     {
       "name": "unclaimed: not before unclaimedMinutes, then flagged once and said to the parent",
@@ -2483,6 +2483,12 @@
               }
             ]
           }
+        ],
+        "devices": [
+          {
+            "id": "d1",
+            "lastSeenAt": 600000
+          }
         ]
       },
       "steps": [
@@ -2545,6 +2551,483 @@
                 "label": "14:35"
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "#FEED-319 offline input: pending input on an idle session (or a failed start) whose host is offline is on a person after undeliveredMinutes, said once to the parent with the device's label; it stays on its device",
+      "given": {
+        "sessions": [
+          {
+            "id": "r1",
+            "deviceId": "d2"
+          },
+          {
+            "id": "c1",
+            "parentId": "r1",
+            "status": "idle"
+          },
+          {
+            "id": "c2",
+            "parentId": "r1",
+            "status": "idle",
+            "blocked": {
+              "kind": "start_failed",
+              "window": null,
+              "resetsAt": null,
+              "since": 0
+            },
+            "needsInput": true
+          },
+          {
+            "id": "c3",
+            "parentId": "r1",
+            "status": "idle"
+          }
+        ],
+        "devices": [
+          {
+            "id": "d1",
+            "lastSeenAt": 0,
+            "label": "mint"
+          },
+          {
+            "id": "d2",
+            "lastSeenAt": 600001
+          }
+        ],
+        "messages": [
+          {
+            "id": "g1",
+            "sessionId": "c1",
+            "body": "Hi",
+            "pending": true,
+            "at": 0
+          },
+          {
+            "id": "g2",
+            "sessionId": "c2",
+            "body": "Hi",
+            "pending": true,
+            "at": 0
+          },
+          {
+            "id": "g3",
+            "sessionId": "c3",
+            "body": "Later",
+            "pending": true,
+            "at": 300000
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "kind": "watchdog.tick",
+            "at": 600000
+          },
+          "effects": [
+            {
+              "kind": "nudge",
+              "deviceId": "d1"
+            }
+          ],
+          "result": {}
+        },
+        {
+          "event": {
+            "kind": "watchdog.tick",
+            "at": 600001
+          },
+          "effects": [
+            {
+              "kind": "nudge",
+              "deviceId": "d1"
+            },
+            {
+              "kind": "post",
+              "messageId": "m1",
+              "to": "r1",
+              "authorKind": "system",
+              "authorSessionId": "c1",
+              "body": "Waiting for mint to come back: it is offline, so its input waits there. A person sees it under Needs you.",
+              "card": {
+                "kind": "event",
+                "event": "session_interrupted",
+                "sessionId": "c1"
+              },
+              "sealed": false,
+              "waking": true
+            },
+            {
+              "kind": "post",
+              "messageId": "m2",
+              "to": "r1",
+              "authorKind": "system",
+              "authorSessionId": "c2",
+              "body": "Waiting for mint to come back: it is offline, so its input waits there. A person sees it under Needs you.",
+              "card": {
+                "kind": "event",
+                "event": "session_interrupted",
+                "sessionId": "c2"
+              },
+              "sealed": false,
+              "waking": true
+            }
+          ],
+          "result": {}
+        },
+        {
+          "event": {
+            "kind": "watchdog.tick",
+            "at": 660000
+          },
+          "effects": [
+            {
+              "kind": "nudge",
+              "deviceId": "d1"
+            }
+          ],
+          "result": {}
+        }
+      ],
+      "expect": {
+        "sessions": {
+          "c1": {
+            "status": "idle",
+            "deviceId": "d1",
+            "blocked": {
+              "kind": "device_offline",
+              "window": null,
+              "resetsAt": null,
+              "since": 600001,
+              "resume": false,
+              "resumeSince": null
+            },
+            "needsInput": true
+          },
+          "c2": {
+            "status": "idle",
+            "deviceId": "d1",
+            "blocked": {
+              "kind": "device_offline",
+              "window": null,
+              "resetsAt": null,
+              "since": 600001,
+              "resume": false,
+              "resumeSince": null
+            },
+            "needsInput": true
+          },
+          "c3": {
+            "blocked": null,
+            "needsInput": false
+          }
+        }
+      }
+    },
+    {
+      "name": "#FEED-319 offline input: the device back (a heartbeat) or a consume of its input clears the flag, never said again; a host with no label is 'its device', one never registered is never flagged",
+      "given": {
+        "sessions": [
+          {
+            "id": "r1",
+            "deviceId": "d2"
+          },
+          {
+            "id": "c1",
+            "parentId": "r1",
+            "status": "idle",
+            "blocked": {
+              "kind": "device_offline",
+              "window": null,
+              "resetsAt": null,
+              "since": 0,
+              "resume": false,
+              "resumeSince": null
+            },
+            "needsInput": true
+          },
+          {
+            "id": "c2",
+            "parentId": "r1",
+            "status": "idle",
+            "blocked": {
+              "kind": "device_offline",
+              "window": null,
+              "resetsAt": null,
+              "since": 0,
+              "resume": false,
+              "resumeSince": null
+            },
+            "needsInput": true
+          },
+          {
+            "id": "c3",
+            "parentId": "r1",
+            "status": "idle",
+            "deviceId": "d3"
+          },
+          {
+            "id": "c4",
+            "parentId": "r1",
+            "status": "idle",
+            "deviceId": "d9"
+          }
+        ],
+        "devices": [
+          {
+            "id": "d1",
+            "lastSeenAt": 0,
+            "label": "mint"
+          },
+          {
+            "id": "d2",
+            "lastSeenAt": 600001
+          },
+          {
+            "id": "d3",
+            "lastSeenAt": 0
+          }
+        ],
+        "messages": [
+          {
+            "id": "g1",
+            "sessionId": "c1",
+            "body": "Hi",
+            "pending": true,
+            "at": 0
+          },
+          {
+            "id": "g2",
+            "sessionId": "c2",
+            "body": "Hi",
+            "pending": true,
+            "at": 0
+          },
+          {
+            "id": "g3",
+            "sessionId": "c3",
+            "body": "Hi",
+            "pending": true,
+            "at": 0
+          },
+          {
+            "id": "g4",
+            "sessionId": "c4",
+            "body": "Hi",
+            "pending": true,
+            "at": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "kind": "device.consume",
+            "at": 500000,
+            "data": {
+              "sessionId": "c2",
+              "messageIds": [
+                "g2"
+              ]
+            }
+          },
+          "effects": [],
+          "result": {
+            "sessionId": "c2"
+          }
+        },
+        {
+          "event": {
+            "kind": "watchdog.tick",
+            "at": 600001
+          },
+          "effects": [
+            {
+              "kind": "nudge",
+              "deviceId": "d3"
+            },
+            {
+              "kind": "post",
+              "messageId": "m1",
+              "to": "r1",
+              "authorKind": "system",
+              "authorSessionId": "c3",
+              "body": "Waiting for its device to come back: it is offline, so its input waits there. A person sees it under Needs you.",
+              "card": {
+                "kind": "event",
+                "event": "session_interrupted",
+                "sessionId": "c3"
+              },
+              "sealed": false,
+              "waking": true
+            }
+          ],
+          "result": {}
+        },
+        {
+          "event": {
+            "kind": "device.heartbeat",
+            "at": 610000,
+            "data": {
+              "deviceId": "d1"
+            }
+          },
+          "effects": [],
+          "result": {}
+        }
+      ],
+      "expect": {
+        "sessions": {
+          "c1": {
+            "blocked": null,
+            "needsInput": false
+          },
+          "c2": {
+            "blocked": null,
+            "needsInput": false
+          },
+          "c3": {
+            "blocked": {
+              "kind": "device_offline",
+              "window": null,
+              "resetsAt": null,
+              "since": 600001,
+              "resume": false,
+              "resumeSince": null
+            },
+            "needsInput": true
+          },
+          "c4": {
+            "blocked": null,
+            "needsInput": false
+          }
+        }
+      }
+    },
+    {
+      "name": "#FEED-320 a time watch due while its host is offline says when it was due (copy.watchAtLate), nudges the host and waits for it; after undeliveredMinutes the parent hears the device is offline",
+      "given": {
+        "sessions": [
+          {
+            "id": "r1",
+            "deviceId": "d2"
+          },
+          {
+            "id": "w1",
+            "parentId": "r1",
+            "status": "idle",
+            "watches": [
+              {
+                "id": "a1",
+                "kind": "at",
+                "subjectId": null,
+                "status": null,
+                "at": 600000,
+                "label": "00:01 UTC"
+              }
+            ]
+          }
+        ],
+        "devices": [
+          {
+            "id": "d1",
+            "lastSeenAt": 0,
+            "label": "mint"
+          },
+          {
+            "id": "d2",
+            "lastSeenAt": 1200001
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "kind": "watchdog.tick",
+            "at": 600000
+          },
+          "effects": [
+            {
+              "kind": "post",
+              "messageId": "m1",
+              "to": "w1",
+              "authorKind": "user",
+              "authorSessionId": null,
+              "body": "You asked to be woken at 00:01 UTC; your device was offline then, so this wake waited for it. Check the time before you act.",
+              "card": {
+                "kind": "event",
+                "event": "watch_fired",
+                "sessionId": "w1",
+                "watchId": "a1"
+              },
+              "sealed": false,
+              "waking": true
+            },
+            {
+              "kind": "nudge",
+              "deviceId": "d1"
+            }
+          ],
+          "result": {}
+        },
+        {
+          "event": {
+            "kind": "watchdog.tick",
+            "at": 1200000
+          },
+          "effects": [
+            {
+              "kind": "nudge",
+              "deviceId": "d1"
+            }
+          ],
+          "result": {}
+        },
+        {
+          "event": {
+            "kind": "watchdog.tick",
+            "at": 1200001
+          },
+          "effects": [
+            {
+              "kind": "nudge",
+              "deviceId": "d1"
+            },
+            {
+              "kind": "post",
+              "messageId": "m2",
+              "to": "r1",
+              "authorKind": "system",
+              "authorSessionId": "w1",
+              "body": "Waiting for mint to come back: it is offline, so its input waits there. A person sees it under Needs you.",
+              "card": {
+                "kind": "event",
+                "event": "session_interrupted",
+                "sessionId": "w1"
+              },
+              "sealed": false,
+              "waking": true
+            }
+          ],
+          "result": {}
+        }
+      ],
+      "expect": {
+        "sessions": {
+          "w1": {
+            "watches": [],
+            "blocked": {
+              "kind": "device_offline",
+              "window": null,
+              "resetsAt": null,
+              "since": 1200001,
+              "resume": false,
+              "resumeSince": null
+            },
+            "needsInput": true
           }
         }
       }

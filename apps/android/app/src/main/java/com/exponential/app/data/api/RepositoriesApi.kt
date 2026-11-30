@@ -117,6 +117,9 @@ private data class RestoreInput(val repositoryId: String, val backupId: String)
 private data class RepoTeamIdInput(val teamId: String)
 
 @Serializable
+private data class RepoHasCodeResult(val hasCode: Boolean = false)
+
+@Serializable
 private data class RepositoryIdInput(val repositoryId: String)
 
 @Serializable
@@ -159,6 +162,18 @@ class RepositoriesApi @Inject constructor(private val trpc: TrpcClient) {
             inputSerializer = RepoTeamIdInput.serializer(),
             outputSerializer = ListSerializer(TeamRepo.serializer()),
         )
+
+    /** #EXP-2175 `repositories.hasCode{teamId}`: whether a team repository
+     *  holds code (a linked GitHub one, or a hosted one with a ref) — the
+     *  getting-started `push` step's one-shot signal. */
+    suspend fun hasCode(accountId: String, teamId: String): Boolean =
+        trpc.query(
+            accountId,
+            path = "repositories.hasCode",
+            input = RepoTeamIdInput(teamId),
+            inputSerializer = RepoTeamIdInput.serializer(),
+            outputSerializer = RepoHasCodeResult.serializer(),
+        ).hasCode
 
     /**
      * Member-level since EXP-557 (per-user sharing): register a repo reachable

@@ -52,6 +52,8 @@ struct DeviceSetup: View {
     @State private var codeError: DeviceCodeError?
     @Environment(\.toaster) private var toaster
     @State private var codeApproved = false
+    /// #EXP-2175: a flipped runner switch wins until the synced row catches up.
+    @State private var pendingRunner: [String: RunnerSettings.Settings] = [:]
 
     /// The sheet's target is the ID only: the sheet reads the LIVE row itself
     /// (EXP-490), so a captured value would only go stale under it.
@@ -69,6 +71,7 @@ struct DeviceSetup: View {
         VStack(alignment: .leading, spacing: 12) {
             desktopCard
             serverCard
+            runnerSwitches
 
             if listsDevices {
                 GlassSectionHeader(OnboardingCopy.devicesYours)
@@ -128,6 +131,40 @@ struct DeviceSetup: View {
                     viewModel: viewModel, deviceId: target.id, teams: []
                 )
             }
+        }
+    }
+
+    // MARK: - The runner switches (#EXP-2175, runner-settings.json `onboarding`)
+
+    /// The settings a device's switch starts from (`defaults` fill a null runner).
+    private func runnerSettings(_ device: SteerDevice) -> RunnerSettings.Settings {
+        pendingRunner[device.deviceId] ?? device.runner
+    }
+
+    @ViewBuilder
+    private var runnerSwitches: some View {
+        let rows = RunnerSettings.runnerOnboardingRows(myDevices.map { device in
+            RunnerSettings.Onboarding.Device(
+                id: device.deviceId, label: deviceName(device), kind: device.kind, platform: device.platform,
+                caps: device.caps ?? [], runnerEnabled: runnerSettings(device).enabled
+            )
+        })
+        if !rows.isEmpty {
+            CiSurface(surfaceId: "runner-onboarding", tree: CiRunView.runnerOnboardingTree(rows)) { name, context, payload in
+                guard case let .string(deviceId)? = context?["deviceId"],
+                      let device = myDevices.first(where: { $0.deviceId == deviceId }) else { return }
+                let (next, _) = CiRunView.runnerSettingsAfter(runnerSettings(device), event: name, payload: payload)
+                guard let next else { return }
+                pendingRunner[deviceId] = next
+                Task {
+                    if !(await RunnerSettingsSection.write(next, deviceId: deviceId, accountId: accountId, deps: deps, toaster: toaster)) {
+                        pendingRunner[deviceId] = nil
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("runner-onboarding")
+            .onChange(of: myDevices.map(\.runner)) { _, _ in pendingRunner = [:] }
         }
     }
 

@@ -22,6 +22,7 @@ public enum MergeTrain {
             public static let onHold = "On hold"
             public static let stuck = "Auto-merge stuck"
             public static let needsApproval = "Needs approval"
+            public static let forgeError = "GitHub error, retrying"
         }
 
         public enum Menu {
@@ -146,6 +147,8 @@ public enum MergeTrain {
         case DomainContract.prMergeStateDraft:
             return status(Copy.Pill.draft, .prDraft)
         case DomainContract.prMergeStateQueued:
+            // #FEED-314: the forge refused its landing; the worker retries.
+            if wait == "forge" { return status(Copy.Pill.forgeError, .ciQueued, .red) }
             if let position, position > 0 {
                 return status(Copy.Pill.queuedAt.replacingOccurrences(of: "{position}", with: ordinal(position)), .ciQueued)
             }
@@ -251,6 +254,7 @@ public enum MergeTrain {
         PillInput(state: "queued", position: 3, checks: 0),
         PillInput(state: "checks", wait: "approval", checks: 0),
         PillInput(state: "checks", wait: "approval", stack: true),
+        PillInput(state: "queued", wait: "forge", position: 1),
     ]
 
     // MARK: - The `…` menu

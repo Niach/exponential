@@ -1075,6 +1075,10 @@ interface CiRunDao {
     fun observeAll(): Flow<List<CiRunEntity>>
 
     /** #EXP-1617 (repo-ci.json): a repository's runs (the Runs tab, the CI section). */
+    /** #EXP-2175: the getting-started `ci` step: a team run went green. */
+    @Query("SELECT EXISTS(SELECT 1 FROM ci_runs WHERE team_id = :teamId AND state = 'success')")
+    fun observeHasSuccess(teamId: String): Flow<Boolean>
+
     @Query("SELECT * FROM ci_runs WHERE repository_id = :repositoryId ORDER BY number DESC")
     fun observeByRepository(repositoryId: String): Flow<List<CiRunEntity>>
 

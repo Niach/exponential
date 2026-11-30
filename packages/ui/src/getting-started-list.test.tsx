@@ -10,7 +10,7 @@ import { GettingStartedList, gettingStartedRowTestId } from "./getting-started-l
 // later rows plain with a chevron.
 
 const CASE = spec.cases[1]!
-const INVITE = spec.steps.find((step) => step.key === `invite`)!
+const RUN = spec.steps.find((step) => step.key === `run`)!
 
 function renderList(props: Partial<Parameters<typeof GettingStartedList>[0]> = {}) {
   return render(
@@ -46,13 +46,13 @@ describe(`GettingStartedList`, () => {
     expect(board.getAttribute(`data-done`)).toBe(`true`)
     expect(board.querySelector(`[aria-label=Done]`)).toBeTruthy()
 
-    const invite = screen.getByTestId(gettingStartedRowTestId(`invite`))
-    expect(invite.getAttribute(`data-next`)).toBe(`true`)
-    expect(invite.textContent).toContain(INVITE.title)
-    expect(invite.textContent).toContain(spec.nextLabel)
-    expect(invite.textContent).toContain(INVITE.why)
-    expect(screen.getByTestId(spec.testIds.cta).textContent).toBe(INVITE.cta)
-    expect(invite.style.paddingTop).toBe(`${spec.row.expandedPadding}px`)
+    const run = screen.getByTestId(gettingStartedRowTestId(`run`))
+    expect(run.getAttribute(`data-next`)).toBe(`true`)
+    expect(run.textContent).toContain(RUN.title)
+    expect(run.textContent).toContain(spec.nextLabel)
+    expect(run.textContent).toContain(RUN.why)
+    expect(screen.getByTestId(spec.testIds.cta).textContent).toBe(RUN.cta)
+    expect(run.style.paddingTop).toBe(`${spec.row.expandedPadding}px`)
     expect(document.querySelectorAll(`[data-next=true]`)).toHaveLength(1)
     expect(document.querySelectorAll(`[data-testid=${spec.testIds.cta}]`)).toHaveLength(1)
 
@@ -66,15 +66,15 @@ describe(`GettingStartedList`, () => {
   it(`a click hands the row's key back: done rows, the next row and its button`, () => {
     const onSelect = vi.fn()
     renderList({ onSelect })
-    fireEvent.click(screen.getByTestId(gettingStartedRowTestId(`github`)))
+    fireEvent.click(screen.getByTestId(gettingStartedRowTestId(`repository`)))
     fireEvent.click(screen.getByTestId(gettingStartedRowTestId(`widget`)))
-    fireEvent.click(screen.getByTestId(gettingStartedRowTestId(`invite`)))
+    fireEvent.click(screen.getByTestId(gettingStartedRowTestId(`run`)))
     fireEvent.click(screen.getByTestId(spec.testIds.cta))
-    expect(onSelect.mock.calls).toEqual([[`github`], [`widget`], [`invite`], [`invite`]])
+    expect(onSelect.mock.calls).toEqual([[`repository`], [`widget`], [`run`], [`run`]])
   })
 
   it(`phones: taller rows, full width, Docs as an icon button`, () => {
-    const phone = spec.cases[4]!
+    const phone = spec.cases.find((entry) => entry.platform === `phone`)!
     renderList({
       entries: phone.expected.entries,
       done: phone.expected.done,

@@ -99,6 +99,7 @@ vi.mock(`@/lib/integrations/pr-checks`, async (importOriginal) => {
   return {
     checkFromGithubRun: real.checkFromGithubRun,
     pullRequestsForCheck: vi.fn(async () => [] as Array<{ id: string; repositoryId: string; base: string }>),
+    recordGithubPullRequestHead: vi.fn(async () => [] as string[]),
     repairPullRequestChecks: vi.fn(async () => {}),
     requiredChecksFor: vi.fn(async () => new Set<string>([`gate`])),
     writePullRequestChecks: vi.fn(async () => null),
@@ -599,6 +600,96 @@ describe(`github webhook — installation_repositories heal scoping`, () => {
     expect(repositoryUpdates()[0].where).toBeDefined()
   })
 
+  it(`added writes each repo's visibility (#FEED-322)`, async () => {
+    const res = await postHandler({
+      request: webhookRequest(`installation_repositories`, {
+        action: `added`,
+        installation: { id: INSTALLATION_ID },
+        repositories_added: [
+          { full_name: `acme/secret`, private: true },
+          { full_name: `acme/open`, private: false },
+        ],
+      }),
+    })
+
+    expect(res.status).toBe(200)
+    const visibility = repositoryUpdates().filter((u) => `private` in u.set)
+    expect(visibility.map((u) => u.set.private)).toEqual([true, false])
+  })
+})
+
+// #FEED-322: a repo's own changes on GitHub reach its rows.
+describe(`github webhook — repository events (FEED-322)`, () => {
+  const INSTALLATION_ID = 616161
+  const repositoryUpdates = () =>
+    h.updates.filter((u) => u.table === repositories)
+
+  function repositoryPayload(action: string, extra: Record<string, unknown> = {}): unknown {
+    return {
+      action,
+      installation: { id: INSTALLATION_ID },
+      repository: {
+        name: `genui-bench`,
+        full_name: `Niach/genui-bench`,
+        private: action !== `publicized`,
+        owner: { login: `Niach` },
+      },
+      ...extra,
+    }
+  }
+
+  it.each([
+    [`privatized`, true],
+    [`publicized`, false],
+    [`edited`, true],
+  ])(`%s writes private = %s`, async (action, expected) => {
+    const res = await postHandler({
+      request: webhookRequest(`repository`, repositoryPayload(action)),
+    })
+
+    expect(res.status).toBe(200)
+    expect(repositoryUpdates()).toHaveLength(1)
+    expect(repositoryUpdates()[0].set).toEqual({ private: expected })
+    expect(repositoryUpdates()[0].where).toBeDefined()
+  })
+
+  it(`renamed moves the full name off the old one`, async () => {
+    const res = await postHandler({
+      request: webhookRequest(
+        `repository`,
+        repositoryPayload(`renamed`, { changes: { repository: { name: { from: `bench` } } } })
+      ),
+    })
+
+    expect(res.status).toBe(200)
+    expect(repositoryUpdates()).toHaveLength(1)
+    expect(repositoryUpdates()[0].set).toMatchObject({ fullName: `Niach/genui-bench` })
+  })
+
+  it(`transferred rebuilds the old name from the previous owner`, async () => {
+    const res = await postHandler({
+      request: webhookRequest(
+        `repository`,
+        repositoryPayload(`transferred`, { changes: { owner: { from: { user: { login: `old` } } } } })
+      ),
+    })
+
+    expect(res.status).toBe(200)
+    expect(repositoryUpdates()).toHaveLength(1)
+    expect(repositoryUpdates()[0].set.fullName).toBe(`Niach/genui-bench`)
+  })
+
+  it.each([`deleted`, `archived`])(`%s writes nothing`, async (action) => {
+    await postHandler({ request: webhookRequest(`repository`, repositoryPayload(action)) })
+    expect(h.updates).toHaveLength(0)
+  })
+
+  it(`ignores an event with no installation`, async () => {
+    await postHandler({
+      request: webhookRequest(`repository`, { action: `privatized`, repository: { full_name: `a/b`, private: true } }),
+    })
+    expect(h.updates).toHaveLength(0)
+  })
 })
 
 
@@ -667,6 +758,23 @@ describe(`github webhook — CI events (EXP-1610)`, () => {
     })
     expect(checks.repairPullRequestChecks).not.toHaveBeenCalled()
   })
+
+  it(`#FEED-315: a workflow_run attaches by branch only when a PR started it`, async () => {
+    const checks = await import(`@/lib/integrations/pr-checks`)
+    vi.mocked(checks.pullRequestsForCheck).mockClear()
+    const run = (event: string) =>
+      postHandler({
+        request: webhookRequest(`workflow_run`, {
+          action: `completed`,
+          workflow_run: { event, head_branch: `exp/EXP-9`, head_sha: `old1`, pull_requests: [] },
+          repository: { full_name: `org/repo` },
+        }),
+      })
+    await run(`workflow_dispatch`)
+    expect(checks.pullRequestsForCheck).toHaveBeenLastCalledWith({ repoFullName: `org/repo`, numbers: [], headBranch: null })
+    await run(`pull_request`)
+    expect(checks.pullRequestsForCheck).toHaveBeenLastCalledWith({ repoFullName: `org/repo`, numbers: [], headBranch: `exp/EXP-9` })
+  })
 })
 
 describe(`github webhook — merge train commit checks (EXP-1709)`, () => {
@@ -712,6 +820,9 @@ describe(`github webhook — merge train commit checks (EXP-1709)`, () => {
       }),
     })
     expect(worker.onPullRequestPush).toHaveBeenCalledWith(PR_ID)
+    // #FEED-315: the PR's head is recorded before its checks are read.
+    const checks = await import(`@/lib/integrations/pr-checks`)
+    expect(checks.recordGithubPullRequestHead).toHaveBeenCalledWith({ repoFullName: `org/repo`, number: 7, headSha: `h2` })
   })
 
   it(`a commit status on a train ref is kept; on any other branch it is acked only`, async () => {

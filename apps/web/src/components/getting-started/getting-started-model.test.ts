@@ -4,6 +4,7 @@ import icons from "@exp/icons/icons.json"
 import {
   GETTING_STARTED_STEPS,
   deriveGettingStarted,
+  pushCommands,
   type GettingStartedPermissions,
   type GettingStartedPlatform,
   type GettingStartedSignals,
@@ -41,4 +42,12 @@ describe(`deriveGettingStarted`, () => {
       }
     }
   })
+})
+
+describe(`pushCommands (#EXP-2175)`, () => {
+  for (const testCase of spec.push.cases) {
+    it(`${testCase.team} ${testCase.fullName}`, () => {
+      expect(pushCommands(testCase.team, testCase.fullName, testCase.branch)).toBe(testCase.expected)
+    })
+  }
 })

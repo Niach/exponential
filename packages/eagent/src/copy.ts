@@ -26,6 +26,10 @@ export const undeliveredText = () => fill(copy.undelivered, { minutes: rules.wat
 export const stuckText = (minutes: number) => fill(copy.stuck, { minutes })
 export const unresumedText = () => fill(copy.unresumed, { minutes: rules.watchdog.resumeMinutes })
 export const offlineText = () => fill(copy.offline, { minutes: rules.watchdog.offlineMinutes })
+/** #FEED-319: input waiting on an offline host, said with the device's label. */
+export const offlineInputText = (label: string | null) => fill(copy.offlineInput, { device: label?.trim() || copy.offlineDevice })
+/** #FEED-320: a time watch's line; `late` = its host was offline when it came due. */
+export const watchAtText = (label: string, late: boolean) => fill(late ? copy.watchAtLate : copy.watchAt, { label })
 export const prOpenedText = (number: number, url: string) => fill(copy.prOpened, { number, url })
 export const privateText = (id: string, lead: string) => fill(copy.private, { lead, id })
 
