@@ -1,0 +1,53 @@
+{
+  "$comment": "#VAPP-308, round 9 §5.1: the nested form → the A2UI wire list. A node carries its envelope mixins (`@checks`, `@accessibility`, `@metadata`, `@catalogId`) at NODE level, beside `props`; flattening puts each on the flat entry's own `@` key, unchanged. A bare `props.checks` is no mixin: it stays a bare `checks` key, which the reducer refuses (`issues`). TS replays `flattenSurface(tree)` = `components`; every core replays `reduceNested(tree)` and `reduceSurface(components)` (core catalog, expand off) to the same root with the same `issues`.",
+  "cases": [
+    {
+      "name": "node-level mixins",
+      "tree": {
+        "id": "root",
+        "component": "Stack",
+        "props": { "direction": "vertical", "gap": "md" },
+        "children": [
+          {
+            "id": "email",
+            "component": "Input",
+            "props": { "label": "Email", "name": "email", "value": { "@path": "/form/email" } },
+            "@checks": [{ "condition": { "@call": "required", "args": { "value": { "@path": "/form/email" } } }, "message": "An email is required" }],
+            "@accessibility": { "label": "Invite email" },
+            "@metadata": { "source": "invite" },
+            "@catalogId": "https://ui.exponential.at/catalogs/core/v1"
+          },
+          { "id": "send", "component": "Button", "props": { "label": "Send" }, "@accessibility": { "description": "Sends the invite" } }
+        ]
+      },
+      "components": [
+        { "id": "root", "component": "Stack", "direction": "vertical", "gap": "md", "children": ["email", "send"] },
+        {
+          "id": "email",
+          "component": "Input",
+          "label": "Email",
+          "name": "email",
+          "value": { "@path": "/form/email" },
+          "@accessibility": { "label": "Invite email" },
+          "@checks": [{ "condition": { "@call": "required", "args": { "value": { "@path": "/form/email" } } }, "message": "An email is required" }],
+          "@metadata": { "source": "invite" },
+          "@catalogId": "https://ui.exponential.at/catalogs/core/v1"
+        },
+        { "id": "send", "component": "Button", "label": "Send", "@accessibility": { "description": "Sends the invite" } }
+      ],
+      "issues": []
+    },
+    {
+      "name": "bare props.checks stays refused",
+      "tree": {
+        "id": "root",
+        "component": "Input",
+        "props": { "label": "Title", "name": "title", "checks": [{ "condition": { "@call": "required", "args": { "value": { "@path": "/t" } } }, "message": "Old" }] }
+      },
+      "components": [
+        { "id": "root", "component": "Input", "label": "Title", "name": "title", "checks": [{ "condition": { "@call": "required", "args": { "value": { "@path": "/t" } } }, "message": "Old" }] }
+      ],
+      "issues": [{ "id": "root", "message": "checks is not a declared prop (write @checks)", "code": "INVALID_MESSAGE", "path": "/components/root/checks" }]
+    }
+  ]
+}

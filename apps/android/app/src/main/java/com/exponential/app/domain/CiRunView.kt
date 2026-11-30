@@ -475,6 +475,36 @@ object CiRunView {
         return node(ids.SECTION, "Section", { put("title", copy.SECTION) }, children)
     }
 
+    /** #EXP-2175 (runner-settings.json `onboarding`): the device-setup
+     *  block's switches, one `Section` per row (web `runnerOnboardingTree`);
+     *  a change fires [RunnerEvents.ENABLED] with the row's `deviceId`. */
+    fun runnerOnboardingTree(rows: List<RunnerSettings.OnboardingRow>): JsonObject = node(
+        "runner-onboarding",
+        "Stack",
+        { put("gap", "md") },
+        rows.mapIndexed { index, row ->
+            val children = mutableListOf<JsonElement>()
+            row.notice?.let { notice ->
+                val n = RunnerSettings.Copy.NOTICE.getValue(notice)
+                children += node("runner-onboarding-notice-$index", "Alert", { put("type", n.type); put("title", n.title); put("message", n.message) })
+            }
+            children += node(
+                "runner-onboarding-row-$index",
+                "SettingsRow",
+                { put("label", RunnerSettings.ONBOARDING_LABEL) },
+                listOf(
+                    node("runner-onboarding-switch-$index", "Switch", {
+                        put("label", "")
+                        put("name", "runner-onboarding-switch-$index")
+                        put("checked", row.checked)
+                        put("disabled", row.disabled)
+                    }) { on("change", RunnerEvents.ENABLED) { put("deviceId", row.deviceId) } },
+                ),
+            )
+            node("runner-onboarding-$index", "Section", { put("title", row.title) }, children)
+        },
+    )
+
     /** The settings a change event writes (null = nothing changed / refused)
      *  and whether a label entry was refused. */
     fun runnerSettingsAfter(

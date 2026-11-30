@@ -37,7 +37,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +45,17 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import at.exponential.ui.primitives.EmptyStateSize
 import com.exponential.app.data.api.RepoSettings
+import com.exponential.app.data.api.RepoSync
+import com.exponential.app.ui.ci.CiSurface
+import com.exponential.app.ui.components.PickerValueRow
+import com.exponential.app.ui.components.picker.Picker
+import com.exponential.app.ui.components.picker.PickerItem
+import com.exponential.app.ui.components.picker.PickerMode
+import com.exponential.app.ui.issue.compactRelativeTime
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import com.exponential.app.data.api.TeamRepo
 import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.domain.MergeTrain
@@ -68,7 +78,6 @@ import com.exponential.app.ui.components.PillMode
 import com.exponential.app.ui.components.PillSize
 import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.SkeletonRows
-import com.exponential.app.ui.components.SwitchRow
 import com.exponential.app.ui.components.TextFieldRow
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.DesignTokens
@@ -209,7 +218,7 @@ fun RepoPageScreen(
                     isOwner = isOwner,
                     busy = state.busy,
                     onSetDefaultBranch = viewModel::setDefaultBranch,
-                    onSetMirror = viewModel::setMirror,
+                    onSetSync = viewModel::setSync,
                     onRestore = viewModel::restore,
                     canRemove = isManager,
                     onRemove = { viewModel.remove(onRemoved = onBack) },
@@ -324,7 +333,7 @@ private fun BranchesTab(repo: TeamRepo, branches: List<Pair<String, String>>?, p
 }
 
 /** SETTINGS: provider, default branch (owners), clone URL, backups newest
- *  first with Restore… (owners), the mirror (owners). */
+ *  first with Restore… (owners), the GitHub sync (owners). */
 @Composable
 private fun SettingsTab(
     repo: TeamRepo,
@@ -333,7 +342,7 @@ private fun SettingsTab(
     isOwner: Boolean,
     busy: Boolean,
     onSetDefaultBranch: (String) -> Unit,
-    onSetMirror: (String?, Boolean) -> Unit,
+    onSetSync: (mode: String, url: String?, token: String?) -> Unit,
     onRestore: (String) -> Unit,
     /** #EXP-2171: owners and the sharer remove it here, behind its confirm. */
     canRemove: Boolean = false,
@@ -347,7 +356,6 @@ private fun SettingsTab(
         return
     }
     val clipboard = LocalClipboardManager.current
-    val focus = LocalFocusManager.current
     val secondary = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
     var restoreId by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf(false) }
@@ -436,35 +444,13 @@ private fun SettingsTab(
                     }
                 }
             }
-            Column {
-                SectionHeader(RepoPage.Copy.Settings.MIRROR)
-                var mirrorUrl by remember(settings.mirrorUrl) { mutableStateOf(settings.mirrorUrl.orEmpty()) }
-                val saveUrl = {
-                    val trimmed = mirrorUrl.trim()
-                    if (trimmed != settings.mirrorUrl.orEmpty()) onSetMirror(trimmed.ifEmpty { null }, settings.mirrorEnabled)
-                }
-                Column(Modifier.fillMaxWidth().glassGroup()) {
-                    SwitchRow(
-                        title = RepoPage.Copy.Add.MIRROR,
-                        checked = settings.mirrorEnabled,
-                        onCheckedChange = { enabled -> onSetMirror(mirrorUrl.trim().ifEmpty { null }, enabled) },
-                        enabled = isOwner && !busy && mirrorUrl.isNotBlank(),
-                        modifier = Modifier.testTag("repo-mirror"),
-                    )
-                    GroupDivider()
-                    TextFieldRow(
-                        label = RepoPage.Copy.Settings.MIRROR_URL,
-                        value = mirrorUrl,
-                        onValueChange = { mirrorUrl = it.take(400) },
-                        placeholder = "https://github.com/owner/name",
-                        enabled = isOwner && !busy,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                        onFocusLost = saveUrl,
-                        textStyle = TextStyle(fontFamily = ExpMono),
-                    )
-                }
-            }
+            RepoSyncSection(
+                sync = settings.sync,
+                isOwner = isOwner,
+                busy = busy,
+                empty = branches?.isEmpty() ?: true,
+                onSetSync = onSetSync,
+            )
         }
         ci()
         if (canRemove) {
@@ -508,6 +494,129 @@ private fun SettingsTab(
             ),
             onDismiss = { restoreId = null },
         )
+    }
+}
+
+/**
+ * #EXP-2176 (repo-page.json SYNC, web `RepoSyncSection`): a Section titled
+ * `copy.settings.sync`: the mode Select over [RepoPage.syncModes] (a mode
+ * other than Off needs a URL), the URL (saved on done / focus loss; empty =
+ * Off), the deploy token a non-GitHub host needs (written, never read back),
+ * Last synced while syncing, and the last failure as an error Alert. Owners
+ * write; members read.
+ */
+@Composable
+internal fun RepoSyncSection(
+    sync: RepoSync,
+    isOwner: Boolean,
+    busy: Boolean,
+    /** The repository has no branch yet (Import once is offered). */
+    empty: Boolean,
+    onSetSync: (mode: String, url: String?, token: String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focus = LocalFocusManager.current
+    val secondary = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
+    var url by remember(sync.url) { mutableStateOf(sync.url.orEmpty()) }
+    var token by remember { mutableStateOf("") }
+    val canEdit = isOwner && !busy
+    val modes = RepoPage.syncModes(sync.mode, empty)
+    val saveUrl = {
+        val trimmed = url.trim()
+        if (trimmed != sync.url.orEmpty()) {
+            onSetSync(if (trimmed.isEmpty()) RepoPage.SYNC_NONE else sync.mode, trimmed.ifEmpty { null }, null)
+        }
+    }
+    val saveToken = {
+        val value = token.trim()
+        if (value.isNotEmpty()) {
+            token = ""
+            onSetSync(sync.mode, url.trim().ifEmpty { null }, value)
+        }
+    }
+    Column(modifier.testTag("repo-sync")) {
+        SectionHeader(RepoPage.Copy.Settings.SYNC)
+        Column(Modifier.fillMaxWidth().glassGroup()) {
+            Picker(
+                items = modes.map { mode ->
+                    PickerItem(mode, RepoPage.Copy.Sync.label(mode), disabled = mode != RepoPage.SYNC_NONE && url.isBlank())
+                },
+                mode = PickerMode.Single,
+                value = setOf(sync.mode),
+                onChange = { picked ->
+                    picked.firstOrNull()?.takeIf { it != sync.mode }?.let { mode -> onSetSync(mode, url.trim().ifEmpty { null }, null) }
+                },
+                title = RepoPage.Copy.Settings.SYNC_MODE,
+                enabled = canEdit,
+            ) { open ->
+                PickerValueRow(
+                    label = RepoPage.Copy.Settings.SYNC_MODE,
+                    value = RepoPage.Copy.Sync.label(sync.mode),
+                    onClick = open,
+                    enabled = canEdit,
+                    modifier = Modifier.testTag("repo-sync-mode"),
+                )
+            }
+            GroupDivider()
+            TextFieldRow(
+                label = RepoPage.Copy.Settings.SYNC_URL,
+                value = url,
+                onValueChange = { url = it.take(400) },
+                placeholder = "https://github.com/owner/name",
+                enabled = canEdit,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                onFocusLost = saveUrl,
+                modifier = Modifier.testTag("repo-sync-url"),
+            )
+            if (RepoPage.syncNeedsToken(url)) {
+                GroupDivider()
+                TextFieldRow(
+                    label = RepoPage.Copy.Settings.SYNC_TOKEN,
+                    value = token,
+                    onValueChange = { token = it.take(4096) },
+                    placeholder = if (sync.hasToken) RepoPage.Copy.Sync.TOKEN_SAVED else null,
+                    enabled = canEdit,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                    onFocusLost = saveToken,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.testTag("repo-sync-token"),
+                )
+            }
+            if (sync.mode != RepoPage.SYNC_NONE) {
+                GroupDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("repo-sync-last"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(RepoPage.Copy.Settings.LAST_SYNCED, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text(
+                        sync.lastSyncedAt?.let { compactRelativeTime(it) }?.takeIf { it.isNotEmpty() } ?: RepoPage.Copy.Sync.NEVER,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = secondary,
+                    )
+                }
+            }
+        }
+        sync.lastError?.takeIf { it.isNotBlank() }?.let { error ->
+            val tree = remember(error) {
+                buildJsonObject {
+                    put("id", "repo-sync-failed")
+                    put("component", "Alert")
+                    putJsonObject("props") {
+                        put("type", "error")
+                        put("title", RepoPage.Copy.Sync.FAILED)
+                        put("message", error)
+                    }
+                }
+            }
+            CiSurface(
+                surfaceId = "repo-sync-failed",
+                tree = tree,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("repo-sync-failed"),
+            )
+        }
     }
 }
 

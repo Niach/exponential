@@ -163,6 +163,12 @@ ${rustUsage(`${CLI}/commands/sessions.rs`)}
 ${rustUsage(`${CLI}/commands/mcp.rs`)}
 \`\`\`
 
+### repo
+
+\`\`\`text
+${rustUsage(`${CLI}/commands/repo.rs`)}
+\`\`\`
+
 ### motion
 
 Convert, check and preview ${link(`/docs/sdk/motion/`, `Motion`)} animations (the dialect is in the ${link(`/docs/sdk/motion/reference/`, `Motion reference`)}).
@@ -213,6 +219,17 @@ exponential devices
 exponential code EXP-42 --device "build box" --agent claude --follow
 exponential sessions message 1a2b3c4d "Use the staging database instead"
 \`\`\`
+
+## Push an existing project
+
+In the project's git repository (\`git init\` first if it has none), add your team's hosted repository as a remote and push. \`--create\` creates the repository when the team has none of that name (owners); \`--remote <name>\` picks another remote name than \`exponential\`.
+
+\`\`\`sh
+exponential repo add acme/app --create
+git push -u exponential main
+\`\`\`
+
+The remote is \`exp://<team>/<name>\`; git reaches it through \`git-remote-exp\`, which the command links next to \`exponential\`.
 
 ## Updating
 

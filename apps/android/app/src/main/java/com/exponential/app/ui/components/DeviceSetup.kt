@@ -50,6 +50,7 @@ import com.exponential.app.data.api.SteerDevice
 import com.exponential.app.domain.DeviceReadiness
 import com.exponential.app.domain.LaunchDeviceRules
 import com.exponential.app.ui.gettingstarted.GettingStartedCopy
+import com.exponential.app.ui.ci.RunnerOnboarding
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.issue.NeedsInputAmber
 import com.exponential.app.ui.issue.ReviewGreen
@@ -129,6 +130,9 @@ fun DeviceSetup(
             onCodeChange = viewModel::onCodeChange,
             onApprove = viewModel::approve,
         )
+        // #EXP-2175 (runner-settings.json `onboarding`): Run CI on this
+        // computer, per own desktop or server device (every host).
+        RunnerOnboarding(devices.orEmpty())
 
         if (!listDevices) return@Column
         // Web's `GlassSectionHeader` band over the list (iOS twin).

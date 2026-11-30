@@ -25,6 +25,8 @@ const h = vi.hoisted(() => {
       // EXP-684: statusId passthrough on create.
       create: vi.fn(),
       update: vi.fn(),
+      // #FEED-326
+      move: vi.fn(),
     },
     boards: { delete: vi.fn(), setRepository: vi.fn() },
     teams: { create: vi.fn(), update: vi.fn() },
@@ -1793,6 +1795,58 @@ describe(`exponential_issues_update statusId passthrough`, () => {
       statusId: PROJ,
       description: undefined,
     })
+  })
+})
+
+// #FEED-326: the UI's board move over MCP; a board-scoped key needs BOTH the
+// source and the target board.
+describe(`exponential_issues_move (FEED-326)`, () => {
+  const TARGET = `cccccccc-cccc-cccc-cccc-cccccccccccc`
+  const confined = (boards: Array<string>): McpAccess => ({
+    full: false,
+    fullTeamIds: new Set(),
+    grantedBoardIds: new Set(boards),
+    visibleTeamIds: new Set([`ws-1`]),
+  })
+
+  it(`moves via issues.move and replies with the new and old identifier`, async () => {
+    dbRows.current = [{ identifier: `STR-5` }]
+    caller.issues.move.mockResolvedValue({
+      txId: 1,
+      issue: { id: UUID, boardId: TARGET, identifier: `HOME-1` },
+      boardSlug: `home`,
+    })
+    const result = await tool(`exponential_issues_move`)({ id: UUID, boardId: TARGET })
+    expect(parseOk(result)).toEqual({
+      id: UUID,
+      boardId: TARGET,
+      identifier: `HOME-1`,
+      previousIdentifier: `STR-5`,
+      boardSlug: `home`,
+    })
+    expect(caller.issues.move).toHaveBeenCalledWith({ id: UUID, boardId: TARGET })
+  })
+
+  it(`moves under a key granted both boards`, async () => {
+    caller.issues.move.mockResolvedValue({ txId: 1, issue: { id: UUID }, boardSlug: `home` })
+    const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, confined([`proj-1`, TARGET]))
+      .get(`exponential_issues_move`)!({ id: UUID, boardId: TARGET })
+    expect(result.isError).toBeFalsy()
+    expect(caller.issues.move).toHaveBeenCalled()
+  })
+
+  it(`refuses a board-scoped key that is not granted the target board`, async () => {
+    const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, confined([`proj-1`]))
+      .get(`exponential_issues_move`)!({ id: UUID, boardId: TARGET })
+    expect(result.isError).toBe(true)
+    expect(caller.issues.move).not.toHaveBeenCalled()
+  })
+
+  it(`refuses a board-scoped key that is not granted the source board`, async () => {
+    const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, confined([TARGET]))
+      .get(`exponential_issues_move`)!({ id: UUID, boardId: TARGET })
+    expect(result.isError).toBe(true)
+    expect(caller.issues.move).not.toHaveBeenCalled()
   })
 })
 

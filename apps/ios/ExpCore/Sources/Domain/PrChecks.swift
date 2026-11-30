@@ -105,11 +105,17 @@ public enum PrChecks {
         isFailing(status: check.status, conclusion: check.conclusion)
     }
 
-    /// none (no rows) · failure (wins over pending) · pending · success.
+    /// #FEED-315: not settled = not completed, or `cancelled` (a push or a
+    /// person stopped it; its re-run decides, never red).
+    public static func isPending(_ check: Check) -> Bool {
+        check.status != DomainContract.prCheckStatusCompleted || check.conclusion == DomainContract.prCheckConclusionCancelled
+    }
+
+    /// none (no rows) · failure (wins over pending) · pending (or cancelled) · success.
     public static func aggregate(_ checks: [Check]) -> String {
         if checks.isEmpty { return DomainContract.prChecksStateNone }
         if checks.contains(where: isFailing) { return DomainContract.prChecksStateFailure }
-        if checks.contains(where: { $0.status != DomainContract.prCheckStatusCompleted }) {
+        if checks.contains(where: isPending) {
             return DomainContract.prChecksStatePending
         }
         return DomainContract.prChecksStateSuccess
@@ -183,7 +189,7 @@ public enum PrChecks {
         case DomainContract.prChecksStateFailure:
             return Summary(glyph: .failed, tone: .red, value: fill(Copy.summaryFailing, checks.filter(isFailing).count))
         case DomainContract.prChecksStatePending:
-            let running = checks.filter { $0.status != DomainContract.prCheckStatusCompleted }.count
+            let running = checks.filter(isPending).count
             return Summary(glyph: .running, tone: .muted, value: fill(Copy.summaryRunning, running))
         case DomainContract.prChecksStateSuccess:
             return Summary(glyph: .passed, tone: .green, value: fill(Copy.summaryPassed, checks.count))

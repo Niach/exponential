@@ -46,11 +46,14 @@ describe(`@checks on the wire`, () => {
     expect(bare.issues).toEqual([refusal])
     expect(bare.root?.props.checks).toBeUndefined()
   })
-  it(`flattenSurface writes the @ keys`, () => {
-    const [flat] = flattenSurface({ component: `Input`, props: { label: `Title`, name: `title`, checks: required(`/t`, `Needed`) }, accessibility: { label: `T` } } as never)
+  it(`flattenSurface writes the node-level @ keys; a bare props.checks stays bare`, () => {
+    const [flat] = flattenSurface({ component: `Input`, props: { label: `Title`, name: `title` }, "@checks": required(`/t`, `Needed`), accessibility: { label: `T` } } as never)
     expect(flat[`@checks`]).toEqual(required(`/t`, `Needed`))
     expect(flat.checks).toBeUndefined()
     expect(flat[`@accessibility`]).toEqual({ label: `T` })
     expect(flat.accessibility).toBeUndefined()
+    const [bare] = flattenSurface({ component: `Input`, props: { label: `Title`, name: `title`, checks: required(`/t`, `Old`) } } as never)
+    expect(bare.checks).toEqual(required(`/t`, `Old`))
+    expect(bare[`@checks`]).toBeUndefined()
   })
 })

@@ -97,3 +97,55 @@ fun RunnerSettingsView(
         if (next != null) onChange(next)
     }
 }
+
+/**
+ * #EXP-2175 (runner-settings.json `onboarding`): the device-setup block's
+ * "Run CI on this computer" switch per own desktop or server device
+ * ([RunnerSettings.onboardingRows], web `RunnerOnboarding`); a change writes
+ * the same `ci.setRunner` as the section's switch (the device's whole
+ * settings, [RunnerSettings.DEFAULTS] filling a null runner, `enabled`
+ * flipped). Nothing while there is no such device.
+ */
+@Composable
+fun RunnerOnboarding(
+    devices: List<SteerDevice>,
+    modifier: Modifier = Modifier,
+    viewModel: RunnerSettingsViewModel = hiltViewModel(key = "runner-onboarding"),
+) {
+    val failure by viewModel.failure.collectAsStateWithLifecycle()
+    ClaimedFailedActionToast(failure, viewModel::claimFailure)
+    val own = remember(devices) { devices.filter { it.isMine } }
+    // The last write wins locally until the synced rows catch up.
+    var pending by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    LaunchedEffect(own.map { it.deviceId to it.runner }) { pending = emptyMap() }
+    val rows = remember(own, pending) {
+        RunnerSettings.onboardingRows(
+            own.map { device ->
+                RunnerSettings.OnboardingDevice(
+                    id = device.deviceId,
+                    label = device.deviceLabel.ifBlank { device.deviceId },
+                    kind = device.kind,
+                    platform = device.platform,
+                    caps = device.caps,
+                    runnerEnabled = pending[device.deviceId] ?: device.runner?.enabled,
+                )
+            },
+        )
+    }
+    if (rows.isEmpty()) return
+    val tree = remember(rows) { CiRunView.runnerOnboardingTree(rows) }
+    CiSurface(
+        surfaceId = "runner-onboarding",
+        tree = tree,
+        modifier = modifier.fillMaxWidth().testTag("runner-onboarding"),
+    ) { name, context, payload ->
+        if (name != CiRunView.RunnerEvents.ENABLED) return@CiSurface
+        val deviceId = (context?.get("deviceId") as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@CiSurface
+        val checked = (payload?.get("checked") as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
+            ?: return@CiSurface
+        val device = own.firstOrNull { it.deviceId == deviceId } ?: return@CiSurface
+        pending = pending + (deviceId to checked)
+        val next = (device.runner ?: RunnerSettings.DEFAULTS).copy(enabled = checked)
+        viewModel.setRunner(deviceId, next) { pending = pending - deviceId }
+    }
+}

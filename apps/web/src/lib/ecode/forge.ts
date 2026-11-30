@@ -138,7 +138,7 @@ export type FastForwardResult =
 
 export type DirectMergeResult =
   | { ok: true; sha: string | null }
-  | { ok: false; conflict: boolean; message: string; reason?: ForgeReason | null }
+  | { ok: false; conflict: boolean; message: string; reason?: ForgeReason | null; transient?: boolean }
 
 export interface Forge {
   readonly kind: Provider

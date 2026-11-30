@@ -386,15 +386,29 @@ export async function setPullRequestDraft(opts: {
   const mutation = opts.draft
     ? `mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { clientMutationId } }`
     : `mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { clientMutationId } }`
-  const res = await doFetch(`https://api.github.com/graphql`, {
-    method: `POST`,
-    headers: { ...githubApiHeaders(opts.token), "content-type": `application/json` },
-    body: JSON.stringify({ query: mutation, variables: { id: pull.node_id } }),
-  })
-  if (!res.ok) throw new GitHubMergeError(res.status, await githubErrorMessage(res))
-  const data = (await res.json()) as { errors?: Array<{ message?: string }> }
-  if (data.errors?.length) {
-    throw new GitHubMergeError(422, data.errors.map((e) => e.message ?? `error`).join(`; `))
+  // #FEED-314: GitHub's generic GraphQL failure ("Something went wrong
+  // while executing your query") is its own hiccup: tried once more.
+  for (let attempt = 0; ; attempt++) {
+    const res = await doFetch(`https://api.github.com/graphql`, {
+      method: `POST`,
+      headers: { ...githubApiHeaders(opts.token), "content-type": `application/json` },
+      body: JSON.stringify({ query: mutation, variables: { id: pull.node_id } }),
+    })
+    let error: GitHubMergeError | null = null
+    if (!res.ok) error = new GitHubMergeError(res.status, await githubErrorMessage(res))
+    else {
+      const data = (await res.json()) as { errors?: Array<{ message?: string }> }
+      if (data.errors?.length) error = new GitHubMergeError(422, data.errors.map((e) => e.message ?? `error`).join(`; `))
+    }
+    if (!error) return
+    const generic = res.status >= 500 || /something went wrong while executing your query/i.test(error.message)
+    if (generic && attempt === 0) continue
+    // The PR is still ready on GitHub, so the merge train may land it: say
+    // how to stop that meanwhile.
+    if (opts.draft) {
+      throw new GitHubMergeError(error.status, `${error.message} (it is still ready on GitHub; to keep the merge train from landing it meanwhile, put it on hold: pr update {hold: true})`)
+    }
+    throw error
   }
 }
 

@@ -351,6 +351,9 @@ const CASES: Record<string, Case> = {
   [`issues.create`]: wr(`issues.create`, (w) => ({ op: `create`, boardId: w.b.boardId, title: `leak` })),
   [`issues.create parent B in A`]: wr(`issues.create`, (w) => ({ op: `create`, boardId: w.boardA, title: `leak`, parentId: w.b.issueId })),
   [`issues.update`]: wr(`issues.update`, (w) => ({ op: `update`, id: w.b.identifier, title: `hijacked` })),
+  // #FEED-326: neither B's issue off its board nor A's issue onto B's board.
+  [`issues.move`]: wr(`issues.move`, (w) => ({ op: `move`, id: w.b.issueId, boardId: w.boardA })),
+  [`issues.move A onto B`]: wr(`issues.move`, (w) => ({ op: `move`, id: w.issueA.id, boardId: w.b.boardId })),
   [`issues.delete`]: wr(`issues.delete`, (w) => ({ op: `delete`, id: w.b.issueId })),
   // #EXP-1797: the issue trash's two ops.
   [`issues.restore`]: wr(`issues.restore`, (w) => ({ op: `restore`, id: w.b.issueId })),

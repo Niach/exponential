@@ -104,7 +104,6 @@ import com.exponential.app.domain.RepoPage
 import com.exponential.app.ui.onboarding.CreateBoardSheet
 import com.exponential.app.ui.onboarding.TeamSetupSheet
 import com.exponential.app.ui.theme.TextEmphasis
-import com.exponential.app.ui.theme.glassGroup
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
@@ -239,14 +238,15 @@ fun TeamsScreen(
                     .imePadding()
                     .verticalScroll(scroll)
                     .padding(bottom = BottomBarInset)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(vertical = 8.dp)
                     .testTag(TeamsTestIds.TEAMS),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 when {
-                    !state.loaded -> SkeletonRows()
+                    !state.loaded -> Box(Modifier.padding(horizontal = 16.dp)) { SkeletonRows() }
                     state.rows.isEmpty() && state.others.isEmpty() -> EmptyState(
                         EmptyStateCopy.noTeam,
+                        modifier = Modifier.padding(horizontal = 16.dp),
                         action = {
                             GlassPill(
                                 "Create or join a team",
@@ -275,7 +275,7 @@ fun TeamsScreen(
                 }
                 state.emptyTeamId?.let { teamId ->
                     // Nothing yet: a board is the first step; the member's progress.
-                    Column {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
                         EmptyState(
                             EmptyStateCopy.boards,
                             action = if (teamId in state.owned) {
@@ -343,7 +343,8 @@ internal fun leafBadges(
     conversations: Map<String, String>,
 ): (leafId: String) -> NavBadges.Badge = { id -> rowBadges[conversations[id] ?: id] ?: NavBadges.NONE }
 
-/** The active account's tree: one glass group, no hairlines, tree guides. */
+/** The active account's tree: flat edge-to-edge rows like the Chats list
+ *  (#EXP-2230: no group background), no hairlines, tree guides. */
 @Composable
 internal fun TeamsTree(
     state: TeamsState,
@@ -358,7 +359,7 @@ internal fun TeamsTree(
     onTeamTop: (teamId: String, top: Float) -> Unit,
 ) {
     val guides = remember(state.rows) { TreeGuides.compute(state.rows.map { it.row.depth }) }
-    Column(Modifier.fillMaxWidth().glassGroup()) {
+    Column(Modifier.fillMaxWidth()) {
         state.rows.forEachIndexed { index, row ->
             androidx.compose.runtime.key(row.row.kind, row.row.id) {
                 TeamTreeRowView(
@@ -587,7 +588,7 @@ internal fun NameField(
 /** Another server's teams: flat rows naming it. */
 @Composable
 private fun OtherServerTeams(group: TeamsGroup, onOpen: (TeamEntity) -> Unit) {
-    Column(Modifier.fillMaxWidth().glassGroup()) {
+    Column(Modifier.fillMaxWidth()) {
         group.teams.forEach { team ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
