@@ -70,9 +70,11 @@ import at.exponential.ui.json.list
 import at.exponential.ui.json.num
 import at.exponential.ui.json.str
 import at.exponential.ui.model.keyboardDriven
+import at.exponential.ui.model.fire
 import at.exponential.ui.model.selectPick
 import at.exponential.ui.model.selectValue
 import at.exponential.ui.theme.ResolvedTextStyle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -335,6 +337,14 @@ internal fun SelectPopup(cx: LeafContext) {
         }
     }
     LaunchedEffect(q) { reveal(cursor) }
+    // #EXP-2236: typing fires `search {query}` on the Select (150 ms
+    // debounce, the web's and the core picker's contract): the host refills
+    // the options from its server (the Code tab's ref picker).
+    LaunchedEffect(query) {
+        if (!searchable) return@LaunchedEffect
+        delay(150)
+        model.fire(index, "search", JsonValue.Obj(mapOf("query" to JsonValue.Str(query))))
+    }
     LaunchedEffect(Unit) { runCatching { (if (searchable) searchFocus else focus).requestFocus() } }
 
     // The shadow paints into transparent room around the box.
