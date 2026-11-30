@@ -36,7 +36,8 @@
 //!   `domain::app_actions::APP_ACTIONS`, the same `tools/call` as
 //!   `harness_mcp` with `{op, …args}` (no `op` for `exponential_sessions_send`);
 //! - extensions: the app extension (`packages/ui/exponential-ui/extension.json`)
-//!   with gpui painters for its `IconDisc` and `LiveDot` natives and
+//!   with gpui painters for its `IconDisc` and `LiveDot` natives (the
+//!   `app-painters` crate `exponential-shot` shares, #FEED-325) and
 //!   (VAPP-110) a team app's own package ([`IdeHost::with_packages`], the
 //!   editor's preview); no package is preinstalled (Exponential ships no
 //!   built-in apps, a team app may still bind `exp:devices`);
@@ -57,20 +58,15 @@ use std::time::Duration;
 
 use eui_core::extension::parse_extension;
 use eui_core::host::{FunctionPolicy, MediaOptions, ParsedSource, UrlPolicy};
-use eui_core::measure::LeafRequest;
 use eui_core::surface::PlacedNode;
-use eui_core::theme::{Mode, ResolvedTheme};
-use eui_gpui::extension::{ExtensionPainter, PaintContext};
+use eui_core::theme::Mode;
 use eui_gpui::host::HostPlugin;
 use eui_gpui::runtime::{
     ConsentHook, Emit, ExponentialHost, FunctionCallInfo, HostFunction, HostOptions, HostPolicy,
     SourceResolver,
 };
 use api::apps::upstream_binding::{self, UpstreamReadAnswer};
-use gpui::{
-    div, px, svg, AnyElement, App, AppContext as _, AsyncApp, Entity, Hsla, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Subscription, Task, WeakEntity, Window,
-};
+use gpui::{App, AppContext as _, AsyncApp, Entity, SharedString, Subscription, Task, WeakEntity};
 use gpui_component::IconNamed as _;
 use serde_json::{json, Value};
 
@@ -87,8 +83,7 @@ pub(crate) const DEVICES_PACKAGE_JSON: &str =
     include_str!("../../../../../packages/ui/exponential-ui/templates/devices.json");
 
 /// The app extension catalog (`IconDisc`, `LiveDot`, …).
-pub(crate) const APP_EXTENSION_JSON: &str =
-    include_str!("../../../../../packages/ui/exponential-ui/extension.json");
+pub(crate) const APP_EXTENSION_JSON: &str = app_painters::APP_EXTENSION_JSON;
 
 /// The theme every surface of this host paints with (the web's
 /// `DEFAULT_THEME_ID`).
@@ -1468,90 +1463,6 @@ impl HostPlugin for IdePlugin {
     }
 }
 
-fn theme_color(theme: Option<&Arc<ResolvedTheme>>, mode: Mode, key: &str) -> Option<Hsla> {
-    theme?
-        .modes
-        .get(mode)
-        .color
-        .get(key)
-        .and_then(|hex| eui_gpui::paint::color::parse_hex(hex))
-}
-
-fn prop_str<'a>(node: &'a PlacedNode, key: &str) -> Option<&'a str> {
-    node.props.get(key).and_then(Value::as_str)
-}
-
-/// `IconDisc`: a 32 px circle in the tone colour at 15 % with the icon
-/// concept centred in the tone colour (the web's `IconDiscPainter`).
-pub(crate) struct IconDiscPainter;
-
-/// The disc tone → the theme colour key.
-pub(crate) fn disc_color_key(tone: Option<&str>) -> &'static str {
-    match tone {
-        Some("success") => "success",
-        Some("danger") => "destructive",
-        Some("muted") => "mutedForeground",
-        _ => "primary",
-    }
-}
-
-impl ExtensionPainter for IconDiscPainter {
-    fn measure(&self, _: &LeafRequest, _: Option<f32>, _: &mut Window, _: &mut App) -> Option<(f32, f32)> {
-        Some((32., 32.))
-    }
-
-    fn paint(&self, ctx: PaintContext, _: &mut Window, _: &mut App) -> AnyElement {
-        let color = theme_color(ctx.theme, ctx.mode, disc_color_key(prop_str(ctx.node, "tone")))
-            .or_else(|| theme_color(ctx.theme, ctx.mode, "primary"))
-            .unwrap_or_else(|| theme::tokens::BLUE.to_hsla());
-        let disc = div()
-            .size(px(32.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(color.opacity(0.15));
-        match prop_str(ctx.node, "icon").and_then(icon_path) {
-            Some(path) => disc.child(svg().path(path).size(px(16.)).text_color(color)),
-            None => disc,
-        }
-        .into_any_element()
-    }
-}
-
-/// `LiveDot`: the 8 px status dot (the SDK's `controls::live_dot`), in the
-/// colours the IDE paints its device and session dots with.
-pub(crate) struct LiveDotPainter;
-
-impl ExtensionPainter for LiveDotPainter {
-    fn measure(&self, _: &LeafRequest, _: Option<f32>, _: &mut Window, _: &mut App) -> Option<(f32, f32)> {
-        let size = eui_gpui::controls::LIVE_DOT_PX;
-        Some((size, size))
-    }
-
-    fn paint(&self, ctx: PaintContext, _: &mut Window, _: &mut App) -> AnyElement {
-        let muted = theme_color(ctx.theme, ctx.mode, "mutedForeground")
-            .unwrap_or_else(|| theme::tokens::NEUTRAL.to_hsla());
-        let tone = match prop_str(ctx.node, "tone") {
-            Some("live") => theme::tokens::GREEN.to_hsla(),
-            Some("attention") => theme::tokens::YELLOW.to_hsla(),
-            Some("done") => theme::tokens::BLUE.to_hsla(),
-            Some("unread") => theme_color(ctx.theme, ctx.mode, "primary").unwrap_or(muted),
-            Some("idle") => muted.opacity(0.4),
-            _ => muted,
-        };
-        let ping = ctx.node.props.get("ping").and_then(Value::as_bool).unwrap_or(false);
-        div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(eui_gpui::controls::live_dot(tone, ping))
-            .into_any_element()
-    }
-}
-
 /// One synced row as the outbox reads it.
 fn outbox_row(r: &RecordLite) -> OutboxRow {
     OutboxRow {
@@ -1825,10 +1736,8 @@ impl IdeHost {
             functions,
             sources,
             extensions,
-            painters: vec![
-                ("IconDisc".into(), Rc::new(IconDiscPainter) as Rc<dyn ExtensionPainter>),
-                ("LiveDot".into(), Rc::new(LiveDotPainter) as Rc<dyn ExtensionPainter>),
-            ],
+            // #FEED-325: the shared set `exponential-shot` installs too.
+            painters: app_painters::painters(Rc::new(icon_path)),
             policy: HostPolicy {
                 functions: Some(FunctionPolicy {
                     ask: Some(vec!["harness_mcp".into(), "exponential_*".into()]),
@@ -1904,6 +1813,7 @@ impl IdeHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{div, px, IntoElement, ParentElement as _, Styled as _, Window};
 
     fn device(value: Value) -> domain::rows::DeviceRow {
         serde_json::from_value(value).expect("a devices row")
@@ -2520,8 +2430,6 @@ mod tests {
         assert_eq!(pkg["id"], "exponential.devices");
         let ext = parse_extension(APP_EXTENSION_JSON).expect("the app extension parses");
         assert_eq!(ext.id, pkg["catalogId"].as_str().unwrap());
-        assert_eq!(disc_color_key(Some("danger")), "destructive");
-        assert_eq!(disc_color_key(None), "primary");
         for name in ["nav-devices", "monitor", "server"] {
             assert!(icon_path(name).is_some(), "{name} resolves");
         }

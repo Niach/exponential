@@ -125,6 +125,7 @@ function snap(over: Partial<SteerSessionSnapshot>): SteerSessionSnapshot {
     canLoadEarlier: false,
     deviceOffline: false,
     replayed: true,
+    tailReading: false,
     ...over,
   }
 }
@@ -482,6 +483,94 @@ describe(`AgentSessionView tool-posted cards (EXP-1280)`, () => {
     // After the call, before the next narration.
     const narration = screen.getByText(`Implementing.`)
     expect(cards[0]!.compareDocumentPosition(narration) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
+// #FEED-327: a long chat opens on its newest rows with no jump.
+describe(`AgentSessionView long chat open (#FEED-327)`, () => {
+  const answeredPlan = {
+    id: `m-old-plan`,
+    sessionId: `s1`,
+    teamId: `t1`,
+    authorKind: `agent`,
+    authorId: null,
+    authorSessionId: null,
+    body: ``,
+    card: { kind: `plan`, plan: `1. An old plan`, decision: `approved`, fresh: false },
+    answeredAt: `2026-11-01T00:00:01Z`,
+    consumedAt: null,
+    createdAt: `2026-11-01T00:00:00Z`,
+  }
+  const newest = [{ id: 1, seq: 400, kind: `narration` as const, text: `Newest.` }]
+
+  it(`HELD CARDS: a decided card whose call is above the loaded feed is not piled at the head`, () => {
+    messages = [answeredPlan] as never
+    snapshot = snap({ feed: newest, canLoadEarlier: true })
+    const { unmount } = render(<AgentSessionView session={session} />)
+    expect(screen.getByTestId(`transcript-feed`).textContent).toContain(`Newest.`)
+    expect(document.querySelector(`[data-card-id="m-old-plan"]`)).toBeNull()
+    unmount()
+    // The whole transcript is loaded: the call is gone for good, the card heads it.
+    snapshot = snap({ feed: newest, canLoadEarlier: false })
+    render(<AgentSessionView session={session} />)
+    expect(document.querySelector(`[data-card-id="m-old-plan"]`)).not.toBeNull()
+  })
+
+  it(`TAIL LIVE: live at the join's reset, its replay still staging: the painted tail keeps its synced tail`, () => {
+    messages = [
+      {
+        id: `m-after`,
+        sessionId: `s1`,
+        teamId: `t1`,
+        authorKind: `agent`,
+        authorId: null,
+        authorSessionId: null,
+        body: `Synced after the tail.`,
+        card: null,
+        answeredAt: null,
+        consumedAt: null,
+        createdAt: new Date(5_000).toISOString(),
+      },
+    ] as never
+    const feed = [{ id: 1, seq: 1, kind: `narration` as const, text: `Painted tail.`, at: 1_000 }]
+    snapshot = snap({ feed, replayed: false })
+    const { unmount } = render(<AgentSessionView session={session} />)
+    expect(screen.getByTestId(`transcript-synced-tail`).textContent).toContain(`Synced after the tail.`)
+    unmount()
+    snapshot = snap({ feed, replayed: true })
+    render(<AgentSessionView session={session} />)
+    expect(screen.queryByTestId(`transcript-synced-tail`)).toBeNull()
+  })
+
+  it(`OPEN WAIT: while the stored tail is read an empty view draws no own bubbles`, () => {
+    messages = [
+      {
+        id: `m1`,
+        sessionId: `s1`,
+        teamId: `t1`,
+        authorSessionId: null,
+        answeredAt: null,
+        authorKind: `user`,
+        authorId: `u1`,
+        body: `My own message`,
+        card: null,
+        consumedAt: `2026-11-13T11:08:31.590Z`,
+        createdAt: `2026-11-13T11:08:31.000Z`,
+      },
+    ] as never
+    const idle = { ...session, status: `idle`, busy: false } as unknown as SessionRow
+    snapshot = snap({ phase: { kind: `connecting` }, feed: [], connected: false, tailReading: true })
+    const { unmount } = render(<TooltipProvider><AgentSessionView session={idle} /></TooltipProvider>)
+    expect(screen.getByTestId(`transcript-open-wait`)).toBeTruthy()
+    expect(screen.queryByTestId(`transcript-sent-inputs`)).toBeNull()
+    expect(screen.queryByTestId(`transcript-placeholder`)).toBeNull()
+    expect(document.body.textContent).not.toContain(`My own message`)
+    unmount()
+    // The read is over (or the wait): the rules above again.
+    snapshot = snap({ phase: { kind: `starting` }, feed: [], connected: false, tailReading: false })
+    render(<TooltipProvider><AgentSessionView session={idle} /></TooltipProvider>)
+    expect(screen.queryByTestId(`transcript-open-wait`)).toBeNull()
+    expect(screen.getByTestId(`transcript-sent-inputs`).textContent).toContain(`My own message`)
   })
 })
 

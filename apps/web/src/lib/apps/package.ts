@@ -38,6 +38,64 @@ export const APP_CATALOG_IDS: readonly string[] = supportedCatalogIds([appExtens
 /** VAPP-161: what a package's `extensions` may declare (the app extension). */
 const APP_EXTENSIONS = availableExtensions([appExtension])
 
+/** #FEED-325: the clients whose app hosts paint the extension's natives. */
+export const APP_HOST_PLATFORMS = [`web`, `ios`, `android`, `desktop`] as const
+export type Painted = Partial<Record<(typeof APP_HOST_PLATFORMS)[number], readonly string[]>>
+const PAINTED = (extensionJson as unknown as { painted: Painted }).painted
+
+/** Every `component` name in a template node tree (macro roots, their children and slots). */
+function componentNames(node: unknown, into: Set<string> = new Set()): Set<string> {
+  if (Array.isArray(node)) for (const item of node) componentNames(item, into)
+  else if (node && typeof node === `object`) {
+    const component = (node as { component?: unknown }).component
+    if (typeof component === `string`) into.add(component)
+    for (const value of Object.values(node)) if (value && typeof value === `object`) componentNames(value, into)
+  }
+  return into
+}
+
+/** #FEED-325: the components of an extension some client cannot draw (a
+ *  native without a painter there paints its NAME), each with the platforms
+ *  missing it: unpainted natives, and the macros that expand to one. */
+export function unpaintedComponents(extension: ExtensionDef, painted: Painted): Map<string, readonly string[]> {
+  const missing = new Map<string, readonly string[]>()
+  for (const [name, def] of Object.entries(extension.components)) {
+    if (def.kind !== `native`) continue
+    const where = APP_HOST_PLATFORMS.filter((platform) => !(painted[platform] ?? []).includes(name))
+    if (where.length) missing.set(name, where)
+  }
+  const macroMissing = (name: string, seen: Set<string>): Set<string> => {
+    if (missing.has(name)) return new Set(missing.get(name))
+    const where = new Set<string>()
+    if (extension.components[name]?.kind !== `macro` || seen.has(name)) return where
+    seen.add(name)
+    for (const used of componentNames(extension.macros?.[name])) for (const platform of macroMissing(used, seen)) where.add(platform)
+    return where
+  }
+  for (const [name, def] of Object.entries(extension.components)) {
+    if (def.kind !== `macro`) continue
+    const where = macroMissing(name, new Set())
+    if (where.size) missing.set(name, APP_HOST_PLATFORMS.filter((platform) => where.has(platform)))
+  }
+  return missing
+}
+
+/** The app extension's: empty while every client paints every native (the gate holds a regression). */
+export const APP_UNPAINTED: ReadonlyMap<string, readonly string[]> = unpaintedComponents(appExtension, PAINTED)
+
+const unpaintedMessage = (name: string, missing: readonly string[]) =>
+  `${name} is not drawn by Exponential's ${missing.join(`, `)} app hosts (it would show as the text "${name}" there): build it from core components instead`
+
+/** The extension as the agents read it (catalog prompt, index, `only`):
+ *  without the components some client cannot draw. Packages still VALIDATE
+ *  against the whole extension (stored ones keep loading: the upsert's rules
+ *  refuse the unpainted ones, `migratedPackageIssues` never runs them). */
+const advertisedExtension: ExtensionDef = {
+  ...appExtension,
+  components: Object.fromEntries(Object.entries(appExtension.components).filter(([name]) => !APP_UNPAINTED.has(name))),
+  macros: Object.fromEntries(Object.entries(appExtension.macros ?? {}).filter(([name]) => !APP_UNPAINTED.has(name))),
+}
+
 const bad = (message: string) => new TRPCError({ code: `BAD_REQUEST`, message })
 
 export function packageBytes(pkg: unknown): number {
@@ -89,6 +147,11 @@ function checkPackage(pkg: unknown): { sdk: PackageIssue[]; rules: PackageIssue[
     if (template.components.length > APP_TEMPLATE_MAX_COMPONENTS) {
       rules.push({ path: `/templates/${id}/components`, message: `template ${id} has ${template.components.length} components; the cap is ${APP_TEMPLATE_MAX_COMPONENTS}` })
     }
+    // #FEED-325: a component some client cannot draw shows as its name there.
+    template.components.forEach((component, index) => {
+      const missing = APP_UNPAINTED.get((component as { component?: string }).component ?? ``)
+      if (missing) rules.push({ path: `/templates/${id}/components/${index}/component`, message: unpaintedMessage((component as { component: string }).component, missing) })
+    })
   }
   // #EXP-1674: a link's query never carries the editor's own keys, so a
   // contract naming one could never be met.
@@ -275,7 +338,7 @@ export function linkableScreens(appSlug: string, pkg: unknown): { screen: string
  *  nested node form {id, component, props, children}). */
 export function componentCatalogText(names: readonly string[]): string {
   return names
-    .map((name) => componentPrompt(name, { extensions: [appExtension] }) || `${name}: no such component`)
+    .map((name) => componentPrompt(name, { extensions: [advertisedExtension] }) || `${name}: no such component`)
     .join(`\n`)
 }
 
@@ -337,9 +400,9 @@ function appCatalogSections(): Record<AppCatalogSection, string> {
       `The app's AGENT (exponential_agents get, its id = the app's agentId) holds the triggers: exponential_agents_write {op: "update", id, triggers} REPLACES the whole list (keep each kept trigger's id from get). A trigger = {kind, enabled?, prompt?, run?} + its when-part: {kind: "schedule", cron: "m h dom mon dow", tz?} (UTC unless tz names an IANA zone), {kind: "event", name} (the team event stream: issue.created, issue.status_changed, issue.assigned, pr.opened, pr.merged, session.ended, or any events_emit name), {kind: "record", record: "<kind>", op: "create" | "update" | "delete"} (a write of the app's own records), {kind: "webhook", name: lowercase_snake} (a signed POST to /api/apps/hooks/<appId>/<name>; an owner mints its secret). By default a firing WAKES the agent (you): a card in its owner's chat, prompt = its text. With run (an exposes run: records, action, upstream, or {agent: "<another agent's slug>", prompt}; never destructive, an action must be granted by a team owner) it runs that ONE binding on the server instead, no session: on the PUBLISHED version, as the agent's owner (paused while they lack write access; the owners are told); a run's schedule fires at most every ${AUTOMATIONS_LIMITS.minScheduleGapMinutes} minutes. prompt and run strings may hold \${record.<field>} (record triggers: the record's data + id), \${event.<field>} (event and webhook triggers) and \${firedAt}. No chains: what a run writes or emits never fires a trigger; at most ${AUTOMATIONS_LIMITS.runsPerMinute} firings a minute per app; every firing is audited (Settings › MCP › Activity). ≤ 16 triggers. Judgement belongs to the agent (a wake), not a run.`,
     ].join(`\n`),
     components: [
-      catalogPrompt({ extensions: [appExtension] }),
+      catalogPrompt({ extensions: [advertisedExtension] }),
     ].join(`\n`),
-    index: [`# genUI components (one line each; ask exponential_apps {op: "catalog", only: [names]} for their props)`, ...catalogIndex({ extensions: [appExtension] }).map((line) => `- ${line}`)].join(`\n`),
+    index: [`# genUI components (one line each; ask exponential_apps {op: "catalog", only: [names]} for their props)`, ...catalogIndex({ extensions: [advertisedExtension] }).map((line) => `- ${line}`)].join(`\n`),
   }
 }
 

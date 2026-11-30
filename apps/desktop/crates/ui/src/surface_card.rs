@@ -554,17 +554,20 @@ fn card_kind(row: &SessionChatRow) -> Option<(domain::ask_dock::SessionCardKind,
 /// the last row (#EXP-2087). `calls` = the feed's settled,
 /// unfailed Exponential calls in feed order: (feed item id, display row,
 /// the card id its preview names). Returns card INDICES into `cards`:
-/// (anchors, head, tail).
+/// (anchors, head, tail). #FEED-327: `older` = older transcript can still
+/// load; the cards it HOLDS (no call loaded yet, no longer waiting) are not
+/// drawn at all, so they are simply not returned.
 pub(crate) fn anchor_cards(
     calls: &[(u64, &str, Option<&str>)],
     cards: &[SessionChatRow],
+    older: bool,
 ) -> (HashMap<u64, Vec<usize>>, Vec<usize>, Vec<usize>) {
     let (indices, kinds): (Vec<usize>, Vec<_>) = cards
         .iter()
         .enumerate()
         .filter_map(|(index, card)| card_kind(card).map(|(kind, waiting)| (index, (card.id(), kind, waiting))))
         .unzip();
-    let (anchors, unanchored, tail) = domain::ask_dock::anchor_session_cards(calls, &kinds);
+    let (anchors, unanchored, tail, _held) = domain::ask_dock::anchor_session_cards(calls, &kinds, older);
     let back = |list: Vec<usize>| list.into_iter().map(|i| indices[i]).collect::<Vec<_>>();
     (anchors.into_iter().map(|(call, list)| (call, back(list))).collect(), back(unanchored), back(tail))
 }
@@ -603,17 +606,32 @@ mod tests {
     fn cards_anchor_to_their_calls_newest_back() {
         let calls = [(4, "session_self_show", None), (7, "session_self_plan", None), (9, "session_self_show", None)];
         let cards = [surface("a"), surface("b"), surface("c"), plan("p")];
-        let (anchors, unanchored, tail) = anchor_cards(&calls, &cards);
+        let (anchors, unanchored, tail) = anchor_cards(&calls, &cards, false);
         assert_eq!(anchors.get(&9), Some(&vec![2]));
         assert_eq!(anchors.get(&4), Some(&vec![1]));
         assert_eq!(anchors.get(&7), Some(&vec![3]));
         assert_eq!(unanchored, vec![0]);
         assert!(tail.is_empty());
         // #EXP-2087: with no call left the waiting plan is the tail's.
-        let (anchors, unanchored, tail) = anchor_cards(&[], &cards);
+        let (anchors, unanchored, tail) = anchor_cards(&[], &cards, false);
         assert!(anchors.is_empty());
         assert_eq!(unanchored, vec![0, 1, 2]);
         assert_eq!(tail, vec![3]);
+    }
+
+    /// #FEED-327 HELD CARDS: while older transcript can still load, the
+    /// answered cards whose call is not loaded are not drawn (no pile at the
+    /// head); a waiting one keeps the tail.
+    #[test]
+    fn older_transcript_holds_the_callless_cards() {
+        let calls = [(9, "show", Some("c"))];
+        let cards = [surface("a"), surface("b"), plan("p"), surface("c")];
+        let (anchors, head, tail) = anchor_cards(&calls, &cards, true);
+        assert_eq!(anchors.get(&9), Some(&vec![3]));
+        assert!(head.is_empty(), "held, never at the head");
+        assert_eq!(tail, vec![2]);
+        let (_, head, _) = anchor_cards(&calls, &cards, false);
+        assert_eq!(head, vec![0, 1]);
     }
 
     /// #FEED-231: a show call naming its card anchors exactly it; edits of
@@ -622,7 +640,7 @@ mod tests {
     fn a_named_call_anchors_its_own_card() {
         let calls = [(1, "show", Some("a")), (2, "show", Some("p")), (3, "show", Some("b")), (4, "show", Some("p"))];
         let cards = [surface("a"), plan("p"), surface("b")];
-        let (anchors, unanchored, _) = anchor_cards(&calls, &cards);
+        let (anchors, unanchored, _) = anchor_cards(&calls, &cards, false);
         assert_eq!(anchors.get(&1), Some(&vec![0]));
         assert_eq!(anchors.get(&3), Some(&vec![2]));
         assert_eq!(anchors.get(&4), Some(&vec![1]));

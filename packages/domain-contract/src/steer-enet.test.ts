@@ -3,6 +3,9 @@ import { describe, expect, test } from "bun:test"
 
 import fixture from "../fixtures/steer-enet.json" with { type: "json" }
 import {
+  steerOpenWaits,
+  steerReplayCommits,
+  steerTailLive,
   encodeSteerEnvelope,
   parseSteerEnvelope,
   type SteerCarrierAction,
@@ -91,6 +94,22 @@ describe(`steer over eNet (fixtures/steer-enet.json)`, () => {
   for (const c of fixture.tailUnreachableCases) {
     test(`tailUnreachable: ${c.name}`, () => {
       expect(steerTailUnreachable(c)).toBe(c.unreachable)
+    })
+  }
+
+  for (const c of fixture.replayCommitCases) {
+    test(`replayCommit: ${c.name}`, () => {
+      expect(steerReplayCommits(c as never)).toBe(c.commit)
+    })
+  }
+  for (const c of fixture.tailLiveCases) {
+    test(`tailLive: ${c.name}`, () => {
+      expect(steerTailLive(c)).toBe(c.tailLive)
+    })
+  }
+  for (const c of fixture.openWaitCases) {
+    test(`openWait: ${c.name}`, () => {
+      expect(steerOpenWaits(c)).toBe(c.waits)
     })
   }
 

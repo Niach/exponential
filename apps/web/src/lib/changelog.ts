@@ -25,8 +25,8 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: `2026-11-29-code-tab`,
-    date: `2026-11-29`,
+    id: `2026-11-30-code-tab`,
+    date: `2026-11-30`,
     title: `Browse your code in Exponential`,
     summary: `Every repository page opens on a Code tab now: browse folders and files, read blame, jump to any file with t and follow a file's history, on the web, desktop and phones.`,
     body: `- **Code tab**: pick a branch or tag, see the latest commit and every folder's files with their last change, and read the README below.
@@ -34,6 +34,15 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Go to file**: press t (or the search button) and type a few letters of any path.
 - **Commits**: a new tab with every commit by day; History on a file or folder opens it for that path.
 - **Phones**: folders and files open as pages you drill into, with the same tabs scrolling sideways.`,
+  },
+  {
+    id: `2026-11-30-long-chats-open-without-a-jump`,
+    date: `2026-11-30`,
+    title: `Long chats open on their newest messages`,
+    summary: `Opening a long chat no longer jumps to older answered plan cards and back, and answered cards no longer pile up at the top.`,
+    body: `- **No jump on open**: a long chat stays on its newest messages while its full transcript loads, even on a slow connection.
+- **Cards in place**: answered plan and question cards appear next to the step that posted them as older messages load, never stacked at the top.
+- **Whole conversation at once**: a chat no longer shows only your own messages for a moment before the agent's replies appear.`,
   },
   {
     id: `2026-11-29-start-without-github`,

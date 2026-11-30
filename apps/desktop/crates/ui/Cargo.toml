@@ -18,6 +18,7 @@ frame-stats = ["gpui/profiler"]
 
 [dependencies]
 theme = { path = "../theme" }
+app-painters = { path = "../app-painters" }
 domain = { path = "../domain" }
 eengine = { path = "../eengine" }
 sync = { path = "../sync" }
