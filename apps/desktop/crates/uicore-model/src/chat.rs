@@ -182,6 +182,10 @@ pub struct ChatPlusRow {
     /// #EDE-65 lane T: a submenu parent's current value (`Model › Opus`).
     #[serde(default)]
     pub detail: String,
+    /// #FEED-316: a toggle row's state (composer-menu.json `computer-use`):
+    /// a check entry of the menu itself; absent = an action or submenu row.
+    #[serde(default)]
+    pub checked: Option<bool>,
 }
 
 /// A submenu entry: `checked` = a check entry (the picked model, a team),
@@ -364,6 +368,10 @@ pub fn plus_menu(rows: &[ChatPlusRow]) -> Vec<Value> {
             }
             if !row.detail.is_empty() {
                 item.insert("detail".into(), json!(row.detail));
+            }
+            if let Some(checked) = row.checked {
+                item.insert("kind".into(), json!("checkbox"));
+                item.insert("checked".into(), json!(checked));
             }
             if let Some(entries) = &row.items {
                 item.insert("kind".into(), json!("submenu"));

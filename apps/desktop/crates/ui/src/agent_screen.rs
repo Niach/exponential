@@ -242,6 +242,10 @@ struct FirstComposer {
     /// for the first message (`None` = the agent's `mcpServerIds`, the
     /// seed); a pick that differs rides the send as `mcpServerIds`.
     mcp_picked: Option<Vec<String>>,
+    /// #FEED-316 (composer-menu.json `conditions.computerUsePick`): the "+"
+    /// › Computer use pick for the first message (`None` = the seed: off, no
+    /// conversation yet); a pick that differs rides the send as `computerUse`.
+    computer_use_picked: Option<bool>,
     /// #FEED-219: the synced draft (`agent:<id>` / `app:<id>`).
     draft: crate::composer_drafts::DraftField,
 }
@@ -422,6 +426,7 @@ impl AgentScreenView {
                 mention_team: None,
                 teams_picked: None,
                 mcp_picked: None,
+                computer_use_picked: None,
                 draft: Default::default(),
             },
             dock: cx.new(|_| crate::dock::DockState::default()),
@@ -557,6 +562,26 @@ impl AgentScreenView {
         let seed = self.agent.as_ref().map(|agent| agent.mcp_server_ids.as_slice()).unwrap_or_default();
         let same = picked.len() == seed.len() && picked.iter().all(|id| seed.contains(id));
         (!same).then(|| picked.clone())
+    }
+
+    /// #FEED-316 (composer-menu.json `conditions.computerUse`): the first
+    /// composer's Computer use toggle `(on, seed)` while THE agent's own
+    /// device offers it (an app editor's chat has none).
+    fn first_computer_use(&self, cx: &App) -> Option<(bool, bool)> {
+        if !matches!(self.subject, ChannelSubject::Agent(_)) {
+            return None;
+        }
+        let agent = self.agent.as_ref()?;
+        let conversation = crate::session_data::my_conversation(&agent.id, cx);
+        let state = crate::launch_options::agent_computer_use_seed(&agent.id, conversation.as_ref(), cx);
+        state.offered.then(|| (self.first.computer_use_picked.unwrap_or(state.seed), state.seed))
+    }
+
+    /// #FEED-316 (`computerUse.sendCases`): what the first send carries as
+    /// `computerUse`.
+    fn first_computer_use_send(&self, cx: &App) -> Option<bool> {
+        let (on, seed) = self.first_computer_use(cx)?;
+        crate::launch_options::computer_use_send_key(crate::launch_options::ComputerUseTarget::Agent, true, on, Some(seed))
     }
 
     /// #EXP-1715: a changed Teams pick lands on the first composer.
@@ -1019,6 +1044,8 @@ impl AgentScreenView {
         let scope = self.to_assistant(cx).then(|| self.first.teams_picked.clone());
         // #EXP-1793: a changed MCP servers pick rides it too.
         let mcp_ids = self.first_mcp_send();
+        // #FEED-316: and its Computer use pick.
+        let computer_use = self.first_computer_use_send(cx);
         let send_input = move |text: &str, attachment_ids: Vec<String>| match &app_device {
             Some(device_id) => {
                 let mut input =
@@ -1032,6 +1059,7 @@ impl AgentScreenView {
                 let mut input = crate::chat_launch::agent_send_input(&team_id, &subject_id, text, attachment_ids);
                 input.scope_team_ids = scope.clone();
                 input.mcp_server_ids = mcp_ids.clone();
+                input.computer_use = computer_use;
                 input
             }
         };
@@ -1072,6 +1100,7 @@ impl AgentScreenView {
                     Ok(()) => {
                         // #EXP-1793: the conversation holds the pick now.
                         this.first.mcp_picked = None;
+                        this.first.computer_use_picked = None;
                         composer_images::settle_sent(&this.first.input, &mut this.first.images, &sent, window, cx);
                         // #FEED-219: the field the send leaves is written at once.
                         let left = this.first.input.read(cx).value().to_string();
@@ -1225,9 +1254,13 @@ impl AgentScreenView {
         let editor_runner = self.editor_runner.clone().filter(|_| editor_device.is_some());
         // #EXP-1793: an agent chat's MCP servers, seeded from the agent's.
         let (mcp_servers, mcp_picked) = self.first_mcp(cx);
+        // #FEED-316: the first message's Computer use (the turn's pick).
+        let computer_use = self.first_computer_use(cx).map(|(on, _)| on);
         let conditions = ComposerMenuConditions {
             mcp: !mcp_servers.is_empty(),
             mcp_pick: matches!(self.subject, ChannelSubject::Agent(_)),
+            computer_use_pick: matches!(self.subject, ChannelSubject::Agent(_)),
+            computer_use: computer_use.is_some(),
             // #FEED-204: an app editor picks the device of its first send.
             device: editor_device.is_some(),
             account: editor_runner.is_some(),
@@ -1247,12 +1280,13 @@ impl AgentScreenView {
                 device.rows.hash(&mut hasher);
             }
             (editor_runner.is_some(), prompts.len(), assistant, conditions.teams).hash(&mut hasher);
-            (&mcp_servers, &mcp_picked).hash(&mut hasher);
+            (&mcp_servers, &mcp_picked, computer_use).hash(&mut hasher);
             hasher.finish()
         };
         let teams_view = view.clone();
         let teams_change = self.teams_change(cx);
         let mcp_view = view.clone();
+        let computer_use_view = view.clone();
         let trigger = crate::composer::composer_tool("agent-plus", registry::UI_ADD, cx)
             .tooltip(crate::chat_screen::PLUS_TOOLTIP)
             .disabled(self.first.sending);
@@ -1387,6 +1421,30 @@ impl AgentScreenView {
                                 cx,
                             )
                         })
+                    }
+                    // #FEED-316: THE launch composer's Computer use toggle.
+                    Row::ComputerUse => {
+                        let Some(on) = computer_use else {
+                            continue;
+                        };
+                        let view = computer_use_view.clone();
+                        menu.item(
+                            crate::controls::pointer_toggle_item(
+                                "agent-menu-computer-use",
+                                None,
+                                row.label(),
+                                on,
+                                move |on, _, cx| {
+                                    if let Some(view) = view.upgrade() {
+                                        view.update(cx, |this, cx| {
+                                            this.first.computer_use_picked = Some(on);
+                                            cx.notify();
+                                        });
+                                    }
+                                },
+                            )
+                            .icon(row.menu_icon()),
+                        )
                     }
                     _ => menu,
                 };
