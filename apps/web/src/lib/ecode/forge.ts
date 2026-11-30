@@ -17,6 +17,7 @@ import type {
   CodeFiles,
   CodeLastCommits,
   CodeLog,
+  CodeRef,
   CodeRefs,
   CodeTree,
   ForgeBlob,
@@ -252,8 +253,13 @@ export interface Forge {
   // Every read takes a COMMIT sha (`resolveRef` first): its answer is then
   // immutable and `code-reads.ts` caches it by object sha. Membership is the
   // caller's (resolveTeamAccess); a forge never sees a ref name it must trust.
-  /** The repo's branches and tags. */
-  refs(repo: ForgeRepo): Promise<CodeRefs>
+  /** #EXP-2236: ONE page of the repo's branches and tags (the first, the
+   *  default branch on top; or the names containing `query`, any case),
+   *  with the repo's counts. Never the whole list. */
+  refs(repo: ForgeRepo, opts?: { query?: string | null }): Promise<CodeRefs>
+  /** #EXP-2236: each name as a branch (else a tag), null = neither. One
+   *  forge call for all (splat resolution, `code-reads.ts`). */
+  lookupRefs(repo: ForgeRepo, names: readonly string[]): Promise<Array<CodeRef | null>>
   /** A branch, tag or (abbreviated) sha → its commit sha, null = no such ref. */
   resolveRef(repo: ForgeRepo, ref: string): Promise<ObjectSha | null>
   /** The entries directly in folder `path` ('' = root), null = no such folder. */

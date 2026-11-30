@@ -8,7 +8,7 @@
 // `repo_blames`. Spread into `ecodeForge`. Access, the provider-neutral
 // caches and rate limits stay with the caller (`code-reads.ts`).
 import { ForgeError, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
-import { CODE_BLOB_MAX_BYTES, CODE_TEXT_MAX_BYTES, CODE_TEXT_MAX_LINES, type CodeEntryKind, type CodeRef, type CodeTreeEntry } from "@/lib/ecode/code-types"
+import { CODE_BLOB_MAX_BYTES, CODE_REFS_PAGE, CODE_REFS_SEARCH_PAGE, CODE_TEXT_MAX_BYTES, CODE_TEXT_MAX_LINES, type CodeEntryKind, type CodeRef, type CodeTreeEntry } from "@/lib/ecode/code-types"
 import { isGitlink, isSymlink, isTreeMode } from "@/lib/ecode/code/objects"
 import { entryAtCommit, peelToCommit, readCommit, readTree, type ObjectReader } from "@/lib/ecode/code/object-reader"
 import { computeBlame } from "@/lib/ecode/code/blame"
@@ -19,7 +19,7 @@ const index = () => import(`@/lib/ecode/code/commit-index`)
 const listRefs = async (repositoryId: string) => (await import(`@/lib/ecode/git-store`)).listRefs(repositoryId)
 const HEADS = `refs/heads/`
 
-type CodeReads = Pick<Forge, `refs` | `resolveRef` | `tree` | `listPaths` | `blob` | `lastCommits` | `log` | `blame`>
+type CodeReads = Pick<Forge, `refs` | `lookupRefs` | `resolveRef` | `tree` | `listPaths` | `blob` | `lastCommits` | `log` | `blame`>
 
 export interface EcodeCodeDeps {
   defaultBranch(repo: ForgeRepo): Promise<string | null>
@@ -63,22 +63,46 @@ export function ecodeCodeReads(deps: EcodeCodeDeps): CodeReads {
   }
 
   return {
-    async refs(repo) {
-      const [refs, defaultBranch, reader] = await Promise.all([listRefs(repo.id), deps.defaultBranch(repo), objects(repo)])
-      const out: CodeRef[] = []
+    async refs(repo, opts) {
+      const [refs, defaultBranch] = await Promise.all([listRefs(repo.id), deps.defaultBranch(repo)])
+      // #EXP-2236: one page (a query: the names holding it, any case), the
+      // counts of all; only the page's tags are peeled.
+      const query = opts?.query?.trim().toLowerCase() || null
+      const page = query ? CODE_REFS_SEARCH_PAGE : CODE_REFS_PAGE
+      const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+      const branches: Array<[string, string]> = []
+      const tags: Array<[string, string]> = []
       for (const [name, sha] of Object.entries(refs)) {
-        if (name.startsWith(HEADS)) out.push({ name: name.slice(HEADS.length), kind: `branch`, sha })
-        else if (name.startsWith(TAGS)) {
+        const short = name.startsWith(HEADS) ? name.slice(HEADS.length) : name.startsWith(TAGS) ? name.slice(TAGS.length) : null
+        if (short === null || (query && !short.toLowerCase().includes(query))) continue
+        ;(name.startsWith(HEADS) ? branches : tags).push([short, sha])
+      }
+      branches.sort((a, b) => (a[0] === defaultBranch) !== (b[0] === defaultBranch) ? (a[0] === defaultBranch ? -1 : 1) : byName(a[0], b[0]))
+      tags.sort((a, b) => byName(a[0], b[0]))
+      const out: CodeRef[] = branches.slice(0, page).map(([name, sha]) => ({ name, kind: `branch`, sha }))
+      const pageTags = tags.slice(0, page)
+      if (pageTags.length) {
+        const reader = await objects(repo)
+        for (const [name, sha] of pageTags) {
           const peeled = await peelToCommit(reader, sha).catch(() => null)
-          if (peeled) out.push({ name: name.slice(TAGS.length), kind: `tag`, sha: peeled })
+          if (peeled) out.push({ name, kind: `tag`, sha: peeled })
         }
       }
-      out.sort((a, b) => {
-        if (a.kind !== b.kind) return a.kind === `branch` ? -1 : 1
-        if (a.kind === `branch` && (a.name === defaultBranch) !== (b.name === defaultBranch)) return a.name === defaultBranch ? -1 : 1
-        return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
-      })
-      return { defaultBranch, refs: out }
+      return { defaultBranch, refs: out, branchCount: branches.length, tagCount: tags.length }
+    },
+
+    async lookupRefs(repo, names) {
+      const refs = await listRefs(repo.id)
+      const reader = names.some((name) => refs[`${TAGS}${name}`] && !refs[`${HEADS}${name}`]) ? await objects(repo) : null
+      return Promise.all(
+        names.map(async (name): Promise<CodeRef | null> => {
+          const branch = refs[`${HEADS}${name}`]
+          if (branch) return { name, kind: `branch`, sha: branch }
+          const tag = refs[`${TAGS}${name}`]
+          const sha = tag && reader ? await peelToCommit(reader, tag).catch(() => null) : null
+          return sha ? { name, kind: `tag`, sha } : null
+        })
+      )
     },
 
     async resolveRef(repo, ref) {

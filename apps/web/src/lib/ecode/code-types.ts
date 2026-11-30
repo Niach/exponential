@@ -18,11 +18,31 @@ export interface CodeRef {
   sha: ObjectSha
 }
 
-/** A repo's branches and tags (`refs`). */
+/** A repo's branches and tags (`refs`): #EXP-2236 ONE page (the first,
+ *  or the matches of a `query`), never the whole list; the counts are the
+ *  repo's (GitHub's `totalCount`). */
 export interface CodeRefs {
   defaultBranch: string | null
-  /** Branches first (the default at the top), then tags, each by name. */
+  /** Branches first (the default at the top), then tags (GitHub: newest
+   *  first; eCode: by name). At most `CODE_REFS_PAGE` of each. */
   refs: CodeRef[]
+  /** Every branch of the repo (a query: every matching one). */
+  branchCount: number
+  /** Every tag of the repo (a query: every matching one). */
+  tagCount: number
+}
+
+/** Branches (and tags) per `refs` page. */
+export const CODE_REFS_PAGE = 100
+/** A ref picker query's page (each kind). */
+export const CODE_REFS_SEARCH_PAGE = 30
+
+/** #EXP-2236 `resolveSplat`: a URL splat's ref and path (`commit` = what
+ *  the ref resolved to, null = no such ref). */
+export interface CodeSplat {
+  ref: string
+  path: string
+  commit: ObjectSha | null
 }
 
 /** The kind of one tree entry. `submodule` = a gitlink (mode 160000). */

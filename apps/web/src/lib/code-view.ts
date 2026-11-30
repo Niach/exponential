@@ -6,6 +6,7 @@ import type {
   CodeFiles,
   CodeLastCommits,
   CodeLog,
+  CodeRef,
   CodeRefs,
   CodeTree,
 } from "@/lib/ecode/code-types"
@@ -39,6 +40,10 @@ export const CODE_VIEW_EVENTS = {
   commit: `code-commit`,
   /** Go to file's field (`query` in the payload): rank again. */
   gotoSearch: `code-goto-search`,
+  /** #EXP-2236: the ref picker's field (`query` in the payload): the host
+   *  asks the server (`repositories.refs {query}`) and rebuilds with
+   *  `refMatches` (a blank query = null). */
+  refSearch: `code-ref-search`,
 } as const
 
 export type CodeRouteKind = `tree` | `blob` | `blame` | `find`
@@ -72,7 +77,12 @@ export interface CodeViewInput {
   phone: boolean
   /** ISO now: blame ages. */
   now: string
+  /** The FIRST page of branches and tags, with the repo's counts
+   *  (#EXP-2236: the page never waits for every ref). */
   refs: CodeRefs | null
+  /** #EXP-2236: the server's answer to the ref picker's query (null = no
+   *  query): the picker's options instead of `refs`. */
+  refMatches: CodeRef[] | null
   /** The folder shown (`tree`; `find` reads the root). */
   folder: CodeTree | null
   /** The shown folder's last commits; a file's: its parent folder's. */
@@ -114,10 +124,26 @@ export function parentPath(path: string): string {
   return at < 0 ? `` : path.slice(0, at)
 }
 
+/** The most candidates a splat yields (its 16 shortest prefixes). */
+export const CODE_SPLAT_MAX_CANDIDATES = 16
+
+/** #EXP-2236: the ref names a URL splat may start with: every prefix
+ *  ending at a segment end, LONGEST first (`a/b/c` → `a/b/c`, `a/b`, `a`),
+ *  at most the 16 shortest. Empty segments drop. The server checks them
+ *  (`repositories.resolveSplat`) and `parseCodeSplat` picks among the real
+ *  ones: no full ref list needed. */
+export function codeSplatCandidates(splat: string): string[] {
+  const parts = splat.split(`/`).filter((part) => part.length > 0)
+  const out: string[] = []
+  for (let n = Math.min(parts.length, CODE_SPLAT_MAX_CANDIDATES); n > 0; n--) out.push(parts.slice(0, n).join(`/`))
+  return out
+}
+
 /** `ref` + `path` out of a URL splat (`main/src/x.ts`): the LONGEST known
  *  ref name that is the splat or a prefix of it ending at a `/` wins; else
  *  the first segment is the ref (a sha or an unknown name). Empty
- *  segments drop. */
+ *  segments drop. `refNames` = the candidates the server found real
+ *  (#EXP-2236), or any list of known names. */
 export function parseCodeSplat(splat: string, refNames: readonly string[]): { ref: string; path: string } {
   const clean = splat
     .split(`/`)
@@ -319,19 +345,28 @@ const skeleton = (id: string, rows = 6): Node => ({ id, component: `Skeleton`, p
 
 const pending = (input: CodeViewInput, key: string) => input.pending.includes(key)
 
-/** The ref picker: branches, then tags (`refs` order), the current ref
- *  added first when it is a sha or unknown. */
+/** A full or abbreviated commit sha (7 to 64 hex digits). */
+const SHA_LIKE = /^[0-9a-f]{7,64}$/i
+
+/** The ref picker: the first page of branches, then tags (`refs` order),
+ *  or the server's matches while a query is typed (`refMatches`); the
+ *  current ref added first when not among them (its kind when known, a
+ *  sha short with `hash`, else a branch). Typing fires `code-ref-search`. */
 function refSelect(input: CodeViewInput, variant: string): Node {
-  const refs = input.refs?.refs ?? []
-  const options = refs.map((ref) => ({ label: ref.name, value: ref.name, icon: ref.kind === `tag` ? `tag` : `git-branch` }))
-  if (!refs.some((ref) => ref.name === input.route.ref)) {
-    options.unshift({ label: shortSha(input.route.ref), value: input.route.ref, icon: `hash` })
+  const known = input.refs?.refs ?? []
+  const shown = input.refMatches ?? known
+  const option = (ref: CodeRef) => ({ label: ref.name, value: ref.name, icon: ref.kind === `tag` ? `tag` : `git-branch` })
+  const options = shown.map(option)
+  const current = input.route.ref
+  if (!shown.some((ref) => ref.name === current)) {
+    const named = known.find((ref) => ref.name === current) ?? input.refMatches?.find((ref) => ref.name === current)
+    options.unshift(named ? option(named) : SHA_LIKE.test(current) ? { label: shortSha(current), value: current, icon: `hash` } : { label: current, value: current, icon: `git-branch` })
   }
   return {
     id: `code-ref`,
     component: `Select`,
-    props: { name: `ref`, options, value: input.route.ref, triggerVariant: variant, triggerIcon: true, searchable: true },
-    on: { change: event(CODE_VIEW_EVENTS.ref) },
+    props: { name: `ref`, options, value: current, triggerVariant: variant, triggerIcon: true, searchable: true },
+    on: { change: event(CODE_VIEW_EVENTS.ref), search: event(CODE_VIEW_EVENTS.refSearch) },
   }
 }
 
@@ -365,9 +400,9 @@ function repoToolbar(input: CodeViewInput): Node {
       },
     }
   }
-  const refs = input.refs?.refs ?? []
-  const branches = refs.filter((ref) => ref.kind === `branch`).length
-  const tags = refs.length - branches
+  // #EXP-2236: the repo's counts (GraphQL `totalCount`), never the page's.
+  const branches = input.refs?.branchCount ?? 0
+  const tags = input.refs?.tagCount ?? 0
   const count = (id: string, n: number, one: string, many: string, icon: string, kind: string): Node => ({
     id,
     component: `Button`,
@@ -873,6 +908,8 @@ export interface CodeCommitsInput {
   phone: boolean
   utcOffsetMinutes: number
   refs: CodeRefs | null
+  /** The ref picker's server matches (null = no query). */
+  refMatches: CodeRef[] | null
   log: CodeLog | null
   /** More pages are loading. */
   loadingMore: boolean
@@ -890,6 +927,7 @@ export function codeCommitsTree(input: CodeCommitsInput): NestedNode {
     phone: input.phone,
     now: ``,
     refs: input.refs,
+    refMatches: input.refMatches,
     folder: null,
     lastCommits: null,
     readme: null,

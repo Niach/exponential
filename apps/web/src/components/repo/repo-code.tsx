@@ -13,13 +13,12 @@ import {
   codeHref,
   codeViewScreen,
   parentPath,
-  parseCodeSplat,
   type CodeRoute,
   type CodeRouteKind,
   type CodeViewInput,
   type CodeViewScreen,
 } from "@/lib/code-view"
-import type { CodeBlame, CodeBlob, CodeFiles, CodeLastCommits, CodeLog, CodeRefs, CodeTree } from "@/lib/ecode/code-types"
+import type { CodeBlame, CodeBlob, CodeFiles, CodeLastCommits, CodeLog, CodeRef, CodeRefs, CodeTree } from "@/lib/ecode/code-types"
 
 // #EXP-2227 (fixtures/code-view.json): the repo page's Code and Commits
 // tabs on the web. code-view.ts builds the trees; this file loads their data
@@ -42,7 +41,8 @@ export function cloneUrlOf(repo: CodeRepo, teamSlug: string): string {
   return `https://github.com/${repo.fullName}.git`
 }
 
-/** The repo's refs, loaded once per repo (null while loading). */
+/** #EXP-2236: the FIRST page of the repo's refs with its counts, loaded
+ *  once per repo (null while loading); the picker searches the server. */
 export function useCodeRefs(repositoryId: string | null): CodeRefs | null {
   const [refs, setRefs] = useState<{ id: string; refs: CodeRefs } | null>(null)
   useEffect(() => {
@@ -53,7 +53,7 @@ export function useCodeRefs(repositoryId: string | null): CodeRefs | null {
       .then((next) => live && setRefs({ id: repositoryId, refs: next }))
       .catch((err: unknown) => {
         if (!live) return
-        setRefs({ id: repositoryId, refs: { defaultBranch: null, refs: [] } })
+        setRefs({ id: repositoryId, refs: { defaultBranch: null, refs: [], branchCount: 0, tagCount: 0 } })
         failedAction(`load`, `the branches`, err)
       })
     return () => {
@@ -63,8 +63,88 @@ export function useCodeRefs(repositoryId: string | null): CodeRefs | null {
   return refs && refs.id === repositoryId ? refs.refs : null
 }
 
+/** #EXP-2236: the ref picker's server search: `matches` = the answer to
+ *  the latest non-blank query (null = none typed), `search` = the Select's
+ *  `code-ref-search` payload. */
+export function useRefSearch(repositoryId: string): { matches: CodeRef[] | null; search: (query: string) => void } {
+  const [matches, setMatches] = useState<CodeRef[] | null>(null)
+  const latest = useRef(0)
+  useEffect(() => {
+    latest.current++
+    setMatches(null)
+  }, [repositoryId])
+  const search = useCallback(
+    (query: string) => {
+      const asked = ++latest.current
+      if (!query.trim()) {
+        setMatches(null)
+        return
+      }
+      trpc.repositories.refs
+        .query({ repositoryId, query: query.trim() }, SKIP_ERROR_TOAST)
+        .then((answer) => asked === latest.current && setMatches(answer.refs))
+        .catch((err: unknown) => asked === latest.current && failedAction(`search`, `the branches`, err))
+    },
+    [repositoryId]
+  )
+  return { matches, search }
+}
+
+// #EXP-2236: splats the app navigated to itself: their ref is known, no
+// server round trip. Typed, pasted and reloaded URLs ask the server.
+const pinnedSplats = new Map<string, { ref: string; path: string }>()
+const cleanSplat = (splat: string) =>
+  splat
+    .replace(/%2f/gi, `/`)
+    .split(`/`)
+    .filter((part) => part.length > 0)
+    .join(`/`)
+const splatKey = (repositoryId: string, splat: string) => `${repositoryId}|${cleanSplat(splat)}`
+
+/** Remember that `ref` + `path` is how the app reached this URL. */
+export function pinCodeSplat(repositoryId: string, ref: string, path: string): void {
+  pinnedSplats.set(splatKey(repositoryId, path ? `${ref}/${path}` : ref), { ref, path })
+  if (pinnedSplats.size > 500) pinnedSplats.delete(pinnedSplats.keys().next().value as string)
+}
+
+/** #EXP-2236: a URL splat's ref and path, resolved by the SERVER (the
+ *  longest real ref prefix; `repositories.resolveSplat`), never against the
+ *  full ref list. `{ref: ''}` = no splat; undefined while resolving. */
+export function useCodeSplat(repositoryId: string | null, splat: string | null): { ref: string; path: string } | undefined {
+  const clean = splat ? cleanSplat(splat) : ``
+  const key = repositoryId && clean ? splatKey(repositoryId, clean) : null
+  const pinned = key ? pinnedSplats.get(key) : undefined
+  const [state, setState] = useState<{ key: string; value: { ref: string; path: string } } | null>(null)
+  useEffect(() => {
+    if (!key || !repositoryId || pinnedSplats.has(key)) return
+    let live = true
+    trpc.repositories.resolveSplat
+      .query({ repositoryId, splat: clean }, SKIP_ERROR_TOAST)
+      .then((answer) => {
+        if (!live) return
+        pinnedSplats.set(key, { ref: answer.ref, path: answer.path })
+        setState({ key, value: { ref: answer.ref, path: answer.path } })
+      })
+      .catch((err: unknown) => {
+        if (!live) return
+        // Unresolved: the first segment is the ref (the reads say not found).
+        const at = clean.indexOf(`/`)
+        setState({ key, value: at < 0 ? { ref: clean, path: `` } : { ref: clean.slice(0, at), path: clean.slice(at + 1) } })
+        failedAction(`load`, `the branch`, err)
+      })
+    return () => {
+      live = false
+    }
+  }, [key, repositoryId, clean])
+  if (!key) return { ref: ``, path: `` }
+  if (pinned) return pinned
+  return state && state.key === key ? state.value : undefined
+}
+
+const notFound = (err: unknown) => (err as { data?: { code?: string } } | null)?.data?.code === `NOT_FOUND`
+
 /** One read, keyed: the value for `key` once loaded, `undefined` while
- *  loading (a failed read = null + a toast). */
+ *  loading (a failed read = null + a toast; a missing ref = null). */
 function useRead<T>(key: string | null, load: () => Promise<T | null>, thing: string): T | null | undefined {
   const [state, setState] = useState<{ key: string; value: T | null } | null>(null)
   const loadRef = useRef(load)
@@ -78,7 +158,7 @@ function useRead<T>(key: string | null, load: () => Promise<T | null>, thing: st
       .catch((err: unknown) => {
         if (!live) return
         setState({ key, value: null })
-        failedAction(`load`, thing, err)
+        if (!notFound(err)) failedAction(`load`, thing, err)
       })
     return () => {
       live = false
@@ -88,18 +168,32 @@ function useRead<T>(key: string | null, load: () => Promise<T | null>, thing: st
   return state && state.key === key ? state.value : undefined
 }
 
-/** The route a URL splat names, or the Code tab's root. */
-export function codeRouteOf(kind: CodeRouteKind, splat: string | null, refs: CodeRefs | null, fallbackRef: string, hash: string, plain: boolean): CodeRoute {
-  const names = refs?.refs.map((ref) => ref.name) ?? []
-  const parsed = splat ? parseCodeSplat(splat, names) : { ref: ``, path: `` }
-  const ref = parsed.ref || refs?.defaultBranch || refs?.refs[0]?.name || fallbackRef
+/** The route a resolved URL splat names (`useCodeSplat`; undefined =
+ *  resolving: ref ''), or the Code tab's root at the default branch. */
+export function codeRouteOf(kind: CodeRouteKind, parsed: { ref: string; path: string } | undefined, refs: CodeRefs | null, fallbackRef: string, hash: string, plain: boolean): CodeRoute {
+  if (!parsed) return { kind, ref: ``, path: ``, selection: null, plain }
+  const ref = parsed.ref || refs?.defaultBranch || fallbackRef
   const selection = /^L\d+(-L\d+)?$/.test(hash) ? hash : null
   return { kind, ref, path: kind === `find` ? `` : parsed.path, selection, plain }
 }
 
-const go = (navigate: ReturnType<typeof useNavigate>, teamSlug: string, name: string, href: string, replace = false) => {
+/** Open a code URL the app built: its ref is pinned (no resolve). */
+const goCode = (
+  navigate: ReturnType<typeof useNavigate>,
+  teamSlug: string,
+  name: string,
+  repositoryId: string,
+  kind: CodeRouteKind | `commits`,
+  ref: string,
+  path: string,
+  selection: string | null = null,
+  replace = false,
+  query = ``
+) => {
+  pinCodeSplat(repositoryId, ref, kind === `find` ? `` : path)
+  const href = codeHref(kind, ref, path, selection)
   const [tail, hash] = href.split(`#`)
-  void navigate({ href: `/t/${teamSlug}/repos/${name}/${tail}${hash ? `#${hash}` : ``}`, replace })
+  void navigate({ href: `/t/${teamSlug}/repos/${name}/${tail}${query}${hash ? `#${hash}` : ``}`, replace })
 }
 
 async function copyText(text: string, done: string) {
@@ -134,7 +228,10 @@ export function RepoCodeTab({
   const at = `${repositoryId}@${route.ref}`
   const file = route.kind === `blob` || route.kind === `blame`
   const folderPath = route.kind === `tree` ? route.path : file ? parentPath(route.path) : ``
-  const refsReady = refs !== null && refs.refs.length > 0
+  // #EXP-2236: the reads start once the ref is resolved, beside the refs
+  // page (not after it); an empty repo (no refs) reads nothing.
+  const refsReady = route.ref !== `` && (refs === null || refs.refs.length > 0)
+  const refSearch = useRefSearch(repositoryId)
 
   const folder = useRead<CodeTree>(
     refsReady && route.kind === `tree` ? `${at}:${route.path}` : null,
@@ -175,7 +272,7 @@ export function RepoCodeTab({
   const now = useMemo(() => new Date().toISOString(), [blame])
 
   const pending: string[] = []
-  if (refs === null) pending.push(`refs`)
+  if (refs === null || route.ref === ``) pending.push(`refs`)
   if (folder === undefined) pending.push(`folder`)
   if (lastCommits === undefined) pending.push(`lastCommits`)
   if (readme === undefined) pending.push(`readme`)
@@ -193,6 +290,7 @@ export function RepoCodeTab({
     phone,
     now,
     refs,
+    refMatches: refSearch.matches,
     folder: folder ?? null,
     lastCommits: lastCommits ?? null,
     readme: readme ?? null,
@@ -205,9 +303,9 @@ export function RepoCodeTab({
     pending: pendingKey ? pendingKey.split(`,`) : [],
   }
   return codeViewScreen(input)
-  }, [repo.fullName, cloneUrl, route.kind, route.ref, route.path, route.selection, route.plain, phone, now, refs, folder, lastCommits, readme, blob, blame, files, expanded, query, pendingKey])
+  }, [repo.fullName, cloneUrl, route.kind, route.ref, route.path, route.selection, route.plain, phone, now, refs, folder, lastCommits, readme, blob, blame, files, expanded, query, pendingKey, refSearch.matches])
 
-  const open = useCallback((kind: CodeRouteKind, ref: string, path: string, selection: string | null = null, replace = false) => go(navigate, teamSlug, name, codeHref(kind, ref, path, selection), replace), [navigate, teamSlug, name])
+  const open = useCallback((kind: CodeRouteKind, ref: string, path: string, selection: string | null = null, replace = false) => goCode(navigate, teamSlug, name, repositoryId, kind, ref, path, selection, replace), [navigate, teamSlug, name, repositoryId])
   const back = useCallback(() => {
     if (route.kind === `find`) {
       if (window.history.length > 1) window.history.back()
@@ -241,7 +339,7 @@ export function RepoCodeTab({
         return
       }
       case `history`:
-        go(navigate, teamSlug, name, codeHref(`commits`, route.ref, route.path))
+        goCode(navigate, teamSlug, name, repositoryId, `commits`, route.ref, route.path)
     }
   }
 
@@ -310,12 +408,12 @@ export function RepoCodeTab({
         void navigate({ to: `/t/$teamSlug/repos/$name`, params: { teamSlug, name }, search: { tab: `branches` } })
         return
       case CODE_VIEW_EVENTS.history:
-        go(navigate, teamSlug, name, codeHref(`commits`, route.ref, context(`path`) ?? ``))
+        goCode(navigate, teamSlug, name, repositoryId, `commits`, route.ref, context(`path`) ?? ``)
         return
       case CODE_VIEW_EVENTS.mode:
         if (value === `blame`) open(`blame`, route.ref, route.path, route.selection)
         else if (value === `preview`) open(`blob`, route.ref, route.path, route.selection)
-        else if (value === `code`) go(navigate, teamSlug, name, `${codeHref(`blob`, route.ref, route.path)}${/\.(md|markdown|mdx)$/i.test(route.path) ? `?plain=1` : ``}${route.selection ? `#${route.selection}` : ``}`)
+        else if (value === `code`) goCode(navigate, teamSlug, name, repositoryId, `blob`, route.ref, route.path, route.selection, false, /\.(md|markdown|mdx)$/i.test(route.path) ? `?plain=1` : ``)
         return
       case CODE_VIEW_EVENTS.file:
         fileAction(context(`action`) ?? value ?? ``)
@@ -328,6 +426,9 @@ export function RepoCodeTab({
         if (anchor && anchor !== route.selection) open(route.kind, route.ref, route.path, anchor, true)
         return
       }
+      case CODE_VIEW_EVENTS.refSearch:
+        if (typeof event.payload?.query === `string`) refSearch.search(event.payload.query)
+        return
       case CODE_VIEW_EVENTS.gotoSearch:
         if (typeof event.payload?.query === `string`) setQuery(event.payload.query)
         return
@@ -365,10 +466,11 @@ export function RepoCommitsTab({
   phone: boolean
 }) {
   const navigate = useNavigate()
+  const refSearch = useRefSearch(repo.id)
   const [pages, setPages] = useState<{ key: string; log: CodeLog } | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const key = `${repo.id}@${ref}:${path}`
-  const ready = refs !== null && ref !== ``
+  const ready = ref !== ``
   useEffect(() => {
     if (!ready) return
     let live = true
@@ -402,14 +504,16 @@ export function RepoCommitsTab({
     phone,
     utcOffsetMinutes,
     refs,
+    refMatches: refSearch.matches,
     log,
     loadingMore,
     pending: [...(refs === null ? [`refs`] : []), ...(log === null ? [`log`] : [])],
-  }), [repo, teamSlug, ref, path, phone, utcOffsetMinutes, refs, log, loadingMore])
+  }), [repo, teamSlug, ref, path, phone, utcOffsetMinutes, refs, refSearch.matches, log, loadingMore])
   const onAction = (event: SurfaceActionEvent) => {
     const value = typeof event.payload?.value === `string` ? event.payload.value : null
-    if (event.name === CODE_VIEW_EVENTS.ref && value) go(navigate, teamSlug, name, codeHref(`commits`, value, path))
-    else if (event.name === CODE_VIEW_EVENTS.commit && typeof event.context.sha === `string`) go(navigate, teamSlug, name, codeHref(`tree`, event.context.sha, ``))
+    if (event.name === CODE_VIEW_EVENTS.ref && value) goCode(navigate, teamSlug, name, repo.id, `commits`, value, path)
+    else if (event.name === CODE_VIEW_EVENTS.commit && typeof event.context.sha === `string`) goCode(navigate, teamSlug, name, repo.id, `tree`, event.context.sha, ``)
+    else if (event.name === CODE_VIEW_EVENTS.refSearch && typeof event.payload?.query === `string`) refSearch.search(event.payload.query)
     else if (event.name === `code-more`) more()
   }
   return (

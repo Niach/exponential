@@ -1,4 +1,4 @@
-// #EXP-2225: GitHub's half of the code reads (forge.ts `refs`, `resolveRef`,
+// #EXP-2225: GitHub's half of the code reads (forge.ts `refs`, `lookupRefs`, `resolveRef`,
 // `tree`, `listPaths`, `blob`, `lastCommits`, `log`, `blame`), with the App's
 // installation token (a self-hoster's GITHUB_TOKEN as the read fallback).
 // Built by `githubForge` over its own transport (`call`, the token).
@@ -14,6 +14,8 @@ import { byCodePoint } from "@exp/ecode"
 import { CodeCache } from "@/lib/ecode/code-cache"
 import {
   CODE_BLOB_MAX_BYTES,
+  CODE_REFS_PAGE,
+  CODE_REFS_SEARCH_PAGE,
   CODE_TEXT_MAX_BYTES,
   type CodeCommit,
   type CodeEntryKind,
@@ -25,7 +27,7 @@ import { ForgeError, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
 
 export type GithubCodeReads = Pick<
   Forge,
-  `refs` | `resolveRef` | `tree` | `listPaths` | `blob` | `lastCommits` | `log` | `blame`
+  `refs` | `lookupRefs` | `resolveRef` | `tree` | `listPaths` | `blob` | `lastCommits` | `log` | `blame`
 >
 
 /** How the code reads reach GitHub (`githubForge`'s transport). */
@@ -67,12 +69,28 @@ interface GqlCommit {
   author?: GqlAuthor | null
 }
 
+type RefTarget = { __typename?: string; oid: string; target?: { oid?: string } | null } | null
+
+interface RefNode {
+  name: string
+  target: RefTarget
+}
+
 interface RefsData {
   repository: {
-    defaultBranchRef: { name: string } | null
-    branches: { nodes: Array<{ name: string; target: { oid: string } | null }>; pageInfo: { hasNextPage: boolean; endCursor: string | null } }
-    tags?: { nodes: Array<{ name: string; target: { __typename: string; oid: string; target?: { oid: string } | null } | null }> }
+    defaultBranchRef: { name: string; target: { oid: string } | null } | null
+    branches: { totalCount: number; nodes: RefNode[] }
+    tags: { totalCount: number; nodes: RefNode[] }
   } | null
+}
+
+/** A ref's target: a commit, or an annotated tag peeled one level. */
+const REF_TARGET = `target { __typename oid ... on Tag { target { oid } } }`
+
+/** The commit a ref points at (an annotated tag: its target). */
+function peeled(target: RefTarget): string | null {
+  if (!target) return null
+  return (target.__typename === `Tag` ? target.target?.oid : target.oid) ?? null
 }
 
 interface GqlAnswer<T> {
@@ -192,40 +210,73 @@ export function createGithubCodeReads(transport: GithubCodeTransport): GithubCod
       trees.clear()
     },
 
-    async refs(repo) {
+    async refs(repo, opts) {
       const { owner, name } = splitName(repo.fullName)
-      const refs: CodeRef[] = []
-      let defaultBranch: string | null = null
-      // Branches page by page (capped), tags newest first (one page).
-      let cursor: string | null = null
-      for (let page = 0; page < 10; page++) {
-        const { data, errors }: GqlAnswer<RefsData> = await gql<RefsData>(
-          repo,
-          `query($owner: String!, $name: String!, $after: String, $tags: Boolean!) { repository(owner: $owner, name: $name) {
-            defaultBranchRef { name }
-            branches: refs(refPrefix: "refs/heads/", first: 100, after: $after) { nodes { name target { oid } } pageInfo { hasNextPage endCursor } }
-            tags: refs(refPrefix: "refs/tags/", first: 100, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) @include(if: $tags) { nodes { name target { __typename oid ... on Tag { target { oid } } } } }
-          } }`,
-          { owner, name, after: cursor, tags: page === 0 }
-        )
-        if (!data?.repository) {
-          if (errors.length) gqlFailed(repo, errors)
-          throw new ForgeError(404, `${repo.fullName} is not readable`)
-        }
-        defaultBranch ??= data.repository.defaultBranchRef?.name ?? null
-        for (const node of data.repository.branches.nodes) {
-          if (node.target?.oid) refs.push({ name: node.name, kind: `branch`, sha: node.target.oid })
-        }
-        for (const node of data.repository.tags?.nodes ?? []) {
-          const sha = node.target?.__typename === `Tag` ? node.target.target?.oid : node.target?.oid
-          if (sha) refs.push({ name: node.name, kind: `tag`, sha })
-        }
-        if (!data.repository.branches.pageInfo.hasNextPage) break
-        cursor = data.repository.branches.pageInfo.endCursor
+      const query = opts?.query?.trim() || null
+      const first = query ? CODE_REFS_SEARCH_PAGE : CODE_REFS_PAGE
+      // #EXP-2236: ONE call: the first page of branches (by name) and tags
+      // (newest first), or a query's matches, with GitHub's own counts.
+      const { data, errors } = await gql<RefsData>(
+        repo,
+        `query($owner: String!, $name: String!, $q: String, $first: Int!) { repository(owner: $owner, name: $name) {
+          defaultBranchRef { name target { oid } }
+          branches: refs(refPrefix: "refs/heads/", first: $first, query: $q, orderBy: { field: ALPHABETICAL, direction: ASC }) { totalCount nodes { name target { oid } } }
+          tags: refs(refPrefix: "refs/tags/", first: $first, query: $q, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { totalCount nodes { name ${REF_TARGET} } }
+        } }`,
+        { owner, name, q: query, first }
+      )
+      if (!data?.repository) {
+        if (errors.length) gqlFailed(repo, errors)
+        throw new ForgeError(404, `${repo.fullName} is not readable`)
       }
-      const rank = (r: CodeRef) => (r.kind === `branch` ? (r.name === defaultBranch ? 0 : 1) : 2)
-      refs.sort((a, b) => rank(a) - rank(b) || (a.kind === `tag` ? 0 : byCodePoint(a.name, b.name)))
-      return { defaultBranch, refs }
+      const r = data.repository
+      const defaultBranch = r.defaultBranchRef?.name ?? null
+      const branches: CodeRef[] = []
+      for (const node of r.branches.nodes) {
+        if (node.target?.oid) branches.push({ name: node.name, kind: `branch`, sha: node.target.oid })
+      }
+      // The default branch tops the page even when its name sorts past it.
+      const head = r.defaultBranchRef
+      const at = branches.findIndex((b) => b.name === defaultBranch)
+      if (at > 0) branches.unshift(...branches.splice(at, 1))
+      else if (at < 0 && !query && head?.target?.oid) branches.unshift({ name: head.name, kind: `branch`, sha: head.target.oid })
+      const tags: CodeRef[] = []
+      for (const node of r.tags.nodes) {
+        const sha = peeled(node.target)
+        if (sha) tags.push({ name: node.name, kind: `tag`, sha })
+      }
+      return { defaultBranch, refs: [...branches, ...tags], branchCount: r.branches.totalCount, tagCount: r.tags.totalCount }
+    },
+
+    async lookupRefs(repo, names) {
+      if (names.length === 0) return []
+      const { owner, name } = splitName(repo.fullName)
+      // #EXP-2236: every name as a branch and as a tag, ONE aliased call.
+      const vars: Record<string, unknown> = { owner, name }
+      const decl: string[] = []
+      const fields: string[] = []
+      names.forEach((ref, i) => {
+        vars[`b${i}`] = `refs/heads/${ref}`
+        vars[`t${i}`] = `refs/tags/${ref}`
+        decl.push(`$b${i}: String!`, `$t${i}: String!`)
+        fields.push(`b${i}: ref(qualifiedName: $b${i}) { name ${REF_TARGET} }`, `t${i}: ref(qualifiedName: $t${i}) { name ${REF_TARGET} }`)
+      })
+      const { data, errors } = await gql<{ repository: Record<string, RefNode | null> | null }>(
+        repo,
+        `query($owner: String!, $name: String!, ${decl.join(`, `)}) { repository(owner: $owner, name: $name) { ${fields.join(` `)} } }`,
+        vars
+      )
+      if (!data?.repository) {
+        if (errors.length) gqlFailed(repo, errors)
+        throw new ForgeError(404, `${repo.fullName} is not readable`)
+      }
+      const found = data.repository
+      return names.map((ref, i) => {
+        const branch = peeled(found[`b${i}`]?.target ?? null)
+        if (branch) return { name: ref, kind: `branch` as const, sha: branch }
+        const tag = peeled(found[`t${i}`]?.target ?? null)
+        return tag ? { name: ref, kind: `tag` as const, sha: tag } : null
+      })
     },
 
     async resolveRef(repo, ref) {

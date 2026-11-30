@@ -509,8 +509,11 @@ export function createEcodeForge(host: EcodeHost): Forge {
 
     // #EXP-2226: the code reads, served from the packs by the server (no
     // device online): `forge-ecode-code.ts`.
-    async refs(repo) {
-      return code.refs(repo)
+    async refs(repo, opts) {
+      return code.refs(repo, opts)
+    },
+    async lookupRefs(repo, names) {
+      return code.lookupRefs(repo, names)
     },
     async resolveRef(repo, ref) {
       return code.resolveRef(repo, ref)

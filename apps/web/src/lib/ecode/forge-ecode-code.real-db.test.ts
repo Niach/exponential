@@ -66,6 +66,11 @@ describe.skipIf(!ready.ok)(`ecode code reads`, () => {
     const refs = await reads.refs(repo)
     expect(refs.refs.map((r) => `${r.kind}:${r.name}`)).toEqual([`branch:main`, `branch:feature`, `tag:v1`])
     expect(refs.refs[2]!.sha).toBe(git.git(`rev-parse`, `v1^{commit}`).trim())
+    expect([refs.branchCount, refs.tagCount]).toEqual([2, 1])
+    // #EXP-2236: a query's page and counts; a lookup per name.
+    const found = await reads.refs(repo, { query: `FEAT` })
+    expect([found.refs.map((r) => r.name), found.branchCount, found.tagCount]).toEqual([[`feature`], 1, 0])
+    expect((await reads.lookupRefs(repo, [`feature`, `v1`, `nope`])).map((r) => r && `${r.kind}:${r.name}`)).toEqual([`branch:feature`, `tag:v1`, null])
     expect(await reads.resolveRef(repo, `main`)).toBe(head)
     expect(await reads.resolveRef(repo, head.slice(0, 7))).toBe(head)
     expect(await reads.resolveRef(repo, `nope`)).toBeNull()

@@ -1,5 +1,5 @@
 {
- "$comment": "#EXP-2227 (#EXP-2173 Phase 3, the approved drafts of session b9f5f767 and the decisions on #EXP-2173) THE CODE TAB, THE FILE VIEW, BLAME, GO TO FILE AND THE COMMITS TAB ×4 as genUI trees, the same on every platform. The reference is apps/web/src/lib/code-view.ts (+ code-view-replay.ts; its test replays this file; regenerate after a deliberate change with `bun apps/web/scripts/bless-code-view.ts` and review the diff); desktop domain::code_view, iOS ExpCore CodeView and Android domain CodeView mirror it node for node and replay EVERY case comparing the WHOLE output. DATA = tRPC `repositories.refs / tree / blob / readme / lastCommits / log / blame / files` (lib/ecode/code-types.ts shapes, both forges) and the raw endpoint `/api/repos/:id/raw/:ref/*path` (natives make `rawUrl`/`downloadUrl` absolute before building). INPUT (`CodeViewInput`): repo {fullName, cloneUrl}, route {kind tree|blob|blame|find, ref, path ('' = root, no slashes at the ends), selection (`L16` / `L16-L22` or null), plain (a Markdown file's Code view, GitHub's `?plain=1`)}, phone, now (ISO, blame ages only), refs, folder (`tree` of the route's path on a tree route, else null), lastCommits (a tree route: the folder's; a blob/blame route: its PARENT folder's, whose entry is the file's last commit), readme (a tree route whose folder has a file entry named readme.md in any case: that blob), blob (blob/blame routes), blame (blame route), files, expanded (Tree folders the person opened), query (Go to file), commitCount (null = unknown: the button reads History), pending (names of the fields still loading; each is null). The replay builds a case's input from `world` this way (`world` case key: absent = the scenario, `empty` = no refs and no data, `github` = cloneUrl https://github.com/acme/engine.git and commitCount null). OUTPUT `screen` {title, tabs, tree}: tabs = the platform shows its repo tab switcher above the tree; false (phones: a folder, a file, Go to file) = a pushed page titled `title` with back (back = the parent folder; the root's back = the repo page's own back). SCREENS: refs pending = a Skeleton; no refs = the empty EmptyState (Copy clone URL). Root (wide): the repo Toolbar (ref Select (no label) `button` searchable, `N branches`, `N tags` ghost Buttons; trailing Go to file outline + the Clone Menu over THE one default Button) then, gap none, the commit Row card (a Skeleton while lastCommits is pending, left out when there is no commit for it; avatar, message, `fill` author · relative age, trailing short sha + History ghost Button labelled `N commits` on the root when commitCount is known) over the file Table (`header: false`, density compact, a `slot` name column of Icon + plain Text, the last commit message truncated, the age a `relativeTime` column, the WHOLE row pressable: `rowPress` → code-open {path, kind} bound to the row), then the README Card. A folder (wide): the left pane (260 wide: the ref Select `field` + a search Button, the Go to file Input (focus opens Go to file), the Tree from `files`: the open folders = every ancestor of the route's path, the folder itself on a tree route, plus `expanded`, sorted; open folders nest their children, closed ones `hasChildren`; folders first then files, code-point order; value = the route's path) beside the Breadcrumb (repo name, then each segment; select → code-open {kind dir} with the segment's path as `value`) + the copy-path icon Button, the commit Row (History), the Table with a `..` row first. Phones: the root = the Toolbar (ref Select `pill`, trailing a search icon Button + Clone Button), the compact commit Row (icon History), a divided List of Rows (icon, name, relative age as meta, a folder's chevron right; press → code-open), the README Card; a folder = the muted caption `engine / src / pack`, the commit Row, the Rows. A FILE (blob, blame): wide = the left pane beside the Breadcrumb, the file's commit Row (History) and, gap sm, the file bar Toolbar (Segmented Code | Blame, Markdown Preview | Code | Blame, none for a non-text file; the info Text `blobInfo`: `41 lines (36 loc) · 1.5 KB`; trailing Raw outline, Copy icon (text only), Download icon; each → code-file {action}) over the content; phones = the caption `<parent folder or repo name> · <info>`, a Toolbar of the Segmented with the ⋯ Menu trailing (Raw, Copy (text only), Download, `Copy link to L16-L22` or `Copy link`, History → code-file with the item's `value`) and the content (no commit Row). CONTENT: text = CodeBlock {code, title = the path (its language), header false, lineNumbers, anchors, copyable false, selection when set} (select → code-select {anchor}); blame = the same with gutter blame and `blame` entries {start, author, age (`shortAge`), message, commit (short sha), seed (author email, else the author)}; Markdown preview = Markdown in a Card (phones: bare); image = a Card holding the Image of `rawUrl` (contain, maxHeight 640); binary, LFS, too large = a Card holding an EmptyState (page) with the size and Download (binary, LFS) or View raw (too large) → code-file {action}. GO TO FILE (find; `t`): wide = the repo Toolbar, then a Card titled Go to file, described `<ref> · N files`, holding a SearchList of the paths ranked by `rankGotoPaths(files, query)` (icon file, maxRows 12, showCount, `value` = the first when the query is not blank; select → code-open {kind file}; the host ranks: `search` → code-goto-search {query} rebuilds with that query; the node carries NO `query`: the field keeps the typed text across rebuilds); phones = the SearchList alone, a pushed page; Esc and back return to where it opened. COMMITS TAB (`commitsCases`, `codeCommitsTree`; History opens it on the path): a Toolbar (the ref Select; `History for <path>` muted when a path), then the commits in day Sections `Commits on Nov 29, 2026` (the viewer's utcOffsetMinutes) of Rows (avatar, message, `fill` author · relative age, wide meta = the short sha; press → code-commit {sha} = browse the tree at that sha) and an outline Load more while `next` (code-more); none = EmptyState No commits. RULES (each mirror replays them): `parseCodeSplat` (splitCases: the longest known ref that is the splat or its prefix up to a `/`, else the first segment; empty segments dropped), `codeHref` (hrefCases, the URL after `/t/<team>/repos/<slug>/`: `tree/<ref>[/<path>]`, `blob|blame/<ref>/<path>[#L..]`, `find/<ref>`, `commits/<ref>[/<path>]`, each segment percent-encoded), `formatBytes` (bytesCases: under 1024 `N B`, else KB/MB/GB/TB 1024-based, one decimal rounded half up, `.0` dropped, 1024.0 of a unit = 1 of the next), `shortAge` (ageCases: under 60 s `now`, m, h, d under 7 days, w under 30, mo under 365, y; the future = now), `codeLoc` (locCases: lines holding anything but space, tab, CR; a trailing newline starts no line), `blobInfo` (infoCases), `rankGotoPaths` (rankCases: whitespace dropped and ASCII letters lower-cased; a path matches when the query's characters appear in it in order; tier 0 the file name starts with it, 1 the name contains it, 2 the path contains it, 3 in order only; then the shorter path in UTF-16 code units, then code-unit order; a blank query keeps the paths as given), `codeTreeOpen` + `codeTreeItems` (treeItemCases). PLATFORM (not in the tree): the tab switcher is the repo page's own (repo-page.json tabs: Code, Pull requests, Commits, Runs, Branches, Settings; on phones it scrolls sideways); URLs mirror GitHub (`/t/$teamSlug/repos/$slug/tree/$ref/$path`, `blob/…#L16-L22`, `blame/…`, `find/$ref`, `commits/$ref/$path`; ref names with `/` resolved by parseCodeSplat against `refs`; the bare repo URL = the Code tab at the default branch); keys on wide (web, desktop; never while typing): `t` Go to file, `y` the same view at the commit sha (permalink, replaces the URL), `b` Blame of the shown file, Esc closes Go to file. Events: code-ref (value = the ref: the same path at it), code-open {path, kind dir|file|submodule (submodules do nothing)} (a Breadcrumb or SearchList carries the path as `value`), code-goto, code-clone (copies cloneUrl, toast), code-branches {kind} (the Branches tab), code-history {path} (the Commits tab on the path), code-mode (value code|blame|preview: blob / blame / Markdown preview, code on Markdown = plain), code-file {action} or value raw (open rawUrl) | copy (the text) | download (downloadUrl) | link (the URL with the selection) | history, code-copy-path {path}, code-select {anchor} (the URL hash, replace), code-tree-select {id} (opens that file), code-tree-toggle {id, open} (load = open; updates `expanded`), code-commit {sha}, code-more. Feedback (feedback-states.json): skeletons while pending, a failed read = toast + its EmptyState, a missing path = `copy.notFound`.",
+ "$comment": "#EXP-2227 (#EXP-2173 Phase 3; #EXP-2236 big repos, the approved drafts of session b9f5f767 and the decisions on #EXP-2173) THE CODE TAB, THE FILE VIEW, BLAME, GO TO FILE AND THE COMMITS TAB ×4 as genUI trees, the same on every platform. The reference is apps/web/src/lib/code-view.ts (+ code-view-replay.ts; its test replays this file; regenerate after a deliberate change with `bun apps/web/scripts/bless-code-view.ts` and review the diff); desktop domain::code_view, iOS ExpCore CodeView and Android domain CodeView mirror it node for node and replay EVERY case comparing the WHOLE output. DATA = tRPC `repositories.refs / resolveSplat / tree / blob / readme / lastCommits / log / blame / files` (lib/ecode/code-types.ts shapes, both forges) and the raw endpoint `/api/repos/:id/raw/:ref/*path` (natives make `rawUrl`/`downloadUrl` absolute before building). INPUT (`CodeViewInput`): repo {fullName, cloneUrl}, route {kind tree|blob|blame|find, ref, path ('' = root, no slashes at the ends), selection (`L16` / `L16-L22` or null), plain (a Markdown file's Code view, GitHub's `?plain=1`)}, phone, now (ISO, blame ages only), refs (#EXP-2236: ONE page, the first 100 branches (the default on top) then tags, with the repo's `branchCount` and `tagCount`; never every ref), refMatches (the server's answer to the ref picker's query, `repositories.refs {query}`; null = no query), folder (`tree` of the route's path on a tree route, else null), lastCommits (a tree route: the folder's; a blob/blame route: its PARENT folder's, whose entry is the file's last commit), readme (a tree route whose folder has a file entry named readme.md in any case: that blob), blob (blob/blame routes), blame (blame route), files, expanded (Tree folders the person opened), query (Go to file), commitCount (null = unknown: the button reads History), pending (names of the fields still loading; each is null). The replay builds a case's input from `world` this way (`refMatches` = the case's own list, else null; `world` case key: absent = the scenario, `empty` = no refs, counts 0 and no data, `github` = cloneUrl https://github.com/acme/engine.git and commitCount null). OUTPUT `screen` {title, tabs, tree}: tabs = the platform shows its repo tab switcher above the tree; false (phones: a folder, a file, Go to file) = a pushed page titled `title` with back (back = the parent folder; the root's back = the repo page's own back). SCREENS: refs pending = a Skeleton; no refs = the empty EmptyState (Copy clone URL). THE REF PICKER (every Select of a ref): options = refMatches, else the refs page (branch icon `git-branch`, tag `tag`); the current ref, when not among them, first (its kind from refs or refMatches; a sha (7-64 hex) = the short sha with `hash`; else the name with `git-branch`); searchable; change → code-ref, search → code-ref-search {query} (the host asks the server and rebuilds with refMatches; blank = null). Root (wide): the repo Toolbar (ref Select (no label) `button`, `N branches`, `N tags` ghost Buttons (`branchCount`, `tagCount`, never the page's length); trailing Go to file outline + the Clone Menu over THE one default Button) then, gap none, the commit Row card (a Skeleton while lastCommits is pending, left out when there is no commit for it; avatar, message, `fill` author · relative age, trailing short sha + History ghost Button labelled `N commits` on the root when commitCount is known) over the file Table (`header: false`, density compact, a `slot` name column of Icon + plain Text, the last commit message truncated, the age a `relativeTime` column, the WHOLE row pressable: `rowPress` → code-open {path, kind} bound to the row), then the README Card. A folder (wide): the left pane (260 wide: the ref Select `field` + a search Button, the Go to file Input (focus opens Go to file), the Tree from `files`: the open folders = every ancestor of the route's path, the folder itself on a tree route, plus `expanded`, sorted; open folders nest their children, closed ones `hasChildren`; folders first then files, code-point order; value = the route's path) beside the Breadcrumb (repo name, then each segment; select → code-open {kind dir} with the segment's path as `value`) + the copy-path icon Button, the commit Row (History), the Table with a `..` row first. Phones: the root = the Toolbar (ref Select `pill`, trailing a search icon Button + Clone Button), the compact commit Row (icon History), a divided List of Rows (icon, name, relative age as meta, a folder's chevron right; press → code-open), the README Card; a folder = the muted caption `engine / src / pack`, the commit Row, the Rows. A FILE (blob, blame): wide = the left pane beside the Breadcrumb, the file's commit Row (History) and, gap sm, the file bar Toolbar (Segmented Code | Blame, Markdown Preview | Code | Blame, none for a non-text file; the info Text `blobInfo`: `41 lines (36 loc) · 1.5 KB`; trailing Raw outline, Copy icon (text only), Download icon; each → code-file {action}) over the content; phones = the caption `<parent folder or repo name> · <info>`, a Toolbar of the Segmented with the ⋯ Menu trailing (Raw, Copy (text only), Download, `Copy link to L16-L22` or `Copy link`, History → code-file with the item's `value`) and the content (no commit Row). CONTENT: text = CodeBlock {code, title = the path (its language), header false, lineNumbers, anchors, copyable false, selection when set} (select → code-select {anchor}); blame = the same with gutter blame and `blame` entries {start, author, age (`shortAge`), message, commit (short sha), seed (author email, else the author)}; Markdown preview = Markdown in a Card (phones: bare); image = a Card holding the Image of `rawUrl` (contain, maxHeight 640); binary, LFS, too large = a Card holding an EmptyState (page) with the size and Download (binary, LFS) or View raw (too large) → code-file {action}. GO TO FILE (find; `t`): wide = the repo Toolbar, then a Card titled Go to file, described `<ref> · N files`, holding a SearchList of the paths ranked by `rankGotoPaths(files, query)` (icon file, maxRows 12, showCount, `value` = the first when the query is not blank; select → code-open {kind file}; the host ranks: `search` → code-goto-search {query} rebuilds with that query; the node carries NO `query`: the field keeps the typed text across rebuilds); phones = the SearchList alone, a pushed page; Esc and back return to where it opened. COMMITS TAB (`commitsCases`, `codeCommitsTree`; History opens it on the path): a Toolbar (the ref Select; `History for <path>` muted when a path), then the commits in day Sections `Commits on Nov 29, 2026` (the viewer's utcOffsetMinutes) of Rows (avatar, message, `fill` author · relative age, wide meta = the short sha; press → code-commit {sha} = browse the tree at that sha) and an outline Load more while `next` (code-more); none = EmptyState No commits. RULES (each mirror replays them): `codeSplatCandidates` (candidateCases: every prefix of the splat ending at a segment end, longest first, at most the 16 shortest; empty segments dropped), `parseCodeSplat` (splitCases: the longest known ref that is the splat or its prefix up to a `/`, else the first segment; empty segments dropped; #EXP-2236: `refs` = the candidates the server found real, `repositories.resolveSplat` checks them on the forge in one call, each cached 30 s: no full ref list), `codeHref` (hrefCases, the URL after `/t/<team>/repos/<slug>/`: `tree/<ref>[/<path>]`, `blob|blame/<ref>/<path>[#L..]`, `find/<ref>`, `commits/<ref>[/<path>]`, each segment percent-encoded), `formatBytes` (bytesCases: under 1024 `N B`, else KB/MB/GB/TB 1024-based, one decimal rounded half up, `.0` dropped, 1024.0 of a unit = 1 of the next), `shortAge` (ageCases: under 60 s `now`, m, h, d under 7 days, w under 30, mo under 365, y; the future = now), `codeLoc` (locCases: lines holding anything but space, tab, CR; a trailing newline starts no line), `blobInfo` (infoCases), `rankGotoPaths` (rankCases: whitespace dropped and ASCII letters lower-cased; a path matches when the query's characters appear in it in order; tier 0 the file name starts with it, 1 the name contains it, 2 the path contains it, 3 in order only; then the shorter path in UTF-16 code units, then code-unit order; a blank query keeps the paths as given), `codeTreeOpen` + `codeTreeItems` (treeItemCases). PLATFORM (not in the tree): the tab switcher is the repo page's own (repo-page.json tabs: Code, Pull requests, Commits, Runs, Branches, Settings; on phones it scrolls sideways); URLs mirror GitHub (`/t/$teamSlug/repos/$slug/tree/$ref/$path`, `blob/…#L16-L22`, `blame/…`, `find/$ref`, `commits/$ref/$path`; ref names with `/` resolved by the server (resolveSplat; a URL the app opened itself keeps its ref); the bare repo URL = the Code tab at the default branch); keys on wide (web, desktop; never while typing): `t` Go to file, `y` the same view at the commit sha (permalink, replaces the URL), `b` Blame of the shown file, Esc closes Go to file. Events: code-ref (value = the ref: the same path at it), code-ref-search {query}, code-open {path, kind dir|file|submodule (submodules do nothing)} (a Breadcrumb or SearchList carries the path as `value`), code-goto, code-clone (copies cloneUrl, toast), code-branches {kind} (the Branches tab), code-history {path} (the Commits tab on the path), code-mode (value code|blame|preview: blob / blame / Markdown preview, code on Markdown = plain), code-file {action} or value raw (open rawUrl) | copy (the text) | download (downloadUrl) | link (the URL with the selection) | history, code-copy-path {path}, code-select {anchor} (the URL hash, replace), code-tree-select {id} (opens that file), code-tree-toggle {id, open} (load = open; updates `expanded`), code-commit {sha}, code-more. Feedback (feedback-states.json): skeletons while pending, a failed read = toast + its EmptyState, a missing path = `copy.notFound`.",
  "copy": {
   "ref": "Branch or tag",
   "clone": "Clone",
@@ -89,7 +89,9 @@
      "kind": "tag",
      "sha": "c333333333333333333333333333333333333333"
     }
-   ]
+   ],
+   "branchCount": 1823,
+   "tagCount": 1184
   },
   "commitCount": 1284,
   "folders": {
@@ -831,6 +833,73 @@
     "ref": "",
     "path": ""
    }
+  },
+  {
+   "splat": "shepherd/phones-121/src/pack",
+   "refs": [
+    "shepherd/phones-121"
+   ],
+   "expected": {
+    "ref": "shepherd/phones-121",
+    "path": "src/pack"
+   }
+  },
+  {
+   "splat": "shepherd/phones-121",
+   "refs": [],
+   "expected": {
+    "ref": "shepherd",
+    "path": "phones-121"
+   }
+  }
+ ],
+ "candidateCases": [
+  {
+   "splat": "shepherd/phones-121/src/pack",
+   "expected": [
+    "shepherd/phones-121/src/pack",
+    "shepherd/phones-121/src",
+    "shepherd/phones-121",
+    "shepherd"
+   ]
+  },
+  {
+   "splat": "main",
+   "expected": [
+    "main"
+   ]
+  },
+  {
+   "splat": "main//src//",
+   "expected": [
+    "main/src",
+    "main"
+   ]
+  },
+  {
+   "splat": "",
+   "expected": []
+  },
+  {
+   "splat": "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s",
+   "expected": [
+    "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p",
+    "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o",
+    "a/b/c/d/e/f/g/h/i/j/k/l/m/n",
+    "a/b/c/d/e/f/g/h/i/j/k/l/m",
+    "a/b/c/d/e/f/g/h/i/j/k/l",
+    "a/b/c/d/e/f/g/h/i/j/k",
+    "a/b/c/d/e/f/g/h/i/j",
+    "a/b/c/d/e/f/g/h/i",
+    "a/b/c/d/e/f/g/h",
+    "a/b/c/d/e/f/g",
+    "a/b/c/d/e/f",
+    "a/b/c/d/e",
+    "a/b/c/d",
+    "a/b/c",
+    "a/b",
+    "a"
+   ]
   }
  ],
  "hrefCases": [
@@ -1396,6 +1465,11 @@
            "event": {
             "name": "code-ref"
            }
+          },
+          "search": {
+           "event": {
+            "name": "code-ref-search"
+           }
           }
          }
         },
@@ -1403,7 +1477,7 @@
          "id": "code-branches",
          "component": "Button",
          "props": {
-          "label": "4 branches",
+          "label": "1,823 branches",
           "icon": "git-branch",
           "variant": "ghost",
           "size": "sm"
@@ -1423,7 +1497,7 @@
          "id": "code-tags",
          "component": "Button",
          "props": {
-          "label": "1 tag",
+          "label": "1,184 tags",
           "icon": "tag",
           "variant": "ghost",
           "size": "sm"
@@ -1868,6 +1942,11 @@
                 "change": {
                  "event": {
                   "name": "code-ref"
+                 }
+                },
+                "search": {
+                 "event": {
+                  "name": "code-ref-search"
                  }
                 }
                }
@@ -2441,6 +2520,11 @@
                 "change": {
                  "event": {
                   "name": "code-ref"
+                 }
+                },
+                "search": {
+                 "event": {
+                  "name": "code-ref-search"
                  }
                 }
                }
@@ -3021,6 +3105,11 @@
                 "change": {
                  "event": {
                   "name": "code-ref"
+                 }
+                },
+                "search": {
+                 "event": {
+                  "name": "code-ref-search"
                  }
                 }
                }
@@ -3668,6 +3757,11 @@
                  "event": {
                   "name": "code-ref"
                  }
+                },
+                "search": {
+                 "event": {
+                  "name": "code-ref-search"
+                 }
                 }
                }
               }
@@ -4184,6 +4278,11 @@
                  "event": {
                   "name": "code-ref"
                  }
+                },
+                "search": {
+                 "event": {
+                  "name": "code-ref-search"
+                 }
                 }
                }
               }
@@ -4672,6 +4771,11 @@
            "event": {
             "name": "code-ref"
            }
+          },
+          "search": {
+           "event": {
+            "name": "code-ref-search"
+           }
           }
          }
         },
@@ -4679,7 +4783,7 @@
          "id": "code-branches",
          "component": "Button",
          "props": {
-          "label": "4 branches",
+          "label": "1,823 branches",
           "icon": "git-branch",
           "variant": "ghost",
           "size": "sm"
@@ -4699,7 +4803,7 @@
          "id": "code-tags",
          "component": "Button",
          "props": {
-          "label": "1 tag",
+          "label": "1,184 tags",
           "icon": "tag",
           "variant": "ghost",
           "size": "sm"
@@ -4953,6 +5057,11 @@
                 "change": {
                  "event": {
                   "name": "code-ref"
+                 }
+                },
+                "search": {
+                 "event": {
+                  "name": "code-ref-search"
                  }
                 }
                }
@@ -5443,6 +5552,11 @@
                 "change": {
                  "event": {
                   "name": "code-ref"
+                 }
+                },
+                "search": {
+                 "event": {
+                  "name": "code-ref-search"
                  }
                 }
                }
@@ -5943,6 +6057,11 @@
                  "event": {
                   "name": "code-ref"
                  }
+                },
+                "search": {
+                 "event": {
+                  "name": "code-ref-search"
+                 }
                 }
                }
               }
@@ -6442,6 +6561,11 @@
                  "event": {
                   "name": "code-ref"
                  }
+                },
+                "search": {
+                 "event": {
+                  "name": "code-ref-search"
+                 }
                 }
                }
               }
@@ -6911,6 +7035,11 @@
            "event": {
             "name": "code-ref"
            }
+          },
+          "search": {
+           "event": {
+            "name": "code-ref-search"
+           }
           }
          }
         },
@@ -6918,7 +7047,7 @@
          "id": "code-branches",
          "component": "Button",
          "props": {
-          "label": "4 branches",
+          "label": "1,823 branches",
           "icon": "git-branch",
           "variant": "ghost",
           "size": "sm"
@@ -6938,7 +7067,7 @@
          "id": "code-tags",
          "component": "Button",
          "props": {
-          "label": "1 tag",
+          "label": "1,184 tags",
           "icon": "tag",
           "variant": "ghost",
           "size": "sm"
@@ -7137,6 +7266,11 @@
                 "change": {
                  "event": {
                   "name": "code-ref"
+                 }
+                },
+                "search": {
+                 "event": {
+                  "name": "code-ref-search"
                  }
                 }
                }
@@ -7389,6 +7523,11 @@
                 "change": {
                  "event": {
                   "name": "code-ref"
+                 }
+                },
+                "search": {
+                 "event": {
+                  "name": "code-ref-search"
                  }
                 }
                }
@@ -7712,6 +7851,11 @@
            "event": {
             "name": "code-ref"
            }
+          },
+          "search": {
+           "event": {
+            "name": "code-ref-search"
+           }
           }
          }
         },
@@ -7719,7 +7863,7 @@
          "id": "code-branches",
          "component": "Button",
          "props": {
-          "label": "4 branches",
+          "label": "1,823 branches",
           "icon": "git-branch",
           "variant": "ghost",
           "size": "sm"
@@ -7739,7 +7883,7 @@
          "id": "code-tags",
          "component": "Button",
          "props": {
-          "label": "1 tag",
+          "label": "1,184 tags",
           "icon": "tag",
           "variant": "ghost",
           "size": "sm"
@@ -8149,6 +8293,11 @@
           "change": {
            "event": {
             "name": "code-ref"
+           }
+          },
+          "search": {
+           "event": {
+            "name": "code-ref-search"
            }
           }
          }
@@ -10015,6 +10164,11 @@
            "event": {
             "name": "code-ref"
            }
+          },
+          "search": {
+           "event": {
+            "name": "code-ref-search"
+           }
           }
          }
         }
@@ -10266,6 +10420,11 @@
           "change": {
            "event": {
             "name": "code-ref"
+           }
+          },
+          "search": {
+           "event": {
+            "name": "code-ref-search"
            }
           }
          }
@@ -10775,6 +10934,11 @@
                 "change": {
                  "event": {
                   "name": "code-ref"
+                 }
+                },
+                "search": {
+                 "event": {
+                  "name": "code-ref-search"
                  }
                 }
                }
@@ -11373,6 +11537,11 @@
            "event": {
             "name": "code-ref"
            }
+          },
+          "search": {
+           "event": {
+            "name": "code-ref-search"
+           }
           }
          }
         },
@@ -11380,7 +11549,7 @@
          "id": "code-branches",
          "component": "Button",
          "props": {
-          "label": "4 branches",
+          "label": "1,823 branches",
           "icon": "git-branch",
           "variant": "ghost",
           "size": "sm"
@@ -11400,7 +11569,7 @@
          "id": "code-tags",
          "component": "Button",
          "props": {
-          "label": "1 tag",
+          "label": "1,184 tags",
           "icon": "tag",
           "variant": "ghost",
           "size": "sm"
@@ -11811,6 +11980,11 @@
            "event": {
             "name": "code-ref"
            }
+          },
+          "search": {
+           "event": {
+            "name": "code-ref-search"
+           }
           }
          }
         },
@@ -11818,7 +11992,7 @@
          "id": "code-branches",
          "component": "Button",
          "props": {
-          "label": "4 branches",
+          "label": "1,823 branches",
           "icon": "git-branch",
           "variant": "ghost",
           "size": "sm"
@@ -11838,7 +12012,7 @@
          "id": "code-tags",
          "component": "Button",
          "props": {
-          "label": "1 tag",
+          "label": "1,184 tags",
           "icon": "tag",
           "variant": "ghost",
           "size": "sm"
@@ -12068,6 +12242,1876 @@
      ]
     }
    }
+  },
+  {
+   "name": "wide, ref picker searching",
+   "phone": false,
+   "route": {
+    "kind": "tree",
+    "ref": "main",
+    "path": "",
+    "selection": null,
+    "plain": false
+   },
+   "refMatches": [
+    {
+     "name": "shepherd/phones-121",
+     "kind": "branch",
+     "sha": "d777777777777777777777777777777777777777"
+    },
+    {
+     "name": "shepherd/phones-12",
+     "kind": "branch",
+     "sha": "d888888888888888888888888888888888888888"
+    },
+    {
+     "name": "shepherd-v1",
+     "kind": "tag",
+     "sha": "d999999999999999999999999999999999999999"
+    }
+   ],
+   "screen": {
+    "title": "acme/engine",
+    "tabs": true,
+    "tree": {
+     "id": "code",
+     "component": "Stack",
+     "props": {
+      "direction": "vertical",
+      "gap": "md",
+      "align": "stretch"
+     },
+     "children": [
+      {
+       "id": "code-toolbar",
+       "component": "Toolbar",
+       "children": [
+        {
+         "id": "code-ref",
+         "component": "Select",
+         "props": {
+          "name": "ref",
+          "options": [
+           {
+            "label": "main",
+            "value": "main",
+            "icon": "git-branch"
+           },
+           {
+            "label": "shepherd/phones-121",
+            "value": "shepherd/phones-121",
+            "icon": "git-branch"
+           },
+           {
+            "label": "shepherd/phones-12",
+            "value": "shepherd/phones-12",
+            "icon": "git-branch"
+           },
+           {
+            "label": "shepherd-v1",
+            "value": "shepherd-v1",
+            "icon": "tag"
+           }
+          ],
+          "value": "main",
+          "triggerVariant": "button",
+          "triggerIcon": true,
+          "searchable": true
+         },
+         "on": {
+          "change": {
+           "event": {
+            "name": "code-ref"
+           }
+          },
+          "search": {
+           "event": {
+            "name": "code-ref-search"
+           }
+          }
+         }
+        },
+        {
+         "id": "code-branches",
+         "component": "Button",
+         "props": {
+          "label": "1,823 branches",
+          "icon": "git-branch",
+          "variant": "ghost",
+          "size": "sm"
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-branches",
+            "context": {
+             "kind": "branch"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-tags",
+         "component": "Button",
+         "props": {
+          "label": "1,184 tags",
+          "icon": "tag",
+          "variant": "ghost",
+          "size": "sm"
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-branches",
+            "context": {
+             "kind": "tag"
+            }
+           }
+          }
+         }
+        }
+       ],
+       "slots": {
+        "trailing": {
+         "id": "code-toolbar.end",
+         "component": "Stack",
+         "props": {
+          "direction": "horizontal",
+          "gap": "sm",
+          "align": "center"
+         },
+         "children": [
+          {
+           "id": "code-goto",
+           "component": "Button",
+           "props": {
+            "label": "Go to file",
+            "icon": "search",
+            "variant": "outline",
+            "size": "sm"
+           },
+           "on": {
+            "press": {
+             "event": {
+              "name": "code-goto"
+             }
+            }
+           }
+          },
+          {
+           "id": "code-clone",
+           "component": "Menu",
+           "props": {
+            "label": "Clone",
+            "icon": "code",
+            "items": [
+             {
+              "label": "Copy exp://acme/engine",
+              "value": "copy",
+              "icon": "copy"
+             }
+            ]
+           },
+           "on": {
+            "select": {
+             "event": {
+              "name": "code-clone"
+             }
+            }
+           },
+           "children": [
+            {
+             "id": "code-clone.button",
+             "component": "Button",
+             "props": {
+              "label": "Clone",
+              "icon": "code",
+              "size": "sm"
+             }
+            }
+           ]
+          }
+         ]
+        }
+       }
+      },
+      {
+       "id": "code-listing",
+       "component": "Stack",
+       "props": {
+        "direction": "vertical",
+        "gap": "none",
+        "align": "stretch"
+       },
+       "children": [
+        {
+         "id": "code-commit",
+         "component": "Row",
+         "props": {
+          "title": "Pack reader: range reads over the cache",
+          "subtitle": {
+           "@call": "fill",
+           "args": {
+            "template": "{author} · {age}",
+            "params": {
+             "author": "Alex Chen",
+             "age": {
+              "@call": "formatRelativeTime",
+              "args": {
+               "value": "2026-11-29T10:00:00.000Z"
+              }
+             }
+            }
+           }
+          },
+          "surface": "card"
+         },
+         "slots": {
+          "leading": {
+           "id": "code-commit.avatar",
+           "component": "Avatar",
+           "props": {
+            "name": "Alex Chen",
+            "seed": "alex@acme.dev",
+            "size": "sm"
+           }
+          },
+          "trailing": {
+           "id": "code-commit.trailing",
+           "component": "Stack",
+           "props": {
+            "direction": "horizontal",
+            "gap": "sm",
+            "align": "center"
+           },
+           "children": [
+            {
+             "id": "code-commit.sha",
+             "component": "Text",
+             "props": {
+              "text": "3db841e",
+              "variant": "code"
+             }
+            },
+            {
+             "id": "code-commit.history",
+             "component": "Button",
+             "props": {
+              "label": "1,284 commits",
+              "icon": "history",
+              "variant": "ghost",
+              "size": "sm"
+             },
+             "on": {
+              "press": {
+               "event": {
+                "name": "code-history",
+                "context": {
+                 "path": ""
+                }
+               }
+              }
+             }
+            }
+           ]
+          }
+         }
+        },
+        {
+         "id": "code-files",
+         "component": "Table",
+         "props": {
+          "columns": [
+           {
+            "key": "name",
+            "label": "Name",
+            "type": "slot",
+            "slot": "name"
+           },
+           {
+            "key": "message",
+            "label": "Last commit message",
+            "truncate": true
+           },
+           {
+            "key": "age",
+            "label": "Last commit date",
+            "type": "relativeTime",
+            "align": "end",
+            "width": 140
+           }
+          ],
+          "rows": [
+           {
+            "id": ".github",
+            "name": ".github",
+            "kind": "dir",
+            "icon": "folder",
+            "message": "CI: cache the cargo registry",
+            "age": "2026-11-26T09:00:00.000Z"
+           },
+           {
+            "id": "crates",
+            "name": "crates",
+            "kind": "dir",
+            "icon": "folder",
+            "message": "Pack reader: range reads over the cache",
+            "age": "2026-11-29T10:00:00.000Z"
+           },
+           {
+            "id": "docs",
+            "name": "docs",
+            "kind": "dir",
+            "icon": "folder",
+            "message": "Document exp:// remotes",
+            "age": "2026-11-28T08:00:00.000Z"
+           },
+           {
+            "id": "scripts",
+            "name": "scripts",
+            "kind": "dir",
+            "icon": "folder",
+            "message": "Release script signs the tarball",
+            "age": "2026-11-20T08:00:00.000Z"
+           },
+           {
+            "id": "src",
+            "name": "src",
+            "kind": "dir",
+            "icon": "folder",
+            "message": "Pack reader: range reads over the cache",
+            "age": "2026-11-29T10:00:00.000Z"
+           },
+           {
+            "id": ".gitignore",
+            "name": ".gitignore",
+            "kind": "file",
+            "icon": "file",
+            "message": "Initial import",
+            "age": "2026-03-29T08:00:00.000Z"
+           },
+           {
+            "id": "Cargo.lock",
+            "name": "Cargo.lock",
+            "kind": "file",
+            "icon": "file",
+            "message": "Bump gix to 0.72",
+            "age": "2026-11-24T08:00:00.000Z"
+           },
+           {
+            "id": "Cargo.toml",
+            "name": "Cargo.toml",
+            "kind": "file",
+            "icon": "file",
+            "message": "Bump gix to 0.72",
+            "age": "2026-11-24T08:00:00.000Z"
+           },
+           {
+            "id": "LICENSE",
+            "name": "LICENSE",
+            "kind": "file",
+            "icon": "file",
+            "message": "Initial import",
+            "age": "2026-03-29T08:00:00.000Z"
+           },
+           {
+            "id": "README.md",
+            "name": "README.md",
+            "kind": "file",
+            "icon": "file",
+            "message": "README: hosting and mirrors",
+            "age": "2026-11-25T08:00:00.000Z"
+           }
+          ],
+          "header": false,
+          "density": "compact"
+         },
+         "slots": {
+          "name": {
+           "id": "code-files.name",
+           "component": "Stack",
+           "props": {
+            "direction": "horizontal",
+            "gap": "sm",
+            "align": "center"
+           },
+           "children": [
+            {
+             "id": "code-files.icon",
+             "component": "Icon",
+             "props": {
+              "name": {
+               "@path": "icon"
+              },
+              "size": "sm",
+              "tone": "neutral"
+             }
+            },
+            {
+             "id": "code-files.label",
+             "component": "Text",
+             "props": {
+              "text": {
+               "@path": "name"
+              }
+             }
+            }
+           ]
+          }
+         },
+         "on": {
+          "rowPress": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": {
+              "@path": "id"
+             },
+             "kind": {
+              "@path": "kind"
+             }
+            }
+           }
+          }
+         }
+        }
+       ]
+      },
+      {
+       "id": "code-readme",
+       "component": "Card",
+       "props": {
+        "title": "README.md"
+       },
+       "children": [
+        {
+         "id": "code-readme.text",
+         "component": "Markdown",
+         "props": {
+          "text": "# engine\n\nPack reader, mirror and merge-train helpers for Exponential's hosted git (`exp://`).\n\n## Getting started\n\n```bash\ngit clone exp://acme/engine\ncargo test --workspace\n```\n\n## Layout\n\n| Folder | What lives there |\n| --- | --- |\n| `crates/` | The Rust pack reader and the mirror |\n| `src/` | The TypeScript twin the web server runs |\n| `docs/` | Hosting, mirrors and the merge train |\n\n- Every object is hash-checked on read.\n- Mirrors push on every ref change."
+         }
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "phone, ref picker searching",
+   "phone": true,
+   "route": {
+    "kind": "tree",
+    "ref": "main",
+    "path": "",
+    "selection": null,
+    "plain": false
+   },
+   "refMatches": [
+    {
+     "name": "shepherd/phones-121",
+     "kind": "branch",
+     "sha": "d777777777777777777777777777777777777777"
+    },
+    {
+     "name": "shepherd/phones-12",
+     "kind": "branch",
+     "sha": "d888888888888888888888888888888888888888"
+    },
+    {
+     "name": "shepherd-v1",
+     "kind": "tag",
+     "sha": "d999999999999999999999999999999999999999"
+    }
+   ],
+   "screen": {
+    "title": "acme/engine",
+    "tabs": true,
+    "tree": {
+     "id": "code",
+     "component": "Stack",
+     "props": {
+      "direction": "vertical",
+      "gap": "md",
+      "align": "stretch"
+     },
+     "children": [
+      {
+       "id": "code-toolbar",
+       "component": "Toolbar",
+       "children": [
+        {
+         "id": "code-ref",
+         "component": "Select",
+         "props": {
+          "name": "ref",
+          "options": [
+           {
+            "label": "main",
+            "value": "main",
+            "icon": "git-branch"
+           },
+           {
+            "label": "shepherd/phones-121",
+            "value": "shepherd/phones-121",
+            "icon": "git-branch"
+           },
+           {
+            "label": "shepherd/phones-12",
+            "value": "shepherd/phones-12",
+            "icon": "git-branch"
+           },
+           {
+            "label": "shepherd-v1",
+            "value": "shepherd-v1",
+            "icon": "tag"
+           }
+          ],
+          "value": "main",
+          "triggerVariant": "pill",
+          "triggerIcon": true,
+          "searchable": true
+         },
+         "on": {
+          "change": {
+           "event": {
+            "name": "code-ref"
+           }
+          },
+          "search": {
+           "event": {
+            "name": "code-ref-search"
+           }
+          }
+         }
+        }
+       ],
+       "slots": {
+        "trailing": {
+         "id": "code-toolbar.end",
+         "component": "Stack",
+         "props": {
+          "direction": "horizontal",
+          "gap": "xs",
+          "align": "center"
+         },
+         "children": [
+          {
+           "id": "code-goto",
+           "component": "Button",
+           "props": {
+            "icon": "search",
+            "variant": "outline",
+            "size": "icon"
+           },
+           "on": {
+            "press": {
+             "event": {
+              "name": "code-goto"
+             }
+            }
+           }
+          },
+          {
+           "id": "code-clone",
+           "component": "Button",
+           "props": {
+            "label": "Clone",
+            "icon": "code",
+            "size": "sm"
+           },
+           "on": {
+            "press": {
+             "event": {
+              "name": "code-clone"
+             }
+            }
+           }
+          }
+         ]
+        }
+       }
+      },
+      {
+       "id": "code-commit",
+       "component": "Row",
+       "props": {
+        "title": "Pack reader: range reads over the cache",
+        "subtitle": {
+         "@call": "fill",
+         "args": {
+          "template": "{author} · {age}",
+          "params": {
+           "author": "Alex Chen",
+           "age": {
+            "@call": "formatRelativeTime",
+            "args": {
+             "value": "2026-11-29T10:00:00.000Z"
+            }
+           }
+          }
+         }
+        },
+        "surface": "card"
+       },
+       "slots": {
+        "leading": {
+         "id": "code-commit.avatar",
+         "component": "Avatar",
+         "props": {
+          "name": "Alex Chen",
+          "seed": "alex@acme.dev",
+          "size": "sm"
+         }
+        },
+        "trailing": {
+         "id": "code-commit.history",
+         "component": "Button",
+         "props": {
+          "icon": "history",
+          "variant": "ghost",
+          "size": "icon"
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-history",
+            "context": {
+             "path": ""
+            }
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "code-files",
+       "component": "List",
+       "props": {
+        "divided": true
+       },
+       "children": [
+        {
+         "id": "code-files..github",
+         "component": "Row",
+         "props": {
+          "title": ".github",
+          "icon": "folder",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-26T09:00:00.000Z"
+           }
+          },
+          "chevron": "right",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": ".github",
+             "kind": "dir"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.crates",
+         "component": "Row",
+         "props": {
+          "title": "crates",
+          "icon": "folder",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-29T10:00:00.000Z"
+           }
+          },
+          "chevron": "right",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "crates",
+             "kind": "dir"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.docs",
+         "component": "Row",
+         "props": {
+          "title": "docs",
+          "icon": "folder",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-28T08:00:00.000Z"
+           }
+          },
+          "chevron": "right",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "docs",
+             "kind": "dir"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.scripts",
+         "component": "Row",
+         "props": {
+          "title": "scripts",
+          "icon": "folder",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-20T08:00:00.000Z"
+           }
+          },
+          "chevron": "right",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "scripts",
+             "kind": "dir"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.src",
+         "component": "Row",
+         "props": {
+          "title": "src",
+          "icon": "folder",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-29T10:00:00.000Z"
+           }
+          },
+          "chevron": "right",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "src",
+             "kind": "dir"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files..gitignore",
+         "component": "Row",
+         "props": {
+          "title": ".gitignore",
+          "icon": "file",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-03-29T08:00:00.000Z"
+           }
+          },
+          "chevron": "none",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": ".gitignore",
+             "kind": "file"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.Cargo.lock",
+         "component": "Row",
+         "props": {
+          "title": "Cargo.lock",
+          "icon": "file",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-24T08:00:00.000Z"
+           }
+          },
+          "chevron": "none",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "Cargo.lock",
+             "kind": "file"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.Cargo.toml",
+         "component": "Row",
+         "props": {
+          "title": "Cargo.toml",
+          "icon": "file",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-24T08:00:00.000Z"
+           }
+          },
+          "chevron": "none",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "Cargo.toml",
+             "kind": "file"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.LICENSE",
+         "component": "Row",
+         "props": {
+          "title": "LICENSE",
+          "icon": "file",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-03-29T08:00:00.000Z"
+           }
+          },
+          "chevron": "none",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "LICENSE",
+             "kind": "file"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.README.md",
+         "component": "Row",
+         "props": {
+          "title": "README.md",
+          "icon": "file",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-25T08:00:00.000Z"
+           }
+          },
+          "chevron": "none",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "README.md",
+             "kind": "file"
+            }
+           }
+          }
+         }
+        }
+       ]
+      },
+      {
+       "id": "code-readme",
+       "component": "Card",
+       "props": {
+        "title": "README.md"
+       },
+       "children": [
+        {
+         "id": "code-readme.text",
+         "component": "Markdown",
+         "props": {
+          "text": "# engine\n\nPack reader, mirror and merge-train helpers for Exponential's hosted git (`exp://`).\n\n## Getting started\n\n```bash\ngit clone exp://acme/engine\ncargo test --workspace\n```\n\n## Layout\n\n| Folder | What lives there |\n| --- | --- |\n| `crates/` | The Rust pack reader and the mirror |\n| `src/` | The TypeScript twin the web server runs |\n| `docs/` | Hosting, mirrors and the merge train |\n\n- Every object is hash-checked on read.\n- Mirrors push on every ref change."
+         }
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "wide, a slash branch past the first page",
+   "phone": false,
+   "route": {
+    "kind": "tree",
+    "ref": "shepherd/phones-121",
+    "path": "",
+    "selection": null,
+    "plain": false
+   },
+   "screen": {
+    "title": "acme/engine",
+    "tabs": true,
+    "tree": {
+     "id": "code",
+     "component": "Stack",
+     "props": {
+      "direction": "vertical",
+      "gap": "md",
+      "align": "stretch"
+     },
+     "children": [
+      {
+       "id": "code-toolbar",
+       "component": "Toolbar",
+       "children": [
+        {
+         "id": "code-ref",
+         "component": "Select",
+         "props": {
+          "name": "ref",
+          "options": [
+           {
+            "label": "shepherd/phones-121",
+            "value": "shepherd/phones-121",
+            "icon": "git-branch"
+           },
+           {
+            "label": "main",
+            "value": "main",
+            "icon": "git-branch"
+           },
+           {
+            "label": "exp/APP-31",
+            "value": "exp/APP-31",
+            "icon": "git-branch"
+           },
+           {
+            "label": "release/0.4",
+            "value": "release/0.4",
+            "icon": "git-branch"
+           },
+           {
+            "label": "wip",
+            "value": "wip",
+            "icon": "git-branch"
+           },
+           {
+            "label": "v0.4.0",
+            "value": "v0.4.0",
+            "icon": "tag"
+           }
+          ],
+          "value": "shepherd/phones-121",
+          "triggerVariant": "button",
+          "triggerIcon": true,
+          "searchable": true
+         },
+         "on": {
+          "change": {
+           "event": {
+            "name": "code-ref"
+           }
+          },
+          "search": {
+           "event": {
+            "name": "code-ref-search"
+           }
+          }
+         }
+        },
+        {
+         "id": "code-branches",
+         "component": "Button",
+         "props": {
+          "label": "1,823 branches",
+          "icon": "git-branch",
+          "variant": "ghost",
+          "size": "sm"
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-branches",
+            "context": {
+             "kind": "branch"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-tags",
+         "component": "Button",
+         "props": {
+          "label": "1,184 tags",
+          "icon": "tag",
+          "variant": "ghost",
+          "size": "sm"
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-branches",
+            "context": {
+             "kind": "tag"
+            }
+           }
+          }
+         }
+        }
+       ],
+       "slots": {
+        "trailing": {
+         "id": "code-toolbar.end",
+         "component": "Stack",
+         "props": {
+          "direction": "horizontal",
+          "gap": "sm",
+          "align": "center"
+         },
+         "children": [
+          {
+           "id": "code-goto",
+           "component": "Button",
+           "props": {
+            "label": "Go to file",
+            "icon": "search",
+            "variant": "outline",
+            "size": "sm"
+           },
+           "on": {
+            "press": {
+             "event": {
+              "name": "code-goto"
+             }
+            }
+           }
+          },
+          {
+           "id": "code-clone",
+           "component": "Menu",
+           "props": {
+            "label": "Clone",
+            "icon": "code",
+            "items": [
+             {
+              "label": "Copy exp://acme/engine",
+              "value": "copy",
+              "icon": "copy"
+             }
+            ]
+           },
+           "on": {
+            "select": {
+             "event": {
+              "name": "code-clone"
+             }
+            }
+           },
+           "children": [
+            {
+             "id": "code-clone.button",
+             "component": "Button",
+             "props": {
+              "label": "Clone",
+              "icon": "code",
+              "size": "sm"
+             }
+            }
+           ]
+          }
+         ]
+        }
+       }
+      },
+      {
+       "id": "code-listing",
+       "component": "Stack",
+       "props": {
+        "direction": "vertical",
+        "gap": "none",
+        "align": "stretch"
+       },
+       "children": [
+        {
+         "id": "code-commit",
+         "component": "Row",
+         "props": {
+          "title": "Pack reader: range reads over the cache",
+          "subtitle": {
+           "@call": "fill",
+           "args": {
+            "template": "{author} · {age}",
+            "params": {
+             "author": "Alex Chen",
+             "age": {
+              "@call": "formatRelativeTime",
+              "args": {
+               "value": "2026-11-29T10:00:00.000Z"
+              }
+             }
+            }
+           }
+          },
+          "surface": "card"
+         },
+         "slots": {
+          "leading": {
+           "id": "code-commit.avatar",
+           "component": "Avatar",
+           "props": {
+            "name": "Alex Chen",
+            "seed": "alex@acme.dev",
+            "size": "sm"
+           }
+          },
+          "trailing": {
+           "id": "code-commit.trailing",
+           "component": "Stack",
+           "props": {
+            "direction": "horizontal",
+            "gap": "sm",
+            "align": "center"
+           },
+           "children": [
+            {
+             "id": "code-commit.sha",
+             "component": "Text",
+             "props": {
+              "text": "3db841e",
+              "variant": "code"
+             }
+            },
+            {
+             "id": "code-commit.history",
+             "component": "Button",
+             "props": {
+              "label": "1,284 commits",
+              "icon": "history",
+              "variant": "ghost",
+              "size": "sm"
+             },
+             "on": {
+              "press": {
+               "event": {
+                "name": "code-history",
+                "context": {
+                 "path": ""
+                }
+               }
+              }
+             }
+            }
+           ]
+          }
+         }
+        },
+        {
+         "id": "code-files",
+         "component": "Table",
+         "props": {
+          "columns": [
+           {
+            "key": "name",
+            "label": "Name",
+            "type": "slot",
+            "slot": "name"
+           },
+           {
+            "key": "message",
+            "label": "Last commit message",
+            "truncate": true
+           },
+           {
+            "key": "age",
+            "label": "Last commit date",
+            "type": "relativeTime",
+            "align": "end",
+            "width": 140
+           }
+          ],
+          "rows": [
+           {
+            "id": ".github",
+            "name": ".github",
+            "kind": "dir",
+            "icon": "folder",
+            "message": "CI: cache the cargo registry",
+            "age": "2026-11-26T09:00:00.000Z"
+           },
+           {
+            "id": "crates",
+            "name": "crates",
+            "kind": "dir",
+            "icon": "folder",
+            "message": "Pack reader: range reads over the cache",
+            "age": "2026-11-29T10:00:00.000Z"
+           },
+           {
+            "id": "docs",
+            "name": "docs",
+            "kind": "dir",
+            "icon": "folder",
+            "message": "Document exp:// remotes",
+            "age": "2026-11-28T08:00:00.000Z"
+           },
+           {
+            "id": "scripts",
+            "name": "scripts",
+            "kind": "dir",
+            "icon": "folder",
+            "message": "Release script signs the tarball",
+            "age": "2026-11-20T08:00:00.000Z"
+           },
+           {
+            "id": "src",
+            "name": "src",
+            "kind": "dir",
+            "icon": "folder",
+            "message": "Pack reader: range reads over the cache",
+            "age": "2026-11-29T10:00:00.000Z"
+           },
+           {
+            "id": ".gitignore",
+            "name": ".gitignore",
+            "kind": "file",
+            "icon": "file",
+            "message": "Initial import",
+            "age": "2026-03-29T08:00:00.000Z"
+           },
+           {
+            "id": "Cargo.lock",
+            "name": "Cargo.lock",
+            "kind": "file",
+            "icon": "file",
+            "message": "Bump gix to 0.72",
+            "age": "2026-11-24T08:00:00.000Z"
+           },
+           {
+            "id": "Cargo.toml",
+            "name": "Cargo.toml",
+            "kind": "file",
+            "icon": "file",
+            "message": "Bump gix to 0.72",
+            "age": "2026-11-24T08:00:00.000Z"
+           },
+           {
+            "id": "LICENSE",
+            "name": "LICENSE",
+            "kind": "file",
+            "icon": "file",
+            "message": "Initial import",
+            "age": "2026-03-29T08:00:00.000Z"
+           },
+           {
+            "id": "README.md",
+            "name": "README.md",
+            "kind": "file",
+            "icon": "file",
+            "message": "README: hosting and mirrors",
+            "age": "2026-11-25T08:00:00.000Z"
+           }
+          ],
+          "header": false,
+          "density": "compact"
+         },
+         "slots": {
+          "name": {
+           "id": "code-files.name",
+           "component": "Stack",
+           "props": {
+            "direction": "horizontal",
+            "gap": "sm",
+            "align": "center"
+           },
+           "children": [
+            {
+             "id": "code-files.icon",
+             "component": "Icon",
+             "props": {
+              "name": {
+               "@path": "icon"
+              },
+              "size": "sm",
+              "tone": "neutral"
+             }
+            },
+            {
+             "id": "code-files.label",
+             "component": "Text",
+             "props": {
+              "text": {
+               "@path": "name"
+              }
+             }
+            }
+           ]
+          }
+         },
+         "on": {
+          "rowPress": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": {
+              "@path": "id"
+             },
+             "kind": {
+              "@path": "kind"
+             }
+            }
+           }
+          }
+         }
+        }
+       ]
+      },
+      {
+       "id": "code-readme",
+       "component": "Card",
+       "props": {
+        "title": "README.md"
+       },
+       "children": [
+        {
+         "id": "code-readme.text",
+         "component": "Markdown",
+         "props": {
+          "text": "# engine\n\nPack reader, mirror and merge-train helpers for Exponential's hosted git (`exp://`).\n\n## Getting started\n\n```bash\ngit clone exp://acme/engine\ncargo test --workspace\n```\n\n## Layout\n\n| Folder | What lives there |\n| --- | --- |\n| `crates/` | The Rust pack reader and the mirror |\n| `src/` | The TypeScript twin the web server runs |\n| `docs/` | Hosting, mirrors and the merge train |\n\n- Every object is hash-checked on read.\n- Mirrors push on every ref change."
+         }
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "phone, a slash branch past the first page",
+   "phone": true,
+   "route": {
+    "kind": "tree",
+    "ref": "shepherd/phones-121",
+    "path": "",
+    "selection": null,
+    "plain": false
+   },
+   "screen": {
+    "title": "acme/engine",
+    "tabs": true,
+    "tree": {
+     "id": "code",
+     "component": "Stack",
+     "props": {
+      "direction": "vertical",
+      "gap": "md",
+      "align": "stretch"
+     },
+     "children": [
+      {
+       "id": "code-toolbar",
+       "component": "Toolbar",
+       "children": [
+        {
+         "id": "code-ref",
+         "component": "Select",
+         "props": {
+          "name": "ref",
+          "options": [
+           {
+            "label": "shepherd/phones-121",
+            "value": "shepherd/phones-121",
+            "icon": "git-branch"
+           },
+           {
+            "label": "main",
+            "value": "main",
+            "icon": "git-branch"
+           },
+           {
+            "label": "exp/APP-31",
+            "value": "exp/APP-31",
+            "icon": "git-branch"
+           },
+           {
+            "label": "release/0.4",
+            "value": "release/0.4",
+            "icon": "git-branch"
+           },
+           {
+            "label": "wip",
+            "value": "wip",
+            "icon": "git-branch"
+           },
+           {
+            "label": "v0.4.0",
+            "value": "v0.4.0",
+            "icon": "tag"
+           }
+          ],
+          "value": "shepherd/phones-121",
+          "triggerVariant": "pill",
+          "triggerIcon": true,
+          "searchable": true
+         },
+         "on": {
+          "change": {
+           "event": {
+            "name": "code-ref"
+           }
+          },
+          "search": {
+           "event": {
+            "name": "code-ref-search"
+           }
+          }
+         }
+        }
+       ],
+       "slots": {
+        "trailing": {
+         "id": "code-toolbar.end",
+         "component": "Stack",
+         "props": {
+          "direction": "horizontal",
+          "gap": "xs",
+          "align": "center"
+         },
+         "children": [
+          {
+           "id": "code-goto",
+           "component": "Button",
+           "props": {
+            "icon": "search",
+            "variant": "outline",
+            "size": "icon"
+           },
+           "on": {
+            "press": {
+             "event": {
+              "name": "code-goto"
+             }
+            }
+           }
+          },
+          {
+           "id": "code-clone",
+           "component": "Button",
+           "props": {
+            "label": "Clone",
+            "icon": "code",
+            "size": "sm"
+           },
+           "on": {
+            "press": {
+             "event": {
+              "name": "code-clone"
+             }
+            }
+           }
+          }
+         ]
+        }
+       }
+      },
+      {
+       "id": "code-commit",
+       "component": "Row",
+       "props": {
+        "title": "Pack reader: range reads over the cache",
+        "subtitle": {
+         "@call": "fill",
+         "args": {
+          "template": "{author} · {age}",
+          "params": {
+           "author": "Alex Chen",
+           "age": {
+            "@call": "formatRelativeTime",
+            "args": {
+             "value": "2026-11-29T10:00:00.000Z"
+            }
+           }
+          }
+         }
+        },
+        "surface": "card"
+       },
+       "slots": {
+        "leading": {
+         "id": "code-commit.avatar",
+         "component": "Avatar",
+         "props": {
+          "name": "Alex Chen",
+          "seed": "alex@acme.dev",
+          "size": "sm"
+         }
+        },
+        "trailing": {
+         "id": "code-commit.history",
+         "component": "Button",
+         "props": {
+          "icon": "history",
+          "variant": "ghost",
+          "size": "icon"
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-history",
+            "context": {
+             "path": ""
+            }
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "code-files",
+       "component": "List",
+       "props": {
+        "divided": true
+       },
+       "children": [
+        {
+         "id": "code-files..github",
+         "component": "Row",
+         "props": {
+          "title": ".github",
+          "icon": "folder",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-26T09:00:00.000Z"
+           }
+          },
+          "chevron": "right",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": ".github",
+             "kind": "dir"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.crates",
+         "component": "Row",
+         "props": {
+          "title": "crates",
+          "icon": "folder",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-29T10:00:00.000Z"
+           }
+          },
+          "chevron": "right",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "crates",
+             "kind": "dir"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.docs",
+         "component": "Row",
+         "props": {
+          "title": "docs",
+          "icon": "folder",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-28T08:00:00.000Z"
+           }
+          },
+          "chevron": "right",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "docs",
+             "kind": "dir"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.scripts",
+         "component": "Row",
+         "props": {
+          "title": "scripts",
+          "icon": "folder",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-20T08:00:00.000Z"
+           }
+          },
+          "chevron": "right",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "scripts",
+             "kind": "dir"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.src",
+         "component": "Row",
+         "props": {
+          "title": "src",
+          "icon": "folder",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-29T10:00:00.000Z"
+           }
+          },
+          "chevron": "right",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "src",
+             "kind": "dir"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files..gitignore",
+         "component": "Row",
+         "props": {
+          "title": ".gitignore",
+          "icon": "file",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-03-29T08:00:00.000Z"
+           }
+          },
+          "chevron": "none",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": ".gitignore",
+             "kind": "file"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.Cargo.lock",
+         "component": "Row",
+         "props": {
+          "title": "Cargo.lock",
+          "icon": "file",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-24T08:00:00.000Z"
+           }
+          },
+          "chevron": "none",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "Cargo.lock",
+             "kind": "file"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.Cargo.toml",
+         "component": "Row",
+         "props": {
+          "title": "Cargo.toml",
+          "icon": "file",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-24T08:00:00.000Z"
+           }
+          },
+          "chevron": "none",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "Cargo.toml",
+             "kind": "file"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.LICENSE",
+         "component": "Row",
+         "props": {
+          "title": "LICENSE",
+          "icon": "file",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-03-29T08:00:00.000Z"
+           }
+          },
+          "chevron": "none",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "LICENSE",
+             "kind": "file"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-files.README.md",
+         "component": "Row",
+         "props": {
+          "title": "README.md",
+          "icon": "file",
+          "meta": {
+           "@call": "formatRelativeTime",
+           "args": {
+            "value": "2026-11-25T08:00:00.000Z"
+           }
+          },
+          "chevron": "none",
+          "pressable": true
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "path": "README.md",
+             "kind": "file"
+            }
+           }
+          }
+         }
+        }
+       ]
+      },
+      {
+       "id": "code-readme",
+       "component": "Card",
+       "props": {
+        "title": "README.md"
+       },
+       "children": [
+        {
+         "id": "code-readme.text",
+         "component": "Markdown",
+         "props": {
+          "text": "# engine\n\nPack reader, mirror and merge-train helpers for Exponential's hosted git (`exp://`).\n\n## Getting started\n\n```bash\ngit clone exp://acme/engine\ncargo test --workspace\n```\n\n## Layout\n\n| Folder | What lives there |\n| --- | --- |\n| `crates/` | The Rust pack reader and the mirror |\n| `src/` | The TypeScript twin the web server runs |\n| `docs/` | Hosting, mirrors and the merge train |\n\n- Every object is hash-checked on read.\n- Mirrors push on every ref change."
+         }
+        }
+       ]
+      }
+     ]
+    }
+   }
   }
  ],
  "commitsCases": [
@@ -12130,6 +14174,11 @@
          "change": {
           "event": {
            "name": "code-ref"
+          }
+         },
+         "search": {
+          "event": {
+           "name": "code-ref-search"
           }
          }
         }
@@ -12603,6 +14652,11 @@
          "change": {
           "event": {
            "name": "code-ref"
+          }
+         },
+         "search": {
+          "event": {
+           "name": "code-ref-search"
           }
          }
         }
@@ -13085,6 +15139,11 @@
           "event": {
            "name": "code-ref"
           }
+         },
+         "search": {
+          "event": {
+           "name": "code-ref-search"
+          }
          }
         }
        }
@@ -13554,6 +15613,11 @@
           "event": {
            "name": "code-ref"
           }
+         },
+         "search": {
+          "event": {
+           "name": "code-ref-search"
+          }
          }
         }
        }
@@ -13629,6 +15693,11 @@
          "change": {
           "event": {
            "name": "code-ref"
+          }
+         },
+         "search": {
+          "event": {
+           "name": "code-ref-search"
           }
          }
         }
@@ -14055,7 +16124,7 @@
           {
            "label": "main",
            "value": "main",
-           "icon": "hash"
+           "icon": "git-branch"
           }
          ],
          "value": "main",
@@ -14067,6 +16136,11 @@
          "change": {
           "event": {
            "name": "code-ref"
+          }
+         },
+         "search": {
+          "event": {
+           "name": "code-ref-search"
           }
          }
         }
@@ -14153,6 +16227,11 @@
          "change": {
           "event": {
            "name": "code-ref"
+          }
+         },
+         "search": {
+          "event": {
+           "name": "code-ref-search"
           }
          }
         }
@@ -14497,6 +16576,496 @@
         "component": "Section",
         "props": {
          "title": "Commits on Nov 7, 2026"
+        },
+        "children": [
+         {
+          "id": "commits-row.a777777777777777777777777777777777777777",
+          "component": "Row",
+          "props": {
+           "title": "Split the pack module",
+           "subtitle": {
+            "@call": "fill",
+            "args": {
+             "template": "{author} · {age}",
+             "params": {
+              "author": "Maya Lopez",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-08T08:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "meta": "a777777",
+           "pressable": true
+          },
+          "slots": {
+           "leading": {
+            "id": "commits-row.a777777777777777777777777777777777777777.avatar",
+            "component": "Avatar",
+            "props": {
+             "name": "Maya Lopez",
+             "seed": "maya@acme.dev",
+             "size": "sm"
+            }
+           }
+          },
+          "on": {
+           "press": {
+            "event": {
+             "name": "code-commit",
+             "context": {
+              "sha": "a777777777777777777777777777777777777777"
+             }
+            }
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "commits-more",
+      "component": "Button",
+      "props": {
+       "label": "Load more",
+       "variant": "outline",
+       "loading": false
+      },
+      "on": {
+       "press": {
+        "event": {
+         "name": "code-more"
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "commits, ref picker searching",
+   "phone": false,
+   "ref": "main",
+   "path": "",
+   "refMatches": [
+    {
+     "name": "shepherd/phones-121",
+     "kind": "branch",
+     "sha": "d777777777777777777777777777777777777777"
+    },
+    {
+     "name": "shepherd/phones-12",
+     "kind": "branch",
+     "sha": "d888888888888888888888888888888888888888"
+    },
+    {
+     "name": "shepherd-v1",
+     "kind": "tag",
+     "sha": "d999999999999999999999999999999999999999"
+    }
+   ],
+   "tree": {
+    "id": "commits",
+    "component": "Stack",
+    "props": {
+     "direction": "vertical",
+     "gap": "md",
+     "align": "stretch"
+    },
+    "children": [
+     {
+      "id": "commits-toolbar",
+      "component": "Toolbar",
+      "children": [
+       {
+        "id": "code-ref",
+        "component": "Select",
+        "props": {
+         "name": "ref",
+         "options": [
+          {
+           "label": "main",
+           "value": "main",
+           "icon": "git-branch"
+          },
+          {
+           "label": "shepherd/phones-121",
+           "value": "shepherd/phones-121",
+           "icon": "git-branch"
+          },
+          {
+           "label": "shepherd/phones-12",
+           "value": "shepherd/phones-12",
+           "icon": "git-branch"
+          },
+          {
+           "label": "shepherd-v1",
+           "value": "shepherd-v1",
+           "icon": "tag"
+          }
+         ],
+         "value": "main",
+         "triggerVariant": "button",
+         "triggerIcon": true,
+         "searchable": true
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "code-ref"
+          }
+         },
+         "search": {
+          "event": {
+           "name": "code-ref-search"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "commits-list",
+      "component": "Stack",
+      "props": {
+       "direction": "vertical",
+       "gap": "lg",
+       "align": "stretch"
+      },
+      "children": [
+       {
+        "id": "commits-day.2026-11-29",
+        "component": "Section",
+        "props": {
+         "title": "Commits on Nov 29, 2026"
+        },
+        "children": [
+         {
+          "id": "commits-row.3db841e000000000000000000000000000000000",
+          "component": "Row",
+          "props": {
+           "title": "Pack reader: range reads over the cache",
+           "subtitle": {
+            "@call": "fill",
+            "args": {
+             "template": "{author} · {age}",
+             "params": {
+              "author": "Alex Chen",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-29T10:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "meta": "3db841e",
+           "pressable": true
+          },
+          "slots": {
+           "leading": {
+            "id": "commits-row.3db841e000000000000000000000000000000000.avatar",
+            "component": "Avatar",
+            "props": {
+             "name": "Alex Chen",
+             "seed": "alex@acme.dev",
+             "size": "sm"
+            }
+           }
+          },
+          "on": {
+           "press": {
+            "event": {
+             "name": "code-commit",
+             "context": {
+              "sha": "3db841e000000000000000000000000000000000"
+             }
+            }
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "commits-day.2026-11-28",
+        "component": "Section",
+        "props": {
+         "title": "Commits on Nov 28, 2026"
+        },
+        "children": [
+         {
+          "id": "commits-row.b222222222222222222222222222222222222222",
+          "component": "Row",
+          "props": {
+           "title": "Document exp:// remotes",
+           "subtitle": {
+            "@call": "fill",
+            "args": {
+             "template": "{author} · {age}",
+             "params": {
+              "author": "Jordan Blake",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-28T08:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "meta": "b222222",
+           "pressable": true
+          },
+          "slots": {
+           "leading": {
+            "id": "commits-row.b222222222222222222222222222222222222222.avatar",
+            "component": "Avatar",
+            "props": {
+             "name": "Jordan Blake",
+             "seed": "jordan@acme.dev",
+             "size": "sm"
+            }
+           }
+          },
+          "on": {
+           "press": {
+            "event": {
+             "name": "code-commit",
+             "context": {
+              "sha": "b222222222222222222222222222222222222222"
+             }
+            }
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "commits-day.2026-11-26",
+        "component": "Section",
+        "props": {
+         "title": "Commits on Nov 26, 2026"
+        },
+        "children": [
+         {
+          "id": "commits-row.a111111111111111111111111111111111111111",
+          "component": "Row",
+          "props": {
+           "title": "CI: cache the cargo registry",
+           "subtitle": {
+            "@call": "fill",
+            "args": {
+             "template": "{author} · {age}",
+             "params": {
+              "author": "Maya Lopez",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-26T09:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "meta": "a111111",
+           "pressable": true
+          },
+          "slots": {
+           "leading": {
+            "id": "commits-row.a111111111111111111111111111111111111111.avatar",
+            "component": "Avatar",
+            "props": {
+             "name": "Maya Lopez",
+             "seed": "maya@acme.dev",
+             "size": "sm"
+            }
+           }
+          },
+          "on": {
+           "press": {
+            "event": {
+             "name": "code-commit",
+             "context": {
+              "sha": "a111111111111111111111111111111111111111"
+             }
+            }
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "commits-day.2026-11-25",
+        "component": "Section",
+        "props": {
+         "title": "Commits on Nov 25, 2026"
+        },
+        "children": [
+         {
+          "id": "commits-row.f666666666666666666666666666666666666666",
+          "component": "Row",
+          "props": {
+           "title": "README: hosting and mirrors",
+           "subtitle": {
+            "@call": "fill",
+            "args": {
+             "template": "{author} · {age}",
+             "params": {
+              "author": "Maya Lopez",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-25T08:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "meta": "f666666",
+           "pressable": true
+          },
+          "slots": {
+           "leading": {
+            "id": "commits-row.f666666666666666666666666666666666666666.avatar",
+            "component": "Avatar",
+            "props": {
+             "name": "Maya Lopez",
+             "seed": "maya@acme.dev",
+             "size": "sm"
+            }
+           }
+          },
+          "on": {
+           "press": {
+            "event": {
+             "name": "code-commit",
+             "context": {
+              "sha": "f666666666666666666666666666666666666666"
+             }
+            }
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "commits-day.2026-11-24",
+        "component": "Section",
+        "props": {
+         "title": "Commits on Nov 24, 2026"
+        },
+        "children": [
+         {
+          "id": "commits-row.e555555555555555555555555555555555555555",
+          "component": "Row",
+          "props": {
+           "title": "Bump gix to 0.72",
+           "subtitle": {
+            "@call": "fill",
+            "args": {
+             "template": "{author} · {age}",
+             "params": {
+              "author": "Alex Chen",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-24T08:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "meta": "e555555",
+           "pressable": true
+          },
+          "slots": {
+           "leading": {
+            "id": "commits-row.e555555555555555555555555555555555555555.avatar",
+            "component": "Avatar",
+            "props": {
+             "name": "Alex Chen",
+             "seed": "alex@acme.dev",
+             "size": "sm"
+            }
+           }
+          },
+          "on": {
+           "press": {
+            "event": {
+             "name": "code-commit",
+             "context": {
+              "sha": "e555555555555555555555555555555555555555"
+             }
+            }
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "commits-day.2026-11-20",
+        "component": "Section",
+        "props": {
+         "title": "Commits on Nov 20, 2026"
+        },
+        "children": [
+         {
+          "id": "commits-row.c333333333333333333333333333333333333333",
+          "component": "Row",
+          "props": {
+           "title": "Release script signs the tarball",
+           "subtitle": {
+            "@call": "fill",
+            "args": {
+             "template": "{author} · {age}",
+             "params": {
+              "author": "Maya Lopez",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-20T08:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "meta": "c333333",
+           "pressable": true
+          },
+          "slots": {
+           "leading": {
+            "id": "commits-row.c333333333333333333333333333333333333333.avatar",
+            "component": "Avatar",
+            "props": {
+             "name": "Maya Lopez",
+             "seed": "maya@acme.dev",
+             "size": "sm"
+            }
+           }
+          },
+          "on": {
+           "press": {
+            "event": {
+             "name": "code-commit",
+             "context": {
+              "sha": "c333333333333333333333333333333333333333"
+             }
+            }
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "commits-day.2026-11-08",
+        "component": "Section",
+        "props": {
+         "title": "Commits on Nov 8, 2026"
         },
         "children": [
          {
