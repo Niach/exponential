@@ -1853,6 +1853,14 @@
           "description": "Colour tone instead of the current text colour."
         },
         {
+          "name": "color",
+          "type": "color",
+          "required": false,
+          "bindable": true,
+          "responsive": false,
+          "description": "A literal colour (#rrggbb, e.g. a team's status colour) for the glyph; wins over tone."
+        },
+        {
           "name": "label",
           "type": "string",
           "required": false,

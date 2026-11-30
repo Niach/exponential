@@ -153,6 +153,25 @@ describe(`menu item iconColor (#EXP-1629)`, () => {
   })
 })
 
+describe(`Icon color`, () => {
+  it(`wins over tone: a token as its variable, the host's bound hex as is; unreadable = the tone's`, async () => {
+    const tree = {
+      id: `root`,
+      component: `Box`,
+      children: [
+        { id: `bound`, component: `Icon`, props: { name: `status-in-review`, color: { "@path": `/statusColor` }, tone: `danger` } },
+        { id: `token`, component: `Icon`, props: { name: `status-done`, color: `$color.success` } },
+        { id: `junk`, component: `Icon`, props: { name: `status-done`, color: { "@path": `/junk` }, tone: `danger` } },
+        { id: `plain`, component: `Icon`, props: { name: `status-done`, tone: `danger` } },
+      ],
+    } as unknown as NestedNode
+    const r = reduceNested(tree, { catalogId: CORE_CATALOG_ID })
+    expect(r.issues).toEqual([])
+    const { container } = render(<ExponentialSurface root={r.root} theme="neutral" id="icons" data={{ statusColor: `#3B82F6`, junk: `not a colour` }} />)
+    expect([`bound`, `token`, `junk`, `plain`].map((id) => byId(container, id)!.style.color)).toEqual([`rgb(59, 130, 246)`, `var(--xui-color-success)`, ``, ``])
+  })
+})
+
 // `matchAnchorWidth`: the panel takes the popper's anchor width (the anchor
 // node by id, else the trigger); unset, the content keeps its own width.
 describe(`Popover matchAnchorWidth`, () => {

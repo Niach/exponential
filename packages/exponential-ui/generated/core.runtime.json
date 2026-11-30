@@ -2360,6 +2360,10 @@
           "enum": "tone",
           "bindable": true
         },
+        "color": {
+          "type": "color",
+          "bindable": true
+        },
         "label": {
           "type": "string"
         }

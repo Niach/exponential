@@ -5,7 +5,7 @@
 import { createEffect, createSignal, For, onCleanup, Show, type JSX } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { displayString, resolveNodeStyle, runsText, textSpans } from "@exponential_app/eui"
-import { linkHref, liveOf, paintHighlights, propAttribute, solidCss, textLinkSegments, textRunsPaint, watchMiddleTruncate } from "@exponential_app/eui/web"
+import { linkHref, liveOf, paintHighlights, propAttribute, propColor, solidCss, textLinkSegments, textRunsPaint, watchMiddleTruncate } from "@exponential_app/eui/web"
 import { useSurfaceContext } from "../context"
 import { IconGlyph } from "../icons"
 import { BuiltinMarkdown } from "../markdown"
@@ -170,8 +170,11 @@ export function IconNative(props: NativeProps): JSX.Element {
   const ctx = useSurfaceContext()
   const name = () => str(props.props.name, `ui-icon-placeholder`)
   const label = () => str(props.props.label)
+  // `color` (a `$color.<name>` token or the host's bound hex) wins over the
+  // `tone` recipe; unreadable = ignored.
+  const color = () => propColor(props.props.color)
   return (
-    <span {...props.rootProps} role={label() ? `img` : undefined} aria-label={label() || undefined} aria-hidden={label() ? undefined : true}>
+    <span {...props.rootProps} style={mergeStyle(props.rootProps, color() ? { color: color() } : undefined)} role={label() ? `img` : undefined} aria-label={label() || undefined} aria-hidden={label() ? undefined : true}>
       <IconGlyph icons={ctx.host.icons} name={name()} />
     </span>
   )

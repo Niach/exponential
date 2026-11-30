@@ -3,7 +3,7 @@
 
 import { displayString, resolveNodeStyle, runsText, textSpans } from "@exponential_app/eui"
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
-import { linkHref, liveOf, paintHighlights, propAttribute, reactCss, textLinkSegments, textRunsPaint, watchMiddleTruncate, type TextRunsPaint } from "@exponential_app/eui/web"
+import { linkHref, liveOf, paintHighlights, propAttribute, propColor, reactCss, textLinkSegments, textRunsPaint, watchMiddleTruncate, type TextRunsPaint } from "@exponential_app/eui/web"
 import { useSurfaceContext } from "../context"
 import { IconGlyph } from "../icons"
 import { BuiltinMarkdown } from "../markdown"
@@ -168,8 +168,11 @@ export function IconNative({ props, rootProps }: NativeProps) {
   const ctx = useSurfaceContext()
   const name = str(props.name, `ui-icon-placeholder`)
   const label = str(props.label)
+  // `color` (a `$color.<name>` token or the host's bound hex) wins over the
+  // `tone` recipe; unreadable = ignored.
+  const color = propColor(props.color)
   return (
-    <span {...(rootProps as Record<string, unknown>)} role={label ? `img` : undefined} aria-label={label || undefined} aria-hidden={label ? undefined : true}>
+    <span {...(rootProps as Record<string, unknown>)} style={mergeStyle(rootProps, color ? { color } : undefined)} role={label ? `img` : undefined} aria-label={label || undefined} aria-hidden={label ? undefined : true}>
       <IconGlyph icons={ctx.host.icons} name={name} />
     </span>
   )
