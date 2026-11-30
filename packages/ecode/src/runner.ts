@@ -287,9 +287,10 @@ export function schedule(state: RunnerState, op: string, args: Args, at: number)
   }
 }
 
-/** The run's rollup over its jobs: failure wins, then pending, then success. */
+/** The run's rollup over its jobs: failure wins (a cancelled job too: a
+ *  stopped run never passes), then pending, then success. */
 export function runConclusion(state: RunnerState): `pending` | `success` | `failure` {
-  if (state.jobs.some((job) => job.status === `completed` && job.conclusion !== null && isFailingConclusion(job.conclusion))) return `failure`
+  if (state.jobs.some((job) => job.status === `completed` && job.conclusion !== null && (isFailingConclusion(job.conclusion) || job.conclusion === `cancelled`))) return `failure`
   if (state.jobs.some((job) => job.status !== `completed`)) return `pending`
   return `success`
 }

@@ -386,6 +386,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-painters"
+version = "0.14.189"
+dependencies = [
+ "eui-core",
+ "eui-gpui",
+ "gpui-pre",
+ "serde_json",
+ "theme",
+]
+
+[[package]]
 name = "ar_archive_writer"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3727,6 +3738,7 @@ dependencies = [
 name = "eui-shot"
 version = "0.14.189"
 dependencies = [
+ "app-painters",
  "eui-core",
  "eui-gpui",
  "gpui-component",
@@ -13956,6 +13968,7 @@ version = "0.14.189"
 dependencies = [
  "anyhow",
  "api",
+ "app-painters",
  "base64 0.22.1",
  "chat-store",
  "chrono",

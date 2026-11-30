@@ -130,7 +130,8 @@ class SteerConnectionStore @Inject constructor(
                 SteerConnection(
                     codingSessionId = codingSessionId,
                     // EXP-1529: eNet first, the sealed relay tunnel as its fallback.
-                    transport = FallbackSteerTransport(
+                    // #FEED-327: the capture seam ([SteerTestHooks.transport], null in real runs).
+                    transport = SteerTestHooks.transport?.invoke(codingSessionId) ?: FallbackSteerTransport(
                         enet = EnetSteerTransport(enetDialer()),
                         relay = tunnelDialer(),
                         nowMs = { SystemClock.elapsedRealtime() },
@@ -162,15 +163,21 @@ class SteerConnectionStore @Inject constructor(
      * attaches (the join's replay replaces it).
      */
     private fun paintStoredTail(connection: SteerConnection, sessionId: String) {
+        // #FEED-327 (OPEN WAIT): the view holds its placeholder while this runs.
+        connection.tailRead(true)
         scope.launch {
-            val painted = withContext(Dispatchers.IO) {
-                runCatching {
-                    chatStores.openTail(sessionId)?.let { tail ->
-                        foldStoredTail(tail.events).takeIf { it.feed.isNotEmpty() }?.let { it to tail.truncated }
-                    }
-                }.getOrNull()
-            } ?: return@launch
-            connection.seedStoredTail(painted.first, truncated = painted.second)
+            try {
+                val painted = withContext(Dispatchers.IO) {
+                    runCatching {
+                        chatStores.openTail(sessionId)?.let { tail ->
+                            foldStoredTail(tail.events).takeIf { it.feed.isNotEmpty() }?.let { it to tail.truncated }
+                        }
+                    }.getOrNull()
+                } ?: return@launch
+                connection.seedStoredTail(painted.first, truncated = painted.second)
+            } finally {
+                connection.tailRead(false)
+            }
         }
     }
 

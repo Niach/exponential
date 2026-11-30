@@ -271,11 +271,13 @@ fn update_seen(
 ) -> (updater::restart::Observed, Duration) {
     let mut rested = Duration::MAX;
     let mut working = false;
+    let mut live = false;
     for idle in idle_for {
+        live = true;
         working |= idle.is_none();
         rested = rested.min(idle.unwrap_or(Duration::ZERO));
     }
-    (updater::restart::Observed { required, working, unresumable, ..Default::default() }, rested)
+    (updater::restart::Observed { required, live, working, unresumable, ..Default::default() }, rested)
 }
 
 /// #EXP-2174: this daemon's CI runner: jobs under `{data_dir}/ci`, each step
@@ -570,7 +572,7 @@ fn run_daemon(args: &[String]) -> CommandResult {
         live: crate::launch::answer_tapped_registry(Arc::clone(&ctx.trpc)),
         sync: sync_manager.clone(),
         device_id: device_id.clone(),
-        in_flight: Arc::new(Mutex::new(HashSet::new())),
+        in_flight: Arc::new(Mutex::new(HashMap::new())),
         backoff: Mutex::new(HashMap::new()),
         reclaiming: Mutex::new(HashSet::new()),
         reclaim_until: Instant::now() + RECLAIM_GRACE,
@@ -1078,6 +1080,9 @@ fn run_daemon(args: &[String]) -> CommandResult {
                     };
                     coding::session_teardown::sweep_ended(&data_dir, &rows, &live_ids, &still_ended);
                 }
+                // #FEED-331: a leftover scope holding the slice over its
+                // limit no longer refuses every start.
+                coding::session_teardown::reap_scope_under_pressure(&data_dir, &live_ids);
                 sweep_cargo_targets(&repos_root, &data_dir);
                 if let Some(open) = open {
                     sweep_stale_worktrees(&repos_root, &data_dir, live, open, &trpc);
@@ -1176,6 +1181,7 @@ fn run_daemon(args: &[String]) -> CommandResult {
                     doctor: doctor_json.as_ref(),
                     live_session_ids: live_session_ids.as_deref(),
                     session_activity: Some(&session_activity),
+                    draining_for_update: coding::pickup::turns_held(),
                 },
             ) {
                 Ok(result) => {
@@ -3437,7 +3443,7 @@ fn spawn_delta_drain(
 /// Removes its session from the in-flight set on drop — including a panic
 /// in the attempt, so a crashed launch never wedges its row.
 struct InFlight {
-    set: Arc<Mutex<HashSet<String>>>,
+    set: Arc<Mutex<HashMap<String, Instant>>>,
     session_id: String,
 }
 
@@ -3458,8 +3464,9 @@ struct DaemonPickup {
     sync: Option<Arc<sync::SyncManager>>,
     device_id: String,
     /// Sessions an attempt works on right now (a launch, a resume, an
-    /// account switch): the pass hands them nothing until it settles.
-    in_flight: Arc<Mutex<HashSet<String>>>,
+    /// account switch), each with when it began: the pass hands them
+    /// nothing until it settles.
+    in_flight: Arc<Mutex<HashMap<String, Instant>>>,
     /// A failed attempt's retry floor ([`PICKUP_RETRY`]).
     backoff: Mutex<HashMap<String, Instant>>,
     /// NEW-5: the sessions an earlier process left behind, awaiting the
@@ -3476,9 +3483,10 @@ impl DaemonPickup {
 
     /// Mark a session in flight; `None` = an attempt already holds it.
     fn begin(&self, session_id: &str) -> Option<InFlight> {
-        lock_or_recover(&self.in_flight)
-            .insert(session_id.to_string())
-            .then(|| InFlight {
+        let mut in_flight = lock_or_recover(&self.in_flight);
+        (!in_flight.contains_key(session_id))
+            .then(|| in_flight.insert(session_id.to_string(), Instant::now()))
+            .map(|_| InFlight {
                 set: Arc::clone(&self.in_flight),
                 session_id: session_id.to_string(),
             })
@@ -3502,7 +3510,7 @@ impl DaemonPickup {
             .iter()
             .map(|live| live.session.session_id.clone())
             .collect();
-        let in_flight: Vec<String> = lock_or_recover(&self.in_flight).iter().cloned().collect();
+        let in_flight: Vec<String> = lock_or_recover(&self.in_flight).keys().cloned().collect();
         let reclaiming: Vec<String> = if Instant::now() < self.reclaim_until {
             lock_or_recover(&self.reclaiming).iter().cloned().collect()
         } else {
@@ -3531,14 +3539,16 @@ impl DaemonPickup {
 
     /// #EXP-2144: a start, wake or switch is on its way to an engine (its
     /// message may be claimed already): a restart now would lose it.
+    /// #FEED-321: for [`coding::pickup::START_HOLD_MAX`] at most: a hung
+    /// attempt holds no update.
     fn starting(&self) -> bool {
-        !lock_or_recover(&self.in_flight).is_empty()
+        coding::pickup::starts_in_flight(lock_or_recover(&self.in_flight).values().copied(), Instant::now())
     }
 
     /// The pass's `in_flight` set: attempts running and attempts backing off.
     fn excluded(&self) -> HashSet<String> {
         let now = Instant::now();
-        let mut excluded = lock_or_recover(&self.in_flight).clone();
+        let mut excluded: HashSet<String> = lock_or_recover(&self.in_flight).keys().cloned().collect();
         {
             let mut backoff = lock_or_recover(&self.backoff);
             backoff.retain(|_, until| *until > now);
@@ -4765,6 +4775,24 @@ mod tests {
         assert!(MAX_WAIT < Duration::from_secs(2 * 60 * 60));
     }
 
+    /// #FEED-321: no live session here: an update never drains (new roots
+    /// keep starting); a start in flight holds it, an idle host goes now.
+    #[test]
+    fn an_update_on_an_idle_daemon_never_drains() {
+        use updater::restart::{decide, RestartGate, DRAIN_AFTER, MAX_WAIT};
+        let none: [Option<Duration>; 0] = [];
+        let (idle, rested) = update_seen(none, false, false);
+        assert!(!idle.live && !idle.working);
+        assert_eq!(decide(&idle, rested, DRAIN_AFTER), RestartGate::Now);
+        let (starting, rested) = update_seen(none, false, true);
+        assert_eq!(decide(&starting, rested, DRAIN_AFTER), RestartGate::Wait);
+        assert_eq!(decide(&starting, rested, MAX_WAIT * 2), RestartGate::Wait);
+        // One live session between turns: as before.
+        let (beside, rested) = update_seen([Some(Duration::from_secs(1))], false, true);
+        assert!(beside.live);
+        assert_eq!(decide(&beside, rested, DRAIN_AFTER), RestartGate::Drain);
+    }
+
     #[test]
     fn gated_update_is_immediate_then_paced() {
         let now = Instant::now();
@@ -5079,9 +5107,9 @@ mod tests {
     /// One attempt per session at a time; a panicking attempt still lets go.
     #[test]
     fn an_in_flight_session_takes_no_second_attempt() {
-        let set = Arc::new(Mutex::new(HashSet::new()));
+        let set = Arc::new(Mutex::new(HashMap::new()));
         let begin = |id: &str| {
-            lock_or_recover(&set).insert(id.to_string()).then(|| InFlight {
+            lock_or_recover(&set).insert(id.to_string(), Instant::now()).is_none().then(|| InFlight {
                 set: Arc::clone(&set),
                 session_id: id.to_string(),
             })

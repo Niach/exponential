@@ -163,7 +163,7 @@ fn handle(event: Event, cx: &mut App) {
         Event::Holder(command) => crate::session_holder::run_command(command, cx),
         Event::Handover => {
             log::info!("[bus] eDE's component takes the login over: quitting");
-            cx.quit();
+            crate::quit_reason::quit("eDE's component took the login over", cx);
         }
         Event::Page { key, activation_token } => {
             if let Some(token) = activation_token.filter(|token| !token.is_empty()) {

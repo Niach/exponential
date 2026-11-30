@@ -15,6 +15,10 @@ import {
 } from "@exponential_app/eui"
 import { catalogPrompt } from "@exponential_app/eui/prompt"
 import extensionJson from "../exponential-ui/extension.json"
+import { readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { appReactExtension } from "./exponential-ui-app-extension"
 
 const extension = defineExtension(extensionJson as unknown as ExtensionDef)
 
@@ -198,4 +202,31 @@ describe(`Exponential app extension (VAPP-85)`, () => {
     expect(prompt).not.toContain(`\nTreeGuides:`)
     expect(prompt.indexOf(`\nIssueRow:`)).toBeGreaterThan(prompt.indexOf(`\nRow:`))
   })
+})
+
+// #FEED-325: `painted` is THE list of natives each client paints, gated
+// against every host's painter registry (desktop = the app-painters crate the
+// IDE and exponential-shot share; its own test pins `PAINTED` too).
+describe(`painted natives per client (#FEED-325)`, () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), `../../..`)
+  const source = (path: string) => readFileSync(join(root, path), `utf8`)
+  const painted = (extensionJson as unknown as { painted: Record<string, string[]> }).painted
+  const sorted = (names: Iterable<string>) => [...new Set(names)].sort()
+  const registries: Record<string, () => string[]> = {
+    web: () => Object.keys(appReactExtension.components ?? {}),
+    ios: () => [...source(`apps/ios/Exponential/UI/Apps/AppHost.swift`).matchAll(/"([A-Z]\w+)": (\w+)Painter\(\)/g)].map((m) => m[1]!),
+    android: () => [...source(`apps/android/app/src/main/java/com/exponential/app/ui/apps/AppHost.kt`).matchAll(/"([A-Z]\w+)" to (\w+)Painter\b/g)].map((m) => m[1]!),
+    desktop: () => [...source(`apps/desktop/crates/app-painters/src/lib.rs`).matchAll(/\("([A-Z]\w+)"\.into\(\), Rc::new\(\w+Painter/g)].map((m) => m[1]!),
+  }
+
+  it(`lists exactly the four clients`, () => {
+    expect(Object.keys(painted).filter((k) => k !== `$comment`).sort()).toEqual(Object.keys(registries).sort())
+  })
+
+  for (const [platform, registry] of Object.entries(registries)) {
+    it(`${platform}: the host paints exactly what painted.${platform} lists, all natives`, () => {
+      expect(sorted(registry())).toEqual(sorted(painted[platform]!))
+      for (const name of painted[platform]!) expect(extension.components[name]?.kind, name).toBe(`native`)
+    })
+  }
 })

@@ -70,11 +70,16 @@ object PrChecks {
     fun isFailing(check: Check): Boolean =
         check.status == DomainContract.prCheckStatusCompleted && check.conclusion != null && check.conclusion in FAILING
 
-    /** none (no rows) · failure (any red; wins over pending) · pending · success. */
+    /** #FEED-315: not settled = not completed, or `cancelled` (a push or a
+     *  person stopped it; its re-run decides, never red). */
+    fun isPending(check: Check): Boolean =
+        check.status != DomainContract.prCheckStatusCompleted || check.conclusion == DomainContract.prCheckConclusionCancelled
+
+    /** none (no rows) · failure (any red; wins over pending) · pending (or cancelled) · success. */
     fun aggregate(checks: List<Check>): String = when {
         checks.isEmpty() -> DomainContract.prChecksStateNone
         checks.any(::isFailing) -> DomainContract.prChecksStateFailure
-        checks.any { it.status != DomainContract.prCheckStatusCompleted } -> DomainContract.prChecksStatePending
+        checks.any(::isPending) -> DomainContract.prChecksStatePending
         else -> DomainContract.prChecksStateSuccess
     }
 
@@ -139,7 +144,7 @@ object PrChecks {
             DomainContract.prChecksStatePending -> Summary(
                 Glyph.Running,
                 Tone.Muted,
-                fill(Copy.SUMMARY_RUNNING, checks.count { it.status != DomainContract.prCheckStatusCompleted }),
+                fill(Copy.SUMMARY_RUNNING, checks.count(::isPending)),
             )
             DomainContract.prChecksStateSuccess -> Summary(Glyph.Passed, Tone.Green, fill(Copy.SUMMARY_PASSED, checks.size))
             else -> null

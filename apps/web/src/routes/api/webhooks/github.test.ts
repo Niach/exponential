@@ -99,6 +99,7 @@ vi.mock(`@/lib/integrations/pr-checks`, async (importOriginal) => {
   return {
     checkFromGithubRun: real.checkFromGithubRun,
     pullRequestsForCheck: vi.fn(async () => [] as Array<{ id: string; repositoryId: string; base: string }>),
+    recordGithubPullRequestHead: vi.fn(async () => [] as string[]),
     repairPullRequestChecks: vi.fn(async () => {}),
     requiredChecksFor: vi.fn(async () => new Set<string>([`gate`])),
     writePullRequestChecks: vi.fn(async () => null),
@@ -757,6 +758,23 @@ describe(`github webhook — CI events (EXP-1610)`, () => {
     })
     expect(checks.repairPullRequestChecks).not.toHaveBeenCalled()
   })
+
+  it(`#FEED-315: a workflow_run attaches by branch only when a PR started it`, async () => {
+    const checks = await import(`@/lib/integrations/pr-checks`)
+    vi.mocked(checks.pullRequestsForCheck).mockClear()
+    const run = (event: string) =>
+      postHandler({
+        request: webhookRequest(`workflow_run`, {
+          action: `completed`,
+          workflow_run: { event, head_branch: `exp/EXP-9`, head_sha: `old1`, pull_requests: [] },
+          repository: { full_name: `org/repo` },
+        }),
+      })
+    await run(`workflow_dispatch`)
+    expect(checks.pullRequestsForCheck).toHaveBeenLastCalledWith({ repoFullName: `org/repo`, numbers: [], headBranch: null })
+    await run(`pull_request`)
+    expect(checks.pullRequestsForCheck).toHaveBeenLastCalledWith({ repoFullName: `org/repo`, numbers: [], headBranch: `exp/EXP-9` })
+  })
 })
 
 describe(`github webhook — merge train commit checks (EXP-1709)`, () => {
@@ -802,6 +820,9 @@ describe(`github webhook — merge train commit checks (EXP-1709)`, () => {
       }),
     })
     expect(worker.onPullRequestPush).toHaveBeenCalledWith(PR_ID)
+    // #FEED-315: the PR's head is recorded before its checks are read.
+    const checks = await import(`@/lib/integrations/pr-checks`)
+    expect(checks.recordGithubPullRequestHead).toHaveBeenCalledWith({ repoFullName: `org/repo`, number: 7, headSha: `h2` })
   })
 
   it(`a commit status on a train ref is kept; on any other branch it is acked only`, async () => {

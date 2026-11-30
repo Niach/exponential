@@ -3,6 +3,13 @@
   "id": "https://ui.exponential.at/catalogs/exponential-app/v1",
   "name": "Exponential app",
   "extends": "https://ui.exponential.at/catalogs/core/v1",
+  "painted": {
+    "$comment": "#FEED-325: THE list of natives each client paints (desktop = the IDE's app host AND exponential-shot, one crate: apps/desktop/crates/app-painters). Drift-gated against every host's painter registry (src/exponential-ui-extension.test.ts + app-painters' test). A native without a painter draws its NAME, so the app upsert refuses a native (or a macro expanding to one) that is not painted on all four, and the app catalog the agents read leaves it out.",
+    "web": ["LiveDot", "IconDisc", "StatusGlyph", "RunStatusRow", "SessionRow", "PrRow", "StackRail", "DiffCounts", "DiffFileRow"],
+    "ios": ["IconDisc", "LiveDot"],
+    "android": ["IconDisc", "LiveDot"],
+    "desktop": ["IconDisc", "LiveDot"]
+  },
   "enums": {
     "runTone": ["muted", "amber", "emerald", "sky"],
     "runMarkState": ["needs_input", "working", "review", "done", "ended"],

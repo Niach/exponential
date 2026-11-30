@@ -28,6 +28,7 @@ import {
 import {
   checkFromGithubRun,
   pullRequestsForCheck,
+  recordGithubPullRequestHead,
   repairPullRequestChecks,
   requiredChecksFor,
   writePullRequestChecks,
@@ -425,18 +426,24 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
       const payload = JSON.parse(rawBody) as {
         action?: string
         check_suite?: { head_branch?: string | null; head_sha?: string | null; pull_requests?: Array<{ number?: number }> }
-        workflow_run?: { head_branch?: string | null; head_sha?: string | null; pull_requests?: Array<{ number?: number }> }
+        workflow_run?: { event?: string | null; head_branch?: string | null; head_sha?: string | null; pull_requests?: Array<{ number?: number }> }
         repository?: { full_name?: string }
       }
       const suite = payload.check_suite ?? payload.workflow_run
       const fullName = payload.repository?.full_name
       if (payload.action === `completed` && suite && fullName) {
+        // #FEED-315: a workflow run attaches by its branch only when a PR
+        // started it (a workflow_dispatch or push run on the branch is not
+        // the PR's CI), like ci/github-runs.ts.
+        const byBranch =
+          !payload.workflow_run || payload.workflow_run.event === `pull_request` || payload.workflow_run.event === `pull_request_target`
         const prs = await pullRequestsForCheck({
           repoFullName: fullName,
           numbers: (suite.pull_requests ?? []).flatMap((pr) => (typeof pr.number === `number` ? [pr.number] : [])),
-          headBranch: suite.head_branch ?? null,
+          headBranch: byBranch ? (suite.head_branch ?? null) : null,
         })
-        // Read at the suite's own commit, never whatever the branch has moved to.
+        // Read at the suite's own commit when it is the PR's head (the
+        // repair falls back to the head branch for a superseded one).
         for (const pr of prs) await repairPullRequestChecks(pr.id, Date.now(), { headSha: suite.head_sha ?? null })
       }
       return jsonResponse(200, { ok: true })
@@ -557,6 +564,8 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
         base: pr.base.ref,
         fork: headRepo === null || headRepo.toLowerCase() !== (pr.base.repo?.full_name ?? repoFullName).toLowerCase(),
       })
+      // #FEED-315: the PR's head, the one commit its check rows are about.
+      await recordGithubPullRequestHead({ repoFullName, number: pr.number, headSha: pr.head.sha })
     }
 
     if (payload.action === `reopened`) {
@@ -623,6 +632,8 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
           ? { actorUserId: claim.userId, actorViaAgent: claim.viaAgent }
           : { actorUserId: null }),
       })
+      // #FEED-315: the row adopted just now records its head too.
+      if (pr.head?.sha) await recordGithubPullRequestHead({ repoFullName, number: pr.number, headSha: pr.head.sha })
       return jsonResponse(200, { ok: true })
     }
 

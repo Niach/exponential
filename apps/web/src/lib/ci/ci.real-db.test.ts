@@ -584,6 +584,81 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     }
   })
 
+  // The #EXP-2175 staging walk: the starter-CI PR landed directly (the base
+  // had no pipeline yet) and main never got a run.
+  it(`an ecode squash landing plans a push run on the base`, async () => {
+    const f = await fixture()
+    await db.update(repositories).set({ provider: `ecode` }).where(eq(repositories.id, f.repositoryId))
+    setForgeForTests(() =>
+      partialForgeForTests({ kind: `github`, requiredChecks: async () => [], reportStatus: async () => {}, readFile: async () => JSON.stringify(PIPELINE) })
+    )
+    try {
+      const [pr] = await db
+        .insert(pullRequests)
+        .values({ teamId: f.teamId, repositoryId: f.repositoryId, number: 9, url: `https://x/9`, head: `starter-ci`, base: `main` })
+        .returning({ id: pullRequests.id })
+      const sha = `7`.repeat(40)
+      const { pgEcodeHost } = await import(`@/lib/ecode/ecode-host`)
+      const { drainCiTriggers } = await import(`@/lib/ci/triggers`)
+      await pgEcodeHost.publish({ id: f.repositoryId, fullName: `org/${f.slug}`, provider: `ecode` }, [{ kind: `pr_merged`, number: 9, sha }])
+      await drainCiTriggers()
+      const [row] = await db.select({ state: pullRequests.state }).from(pullRequests).where(eq(pullRequests.id, pr!.id))
+      expect(row!.state).toBe(`merged`)
+      const pushed = await db.select().from(ciRuns).where(and(eq(ciRuns.repositoryId, f.repositoryId), eq(ciRuns.trigger, `push`)))
+      expect(pushed.map((run) => [run.sha, run.ref])).toEqual([[sha, `main`]])
+    } finally {
+      setForgeForTests(() =>
+        partialForgeForTests({ kind: `github`, requiredChecks: async () => [], reportStatus: async () => {}, readFile: async () => null, listFiles: async () => null })
+      )
+    }
+  })
+
+  // The #EXP-2175 staging walk: the PR's first run could not read the
+  // pipeline (no runner online); its green re-run must not leave the PR
+  // failing on that run's `pipeline` check.
+  it(`a re-run that plans clears the failed read's pipeline check on the PR`, async () => {
+    const f = await fixture()
+    const [pr] = await db
+      .insert(pullRequests)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, number: 8, url: `https://x/8`, head: `starter-ci`, base: `main` })
+      .returning({ id: pullRequests.id })
+    const sha = `8`.repeat(40)
+    let readable = false
+    setForgeForTests(() =>
+      partialForgeForTests({
+        kind: `github`,
+        requiredChecks: async () => [],
+        reportStatus: async () => {},
+        readFile: async () => {
+          if (!readable) throw new Error(`No CI runner of the team is online to run read_file`)
+          return JSON.stringify(PIPELINE)
+        },
+      })
+    )
+    try {
+      const started = await runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `pull_request`, base: `main`, pullRequestId: pr!.id })
+      const failed = (started as { runId: string }).runId
+      const before = await db.select().from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pr!.id))
+      expect(before.map((c) => [c.name, c.conclusion])).toEqual([[`pipeline`, `failure`]])
+
+      readable = true
+      await runs.rerunRun({ runId: failed, failedOnly: true, userId: f.userId })
+      const after = await db.select().from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pr!.id))
+      expect(after.map((c) => c.name).sort()).toEqual([`build`, `mac`, `test`])
+      const [row] = await db.select({ checksState: pullRequests.checksState }).from(pullRequests).where(eq(pullRequests.id, pr!.id))
+      expect(row!.checksState).not.toBe(`failure`)
+      const commit = await db
+        .select()
+        .from(commitChecks)
+        .where(and(eq(commitChecks.repositoryId, f.repositoryId), eq(commitChecks.sha, sha), eq(commitChecks.name, `pipeline`)))
+      expect(commit).toEqual([])
+    } finally {
+      setForgeForTests(() =>
+        partialForgeForTests({ kind: `github`, requiredChecks: async () => [], reportStatus: async () => {}, readFile: async () => null, listFiles: async () => null })
+      )
+    }
+  })
+
   it(`an ecode repo without ci.json plans one run per GitHub workflow`, async () => {
     const f = await fixture()
     await db.update(repositories).set({ provider: `ecode` }).where(eq(repositories.id, f.repositoryId))

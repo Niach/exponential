@@ -1036,6 +1036,12 @@ impl Run {
                     let _ = self.events_tx.send(ViewerEvent::Connected(false));
                 }
             }
+            // #FEED-327: the other carrier took over with ITS join's replay:
+            // re-announced, so the UI stages that replay as a join's (it
+            // commits only at its marker or a keepalive).
+            (Some(before), Some(now)) if before != now => {
+                let _ = self.events_tx.send(ViewerEvent::Connected(true));
+            }
             _ => {}
         }
     }

@@ -4750,6 +4750,10 @@ mod long_chat_bench;
 mod deep_link_test;
 
 #[cfg(test)]
+#[path = "join_replay_test.rs"]
+mod join_replay_test;
+
+#[cfg(test)]
 #[path = "big_journal_bench.rs"]
 mod big_journal_bench;
 

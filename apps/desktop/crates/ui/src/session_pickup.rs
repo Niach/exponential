@@ -21,7 +21,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{App, Global};
 
@@ -48,6 +48,8 @@ struct PickupHost {
     live: Arc<pickup::LiveRegistry>,
     /// Sessions whose launch or delivery is on the background executor.
     in_flight: HashSet<String>,
+    /// #FEED-321: when each of [`Self::in_flight`] began ([`starting`]).
+    begun: HashMap<String, Instant>,
     /// Sessions whose last step changed nothing (a refused or foreign-held
     /// claim, a failed launch or resume), keyed to the [`fingerprint`] they
     /// stalled at: the plan's `Launch`/`Resume` for them waits until the row
@@ -122,6 +124,7 @@ pub(crate) fn install(cx: &mut App) {
         launches,
         live,
         in_flight: HashSet::new(),
+        begun: HashMap::new(),
         stalled: HashMap::new(),
         scheduled: false,
         boot_swept: false,
@@ -271,6 +274,9 @@ pub(crate) fn install(cx: &mut App) {
                         && answer.recv_timeout(ENDED_ASK_WAIT).unwrap_or(false)
                 };
                 coding::session_teardown::sweep_ended(&data_dir, &rows, &live_ids, &still_ended);
+                // #FEED-331: a leftover scope holding the slice over its
+                // limit no longer refuses every start.
+                coding::session_teardown::reap_scope_under_pressure(&data_dir, &live_ids);
                 done.store(false, std::sync::atomic::Ordering::SeqCst);
             });
             if spawned.is_err() {
@@ -898,6 +904,12 @@ fn run_step(session_id: &str, action: &PickupAction, deps: &PickupDeps) -> StepO
                 log::warn!("[pickup] {session_id} disabled: {reason}");
                 StepOutcome::Progressed
             }
+            // #FEED-321: held for an update's restart: retried on the timer
+            // (the drain may end without one), never parked on the row.
+            Ok(LaunchQueued::Skipped { reason: pickup::SKIPPED_DRAINING }) => {
+                log::info!("[pickup] {session_id} waits: {}", pickup::SKIPPED_DRAINING);
+                StepOutcome::Failed
+            }
             Ok(LaunchQueued::Skipped { reason }) => {
                 log::info!("[pickup] {session_id} skipped: {reason}");
                 StepOutcome::Stalled
@@ -952,9 +964,11 @@ pub(crate) fn hold_turns(hold: bool, cx: &mut App) {
 }
 
 /// #EXP-2144: a start, wake or switch is on its way to an engine (its
-/// message may be claimed already).
+/// message may be claimed already). #FEED-321: for
+/// [`pickup::START_HOLD_MAX`] at most: a hung step holds no update.
 pub(crate) fn starting(cx: &App) -> bool {
-    cx.try_global::<PickupHost>().is_some_and(|host| !host.in_flight.is_empty())
+    cx.try_global::<PickupHost>()
+        .is_some_and(|host| pickup::starts_in_flight(host.begun.values().copied(), Instant::now()))
 }
 
 /// NEW-5: the sessions the pickup holds — engines live here and steps in
@@ -1306,15 +1320,16 @@ fn spawn_step(
     cx: &mut App,
     step: impl FnOnce() -> StepOutcome + Send + 'static,
 ) {
-    cx.global_mut::<PickupHost>()
-        .in_flight
-        .insert(session_id.clone());
+    let host = cx.global_mut::<PickupHost>();
+    host.in_flight.insert(session_id.clone());
+    host.begun.insert(session_id.clone(), Instant::now());
     cx.spawn(async move |cx| {
         let outcome = cx.background_executor().spawn(async move { step() }).await;
         let failed = matches!(outcome, StepOutcome::Failed);
         let _ = cx.update(|cx| {
             let host = cx.global_mut::<PickupHost>();
             host.in_flight.remove(&session_id);
+            host.begun.remove(&session_id);
             if !matches!(outcome, StepOutcome::Progressed) {
                 host.stalled.insert(session_id.clone(), at.clone());
             }

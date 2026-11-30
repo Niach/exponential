@@ -3443,6 +3443,9 @@ export const pullRequests = pgTable(
     // IS the PR, so the forge's own fields live here. `body` = the PR text
     // (GitHub holds it elsewhere), `head_sha` = the head's commit when it
     // merged or closed, `merged_sha` = the squash commit on the base.
+    // #FEED-315 (pr-checks.json ROWS): on a GitHub repo `head_sha` = the
+    // PR's CURRENT head (pull_request opened/synchronize/reopened, a repair
+    // read of the head branch); a check write for another commit is dropped.
     body: text(),
     headSha: varchar(`head_sha`, { length: 64 }),
     mergedSha: varchar(`merged_sha`, { length: 64 }),

@@ -17,6 +17,8 @@ export const STEER_ENET_KEEPALIVE_MS = fixture.keepaliveMs
 export const STEER_ENET_STALE_MS = fixture.staleMs
 export const STEER_ENET_JOIN_TIMEOUT_MS = fixture.joinTimeoutMs
 export const STEER_ENET_SEND_TIMEOUT_MS = fixture.sendTimeoutMs
+/** #FEED-327 OPEN WAIT: how long an empty view waits for this install's stored tail. */
+export const STEER_ENET_STORED_TAIL_WAIT_MS = fixture.storedTailWaitMs
 
 export type SteerFrame = { t: string } & Record<string, unknown>
 
@@ -755,4 +757,34 @@ function searchMatch(text: string, query: string[]): Omit<SteerSearchHit, `seq` 
     }
   }
   return null
+}
+
+/**
+ * #FEED-327 (steer-enet.json JOIN REPLAY COMMIT): whether a staged replay
+ * commits on `trigger`. The replay answering this viewer's `join` commits
+ * only at its marker (or a keepalive); a republish on any trigger.
+ */
+export function steerReplayCommits(input: {
+  replay: `join` | `republish`
+  trigger: `marker` | `keepalive` | `quiet` | `cap`
+}): boolean {
+  if (input.replay === `republish`) return true
+  return input.trigger === `marker` || input.trigger === `keepalive`
+}
+
+/**
+ * #FEED-327 (steer-enet.json TAIL LIVE): the feed counts as live for the
+ * SYNCED TAIL only once a replay was committed onto it.
+ */
+export function steerTailLive(input: { live: boolean; replayed: boolean }): boolean {
+  return input.live && input.replayed
+}
+
+/**
+ * #FEED-327 (steer-enet.json OPEN WAIT): an empty view draws nothing while
+ * this install's stored tail is still being read, at most
+ * `storedTailWaitMs` after the open.
+ */
+export function steerOpenWaits(input: { tailReading: boolean; waitedMs: number }): boolean {
+  return input.tailReading && input.waitedMs < STEER_ENET_STORED_TAIL_WAIT_MS
 }
