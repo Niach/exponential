@@ -169,8 +169,18 @@ export const pgEcodeHost: EcodeHost = {
     for (const event of events) {
       switch (event.kind) {
         case `pr_merged`: {
-          const id = await rowId(repo, event.number)
-          if (id) await sync.applyPullRequestMerged({ pullRequestId: id, mergedAt: new Date(), actorUserId: null, trainLanding: opts?.trainLanding === true })
+          const [row] = await db
+            .select({ id: pullRequests.id, base: pullRequests.base })
+            .from(pullRequests)
+            .where(and(eq(pullRequests.repositoryId, repo.id), eq(pullRequests.number, event.number)))
+            .limit(1)
+          if (!row) break
+          await sync.applyPullRequestMerged({ pullRequestId: row.id, mergedAt: new Date(), actorUserId: null, trainLanding: opts?.trainLanding === true })
+          // A squash moves the base like GitHub's push webhook would: our CI
+          // plans its `push` run there (one the train tested is skipped,
+          // #EXP-2192), so an untested landing still gets a run on the base.
+          const { onEcodePush } = await import(`@/lib/ci/triggers`)
+          onEcodePush({ repositoryId: repo.id, branch: row.base, sha: event.sha })
           break
         }
         case `pr_closed`: {

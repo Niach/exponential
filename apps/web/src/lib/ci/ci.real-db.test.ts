@@ -584,6 +584,35 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     }
   })
 
+  // The #EXP-2175 staging walk: the starter-CI PR landed directly (the base
+  // had no pipeline yet) and main never got a run.
+  it(`an ecode squash landing plans a push run on the base`, async () => {
+    const f = await fixture()
+    await db.update(repositories).set({ provider: `ecode` }).where(eq(repositories.id, f.repositoryId))
+    setForgeForTests(() =>
+      partialForgeForTests({ kind: `github`, requiredChecks: async () => [], reportStatus: async () => {}, readFile: async () => JSON.stringify(PIPELINE) })
+    )
+    try {
+      const [pr] = await db
+        .insert(pullRequests)
+        .values({ teamId: f.teamId, repositoryId: f.repositoryId, number: 9, url: `https://x/9`, head: `starter-ci`, base: `main` })
+        .returning({ id: pullRequests.id })
+      const sha = `7`.repeat(40)
+      const { pgEcodeHost } = await import(`@/lib/ecode/ecode-host`)
+      const { drainCiTriggers } = await import(`@/lib/ci/triggers`)
+      await pgEcodeHost.publish({ id: f.repositoryId, fullName: `org/${f.slug}`, provider: `ecode` }, [{ kind: `pr_merged`, number: 9, sha }])
+      await drainCiTriggers()
+      const [row] = await db.select({ state: pullRequests.state }).from(pullRequests).where(eq(pullRequests.id, pr!.id))
+      expect(row!.state).toBe(`merged`)
+      const pushed = await db.select().from(ciRuns).where(and(eq(ciRuns.repositoryId, f.repositoryId), eq(ciRuns.trigger, `push`)))
+      expect(pushed.map((run) => [run.sha, run.ref])).toEqual([[sha, `main`]])
+    } finally {
+      setForgeForTests(() =>
+        partialForgeForTests({ kind: `github`, requiredChecks: async () => [], reportStatus: async () => {}, readFile: async () => null, listFiles: async () => null })
+      )
+    }
+  })
+
   // The #EXP-2175 staging walk: the PR's first run could not read the
   // pipeline (no runner online); its green re-run must not leave the PR
   // failing on that run's `pipeline` check.
