@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-30-computer-use-to-agents",
+    date: "2026-11-30",
+    title: "Computer use when you message an agent",
+    summary: "The composer's Computer use switch now also works when you message an agent, and the sessions it starts for you get it too.",
+    body: r#"- **Message an agent with Computer use**: the + menu shows the Computer use switch when you message an agent whose device offers computer use, on the home composer and in the agent's chat.
+- **Kept for the conversation**: the switch starts from your conversation with that agent, and a change applies to it from that message on.
+- **Sessions it starts**: sessions the agent starts for you follow the same setting."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_403: ChangelogEntry = ChangelogEntry {
     id: "2026-11-30-long-chats-open-without-a-jump",
     date: "2026-11-30",
     title: "Long chats open on their newest messages",
