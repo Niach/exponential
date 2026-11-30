@@ -56,7 +56,15 @@ struct CiSurface: View {
         }
         .task { build() }
         .onChange(of: tree) { _, next in
-            _ = try? model?.setNested(json: next.compactString)
+            guard let model else { return }
+            // #EXP-2227: a rebuild remounts the fields; the one being typed in
+            // (Go to file re-ranks per keystroke) takes its focus back once
+            // the old one has ended editing.
+            let typing = model.focusedId
+            _ = try? model.setNested(json: next.compactString)
+            if let typing {
+                DispatchQueue.main.async { model.requestFocus(typing, keyboard: model.keyboardFocus) }
+            }
         }
     }
 
