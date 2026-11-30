@@ -281,4 +281,15 @@ class CodeViewTest {
         assertEquals(null, json.decodeFromString(CodeLastCommits.serializer(), """{"commit":"c","path":"","entries":{}}""").count)
         assertEquals(7, json.decodeFromString(CodeLog.serializer(), """{"commits":[],"next":null,"count":7}""").count)
     }
+
+    /** #EXP-2235: the host finds Go to file's SearchList in either layout (the field to focus is its `search` part). */
+    @Test
+    fun goToFileFindsItsSearchList() {
+        val ids = fixture.getValue("cases").jsonArray.map { it.jsonObject }
+            .filter { it.getValue("route").jsonObject.str("kind") == "find" }
+            .map { (it["phone"] as? JsonPrimitive)?.booleanOrNull to com.exponential.app.ui.repo.searchListId(it.getValue("screen").jsonObject.getValue("tree")) }
+        assertTrue(ids.isNotEmpty())
+        for ((phone, id) in ids) assertEquals(if (phone == true) "code-find" else "code-find.list", id)
+        assertEquals(null, com.exponential.app.ui.repo.searchListId(fixture.getValue("cases").jsonArray[0].jsonObject.getValue("screen").jsonObject.getValue("tree")))
+    }
 }

@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -469,10 +471,11 @@ internal fun RepoCodeSurface(
 ) {
     val handle = remember(surfaceId) { CiSurfaceHandle() }
     // #EXP-2235: Go to file opens with its field focused (the SearchList
-    // appears once the files are read).
-    val find = remember(tree) { tree.toString().contains("\"id\":\"$GOTO_FIELD\"") }
-    LaunchedEffect(surfaceId, find) {
-        if (find) handle.requestFocus(GOTO_FIELD)
+    // appears once the files are read): its `search` part, whose id follows
+    // the list's (`code-find.list` wide, `code-find` on phones).
+    val field = remember(tree) { searchListId(tree)?.let { "$it.search" } }
+    LaunchedEffect(surfaceId, field) {
+        field?.let { handle.requestFocus(it) }
     }
     CiSurface(
         surfaceId = surfaceId,
@@ -484,8 +487,13 @@ internal fun RepoCodeSurface(
     )
 }
 
-/** Go to file's SearchList (code-view.json `code-find.list`). */
-internal const val GOTO_FIELD = "code-find.list"
+/** The id of the tree's SearchList (Go to file), null when it shows none. */
+internal fun searchListId(node: JsonElement): String? = when (node) {
+    is JsonObject -> if ((node["component"] as? JsonPrimitive)?.contentOrNull == "SearchList") (node["id"] as? JsonPrimitive)?.contentOrNull
+    else node.values.firstNotNullOfOrNull { searchListId(it) }
+    is JsonArray -> node.firstNotNullOfOrNull { searchListId(it) }
+    else -> null
+}
 
 // ── Raw / Download: the raw endpoint needs the session ─────────────────
 
