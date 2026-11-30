@@ -3566,7 +3566,7 @@
       "group": "overlay",
       "lite": false,
       "specimenId": "exponential-ui-menu",
-      "description": "Actions, checkboxes, switches, groups, submenus; opens from its child.",
+      "description": "Actions, checkboxes, groups, submenus; opens from its child.",
       "children": "one",
       "slots": [],
       "events": [
