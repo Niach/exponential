@@ -1,0 +1,5 @@
+- Long chats open on their newest messages
+- Teams is a flat list of edge-to-edge rows, like Chats
+- Start a repository without GitHub: hosted repositories with push and CI steps
+- Sync a repository with GitHub from its Settings or when you create it
+- The merge train says why a pull request waits
