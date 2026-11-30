@@ -24,7 +24,9 @@ final class AppSourcesTests: XCTestCase {
         func s(_ row: [String: Any], _ key: String) -> String { row[key] as? String ?? "" }
         func o(_ row: [String: Any], _ key: String) -> String? { row[key] as? String }
         func n(_ row: [String: Any], _ key: String) -> Double? { (row[key] as? NSNumber)?.doubleValue }
+        let team = raw["team"] as? [String: Any]
         return AppSources.Store(
+            team: team.map { .init(id: s($0, "id"), slug: s($0, "slug"), name: s($0, "name")) },
             boards: try list("boards").map {
                 .init(id: s($0, "id"), slug: s($0, "slug"), name: s($0, "name"), prefix: s($0, "prefix"),
                       icon: o($0, "icon"), color: o($0, "color"), sortOrder: n($0, "sortOrder") ?? 0, deletedAt: o($0, "deletedAt"))

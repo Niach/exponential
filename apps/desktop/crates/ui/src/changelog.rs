@@ -46,6 +46,17 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-30-apps-team-default",
+    date: "2026-11-30",
+    title: "Apps start sessions in their own team",
+    summary: "An app's button that starts a session or calls an Exponential operation now runs in the app's team without naming it.",
+    body: r#"- **Team by default**: an app's Exponential operations that take a team (starting a new session, team events, devices, apps) use the app's own team when the package names none, so a package works in any team it is installed in.
+- **The app's team in packages**: the new `exp:team` source gives a package its team's id, slug and name, read in an action as `data.team.id`."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_401: ChangelogEntry = ChangelogEntry {
     id: "2026-11-30-device-sandbox",
     date: "2026-11-30",
     title: "A sandbox for shared team devices",

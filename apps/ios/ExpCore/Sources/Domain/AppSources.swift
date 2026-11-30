@@ -11,7 +11,7 @@ public enum AppSources {
     // MARK: - Fixture constants
 
     /// The source names this module derives (`scheme:name` without `exp:`).
-    public static let kinds = ["issues", "boards", "members", "me", "sessions", "comments", "attachments"]
+    public static let kinds = ["issues", "boards", "members", "me", "team", "sessions", "comments", "attachments"]
     public static let limitDefault = 50
     public static let limitMax = 500
 
@@ -69,6 +69,19 @@ public enum AppSources {
             self.sortOrder = sortOrder
             self.createdAt = createdAt
             self.updatedAt = updatedAt
+        }
+    }
+
+    /// #FEED-334: the team the host renders the app in (`exp:team`).
+    public struct Team: Sendable {
+        public let id: String
+        public let slug: String
+        public let name: String
+
+        public init(id: String, slug: String, name: String) {
+            self.id = id
+            self.slug = slug
+            self.name = name
         }
     }
 
@@ -204,6 +217,8 @@ public enum AppSources {
 
     /// The synced rows of ONE team, as the host reads them.
     public struct Store: Sendable {
+        /// #FEED-334: that team itself (nil = `exp:team` is null).
+        public var team: Team?
         public var boards: [Board]
         public var issues: [Issue]
         public var members: [Member]
@@ -215,10 +230,12 @@ public enum AppSources {
         public var sessionIssues: [SessionIssue]
 
         public init(
+            team: Team? = nil,
             boards: [Board] = [], issues: [Issue] = [], members: [Member] = [], users: [User] = [],
             sessions: [Session] = [], comments: [Comment] = [], attachments: [Attachment] = [],
             issueEvents: [IssueEvent] = [], sessionIssues: [SessionIssue] = []
         ) {
+            self.team = team
             self.boards = boards
             self.issues = issues
             self.members = members
@@ -544,6 +561,13 @@ public enum AppSources {
         ])
     }
 
+    /// #FEED-334: the app's team, so a package reads its own team id
+    /// (`data.team.id`) instead of hardcoding one.
+    public static func teamValue(_ store: Store) -> CardJSON? {
+        guard let team = store.team else { return nil }
+        return .object(["id": .string(team.id), "slug": .string(team.slug), "name": .string(team.name)])
+    }
+
     public static func attachmentsValue(_ store: Store, params: [String: String]) -> CardJSON? {
         guard let issue = issueOf(store, params["issue"]) else { return nil }
         let rows = store.attachments
@@ -574,6 +598,7 @@ public enum AppSources {
     public static func sourceValue(name: String, params: [String: String], store: Store, me: String?, access: String? = nil, timeZone: String? = nil) -> CardJSON? {
         switch name {
         case "me": return meValue(store, me: me, access: access)
+        case "team": return teamValue(store)
         case "issues": return issuesValue(store, params: params, me: me, timeZone: timeZone)
         case "boards": return boardsValue(store, params: params)
         case "members": return membersValue(store, params: params, me: me)

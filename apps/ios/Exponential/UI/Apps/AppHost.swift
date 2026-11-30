@@ -826,6 +826,8 @@ enum AppHostStore {
         var sessions = false
         var comments = false
         var attachments = false
+        /// #FEED-334: `exp:team` reads the team row itself.
+        var team = false
         /// FEED-243: `exp:issues?touched=…`'s actor: their issue events,
         /// comments and linked sessions load too (nil = not touched, or
         /// `touched=me` signed out).
@@ -838,6 +840,7 @@ enum AppHostStore {
             case "boards": boards = true
             case "members", "me": members = true; users = true
             case "sessions": sessions = true
+            case "team": team = true
             case "comments": boards = true; issues = true; comments = true; users = true
             case "attachments": boards = true; issues = true; attachments = true; users = true
             default: break
@@ -850,6 +853,11 @@ enum AppHostStore {
     nonisolated private static func sourceStore(_ db: Database, teamId: String, needs: SourceNeeds) throws -> AppSources.Store {
         let iso = AppRecords.isoTimestamp
         var store = AppSources.Store()
+        if needs.team {
+            // #FEED-334: the app's team (its id even before the row syncs).
+            let row = try TeamEntity.fetchOne(db, key: teamId)
+            store.team = .init(id: teamId, slug: row?.slug ?? "", name: row?.name ?? "")
+        }
         var boardIds: [String] = []
         if needs.boards {
             let boards = try BoardEntity.filter(Column("team_id") == teamId).fetchAll(db)
