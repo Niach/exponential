@@ -946,6 +946,11 @@ impl HostPlugin for TranscriptHost {
         self.md.on_image_press(src, window, cx)
     }
 
+    // #EXP-2246: a message's `#IDENT` chip shows the issue preview on hover.
+    fn on_chip_hover(&self, chip_id: &str, href: &str, bounds: Option<gpui::Bounds<gpui::Pixels>>, window: &mut Window, cx: &mut App) {
+        self.md.on_chip_hover(chip_id, href, bounds, window, cx)
+    }
+
     fn attachment(&self, href: &str, cx: &App) -> Option<MarkdownAttachment> {
         self.md.attachment(href, cx)
     }

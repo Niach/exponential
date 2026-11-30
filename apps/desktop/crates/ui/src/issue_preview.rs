@@ -16,8 +16,9 @@
 //! report hover transitions to ONE host per window instead, and the host owns
 //! the open/close delays, the anchor rectangle and the overlay:
 //!
-//! - read-only prose (`markdown::MarkdownView`) pairs `on_hover`'s character
-//!   index with the line's pill ranges ([`pill_at_index`]);
+//! - read-only prose (genUI's Markdown, `markdown::AppMarkdownHost`) reports
+//!   a `#IDENT` chip's hover with the chip's painted box (`on_chip_hover`,
+//!   #EXP-2246);
 //! - the WYSIWYG description forwards `MarkdownEditorEvent::ReferenceHover`;
 //! - relation rows report their own hover with the row's bounds.
 //!
@@ -409,6 +410,12 @@ impl IssuePreviewHost {
                 }
             });
         }));
+    }
+
+    /// What a pill asked for and where it hangs (waiting or up).
+    #[cfg(test)]
+    pub(crate) fn pending_target(&self) -> Option<(PreviewTarget, Bounds<Pixels>)> {
+        self.pending.as_ref().map(|pending| (pending.target.clone(), pending.anchor))
     }
 
     /// Close now, whatever is up (a scroll, a click, a lost window focus).

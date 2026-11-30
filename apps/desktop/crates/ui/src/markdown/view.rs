@@ -758,6 +758,25 @@ impl HostPlugin for AppMarkdownHost {
         crate::image_preview::open_image_preview(url, String::new(), size, images, window, cx);
     }
 
+    /// #EXP-2246 (EXP-760): a resolved `#IDENT` chip under the pointer hangs
+    /// THE issue preview off its box, through the window's one preview host
+    /// (the open / close delays are the host's). Keyed per chip of this
+    /// host's surface: two chips swap the card, and a chip the pointer
+    /// already left cannot close the next one's.
+    fn on_chip_hover(&self, chip_id: &str, href: &str, bounds: Option<gpui::Bounds<gpui::Pixels>>, window: &mut Window, cx: &mut App) {
+        let Some(identifier) = href.strip_prefix(ISSUE_SCHEME).and_then(|rest| rest.strip_prefix(':')) else { return };
+        let key = format!("md-chip-{:p}-{chip_id}", self as *const Self);
+        let preview = crate::issue_preview::host_for_window(window, cx);
+        match bounds {
+            Some(bounds) => {
+                let resolver = self.config.borrow().resolver.clone();
+                let Some(chip) = resolver.and_then(|resolver| (resolver.issue_chip)(identifier, cx)) else { return };
+                preview.update(cx, |host, cx| host.request(key, chip.issue_id, bounds, cx));
+            }
+            None => preview.update(cx, |host, cx| host.release(key, cx)),
+        }
+    }
+
     fn attachment(&self, href: &str, cx: &App) -> Option<MarkdownAttachment> {
         crate::links::markdown_attachment(href, cx)
     }
@@ -1118,6 +1137,61 @@ mod tests {
         assert_eq!((chip.label.as_str(), chip.ident.as_deref()), ("Fix it", Some("EXP-1")));
         assert_eq!(chip.icon.as_deref(), Some("status|icons/x.svg|#ff0000"));
         assert!(chip.is_valid());
+    }
+
+    /// #EXP-2246 (EXP-760): resting the pointer on a resolved `#IDENT` chip
+    /// of read-only Markdown asks the window's preview host for THE issue
+    /// preview, anchored on that chip; leaving the chip lets it go. #2100
+    /// moved the text to genUI's Markdown and dropped the hover with it.
+    #[gpui::test]
+    fn an_issue_chip_under_the_pointer_requests_the_issue_preview(cx: &mut gpui::TestAppContext) {
+        use crate::issue_preview::PreviewTarget;
+        struct Doc;
+        impl gpui::Render for Doc {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let _span = tracing::trace_span!("render", view = "Doc").entered();
+                let resolver = RefResolver {
+                    member_name: Rc::new(|_, _| None),
+                    issue_chip: Rc::new(|id, _| {
+                        id.eq_ignore_ascii_case("EXP-42").then(|| crate::markdown::IssueChipData { issue_id: "issue-42".into(), title: "Fix login".into(), icon_path: crate::icons::glyph_svg_path(domain::options::IconGlyph::Circle), icon_color: gpui::rgb(0x22c55e).into() })
+                    }),
+                    bare: false,
+                };
+                div().size_full().p(px(8.)).child(MarkdownView::new("hover", "see #EXP-42 now").resolver(resolver))
+            }
+        }
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let (_doc, cx) = cx.add_window_view(|_, _| Doc);
+        for _ in 0..3 {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+        }
+        let pending = |cx: &mut gpui::VisualTestContext| cx.update(|window, cx| crate::issue_preview::host_for_window(window, cx).read(cx).pending_target());
+        // On the line's first word: text, no chip, no preview.
+        let y = px(18.);
+        cx.simulate_mouse_move(gpui::point(px(10.), y), None, gpui::Modifiers::default());
+        assert_eq!(pending(cx), None);
+        // Along the line until the pointer is on the chip.
+        let mut asked = None;
+        for x in (12..320).step_by(4) {
+            let at = gpui::point(px(x as f32), y);
+            cx.simulate_mouse_move(at, None, gpui::Modifiers::default());
+            if let Some(found) = pending(cx) {
+                asked = Some((at, found));
+                break;
+            }
+        }
+        let (at, (target, anchor)) = asked.expect("the chip under the pointer asks for its preview");
+        assert_eq!(target, PreviewTarget::Issue("issue-42".into()));
+        assert!(anchor.contains(&at) && anchor.size.width > px(40.), "anchored on the chip's own box: {anchor:?}");
+        // Back on the text: the chip lets its preview go after the grace.
+        cx.simulate_mouse_move(gpui::point(px(10.), y), None, gpui::Modifiers::default());
+        cx.executor().advance_clock(std::time::Duration::from_millis(400));
+        cx.run_until_parked();
+        assert_eq!(pending(cx), None);
     }
 
     /// The app's embedded assets as the app serves them (`app/src/assets.rs`:
