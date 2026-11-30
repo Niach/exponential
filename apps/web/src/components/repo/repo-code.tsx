@@ -398,7 +398,7 @@ export function RepoCommitsTab({
       .then((log) => live && setPages({ key, log }))
       .catch((err: unknown) => {
         if (!live) return
-        setPages({ key, log: { commits: [], next: null } })
+        setPages({ key, log: { commits: [], next: null, count: null } })
         failedAction(`load`, `the commits`, err)
       })
     return () => {
@@ -411,7 +411,7 @@ export function RepoCommitsTab({
     setLoadingMore(true)
     trpc.repositories.log
       .query({ repositoryId: repo.id, ref, path, cursor: log.next, limit: 30 }, SKIP_ERROR_TOAST)
-      .then((next) => setPages((now) => (now && now.key === key ? { key, log: { commits: [...now.log.commits, ...next.commits], next: next.next } } : now)))
+      .then((next) => setPages((now) => (now && now.key === key ? { key, log: { commits: [...now.log.commits, ...next.commits], next: next.next, count: next.count ?? now.log.count } } : now)))
       .catch((err: unknown) => failedAction(`load`, `more commits`, err))
       .finally(() => setLoadingMore(false))
   }
