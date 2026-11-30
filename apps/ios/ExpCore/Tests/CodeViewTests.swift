@@ -189,6 +189,17 @@ final class CodeViewTests: XCTestCase {
         }
     }
 
+    func testRankCases() throws {
+        let world = try world(nil)
+        let cases = try XCTUnwrap(try raw()["rankCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for c in cases {
+            let query = try XCTUnwrap(c["query"] as? String)
+            let got = CodeView.rankGotoPaths(c["paths"] as? [String] ?? world.files.paths, query: query)
+            XCTAssertEqual(got, c["expected"] as? [String], "\(query)")
+        }
+    }
+
     func testTreeItemCases() throws {
         let world = try world(nil)
         for c in try XCTUnwrap(try raw()["treeItemCases"] as? [[String: Any]]) {

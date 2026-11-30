@@ -78,6 +78,8 @@ public enum CodeView {
         public static let treeToggle = "code-tree-toggle"
         public static let commit = "code-commit"
         public static let more = "code-more"
+        /// Go to file's field (`query` in the payload): rank again.
+        public static let gotoSearch = "code-goto-search"
     }
 
     // MARK: - Inputs
@@ -357,6 +359,50 @@ public enum CodeView {
             }
         }
         return groups
+    }
+
+    /// Go to file's order for `query` (whitespace dropped, ASCII letters
+    /// lower-cased): a path matches when the query's characters appear in it in
+    /// order; ranked by tier (0 the file name starts with the query, 1 the name
+    /// contains it, 2 the path contains it, 3 only in order), then the shorter
+    /// path (UTF-16 code units), then code-unit order. An empty query keeps
+    /// `paths` as given.
+    public static func rankGotoPaths(_ paths: [String], query: String) -> [String] {
+        func asciiLower(_ units: [UInt16]) -> [UInt16] { units.map { $0 >= 65 && $0 <= 90 ? $0 + 32 : $0 } }
+        func contains(_ hay: ArraySlice<UInt16>, _ needle: [UInt16]) -> Bool {
+            guard needle.count <= hay.count else { return false }
+            var i = hay.startIndex
+            while i + needle.count <= hay.endIndex {
+                if hay[i..<(i + needle.count)].elementsEqual(needle) { return true }
+                i += 1
+            }
+            return false
+        }
+        let q = asciiLower(Array(query.utf16).filter { $0 != 32 && $0 != 9 && $0 != 10 && $0 != 13 })
+        if q.isEmpty { return paths }
+        let slash = UInt16(UInt8(ascii: "/"))
+        var ranked: [(path: String, units: [UInt16], tier: Int)] = []
+        for path in paths {
+            let units = Array(path.utf16)
+            let lower = asciiLower(units)
+            let name = lower[((lower.lastIndex(of: slash) ?? -1) + 1)...]
+            var tier = -1
+            if name.starts(with: q) { tier = 0 }
+            else if contains(name, q) { tier = 1 }
+            else if contains(lower[...], q) { tier = 2 }
+            else {
+                var k = 0
+                for unit in lower where k < q.count { if unit == q[k] { k += 1 } }
+                if k == q.count { tier = 3 }
+            }
+            if tier >= 0 { ranked.append((path, units, tier)) }
+        }
+        ranked.sort { a, b in
+            if a.tier != b.tier { return a.tier < b.tier }
+            if a.units.count != b.units.count { return a.units.count < b.units.count }
+            return a.units.lexicographicallyPrecedes(b.units)
+        }
+        return ranked.map(\.path)
     }
 
     /// The default tab once refs are known: Code when a commit exists.
@@ -943,13 +989,20 @@ public enum CodeView {
         if isPending(input, "files") || input.files == nil {
             list = skeleton("code-find.list", rows: 8)
         } else {
-            list = node("code-find.list", "SearchList", props: [
-                "items": .array((input.files?.paths ?? []).map { .object(["label": .string($0), "value": .string($0), "icon": .string("file")]) }),
+            // The host ranks (`on.search`): the best match first and picked.
+            let ranked = rankGotoPaths(input.files?.paths ?? [], query: input.query)
+            var props: [String: CardJSON] = [
+                "items": .array(ranked.map { .object(["label": .string($0), "value": .string($0), "icon": .string("file")]) }),
                 "query": .string(input.query),
                 "placeholder": .string(Copy.goToFile),
                 "maxRows": num(12),
                 "showCount": .bool(true),
-            ], on: ["select": event(Events.open, ["kind": .string("file")])])
+            ]
+            if let first = ranked.first, !input.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { props["value"] = .string(first) }
+            list = node("code-find.list", "SearchList", props: props, on: [
+                "select": event(Events.open, ["kind": .string("file")]),
+                "search": event(Events.gotoSearch),
+            ])
         }
         if input.phone {
             return Screen(title: Copy.goToFile, tabs: false, tree: vstack("code", [with(list, "id", .string("code-find"))]))

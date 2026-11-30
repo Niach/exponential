@@ -81,6 +81,8 @@ struct RepoCodeView: View {
     @State private var blames: [String: CodeBlame?] = [:]
     @State private var fileLists: [String: CodeFiles?] = [:]
     @State private var expanded: [String] = []
+    /// Go to file's query: the host ranks the paths (code-goto-search).
+    @State private var query = ""
     /// Reads under way (a key re-asked meanwhile is not read twice).
     @State private var inflight: Set<String> = []
     @State private var preview: URL?
@@ -156,6 +158,7 @@ struct RepoCodeView: View {
             blame: blame ?? nil,
             files: files ?? nil,
             expanded: expanded,
+            query: route.kind == .find ? query : "",
             pending: pending
         ))
     }
@@ -303,7 +306,10 @@ struct RepoCodeView: View {
             let flag: CardJSON? = context?["open"] ?? payload?["open"]
             let open = flag != .bool(false)
             expanded = open ? Array(Set(expanded + [id])) : expanded.filter { $0 != id && !$0.hasPrefix("\(id)/") }
+        case events.gotoSearch:
+            if let q = string("query", payload) { query = q }
         case events.goto:
+            query = ""
             if route.kind != .find { onNav(.open(CodeView.Route(kind: .find, ref: route.ref), replace: false)) }
         case events.clone:
             copy(repo.view.cloneUrl, CodeView.Copy.copiedClone)
