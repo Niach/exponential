@@ -92,6 +92,9 @@ pub struct RepoResolver {
     /// under (EXP-139) — a mismatch means a repo was linked, unlinked, or
     /// retargeted since, so the cached mapping is stale and must refetch.
     fetched_links: Option<Vec<(String, String)>>,
+    /// #EXP-2242: the `Ready` rows came off the synced shapes
+    /// ([`synced_repos`]), not yet off `repositories.list`.
+    seeded: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -110,6 +113,7 @@ impl RepoResolver {
             state: State::Idle,
             generation: 0,
             fetched_links: None,
+            seeded: false,
             _subscriptions: subscriptions,
         }
     }
@@ -122,6 +126,7 @@ impl RepoResolver {
         if team_id.as_deref() != self.team_id.as_deref() {
             self.team_id = team_id;
             self.state = State::Idle;
+            self.seeded = false;
         }
         if matches!(self.state, State::Idle) {
             self.start_fetch(cx);
@@ -153,10 +158,18 @@ impl RepoResolver {
         };
 
         // Stale-while-revalidate: a link-change refetch keeps serving the old
-        // rows until the fresh ones land; only a cold or switched cache shows
-        // the Loading state.
+        // rows until the fresh ones land. #EXP-2242: a cold or switched cache
+        // starts from the synced `repositories` + `boards` rows, so only one
+        // whose shapes have not caught up shows the Loading state; the list
+        // (the default branch healed against GitHub) replaces them.
         if !matches!(self.state, State::Ready(_)) {
-            self.state = State::Loading;
+            match synced_repos(&team_id, cx) {
+                Some(repos) => {
+                    self.state = State::Ready(repos);
+                    self.seeded = true;
+                }
+                None => self.state = State::Loading,
+            }
         }
         self.fetched_links = Some(links_snapshot(&team_id, cx));
         self.generation += 1;
@@ -165,7 +178,7 @@ impl RepoResolver {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    fetch_repos(&trpc, &team_id).map_err(|err| err.to_string())
+                    fetch_repos(&trpc, &team_id).map_err(|err| (err.to_string(), matches!(err, api::ApiError::Transport { .. })))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -173,15 +186,22 @@ impl RepoResolver {
                     return; // superseded by a team switch
                 }
                 match result {
-                    Ok(repos) => this.state = State::Ready(repos),
-                    Err(err) => {
+                    Ok(repos) => {
+                        this.state = State::Ready(repos);
+                        this.seeded = false;
+                    }
+                    Err((err, unreachable)) => {
                         log::warn!("[ui] repo resolver: repositories.list failed: {err}");
                         // A failed REVALIDATION keeps the still-serviceable
                         // rows (the stale-while-revalidate promise) — only a
                         // cold load may surface the error state, else every
                         // trunk surface would regress on a network blip.
-                        if !matches!(this.state, State::Ready(_)) {
+                        // #EXP-2242: the synced rows stand in for the list
+                        // only while the server is out of reach; an answer
+                        // that refuses the list is the error it always was.
+                        if !matches!(this.state, State::Ready(_)) || (this.seeded && !unreachable) {
                             this.state = State::Error(err.into());
+                            this.seeded = false;
                         }
                     }
                 }
@@ -277,6 +297,36 @@ pub(crate) fn links_snapshot(team_id: &str, cx: &App) -> Vec<(String, String)> {
         .collect();
     links.sort();
     links
+}
+
+/// #EXP-2242: a team's repositories off the SYNCED rows, as the resolver's
+/// rows: what `repositories.list` answers (the team's unarchived
+/// repositories with the boards they back) minus its GitHub heal. `None`
+/// until both shapes reached their first `up-to-date`.
+fn synced_repos(team_id: &str, cx: &App) -> Option<Vec<ResolvedRepo>> {
+    let collections = Store::try_global(cx)?.collections();
+    let repositories = collections.repositories.read(cx);
+    if !repositories.is_ready() || !collections.boards.read(cx).is_ready() {
+        return None;
+    }
+    let rows: Vec<&domain::rows::RepositoryRow> = repositories.iter().filter(|row| row.team_id == team_id).collect();
+    Some(resolve_synced(&rows, &links_snapshot(team_id, cx)))
+}
+
+/// [`synced_repos`] over the rows and the (board, repository) links, in the
+/// list's order (`sort_order`, then the name).
+fn resolve_synced(rows: &[&domain::rows::RepositoryRow], links: &[(String, String)]) -> Vec<ResolvedRepo> {
+    let mut rows = rows.to_vec();
+    rows.sort_by(|a, b| a.sort_order.unwrap_or_default().total_cmp(&b.sort_order.unwrap_or_default()).then_with(|| a.full_name.cmp(&b.full_name)));
+    rows.into_iter()
+        .map(|row| ResolvedRepo {
+            repository_id: row.id.clone(),
+            full_name: row.full_name.clone(),
+            // The team's pin, else the stored default; never a made-up `main`.
+            default_branch: row.default_branch_override.clone().or_else(|| row.default_branch.clone()).filter(|branch| !branch.is_empty()),
+            board_ids: links.iter().filter(|(_, repository_id)| *repository_id == row.id).map(|(board_id, _)| board_id.clone()).collect(),
+        })
+        .collect()
 }
 
 /// One `repositories.list` row (the new `boards[]` shape).
@@ -458,6 +508,25 @@ mod tests {
         assert_eq!(resolved.default_branch.as_deref(), Some("master"));
         assert_eq!(resolved.repository_id, "repo-1");
         assert_eq!(resolved.board_ids, vec!["proj-1".to_string()]);
+    }
+
+    /// #EXP-2242: the synced rows resolve like the list's: the team's pin
+    /// over the stored default (never a made-up `main`), the boards off the
+    /// synced links, the list's order.
+    #[test]
+    fn synced_rows_resolve_like_the_list() {
+        let synced = |value: serde_json::Value| -> domain::rows::RepositoryRow { serde_json::from_value(value).expect("a repositories row") };
+        let web = synced(serde_json::json!({"id": "web", "team_id": "t", "full_name": "acme/web", "default_branch": "main", "default_branch_override": "develop", "sort_order": 2}));
+        let api = synced(serde_json::json!({"id": "api", "team_id": "t", "full_name": "acme/api", "default_branch": "master", "sort_order": 1}));
+        let bare = synced(serde_json::json!({"id": "bare", "team_id": "t", "full_name": "acme/bare", "default_branch": "", "sort_order": 1}));
+        let links = vec![("b-web".to_string(), "web".to_string()), ("b-web-2".to_string(), "web".to_string()), ("b-api".to_string(), "api".to_string())];
+        let resolved = resolve_synced(&[&web, &api, &bare], &links);
+        assert_eq!(ids(&resolved), vec!["api", "bare", "web"]);
+        assert_eq!(resolved[0].default_branch.as_deref(), Some("master"));
+        assert_eq!(resolved[1].default_branch, None);
+        assert!(resolved[1].board_ids.is_empty());
+        assert_eq!(resolved[2].default_branch.as_deref(), Some("develop"));
+        assert_eq!(resolved[2].board_ids, vec!["b-web".to_string(), "b-web-2".to_string()]);
     }
 
     fn repo(id: &str, boards: &[&str]) -> ResolvedRepo {

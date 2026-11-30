@@ -86,6 +86,8 @@ enum Load {
 
 pub struct ApiKeysPane {
     load: Load,
+    /// #EXP-2242: `load` is due a re-read and stays shown until it lands.
+    stale: bool,
     /// The account the loaded list belongs to — a re-login must re-fetch.
     account_id: Option<String>,
     /// Monotonic guard: a stale in-flight fetch must not clobber a newer one.
@@ -150,6 +152,7 @@ impl ApiKeysPane {
         let view = mount("settings-api-keys", document(&Ink::of(cx), &chrome), &binding, window, cx);
         Self {
             load: Load::Idle,
+            stale: false,
             account_id: None,
             generation: 0,
             busy: false,
@@ -237,10 +240,14 @@ impl ApiKeysPane {
 
     /// Server read — refetch on every pane entry, and drop the one-time
     /// reveal with it (a revisit must never show the secret again).
+    /// #EXP-2242: the keys already listed stay on screen while they are
+    /// re-read; a failed list starts over.
     pub fn mark_stale(&mut self, cx: &mut gpui::Context<Self>) {
         self.minted = None;
-        if matches!(self.load, Load::Ready(_)) {
-            self.load = Load::Idle;
+        match &self.load {
+            Load::Ready(Loaded { list: Ok(_), .. }) => self.stale = true,
+            Load::Ready(_) => self.load = Load::Idle,
+            Load::Idle | Load::Loading => {}
         }
         cx.notify();
     }
@@ -253,9 +260,11 @@ impl ApiKeysPane {
         if account_id != self.account_id {
             self.account_id = account_id;
             self.load = Load::Idle;
+            self.stale = false;
             self.minted = None;
         }
-        if !matches!(self.load, Load::Idle) {
+        let refresh = self.stale && matches!(self.load, Load::Ready(_));
+        if !matches!(self.load, Load::Idle) && !refresh {
             return;
         }
         let Some(trpc) = queries::trpc_client(cx) else {
@@ -263,7 +272,10 @@ impl ApiKeysPane {
         };
         let store = local_store(cx);
 
-        self.load = Load::Loading;
+        self.stale = false;
+        if !refresh {
+            self.load = Load::Loading;
+        }
         self.generation += 1;
         let generation = self.generation;
 
@@ -310,6 +322,9 @@ impl ApiKeysPane {
 
     fn refetch(&mut self, cx: &mut gpui::Context<Self>) {
         self.load = Load::Idle;
+        self.stale = false;
+        // A re-read still in flight predates the change.
+        self.generation += 1;
         cx.notify();
     }
 

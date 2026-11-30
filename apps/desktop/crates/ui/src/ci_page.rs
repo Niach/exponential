@@ -46,6 +46,17 @@ pub(crate) const EVENT_OPEN_RUNNERS: &str = "ci-open-runners";
 pub(crate) const EVENT_QUEUE_MENU: &str = "ci-queue-menu";
 pub(crate) const EVENT_RESUME: &str = "ci-resume";
 
+/// #EXP-2242: what the live [`CiPageInput`] is derived from: the viewer, the
+/// collections it reads (which, and their revisions) and the minute its
+/// relative times count from.
+#[derive(Clone, PartialEq, Eq)]
+struct InputKey {
+    viewer_id: String,
+    collections: [gpui::EntityId; 9],
+    revisions: [u64; 9],
+    minute: i64,
+}
+
 /// The page's own state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PageState {
@@ -711,6 +722,38 @@ pub(crate) fn page_job(job: &domain::rows::CiJobRow) -> CiPageJob {
     }
 }
 
+/// What [`live_input`] reads, as its memo key (`None` = no store).
+fn input_key(cx: &App) -> Option<InputKey> {
+    let store = Store::try_global(cx)?;
+    let c = store.collections();
+    Some(InputKey {
+        viewer_id: crate::session_data::signed_in_user(cx).unwrap_or_default(),
+        collections: [
+            c.ci_runs.entity_id(),
+            c.ci_jobs.entity_id(),
+            c.pull_requests.entity_id(),
+            c.merge_trains.entity_id(),
+            c.merge_train_events.entity_id(),
+            c.sessions.entity_id(),
+            c.devices.entity_id(),
+            c.users.entity_id(),
+            c.repositories.entity_id(),
+        ],
+        revisions: [
+            c.ci_runs.read(cx).revision(),
+            c.ci_jobs.read(cx).revision(),
+            c.pull_requests.read(cx).revision(),
+            c.merge_trains.read(cx).revision(),
+            c.merge_train_events.read(cx).revision(),
+            c.sessions.read(cx).revision(),
+            c.devices.read(cx).revision(),
+            c.users.read(cx).revision(),
+            c.repositories.read(cx).revision(),
+        ],
+        minute: chrono::Utc::now().timestamp() / 60,
+    })
+}
+
 /// Every synced row the page reads, as [`CiPageInput`] (`None` = no store).
 pub(crate) fn live_input(cx: &App) -> Option<CiPageInput> {
     synced_input(page_repos(cx), cx)
@@ -848,6 +891,11 @@ pub(crate) struct CiPageView {
     state: PageState,
     view: Entity<SurfaceView>,
     last: Value,
+    /// #EXP-2242: the live input and what it was derived from: a render
+    /// nothing it reads moved for (a switch back to the page) reuses it.
+    input_memo: Option<(InputKey, Rc<CiPageInput>)>,
+    /// What the shown tree was built from (`None` = build it).
+    tree_memo: Option<(InputKey, PageState)>,
     scroll: gpui::ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -886,7 +934,7 @@ impl CiPageView {
                 subscriptions.push(cx.observe(&collections.merge_train_events, |_, _, cx| cx.notify()));
             }
         }
-        Self { source, state: PageState::default(), view, last: Value::Null, scroll: gpui::ScrollHandle::new(), _subscriptions: subscriptions }
+        Self { source, state: PageState::default(), view, last: Value::Null, input_memo: None, tree_memo: None, scroll: gpui::ScrollHandle::new(), _subscriptions: subscriptions }
     }
 
     fn on_action(&mut self, event: ActionEvent, cx: &mut Context<Self>) {
@@ -925,11 +973,20 @@ impl CiPageView {
         self.state.tab = tab;
     }
 
-    fn input(&self, cx: &mut Context<Self>) -> Option<CiPageInput> {
-        match self.source {
-            Source::Specimen => Some(model::scenario()),
-            Source::Live => live_input(cx),
+    /// The page's input and, live, what it was derived from (the memo's key).
+    fn input(&mut self, cx: &mut Context<Self>) -> (Option<Rc<CiPageInput>>, Option<InputKey>) {
+        if self.source == Source::Specimen {
+            return (Some(Rc::new(model::scenario())), None);
         }
+        let Some(key) = input_key(cx) else { return (None, None) };
+        if let Some((cached, input)) = &self.input_memo {
+            if *cached == key {
+                return (Some(input.clone()), Some(key));
+            }
+        }
+        let input = live_input(cx).map(Rc::new);
+        self.input_memo = input.clone().map(|input| (key.clone(), input));
+        (input, Some(key))
     }
 }
 
@@ -1008,15 +1065,20 @@ pub(crate) fn open_pull_request(pr_id: &str, cx: &mut App) {
 impl Render for CiPageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "CiPageView").entered();
-        let input = self.input(cx);
+        let (input, key) = self.input(cx);
         if input.is_some() {
             crate::tab_probe::content("ci", window);
         }
-        let tree = input
-            .as_ref()
-            .map(|input| page_tree(input, &self.state))
-            .unwrap_or_else(|| json!({"id": model::test_id("page"), "component": "Skeleton", "props": {"rows": 6}}));
-        crate::ci_run::show(&self.view, &mut self.last, tree, cx);
+        // The tree of the same input and state is the one on screen.
+        let built = key.map(|key| (key, self.state.clone()));
+        if built.is_none() || input.is_none() || built != self.tree_memo {
+            let tree = input
+                .as_ref()
+                .map(|input| page_tree(input, &self.state))
+                .unwrap_or_else(|| json!({"id": model::test_id("page"), "component": "Skeleton", "props": {"rows": 6}}));
+            crate::ci_run::show(&self.view, &mut self.last, tree, cx);
+            self.tree_memo = built.filter(|_| input.is_some());
+        }
         let weak = cx.entity().downgrade();
         let on_pick: Rc<dyn Fn(String, &mut Window, &mut App)> = Rc::new(move |value, _, cx| {
             let _ = weak.update(cx, |this, cx| {
@@ -1026,7 +1088,7 @@ impl Render for CiPageView {
                 }
             });
         });
-        let tabs = crate::controls::page_tabs(model::test_id("tabs"), page_tabs(input.as_ref()), self.state.tab.id(), on_pick, cx);
+        let tabs = crate::controls::page_tabs(model::test_id("tabs"), page_tabs(input.as_deref()), self.state.tab.id(), on_pick, cx);
         // #EXP-2169 ("one look"): the device page's column and entity heading
         // (`nav-ci` + "CI").
         let heading = crate::scroll_pane::page_heading(gpui_component::Icon::new(crate::icons::registry::NAV_CI), model::copy("title").into(), cx);

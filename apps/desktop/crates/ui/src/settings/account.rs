@@ -69,6 +69,9 @@ pub(crate) struct AccountShot {
 pub struct AccountPane {
     timezone: Timezone,
     timezone_generation: u64,
+    /// #EXP-2242: the shown zone is due a re-read; it stays on screen until
+    /// the fresh one lands.
+    timezone_stale: bool,
     /// The account the timezone belongs to — a re-login must not show the
     /// previous account's value (same guard as the prefs pane).
     account_id: Option<String>,
@@ -136,6 +139,7 @@ impl AccountPane {
             nav,
             timezone: Timezone::Idle,
             timezone_generation: 0,
+            timezone_stale: false,
             account_id: None,
             sign_in_methods,
             timezone_retry_pressed: false,
@@ -174,11 +178,14 @@ impl AccountPane {
     }
 
     /// EXP-369: this pane is built once per window and outlives every visit,
-    /// so its server-only read is dropped whenever the pane is (re-)entered —
-    /// see [`super::SettingsView::mark_personal_stale`].
+    /// so its server-only read is read again whenever the pane is
+    /// (re-)entered — see [`super::SettingsView::mark_personal_stale`].
+    /// #EXP-2242: a zone already on screen stays there while it is re-read.
     pub fn mark_stale(&mut self, cx: &mut gpui::Context<Self>) {
-        if matches!(self.timezone, Timezone::Ready(_) | Timezone::Error) {
-            self.timezone = Timezone::Idle;
+        match self.timezone {
+            Timezone::Ready(_) => self.timezone_stale = true,
+            Timezone::Error => self.timezone = Timezone::Idle,
+            Timezone::Idle | Timezone::Loading => {}
         }
         self.sign_in_methods
             .update(cx, |section, cx| section.mark_stale(cx));
@@ -197,14 +204,19 @@ impl AccountPane {
         if account_id != self.account_id {
             self.account_id = account_id;
             self.timezone = Timezone::Idle;
+            self.timezone_stale = false;
         }
-        if !matches!(self.timezone, Timezone::Idle) {
+        let refresh = self.timezone_stale && matches!(self.timezone, Timezone::Ready(_));
+        if !matches!(self.timezone, Timezone::Idle) && !refresh {
             return;
         }
         let Some(trpc) = queries::trpc_client(cx) else {
             return;
         };
-        self.timezone = Timezone::Loading;
+        self.timezone_stale = false;
+        if !refresh {
+            self.timezone = Timezone::Loading;
+        }
         self.timezone_generation += 1;
         let generation = self.timezone_generation;
 
@@ -249,6 +261,9 @@ impl AccountPane {
     /// A picked zone, written explicitly (not `onlyIfUnset` — this is the
     /// user asking for it), with the shown value updated optimistically.
     fn set_timezone(&mut self, timezone: String, cx: &mut gpui::Context<Self>) {
+        // A re-read still in flight would bring the zone from before the pick.
+        self.timezone_generation += 1;
+        self.timezone_stale = false;
         self.timezone = Timezone::Ready(Some(timezone.clone()));
         cx.notify();
         spawn_trpc(cx, "users.setTimezone", move |trpc| {
