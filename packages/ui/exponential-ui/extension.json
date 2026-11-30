@@ -1,11 +1,11 @@
 {
-  "$comment": "VAPP-85: the Exponential APP's extension catalog for Exponential UI — the first extension, living with the app (not in the SDK). Every component here is one the app already draws on all four clients (docs/shared-ui-inventory.md): the natives are painted by the app's own components (web: @exp/ui; iOS ExpUI; Android ui/components; desktop crates/ui), the macros expand through the core table. Validated by src/exponential-ui-extension.test.ts via @exponential_app/eui defineExtension; VAPP-83 extends it as the dogfood screens turn up more. VAPP-102 (round 3): the list rows sit on the catalog's Row/Section/Chip vocabulary. MOVED: IssueRow and IssueChip are MACROS now (IssueRow = a Row with a StatusGlyph lead and label Chips + the assignee Avatar trailing; IssueChip = a rect Chip with a StatusGlyph lead); LabelChip expands to Chip (was Pill), ResultGroup's band is a Section (was Band); RunRow SPLIT into RunStatusRow (the Run face's status row) and SessionRow (a run in a list). NEW: IssueGroupBand (a Section headed by a status glyph), PrRow + StackRail (the PR row and the linear stack rail), DiffCounts + DiffFileRow (the +N −M atoms and a changed-file row), GuideSection (a Guide card: its text, the author's rows and ONE Changes row).",
+  "$comment": "VAPP-85: the Exponential APP's extension catalog for Exponential UI — the first extension, living with the app (not in the SDK). Every component here is one the app already draws on all four clients (docs/shared-ui-inventory.md): the natives are painted by the app's own components (web: @exp/ui; iOS ExpUI; Android ui/components; desktop crates/ui), the macros expand through the core table. Validated by src/exponential-ui-extension.test.ts via @exponential_app/eui defineExtension; VAPP-83 extends it as the dogfood screens turn up more. VAPP-102 (round 3): the list rows sit on the catalog's Row/Section/Chip vocabulary. MOVED: IssueRow and IssueChip are MACROS now (IssueRow = a Row with a StatusGlyph lead and label Chips + the assignee Avatar trailing; IssueChip = a rect Chip with a StatusGlyph lead); LabelChip expands to Chip (was Pill), ResultGroup's band is a Section (was Band); RunRow SPLIT into RunStatusRow (the Run face's status row) and SessionRow (a run in a list). NEW: IssueGroupBand (a Section headed by a status glyph), PrRow + StackRail (the PR row and the linear stack rail), DiffCounts + DiffFileRow (the +N −M atoms and a changed-file row), GuideSection (a Guide card: its text, the author's rows and ONE Changes row). #FEED-325: every native but LiveDot and IconDisc is a MACRO over the core now (StatusGlyph = Icon with `color`, the rows = Row, StackRail = a tree Section, Diff = Collapsible + CodeBlock diff, ChoiceDialog = Dialog, ResultTile = Markdown / MediaCard / Rows), so each draws on all four clients; ComposerHeadline and DecisionCard are gone (the core Plan, Radio and exponential_show cover them).",
   "id": "https://ui.exponential.at/catalogs/exponential-app/v1",
   "name": "Exponential app",
   "extends": "https://ui.exponential.at/catalogs/core/v1",
   "painted": {
     "$comment": "#FEED-325: THE list of natives each client paints (desktop = the IDE's app host AND exponential-shot, one crate: apps/desktop/crates/app-painters). Drift-gated against every host's painter registry (src/exponential-ui-extension.test.ts + app-painters' test). A native without a painter draws its NAME, so the app upsert refuses a native (or a macro expanding to one) that is not painted on all four, and the app catalog the agents read leaves it out.",
-    "web": ["LiveDot", "IconDisc", "StatusGlyph", "RunStatusRow", "SessionRow", "PrRow", "StackRail", "DiffCounts", "DiffFileRow"],
+    "web": ["LiveDot", "IconDisc"],
     "ios": ["IconDisc", "LiveDot"],
     "android": ["IconDisc", "LiveDot"],
     "desktop": ["IconDisc", "LiveDot"]
@@ -74,8 +74,8 @@
       "example": { "title": "In Progress", "status": { "icon": "status-in-progress" }, "count": 3 }
     },
     "RunStatusRow": {
-      "kind": "native", "group": "list", "lite": true, "children": "none",
-      "description": "A session's status row on its Session face: the agent mark, the status caption and the last tool line.",
+      "kind": "macro", "group": "list", "lite": true, "children": "none",
+      "description": "A session's status row on its Session face: the agent mark (its state as a LiveDot badge), the status caption in its tone and the last tool line.",
       "props": {
         "agent": { "type": "enum", "values": ["claude", "codex"], "description": "Whose brand mark leads the row." },
         "markState": { "type": "enum", "enum": "runMarkState", "description": "The mark's state badge; absent = a paused session's bare mark." },
@@ -87,7 +87,7 @@
       "example": { "agent": "claude", "markState": "working", "caption": "Building on MacBook Pro · 4 min", "tone": "emerald", "toolLine": "Edit src/reducer.ts" }
     },
     "SessionRow": {
-      "kind": "native", "group": "list", "lite": true, "children": "none",
+      "kind": "macro", "group": "list", "lite": true, "children": "none",
       "description": "A coding session in a list: the agent mark, the identifier and title, the caption on the big row and the host device's glyph.",
       "props": {
         "size": { "type": "enum", "enum": "sessionRowSize", "default": "big", "description": "small = one line; big = title over the caption." },
@@ -105,7 +105,7 @@
       "example": { "agent": "claude", "markState": "review", "identifier": "EXP-874", "title": "Batch runs", "caption": "In review · 12 min", "captionTone": "emerald", "device": "MacBook Pro", "deviceIcon": "laptop" }
     },
     "PrRow": {
-      "kind": "native", "group": "list", "lite": true, "children": "none",
+      "kind": "macro", "group": "list", "lite": true, "children": "none",
       "description": "A pull request in one line: the ring lead, the mono identifier, the title and a quiet word; nests in a PR tree by depth or hangs on a stack rail.",
       "props": {
         "identifier": { "type": "string", "bindable": true, "description": "The PR's issue identifier." },
@@ -120,11 +120,11 @@
       "example": { "identifier": "EXP-12", "title": "Rotate the signing key", "word": "stack" }
     },
     "StackRail": {
-      "kind": "native", "group": "list", "lite": true, "children": "many",
-      "description": "A linear PR stack: its PrRows top-first on one rail down to the base-branch row.",
+      "kind": "macro", "group": "list", "lite": true, "children": "many",
+      "description": "A linear PR stack: a tree Section over its PrRows top-first, ending on the base-branch row.",
       "props": {
         "baseBranch": { "type": "string", "required": true, "description": "The branch the stack lands on (the bottom row)." },
-        "word": { "type": "string", "description": "The quiet word of the top row (`stack` in Reviews), when that PrRow names none." }
+        "word": { "type": "string", "description": "Deprecated (#FEED-325): name the word on the top PrRow instead; ignored." }
       },
       "example": { "baseBranch": "master", "word": "stack" }
     },
@@ -151,8 +151,8 @@
       "example": { "name": "bug", "color": "#EF4444" }
     },
     "StatusGlyph": {
-      "kind": "native", "group": "feedback", "lite": true, "children": "none",
-      "description": "An issue status icon in its colour, the size of an inline icon.",
+      "kind": "macro", "group": "feedback", "lite": true, "children": "none",
+      "description": "An issue status icon in its colour (a core Icon with `color`), the size of an inline icon.",
       "props": {
         "status": { "type": "object", "shape": "statusGlyph", "required": true, "description": "The glyph to paint." },
         "size": { "type": "enum", "enum": "controlSize", "default": "default", "description": "Glyph size." }
@@ -178,29 +178,8 @@
       },
       "example": { "icon": "nav-devices", "tone": "primary" }
     },
-    "ComposerHeadline": {
-      "kind": "native", "group": "text", "lite": true, "children": "none",
-      "description": "The launcher's headline: the verb (Run, Implement, Chat) in front of the subject chips.",
-      "props": {
-        "verb": { "type": "enum", "values": ["run", "implement", "chat"], "required": true, "description": "Which contract headline to print (composerUi)." },
-        "subjects": { "type": "array", "items": { "type": "string" }, "description": "The subject identifiers (issues) or the one action name." }
-      },
-      "example": { "verb": "implement", "subjects": ["EXP-12", "EXP-13"] }
-    },
-    "DecisionCard": {
-      "kind": "native", "group": "feedback", "lite": true, "children": "none",
-      "description": "An agent's question or plan awaiting an answer: the prompt as markdown and the answer controls, answered in place.",
-      "props": {
-        "kind": { "type": "enum", "values": ["question", "plan"], "required": true, "description": "A question with options, or a plan to approve." },
-        "text": { "type": "markdown", "required": true, "bindable": true, "description": "The question or the plan body." },
-        "options": { "type": "array", "items": { "type": "object", "shape": "option" }, "description": "The answer options of a question." },
-        "answer": { "type": "string", "bindable": true, "description": "The chosen option or the typed answer, once given." }
-      },
-      "events": ["answer"],
-      "example": { "kind": "question", "text": "Which database?", "options": [{ "label": "Postgres", "value": "pg" }, { "label": "SQLite", "value": "sqlite" }] }
-    },
     "ChoiceDialog": {
-      "kind": "native", "group": "overlay", "lite": false, "children": "none",
+      "kind": "macro", "group": "overlay", "lite": false, "children": "none",
       "description": "A fixture-driven choice dialog (blocked start, stack merge): a title, a note and two or three buttons.",
       "props": {
         "title": { "type": "string", "required": true, "description": "The dialog title." },
@@ -212,7 +191,7 @@
       "example": { "title": "EXP-12 is blocked", "choices": [{ "label": "Cancel", "value": "cancel", "variant": "ghost" }, { "label": "Start anyway", "value": "start", "variant": "outline" }, { "label": "Stacked PR", "value": "stacked", "variant": "default" }] }
     },
     "ResultTile": {
-      "kind": "native", "group": "data", "lite": true, "children": "none",
+      "kind": "macro", "group": "data", "lite": true, "children": "none",
       "description": "One published result of a session: text, a picture or a file list, under its label.",
       "props": {
         "kind": { "type": "enum", "enum": "resultKind", "required": true, "description": "What the tile holds." },
@@ -234,8 +213,8 @@
       "example": { "topic": "Summary" }
     },
     "Diff": {
-      "kind": "native", "group": "data", "lite": false, "children": "none",
-      "description": "A unified diff of one file, the app's diff card with its +N −M counts.",
+      "kind": "macro", "group": "data", "lite": false, "children": "none",
+      "description": "A unified diff of one file: a Collapsible titled by the path over its +N −M counts and the diff CodeBlock.",
       "props": {
         "path": { "type": "string", "required": true, "description": "The file path." },
         "patch": { "type": "string", "required": true, "bindable": true, "description": "The unified diff text." },
@@ -246,7 +225,7 @@
       "example": { "path": "src/reducer.ts", "patch": "@@ -1,2 +1,2 @@\n-a\n+b", "additions": 1, "deletions": 1 }
     },
     "DiffCounts": {
-      "kind": "native", "group": "data", "lite": true, "children": "none",
+      "kind": "macro", "group": "data", "lite": true, "children": "none",
       "description": "The +N −M line counts in the diff colours.",
       "props": {
         "additions": { "type": "number", "required": true, "description": "Added lines." },
@@ -255,7 +234,7 @@
       "example": { "additions": 12, "deletions": 2 }
     },
     "DiffFileRow": {
-      "kind": "native", "group": "data", "lite": true, "children": "none",
+      "kind": "macro", "group": "data", "lite": true, "children": "none",
       "description": "A changed file in a list: the status letter, the path (directory dimmed) and its +N −M counts.",
       "props": {
         "path": { "type": "string", "required": true, "bindable": true, "description": "The file path." },
@@ -293,9 +272,15 @@
             "$any": ["props.labels", "props.assigneeName", "props.blocked", { "$not": { "$eq": ["{props.priority|none}", "none"] } }],
             "children": [
               { "part": "blocked", "component": "Icon", "$if": "props.blocked", "props": { "name": "relation-blocked-by", "size": "sm", "tone": "danger" } },
-              { "part": "priority", "component": "Icon", "$if": { "$not": { "$eq": ["{props.priority|none}", "none"] } }, "props": { "name": "priority-{props.priority}", "size": "sm", "tone": "neutral" } },
+              {
+                "part": "priority", "component": "Icon", "$if": { "$not": { "$eq": ["{props.priority|none}", "none"] } },
+                "props": { "name": "priority-{props.priority}", "size": "sm", "tone": "neutral" }
+              },
               { "part": "label", "component": "Chip", "$each": "props.labels", "$as": "item", "props": { "label": "{item.label}", "dot": "{item.value}", "shape": "pill" } },
-              { "part": "assignee", "component": "Avatar", "$if": "props.assigneeName", "props": { "name": "{props.assigneeName}", "seed": "{props.assigneeId}", "src": "{props.assigneeImage}", "size": "sm" } }
+              {
+                "part": "assignee", "component": "Avatar", "$if": "props.assigneeName",
+                "props": { "name": "{props.assigneeName}", "seed": "{props.assigneeId}", "src": "{props.assigneeImage}", "size": "sm" }
+              }
             ]
           }
         },
@@ -305,8 +290,7 @@
     "IssueGroupBand": {
       "recipeProps": [],
       "root": {
-        "part": "root", "component": "Section",
-        "props": { "tree": true, "title": "{props.title}", "count": "{props.count}" },
+        "part": "root", "component": "Section", "props": { "tree": true, "title": "{props.title}", "count": "{props.count}" },
         "slots": { "leading": { "part": "status", "component": "StatusGlyph", "props": { "status": "{props.status}", "size": "sm" } } },
         "children": ["$children"]
       }
@@ -314,16 +298,12 @@
     "IssueChip": {
       "recipeProps": [],
       "root": {
-        "part": "root", "component": "Chip",
-        "props": { "shape": "rect", "label": "{props.identifier}", "detail": "{props.title}", "removable": "{props.removable|false}", "pressable": true },
+        "part": "root", "component": "Chip", "props": { "shape": "rect", "label": "{props.identifier}", "detail": "{props.title}", "removable": "{props.removable|false}", "pressable": true },
         "slots": { "leading": { "part": "status", "component": "StatusGlyph", "props": { "status": "{props.status}", "size": "{props.size|default}" } } },
         "$on": { "press": "press", "remove": "remove" }
       }
     },
-    "LabelChip": {
-      "recipeProps": [],
-      "root": { "part": "root", "component": "Chip", "props": { "shape": "pill", "label": "{props.name}", "dot": "{props.color}" } }
-    },
+    "LabelChip": { "recipeProps": [], "root": { "part": "root", "component": "Chip", "props": { "shape": "pill", "label": "{props.name}", "dot": "{props.color}" } } },
     "ResultGroup": {
       "recipeProps": [],
       "root": {
@@ -337,8 +317,7 @@
     "GuideSection": {
       "recipeProps": [],
       "root": {
-        "part": "root", "component": "Section",
-        "props": { "title": "{props.title}" },
+        "part": "root", "component": "Section", "props": { "title": "{props.title}" },
         "children": [
           { "part": "text", "component": "Markdown", "$if": "props.text", "props": { "text": "{props.text}" } },
           "$children",
@@ -347,6 +326,177 @@
             "props": { "title": "Changes", "meta": "{props.files|0} files · +{props.additions|0} −{props.deletions|0}", "icon": "guide-changes", "chevron": "right", "pressable": true },
             "$on": { "press": "changes" }
           }
+        ]
+      }
+    },
+    "StatusGlyph": { "recipeProps": [], "root": { "part": "root", "component": "Icon", "props": { "name": "{props.status.icon}", "color": "{props.status.color}", "size": "{props.size|default}" } } },
+    "RunStatusRow": {
+      "recipeProps": [],
+      "root": {
+        "part": "root", "component": "Stack", "props": { "direction": "horizontal", "gap": "sm", "align": "center" },
+        "children": [
+          {
+            "part": "mark", "component": "AvatarBadge", "props": { "size": "sm" },
+            "children": [{ "part": "markMark", "component": "Icon", "props": { "name": "brand-{props.agent|claude}", "size": "default" } }],
+            "slots": {
+              "badge": {
+                "part": "markState", "component": "LiveDot", "$if": "props.markState",
+                "props": {
+                  "tone": { "$map": { "from": "props.markState", "cases": { "needs_input": "attention", "working": "live", "review": "done", "done": "done", "ended": "idle" }, "default": "idle" } }
+                }
+              }
+            }
+          },
+          {
+            "part": "lines", "component": "Stack", "props": { "direction": "vertical", "gap": "none" },
+            "children": [
+              {
+                "part": "caption", "component": "Text",
+                "props": {
+                  "text": "{props.caption}",
+                  "tone": { "$map": { "from": "props.tone", "cases": { "amber": "warning", "emerald": "success", "sky": "info" }, "default": "neutral" } },
+                  "lines": 1
+                }
+              },
+              { "part": "toolLine", "component": "Text", "$if": "props.toolLine", "props": { "text": "{props.toolLine}", "variant": "muted", "lines": 1 } }
+            ]
+          }
+        ]
+      }
+    },
+    "SessionRow": {
+      "recipeProps": [],
+      "root": {
+        "part": "root", "component": "Row",
+        "props": {
+          "identifier": "{props.identifier}",
+          "title": "{props.title}",
+          "subtitle": { "$cond": [{ "$eq": ["{props.size|big}", "small"] }, null, "{props.caption}"] },
+          "density": { "$map": { "from": "props.size", "cases": { "small": "compact" }, "default": "default" } },
+          "depth": "{props.depth|0}",
+          "pressable": true
+        },
+        "slots": {
+          "leading": {
+            "part": "mark", "component": "AvatarBadge", "props": { "size": "sm" },
+            "children": [{ "part": "markMark", "component": "Icon", "props": { "name": "brand-{props.agent|claude}", "size": "default" } }],
+            "slots": {
+              "badge": {
+                "part": "markState", "component": "LiveDot", "$if": "props.markState",
+                "props": {
+                  "tone": { "$map": { "from": "props.markState", "cases": { "needs_input": "attention", "working": "live", "review": "done", "done": "done", "ended": "idle" }, "default": "idle" } }
+                }
+              }
+            }
+          },
+          "trailing": { "part": "device", "component": "Icon", "$if": "props.deviceIcon", "props": { "name": "{props.deviceIcon}", "size": "sm", "tone": "neutral", "label": "{props.device}" } }
+        },
+        "$on": { "press": "press" }
+      }
+    },
+    "PrRow": {
+      "recipeProps": [],
+      "root": {
+        "part": "root", "component": "Row",
+        "props": { "identifier": "{props.identifier}", "title": "{props.title}", "meta": "{props.word}", "depth": "{props.depth|0}", "selected": "{props.active|false}", "pressable": true },
+        "slots": {
+          "leading": {
+            "part": "ring", "component": "Icon",
+            "props": {
+              "name": { "$map": { "from": "props.state", "cases": { "current": "circle-dot" }, "default": "circle" } },
+              "size": "sm",
+              "tone": { "$map": { "from": "props.state", "cases": { "base": "neutral" }, "default": "success" } }
+            }
+          }
+        },
+        "$on": { "press": "press" }
+      }
+    },
+    "StackRail": {
+      "recipeProps": [],
+      "root": {
+        "part": "root", "component": "Section", "props": { "tree": true },
+        "children": [
+          "$children",
+          {
+            "part": "base", "component": "Row", "props": { "title": "{props.baseBranch}" },
+            "slots": { "leading": { "part": "baseRing", "component": "Icon", "props": { "name": "circle", "size": "sm", "tone": "neutral" } } }
+          }
+        ]
+      }
+    },
+    "DiffCounts": {
+      "recipeProps": [],
+      "root": {
+        "part": "root", "component": "Text", "props": { "variant": "code", "runs": [{ "text": "+{props.additions|0}", "tone": "success" }, { "text": " −{props.deletions|0}", "tone": "danger" }] }
+      }
+    },
+    "DiffFileRow": {
+      "recipeProps": [],
+      "root": {
+        "part": "root", "component": "Row", "props": { "title": "{props.path}", "density": "compact", "pressable": true },
+        "slots": {
+          "leading": {
+            "part": "status", "component": "Text",
+            "props": {
+              "variant": "code",
+              "text": { "$map": { "from": "props.status", "cases": { "added": "A", "deleted": "D", "renamed": "R" }, "default": "M" } },
+              "tone": { "$map": { "from": "props.status", "cases": { "added": "success", "deleted": "danger", "renamed": "info" }, "default": "warning" } }
+            }
+          },
+          "trailing": {
+            "part": "counts", "component": "Text",
+            "props": { "variant": "code", "runs": [{ "text": "+{props.additions|0}", "tone": "success" }, { "text": " −{props.deletions|0}", "tone": "danger" }] }
+          }
+        },
+        "$on": { "press": "press" }
+      }
+    },
+    "ChoiceDialog": {
+      "recipeProps": [],
+      "root": {
+        "part": "root", "component": "Dialog", "props": { "title": "{props.title}", "open": "{props.open|false}" },
+        "children": [{ "part": "note", "component": "Markdown", "$if": "props.note", "props": { "text": "{props.note}" } }],
+        "slots": {
+          "footer": {
+            "part": "choices", "component": "Stack", "props": { "direction": "horizontal", "gap": "sm", "justify": "end" },
+            "children": [
+              {
+                "part": "choice", "component": "Button", "$each": "props.choices", "$as": "item", "props": { "label": "{item.label}", "variant": "{item.variant|outline}" },
+                "$on": { "press": { "event": "choose", "context": { "value": "{item.value}" } } }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "ResultTile": {
+      "recipeProps": [],
+      "root": {
+        "part": "root", "component": "Stack", "props": { "direction": "vertical", "gap": "xs" },
+        "children": [
+          { "part": "label", "component": "Text", "$if": ["props.label", { "$not": { "$eq": ["{props.kind}", "picture"] } }], "props": { "text": "{props.label}", "variant": "caption" } },
+          { "part": "text", "component": "Markdown", "$if": { "$eq": ["{props.kind}", "text"] }, "props": { "text": "{props.text}" } },
+          {
+            "part": "picture", "component": "MediaCard", "$if": { "$eq": ["{props.kind}", "picture"] }, "props": { "src": "{props.image}", "title": "{props.label|}", "pressable": true },
+            "$on": { "press": "press" }
+          },
+          {
+            "part": "file", "component": "Row", "$if": { "$eq": ["{props.kind}", "files"] }, "$each": "props.files", "$as": "item", "props": { "title": "{item}", "icon": "file", "density": "compact" }
+          }
+        ]
+      }
+    },
+    "Diff": {
+      "recipeProps": [],
+      "root": {
+        "part": "root", "component": "Collapsible", "props": { "title": "{props.path}", "open": { "$cond": ["props.collapsed", false, true] } },
+        "children": [
+          {
+            "part": "counts", "component": "Text",
+            "props": { "variant": "code", "runs": [{ "text": "+{props.additions|0}", "tone": "success" }, { "text": " −{props.deletions|0}", "tone": "danger" }] }
+          },
+          { "part": "patch", "component": "CodeBlock", "props": { "code": "{props.patch}", "language": "diff" } }
         ]
       }
     }

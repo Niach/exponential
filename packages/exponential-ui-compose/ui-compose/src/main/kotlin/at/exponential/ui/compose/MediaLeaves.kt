@@ -371,7 +371,8 @@ internal fun rememberPolicedImage(model: at.exponential.ui.model.SurfaceModel, s
 internal fun IconLeaf(cx: LeafContext) {
     val name = cx.props.str("name").ifEmpty { "ui-icon-placeholder" }
     val tone = cx.props.str("tone")
-    val color = if (tone.isEmpty()) cx.ink else cx.tone(tone) ?: cx.ink
+    // `color` (a `$color.<name>` token or the host's bound hex) wins over `tone`; unreadable = ignored.
+    val color = cx.propColor(cx.props.str("color")) ?: if (tone.isEmpty()) cx.ink else cx.tone(tone) ?: cx.ink
     val r = cx.inner
     LeafFrame {
         IconView(name, max(1f, min(r.width, r.height)), color, cx.model, Modifier.align(Alignment.Center), rtl = cx.rtl)

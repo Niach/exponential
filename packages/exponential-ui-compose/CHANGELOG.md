@@ -5,6 +5,8 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Icon `color`: `IconLeaf` paints the glyph in `LeafContext.propColor` over `cx.tone(tone)`, else the ink; unreadable = ignored.
+
 ## 0.22.0 (2026-11-29)
 
 - Markdown: a long paragraph's last line is no longer clipped (#EXP-2034): Compose paints every line at `ceil(lineHeight px)`, so the block height now counts that painted line box instead of `lines × lineHeight` (88 lines at a fractional line height fell about 22 px short).
