@@ -57,6 +57,8 @@ object RepoPage {
             const val CREATE = "Create repository"
             const val LINK = "Link repository"
             const val CONNECT_GITHUB = "Connect GitHub"
+            /** #EXP-2176: the hosted form's sync mode row. */
+            const val SYNC = "Sync with GitHub"
         }
 
         object Pulls {
@@ -81,10 +83,31 @@ object RepoPage {
             const val RESTORE = "Restore…"
             const val RESTORE_TITLE = "Restore this backup?"
             const val RESTORE_CONFIRM = "Restore"
-            const val MIRROR = "Mirror"
-            const val MIRROR_URL = "Mirror URL"
+            /** #EXP-2176: the Sync section. */
+            const val SYNC = "Sync with GitHub"
+            const val SYNC_MODE = "Sync"
+            const val SYNC_URL = "URL"
+            const val SYNC_TOKEN = "Token"
+            const val LAST_SYNCED = "Last synced"
             /** #EXP-2171: the managers' last row, behind remove-repository. */
             const val REMOVE = "Remove repository"
+        }
+
+        /** #EXP-2176 `copy.sync`: the mode labels + the section's states. */
+        object Sync {
+            const val NONE = "Off"
+            const val MIRROR = "Mirror to GitHub"
+            const val IMPORT = "Import once"
+            const val NEVER = "Never"
+            const val FAILED = "Sync failed"
+            const val TOKEN_SAVED = "Saved"
+
+            /** `copy.sync[mode]`. */
+            fun label(mode: String): String = when (mode) {
+                SYNC_MIRROR -> MIRROR
+                SYNC_IMPORT -> IMPORT
+                else -> NONE
+            }
         }
 
         data class Check(val label: String, val tone: String)
@@ -226,4 +249,24 @@ object RepoPage {
 
     /** The tab a route's `tab` param opens (unknown = pulls). */
     fun repoTab(param: String?): String = TABS.firstOrNull { it.id == param }?.id ?: TAB_PULLS
+
+    const val SYNC_NONE = "none"
+    const val SYNC_MIRROR = "mirror"
+    const val SYNC_IMPORT = "import"
+
+    /** #EXP-2176: the sync modes the Settings tab offers: Off and Mirror to
+     *  GitHub always, Import once while the repository has no branch (or
+     *  already imports). */
+    fun syncModes(mode: String, empty: Boolean): List<String> =
+        if (empty || mode == SYNC_IMPORT) listOf(SYNC_NONE, SYNC_MIRROR, SYNC_IMPORT) else listOf(SYNC_NONE, SYNC_MIRROR)
+
+    /** #EXP-2176: a sync URL whose host is not github.com needs the deploy
+     *  token (GitHub gets the team's App token per job); no URL, no token. */
+    fun syncNeedsToken(url: String?): Boolean {
+        val text = (url ?: "").trim()
+        if (text.isEmpty()) return false
+        val rest = if (text.contains("://")) text.substring(text.indexOf("://") + 3) else text
+        val host = rest.split("/")[0].split(":")[0].lowercase()
+        return host != "github.com"
+    }
 }

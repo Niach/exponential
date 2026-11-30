@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -17,7 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** [RepoPage] replays `fixtures/repo-page.json` (`treeCases`, `branchCases`,
- *  `rollupCases`, `tabCases`), comparing the WHOLE result; the copy and the
+ *  `rollupCases`, `tabCases`, `syncCases`), comparing the WHOLE result; the copy and the
  *  tabs equal the fixture's. */
 class RepoPageTest {
 
@@ -112,6 +113,23 @@ class RepoPageTest {
     }
 
     @Test
+    fun `sync cases`() {
+        val all = cases("syncCases")
+        assertTrue(all.isNotEmpty())
+        for (c in all) {
+            val url = c.getValue("url").strOrNull()
+            val actual = buildJsonObject {
+                put(
+                    "modes",
+                    JsonArray(RepoPage.syncModes(c.getValue("mode").jsonPrimitive.content, c.getValue("empty").jsonPrimitive.boolean).map { JsonPrimitive(it) }),
+                )
+                put("token", RepoPage.syncNeedsToken(url))
+            }
+            assertEquals(c.getValue("name").jsonPrimitive.content, c.getValue("expected"), actual)
+        }
+    }
+
+    @Test
     fun `tabs and copy match the fixture`() {
         assertEquals(
             fixture.getValue("tabs").jsonArray.map {
@@ -135,7 +153,7 @@ class RepoPageTest {
                 "title" to RepoPage.Copy.New.TITLE, "hosted" to RepoPage.Copy.New.HOSTED, "hostedHint" to RepoPage.Copy.New.HOSTED_HINT,
                 "github" to RepoPage.Copy.New.GITHUB, "githubHint" to RepoPage.Copy.New.GITHUB_HINT,
                 "description" to RepoPage.Copy.New.DESCRIPTION, "runCi" to RepoPage.Copy.New.RUN_CI, "create" to RepoPage.Copy.New.CREATE,
-                "link" to RepoPage.Copy.New.LINK, "connectGithub" to RepoPage.Copy.New.CONNECT_GITHUB,
+                "link" to RepoPage.Copy.New.LINK, "connectGithub" to RepoPage.Copy.New.CONNECT_GITHUB, "sync" to RepoPage.Copy.New.SYNC,
             ),
             group("new"),
         )
@@ -148,11 +166,21 @@ class RepoPageTest {
                 "cloneUrl" to RepoPage.Copy.Settings.CLONE_URL, "backups" to RepoPage.Copy.Settings.BACKUPS,
                 "noBackups" to RepoPage.Copy.Settings.NO_BACKUPS, "restore" to RepoPage.Copy.Settings.RESTORE,
                 "restoreTitle" to RepoPage.Copy.Settings.RESTORE_TITLE, "restoreConfirm" to RepoPage.Copy.Settings.RESTORE_CONFIRM,
-                "mirror" to RepoPage.Copy.Settings.MIRROR, "mirrorUrl" to RepoPage.Copy.Settings.MIRROR_URL,
+                "sync" to RepoPage.Copy.Settings.SYNC, "syncMode" to RepoPage.Copy.Settings.SYNC_MODE,
+                "syncUrl" to RepoPage.Copy.Settings.SYNC_URL, "syncToken" to RepoPage.Copy.Settings.SYNC_TOKEN,
+                "lastSynced" to RepoPage.Copy.Settings.LAST_SYNCED,
                 "remove" to RepoPage.Copy.Settings.REMOVE,
             ),
             group("settings"),
         )
+        assertEquals(
+            mapOf(
+                "none" to RepoPage.Copy.Sync.NONE, "mirror" to RepoPage.Copy.Sync.MIRROR, "import" to RepoPage.Copy.Sync.IMPORT,
+                "never" to RepoPage.Copy.Sync.NEVER, "failed" to RepoPage.Copy.Sync.FAILED, "tokenSaved" to RepoPage.Copy.Sync.TOKEN_SAVED,
+            ),
+            group("sync"),
+        )
+        for (mode in listOf("none", "mirror", "import")) assertEquals(group("sync").getValue(mode), RepoPage.Copy.Sync.label(mode))
         assertEquals(
             copy.getValue("checks").jsonObject.mapValues { (_, v) ->
                 RepoPage.Copy.Check(

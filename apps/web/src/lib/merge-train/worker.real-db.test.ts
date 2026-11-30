@@ -77,6 +77,8 @@ class FakeForge {
   closed: Array<{ number: number; sha: string }> = []
   squashed: number[] = []
   missingPipeline = false
+  /** #FEED-314: the forge refuses a direct merge (no conflict). */
+  squashRefusal: { message: string; transient: boolean } | null = null
   required = [`gate`]
   /** #FEED-307: a base with its own required names (default `required`). */
   requiredOn = new Map<string, string[]>()
@@ -183,6 +185,7 @@ class FakeForge {
         if (pr) pr.state = `closed`
       },
       squashMerge: async (_repo, { number }) => {
+        if (this.squashRefusal) return { ok: false, conflict: false, ...this.squashRefusal }
         this.squashed.push(number)
         this.branch.set(`main`, `sq-${number}`)
         this.history.add(`sq-${number}`)
@@ -864,6 +867,58 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     await pass(w.repoId)
     expect(fake.squashed).toEqual([851])
     expect((await prRow(a)).mergeState).toBe(`merged`)
+  })
+
+  // #FEED-314: matflow #2701 sat `queued · 1` for 40 min while GitHub
+  // refused its direct merge every pass, silently, never counted.
+  it(`#FEED-314: a refused direct merge says why, counts as an attempt and reaches held; a GitHub 5xx backs off`, async () => {
+    const w = await world()
+    fake.missingPipeline = true
+    const a = await w.pr(861)
+    await w.idle()
+    fake.squashRefusal = { message: `GitHub returned 500: empty response body`, transient: true }
+    await pass(w.repoId)
+    // The pill says it (`GitHub error, retrying`), the reply says what.
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeAttempts: 0, mergeWait: `forge` })
+    expect(await worker.queueReport(a)).toMatchObject({ state: `queued`, error: `no pipeline: #861: GitHub returned 500: empty response body` })
+    const runs = () => db.select().from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId)).orderBy(asc(mergeTrains.createdAt))
+    expect((await runs()).map((r) => r.state)).toEqual([`error`])
+    // Backed off: the next pass composes nothing.
+    await pass(w.repoId)
+    expect(await runs()).toHaveLength(1)
+    // A refusal that is no forge error counts, and the third one holds it.
+    worker.resetMergeTrainForTests()
+    fake.squashRefusal = { message: `GitHub returned 405: Base branch was modified. Review and try the merge again.`, transient: false }
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeAttempts: 1, mergeWait: `forge` })
+    for (let i = 0; i < 2; i++) await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `held`, mergeHold: `bounces`, mergeAttempts: 3, mergeWait: null })
+    expect((await runs()).map((r) => r.state)).toEqual([`error`, `error`, `error`, `error`])
+    expect(await worker.queueReport(a)).toMatchObject({ error: `no pipeline: #861: GitHub returned 405: Base branch was modified. Review and try the merge again.` })
+    expect(fake.squashed).toEqual([])
+  })
+
+  it(`#FEED-314: a PR on a branch the repo is developed on is never stranded by that branch's promotion`, async () => {
+    const w = await world()
+    await db.insert(boards).values({ teamId: w.teamId, name: `Dev`, slug: `dev-${id8()}`, prefix: `DV`, repositoryId: w.repoId, defaultBranch: `develop` })
+    fake.branch.set(`develop`, `dev0`)
+    // develop → main landed earlier (a promotion PR, head develop).
+    await db.insert(pullRequests).values({
+      teamId: w.teamId,
+      repositoryId: w.repoId,
+      number: 870,
+      url: `https://github.com/${w.fullName}/pull/870`,
+      title: `Release`,
+      head: `develop`,
+      base: `main`,
+      state: `merged`,
+      // Unknown landing time = after every PR on develop was opened.
+      mergedAt: null,
+    })
+    const a = await w.pr(871, { base: `develop` })
+    await w.idle()
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ base: `develop`, mergeState: `testing` })
   })
 
   it(`#FEED-221: a queued PR keeps its place through its opener's wake`, async () => {

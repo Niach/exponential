@@ -5,6 +5,7 @@ import runnerFixture from "@exp/domain-contract/fixtures/runner-settings.json"
 import {
   RUNNER_SETTINGS_SPECIMEN,
   RUNNER_SETTINGS_TEST_IDS,
+  runnerOnboardingRows,
   runnerRecentJobs,
   type RunnerRecentRow,
   type RunnerClient,
@@ -16,12 +17,17 @@ import { useNow } from "@/hooks/use-now"
 import { failedAction } from "@/lib/action-error"
 import {
   RUNNER_LABELS_PATH,
+  RUNNER_EVENTS,
+  runnerOnboardingTree,
   runnerSectionTree,
   runnerSettingsAfter,
   runnerSettingsOf,
   type RunnerSettings,
 } from "@/lib/ci-run-view"
-import { ciJobCollection, ciRunCollection } from "@/lib/collections"
+import { ciJobCollection, ciRunCollection, deviceCollection } from "@/lib/collections"
+import { listedDevices } from "@/lib/steer-devices"
+import { useSession } from "@/hooks/use-session"
+import type { Device } from "@/db/schema"
 import { trpc } from "@/lib/trpc-client"
 
 // #EXP-1617 / #EXP-1804 (fixtures/runner-settings.json): THE CI runner
@@ -167,6 +173,59 @@ export function RunnerSection({
       recent={recent}
       onChange={(next) => void change(next)}
     />
+  )
+}
+
+/** #EXP-2175 (runner-settings.json `onboarding`): the device-setup block's
+ *  runner switch per own desktop or server device; the same `ci.setRunner`
+ *  write as the section's switch. Nothing while there is no such device. */
+export function RunnerOnboarding() {
+  const { data: session } = useSession()
+  const userId = session?.user?.id
+  const { data: deviceRows } = useLiveQuery((query) => query.from({ d: deviceCollection }))
+  const own = useMemo(
+    () => (userId ? listedDevices((deviceRows ?? []) as Device[]).filter((device) => device.userId === userId) : []),
+    [deviceRows, userId]
+  )
+  const [pending, setPending] = useState<Map<string, boolean>>(new Map())
+  useEffect(() => setPending(new Map()), [deviceRows])
+  const rows = useMemo(
+    () =>
+      runnerOnboardingRows(
+        own.map((device) => ({
+          id: device.deviceId,
+          label: device.label || device.deviceId,
+          kind: device.kind,
+          platform: device.platform,
+          caps: device.caps,
+          runner: pending.has(device.deviceId) ? { enabled: pending.get(device.deviceId) } : device.runner,
+        }))
+      ),
+    [own, pending]
+  )
+  const tree = useMemo(() => runnerOnboardingTree(rows), [rows])
+  if (rows.length === 0) return null
+  const onAction = (event: SurfaceActionEvent) => {
+    const deviceId = event.context.deviceId
+    const checked = (event.payload as { checked?: unknown } | undefined)?.checked
+    if (event.name !== RUNNER_EVENTS.enabled || typeof deviceId !== `string` || typeof checked !== `boolean`) return
+    const device = own.find((row) => row.deviceId === deviceId)
+    if (!device) return
+    setPending((map) => new Map(map).set(deviceId, checked))
+    const next = { ...runnerSettingsOf(device.runner), enabled: checked }
+    trpc.ci.setRunner.mutate({ deviceId, ...next }).catch((error: unknown) => {
+      setPending((map) => {
+        const copy = new Map(map)
+        copy.delete(deviceId)
+        return copy
+      })
+      failedAction(`save`, `the CI runner`, error)
+    })
+  }
+  return (
+    <div data-testid="runner-onboarding" className="w-full min-w-0">
+      <CiSurface surfaceId="runner-onboarding" tree={tree} onAction={onAction} />
+    </div>
   )
 }
 

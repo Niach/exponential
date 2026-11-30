@@ -14,6 +14,11 @@ pub(crate) fn relative_time(created_at: &str) -> String {
     relative_time_between(now, then)
 }
 
+/// [`relative_time`] against `now_ms` (a pinned clock: the benches).
+pub(crate) fn relative_time_at(created_at: &str, now_ms: i64) -> String {
+    parse_epoch_seconds(created_at).map(|then| relative_time_between(now_ms.div_euclid(1000), then)).unwrap_or_default()
+}
+
 fn relative_time_between(now: i64, then: i64) -> String {
     let diff = (now - then).max(0);
     let mins = (diff as f64 / 60.).round() as i64;

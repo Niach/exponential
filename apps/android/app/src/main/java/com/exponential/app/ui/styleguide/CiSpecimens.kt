@@ -17,6 +17,10 @@ import androidx.compose.ui.unit.dp
 import com.exponential.app.data.api.RepoCiConfig
 import com.exponential.app.data.api.RepoCiSecret
 import com.exponential.app.data.api.RepoCiSettings
+import com.exponential.app.data.api.RepoSync
+import com.exponential.app.ui.repo.RepoSyncSection
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import com.exponential.app.domain.CiPage
 import com.exponential.app.domain.CiPageSpecimen
 import com.exponential.app.domain.CiPageView
@@ -155,7 +159,9 @@ fun RepoRunsSpecimenScreen() {
 
 /** #EXP-1617 (repo-ci.json, shot sg_repo-ci): the Settings tab's CI section
  *  of a GitHub repo over the same runs, a manager viewing (required `build`,
- *  two secrets, Report to GitHub on). */
+ *  two secrets, Report to GitHub on). #EXP-2176: the Settings tab's sync
+ *  section above it, a mirror that last synced 2h ago and then failed (every
+ *  row + the error Alert). */
 @Composable
 fun RepoCiSpecimenScreen() {
     var ci by remember {
@@ -166,15 +172,29 @@ fun RepoCiSpecimenScreen() {
             ),
         )
     }
+    var sync by remember {
+        mutableStateOf(
+            RepoSync(
+                mode = RepoPage.SYNC_MIRROR,
+                url = "https://github.com/acme/engine",
+                lastSyncedAt = java.time.Instant.now().minusSeconds(2 * 3600).toString(),
+                lastError = "! [remote rejected] main -> main (protected branch hook declined)",
+            ),
+        )
+    }
     AppBackground {
-        Box(
+        Column(
             Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
                 .testTag(RepoCiSpecimenTestId),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
+            RepoSyncSection(sync = sync, isOwner = true, busy = false, empty = false, onSetSync = { mode, url, _ ->
+                sync = sync.copy(mode = mode, url = url)
+            })
             RepoCiSection(
                 provider = RepoPage.PROVIDER_GITHUB,
                 runs = RepoCi.SPECIMEN_RUNS,

@@ -649,7 +649,7 @@ impl CheckConclusion {
     /// Does this conclusion turn a check red?
     pub fn is_failing(self) -> bool {
         let value = self;
-        matches!(value, CheckConclusion::Failure | CheckConclusion::Cancelled | CheckConclusion::TimedOut | CheckConclusion::ActionRequired | CheckConclusion::StartupFailure)
+        matches!(value, CheckConclusion::Failure | CheckConclusion::TimedOut | CheckConclusion::ActionRequired | CheckConclusion::StartupFailure)
     }
 
     /// May a job that `needs` a check with this conclusion start?

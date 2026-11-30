@@ -589,6 +589,9 @@ export const BUS_COPY = {
     `No sign of life for ${silent} minutes while busy (no message, tool call, push or background task). Check whether it is still needed.`,
   session_unresumed: `Interrupted ${minutes.resumeMinutes}+ minutes ago and not continued by its device. A person sees it under Needs you; a message continues it.`,
   session_offline: `Interrupted: its device has been offline for ${minutes.offlineMinutes}+ minutes. A person sees it under Needs you; it continues when the device is back.`,
+  // #FEED-319: input waiting on an idle session whose host is offline.
+  session_offline_input: (label: string | null) =>
+    `Waiting for ${label?.trim() || `its device`} to come back: it is offline, so its input waits there. A person sees it under Needs you.`,
   pr_opened: (number: number, url: string) => `Opened PR #${number}: ${url}`,
 } as const
 

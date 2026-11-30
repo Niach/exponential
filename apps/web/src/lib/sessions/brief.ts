@@ -12,6 +12,7 @@ import { inSession, pendingInput } from "@/lib/sessions/messages"
 import { isSealedBody } from "@/lib/sessions/sealed"
 import { attachmentLine } from "@/lib/sessions/attachment-lines"
 import { callBrief } from "@/lib/sessions/call-chat"
+import { starterCiFor } from "@/lib/ci/starter"
 
 export { deriveSessionTitle }
 
@@ -140,6 +141,9 @@ export async function composeSessionBrief(sessionId: string): Promise<{
 
   // #EXP-1961: a call session's Call section replaces Parent.
   if (session.voiceCall) input.call = await callBrief(session)
+  // #EXP-2175 (session-brief.json `starterCiCases`): a chat on a hosted
+  // repository with no pipeline proposes the starter one.
+  else if (!session.parentId && !session.agentId) input.starterCi = await starterCiFor(session.repositoryId)
 
   const [team] = await db
     .select({ agentPrompt: teams.agentPrompt })

@@ -1,6 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react"
-import { eq, useLiveQuery } from "@tanstack/react-db"
-import { deviceCollection, sessionCollection } from "@/lib/collections"
+import { and, eq, useLiveQuery } from "@tanstack/react-db"
+import {
+  ciRunCollection,
+  deviceCollection,
+  repositoryCollection,
+  sessionCollection,
+} from "@/lib/collections"
 import { listedDevices } from "@/lib/steer-devices"
 import { trpc } from "@/lib/trpc-client"
 import { useIsMobile } from "@exp/ui"
@@ -101,11 +106,32 @@ export function useGettingStartedProgress(
     [teamId]
   )
 
+  // #EXP-2175: the team's repositories (hosted or linked) and its green runs.
+  const { data: repoRows, isReady: reposReady } = useLiveQuery(
+    (query) =>
+      teamId
+        ? query
+            .from({ r: repositoryCollection })
+            .where(({ r }) => eq(r.teamId, teamId))
+        : undefined,
+    [teamId]
+  )
+  const { data: greenRuns } = useLiveQuery(
+    (query) =>
+      teamId
+        ? query
+            .from({ r: ciRunCollection })
+            .where(({ r }) => and(eq(r.teamId, teamId), eq(r.state, `success`)))
+        : undefined,
+    [teamId]
+  )
+
   // One-shot answers; null = not asked / not answered yet. Failures resolve
   // to false — these drive a checklist hint, not access control.
   const [githubInstalled, setGithubInstalled] = useState<boolean | null>(null)
   const [hasWidget, setHasWidget] = useState<boolean | null>(null)
   const [mcpConnected, setMcpConnected] = useState<boolean | null>(null)
+  const [hasCode, setHasCode] = useState<boolean | null>(null)
 
   // Team-scoped answers must not leak across a team switch — the
   // sidebar keeps this hook mounted, and a stale `true` would flash the new
@@ -113,7 +139,34 @@ export function useGettingStartedProgress(
   useEffect(() => {
     setGithubInstalled(null)
     setHasWidget(null)
+    setHasCode(null)
   }, [teamId])
+
+  // #EXP-2175 (`push`): whether a repository holds code. Re-asked on focus:
+  // the push happens in a terminal, the person comes back to the window.
+  const repoCount = (repoRows ?? []).length
+  useEffect(() => {
+    if (!resolved || !teamId) return
+    let cancelled = false
+    const check = () => {
+      trpc.repositories.hasCode
+        .query({ teamId })
+        .then((result) => {
+          if (cancelled) return
+          setHasCode(result.hasCode)
+          if (result.hasCode) window.removeEventListener(`focus`, check)
+        })
+        .catch(() => {
+          if (!cancelled) setHasCode(false)
+        })
+    }
+    check()
+    window.addEventListener(`focus`, check)
+    return () => {
+      cancelled = true
+      window.removeEventListener(`focus`, check)
+    }
+  }, [resolved, teamId, repoCount])
 
   const isMember = permissions.isMember
   useEffect(() => {
@@ -179,6 +232,10 @@ export function useGettingStartedProgress(
     return {
       desktop: own.some((device) => device.kind === `desktop`),
       server: own.some((device) => device.kind === `server`),
+      // #EXP-2175: any synced device (own or shared) runs CI.
+      runner: listedDevices(deviceRows as Device[]).some(
+        (device) => device.runner?.enabled === true
+      ),
     }
   }, [deviceRows, currentUserId])
 
@@ -203,11 +260,13 @@ export function useGettingStartedProgress(
   const signals: GettingStartedSignals = useMemo(
     () => ({
       hasBoard: liveBoards.length > 0,
+      hasRepository: repoCount > 0,
+      hasPushedCode: hasCode === true,
+      hasRunner: deviceKinds?.runner === true,
+      hasGreenRun: (greenRuns ?? []).length > 0,
       // A repo-backed board proves a teammate connected GitHub for the team:
       // the step is done for everyone, not only for whoever linked it.
-      githubInstalled:
-        githubInstalled === true ||
-        liveBoards.some((board) => board.repositoryId != null),
+      githubInstalled: githubInstalled === true,
       // `Add a device` is done by any desktop OR server device
       // (getting-started.json `doneWhen`).
       hasDesktopDevice: deviceKinds?.desktop === true,
@@ -226,6 +285,9 @@ export function useGettingStartedProgress(
       sessionRows,
       hasWidget,
       mcpConnected,
+      repoCount,
+      hasCode,
+      greenRuns,
     ]
   )
 
@@ -234,6 +296,8 @@ export function useGettingStartedProgress(
   const loading =
     !resolved ||
     !sessionsReady ||
+    !reposReady ||
+    hasCode === null ||
     githubInstalled === null ||
     deviceKinds === null ||
     (canManageWidgets && hasWidget === null) ||

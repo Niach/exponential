@@ -54,6 +54,8 @@ export interface WatchdogRun {
   /** #NEW-149: MCP file uploads staged, never finalized, swept. */
   mcpFileStagings: number
   offline: number
+  /** #FEED-319: idle sessions whose input waits on an offline host (Needs you). */
+  offlineInput: number
   /** #FEED-211: parked runs that spoke again, busy again. */
   spoke: number
   /** EXP-1374: interruptions their device never continued (Needs you). */
@@ -801,6 +803,51 @@ export async function flagDeadSessionsInTx(
   return rows.length
 }
 
+/** #FEED-319 / #FEED-320 (eagent watchdog.json OFFLINE INPUT): input
+ *  waiting past `undeliveredMinutes` on a claimed live session between
+ *  turns (or a failed start) whose KNOWN host is offline (rule 4's reading)
+ *  = `device_offline` without resume + Needs you, said once with the
+ *  device's label. It stays on its device; the heartbeat, a report or a
+ *  consume clears it. */
+async function flagOfflineInput(now: Date): Promise<number> {
+  const cutoff = new Date(now.getTime() - contract.sessionWatchdog.undeliveredMinutes * MIN)
+  const online = new Date(now.getTime() - contract.device.onlineWindowSeconds * 1000)
+  const mine = sql`${messages.conversationId} = ${sessionConversation(sessions.id)}`
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select({
+        id: sessions.id,
+        parentId: sessions.parentId,
+        label: sql<string | null>`(SELECT h.label FROM ${devices} h WHERE ${hostRowCondition(`h`)} LIMIT 1)`,
+      })
+      .from(sessions)
+      .where(
+        and(
+          inArray(sessions.status, [...LIVE]),
+          NOT_SUBAGENT,
+          eq(sessions.busy, false),
+          isNotNull(sessions.startedAt),
+          or(isNull(sessions.blocked), sql`${sessions.blocked} ->> 'kind' = 'start_failed'`),
+          sql`NOT COALESCE(${sessions.lastActivityAt} BETWEEN ${online} AND ${now}, false)`,
+          // Known (a host row exists: one never registered cannot come back) and offline.
+          sql`EXISTS (SELECT 1 FROM ${devices} h WHERE ${hostRowCondition(`h`)})`,
+          sql`NOT EXISTS (SELECT 1 FROM ${devices} h WHERE ${hostRowCondition(`h`)} AND h.last_seen_at >= ${online})`,
+          // `pendingInput()` names the messages table itself: no alias here.
+          sql`EXISTS (SELECT 1 FROM ${messages} WHERE ${mine} AND ${messages.consumedAt} IS NULL AND ${messages.createdAt} < ${cutoff} AND (${pendingInput()}))`
+        )
+      )
+      .for(`update`, { of: sessions, skipLocked: true })
+    for (const row of rows) {
+      await tx
+        .update(sessions)
+        .set({ blocked: interruption(`device_offline`, now, false, null), needsInput: true, updatedAt: now })
+        .where(eq(sessions.id, row.id))
+      await busLine(tx, row, `session_interrupted`, BUS_COPY.session_offline_input(row.label), { waking: true })
+    }
+    return rows.length
+  })
+}
+
 export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> {
   return {
     unclaimed: await flagUnclaimed(now),
@@ -810,6 +857,7 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> 
     stuck: await flagStuck(now),
     spoke: await restoreSpoken(now),
     offline: await flagOffline(now),
+    offlineInput: await flagOfflineInput(now),
     unresumed: await flagUnresumed(now),
     offlineLong: await flagOfflineTooLong(now),
     expired: await clearExpiredWalls(now),
@@ -1014,7 +1062,7 @@ export function startSessionWatchdog(): void {
         reportSchedulerRun(`session-watchdog`, {
           ok: true,
           durationMs: performance.now() - begun,
-          detail: `${run.unclaimed} unclaimed, ${run.nudged} nudged, ${run.undelivered} undelivered, ${run.stuck} stuck, ${run.spoke} spoke again, ${run.offline} offline, ${run.unresumed} unresumed, ${run.offlineLong} offline too long, ${run.expired} walls expired, ${run.fired} fired, ${run.pruned} events pruned, ${run.meetingPruned} meeting messages pruned, ${run.meetingsStopped} meetings auto-stopped, ${run.recordsPurged} app records purged, ${run.recordEventsPurged} record events purged, ${run.recordsMigrated} records migrated, ${run.checksQueued} queued CI checks flagged`,
+          detail: `${run.unclaimed} unclaimed, ${run.nudged} nudged, ${run.undelivered} undelivered, ${run.stuck} stuck, ${run.spoke} spoke again, ${run.offline} offline, ${run.offlineInput} offline input, ${run.unresumed} unresumed, ${run.offlineLong} offline too long, ${run.expired} walls expired, ${run.fired} fired, ${run.pruned} events pruned, ${run.meetingPruned} meeting messages pruned, ${run.meetingsStopped} meetings auto-stopped, ${run.recordsPurged} app records purged, ${run.recordEventsPurged} record events purged, ${run.recordsMigrated} records migrated, ${run.checksQueued} queued CI checks flagged`,
         })
       )
       .catch((error: unknown) => {

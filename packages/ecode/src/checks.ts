@@ -15,11 +15,16 @@ export function isFailing(check: CheckRow): boolean {
   return check.status === `completed` && check.conclusion !== null && isFailingConclusion(check.conclusion as CheckConclusion)
 }
 
-/** none (no rows) · failure (any red; wins over pending) · pending (any not completed) · success. */
+/** #FEED-315: not settled = not completed, or cancelled (its re-run decides). */
+export function isPending(check: CheckRow): boolean {
+  return check.status !== `completed` || check.conclusion === `cancelled`
+}
+
+/** none (no rows) · failure (any red; wins over pending) · pending (any not completed, or cancelled) · success. */
 export function rollup(checks: readonly CheckRow[]): ChecksState {
   if (checks.length === 0) return `none`
   if (checks.some(isFailing)) return `failure`
-  if (checks.some((check) => check.status !== `completed`)) return `pending`
+  if (checks.some(isPending)) return `pending`
   return `success`
 }
 
@@ -36,7 +41,7 @@ export function mergeGate(checks: readonly CheckRow[], required: readonly string
   const names = [...new Set(required)]
   const gated = names.length > 0 ? checks.filter((check) => names.includes(check.name)) : [...checks]
   const failing = gated.filter(isFailing).map((check) => check.name)
-  const pending = gated.filter((check) => check.status !== `completed`).map((check) => check.name)
+  const pending = gated.filter(isPending).map((check) => check.name)
   const missing = names.filter((name) => !checks.some((check) => check.name === name))
   let gate: MergeGate
   if (failing.length > 0) gate = `blocked`

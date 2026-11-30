@@ -36,6 +36,10 @@ class GettingStartedModelTest {
             val got = GettingStarted.derive(
                 GettingStartedSignals(
                     hasBoard = s.bool("hasBoard"),
+                    hasRepository = s.bool("hasRepository"),
+                    hasPushedCode = s.bool("hasPushedCode"),
+                    hasRunner = s.bool("hasRunner"),
+                    hasGreenRun = s.bool("hasGreenRun"),
                     githubInstalled = s.bool("githubInstalled"),
                     hasDesktopDevice = s.bool("hasDesktopDevice"),
                     hasServerDevice = s.bool("hasServerDevice"),
@@ -81,8 +85,28 @@ class GettingStartedModelTest {
             assertEquals(want.string("icon"), got.icon)
             assertEquals(want.string("target"), got.target.wire)
             assertEquals(want["needsDevice"]?.jsonPrimitive?.boolean ?: false, got.needsDevice)
+            assertEquals(want["needsRepository"]?.jsonPrimitive?.boolean ?: false, got.needsRepository)
+            assertEquals(want["needsRunner"]?.jsonPrimitive?.boolean ?: false, got.needsRunner)
+            assertEquals(want["optional"]?.jsonPrimitive?.boolean ?: false, got.optional)
             assertEquals(want.bool("phones"), got.phones)
             assertEquals(want["visibleWhen"]?.jsonPrimitive?.content, got.visibleWhen)
+        }
+    }
+
+    @Test
+    fun `pushCommands replays every push case`() {
+        val push = fixture.getValue("push").jsonObject
+        assertEquals(push.string("title"), GettingStartedCopy.PUSH_TITLE)
+        assertEquals(push.string("language"), GettingStartedCopy.PUSH_LANGUAGE)
+        assertEquals(push.getValue("commands").jsonArray.map { it.jsonPrimitive.content }, GettingStartedCopy.PUSH_COMMANDS)
+        val cases = push.getValue("cases").jsonArray
+        assertTrue(cases.isNotEmpty())
+        for (element in cases) {
+            val case = element.jsonObject
+            assertEquals(
+                case.string("expected"),
+                pushCommands(case.string("team"), case.string("fullName"), case.string("branch")),
+            )
         }
     }
 
@@ -97,7 +121,8 @@ class GettingStartedModelTest {
         assertEquals(true, GettingStartedState(fresh, loading = false).visible)
         val all = GettingStarted.derive(
             GettingStartedSignals(
-                hasBoard = true, githubInstalled = true, hasDesktopDevice = true, hasServerDevice = true,
+                hasBoard = true, hasRepository = true, hasPushedCode = true, hasRunner = true, hasGreenRun = true,
+                hasDesktopDevice = true, hasServerDevice = true,
                 hasCodingSession = true, hasInvitedTeam = true,
             ),
             GettingStartedPermissions(canManageMembers = true),

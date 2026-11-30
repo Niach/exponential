@@ -41,6 +41,7 @@ final class MergeTrainTests: XCTestCase {
             "onHold": MergeTrain.Copy.Pill.onHold,
             "stuck": MergeTrain.Copy.Pill.stuck,
             "needsApproval": MergeTrain.Copy.Pill.needsApproval,
+            "forgeError": MergeTrain.Copy.Pill.forgeError,
         ])
         XCTAssertEqual(copy["menu"], [
             "mergeNow": MergeTrain.Copy.Menu.mergeNow,

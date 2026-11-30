@@ -118,6 +118,8 @@ Commands:
                                           Sessions, newest first
   sessions show|log|message|stop|end <id> Inspect, tail (--follow), message, interrupt or end one
   agents [list|message|new]               Your teams' agents: message one, start a new conversation
+  repo add <team>/<name> [--create] [--remote <name>]
+                                          Add a team's hosted repository as this git repo's remote
   members                                 Members whose Assistant runs on this server: state, approval code
   mcp serve                               MCP server (stdio) for your own clients: end-to-end encrypted
                                           through the daemon or desktop app on this machine
@@ -277,6 +279,7 @@ fn main() -> ExitCode {
         "sessions" => commands::sessions::run(rest),
         "mcp" => commands::mcp::run(rest),
         "members" => commands::members::run(rest),
+        "repo" => commands::repo::run(rest),
         "__space-daemon" => space::daemon(),
         "__space-save" => space::save(),
         "motion" => commands::motion::run(rest),

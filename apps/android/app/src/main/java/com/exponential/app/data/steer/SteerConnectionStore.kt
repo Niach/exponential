@@ -130,7 +130,8 @@ class SteerConnectionStore @Inject constructor(
                 SteerConnection(
                     codingSessionId = codingSessionId,
                     // EXP-1529: eNet first, the sealed relay tunnel as its fallback.
-                    transport = FallbackSteerTransport(
+                    // #FEED-327: the capture seam ([SteerTestHooks.transport], null in real runs).
+                    transport = SteerTestHooks.transport?.invoke(codingSessionId) ?: FallbackSteerTransport(
                         enet = EnetSteerTransport(enetDialer()),
                         relay = tunnelDialer(),
                         nowMs = { SystemClock.elapsedRealtime() },

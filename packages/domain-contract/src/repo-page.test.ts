@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test"
 
 import fixture from "../fixtures/repo-page.json" with { type: "json" }
-import { repoBranches, repoChecksRollup, repoPrTree, repoTab, type RepoPr } from "./repo-page"
+import { repoBranches, repoChecksRollup, repoPrTree, repoSyncModes, repoSyncNeedsToken, repoTab, type RepoPr, type RepoSyncMode } from "./repo-page"
 
 describe(`repoPrTree`, () => {
   for (const entry of fixture.treeCases) {
@@ -25,5 +25,13 @@ describe(`repoChecksRollup`, () => {
 describe(`repoTab`, () => {
   for (const entry of fixture.tabCases) {
     test(String(entry.param), () => expect(repoTab(entry.param)).toBe(entry.expected as never))
+  }
+})
+
+describe(`repoSyncModes + repoSyncNeedsToken (#EXP-2176)`, () => {
+  for (const entry of fixture.syncCases) {
+    test(entry.name, () =>
+      expect({ modes: repoSyncModes({ mode: entry.mode as RepoSyncMode, empty: entry.empty }), token: repoSyncNeedsToken(entry.url) }).toEqual(entry.expected as never)
+    )
   }
 })

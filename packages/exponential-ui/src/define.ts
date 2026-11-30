@@ -31,6 +31,12 @@ export interface SurfaceNode<C extends ComponentName = ComponentName> {
   style?: Record<string, unknown>
   on?: Record<string, Action>
   visible?: Visible
+  /** Round 9 §5.1: the envelope mixins sit at node level, beside `props`. */
+  "@checks"?: unknown[]
+  "@accessibility"?: AuthoredAccessibility
+  "@metadata"?: Record<string, unknown>
+  "@catalogId"?: string
+  /** The typed factories' spelling of `@accessibility`. */
   accessibility?: AuthoredAccessibility
   /** Static children, or one template rendered per item of `path`. */
   children?: SurfaceNode[] | TemplateChildren
@@ -118,13 +124,15 @@ export function flattenSurface(tree: SurfaceNode, rootId = `root`): FlatComponen
   }
   const walk = (n: SurfaceNode, isRoot: boolean): string => {
     const id = nameOf(n, isRoot)
-    // Round 9 §5.1: the mixins ride the wire under `@`.
-    const { checks, ...props } = (n.props ?? {}) as Record<string, unknown>
-    const flat: FlatComponent = { id, component: n.component, ...props, ...(checks !== undefined ? { "@checks": checks } : {}) }
+    // Round 9 §5.1 (#VAPP-308): the mixins sit at node level and ride the
+    // wire under `@`; a bare `props.checks` stays a bare prop (the reducer refuses it).
+    const flat: FlatComponent = { id, component: n.component, ...((n.props ?? {}) as Record<string, unknown>) }
     if (n.style) flat.style = n.style
     if (n.on) flat.on = n.on
     if (n.visible !== undefined) flat.visible = n.visible
-    if (n.accessibility) flat[`@accessibility`] = n.accessibility
+    const accessibility = n[`@accessibility`] ?? n.accessibility
+    if (accessibility) flat[`@accessibility`] = accessibility
+    for (const key of [`@checks`, `@metadata`, `@catalogId`] as const) if (n[key] !== undefined) (flat as Record<string, unknown>)[key] = n[key]
     out.push(flat)
     if (Array.isArray(n.children)) flat.children = n.children.map((c) => walk(c, false))
     else if (n.children) {

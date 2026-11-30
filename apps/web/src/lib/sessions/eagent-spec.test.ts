@@ -78,6 +78,8 @@ describe(`eagent spec: the server's copy`, () => {
     expect(spec.undeliveredText()).toBe(BUS_COPY.session_undelivered)
     expect(spec.unresumedText()).toBe(BUS_COPY.session_unresumed)
     expect(spec.offlineText()).toBe(BUS_COPY.session_offline)
+    expect(spec.offlineInputText(`mint`)).toBe(BUS_COPY.session_offline_input(`mint`))
+    expect(spec.offlineInputText(null)).toBe(BUS_COPY.session_offline_input(null))
     expect(spec.stuckText(42)).toBe(BUS_COPY.session_stuck(42))
     expect(spec.prOpenedText(7, `https://x.test/7`)).toBe(BUS_COPY.pr_opened(7, `https://x.test/7`))
     for (const blocked of [
@@ -103,6 +105,7 @@ describe(`eagent spec: the server's copy`, () => {
     expect(rules.copy.watchInvalid).toBe(WATCH_COPY.invalid)
     expect(spec.fill(rules.copy.tooManyWatches, { max: 20 })).toBe(WATCH_COPY.tooMany(20))
     expect(spec.fill(rules.copy.watchAt, { label: `14:30 UTC` })).toBe(WATCH_COPY.at(`14:30 UTC`))
+    expect(spec.watchAtText(`14:30 UTC`, true)).toBe(WATCH_COPY.atLate(`14:30 UTC`))
   })
   it(`plaintext into a sealed tree (#FEED-185)`, () => {
     expect(rules.copy.plainInSealedTree).toBe(PLAIN_IN_SEALED_TREE_MESSAGE)
