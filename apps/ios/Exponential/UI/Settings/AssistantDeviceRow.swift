@@ -113,7 +113,8 @@ struct AssistantDeviceRow: View {
             let base = DevicePickerDevice(device)
             return DevicePickerDevice(
                 id: base.id, name: base.name, icon: base.icon,
-                description: row.description ?? base.description, disabled: row.disabled
+                description: row.description ?? base.description, disabled: row.disabled,
+                tag: base.tag
             )
         }
     }

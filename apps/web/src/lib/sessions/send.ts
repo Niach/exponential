@@ -43,6 +43,7 @@ import {
   resolveComputerUseAtStart,
 } from "@/lib/sessions/computer-use"
 import { assertSkillsInTeam } from "@/lib/skills-guard"
+import { assertSandboxComputerUse, hostSandbox, startSandboxed, treeUserIdOf, type HostSandbox } from "@/lib/sessions/sandbox"
 import { uniqueViolationConstraint } from "@/lib/trpc/db-errors"
 import { startDiskWarning } from "@/lib/device-disk"
 import { issueOverlapWarning } from "@/lib/sessions/issue-overlap"
@@ -248,6 +249,10 @@ async function childTeam(input: SessionsSendInput, parent: Session): Promise<str
 
 export const DEVICE_NOT_SHARED_MESSAGE = `This device is not yours and not shared with the team`
 
+/** A start's machine: `shared` = its visibility, `ownerId` = the host,
+ *  `sandbox` = the host row's sandbox facts (#EXP-2231, `startSandboxed`). */
+export type SessionDevice = { shared: boolean; ownerId: string; sandbox?: HostSandbox }
+
 /**
  * The machine a new session runs on: the caller's own device, or one its
  * owner shared with the team (EXP-432). `shared` = that devices row shares
@@ -256,7 +261,7 @@ export const DEVICE_NOT_SHARED_MESSAGE = `This device is not yours and not share
  */
 export async function resolveSessionDevice(
   ...args: Parameters<typeof findSessionDevice>
-): Promise<{ shared: boolean; ownerId: string }> {
+): Promise<SessionDevice> {
   const device = await findSessionDevice(...args)
   // #EXP-2161 (TEAMS): through a space, never a machine of its member's own.
   assertSpaceDevice({ ownerId: device.ownerId, deviceId: args[2] })
@@ -271,13 +276,21 @@ async function findSessionDevice(
   /** #EXP-2161: the start belongs to the Assistant conversation that runs on
    *  this space (the conversation itself, its children). */
   opts: { space?: boolean } = {}
-): Promise<{ shared: boolean; ownerId: string }> {
+): Promise<SessionDevice> {
   // A member space runs only the trees of its Assistant conversation.
   if (isSpaceDeviceId(deviceId) && !opts.space) {
     throw new TRPCError({ code: `NOT_FOUND`, message: DEVICE_NOT_SHARED_MESSAGE })
   }
   const rows = await exec
-    .select({ userId: devices.userId, sharedTeamIds: devices.sharedTeamIds })
+    .select({
+      userId: devices.userId,
+      sharedTeamIds: devices.sharedTeamIds,
+      // #EXP-2231: the host row's sandbox facts (`startSandboxed`).
+      sandbox: devices.sandbox,
+      platform: devices.platform,
+      doctor: devices.doctor,
+      label: devices.label,
+    })
     .from(devices)
     .where(eq(devices.deviceId, deviceId))
     .orderBy(...SHARING_ORDER)
@@ -290,14 +303,14 @@ async function findSessionDevice(
     if (!deviceUsableInTeam(own, teamId) && teamId !== (await getPersonalTeamId(userId))) {
       throw new TRPCError({ code: `FORBIDDEN`, message: DEVICE_OTHER_TEAM_MESSAGE })
     }
-    return { shared: (own.sharedTeamIds ?? []).includes(teamId), ownerId: userId }
+    return { shared: (own.sharedTeamIds ?? []).includes(teamId), ownerId: userId, sandbox: hostSandbox(own) }
   }
   // FEED-148: the first sharing row (`SHARING_ORDER`), as every host read.
   for (const row of rows) {
     if (!(row.sharedTeamIds ?? []).includes(teamId)) continue
     // Sharing is the owner's consent while they are still a member.
     if (!(await getTeamMember(row.userId, teamId))) continue
-    return { shared: true, ownerId: row.userId }
+    return { shared: true, ownerId: row.userId, sandbox: hostSandbox(row) }
   }
   // NOT_FOUND, before anything else is looked at: a machine the caller may
   // not see is never described (not its version, not whether it is online).
@@ -317,7 +330,7 @@ export async function resolveSessionDeviceInTx(
   teamId: string,
   deviceId: string,
   opts: { space?: boolean } = {}
-): Promise<{ shared: boolean; ownerId: string }> {
+): Promise<SessionDevice> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`device-share:${deviceId}`}, 0))`)
   return resolveSessionDevice(userId, teamId, deviceId, tx, opts)
 }
@@ -1295,6 +1308,8 @@ async function applyDirectMove(tx: Tx, session: Session, target: MoveTarget) {
   // visibility the plan adopted must still be the box's).
   const device = await resolveSessionDeviceInTx(tx, session.userId, session.teamId, target.deviceId)
   if (target.shared !== session.shared && device.shared !== target.shared) moveRaced()
+  // #EXP-2231: a move is a start on its new box: the sandbox is decided again.
+  const sandboxed = startSandboxed(device, await treeUserIdOf(tx, session))
   const from = deviceName(
     await loadDeviceRow(session.deviceId, await sessionDeviceOwner(session)),
     session.deviceId
@@ -1307,9 +1322,10 @@ async function applyDirectMove(tx: Tx, session: Session, target: MoveTarget) {
       deviceId: target.deviceId,
       account: target.account,
       // #EXP-1899: a build without the gate gets the effective value.
-      computerUse: await gatedComputerUse(tx, session.computerUse, target.deviceId, device.ownerId),
+      computerUse: await gatedComputerUse(tx, session.computerUse, target.deviceId, device.ownerId, sandboxed),
       // #FEED-177: a queued root takes its new box's sharing (`visibilityMove`).
       shared: target.shared,
+      sandboxed,
       updatedAt: new Date(),
     })
     .where(
@@ -1461,6 +1477,8 @@ async function messageSession(
     effort: input.effort,
     ultracode: input.ultracode,
   })
+  // #EXP-2231: never in the sandbox (FORBIDDEN over MCP, dropped else).
+  assertSandboxComputerUse({ sandboxed: target.sandboxed, pick: input.computerUse, viaMcp })
   // #EXP-1899: over MCP computer use is only ever turned off.
   assertComputerUsePick({
     pick: input.computerUse,
@@ -1470,7 +1488,7 @@ async function messageSession(
   })
   const picks = runnerPicks(input)
   if (picks.computerUse) {
-    picks.computerUse = await gatedComputerUse(db, true, target.deviceId, await sessionDeviceOwner(target))
+    picks.computerUse = await gatedComputerUse(db, true, target.deviceId, await sessionDeviceOwner(target), target.sandboxed)
   }
 
   const hasMessage = !!input.text?.trim() || !!input.attachmentIds?.length || !!sendActionCard.getStore()
@@ -1515,7 +1533,7 @@ async function messageSession(
         caller,
         from,
         extras,
-        device: { deviceId: move.target.deviceId, ownerId: device.ownerId },
+        device: { deviceId: move.target.deviceId, ownerId: device.ownerId, sandbox: device.sandbox },
         adopt: true,
       })
       // EXP-1542: the source device hands the branch on (`session.moved`).
@@ -1645,7 +1663,7 @@ async function messageSession(
         caller,
         from,
         extras,
-        device: { deviceId, ownerId: device.ownerId },
+        device: { deviceId, ownerId: device.ownerId, sandbox: device.sandbox },
         moveTarget,
       })
       await applyWakeOn(tx, caller, input)
@@ -1672,7 +1690,7 @@ async function messageSession(
       caller,
       from,
       extras,
-      device: { deviceId, ownerId: device.ownerId },
+      device: { deviceId, ownerId: device.ownerId, sandbox: device.sandbox },
       adopt: false,
     })
     // EXP-1542: continued on ANOTHER device: its old one hands on what it
@@ -1826,12 +1844,14 @@ async function reviveRoot(
     caller: Session | null
     from: { sessionId: string; asSession: boolean } | null
     extras: SendExtras
-    device: { deviceId: string; ownerId: string }
+    device: { deviceId: string; ownerId: string; sandbox?: HostSandbox }
     moveTarget: MoveTarget | null
   }
 ): Promise<Omit<SendOutcome, `txid`>> {
   const { root, userId, input, caller, moveTarget } = args
   const now = new Date()
+  // #EXP-2231: a revive starts it again: the sandbox is decided again.
+  const sandboxed = startSandboxed(args.device, root.userId)
   const [revived] = await tx
     .update(sessions)
     .set({
@@ -1849,8 +1869,10 @@ async function reviveRoot(
         tx,
         input.computerUse ?? root.computerUse,
         args.device.deviceId,
-        args.device.ownerId
+        args.device.ownerId,
+        sandboxed
       ),
+      sandboxed,
       ...(input.mcpServerIds !== undefined
         ? { mcpServerIds: await assertMcpServersInTeam(tx, root.teamId, input.mcpServerIds) }
         : {}),
@@ -1920,7 +1942,7 @@ async function continueSession(
     caller: Session | null
     from: { sessionId: string; asSession: boolean } | null
     extras: SendExtras
-    device: { deviceId: string; ownerId: string }
+    device: { deviceId: string; ownerId: string; sandbox?: HostSandbox }
     adopt: boolean
   }
 ): Promise<Omit<SendOutcome, `txid`>> {
@@ -1929,6 +1951,8 @@ async function continueSession(
   await assertTreeRoom(tx, ended.rootId, depth)
   const [root] = await tx.select().from(sessions).where(eq(sessions.id, ended.rootId)).limit(1)
   if (!root) throw new TRPCError({ code: `NOT_FOUND`, message: `Session not found` })
+  // #EXP-2231: the tree's person (the root's), never the sender.
+  const sandboxed = startSandboxed(args.device, root.userId)
   const parentId = ended.parentId!
   const id = crypto.randomUUID()
   const child = await insertSession(tx, {
@@ -1950,7 +1974,7 @@ async function continueSession(
       { ...input, cli: undefined },
       ended,
       // #EXP-1899: `messageSession` refused an MCP raise already.
-      await gatedComputerUse(tx, input.computerUse ?? ended.computerUse, args.device.deviceId, args.device.ownerId)
+      await gatedComputerUse(tx, input.computerUse ?? ended.computerUse, args.device.deviceId, args.device.ownerId, sandboxed)
     ),
     mcpServerIds:
       input.mcpServerIds !== undefined
@@ -1963,6 +1987,7 @@ async function continueSession(
     repositoryId: ended.repositoryId ?? root.repositoryId,
     status: `queued`,
     shared: root.shared,
+    sandboxed,
   })
   await takeOverIssues(tx, ended, child, userId)
   if (args.adopt) {
@@ -2036,6 +2061,9 @@ async function startChild(
   return db.transaction(async (tx) => {
     const txid = await generateTxId(tx)
     const device = await resolveSessionDeviceInTx(tx, userId, teamId, deviceId, space)
+    // #EXP-2231: the tree's person (the root's user_id) decides the sandbox.
+    const sandboxed = startSandboxed(device, await treeUserIdOf(tx, parent))
+    assertSandboxComputerUse({ sandboxed, pick: input.computerUse, viaMcp })
     // #EXP-1899: the parent's value unless the child opts out (a person may
     // also opt it back in; #FEED-302: over MCP the device owner's own tree).
     const { computerUse, raised } = await resolveComputerUseAtStart(tx, {
@@ -2075,7 +2103,7 @@ async function startChild(
       depth: parent.depth + 1,
       userId,
       deviceId,
-      ...runnerFields(input, parent, await gatedComputerUse(tx, computerUse, deviceId, device.ownerId)),
+      ...runnerFields(input, parent, await gatedComputerUse(tx, computerUse, deviceId, device.ownerId, sandboxed)),
       ...(crossDevice ? { account: childAccount } : {}),
       // EXP-1341: the parent's `name`, else a suggestion's title; omitted =
       // the session names itself (session-title.json).
@@ -2089,6 +2117,7 @@ async function startChild(
       status: `queued`,
       // One visibility per tree: a child inherits its root's.
       shared: root.shared,
+      sandboxed,
     })
     if (input.issueIds?.length) {
       await linkIssues(tx, {
@@ -2191,6 +2220,9 @@ async function startRoot(
   return db.transaction(async (tx) => {
     const txid = await generateTxId(tx)
     const device = await resolveSessionDeviceInTx(tx, userId, teamId, deviceId)
+    // #EXP-2231: a root's person is its starter.
+    const sandboxed = startSandboxed(device, userId)
+    assertSandboxComputerUse({ sandboxed, pick: input.computerUse, viaMcp })
     // #EXP-1899: a person's start follows the device's switch; over MCP the
     // starting session's own value, raised only by #FEED-302's rule.
     const { computerUse, raised } = await resolveComputerUseAtStart(tx, {
@@ -2247,12 +2279,13 @@ async function startRoot(
       startedByAgentId,
       viaSpace: deviceRestrictedUser() !== null,
       // NEW-1: the root WORKS: the composer's picks are its own.
-      ...runnerFields(input, null, await gatedComputerUse(tx, computerUse, deviceId, device.ownerId)),
+      ...runnerFields(input, null, await gatedComputerUse(tx, computerUse, deviceId, device.ownerId, sandboxed)),
       mcpServerIds,
       skillIds,
       repositoryId,
       status: `queued`,
       shared: device.shared,
+      sandboxed,
       ...(title ? { title: title.slice(0, 255) } : {}),
       ...(input.sealedName ? { sealedTitle: input.sealedName } : {}),
       // #EDE-97: an outside MCP client's chat stays in clear for life.

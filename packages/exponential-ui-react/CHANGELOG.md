@@ -5,6 +5,8 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Icon `color`: the Icon root's inline `color` (`propColor`: a token → its variable, a hex as is) wins over the `tone` recipe; unreadable = none.
+
 ## 0.22.0 (2026-11-29)
 
 - A ScrollArea without `direction` scrolls vertically (#EXP-1939), and an Embed's nested surface fills it (#EXP-1769, the shared base CSS).

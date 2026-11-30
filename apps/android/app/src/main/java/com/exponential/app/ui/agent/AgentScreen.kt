@@ -900,6 +900,7 @@ fun AgentScreen(
                                 name = deviceOptionLabel(row),
                                 icon = row.icon,
                                 isServer = row.isServer,
+                                sandbox = com.exponential.app.domain.DeviceSandbox.badge(row),
                             )
                         },
                         value = device?.deviceId,

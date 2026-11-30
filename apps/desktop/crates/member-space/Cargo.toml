@@ -13,7 +13,7 @@ serde_json = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
-tokio = { version = "1", features = ["rt", "macros", "net", "sync", "time", "io-util"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }
 # The space's own network: a TUN device in its network namespace, terminated
 # in user space by the launcher (no slirp4netns, no pasta, no bubblewrap).
 ipstack = "1.0.1"
@@ -25,4 +25,9 @@ libc.workspace = true
 # inside the space.
 [[test]]
 name = "isolation"
+harness = false
+
+# #EXP-2231: the escape tests of a teammate's session on a shared device.
+[[test]]
+name = "session_sandbox"
 harness = false

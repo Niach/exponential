@@ -85,6 +85,9 @@ pub(crate) struct PickerItem<T: Clone> {
     /// state is derived from membership. (web `checked?: boolean |
     /// "indeterminate"`, Android `PickerChecked`.)
     pub checked: Option<PickerChecked>,
+    /// A trailing note on the label's line (web `hint`; #EXP-2231: THE
+    /// sandbox badge of a shared device).
+    pub hint: Option<Rc<dyn Fn(&App) -> AnyElement>>,
 }
 
 /// A multi row's mark when membership alone cannot say it (see
@@ -109,7 +112,14 @@ impl<T: Clone> PickerItem<T> {
             disabled: false,
             keywords: Vec::new(),
             checked: None,
+            hint: None,
         }
+    }
+
+    /// A trailing note on the label's line (see [`Self::hint`]).
+    pub(crate) fn hint(mut self, hint: impl Fn(&App) -> AnyElement + 'static) -> Self {
+        self.hint = Some(Rc::new(hint));
+        self
     }
 
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
@@ -1587,14 +1597,16 @@ pub(crate) fn picker_item_body<T: Clone>(item: &PickerItem<T>, cx: &App) -> AnyE
         row = row.child(div().size_2p5().rounded_full().flex_shrink_0().bg(color));
     }
     let mut text = v_flex().flex_1().min_w_0();
-    text = text.child(
-        div()
-            .w_full()
-            .whitespace_nowrap()
-            .overflow_hidden()
-            .text_ellipsis()
-            .child(item.label.clone()),
-    );
+    let label = div()
+        .w_full()
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .text_ellipsis()
+        .child(item.label.clone());
+    text = match &item.hint {
+        Some(hint) => text.child(h_flex().w_full().min_w_0().items_center().gap_2().child(label.w_auto().min_w_0()).child(hint(cx))),
+        None => text.child(label),
+    };
     if let Some(description) = &item.description {
         text = text.child(
             div()
@@ -2323,6 +2335,7 @@ mod tests {
                     server: false,
                     description: Some("Offline".to_string()),
                     disabled: true,
+                    badge: None,
                 }];
                 let accounts = vec![coding::AccountOption {
                     id: "4e5f6a7b".to_string(),

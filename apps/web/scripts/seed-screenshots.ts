@@ -182,6 +182,7 @@ import {
   MEMBER_READ_APP_SLUG,
 } from "./screenshot-demo"
 import { escapeReporterText } from "@/lib/reporter-text"
+import { DEVICE_SANDBOX, SANDBOX_DOCTOR_KEY } from "@exp/domain-contract/device-sandbox"
 
 const TEAMMATES = [
   { id: MEMBER_ID, name: `Mira Chen`, email: MEMBER_EMAIL },
@@ -1178,6 +1179,9 @@ async function seedSessionTree(ctx: {
       ...liveState(ids.sortReports),
       title: `Sort today's widget reports`,
       deviceId: DEMO_SERVER_DEVICE_ID,
+      // #EXP-2231: the demo user's tree on Jonas's sandboxed server: the
+      // header's `Sandboxed on Acme build server` chip.
+      sandboxed: true,
       branch: `exp/FB-9`,
     }),
     root(ids.offlineSpike, {
@@ -2996,6 +3000,21 @@ async function main() {
     // the login (brand mark + email) like every phone specimen does.
     agentAccounts: demoAgentReport(hoursAgo(5)).agentAccounts,
     sharedTeamIds: [ws.id],
+    // #EXP-2231 (device-sandbox.json): shared, so its sandbox is on (the
+    // first share decided it) and its probe passed: the card's Sandboxed
+    // badge. The doctor carries the rows a start reads beside it.
+    sandbox: true,
+    sandboxDecidedAt: daysAgo(45),
+    sandboxHosts: [`registry.lan:5000`],
+    doctor: {
+      checkedAt: hoursAgo(5).toISOString(),
+      items: [
+        { key: `git`, group: `required`, state: `ok`, detail: `2.49.0` },
+        { key: `claude`, group: `agents`, state: `ok` },
+        { key: `codex`, group: `agents`, state: `ok` },
+        { key: SANDBOX_DOCTOR_KEY, group: DEVICE_SANDBOX.doctorGroup, state: `ok` },
+      ],
+    },
     lastSeenAt: new Date(now - DEMO_SERVER_AWAY_MINUTES * 60_000),
     createdAt: daysAgo(45),
   })

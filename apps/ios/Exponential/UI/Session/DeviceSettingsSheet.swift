@@ -15,6 +15,10 @@ import SwiftUI
 //              prefills; a single toggle, written straight through.
 //   Sharing  — devices.setShared, SERVER devices only: one toggle per team
 //              (FEED-33), each written straight through off the live row.
+//              #EXP-2231 (device-sandbox.json): the first share asks first
+//              (`copy.share*`); the Sandbox group sits right under it
+//              (`DeviceSandboxRows`: devices.setSandbox, turning off behind
+//              `copy.off*`, and devices.setSandboxHosts).
 //   Defaults — the device's SERVER-AUTHORITATIVE launch defaults
 //              (devices.setLaunchDefaults), debounced per edit: per agent,
 //              Model / Effort / Ultracode / Plan. EXP-1158: no default
@@ -104,6 +108,10 @@ struct DeviceSettingsSheet: View {
     /// #EXP-2161: the team whose opt-in waits for its confirm.
     @State private var optInTeamId: String?
     @State private var savingAssistants = false
+    /// #EXP-2231: the team whose first share waits for its confirm.
+    @State private var shareConfirmTeamId: String?
+    @State private var confirmingSandboxOff = false
+    @State private var savingSandbox = false
     @State private var spaceMembers = MemberSpaceMembersModel()
     @State private var savingDefaultDevice = false
     /// EXP-1158: the machine's LAST USED agent (`launchDefaults.defaultAgent`),
@@ -168,6 +176,8 @@ struct DeviceSettingsSheet: View {
                     defaultDeviceSection(device)
                     if device.isServer {
                         sharingSection(device)
+                        // #EXP-2231: the Sandbox group, right under Sharing.
+                        sandboxSection(device)
                         // #EXP-2161: who runs their Assistant here.
                         MemberSpaceMembersSection(model: spaceMembers, rowId: device.rowId)
                     }
@@ -250,6 +260,25 @@ struct DeviceSettingsSheet: View {
                 .allowsHitTesting(false)
                 .glassAlert(item: $optInTeamId) { teamId in
                     GlassAlert(prompt: MemberSpace.optInPrompt(), handlers: ["allow": { saveAssistants(teamId: teamId, allowed: true) }])
+                }
+        )
+        .background(
+            Color.clear
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .glassAlert(item: $shareConfirmTeamId) { teamId in
+                    GlassAlert(
+                        prompt: DeviceSandbox.sharePrompt(team: teams.first { $0.id == teamId }?.name ?? ""),
+                        handlers: ["share": { saveShare(teamId: teamId, shared: true) }]
+                    )
+                }
+        )
+        .background(
+            Color.clear
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .glassAlert(isPresented: $confirmingSandboxOff) {
+                    GlassAlert(prompt: DeviceSandbox.offPrompt(), handlers: ["off": { saveSandbox(false) }])
                 }
         )
         .background(
@@ -496,7 +525,14 @@ struct DeviceSettingsSheet: View {
                     team.name,
                     isOn: Binding(
                         get: { device.sharedTeamIds.contains(team.id) },
-                        set: { saveShare(teamId: team.id, shared: $0) }
+                        set: { next in
+                            // #EXP-2231: the first share turns the sandbox on, so it asks.
+                            if DeviceSandbox.shareNeedsConfirm(sharedTeamIds: device.sharedTeamIds, sandbox: device.sandbox, shared: next) {
+                                shareConfirmTeamId = team.id
+                            } else {
+                                saveShare(teamId: team.id, shared: next)
+                            }
+                        }
                     )
                 )
                 .disabled(savingShare)
@@ -546,6 +582,47 @@ struct DeviceSettingsSheet: View {
                 toaster.error(FeedbackStates.Errors.title(verb: "update", thing: "sharing"), description: error.userFacingMessage)
             }
             savingAssistants = false
+        }
+    }
+
+    /// #EXP-2231 (device-sandbox.json): THE Sandbox group off the live row;
+    /// on is one press, off confirms first.
+    private func sandboxSection(_ device: SteerDevice) -> some View {
+        Section {
+            DeviceSandboxRows(
+                checked: device.sandbox,
+                owner: device.isMine,
+                badge: device.sandboxBadge,
+                hosts: device.sandboxHosts,
+                busy: savingSandbox,
+                onToggle: { next in
+                    if next { saveSandbox(true) } else { confirmingSandboxOff = true }
+                },
+                onHosts: { saveSandboxHosts($0) }
+            )
+        }
+        .listRowBackground(glassFormRowFill)
+    }
+
+    private func saveSandbox(_ sandbox: Bool) {
+        savingSandbox = true
+        Task {
+            do {
+                try await deps.devicesApi.setSandbox(accountId: accountId, deviceId: deviceId, sandbox: sandbox)
+            } catch {
+                toaster.error(FeedbackStates.Errors.title(verb: "update", thing: "the sandbox"), description: error.userFacingMessage)
+            }
+            savingSandbox = false
+        }
+    }
+
+    private func saveSandboxHosts(_ hosts: [String]) {
+        Task {
+            do {
+                try await deps.devicesApi.setSandboxHosts(accountId: accountId, deviceId: deviceId, hosts: hosts)
+            } catch {
+                toaster.error(FeedbackStates.Errors.title(verb: "save", thing: "the allowed hosts"), description: error.userFacingMessage)
+            }
         }
     }
 

@@ -146,6 +146,9 @@ pub(crate) struct DeviceCard {
     pub(crate) shared_team_ids: Vec<String>,
     /// An OWN device shared with at least one team.
     pub(crate) shared: bool,
+    /// #EXP-2231 (device-sandbox.json): THE sandbox badge of a shared
+    /// device, mine or a teammate's (`None` = unshared).
+    pub(crate) sandbox: Option<domain::device_sandbox::SandboxBadge>,
     pub(crate) is_default: bool,
     pub(crate) version: Option<String>,
     pub(crate) update_requested: bool,
@@ -848,6 +851,7 @@ impl MachinesSection {
                 // EXP-642: only an OWN row wears the chip — the Team devices
                 // section is shared by definition.
                 shared: owned && !row.shared_team_ids.is_empty(),
+                sandbox: domain::device_sandbox::device_badge(row, &me),
                 // EXP-622: a teammate's flag is THEIR preference, never ours.
                 is_default: owned && row.is_default.unwrap_or(false),
                 agents: row.agent_ids(),
@@ -1264,7 +1268,9 @@ pub(crate) fn device_card(props: DeviceCardProps, cx: &App) -> gpui::AnyElement 
         // EXP-696: the device this app IS.
         .when(device.own, |this| this.child(row_tag("This device", cx)))
         // EXP-642 (web parity): an own device shared with a team.
-        .when(device.shared, |this| this.child(row_tag("Shared", cx)));
+        .when(device.shared, |this| this.child(row_tag("Shared", cx)))
+        // #EXP-2231: THE sandbox badge of a shared device, beside the Shared tag.
+        .children(device.sandbox.map(|badge| crate::device_sandbox::sandbox_tag(badge, cx)));
 
     let overflow = device_menu(index, &device, update_line, on_drop_share, inert, cx);
     let top = gpui_component::h_flex()
@@ -1465,15 +1471,7 @@ fn device_menu(
 
 /// The muted outlined tag the status line wears ("Shared", "This device").
 fn row_tag(label: &'static str, cx: &App) -> gpui::Div {
-    div()
-        .flex_shrink_0()
-        .px_1()
-        .rounded(px(theme::tokens::radius::SM))
-        .border_1()
-        .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .child(label)
+    crate::device_sandbox::tag_frame(cx).child(label)
 }
 
 /// #EXP-1643 — THE account panel a press on an icon expands the card with
@@ -1881,6 +1879,7 @@ mod tests {
             owner_tooltip: None,
             shared_team_ids: Vec::new(),
             shared: false,
+            sandbox: None,
             is_default: false,
             version: None,
             update_requested: false,

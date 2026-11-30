@@ -86,13 +86,14 @@ pub fn worktree_for(desktop: &LocalDesktop, session_id: &str) -> Option<(PathBuf
     let dir = desktop.dir.join("worktrees").join(&root);
     if !dir.exists() {
         let _ = std::fs::create_dir_all(dir.parent()?);
-        let made = std::process::Command::new("git")
+        let made = eagent::process::Git::new()
             .arg("-C")
             .arg(&repo.path)
             .args(["worktree", "add", "-b", &branch])
             .arg(&dir)
             .arg(&repo.default_branch)
-            .output();
+            .command()
+            .and_then(|mut command| command.output());
         match made {
             Ok(out) if out.status.success() => {}
             Ok(out) => {

@@ -147,6 +147,10 @@ android {
             it.inputs.files(robolectricJars).withPropertyName("robolectricJars").withPathSensitivity(PathSensitivity.NAME_ONLY)
             it.systemProperty("robolectric.offline", "true")
             it.systemProperty("robolectric.dependency.dir", robolectricJarsDir.get().asFile.absolutePath)
+            // #EXP-2231: genUI's binding picks android.system.SystemCleaner under
+            // Robolectric, which runs on the JDK's internal CleanerFactory (as in
+            // :ui-compose, #VAPP-291): the specimen renders draw its surfaces.
+            it.jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
             // PushSealFixtureTest (EXP-1435) + the eNet install tests (EXP-1457): the
             // facade's host build + the shared vectors.
             it.systemProperty("jna.library.path", File(cargoTarget, "release").absolutePath)
@@ -176,8 +180,8 @@ android {
         applicationId = "at.exponential"
         minSdk = 26
         targetSdk = 36
-        versionCode = 245
-        versionName = "0.14.162"
+        versionCode = 246
+        versionName = "0.14.163"
 
         // #LOGS-2: release CI mints one per build and uploads the R8 mapping
         // under it (build-android.yml); empty = no mapping to name.

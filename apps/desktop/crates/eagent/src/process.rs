@@ -16,6 +16,10 @@
 
 use std::ffi::OsStr;
 
+/// #EXP-2231: every git this app runs is a [`Git`] (a device sandbox's
+/// paths only ever reach the sandbox's own git).
+pub use crate::git_command::{confined, install_sandbox, real_path, register_sandbox_root, sandbox_root_of, Git, SandboxBuilder, SANDBOX_MARKER};
+
 /// A `std::process::Command` that never flashes a console window on Windows.
 /// Use for every spawn whose output is captured or ignored.
 ///

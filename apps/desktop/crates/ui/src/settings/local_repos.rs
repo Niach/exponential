@@ -60,6 +60,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+#[cfg(test)]
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -1329,10 +1330,7 @@ fn list_repo_worktrees(clone: &Path) -> Vec<WorktreeRow> {
 /// (always the first `git worktree list` entry) is dropped. `None` when git is
 /// missing or the command fails. `branch` is `None` for a detached worktree.
 fn worktree_list(clone: &Path) -> Option<Vec<(PathBuf, Option<String>)>> {
-    let output = base_git(clone)
-        .args(["worktree", "list", "--porcelain"])
-        .output()
-        .ok()?;
+    let output = base_git(clone, &["worktree", "list", "--porcelain"]).ok()?;
     if !output.status.success() {
         return None;
     }
@@ -1388,20 +1386,16 @@ fn remove_local_copy(clone: &Path) -> Result<(), String> {
 
 /// A local, network-free `git -C <cwd>` command (no token, no credential
 /// prompt) — the maintenance ops here never touch a remote.
-fn base_git(cwd: &Path) -> Command {
-    let mut command = terminal::process::background_command("git");
-    command.arg("-C").arg(cwd);
-    command.env("GIT_TERMINAL_PROMPT", "0");
-    command
+/// #EXP-2231: through the one git builder (a device sandbox's path runs in
+/// its git space, or not at all).
+fn base_git(cwd: &Path, args: &[&str]) -> std::io::Result<std::process::Output> {
+    terminal::process::Git::new().arg("-C").arg(cwd).args(args).env("GIT_TERMINAL_PROMPT", "0").command()?.output()
 }
 
 /// Run a local git command for its success/failure; on failure return the
 /// trimmed stderr (else the exit code) as the reported reason.
 fn git_ok(cwd: &Path, args: &[&str]) -> Result<(), String> {
-    let output = base_git(cwd)
-        .args(args)
-        .output()
-        .map_err(|err| err.to_string())?;
+    let output = base_git(cwd, args).map_err(|err| err.to_string())?;
     if output.status.success() {
         return Ok(());
     }

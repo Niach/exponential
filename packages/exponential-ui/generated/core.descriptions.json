@@ -618,6 +618,9 @@
         "tone": {
           "description": "Colour tone instead of the current text colour."
         },
+        "color": {
+          "description": "A literal colour (#rrggbb, e.g. a team's status colour) for the glyph; wins over tone."
+        },
         "label": {
           "description": "Accessibility label when the icon stands alone."
         }

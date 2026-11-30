@@ -171,6 +171,8 @@ impl EngineSession {
                 cwd: Some(cwd.clone()),
                 env: Vec::new(),
                 env_remove: Vec::new(),
+                // A transcript's replay runs nothing of a session.
+                space: None,
             },
             options: coding::LaunchOptions {
                 agent,

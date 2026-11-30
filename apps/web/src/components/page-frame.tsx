@@ -29,8 +29,12 @@ export function PageHeading({
     <div className="flex min-w-0 items-center gap-3" data-testid="page-heading">
       {leading}
       {Icon && <Icon aria-hidden className="size-6 shrink-0 text-muted-foreground" />}
-      <h1 className="min-w-0 truncate text-2xl font-bold">{title}</h1>
-      {meta}
+      {/* The title wins: where the line is short its meta wraps under it
+          (#EXP-2231: a phone cut a device's name to "Acme…"). */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        <h1 className="min-w-0 max-w-full truncate text-2xl font-bold">{title}</h1>
+        {meta}
+      </div>
       {trailing && <div className="ml-auto flex shrink-0 items-center gap-2">{trailing}</div>}
     </div>
   )

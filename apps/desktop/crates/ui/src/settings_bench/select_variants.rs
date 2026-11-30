@@ -14,6 +14,7 @@ fn rows(long: bool) -> Vec<crate::picker::device_picker::DevicePickerDevice> {
         server,
         description: offline.then(|| "Offline".to_string()),
         disabled: false,
+        badge: None,
     };
     let server = if long { "build-server-eu-central-hetzner-2026" } else { "build-server" };
     vec![device("d1", "mint", "monitor", false, false), device("d2", server, "server", true, false), device("d3", "macbook", "laptop", false, true)]

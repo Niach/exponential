@@ -1,13 +1,18 @@
 //! The space's way out (see the crate doc): which addresses a space may
 //! reach, and (Linux) the user-space end of its TUN device.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 /// The space's own address, its resolver, and the instance's stand-in (an
 /// instance the host reaches on an address the space may not).
 pub const SPACE_ADDR: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 1);
 pub const DNS_ADDR: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 2);
 pub const INSTANCE_ADDR: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 3);
+/// #EXP-2231: a session space's stand-in for the host's loopback, reaching
+/// only the ports its spec names ([`crate::Session::loopback`]); the space's
+/// own loopback forwards those ports here (its init), so `127.0.0.1:<port>`
+/// works inside unchanged.
+pub const LOOPBACK_ADDR: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 4);
 
 /// One of the host's own addresses and the prefix of its link (a /32 or
 /// /128 has no neighbours).
@@ -79,6 +84,27 @@ fn public_v4(ip: Ipv4Addr) -> bool {
 fn public_v6(ip: Ipv6Addr) -> bool {
     let s = ip.segments();
     (s[0] & 0xe000) == 0x2000 && s[0] != 0x2002 && !(s[0] == 0x2001 && (s[1] == 0 || s[1] == 0xdb8))
+}
+
+/// #EXP-2231: whether an owner-allowed `host:port` may lead to `ip` at all
+/// (device-sandbox.json `hostAllowed`, checked again here): never loopback,
+/// unspecified, link-local or metadata, the tailnet (100.64.0.0/10) or
+/// multicast, nor the sandbox's own stand-ins.
+pub fn lan_allowed(ip: IpAddr) -> bool {
+    let ip = match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+        v4 => v4,
+    };
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            !(a == 0 || a == 127 || (a == 169 && b == 254) || (a == 100 && (64..128).contains(&b)) || a >= 224 || (a == 198 && (b == 18 || b == 19)) || METADATA.contains(&v4))
+        }
+        IpAddr::V6(v6) => {
+            let s = v6.segments();
+            !(v6.is_loopback() || v6.is_unspecified() || (s[0] & 0xffc0) == 0xfe80 || (s[0] & 0xff00) == 0xff00 || s[0] == 0xfd7a)
+        }
+    }
 }
 
 // ── DNS ───────────────────────────────────────────────────────────────────
@@ -210,14 +236,173 @@ pub fn nameserver(resolv_conf: &str) -> Option<IpAddr> {
     })
 }
 
+// ── refusals ──────────────────────────────────────────────────────────────
+//
+// A flow the space may not open is refused AT ONCE, the way a host that
+// says no would: a TCP SYN gets a reset, a UDP datagram an ICMP
+// "administratively prohibited". A dropped one left a clone connecting for
+// as long as its own timeouts allowed (minutes).
+
+/// What a packet of the space starts: a TCP connection (its first SYN) or a
+/// UDP datagram.
+#[derive(Debug, PartialEq, Eq)]
+struct Start<'a> {
+    packet: &'a [u8],
+    /// Where its transport header begins.
+    at: usize,
+    src: SocketAddr,
+    dst: SocketAddr,
+    udp: bool,
+    /// TCP: the sequence number the reset acknowledges (its SYN and data).
+    ack: u32,
+}
+
+fn u32_at(packet: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(packet.get(at..at + 4)?.try_into().ok()?))
+}
+
+fn start(packet: &[u8]) -> Option<Start<'_>> {
+    let (src, dst, protocol, at, total) = match packet.first()? >> 4 {
+        4 => {
+            let at = usize::from(packet[0] & 0x0f) * 4;
+            // A later fragment carries no transport header.
+            if at < 20 || u16_at(packet, 6)? & 0x1fff != 0 {
+                return None;
+            }
+            let src: [u8; 4] = packet.get(12..16)?.try_into().ok()?;
+            let dst: [u8; 4] = packet.get(16..20)?.try_into().ok()?;
+            (IpAddr::from(src), IpAddr::from(dst), *packet.get(9)?, at, usize::from(u16_at(packet, 2)?))
+        }
+        6 => {
+            let src: [u8; 16] = packet.get(8..24)?.try_into().ok()?;
+            let dst: [u8; 16] = packet.get(24..40)?.try_into().ok()?;
+            (IpAddr::from(src), IpAddr::from(dst), *packet.get(6)?, 40, 40 + usize::from(u16_at(packet, 4)?))
+        }
+        _ => return None,
+    };
+    let packet = packet.get(..total.min(packet.len()))?;
+    let (sport, dport) = (u16_at(packet, at)?, u16_at(packet, at + 2)?);
+    let (src, dst) = (SocketAddr::new(src, sport), SocketAddr::new(dst, dport));
+    match protocol {
+        6 => {
+            let flags = *packet.get(at + 13)?;
+            // SYN alone: a connection's start, nothing of one that stands.
+            if flags & 0x16 != 0x02 {
+                return None;
+            }
+            let data = packet.len().checked_sub(at + usize::from(packet.get(at + 12)? >> 4) * 4)?;
+            let ack = u32_at(packet, at + 4)?.wrapping_add(1).wrapping_add(data as u32);
+            Some(Start { packet, at, src, dst, udp: false, ack })
+        }
+        17 => (packet.len() >= at + 8).then_some(Start { packet, at, src, dst, udp: true, ack: 0 }),
+        _ => None,
+    }
+}
+
+fn checksum(bytes: &[u8]) -> u16 {
+    let mut sum: u32 = bytes.chunks(2).map(|pair| u32::from(u16::from_be_bytes([pair[0], *pair.get(1).unwrap_or(&0)]))).sum();
+    while sum > 0xffff {
+        sum = (sum & 0xffff) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+fn octets(ip: IpAddr) -> Vec<u8> {
+    match ip {
+        IpAddr::V4(v4) => v4.octets().to_vec(),
+        IpAddr::V6(v6) => v6.octets().to_vec(),
+    }
+}
+
+/// `body` (a transport message, its checksum at `sum`) in an IP packet from
+/// `src` to `dst`.
+fn ip_packet(src: IpAddr, dst: IpAddr, protocol: u8, mut body: Vec<u8>, sum: usize, pseudo: bool) -> Vec<u8> {
+    let len = body.len();
+    let mut checked = Vec::with_capacity(40 + len);
+    if pseudo {
+        checked.extend(octets(src));
+        checked.extend(octets(dst));
+        if src.is_ipv4() {
+            checked.extend([0, protocol]);
+            checked.extend((len as u16).to_be_bytes());
+        } else {
+            checked.extend((len as u32).to_be_bytes());
+            checked.extend([0, 0, 0, protocol]);
+        }
+    }
+    checked.extend(&body);
+    body[sum..sum + 2].copy_from_slice(&checksum(&checked).to_be_bytes());
+    let mut out = if src.is_ipv4() {
+        let mut header = vec![0x45, 0];
+        header.extend(((20 + len) as u16).to_be_bytes());
+        header.extend([0, 0, 0x40, 0, 64, protocol, 0, 0]);
+        header.extend(octets(src));
+        header.extend(octets(dst));
+        let sum = checksum(&header);
+        header[10..12].copy_from_slice(&sum.to_be_bytes());
+        header
+    } else {
+        let mut header = vec![0x60, 0, 0, 0];
+        header.extend((len as u16).to_be_bytes());
+        header.extend([protocol, 64]);
+        header.extend(octets(src));
+        header.extend(octets(dst));
+        header
+    };
+    out.extend(body);
+    out
+}
+
+/// What answers `packet` when it starts a flow `refuses(dst, udp)` says no
+/// to: `Some(reply)` (empty = nothing: no ICMP error answers a broadcast
+/// or multicast datagram), `None` = the stack takes it.
+pub fn refusal(packet: &[u8], refuses: &dyn Fn(SocketAddr, bool) -> bool) -> Option<Vec<u8>> {
+    let start = start(packet)?;
+    if !refuses(start.dst, start.udp) {
+        return None;
+    }
+    let (from, to) = (start.dst.ip(), start.src.ip());
+    if !start.udp {
+        let mut tcp = Vec::with_capacity(20);
+        tcp.extend(start.dst.port().to_be_bytes());
+        tcp.extend(start.src.port().to_be_bytes());
+        tcp.extend([0, 0, 0, 0]);
+        tcp.extend(start.ack.to_be_bytes());
+        // 5 words, RST + ACK, no window.
+        tcp.extend([0x50, 0x14, 0, 0, 0, 0, 0, 0]);
+        return Some(ip_packet(from, to, 6, tcp, 16, true));
+    }
+    let group = match from {
+        IpAddr::V4(v4) => v4.is_multicast() || v4.is_broadcast() || v4.octets()[3] == 255,
+        IpAddr::V6(v6) => v6.is_multicast(),
+    };
+    if group {
+        return Some(Vec::new());
+    }
+    Some(match from {
+        // Destination unreachable, administratively prohibited: the header
+        // and the first 8 bytes of what it answers.
+        IpAddr::V4(_) => {
+            let mut icmp = vec![3, 13, 0, 0, 0, 0, 0, 0];
+            icmp.extend(&start.packet[..start.packet.len().min(start.at + 8)]);
+            ip_packet(from, to, 1, icmp, 2, false)
+        }
+        // As much of it as fits the minimum MTU.
+        IpAddr::V6(_) => {
+            let mut icmp = vec![1, 1, 0, 0, 0, 0, 0, 0];
+            icmp.extend(&start.packet[..start.packet.len().min(1280 - 48)]);
+            ip_packet(from, to, 58, icmp, 2, true)
+        }
+    })
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) mod stack {
     use super::*;
     use std::io;
-    use std::net::SocketAddr;
     use std::os::fd::{AsRawFd, OwnedFd};
     use std::pin::Pin;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use std::task::{Context, Poll};
     use std::time::Duration;
 
@@ -231,7 +416,9 @@ pub(crate) mod stack {
     const MAX_FLOWS: usize = 2048;
 
     /// The TUN descriptor as a byte device: one read or write is one packet.
-    struct Tun(AsyncFd<OwnedFd>);
+    /// A packet that starts a flow the policy refuses never reaches the
+    /// stack: its [`refusal`] goes straight back.
+    struct Tun(AsyncFd<OwnedFd>, Arc<Policy>);
 
     impl AsyncRead for Tun {
         fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
@@ -247,6 +434,14 @@ pub(crate) mod stack {
                 });
                 match got {
                     Ok(Ok(n)) => {
+                        let policy = &self.1;
+                        if let Some(reply) = refusal(&target[..n], &|dst, udp| policy.refuses(dst, udp)) {
+                            // Best effort: a full device loses it, like a wire.
+                            if !reply.is_empty() {
+                                unsafe { libc::write(self.0.get_ref().as_raw_fd(), reply.as_ptr().cast(), reply.len()) };
+                            }
+                            continue;
+                        }
                         buf.advance(n);
                         return Poll::Ready(Ok(()));
                     }
@@ -288,6 +483,15 @@ pub(crate) mod stack {
         only: Option<Vec<(String, u16)>>,
         /// What [`Self::only`] resolved to on the host at the start.
         pinned: Vec<SocketAddr>,
+        /// #EXP-2231: a session's allowed LAN `host:port`s (resolved).
+        hosts: Vec<SocketAddr>,
+        /// #EXP-2231: the host's loopback ports at [`LOOPBACK_ADDR`].
+        loopback: Vec<u16>,
+        /// What the instance and the host's own addresses were when last
+        /// looked at: the refusals at the device ([`Self::refuses`]) are
+        /// decided from them, without a lookup per packet.
+        known_instance: Mutex<Vec<SocketAddr>>,
+        known_own: Mutex<Vec<Own>>,
     }
 
     /// Where a flow to `dst` goes on the host, or nowhere.
@@ -335,24 +539,69 @@ pub(crate) mod stack {
             Some(if ok { answer } else { dns_refusal(query, 3) })
         }
 
+        /// The instance's addresses now, kept as the known ones when the
+        /// lookup found any.
+        async fn refresh_instance(&self) -> Vec<SocketAddr> {
+            let addrs = self.instance_addrs().await;
+            if !addrs.is_empty() {
+                *self.known_instance.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = addrs.clone();
+            }
+            addrs
+        }
+
+        fn refresh_own(&self) {
+            *self.known_own.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = own_addresses();
+        }
+
+        /// Whether a flow to `dst` is refused, from the known addresses (a
+        /// flow it lets through is decided again by [`Self::route`]).
+        fn refuses(&self, dst: SocketAddr, udp: bool) -> bool {
+            if udp && dst == SocketAddr::from((DNS_ADDR, 53)) {
+                return false;
+            }
+            let instance = self.known_instance.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+            let own = self.known_own.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+            matches!(self.decide(dst, udp, &instance, &own), Route::Refused)
+        }
+
         async fn route(&self, dst: SocketAddr, udp: bool) -> Route {
+            let instance = if !udp && self.instance.as_ref().is_some_and(|(_, port)| *port == dst.port()) {
+                self.refresh_instance().await
+            } else {
+                Vec::new()
+            };
+            self.decide(dst, udp, &instance, &own_addresses())
+        }
+
+        /// `instance` = the instance's addresses (looked up when `dst` is on
+        /// its port), `own` = the host's.
+        fn decide(&self, dst: SocketAddr, udp: bool, instance: &[SocketAddr], own: &[Own]) -> Route {
             if dst.ip() == IpAddr::V4(DNS_ADDR) {
                 // Read here, never forwarded as it is.
                 return Route::Refused;
             }
+            if dst.ip() == IpAddr::V4(LOOPBACK_ADDR) {
+                return if !udp && self.loopback.contains(&dst.port()) {
+                    Route::To(vec![(Ipv4Addr::LOCALHOST, dst.port()).into()])
+                } else {
+                    Route::Refused
+                };
+            }
+            if !udp && self.hosts.contains(&dst) && lan_allowed(dst.ip()) {
+                return Route::To(vec![dst]);
+            }
             if !udp && self.instance.as_ref().is_some_and(|(_, port)| *port == dst.port()) {
-                let addrs = self.instance_addrs().await;
-                if dst.ip() == IpAddr::V4(INSTANCE_ADDR) && !addrs.is_empty() {
-                    return Route::To(addrs);
+                if dst.ip() == IpAddr::V4(INSTANCE_ADDR) && !instance.is_empty() {
+                    return Route::To(instance.to_vec());
                 }
-                if addrs.iter().any(|addr| addr.ip() == dst.ip()) {
+                if instance.iter().any(|addr| addr.ip() == dst.ip()) {
                     return Route::To(vec![dst]);
                 }
             }
             if self.only.is_some() {
                 return if !udp && self.pinned.contains(&dst) { Route::To(vec![dst]) } else { Route::Refused };
             }
-            if allowed(dst.ip(), &own_addresses()) { Route::To(vec![dst]) } else { Route::Refused }
+            if allowed(dst.ip(), own) { Route::To(vec![dst]) } else { Route::Refused }
         }
     }
 
@@ -405,18 +654,46 @@ pub(crate) mod stack {
     }
 
     /// Terminates the space's TUN device for as long as it lives.
-    pub async fn serve(tun: OwnedFd, instance: Option<(String, u16)>, only: Option<(Vec<(String, u16)>, Vec<SocketAddr>)>) -> io::Result<()> {
+    /// `session` = a session space's allowed hosts and loopback ports.
+    pub async fn serve(
+        tun: OwnedFd,
+        instance: Option<(String, u16)>,
+        only: Option<(Vec<(String, u16)>, Vec<SocketAddr>)>,
+        session: Option<(Vec<SocketAddr>, Vec<u16>)>,
+    ) -> io::Result<()> {
         let flags = unsafe { libc::fcntl(tun.as_raw_fd(), libc::F_GETFL) };
         if flags < 0 || unsafe { libc::fcntl(tun.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } != 0 {
             return Err(io::Error::last_os_error());
         }
         let (only, pinned) = only.map_or((None, Vec::new()), |(only, pinned)| (Some(only), pinned));
-        let policy = Arc::new(Policy { instance, only, pinned });
+        let (hosts, loopback) = session.unwrap_or_default();
+        let policy = Arc::new(Policy {
+            instance,
+            only,
+            pinned,
+            hosts,
+            loopback,
+            known_instance: Mutex::new(Vec::new()),
+            known_own: Mutex::new(own_addresses()),
+        });
+        policy.refresh_instance().await;
+        {
+            let policy = Arc::clone(&policy);
+            tokio::spawn(async move {
+                for tick in 1u64.. {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    policy.refresh_own();
+                    if tick % 15 == 0 {
+                        policy.refresh_instance().await;
+                    }
+                }
+            });
+        }
         let flows = Arc::new(Semaphore::new(MAX_FLOWS));
         let mut config = ipstack::IpStackConfig::default();
         config.mtu_unchecked(MTU);
         config.udp_timeout(Duration::from_secs(120));
-        let mut stack = ipstack::IpStack::new(config, Tun(AsyncFd::new(tun)?));
+        let mut stack = ipstack::IpStack::new(config, Tun(AsyncFd::new(tun)?, Arc::clone(&policy)));
         loop {
             let stream = match stack.accept().await {
                 Ok(stream) => stream,
@@ -429,16 +706,17 @@ pub(crate) mod stack {
                 ipstack::IpStackStream::Tcp(mut tcp) => {
                     tokio::spawn(async move {
                         let _permit = permit;
-                        let Route::To(addrs) = policy.route(tcp.peer_addr(), false).await else {
-                            let _ = tcp.shutdown().await;
-                            return;
-                        };
+                        // Refused here only when the device let it through
+                        // on what it knew (the stack answers its next
+                        // segment with a reset).
+                        let Route::To(addrs) = policy.route(tcp.peer_addr(), false).await else { return };
                         let connect = TcpStream::connect(addrs.as_slice());
                         if let Ok(Ok(mut out)) = tokio::time::timeout(Duration::from_secs(20), connect).await {
                             let _ = out.set_nodelay(true);
                             let _ = tokio::io::copy_bidirectional(&mut tcp, &mut out).await;
                         }
-                        let _ = tcp.shutdown().await;
+                        // A connection that never stood has no FIN to wait for.
+                        let _ = tokio::time::timeout(Duration::from_secs(5), tcp.shutdown()).await;
                     });
                 }
                 ipstack::IpStackStream::Udp(mut udp) => {
@@ -492,6 +770,29 @@ pub(crate) mod stack {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_allowed_lan_host_never_leads_to_the_host_tailnet_or_metadata() {
+        for (ip, want) in [
+            ("192.168.1.20", true),
+            ("10.0.0.7", true),
+            ("fd00::12", true),
+            ("127.0.0.1", false),
+            ("0.0.0.0", false),
+            ("100.101.1.1", false),
+            ("100.100.100.100", false),
+            ("169.254.169.254", false),
+            ("168.63.129.16", false),
+            ("198.18.0.4", false),
+            ("224.0.0.1", false),
+            ("::1", false),
+            ("fe80::1", false),
+            ("fd7a:115c:a1e0::1", false),
+            ("::ffff:127.0.0.1", false),
+        ] {
+            assert_eq!(lan_allowed(ip.parse().unwrap()), want, "{ip}");
+        }
+    }
 
     #[test]
     fn only_public_addresses_are_reachable() {
@@ -610,6 +911,106 @@ mod tests {
         let refusal = dns_refusal(&query("nas.lan", 1), NXDOMAIN);
         assert_eq!((refusal[2] & 0x80, refusal[3] & 0xf, refusal[7], refusal.len()), (0x80, 3, 0, query("nas.lan", 1).len()));
         assert_eq!(dns_refusal(&[1], 3), Vec::<u8>::new());
+    }
+
+    fn syn(src: &str, dst: &str, data: usize) -> Vec<u8> {
+        let (src, dst): (SocketAddr, SocketAddr) = (src.parse().unwrap(), dst.parse().unwrap());
+        let mut tcp = Vec::new();
+        tcp.extend(src.port().to_be_bytes());
+        tcp.extend(dst.port().to_be_bytes());
+        tcp.extend(1000u32.to_be_bytes());
+        tcp.extend([0, 0, 0, 0, 0x50, 0x02, 0xff, 0xff, 0, 0, 0, 0]);
+        tcp.extend(vec![7u8; data]);
+        ip_packet(src.ip(), dst.ip(), 6, tcp, 16, true)
+    }
+
+    fn udp(src: &str, dst: &str) -> Vec<u8> {
+        let (src, dst): (SocketAddr, SocketAddr) = (src.parse().unwrap(), dst.parse().unwrap());
+        let mut body = Vec::new();
+        body.extend(src.port().to_be_bytes());
+        body.extend(dst.port().to_be_bytes());
+        body.extend(12u16.to_be_bytes());
+        body.extend([0, 0, 1, 2, 3, 4]);
+        ip_packet(src.ip(), dst.ip(), 17, body, 6, true)
+    }
+
+    /// The transport checksum of `reply` holds (with its pseudo header).
+    fn transport_sum_holds(reply: &[u8], pseudo: bool) -> bool {
+        let (src, dst, protocol, at): (IpAddr, IpAddr, u8, usize) = if reply[0] >> 4 == 4 {
+            (<[u8; 4]>::try_from(&reply[12..16]).unwrap().into(), <[u8; 4]>::try_from(&reply[16..20]).unwrap().into(), reply[9], 20)
+        } else {
+            (<[u8; 16]>::try_from(&reply[8..24]).unwrap().into(), <[u8; 16]>::try_from(&reply[24..40]).unwrap().into(), reply[6], 40)
+        };
+        let body = &reply[at..];
+        let mut checked = Vec::new();
+        if pseudo {
+            checked.extend(octets(src));
+            checked.extend(octets(dst));
+            if src.is_ipv4() {
+                checked.extend([0, protocol]);
+                checked.extend((body.len() as u16).to_be_bytes());
+            } else {
+                checked.extend((body.len() as u32).to_be_bytes());
+                checked.extend([0, 0, 0, protocol]);
+            }
+        }
+        checked.extend(body);
+        checksum(&checked) == 0
+    }
+
+    #[test]
+    fn a_refused_syn_is_reset_at_once() {
+        let yes = |_: SocketAddr, _: bool| true;
+        let syn4 = syn("198.18.0.1:40000", "192.168.1.20:443", 3);
+        let reply = refusal(&syn4, &yes).expect("a reset");
+        assert_eq!(reply.len(), 40);
+        assert_eq!(checksum(&reply[..20]), 0, "the IP header's checksum");
+        assert_eq!((&reply[12..16], &reply[16..20], reply[9]), (&[192, 168, 1, 20][..], &[198, 18, 0, 1][..], 6));
+        assert_eq!((u16_at(&reply, 20), u16_at(&reply, 22)), (Some(443), Some(40000)));
+        assert_eq!(u32_at(&reply, 28), Some(1000 + 1 + 3), "it acknowledges the SYN and its data");
+        assert_eq!(reply[33], 0x14, "RST + ACK");
+        assert!(transport_sum_holds(&reply, true));
+
+        let syn6 = syn("[fd00::1]:40000", "[fd00::9]:22", 0);
+        let reply = refusal(&syn6, &yes).expect("a reset");
+        assert_eq!((reply[0] >> 4, reply[6], reply.len()), (6, 6, 60));
+        assert_eq!(&reply[8..24], &octets("fd00::9".parse().unwrap())[..]);
+        assert_eq!((reply[53], u32_at(&reply, 48)), (0x14, Some(1001)));
+        assert!(transport_sum_holds(&reply, true));
+
+        // What the policy lets through, and what starts nothing, is the stack's.
+        assert_eq!(refusal(&syn4, &|_, _| false), None);
+        let mut ack = syn4.clone();
+        ack[33] = 0x10;
+        assert_eq!(refusal(&ack, &yes), None);
+        let mut rst = syn4.clone();
+        rst[33] = 0x04;
+        assert_eq!(refusal(&rst, &yes), None);
+        assert_eq!(refusal(&[0x45, 0, 0], &yes), None);
+        assert_eq!(refusal(&[], &yes), None);
+    }
+
+    #[test]
+    fn a_refused_datagram_is_answered_unreachable() {
+        let yes = |_: SocketAddr, udp: bool| udp;
+        let datagram = udp("198.18.0.1:5353", "10.0.0.7:53");
+        let reply = refusal(&datagram, &yes).expect("an ICMP error");
+        assert_eq!(checksum(&reply[..20]), 0);
+        assert_eq!((reply[9], reply[20], reply[21]), (1, 3, 13), "ICMP: destination unreachable, prohibited");
+        assert_eq!(&reply[28..], &datagram[..28], "it quotes the header and 8 bytes");
+        assert!(transport_sum_holds(&reply, false));
+
+        let datagram6 = udp("[fd00::1]:5353", "[fd00::9]:53");
+        let reply = refusal(&datagram6, &yes).expect("an ICMPv6 error");
+        assert_eq!((reply[6], reply[40], reply[41]), (58, 1, 1));
+        assert_eq!(&reply[48..], &datagram6[..]);
+        assert!(transport_sum_holds(&reply, true));
+
+        // No error answers a group.
+        for group in ["224.0.0.251:5353", "255.255.255.255:67", "192.168.1.255:137", "[ff02::fb]:5353"] {
+            let from = if group.starts_with('[') { "[fd00::1]:5353" } else { "198.18.0.1:5353" };
+            assert_eq!(refusal(&udp(from, group), &yes), Some(Vec::new()), "{group}");
+        }
     }
 
     #[test]

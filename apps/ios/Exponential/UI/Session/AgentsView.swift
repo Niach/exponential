@@ -531,12 +531,12 @@ struct AgentsView: View {
                     // a listed device, so the `This device` tag never
                     // applies here.
                     if device.owner == nil, !device.sharedTeamIds.isEmpty {
-                        Text("Shared")
-                            .font(.expCaption2)
-                            .foregroundStyle(.white.opacity(TextOpacity.quaternary))
-                            .lineLimit(1)
-                            .fixedSize()
+                        // #EXP-2231: THE card tag (web's hairline look).
+                        DeviceTag("Shared")
                     }
+                    // #EXP-2231 (device-sandbox.json): THE sandbox badge of
+                    // a shared device, mine or a teammate's.
+                    SandboxBadgeTag(device: device)
                 }
             } trailing: {
                 // EXP-1560: the `⋯`; a card with no item keeps the slot empty.

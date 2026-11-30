@@ -264,7 +264,7 @@ export interface ComponentProps {
   Label: { text: string | Dynamic; for?: string; required?: boolean }
   Image: { src?: string | Dynamic; alt: string | Dynamic; fit?: ImageFitValue; width?: number; height?: number; aspectRatio?: number; fallback?: IconName; loading?: ImageLoadingValue; focalX?: number; focalY?: number; style?: Style }
   ZoomableImage: { src: string | Dynamic; alt: string | Dynamic; naturalWidth?: number; naturalHeight?: number; initial?: ZoomInitialValue; maxScale?: number; controls?: ZoomControlsValue; scale?: number | Dynamic; style?: Style }
-  Icon: { name: IconName | Dynamic; size?: IconSizeValue; tone?: ToneValue | Dynamic; label?: string }
+  Icon: { name: IconName | Dynamic; size?: IconSizeValue; tone?: ToneValue | Dynamic; color?: string | Dynamic; label?: string }
   Video: { src: string | Dynamic; poster?: string; durationMs?: number; autoplay?: boolean; aspectRatio?: number; style?: Style }
   AudioPlayer: { src: string | Dynamic; title?: string; durationMs?: number; peaks?: number[] | Dynamic }
   Avatar: { name: string | Dynamic; src?: string | Dynamic; size?: AvatarSizeValue; seed?: string | Dynamic }

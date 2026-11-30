@@ -22,7 +22,7 @@ import { createShapeRouteHandler } from "@/lib/shape-route"
 // carry the machine's read-only per-agent sign-in and usage status — a
 // ONE-TIME shape-identity rotation, and never a convergence trigger (the
 // desktop watches `launch_defaults_updated_at` alone).
-const DEVICE_COLUMNS = [
+export const DEVICE_COLUMNS = [
   `id`,
   `user_id`,
   `device_id`,
@@ -57,6 +57,10 @@ const DEVICE_COLUMNS = [
   `update_requested_at`,
   // #EXP-1617: the CI runner settings (NULL = not a runner).
   `runner`,
+  // #EXP-2231 (device-sandbox.json): the sandbox and the owner's host
+  // allowlist sync; `sandbox_decided_at` stays server-only behind the list.
+  `sandbox`,
+  `sandbox_hosts`,
   `created_at`,
   `updated_at`,
 ]

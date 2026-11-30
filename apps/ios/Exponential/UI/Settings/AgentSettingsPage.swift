@@ -745,7 +745,8 @@ struct AgentDeviceRow: View {
                 name: base.name,
                 icon: base.icon,
                 description: row.description ?? base.description,
-                disabled: row.disabled
+                disabled: row.disabled,
+                tag: base.tag
             )
         }
     }

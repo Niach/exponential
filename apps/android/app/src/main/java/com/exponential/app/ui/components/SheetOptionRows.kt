@@ -362,6 +362,9 @@ internal fun SwitchRow(
     description: String? = null,
     /** VAPP-178: a muted word after the title (the Data form's `optional`). */
     labelHint: String? = null,
+    /** #EXP-2231: a tag right after the title (the Sandbox row's
+     *  `Sandbox unavailable`). */
+    titleTrailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -391,6 +394,10 @@ internal fun SwitchRow(
                     ),
                 )
                 RowLabelHint(labelHint)
+                if (titleTrailing != null) {
+                    Spacer(Modifier.width(8.dp))
+                    titleTrailing()
+                }
             }
             if (description != null) {
                 Text(

@@ -23,6 +23,9 @@ export interface DevicePickerDevice {
   kind?: string | null
   /** A muted reason under the name (`Offline`, `No agent signed in`). */
   description?: ReactNode
+  /** A trailing note on the row's line (#EXP-2231: THE sandbox badge of a
+   *  shared device). */
+  hint?: ReactNode
   disabled?: boolean
   /** The heading of its run of rows (a team's name). */
   section?: string
@@ -59,6 +62,7 @@ export function devicePickerItems(devices: readonly DevicePickerDevice[]): Picke
     label: device.name,
     icon: getDeviceIcon(device),
     description: device.description,
+    hint: device.hint,
     disabled: device.disabled,
     section: device.section,
     checked: device.checked,

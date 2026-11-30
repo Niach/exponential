@@ -3587,6 +3587,40 @@ public final class DatabaseManager: @unchecked Sendable {
             try createMergeQueueTables(db)
         }
 
+        // v120 (#EXP-2231, device-sandbox.json): `devices.sandbox` +
+        // `devices.sandbox_hosts` (text[] as JSON text, like
+        // `shared_team_ids`) and `sessions.sandboxed`; each table's cursor
+        // resets only when its columns were added, so synced rows re-arrive
+        // carrying them.
+        migrator.registerMigration("v120_device_sandbox") { db in
+            let tables: [(table: String, shape: String, columns: [String])] = [
+                ("devices", "devices", ["sandbox", "sandbox_hosts"]),
+                ("sessions", "sessions", ["sandboxed"]),
+            ]
+            for entry in tables {
+                guard try db.tableExists(entry.table) else { continue }
+                let existing = Set(try db.columns(in: entry.table).map(\.name))
+                let added = entry.columns.filter { !existing.contains($0) }
+                guard !added.isEmpty else { continue }
+                try db.alter(table: entry.table) { t in
+                    for column in added {
+                        if column == "sandbox_hosts" {
+                            t.add(column: column, .text)
+                        } else {
+                            t.add(column: column, .boolean).notNull().defaults(to: false)
+                        }
+                    }
+                }
+                if try db.tableExists("electric_offsets") {
+                    try db.execute(sql: """
+                        UPDATE "electric_offsets"
+                        SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                        WHERE "shape" = ?
+                        """, arguments: [entry.shape])
+                }
+            }
+        }
+
         return migrator
     }
 

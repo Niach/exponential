@@ -35,6 +35,65 @@ pub struct SpawnSpec {
     /// parent's `APPIMAGE` made a test build treat itself as the user's
     /// AppImage). Removed before [`Self::env`] is applied.
     pub env_remove: Vec<String>,
+    /// #EXP-2231: set = the run lives in its device's sandbox: the launcher
+    /// is spawned instead ([`sandboxed`]). Nothing spawns such a spec any
+    /// other way (a PTY refuses it).
+    pub space: Option<SpaceWrap>,
+}
+
+/// #EXP-2231 (`packages/domain-contract/fixtures/device-sandbox.json`,
+/// INSIDE): how a sandboxed run is spawned. `spec` is the member-space
+/// session spec (JSON, `member_space::Spec`) the launcher built without an
+/// argv; [`sandboxed`] completes it with the spawn's argv, its environment
+/// on top of the spec's, and the files its argv names under `arg_roots`
+/// (read-only: the launch files the adapters write), then starts `launcher
+/// launcher_arg` with it in `spec_env`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SpaceWrap {
+    pub launcher: String,
+    pub launcher_arg: String,
+    pub spec_env: String,
+    pub spec: serde_json::Value,
+    pub arg_roots: Vec<PathBuf>,
+}
+
+/// #EXP-2231: the spawn of `spec` itself ([`SpawnSpec::space`] unset), or
+/// of its sandbox's launcher. Err = the wrap is not a session's spec.
+pub fn sandboxed(spec: &SpawnSpec) -> io::Result<SpawnSpec> {
+    use serde_json::{json, Value};
+    let Some(wrap) = &spec.space else { return Ok(spec.clone()) };
+    let refused = |what: &str| io::Error::other(format!("the sandbox: {what}"));
+    let mut inner = wrap.spec.clone();
+    let argv: Vec<String> = std::iter::once(spec.program.clone()).chain(spec.args.iter().cloned()).collect();
+    let mut env: Vec<Value> = inner.get("env").and_then(Value::as_array).cloned().ok_or_else(|| refused("no environment"))?;
+    env.extend(spec.env.iter().map(|(key, value)| json!([key, value])));
+    inner["env"] = Value::Array(env);
+    inner["args"] = json!(argv);
+    let session = inner.get_mut("session").and_then(Value::as_object_mut).ok_or_else(|| refused("not a session's spec"))?;
+    let binds = session.entry("binds").or_insert_with(|| json!([])).as_array_mut().ok_or_else(|| refused("its binds"))?;
+    let mut named: Vec<PathBuf> = Vec::new();
+    for arg in &argv {
+        // `--flag=/path` too.
+        for candidate in [arg.as_str(), arg.split_once('=').map_or("", |(_, value)| value)] {
+            let path = std::path::Path::new(candidate);
+            if !path.is_absolute() || !wrap.arg_roots.iter().any(|root| path.starts_with(root)) || named.iter().any(|seen| seen == path) {
+                continue;
+            }
+            // A link is never shown (the launcher refuses one anyway).
+            if path.canonicalize().is_ok_and(|real| real == path) {
+                named.push(path.to_path_buf());
+                binds.push(json!({ "path": path, "write": false }));
+            }
+        }
+    }
+    Ok(SpawnSpec {
+        program: wrap.launcher.clone(),
+        args: vec![wrap.launcher_arg.clone()],
+        cwd: Some(PathBuf::from("/")),
+        env: vec![(wrap.spec_env.clone(), inner.to_string())],
+        env_remove: spec.env_remove.clone(),
+        space: None,
+    })
 }
 
 impl SpawnSpec {
@@ -293,6 +352,9 @@ pub fn winsize(cols: u16, rows: u16, cell_px: (u32, u32)) -> PtySize {
 /// an emulator corrects it via [`Pty::resize`] once it knows the real
 /// metrics (`terminal::pty::open` passes the emulator's default cell).
 pub fn open_pty(spec: &SpawnSpec, cols: u16, rows: u16, cell_px: (u32, u32)) -> io::Result<Pty> {
+    if spec.space.is_some() {
+        return Err(io::Error::other("a sandboxed run starts only through its launcher"));
+    }
     // #FEED-308: a line the system would refuse fails here, naming the argument.
     crate::command_line::check_spawn(&spec.program, &spec.args, &spec.env)?;
     let cmd = build_command(spec);

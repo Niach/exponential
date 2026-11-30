@@ -902,14 +902,15 @@ internal fun DeviceCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    // THE tag of a card (web `DEVICE_TAG_CLASS`: hairline, 20 high, 12 text).
                     if (mine && device.sharedTeamIds.isNotEmpty()) {
-                        Text(
-                            "Shared",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-                            maxLines = 1,
-                        )
+                        com.exponential.app.ui.components.DeviceTag("Shared")
                     }
+                    // #EXP-2231: THE sandbox badge of a shared device (mine
+                    // or a teammate's), beside the Shared tag.
+                    com.exponential.app.ui.components.DeviceSandboxBadge(
+                        com.exponential.app.domain.DeviceSandbox.badge(device),
+                    )
                 }
             }
             if (hasMenu) {

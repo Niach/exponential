@@ -46,6 +46,10 @@ pub struct Model {
     /// [`crate::Detector::new`]'s `scale` (1.0: trained by livekit-wakeword).
     pub scale: f32,
     pub threshold: f32,
+    /// #NEW-129: a GATE, tuned for recall: a detection is only a candidate
+    /// that the speech worker's transcriber checks before it wakes
+    /// (talk-listen.json `wake.detector.verify`).
+    pub verify: bool,
 }
 
 impl Model {
@@ -87,10 +91,36 @@ pub const HEY_SPEZL: Model = Model {
     },
     scale: 1.0,
     threshold: 0.18,
+    verify: false,
+};
+
+/// #NEW-129: "Hey Claude" (English and German), a GATE: trained by
+/// `train/train.sh` with `train/hey_claude_gate.yaml` (2026-11-30,
+/// conv-attention medium, 25k Piper samples per class + German Piper
+/// voices, 40k steps), only "hey cloud" and "hey claudia" as weighted near
+/// misses. At 0.02 the trainer's validation (22.8 h) gives 97 % recall
+/// (en 98 %, de 93 %) at 64 false accepts/h: every detection is checked by
+/// the transcriber ([`Model::verify`]), which no real speech passed in
+/// 17 h (LibriSpeech + MLS German over game audio, NEW-56's corpus).
+/// `models/hey_claude_gate_eval.json` is the trainer's own eval (at its
+/// optimum 0.04).
+pub const HEY_CLAUDE: Model = Model {
+    id: "hey_claude",
+    phrases: &["hey claude"],
+    classifier: Pin {
+        id: "hey-claude-gate-v1",
+        url: "https://raw.githubusercontent.com/Niach/exponential/master/apps/desktop/crates/etalk-wakeword/models/hey_claude_gate.onnx",
+        sha256: "88ffe56d9b58e06f9bd4425acebd5da09434be47808c1b7f1da2af9efe835783",
+        size: 960_217,
+        file: "hey_claude_gate.onnx",
+    },
+    scale: 1.0,
+    threshold: 0.02,
+    verify: true,
 };
 
 /// The shipped models.
-pub const MODELS: &[Model] = &[HEY_SPEZL];
+pub const MODELS: &[Model] = &[HEY_SPEZL, HEY_CLAUDE];
 
 /// A phrase as the registry compares it: its words (runs of letters and
 /// digits, lowercased) joined by one space (`Hey, Spezl!` = `hey spezl`).
@@ -129,6 +159,20 @@ mod tests {
         assert_eq!(bytes.len() as u64, HEY_SPEZL.classifier.size);
         assert!(HEY_SPEZL.published());
         assert!(HEY_SPEZL.classifier.url.ends_with(&format!("crates/etalk-wakeword/models/{}", HEY_SPEZL.classifier.file)));
+        crate::Classifier::from_bytes(&bytes).expect("tract loads it");
+    }
+
+    /// #NEW-129: the committed gate is the pinned one, and it loads.
+    #[test]
+    fn hey_claude_is_the_committed_gate() {
+        use sha2::Digest;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("models").join(HEY_CLAUDE.classifier.file);
+        let bytes = std::fs::read(&path).unwrap();
+        let digest: String = sha2::Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(digest, HEY_CLAUDE.classifier.sha256);
+        assert_eq!(bytes.len() as u64, HEY_CLAUDE.classifier.size);
+        assert!(HEY_CLAUDE.published() && HEY_CLAUDE.verify && !HEY_SPEZL.verify);
+        assert_eq!(model_for("Hey, Claude!").map(|model| model.id), Some("hey_claude"));
         crate::Classifier::from_bytes(&bytes).expect("tract loads it");
     }
 

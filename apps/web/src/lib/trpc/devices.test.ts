@@ -158,6 +158,7 @@ vi.mock(`@/lib/team-membership`, () => ({
   assertTeamMember: h.assertTeamMember,
   assertTeamOwner: h.assertTeamOwner,
   getTeamMember: h.getTeamMember,
+  getUserTeamIds: vi.fn(async () => []),
 }))
 // EXP-1291: the agent disarm + the hosted-session end are lifecycle's units.
 vi.mock(`@/lib/sessions/lifecycle`, () => ({
@@ -196,8 +197,10 @@ import {
   clearDeviceKey,
   devicesRouter,
   nextSharedTeamIds,
+  normalizedSandboxHosts,
 } from "@/lib/trpc/devices"
 import { notifyDeviceShareRemoved } from "@/lib/integrations/notifications"
+import { DEVICE_SANDBOX, DEVICE_SANDBOX_COPY, SANDBOX_MAX_HOSTS } from "@exp/domain-contract/device-sandbox"
 import { MAX_AGENT_PROFILES, MAX_DEVICE_DOCTOR_ITEMS } from "@/db/schema"
 
 const caller = devicesRouter.createCaller({
@@ -3313,5 +3316,22 @@ describe(`devices.pendingLogin`, () => {
     await expect(caller.pendingLogin({ userCode: `ABCD-1234` })).rejects.toMatchObject({
       code: `NOT_FOUND`,
     })
+  })
+})
+
+// #EXP-2231 (device-sandbox.json `hostCases`): what `devices.setSandboxHosts` stores.
+describe(`normalizedSandboxHosts`, () => {
+  it.each(DEVICE_SANDBOX.hostCases)(`$name`, (c) => {
+    const entry = c as { host: string; expected: boolean; stored?: string }
+    if (entry.expected) expect(normalizedSandboxHosts([entry.host])).toEqual([entry.stored ?? entry.host.trim().toLowerCase()])
+    else expect(() => normalizedSandboxHosts([entry.host])).toThrow(DEVICE_SANDBOX_COPY.hostInvalid)
+  })
+  it(`dedupes in input order after normalising`, () => {
+    expect(normalizedSandboxHosts([`b.lan:1`, `A.lan:2`, `B.LAN:1`, `a.lan:2`])).toEqual([`b.lan:1`, `a.lan:2`])
+  })
+  it(`refuses more than maxHosts`, () => {
+    const many = Array.from({ length: SANDBOX_MAX_HOSTS + 1 }, (_, i) => `h${i}.lan:80`)
+    expect(normalizedSandboxHosts(many.slice(0, SANDBOX_MAX_HOSTS))).toHaveLength(SANDBOX_MAX_HOSTS)
+    expect(() => normalizedSandboxHosts(many)).toThrow(String(SANDBOX_MAX_HOSTS))
   })
 })

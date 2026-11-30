@@ -6,6 +6,8 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 ## Unreleased
 
 - Code without ligatures (#EXP-2227, web `font-variant-ligatures: none`, iOS TextFonts): a mono family (`TextShaper.featuresFor`: the CodeBlock, LogLines, Markdown inline code and code blocks, any `ui-monospace` / `… Mono` / `… Code` face) shapes and paints with `liga`, `clig`, `dlig` and `calt` off, so JetBrains Mono's `!==` stays three glyphs; the measurer and the leaves agree.
+- Icon `color`: `IconLeaf` paints the glyph in `LeafContext.propColor` over `cx.tone(tone)`, else the ink; unreadable = ignored.
+
 ## 0.22.0 (2026-11-29)
 
 - Markdown: a long paragraph's last line is no longer clipped (#EXP-2034): Compose paints every line at `ceil(lineHeight px)`, so the block height now counts that painted line box instead of `lines × lineHeight` (88 lines at a fractional line height fell about 22 px short).

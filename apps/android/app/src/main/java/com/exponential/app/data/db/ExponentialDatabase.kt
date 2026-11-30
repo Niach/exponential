@@ -134,7 +134,10 @@ import androidx.room.TypeConverters
     // v138 (#EXP-2214): ci_runs.merge_train_id + the merge_trains and
     //      merge_train_events tables (the CI page's Merge queue), explicit
     //      [MIGRATION_137_138]; only the ci_runs shape refetches.
-    version = 138,
+    // v139 (#EXP-2231): devices.sandbox + sandbox_hosts and
+    //      sessions.sandboxed (the sandbox for shared team devices), explicit
+    //      [MIGRATION_138_139]; the devices and sessions shapes refetch.
+    version = 139,
     exportSchema = false,
 )
 @TypeConverters(StringListConverters::class)
