@@ -291,6 +291,7 @@ mod linux {
         // ── a teammate's session ──
         state.lock().unwrap().seen.clear();
         let launch = Launch {
+            label: "mint".into(),
             exe: exe(),
             dirs: team.clone(),
             home,
