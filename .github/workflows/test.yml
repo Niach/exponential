@@ -13,7 +13,7 @@ name: test
 # the shot store's tests + `shots:check` when it touches a view or the store (`shots`; #EXP-1870). The Mac-runner
 # legs (`ios-core`, the ExpCore fixture replay, `ios-app`, the app target's compile, and `eui-swift`, the SwiftUI conformance pass) run on
 # PRs too but are informational: `gate` does not wait for them, EXCEPT `eui-swift` when the PR
-# touches the Swift package, eui-core, the FFI or the generated catalog (then required; on PR runs only: a merge-train run skips it, see eui-swift). Everything heavy (the rest of the eUI suite: unit suites,
+# touches the Swift package, eui-core, the FFI or the generated catalog (then required); a merge-train run skips every Mac leg (see eui-swift). Everything heavy (the rest of the eUI suite: unit suites,
 # parity, guides, benches, Simulator + emulator; iOS, Android lint + licences, the full desktop cargo test, the site,
 # the full shots:check run, the package suites, the real-DB suites, image smoke builds)
 # runs in release-suite.yml: on release tags and on workflow_dispatch.
@@ -567,9 +567,12 @@ jobs:
   # ios-app, ios-runner, eui-swift-info: eui-swift when it isn't required) so a release
   # suite gets both Macs; the release shepherd sets it while a
   # release-suite.yml run waits on a Mac. A REQUIRED eui-swift still runs.
+  # PR RUNS ONLY, like eui-swift (#FEED-221): a merge-train run starts none of
+  # the Mac legs, whose results only the PR run shows, so a train never holds
+  # a Mac (and a superseded train has no Mac leg left to cancel).
   ios-core:
     needs: [pick, changes]
-    if: needs.changes.outputs.ios == 'true' && vars.PR_MAC_LEGS != 'off'
+    if: needs.changes.outputs.ios == 'true' && needs.changes.outputs.train != 'true' && vars.PR_MAC_LEGS != 'off'
     uses: ./.github/workflows/ios-core.yml
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
@@ -580,7 +583,7 @@ jobs:
   # never block a merge; it can join `gate` once it has proved reliable.
   ios-app:
     needs: [pick, changes]
-    if: needs.changes.outputs.ios_app == 'true' && vars.PR_MAC_LEGS != 'off'
+    if: needs.changes.outputs.ios_app == 'true' && needs.changes.outputs.train != 'true' && vars.PR_MAC_LEGS != 'off'
     uses: ./.github/workflows/test-ios.yml
     with:
       compile_only: true
@@ -592,7 +595,7 @@ jobs:
   # ios-core: `gate` does not wait; release-suite.yml blocks on it.
   ios-runner:
     needs: [pick, changes]
-    if: needs.changes.outputs.ios_runner == 'true' && vars.PR_MAC_LEGS != 'off'
+    if: needs.changes.outputs.ios_runner == 'true' && needs.changes.outputs.train != 'true' && vars.PR_MAC_LEGS != 'off'
     uses: ./.github/workflows/ios-runner.yml
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
@@ -949,6 +952,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: The release trust boundary (EXP-2151)
         run: bash .github/scripts/release-trust.sh
+      - name: pick-runner's dry run (overflow, train runs skip the Mac legs)
+        run: bash .github/scripts/pick-runner.test.sh
       - env:
           VERSION: 1.7.12
           SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
