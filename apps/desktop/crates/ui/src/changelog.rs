@@ -51,11 +51,14 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
     title: "Repositories without GitHub, GitHub sync, and long chats that open on the newest message",
     summary: "Desktop and CLI 0.14.190, Android 0.14.163 and iOS 0.14.149 (after App Store review): hosted repositories without GitHub, Sync with GitHub, the merge train saying why it waits, and long chats that open on their newest messages.",
     body: r##"- **Repositories without GitHub**: start a repository hosted by Exponential, push to it and add CI steps, on every platform.
-- **Sync with GitHub**: mirror a repository to GitHub, or import one once, from its Settings or when you create it. A repository's visibility follows GitHub.
-- **The merge train says why it waits**: a pill names the GitHub error or the missing check, and checks are always the pull request head's.
+- **Sync with GitHub**: mirror a repository to GitHub, or import one once, from its Settings or when you create it. A repository's visibility and renames follow GitHub.
+- **The merge train says why it waits**: a pill names the GitHub error or the missing check, only checks from the pull request's current head count, and cancelled checks no longer block.
 - **Long chats open on their newest messages**, without jumping to older cards and back.
 - **Teams on phones** is a flat list of edge-to-edge rows, like Chats.
-- **Desktop updates on an idle machine**: an update no longer holds new sessions when nothing is running, and the app says what made it quit.
+- **Desktop updates on an idle machine**: an update no longer holds new sessions when nothing is running, a leftover process holding memory after a restart no longer blocks every new start, and the app logs why it quit.
+- **An offline device says so**: when a session's device is offline the sender is told right away, its parent hears it once instead of waiting silently, and a late wake-up says when it was due.
+- **Move an issue to another board**: agents move an issue to another board of its team over MCP; it gets a new identifier and keeps its comments, attachments and links.
+- **App screenshots**: status dots draw as dots, and an app package can't use a component some platform can't draw.
 - **iOS 0.14.149**: Inter, the same key symbols as your other devices, and the CI page around the merge queue reach iOS after App Store review."##,
 };
 
