@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Code without ligatures (#EXP-2227, web `font-variant-ligatures: none`, iOS TextFonts): a mono family (`TextShaper.featuresFor`: the CodeBlock, LogLines, Markdown inline code and code blocks, any `ui-monospace` / `… Mono` / `… Code` face) shapes and paints with `liga`, `clig`, `dlig` and `calt` off, so JetBrains Mono's `!==` stays three glyphs; the measurer and the leaves agree.
 - Through the core (#EXP-2224): CodeBlock `header: false`, the language from the title, the blame avatar + message (compact below `sm`), Table `header: false`; a Text part with `runs` (SearchList's marked label) measures as its runs, like it paints.
 - A heavier italic is the real weight slanted (#EXP-2223): `res/font/inter_{medium,semibold,bold}_italic.ttf`, the upright faces sheared by Inter-Italic's angle (-9.4°, `fonts/slant.py`), join the bundled family, so bold italic keeps Bold's weight and advances like iOS and the web instead of a synthetic bold on the regular italic.
 - Inter's italic (#EXP-2221): `res/font/inter_italic.ttf` (the desktop's `Inter-Italic.ttf`, regular weight) joins the bundled family, so an italic run draws Inter's own italic instead of a slanted upright face; a heavier italic synthesizes its weight from it.

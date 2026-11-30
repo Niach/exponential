@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import com.exponential.app.domain.CodeView
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -98,10 +99,13 @@ class RepoPageViewModel @Inject constructor(
     private val ciApi: CiApi,
     ciPageSource: com.exponential.app.data.ci.CiPageSource,
     private val pullRequestsApi: com.exponential.app.data.api.PullRequestsApi,
+    private val httpClient: io.ktor.client.HttpClient,
 ) : ViewModel() {
 
     val repositoryId: String = savedStateHandle.get<String>("repositoryId").orEmpty()
-    val initialTab: String = RepoPage.repoTab(savedStateHandle.get<String>("tab"))
+    /** The route's `tab` param as given (repoTab re-reads it once the refs say whether a commit exists). */
+    val tabParam: String? = savedStateHandle.get<String>("tab")
+    val initialTab: String = RepoPage.repoTab(tabParam)
 
     private val dbFlow = accountDatabaseFlow(auth, holder)
 
@@ -178,6 +182,64 @@ class RepoPageViewModel @Inject constructor(
     private val _state = MutableStateFlow(RepoPageState())
     val state: StateFlow<RepoPageState> = _state
 
+    /** #EXP-2227: the account's server (raw urls, the media policy) and its bearer. */
+    private fun account() = auth.activeAccountId.value?.let { id -> auth.accounts.value.firstOrNull { it.id == id } }
+    fun serverOrigin(): String? = account()?.instanceUrl?.trimEnd('/')
+    fun serverToken(): String? = account()?.token
+
+    /** `<origin>/t/<team slug>/repos/<repo slug>/` (Copy link), null until both slugs synced. */
+    private val slugs: StateFlow<Pair<String, String>?> = combine(dbFlow, screenTeam) { db, team -> db to team }
+        .flatMapLatest { (db, team) ->
+            if (db == null || team == null) flowOf(null)
+            else combine(db.teamDao().observeById(team), db.repositoryDao().observeById(repositoryId)) { t, r ->
+                if (t == null || r == null || t.slug.isEmpty() || r.slug.isEmpty()) null else t.slug to r.slug
+            }
+        }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The team's slug once synced (an ecode repo's `exp://<team>/<name>` clone URL). */
+    val teamSlug: StateFlow<String?> = slugs.map { it?.first }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val linkBase: String?
+        get() {
+            val origin = serverOrigin() ?: return null
+            val (team, repo) = slugs.value ?: return null
+            return "$origin/t/$team/repos/$repo/"
+        }
+
+    /** #EXP-2227 (code-view.json): the Code and Commits tabs. */
+    val code = RepoCodeController(
+        scope = viewModelScope,
+        api = api,
+        repositoryId = repositoryId,
+        accountId = { auth.activeAccountId.value },
+        origin = ::serverOrigin,
+        linkBase = { linkBase },
+        fail = { _failure.value = it },
+    )
+
+    /** What Clone copies (web `cloneUrlOf`): the remote url, an Exponential repo's `exp://<team>/<name>`, else GitHub's https clone url. */
+    fun cloneUrl(repo: TeamRepo, teamSlug: String?): String = when {
+        !repo.remoteUrl.isNullOrEmpty() -> repo.remoteUrl
+        repo.provider == RepoPage.PROVIDER_ECODE && teamSlug != null -> "exp://$teamSlug/${CodeView.baseName(repo.fullName)}"
+        repo.provider == RepoPage.PROVIDER_ECODE -> ""
+        else -> "https://github.com/${repo.fullName}.git"
+    }
+
+    /** Raw / Download of the shown file, with the session; a failure toasts. */
+    suspend fun transferCode(context: android.content.Context, effect: CodeEffect) {
+        try {
+            when (effect) {
+                is CodeEffect.Raw -> openCodeRaw(httpClient, context, effect.blob, serverOrigin(), serverToken())
+                is CodeEffect.Download -> downloadCode(httpClient, context, effect.blob, serverOrigin(), serverToken())
+                else -> Unit
+            }
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            fail(if (effect is CodeEffect.Raw) "open" else "download", "the file", t)
+        }
+    }
+
     /** repo-ci.json: the repo's managers (the member who shared it, or a
      *  team owner) change its CI settings; for others every control is off. */
     val isManager: StateFlow<Boolean> = combine(isOwner, _state, auth.userId) { owner, s, user ->
@@ -215,7 +277,10 @@ class RepoPageViewModel @Inject constructor(
                 null
             }
             _state.value = _state.value.copy(loaded = true, repo = repo)
-            if (repo != null) loadDetails(accountId, repo)
+            if (repo != null) {
+                code.start(repo.defaultBranch)
+                loadDetails(accountId, repo)
+            }
         }
     }
 

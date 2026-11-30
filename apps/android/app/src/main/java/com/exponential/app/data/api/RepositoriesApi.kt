@@ -5,6 +5,7 @@ import javax.inject.Singleton
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -306,6 +307,54 @@ class RepositoriesApi @Inject constructor(private val trpc: TrpcClient) {
             },
             inputSerializer = JsonElement.serializer(),
         )
+
+    // ── #EXP-2227 (code-view.json): the Code tab's reads, member-readable,
+    // both forges (web lib/trpc/repositories.ts `refs` … `files`). A missing
+    // path answers null (the screens' not-found state).
+
+    private fun codeAt(repositoryId: String, ref: String, path: String) = buildJsonObject {
+        put("repositoryId", repositoryId)
+        put("ref", ref)
+        if (path.isNotEmpty()) put("path", path)
+    }
+
+    private suspend fun <O> codeQuery(accountId: String, path: String, input: JsonObject, out: kotlinx.serialization.KSerializer<O>): O =
+        trpc.query(accountId, path = path, input = input, inputSerializer = JsonObject.serializer(), outputSerializer = out)
+
+    suspend fun codeRefs(accountId: String, repositoryId: String): com.exponential.app.domain.CodeRefs =
+        codeQuery(accountId, "repositories.refs", buildJsonObject { put("repositoryId", repositoryId) }, com.exponential.app.domain.CodeRefs.serializer())
+
+    suspend fun codeTree(accountId: String, repositoryId: String, ref: String, path: String): com.exponential.app.domain.CodeTree? =
+        codeQuery(accountId, "repositories.tree", codeAt(repositoryId, ref, path), com.exponential.app.domain.CodeTree.serializer().nullable)
+
+    suspend fun codeBlob(accountId: String, repositoryId: String, ref: String, path: String): com.exponential.app.domain.CodeBlob? =
+        codeQuery(accountId, "repositories.blob", codeAt(repositoryId, ref, path), com.exponential.app.domain.CodeBlob.serializer().nullable)
+
+    suspend fun codeReadme(accountId: String, repositoryId: String, ref: String, path: String): com.exponential.app.domain.CodeBlob? =
+        codeQuery(accountId, "repositories.readme", codeAt(repositoryId, ref, path), com.exponential.app.domain.CodeBlob.serializer().nullable)
+
+    suspend fun codeLastCommits(accountId: String, repositoryId: String, ref: String, path: String): com.exponential.app.domain.CodeLastCommits? =
+        codeQuery(accountId, "repositories.lastCommits", codeAt(repositoryId, ref, path), com.exponential.app.domain.CodeLastCommits.serializer().nullable)
+
+    suspend fun codeBlame(accountId: String, repositoryId: String, ref: String, path: String): com.exponential.app.domain.CodeBlame? =
+        codeQuery(accountId, "repositories.blame", codeAt(repositoryId, ref, path), com.exponential.app.domain.CodeBlame.serializer().nullable)
+
+    suspend fun codeLog(accountId: String, repositoryId: String, ref: String, path: String, cursor: String? = null, limit: Int? = null): com.exponential.app.domain.CodeLog =
+        codeQuery(
+            accountId,
+            "repositories.log",
+            buildJsonObject {
+                put("repositoryId", repositoryId)
+                put("ref", ref)
+                if (path.isNotEmpty()) put("path", path)
+                if (cursor != null) put("cursor", cursor)
+                if (limit != null) put("limit", limit)
+            },
+            com.exponential.app.domain.CodeLog.serializer(),
+        )
+
+    suspend fun codeFiles(accountId: String, repositoryId: String, ref: String): com.exponential.app.domain.CodeFiles =
+        codeQuery(accountId, "repositories.files", buildJsonObject { put("repositoryId", repositoryId); put("ref", ref) }, com.exponential.app.domain.CodeFiles.serializer())
 
     /** #EXP-1616 (owners): restore a backup bundle (a device job). */
     suspend fun restore(accountId: String, repositoryId: String, backupId: String) =

@@ -36,7 +36,10 @@ class CiSurfaceHandle {
 }
 
 /** THE icon registry the painter reads: a concept (`ci-failed`) or a name. */
-private class CiSurfaceHost(private val onActionEvent: (SurfaceActionEvent) -> Unit) : HostPlugin {
+private class CiSurfaceHost(
+    override val mediaOptions: at.exponential.ui.host.MediaOptions?,
+    private val onActionEvent: (SurfaceActionEvent) -> Unit,
+) : HostPlugin {
     override fun icon(name: String, size: Float): (@Composable () -> Unit)? {
         val glyph = ExpIcons.byConcept(name) ?: ExpIcons.byName(name) ?: return null
         return { Icon(glyph, contentDescription = null, modifier = Modifier.size(size.dp)) }
@@ -55,6 +58,8 @@ fun CiSurface(
     modifier: Modifier = Modifier,
     data: Map<String, JsonElement> = emptyMap(),
     handle: CiSurfaceHandle? = null,
+    /** #EXP-2227: the media policy (the Code tab's Image of an authed raw url); null = the contract's defaults. */
+    mediaOptions: at.exponential.ui.host.MediaOptions? = null,
     onAction: (name: String, context: JsonObject?, payload: JsonObject?) -> Unit = { _, _, _ -> },
 ) {
     val latest = rememberUpdatedState(onAction)
@@ -63,7 +68,7 @@ fun CiSurface(
             SurfaceModel(
                 id = surfaceId,
                 options = SurfaceOptions(),
-                host = CiSurfaceHost { event -> latest.value(event.name, event.context.toJsonObject(), event.payload.toJsonObject()) },
+                host = CiSurfaceHost(mediaOptions) { event -> latest.value(event.name, event.context.toJsonObject(), event.payload.toJsonObject()) },
             ) { error("set by ExponentialSurface") }.also { m ->
                 m.setNested(tree.toString())
                 for ((key, value) in data) m.setData("/$key", JsonValue.parse(value.toString()))

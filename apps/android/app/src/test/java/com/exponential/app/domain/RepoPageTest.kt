@@ -107,7 +107,8 @@ class RepoPageTest {
         assertTrue(all.isNotEmpty())
         for (c in all) {
             val param = c.getValue("param").strOrNull()
-            assertEquals("tab $param", c.getValue("expected").jsonPrimitive.content, RepoPage.repoTab(param))
+            val hasCommits = c["hasCommits"]?.strOrNull()?.toBooleanStrict()
+            assertEquals("tab $param / $hasCommits", c.getValue("expected").jsonPrimitive.content, RepoPage.repoTab(param, hasCommits))
         }
     }
 
