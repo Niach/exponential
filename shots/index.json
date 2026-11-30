@@ -6830,6 +6830,13 @@
       }
     },
     "repo-blame": {
+      "desktop": {
+        "file": "shots/repo-blame/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 63418,
+        "sha256": "41242a988c8a0b16b00555e5c641bbdbbada5fc6d263a8893886540eb3ffa370"
+      },
       "web": {
         "file": "shots/repo-blame/web.webp",
         "width": 1800,
@@ -6883,6 +6890,13 @@
       }
     },
     "repo-code": {
+      "desktop": {
+        "file": "shots/repo-code/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 61210,
+        "sha256": "35464eaa129d097c0d240e8aa6a2a9bef5606ecaf336def9d71f9e3241b08ca6"
+      },
       "web": {
         "file": "shots/repo-code/web.webp",
         "width": 1800,
@@ -6899,6 +6913,13 @@
       }
     },
     "repo-commits": {
+      "desktop": {
+        "file": "shots/repo-commits/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 42908,
+        "sha256": "11de8b88e00b24705036f28c009d5230b5608dbe853c5fc6fc98cb7c004c4d9a"
+      },
       "web": {
         "file": "shots/repo-commits/web.webp",
         "width": 1800,
@@ -6915,6 +6936,13 @@
       }
     },
     "repo-file": {
+      "desktop": {
+        "file": "shots/repo-file/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 74752,
+        "sha256": "1cf946897d21a4d33a652251de1141049efc990e40c37cd687271479bde5f289"
+      },
       "web": {
         "file": "shots/repo-file/web.webp",
         "width": 1800,
@@ -6931,6 +6959,13 @@
       }
     },
     "repo-goto": {
+      "desktop": {
+        "file": "shots/repo-goto/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 31816,
+        "sha256": "e3bcf4a44a545080a12f85b71b9762029fb8f1308c63fb7188d4f333e348e544"
+      },
       "web": {
         "file": "shots/repo-goto/web.webp",
         "width": 1800,

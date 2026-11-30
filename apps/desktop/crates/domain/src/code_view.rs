@@ -44,9 +44,11 @@ pub mod events {
     pub const TREE_TOGGLE: &str = "code-tree-toggle";
     pub const COMMIT: &str = "code-commit";
     pub const MORE: &str = "code-more";
+    /// Go to file's field (`query` in the payload): rank again.
+    pub const GOTO_SEARCH: &str = "code-goto-search";
     /// Every event, for a host registering them.
-    pub const ALL: [&str; 14] =
-        [REF, OPEN, GOTO, CLONE, BRANCHES, HISTORY, MODE, FILE, COPY_PATH, SELECT, TREE_SELECT, TREE_TOGGLE, COMMIT, MORE];
+    pub const ALL: [&str; 15] =
+        [REF, OPEN, GOTO, CLONE, BRANCHES, HISTORY, MODE, FILE, COPY_PATH, SELECT, TREE_SELECT, TREE_TOGGLE, COMMIT, MORE, GOTO_SEARCH];
 }
 
 /// Where the Code tab is: a folder, a file (code or blame) or Go to file.
@@ -160,6 +162,45 @@ fn array<'a>(value: &'a Value, key: &str) -> &'a [Value] {
 }
 
 // ── pure rules ───────────────────────────────────────────────────────────
+
+/// Go to file's order for `query` (web `rankGotoPaths`): whitespace dropped,
+/// ASCII letters lower-cased; a path matches when the query's characters
+/// appear in it in order; tier 0 the file name starts with it, 1 the name
+/// contains it, 2 the path contains it, 3 in order only; then the shorter
+/// path (UTF-16 code units), then code-unit order. A blank query keeps `paths`.
+pub fn rank_goto_paths(paths: &[String], query: &str) -> Vec<String> {
+    let q: String = query.chars().filter(|c| !matches!(c, ' ' | '\t' | '\n' | '\r')).collect::<String>().to_ascii_lowercase();
+    if q.is_empty() {
+        return paths.to_vec();
+    }
+    let qc: Vec<char> = q.chars().collect();
+    let mut ranked: Vec<(usize, usize, Vec<u16>, &String)> = Vec::new();
+    for path in paths {
+        let lower = path.to_ascii_lowercase();
+        let name = base_name(&lower);
+        let tier = if name.starts_with(&q) {
+            Some(0)
+        } else if name.contains(&q) {
+            Some(1)
+        } else if lower.contains(&q) {
+            Some(2)
+        } else {
+            let mut k = 0;
+            for c in lower.chars() {
+                if k < qc.len() && c == qc[k] {
+                    k += 1;
+                }
+            }
+            (k == qc.len()).then_some(3)
+        };
+        if let Some(tier) = tier {
+            let units: Vec<u16> = path.encode_utf16().collect();
+            ranked.push((tier, units.len(), units, path));
+        }
+    }
+    ranked.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    ranked.into_iter().map(|entry| entry.3.clone()).collect()
+}
 
 /// The last path segment ('' for the root).
 pub fn base_name(path: &str) -> &str {
@@ -1012,12 +1053,25 @@ fn find_screen(input: &CodeViewInput) -> CodeViewScreen {
     let list = match files.filter(|_| !pending(input, "files")) {
         None => skeleton("code-find.list", 8),
         Some(files) => {
-            let items: Vec<Value> = file_paths(files).into_iter().map(|path| json!({"label": path, "value": path, "icon": "file"})).collect();
+            // The host ranks (`on.search`): the best match first and picked.
+            let paths: Vec<String> = file_paths(files).into_iter().map(|path| path.to_string()).collect();
+            let ranked = rank_goto_paths(&paths, &input.query);
+            let items: Vec<Value> = ranked.iter().map(|path| json!({"label": path, "value": path, "icon": "file"})).collect();
+            let mut props = serde_json::Map::new();
+            props.insert("items".into(), Value::Array(items));
+            if !input.query.trim().is_empty() {
+                if let Some(first) = ranked.first() {
+                    props.insert("value".into(), json!(first));
+                }
+            }
+            props.insert("placeholder".into(), json!(copy("goToFile")));
+            props.insert("maxRows".into(), json!(12));
+            props.insert("showCount".into(), json!(true));
             json!({
                 "id": "code-find.list",
                 "component": "SearchList",
-                "props": {"items": items, "query": input.query, "placeholder": copy("goToFile"), "maxRows": 12, "showCount": true},
-                "on": {"select": event(events::OPEN, Some(json!({"kind": "file"})))},
+                "props": Value::Object(props),
+                "on": {"select": event(events::OPEN, Some(json!({"kind": "file"}))), "search": event(events::GOTO_SEARCH, None)},
             })
         }
     };
@@ -1347,6 +1401,16 @@ mod tests {
         for case in fixture()["locCases"].as_array().unwrap() {
             let text = case.as_str().or_else(|| case["text"].as_str()).unwrap();
             assert_eq!(code_loc(text), case["expected"].as_i64().unwrap(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn code_view_rank_cases() {
+        let world = world(&Value::Null);
+        for case in fixture()["rankCases"].as_array().unwrap() {
+            let paths: Vec<String> = case.get("paths").unwrap_or(&world["files"]["paths"]).as_array().unwrap().iter().map(|p| p.as_str().unwrap().to_string()).collect();
+            let want: Vec<String> = case["expected"].as_array().unwrap().iter().map(|p| p.as_str().unwrap().to_string()).collect();
+            assert_eq!(rank_goto_paths(&paths, case["query"].as_str().unwrap()), want, "{case}");
         }
     }
 

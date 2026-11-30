@@ -384,6 +384,7 @@ impl CodeState {
             return false;
         }
         let r#ref = self.route.r#ref.clone();
+        self.query.clear();
         self.route = self.back.take().unwrap_or_default();
         self.route.r#ref = r#ref;
         true
@@ -504,6 +505,15 @@ impl CodeState {
                 self.route = CodeRoute { kind: CodeRouteKind::Tree, r#ref: sha.to_string(), path: String::new(), selection: None, plain: false };
                 self.back = None;
                 CodeEffect::Tab("code")
+            }
+            events::GOTO_SEARCH => {
+                // The host ranks Go to file's paths (code-view.json rankGotoPaths).
+                let query = str_of(context, "query").unwrap_or_default().to_string();
+                if query == self.query {
+                    return CodeEffect::None;
+                }
+                self.query = query;
+                CodeEffect::None
             }
             events::MORE => {
                 if self.loading_more {
