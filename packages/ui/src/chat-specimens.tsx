@@ -46,7 +46,6 @@ import { useIsMobile } from "./use-mobile"
 
 const COPY = chats.copy
 const CallIcon = conceptIcon(`voice-call`)
-const AddIcon = conceptIcon(`ui-add`)
 const MoreIcon = conceptIcon(`ui-more`)
 const noop = (): void => {}
 
@@ -89,14 +88,9 @@ function ChatHeaderTrailing({ call = false }: { call?: boolean }) {
   return (
     <span className="flex shrink-0 items-center gap-2">
       {call ? (
-        <>
-          <HeaderAction aria-label="Call">
-            <CallIcon />
-          </HeaderAction>
-          <HeaderAction aria-label="New conversation">
-            <AddIcon />
-          </HeaderAction>
-        </>
+        <HeaderAction aria-label="Call">
+          <CallIcon />
+        </HeaderAction>
       ) : null}
       <HeaderAction aria-label="More">
         <MoreIcon />

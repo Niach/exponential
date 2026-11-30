@@ -68,7 +68,6 @@ fn header(lead: AnyElement, title: &str, marks: &[domain::chats::ChatMark], subt
         );
     let mut actions = vec![super::phone_page_header::circle(registry::UI_MORE, false, cx)];
     if agent {
-        actions.insert(0, super::phone_page_header::circle(registry::UI_ADD, false, cx));
         actions.insert(0, super::phone_page_header::circle(registry::VOICE_CALL, false, cx));
     }
     row.child(crate::controls::header_cluster(actions).flex_shrink_0()).into_any_element()
@@ -109,7 +108,7 @@ pub(crate) fn render(_window: &mut Window, cx: &mut App) -> Div {
             false,
             cx,
         ))
-        .child(caption("An agent chat (the telephone, New conversation, the …)"))
+        .child(caption("An agent chat (the telephone, the …)"))
         .child(header(disc(ChatLead::Waiting, cx), "Triage", &[], "Agent", muted, true, cx))
 }
 
