@@ -187,12 +187,14 @@ const changes = <C extends { subscribeChanges: unknown }>(c: C) => c as unknown 
 
 /** The `SourceStore` tables (app-sources.json) and the collections a
  *  source reads: only those are kept. */
-type StoreTable = keyof SourceStore
+type StoreTable = Exclude<keyof SourceStore, `team`>
 const SOURCE_TABLES: Record<string, readonly StoreTable[]> = {
   issues: [`issues`, `boards`, `users`],
   boards: [`boards`],
   members: [`members`, `users`],
   me: [`members`, `users`],
+  // #FEED-334: the team row itself (teamCollection), no synced table.
+  team: [],
   sessions: [`sessions`],
   comments: [`comments`, `issues`, `boards`, `users`],
   attachments: [`attachments`, `issues`, `boards`, `users`],
@@ -322,7 +324,7 @@ function teamSource(source: ParsedSource, emit: SourceEmit, scope: RecordsScope)
   let ready = false
   const push = () => {
     if (!ready) return
-    const value = sourceValue(source.name, source.params, team.store(), {
+    const value = sourceValue(source.name, source.params, { ...team.store(), team: sourceTeam(scope.teamId) }, {
       me: scope.me,
       access: scope.access,
       timeZone: scope.teamId ? (teamCollection.get(scope.teamId)?.timeZone ?? null) : null,
@@ -336,9 +338,16 @@ function teamSource(source: ParsedSource, emit: SourceEmit, scope: RecordsScope)
   ready = true
   // A change subscription alone never starts a shape: an app opened before
   // any board would bind an empty list for good (VAPP-110).
-  void Promise.all(tables.map((t) => STORE_COLLECTIONS[t].preload())).then(push)
+  void Promise.all([...tables.map((t) => STORE_COLLECTIONS[t].preload()), ...(source.name === `team` ? [teamCollection.preload()] : [])]).then(push)
   push()
   return () => team.unsubscribe()
+}
+
+/** #FEED-334: `exp:team` = the app's team (its id even before the row syncs). */
+function sourceTeam(teamId: string | null): SourceStore[`team`] {
+  if (!teamId) return null
+  const row = teamCollection.get(teamId)
+  return { id: teamId, slug: row?.slug ?? ``, name: row?.name ?? `` }
 }
 
 /** VAPP-201: the team zone's offset at an instant (the device's without a

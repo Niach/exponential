@@ -680,6 +680,15 @@ fn refresh_sources(feeds: &Rc<RefCell<Feeds>>, part: SourcePart, cx: &App) {
     let team = feeds.borrow().records.scope.as_ref().and_then(|s| s.team_id.clone());
     let mut next = feeds.borrow().sources.clone();
     next.me = crate::queries::active_account(cx).map(|a| a.user_id);
+    // #FEED-334: `exp:team` = the scope's team (its id even before the row syncs).
+    next.store.team = team.as_deref().map(|id| {
+        let row = collections.teams.read(cx).get(id).cloned();
+        src::SourceTeam {
+            id: id.to_string(),
+            slug: row.as_ref().and_then(|t| t.slug.clone()).unwrap_or_default(),
+            name: row.map(|t| t.name).unwrap_or_default(),
+        }
+    });
     match part {
         SourcePart::Issues => {
             next.store.boards = collections
@@ -2129,6 +2138,7 @@ mod tests {
             let store = sync::Store::open(cx, None, None);
             cx.set_global(store);
             let c = sync::Store::global(cx).collections().clone();
+            seed(&c.teams, json!([{"id": "t1", "name": "Acme", "slug": "acme"}]), cx);
             seed(&c.boards, json!([
                 {"id": "b1", "team_id": "t1", "name": "Mobile App", "slug": "mobile-app", "prefix": "APP", "sort_order": 0},
                 {"id": "b9", "team_id": "t2", "name": "Elsewhere", "slug": "else", "prefix": "ELS"}
@@ -2219,6 +2229,9 @@ mod tests {
         );
         assert_eq!(comments_now["rows"][1]["createdAt"], "2026-10-21T10:00:00.000Z");
         assert_eq!(comments_now["rows"][0]["authorName"], "Jonas Weber");
+        // #FEED-334: `exp:team` = the scope's team.
+        let (team, _t) = bind("exp:team");
+        assert_eq!(team.lock().unwrap().last().cloned().unwrap(), json!({"id": "t1", "slug": "acme", "name": "Acme"}));
         // The richer `exp:issues` row keeps the old four fields (team-scoped).
         let (issues, _i) = bind("exp:issues");
         let issues_now = issues.lock().unwrap().last().cloned().unwrap();

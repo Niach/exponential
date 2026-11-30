@@ -34,11 +34,12 @@ const pkg = {
   name: `Hours`,
   version: `1.0.0`,
   catalogId: `https://ui.exponential.at/catalogs/exponential-app/v1`,
-  sources: [`records:*`],
+  sources: [`records:*`, `exp:team`],
   records: { entry: { schema: { type: `object`, properties: { label: { type: `string` }, hours: { type: `number` } }, required: [`label`, `hours`] } } },
   screens: [
     { template: `main`, title: `Hours` },
     { template: `other`, title: `Other` },
+    { template: `teamed`, title: `Team` },
   ],
   templates: {
     main: {
@@ -51,6 +52,11 @@ const pkg = {
       ],
     },
     other: { components: [{ id: `root`, component: `Text`, text: `Other` }] },
+    // #FEED-334: the app's team id, as an action's CEL reads it (data.team.id).
+    teamed: {
+      bindings: [{ path: `/team`, source: `exp:team` }],
+      components: [{ id: `root`, component: `Text`, text: { "@call": `expr`, args: { expr: `has(team.id) && has(team.slug) ? team.id + ' ' + team.slug : '?'`, vars: { team: { "@path": `/team` } }, default: `?` } } }],
+    },
   },
 }
 
@@ -65,7 +71,7 @@ vi.mock(`@/lib/apps/records-service`, () => ({
 const { renderAppScreen } = await import(`@/lib/apps/render`)
 
 /** The teams read (no zone). */
-const executor = { select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ timeZone: null }] }) }) }) } as never
+const executor = { select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ timeZone: null, slug: `acme`, name: `Acme` }] }) }) }) } as never
 
 describe(`renderAppScreen`, () => {
   beforeEach(() => vi.clearAllMocks())
@@ -74,7 +80,7 @@ describe(`renderAppScreen`, () => {
     const out = await renderAppScreen({ userId: `owner`, teamId: `team1`, slug: `hours` }, executor)
     expect(out.screen).toBe(`main`)
     expect(out.viewer).toEqual({ id: `owner`, role: `owner`, access: `write` })
-    expect(out.nav).toBe(`sidebar: [Hours] · Other`)
+    expect(out.nav).toBe(`sidebar: [Hours] · Other · Team`)
     expect(out.outline).toContain(`Heading#total text="2 entries"`)
     expect(out.outline).toContain(`× 2 row`)
     expect(out.outline).toContain(`Row#row title="Mo"`)
@@ -84,7 +90,7 @@ describe(`renderAppScreen`, () => {
   it(`asUser renders their records (an owner only) and reports the empty list`, async () => {
     const out = await renderAppScreen({ userId: `owner`, teamId: `team1`, slug: `hours`, asUser: `ann@example.com`, formFactor: `phone` }, executor)
     expect(out.viewer.id).toBe(`ann`)
-    expect(out.nav).toBe(`tab bar: [Hours] · Other`)
+    expect(out.nav).toBe(`tab bar: [Hours] · Other · Team`)
     expect(out.outline).toContain(`text="0 entries"`)
     expect(out.issues).toEqual([`list: the list at /entries/rows is empty`])
   })
@@ -99,11 +105,17 @@ describe(`renderAppScreen`, () => {
   })
 
   it(`names the screens when one does not exist`, async () => {
-    await expect(renderAppScreen({ userId: `owner`, teamId: `team1`, slug: `hours`, screen: `nope` }, executor)).rejects.toThrow(/screens are main, other/)
+    await expect(renderAppScreen({ userId: `owner`, teamId: `team1`, slug: `hours`, screen: `nope` }, executor)).rejects.toThrow(/screens are main, other, teamed/)
   })
 
   it(`a named screen renders that template`, async () => {
     const out = await renderAppScreen({ userId: `owner`, teamId: `team1`, slug: `hours`, screen: `other` }, executor)
     expect(out.outline).toBe(`Text#root text="Other"`)
+  })
+
+  it(`exp:team resolves to the app's team (#FEED-334)`, async () => {
+    const out = await renderAppScreen({ userId: `ann`, teamId: `team1`, slug: `hours`, screen: `teamed` }, executor)
+    expect(out.outline).toBe(`Text#root text="team1 acme"`)
+    expect(out.issues).toEqual([])
   })
 })

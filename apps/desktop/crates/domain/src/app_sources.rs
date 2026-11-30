@@ -142,10 +142,22 @@ pub struct SourceSessionIssue {
     pub issue_id: String,
 }
 
+/// #FEED-334: the team the host renders the app in (`exp:team`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceTeam {
+    pub id: String,
+    pub slug: String,
+    pub name: String,
+}
+
 /// The synced rows of ONE team, as the host reads them.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceStore {
+    /// #FEED-334: that team itself (`None` = `exp:team` is null).
+    #[serde(default)]
+    pub team: Option<SourceTeam>,
     pub boards: Vec<SourceBoard>,
     pub issues: Vec<SourceIssue>,
     pub members: Vec<SourceMember>,
@@ -589,6 +601,15 @@ pub fn is_source(name: &str) -> bool {
     APP_SOURCES.sources.iter().any(|s| s == name)
 }
 
+/// #FEED-334: the app's team, so a package reads its own team id
+/// (`data.team.id`) instead of hardcoding one.
+pub fn team_value(store: &SourceStore) -> Value {
+    match &store.team {
+        Some(t) => json!({ "id": t.id, "slug": t.slug, "name": t.name }),
+        None => Value::Null,
+    }
+}
+
 /// VAPP-206: the viewer, so a package's `visible` reads their team role and
 /// app access (`None` = write).
 pub fn me_value(store: &SourceStore, me: Option<&str>, access: Option<&str>) -> Value {
@@ -628,6 +649,7 @@ pub fn source_value_in(
 ) -> Value {
     match name {
         "me" => me_value(store, me, access),
+        "team" => team_value(store),
         "issues" => issues_value_in(store, params, me, time_zone),
         "boards" => boards_value(store, params),
         "members" => members_value(store, params, me),

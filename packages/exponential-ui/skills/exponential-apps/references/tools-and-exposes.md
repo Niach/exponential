@@ -37,6 +37,11 @@ run a kind (a browser cannot run a command) refuses its calls with
 Exponential's app hosts run no package tools: its server refuses a package
 with `tools` (an app reaches tools through `exponential_<noun>_<op>` and
 `harness_mcp`).
+An app is team-scoped: an `exponential_<noun>_<op>` call it runs (an action
+step, a press, an expose's `run.action`) that takes a `teamId` defaults a
+missing one to the APP's team (#FEED-334; a new root of
+`exponential_sessions_send` too), so leave it out, or pass `data.team.id`
+from the `exp:team` source; an explicit `teamId` wins.
 
 ## Exposes
 

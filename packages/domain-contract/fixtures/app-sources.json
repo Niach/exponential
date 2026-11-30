@@ -1,10 +1,11 @@
 {
-  "$comment": "VAPP-119 the `exp:` binding SOURCES ×4 beyond devices (web-pinned per platform) and records (app-records.json): what an app host emits for `exp:issues`, `exp:boards`, `exp:members`, `exp:sessions`, `exp:comments` and `exp:attachments` over the team's synced rows, the SAME on web (TanStack DB), desktop (the store), iOS (GRDB) and Android (Room): the TS reference `app-sources.ts` (`sourceValue(name, params, store, {me})`); desktop `domain::app_sources`, iOS `AppSources.swift`, Android `AppSources.kt` replay every case of `cases` over `store` (one team's rows, ISO timestamps). QUERY (params as `parseSource` gives them): `limit` (`limits.default`, capped at `limits.max`); issues: `board=<id|slug>` (unknown = empty), `status=<anchor>`, `priority=<p>`, `assignee=<userId|me|none>`, `search=<text>` (case-insensitive substring of title or identifier), `sort=sortOrder|updatedAt|createdAt` (sortOrder asc by default, the timestamps desc), `order=asc|desc`; FEED-243 `touched=<me|userId>` (+ `since`, `until`, each optional: `YYYY-MM-DD` or an instant `YYYY-MM-DDTHH:MM:SS[.f](Z|±HH:MM)`; anything else = no bound; without `touched` they do nothing) = only the issues the actor TOUCHED in the window: an `issueEvents` row with `actorUserId` = actor, a comment they authored, or a session they started (`sessions.userId`) linked to the issue (`sessionIssues`), which touches at its `createdAt` and its `updatedAt`; an instant bound is inclusive, a date-only one reads in the TEAM zone (the case's `timeZone`, team-zone.json; the host's `resolveZone`, else the device's): `since` = that day's start, `until` = before the next day's start; `touched=me` signed out = no rows; the rows gain `touchedAt` (the latest touch in the window, the stored timestamp) and `touches` (the kinds, a sorted subset of comment, event, session); the default sort becomes `touchedAt` desc (`sort=touchedAt` too), an explicit `sort=` still wins; every other filter combines; sessions: `status=`, `mine=1`; comments / attachments: `issue=<identifier|id>` (REQUIRED: without a resolvable issue the value is null). VALUES: issues {rows: [{id, identifier, title, status, priority, assignee, assigneeName, board, boardSlug, dueDate, updatedAt, value: identifier, label: `identifier title`}], count}; boards {rows: [{id, slug, name, prefix, icon, color, value: id, label: name}] (live boards by sortOrder, then name), count}; members {rows: [{id, name, email, avatar, role, value: id, label: name}] (by name), count, me}; the `value` + `label` pair makes a row a Select / ChipInput option (`shape: option`), so an app binds the rows straight into `options` / `suggestions`; sessions {rows: [{id, title, status, busy, needsInput, kind: chat|agent, updatedAt}] (roots only, no app editor sessions, newest first), count}; comments {rows: [{id, body, author, authorName, parent, source, createdAt}] (oldest first), count}; attachments {rows: [{id, name, type, size, url: /api/attachments/<id> (the media policy resolves it), width, height, uploader, uploaderName, createdAt}] (oldest first), count}. `count` counts before the limit; ties sort by id; text compares by code points (no locale). A name outside `sources` emits null. VAPP-206: `exp:me` = the viewer: {id, name, email, avatar, role, access}: role = their team role, null when they are no member; access = the app access the host passes (`access`, absent = write); id null when signed out.",
+  "$comment": "VAPP-119 the `exp:` binding SOURCES ×4 beyond devices (web-pinned per platform) and records (app-records.json): what an app host emits for `exp:issues`, `exp:boards`, `exp:members`, `exp:sessions`, `exp:comments` and `exp:attachments` over the team's synced rows, the SAME on web (TanStack DB), desktop (the store), iOS (GRDB) and Android (Room): the TS reference `app-sources.ts` (`sourceValue(name, params, store, {me})`); desktop `domain::app_sources`, iOS `AppSources.swift`, Android `AppSources.kt` replay every case of `cases` over `store` (one team's rows, ISO timestamps). QUERY (params as `parseSource` gives them): `limit` (`limits.default`, capped at `limits.max`); issues: `board=<id|slug>` (unknown = empty), `status=<anchor>`, `priority=<p>`, `assignee=<userId|me|none>`, `search=<text>` (case-insensitive substring of title or identifier), `sort=sortOrder|updatedAt|createdAt` (sortOrder asc by default, the timestamps desc), `order=asc|desc`; FEED-243 `touched=<me|userId>` (+ `since`, `until`, each optional: `YYYY-MM-DD` or an instant `YYYY-MM-DDTHH:MM:SS[.f](Z|±HH:MM)`; anything else = no bound; without `touched` they do nothing) = only the issues the actor TOUCHED in the window: an `issueEvents` row with `actorUserId` = actor, a comment they authored, or a session they started (`sessions.userId`) linked to the issue (`sessionIssues`), which touches at its `createdAt` and its `updatedAt`; an instant bound is inclusive, a date-only one reads in the TEAM zone (the case's `timeZone`, team-zone.json; the host's `resolveZone`, else the device's): `since` = that day's start, `until` = before the next day's start; `touched=me` signed out = no rows; the rows gain `touchedAt` (the latest touch in the window, the stored timestamp) and `touches` (the kinds, a sorted subset of comment, event, session); the default sort becomes `touchedAt` desc (`sort=touchedAt` too), an explicit `sort=` still wins; every other filter combines; sessions: `status=`, `mine=1`; comments / attachments: `issue=<identifier|id>` (REQUIRED: without a resolvable issue the value is null). VALUES: issues {rows: [{id, identifier, title, status, priority, assignee, assigneeName, board, boardSlug, dueDate, updatedAt, value: identifier, label: `identifier title`}], count}; boards {rows: [{id, slug, name, prefix, icon, color, value: id, label: name}] (live boards by sortOrder, then name), count}; members {rows: [{id, name, email, avatar, role, value: id, label: name}] (by name), count, me}; the `value` + `label` pair makes a row a Select / ChipInput option (`shape: option`), so an app binds the rows straight into `options` / `suggestions`; sessions {rows: [{id, title, status, busy, needsInput, kind: chat|agent, updatedAt}] (roots only, no app editor sessions, newest first), count}; comments {rows: [{id, body, author, authorName, parent, source, createdAt}] (oldest first), count}; attachments {rows: [{id, name, type, size, url: /api/attachments/<id> (the media policy resolves it), width, height, uploader, uploaderName, createdAt}] (oldest first), count}. `count` counts before the limit; ties sort by id; text compares by code points (no locale). A name outside `sources` emits null. VAPP-206: `exp:me` = the viewer: {id, name, email, avatar, role, access}: role = their team role, null when they are no member; access = the app access the host passes (`access`, absent = write); id null when signed out. #FEED-334: `exp:team` = the app's team: {id, slug, name} (the store's `team`, the team the host renders the app in; null without one), so a package reads its own team id (an action as `data.team.id`) instead of hardcoding a team's UUID; an `exponential_*` call an app runs defaults a missing teamId to the app's team on the server anyway.",
   "sources": [
     "issues",
     "boards",
     "members",
     "me",
+    "team",
     "sessions",
     "comments",
     "attachments"
@@ -14,6 +15,11 @@
     "max": 500
   },
   "store": {
+    "team": {
+      "id": "t1",
+      "slug": "acme",
+      "name": "Acme"
+    },
     "boards": [
       {
         "id": "b1",
@@ -1511,6 +1517,28 @@
         "avatar": null,
         "role": null,
         "access": "write"
+      }
+    },
+    {
+      "name": "team: the app's own team, whoever views it",
+      "source": "team",
+      "params": {},
+      "me": "u2",
+      "expected": {
+        "id": "t1",
+        "slug": "acme",
+        "name": "Acme"
+      }
+    },
+    {
+      "name": "team: signed out still reads the app's team",
+      "source": "team",
+      "params": {},
+      "me": null,
+      "expected": {
+        "id": "t1",
+        "slug": "acme",
+        "name": "Acme"
       }
     }
   ]

@@ -295,6 +295,14 @@ binding), `labelField`, `rowTitle` and `showCount`.
 access `read` | `write`). An owners-only card reads it in `visible`; the kind's
 `policy` stays the authority.
 
+**The app's team** (#FEED-334): `exp:team` binds `{id, slug, name}`, the team
+the app lives in (its records, `~/` links and the viewer all resolve there).
+Bind it (`{"path": "/team", "source": "exp:team"}`, `"exp:team"` in `sources`)
+and an action reads `data.team.id`, so a package never hardcodes a team UUID.
+An `exponential_<noun>_<op>` call an app runs defaults a missing `teamId` to
+this team anyway (`exponential_sessions_send`'s new root included); an
+explicit `teamId` wins and keeps its access checks.
+
 **Named queries:** `queries: {<name>: <JSON query>}` (names
 `^[a-z][A-Za-z0-9_]{0,31}$`, each must parse clean, `from` a declared kind).
 **Host params** (VAPP-206): a binding source and a query read `${today}`,

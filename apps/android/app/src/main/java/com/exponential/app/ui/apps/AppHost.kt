@@ -655,6 +655,12 @@ fun rememberAppHost(
             "boards" -> teamBoards.map { AppSources.Store(boards = it) }
             "members", "me" -> combine(teamMembers, sourceUsers) { m, u -> AppSources.Store(members = m, users = u) }
             "sessions" -> teamSessions.map { AppSources.Store(sessions = it) }
+            // #FEED-334: `exp:team` = the app's team (its id even before the row syncs).
+            "team" ->
+                if (teamId == null) flowOf(AppSources.Store())
+                else db.scopedQuery(null) { it.teamDao().observeById(teamId) }.map { row ->
+                    AppSources.Store(team = AppSources.Team(teamId, row?.slug.orEmpty(), row?.name.orEmpty()))
+                }
             "comments" -> combine(teamIssues, teamComments, sourceUsers) { i, c, u -> AppSources.Store(issues = i, comments = c, users = u) }
             "attachments" -> combine(teamIssues, teamAttachments, sourceUsers) { i, a, u -> AppSources.Store(issues = i, attachments = a, users = u) }
             else -> flowOf(AppSources.Store())

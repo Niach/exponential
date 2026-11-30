@@ -25,6 +25,7 @@ class AppSourcesTest {
 
     private val store: AppSources.Store = fixture["store"]!!.let { s ->
         AppSources.Store(
+            team = s["team"]?.let { AppSources.Team(it.s("id"), it.s("slug"), it.s("name")) },
             boards = s.rows("boards").map {
                 AppSources.Board(it.s("id"), it.s("slug"), it.s("name"), it.s("prefix"), it.os("icon"), it.os("color"), it.n("sortOrder"), it.os("deletedAt"))
             },

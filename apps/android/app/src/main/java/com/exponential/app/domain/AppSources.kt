@@ -23,7 +23,7 @@ import kotlin.math.floor
 // rows of a team.
 object AppSources {
     // Fixture `sources`, `limits` (locked by AppSourcesTest).
-    val SOURCES: List<String> = listOf("issues", "boards", "members", "me", "sessions", "comments", "attachments")
+    val SOURCES: List<String> = listOf("issues", "boards", "members", "me", "team", "sessions", "comments", "attachments")
     const val LIMIT_DEFAULT = 50
     const val LIMIT_MAX = 500
 
@@ -101,7 +101,12 @@ object AppSources {
     data class SessionIssue(val sessionId: String, val issueId: String)
 
     /** The synced rows of ONE team, as the host reads them. */
+    /** #FEED-334: the team the host renders the app in (`exp:team`). */
+    data class Team(val id: String, val slug: String, val name: String)
+
     data class Store(
+        /** #FEED-334: that team itself (null = `exp:team` is null). */
+        val team: Team? = null,
         val boards: List<Board> = emptyList(),
         val issues: List<Issue> = emptyList(),
         val members: List<Member> = emptyList(),
@@ -319,6 +324,10 @@ object AppSources {
         )
     }
 
+    /** #FEED-334: the app's team, so a package reads its own team id (`data.team.id`). */
+    fun teamValue(store: Store): JsonValue? =
+        store.team?.let { obj("id" to JsonValue.Str(it.id), "slug" to JsonValue.Str(it.slug), "name" to JsonValue.Str(it.name)) }
+
     fun membersValue(store: Store, params: Map<String, String>, me: String?): JsonValue {
         val users = store.users.associateBy { it.id }
         val rows = store.members.map { m ->
@@ -423,6 +432,7 @@ object AppSources {
         timeZone: String? = null,
     ): JsonValue? = when (name) {
         "me" -> meValue(store, me, access)
+        "team" -> teamValue(store)
         "issues" -> issuesValue(store, params, me, timeZone)
         "boards" -> boardsValue(store, params)
         "members" -> membersValue(store, params, me)

@@ -79,6 +79,7 @@ const NEEDS: Record<string, (keyof SourceStore)[]> = {
   boards: [`boards`],
   members: [`members`, `users`],
   me: [`members`, `users`],
+  team: [],
   sessions: [`sessions`],
   comments: [`issues`, `comments`, `users`],
   attachments: [`issues`, `attachments`, `users`],
@@ -215,7 +216,7 @@ export async function resolveAppScreen(input: ResolveAppScreenInput, executor: E
   const templateId = bare ? input.screen! : (screen?.screen ?? templateIds[0])
   if (!templateId) throw new TRPCError({ code: `BAD_REQUEST`, message: `The package has no template` })
 
-  const [team] = await executor.select({ timeZone: teams.timeZone }).from(teams).where(eq(teams.id, app.teamId)).limit(1)
+  const [team] = await executor.select({ timeZone: teams.timeZone, slug: teams.slug, name: teams.name }).from(teams).where(eq(teams.id, app.teamId)).limit(1)
   const zoneName = resolveZone(team?.timeZone)
   const zone = zoneName ? (ms: number) => zoneOffset(zoneName, ms) : undefined
   const issues: string[] = []
@@ -236,7 +237,9 @@ export async function resolveAppScreen(input: ResolveAppScreenInput, executor: E
     pending.push(
       Promise.resolve().then(async () => {
         store ??= serverSourceStore(app.teamId, viewerId, wantedTables, executor)
-        emit(sourceValue(source.name, source.params, await store, { me: viewerId, access, timeZone: zoneName ?? null }))
+        // #FEED-334: `exp:team` = the app's team.
+        const teamRow = { id: app.teamId, slug: team?.slug ?? ``, name: team?.name ?? `` }
+        emit(sourceValue(source.name, source.params, { ...(await store), team: teamRow }, { me: viewerId, access, timeZone: zoneName ?? null }))
       })
     )
   }
