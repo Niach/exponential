@@ -1147,7 +1147,9 @@ impl SurfaceView {
     fn paint_leaf(&self, index: u32, n: &PlacedNode, style: &PaintStyle, ink: Hsla, w: f32, h: f32, radii: [f32; 4], scale: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let i = index as usize;
         let theme = self.surface.theme().cloned();
-        let owner_props = self.owner_props(index);
+        // FEED-316: a control drawn inside another owner (a Menu `switch`
+        // entry's compact track) paints its parts under its OWN props.
+        let owner_props = if n.component == "Switch" && n.owner_component.as_deref() != Some("Switch") { n.props.clone() } else { self.owner_props(index) };
         let states = self.states_of(n);
         let mut text_style = self.texts.get(i).cloned().unwrap_or_default();
         if (scale - 1.0).abs() > 1e-4 {
