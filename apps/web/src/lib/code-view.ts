@@ -824,7 +824,6 @@ function findScreen(input: CodeViewInput): CodeViewScreen {
             const picked = input.query.trim() && ranked.length > 0 ? { value: ranked[0] } : {}
             return {
               items: ranked.map((path) => ({ label: path, value: path, icon: `file` })),
-              query: input.query,
               ...picked,
               placeholder: copy.goToFile,
               maxRows: 12,

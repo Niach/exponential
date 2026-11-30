@@ -993,7 +993,6 @@ public enum CodeView {
             let ranked = rankGotoPaths(input.files?.paths ?? [], query: input.query)
             var props: [String: CardJSON] = [
                 "items": .array(ranked.map { .object(["label": .string($0), "value": .string($0), "icon": .string("file")]) }),
-                "query": .string(input.query),
                 "placeholder": .string(Copy.goToFile),
                 "maxRows": num(12),
                 "showCount": .bool(true),
