@@ -17,6 +17,7 @@ import { elicitBeforeCall, urlElicitAfterCall } from "./elicit"
 import { fileArgumentShape, routeFileArgument } from "./files"
 import { HOST_CONFIRMS_META } from "@exp/mcp-apps/genui-result"
 import { appBaseUrl } from "@/lib/notification-email-policy"
+import { withAppTeam } from "./app-team"
 
 // NEW-4 (plan 3.11): the MCP surface is 23 tools (#FEED-295: + transfers), the SAME set for every
 // caller, no conditional registration. ONE tool per noun takes an `op` and
@@ -705,8 +706,10 @@ export function registerNounTools(
       }
       const wire = `${PREFIX}${spec.name}`
       const handler: LegacyHandler = tool
-        ? async (args, sdkExtra) => {
-            const extra = ctxOf(sdkExtra, wire, args)
+        ? async (wireArgs, sdkExtra) => {
+            const extra = ctxOf(sdkExtra, wire, wireArgs)
+            // #FEED-334: an app's new root starts in the app's team.
+            const args = await withAppTeam(request, spec.verb!, shape.def.inputSchema, wireArgs, !access.full)
             // #NEW-147 (elicitation.json): the stop confirm and the start's
             // team and device picks, for an external host that declared them.
             const gate = await elicitBeforeCall(extra, { tool: wire, args, userId: user.id, access, external: sessionId === null })
@@ -782,7 +785,8 @@ export function registerNounTools(
             origin: process.env.BETTER_AUTH_URL ? appBaseUrl() : new URL(request.url).origin,
           })
           if (fileRoute?.kind === `result`) return fileRoute.result
-          const callArgs = fileRoute?.kind === `args` ? fileRoute.args : rest
+          // #FEED-334: an app's call defaults its team to the app's (app-team.ts).
+          const callArgs = await withAppTeam(request, spec.ops![String(op)]!, tool.def.inputSchema, fileRoute?.kind === `args` ? fileRoute.args : rest, !access.full)
           const schema = tool.def.inputSchema ?? z.strictObject({})
           const parsed = schema.safeParse(coerceScalars(callArgs, kinds.get(String(op)) ?? new Map()))
           if (!parsed.success) {

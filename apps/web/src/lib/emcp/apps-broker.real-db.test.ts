@@ -9,7 +9,7 @@ import { hashOAuthToken } from "@/lib/auth/oauth-token-hash"
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { and, eq, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { appAccess, apps, appRecords, comments, issues, mcpCalls, mcpGrants, mcpServers, teamMembers, teams } from "@/db/schema"
+import { appAccess, apps, appRecords, comments, devices, events, issues, mcpCalls, mcpGrants, mcpServers, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 import { createTestBoard } from "@/test/factories"
 import { VIA_APP_RECORDS_FUNCTION, type ViaAppCall } from "@exp/domain-contract/via-app"
@@ -270,6 +270,64 @@ describe.skipIf(!ready.ok)(`/api/mcp/apps end to end (real db)`, () => {
     expect(issue).toEqual({ viaAppId: filer!.id, creatorId: w.owner })
     const [plain] = await db.select({ viaAppId: issues.viaAppId }).from(issues).where(eq(issues.id, w.issueId))
     expect(plain!.viaAppId).toBeNull()
+  })
+
+  // #FEED-334: an app is team-scoped, so its new root session (and its
+  // event) without a teamId lands in the APP's team, never "teamId is required".
+  it(`an app's sessions_send and events_emit without teamId run in the app's team`, async () => {
+    const w = await world()
+    // A second team the member belongs to: the default must not be "any team".
+    const [other] = await db.insert(teams).values({ name: `Other`, slug: `other-${id8()}` }).returning({ id: teams.id })
+    made.teams.push(other!.id)
+    await db.insert(teamMembers).values({ teamId: other!.id, userId: w.owner, role: `owner` })
+    const deviceId = crypto.randomUUID()
+    await db.insert(devices).values({ userId: w.owner, deviceId, label: `box`, kind: `server` })
+    const [starter] = await db
+      .insert(apps)
+      .values({
+        teamId: w.teamId,
+        slug: `starter`,
+        name: `Starter`,
+        headVersion: 1,
+        createdBy: w.owner,
+        grantedTools: [`exponential_sessions_send`, `exponential_events_emit`],
+        package: {
+          functions: [`exponential_sessions_send`, `exponential_events_emit`],
+          exposes: [
+            {
+              name: `start_chat`,
+              title: `Start a chat`,
+              description: `Start a new chat.`,
+              input: { type: `object`, properties: { text: { type: `string` }, device: { type: `string` } }, required: [`text`, `device`] },
+              access: `write`,
+              run: { action: `exponential_sessions_send`, args: { deviceId: `\${input.device}`, text: `\${input.text}` } },
+            },
+            {
+              name: `ping`,
+              title: `Ping`,
+              description: `Emit a team event.`,
+              input: { type: `object`, properties: {} },
+              access: `write`,
+              run: { action: `exponential_events_emit`, args: { name: `linear-sync.ping` } },
+            },
+          ],
+        } as never,
+      })
+      .returning({ id: apps.id })
+    const { clientId, token } = await client(w.owner)
+    await grant(w.owner, clientId, w.teamId, `full`)
+    const started = await rpc(token, `tools/call`, { name: `starter__start_chat`, arguments: { text: `Sync now`, device: deviceId } })
+    expect(started.body.result?.isError, text(started.body)).toBeFalsy()
+    const sessionId = (JSON.parse(text(started.body)) as { sessionId?: string; result?: { sessionId?: string } })
+    const id = sessionId.sessionId ?? sessionId.result?.sessionId
+    expect(id).toBeTruthy()
+    const [row] = await db.select({ teamId: sessions.teamId, viaAppId: sessions.viaAppId }).from(sessions).where(eq(sessions.id, id!))
+    expect(row).toEqual({ teamId: w.teamId, viaAppId: starter!.id })
+    const pinged = await rpc(token, `tools/call`, { name: `starter__ping`, arguments: {} })
+    expect(pinged.body.result?.isError, text(pinged.body)).toBeFalsy()
+    const emitted = await db.select({ teamId: events.teamId }).from(events).where(eq(events.name, `linear-sync.ping`))
+    expect(emitted.map((e) => e.teamId)).toContain(w.teamId)
+    expect(emitted.map((e) => e.teamId)).not.toContain(other!.id)
   })
 
   // VAPP-231 (via-app.json `claim`): a host's claim adds a caption only when it holds.
