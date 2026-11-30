@@ -190,6 +190,9 @@ fun AgentScreen(
     val skills by viewModel.skills.collectAsStateWithLifecycle()
     val skillIds by viewModel.skillIds.collectAsStateWithLifecycle()
     val computerUse by viewModel.computerUse.collectAsStateWithLifecycle()
+    // #FEED-316: a message to the picked agent's Computer use (the turn's pick).
+    val agentComputerUse by viewModel.agentComputerUse.collectAsStateWithLifecycle()
+    val agentComputerUseOffered by viewModel.agentComputerUseOffered.collectAsStateWithLifecycle()
     // EXP-1270: whether Getting started still follows the card (no board yet).
     val teamHasBoard by viewModel.teamHasBoard.collectAsStateWithLifecycle()
     // EXP-1271: the start in flight, until its row lands or it times out.
@@ -818,7 +821,10 @@ fun AgentScreen(
                     // #EXP-1793: on launch the MCP pick follows a temporary session.
                     mcpPick = temporary,
                     skills = skills.isNotEmpty(),
-                    computerUse = device?.canToggleComputerUse == true,
+                    // #FEED-316: a temporary run's pick off the picked device; a
+                    // message to an agent's off THE agent's own device.
+                    computerUse = if (temporary) device?.canToggleComputerUse == true else agentComputerUseOffered,
+                    computerUsePick = true,
                     prompts = teamPrompts.isNotEmpty(),
                     assistant = teamsPick != null,
                     teams = (teamsPick?.teams?.size ?: 0) > 1,
@@ -829,7 +835,7 @@ fun AgentScreen(
             effortEnabled = !(claude && launch.ultracode),
             ultracode = launch.ultracode,
             mcpValue = mcpPickValue(mcpServerIds.size),
-            computerUse = computerUse,
+            computerUse = if (temporary) computerUse else agentComputerUse,
             canAttach = images.count { it.isImage } < MAX_STEER_IMAGES ||
                 images.count { !it.isImage } < MAX_STEER_FILES,
             onRow = { row ->
@@ -844,7 +850,7 @@ fun AgentScreen(
                 }
             },
             onUltracodeChange = viewModel::setUltracode,
-            onComputerUseChange = viewModel::setComputerUse,
+            onComputerUseChange = { on -> if (temporary) viewModel.setComputerUse(on) else viewModel.setAgentComputerUse(on) },
             onDismiss = { plusMenuOpen = false },
             issuePage = { close ->
                 if (temporary) {
