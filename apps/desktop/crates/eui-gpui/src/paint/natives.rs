@@ -1108,6 +1108,13 @@ pub fn audio_compact_clock(duration_ms: Option<f64>) -> String {
     }
 }
 
+/// The pause glyph (two rounded bars, Lucide `pause`'s proportions): the
+/// icon set has no filled one.
+fn pause_glyph(size: f32, color: Hsla) -> AnyElement {
+    let bar = || div().w(px(size * 0.22)).h(px(size * 0.72)).rounded(px(size * 0.06)).bg(color);
+    div().size(px(size)).flex().items_center().justify_center().gap(px(size * 0.2)).child(bar()).child(bar()).into_any_element()
+}
+
 /// `AudioPlayer`: the title line over a controls bar: the round play/pause
 /// (a spinner while the source opens), the track (or `peaks`) filled to the
 /// position (a press seeks), `position / length`; a failure reads
@@ -1137,7 +1144,7 @@ pub fn audio(cx: &LeafCx, controls: AudioControls) -> AnyElement {
     let glyph = if state.opening {
         spinner_glyph(SharedString::from(format!("{id}.spin")), 14.0, glyph_ink)
     } else {
-        icons::glyph(if state.playing { Glyph::Pause } else { Glyph::Play }, 14.0, glyph_ink).into_any_element()
+        if state.playing { pause_glyph(14.0, glyph_ink) } else { icons::glyph(Glyph::Play, 14.0, glyph_ink) }
     };
     let press = if state.opening { None } else { controls.press.clone() };
     let clock = if state.failed {

@@ -177,7 +177,8 @@ pub fn refresh(cx: &mut gpui::App) {
         loop {
             cx.background_executor().timer(Duration::from_millis(250)).await;
             let active = any_active();
-            if cx.update(|cx| cx.refresh_windows()).is_err() || !active {
+            cx.update(|cx| cx.refresh_windows());
+            if !active {
                 break;
             }
         }
@@ -708,7 +709,7 @@ mod tests {
     }
 
     fn key(url: String, bearer: bool) -> MediaKey {
-        let options = crate::host::MediaOptions { allow_private: Some(vec!["127.0.0.1".into()]), schemes: Some(vec!["http".into()]), ..Default::default() };
+        let options = eui_core::host::MediaOptions { allow_private: Some(vec!["127.0.0.1".into()]), schemes: Some(vec!["http".into()]), ..Default::default() };
         MediaKey { url, headers: if bearer { vec![("Authorization".into(), "Bearer t0ken".into())] } else { vec![] }, policy: serde_json::to_string(&options).unwrap(), app_file: None }
     }
 
