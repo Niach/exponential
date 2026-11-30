@@ -7,7 +7,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::{net, Spec, HOST_DIR, INIT_ARG, PROBE_ARG, PROGRAM, SPACE_HOME, TOOLS_DIR};
+use crate::{net, Spec, HOST_DIR, INIT_ARG, PROBE_ARG, PROGRAM, SESSION_INIT_MARK, SESSION_PROBE_ARG, SPACE_HOME, TOOLS_DIR};
 
 /// The launcher's exit code when the space could not be built.
 const SETUP_FAILED: i32 = 125;
@@ -65,13 +65,37 @@ pub fn unsupported() -> Option<&'static str> {
 // ── the launcher ──────────────────────────────────────────────────────────
 
 pub fn launcher_main() -> ! {
-    match launch() {
+    exit_with(read_spec().and_then(launch))
+}
+
+/// #EXP-2231: the launcher of a session space (its spec in a file).
+pub fn session_launcher_main() -> ! {
+    exit_with(read_spec_file().and_then(|spec| if spec.session.is_some() { launch(spec) } else { Err("no session".into()) }))
+}
+
+fn exit_with(result: Step<i32>) -> ! {
+    match result {
         Ok(code) => std::process::exit(code),
         Err(err) => {
             eprintln!("member-space: {err}");
             std::process::exit(SETUP_FAILED);
         }
     }
+}
+
+/// The spec file a session space starts from: read without following a
+/// link and deleted before anything else happens (it holds the session's
+/// tokens).
+fn read_spec_file() -> Step<Spec> {
+    let path = std::env::args().nth(2).ok_or("no spec")?;
+    let name = cstr(Path::new(&path))?;
+    let fd = unsafe { libc::open(name.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+    check(fd, "the spec")?;
+    unsafe { libc::unlink(name.as_ptr()) };
+    let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+    let mut text = Vec::new();
+    (&mut file).take(4 << 20).read_to_end(&mut text).map_err(|err| format!("the spec: {err}"))?;
+    serde_json::from_slice(&text).map_err(|err| format!("the spec: {err}"))
 }
 
 fn read_spec() -> Step<Spec> {
@@ -121,6 +145,42 @@ fn validate(spec: &Spec) -> Step<()> {
     if !spec.tools.iter().any(|(name, _)| Path::new(TOOLS_DIR).join(name) == Path::new(PROGRAM)) {
         return Err("the program is missing".into());
     }
+    if let Some(session) = &spec.session {
+        validate_session(spec, session)?;
+    }
+    Ok(())
+}
+
+/// A session space's own paths: real, outside the system, never the home
+/// directory or one that holds it; its program a tool or under a read-only
+/// path, its cwd under a read-write one.
+fn validate_session(spec: &Spec, session: &crate::SessionSpace) -> Step<()> {
+    let home = home_dir().map(|home| home.canonicalize().unwrap_or(home));
+    for (path, _) in &session.binds {
+        let real = path.canonicalize().map_err(|err| format!("{}: {err}", path.display()))?;
+        if real != *path || !path.is_absolute() {
+            return Err(format!("{} is not a real path", path.display()));
+        }
+        if path == Path::new("/") || SYSTEM.iter().chain(["etc", "proc", "dev", "tmp", "run", "exp", "space"].iter()).any(|root| path == &Path::new("/").join(root)) {
+            return Err(format!("{} is no place of its own", path.display()));
+        }
+        if SYSTEM.iter().any(|root| path.starts_with(Path::new("/").join(root))) {
+            return Err(format!("{} lies in the system", path.display()));
+        }
+        if home.as_ref().is_some_and(|home| home.starts_with(path)) {
+            return Err(format!("{} holds the home directory", path.display()));
+        }
+        if path.starts_with(&spec.host) || spec.host.starts_with(path) || spec.data.starts_with(path) {
+            return Err(format!("{} holds the space's own directories", path.display()));
+        }
+    }
+    if !session.binds.iter().any(|(dir, write)| *write && session.cwd.starts_with(dir)) {
+        return Err("the working directory is not the session's".into());
+    }
+    let tool = spec.tools.iter().any(|(name, _)| Path::new(TOOLS_DIR).join(name) == session.program);
+    if !tool && !session.binds.iter().any(|(dir, _)| session.program.starts_with(dir)) {
+        return Err(format!("{} is not in the space", session.program.display()));
+    }
     Ok(())
 }
 
@@ -166,9 +226,9 @@ fn pair(kind: libc::c_int) -> Step<(OwnedFd, OwnedFd)> {
     Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
 }
 
-fn launch() -> Step<i32> {
-    let spec = read_spec()?;
+fn launch(spec: Spec) -> Step<i32> {
     validate(&spec)?;
+    let session = spec.session.clone();
     // One run of a space at a time: a host killed and started again must not
     // meet the one that still saves. Held by the launcher and its child.
     let _lock = exclusive(&spec.host)?;
@@ -177,7 +237,29 @@ fn launch() -> Step<i32> {
     for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
         unsafe { libc::signal(signal, libc::SIG_IGN) };
     }
-    let pinned = resolve(spec.only.as_deref().unwrap_or_default());
+    // #EXP-2231: a session space is stopped by a signal (its stdin is the
+    // program's): blocked here, so it waits for the thread below (a blocked
+    // signal is never discarded, even while ignored).
+    let stops = unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            libc::sigaddset(&mut set, signal);
+        }
+        set
+    };
+    if session.is_some() {
+        check(unsafe { libc::sigprocmask(libc::SIG_BLOCK, &stops, std::ptr::null_mut()) }, "signals")?;
+    }
+    let mut pinned = resolve(spec.only.as_deref().unwrap_or_default());
+    // #EXP-2231: the owner's hosts, as they resolve now; never a forbidden
+    // address, whatever a name says.
+    let hosts: Vec<(String, std::net::SocketAddr)> = session
+        .as_ref()
+        .map(|session| resolve(&session.hosts).into_iter().filter(|(_, addr)| !net::forbidden(addr.ip())).collect())
+        .unwrap_or_default();
+    let host_addrs: Vec<std::net::SocketAddr> = hosts.iter().map(|(_, addr)| *addr).collect();
+    pinned.extend(hosts.iter().filter(|(name, _)| name.parse::<std::net::IpAddr>().is_err()).cloned());
     let (tun_out, tun_in) = pair(libc::SOCK_SEQPACKET)?;
     let (stop_out, stop_in) = pair(libc::SOCK_STREAM)?;
     let me = unsafe { libc::getpid() };
@@ -187,6 +269,10 @@ fn launch() -> Step<i32> {
     }
     if child == 0 {
         drop((tun_out, stop_out));
+        if session.is_some() {
+            // Ignored here and below as in a member's space.
+            unsafe { libc::sigprocmask(libc::SIG_UNBLOCK, &stops, std::ptr::null_mut()) };
+        }
         let code = enter(&spec, &pinned, me, tun_in, stop_in).unwrap_or_else(|err| {
             eprintln!("member-space: {err}");
             SETUP_FAILED
@@ -215,17 +301,25 @@ fn launch() -> Step<i32> {
             }
         });
     }
-    std::thread::spawn(move || {
-        let mut line = String::new();
-        let mut stdin = io::stdin().lock();
-        while matches!(stdin.read_line(&mut line), Ok(n) if n > 0) {
-            if line.trim() == "stop" {
-                break;
+    if session.is_some() {
+        std::thread::spawn(move || {
+            let mut signal = 0;
+            unsafe { libc::sigwait(&stops, &mut signal) };
+            end();
+        });
+    } else {
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let mut stdin = io::stdin().lock();
+            while matches!(stdin.read_line(&mut line), Ok(n) if n > 0) {
+                if line.trim() == "stop" {
+                    break;
+                }
+                line.clear();
             }
-            line.clear();
-        }
-        end();
-    });
+            end();
+        });
+    }
     std::thread::spawn(move || {
         let code = wait_code(child);
         std::process::exit(code);
@@ -233,11 +327,10 @@ fn launch() -> Step<i32> {
     // The network, on this thread (the child's parent-death signal is this
     // thread's): without it the space ends.
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|err| format!("the network: {err}"))?;
-    let ended = runtime.block_on(net::stack::serve(
-        tun,
-        spec.instance.clone(),
-        spec.only.clone().map(|only| (only, pinned.iter().map(|(_, addr)| *addr).collect())),
-    ));
+    let only_pinned: Vec<std::net::SocketAddr> =
+        pinned.iter().map(|(_, addr)| *addr).filter(|addr| !host_addrs.contains(addr)).collect();
+    let extra = net::stack::Extra { hosts: host_addrs, loopback: session.as_ref().map(|session| session.loopback.clone()).unwrap_or_default() };
+    let ended = runtime.block_on(net::stack::serve(tun, spec.instance.clone(), spec.only.clone().map(|only| (only, only_pinned)), extra));
     unsafe { libc::kill(child, libc::SIGKILL) };
     Err(format!("the network ended: {ended:?}"))
 }
@@ -308,9 +401,13 @@ fn enter(spec: &Spec, pinned: &[(String, std::net::SocketAddr)], parent: libc::p
         check(libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL), "the parent-death signal")?;
         // The host's control pipe stays with the launcher: nothing that can
         // be seen from inside the space has it open.
-        let null = libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC);
-        check(null, "/dev/null")?;
-        check(libc::dup2(null, 0), "stdin")?;
+        // #EXP-2231: a session's stdin is its program's (the ACP pipe); the
+        // host stops it by a signal instead.
+        if spec.session.is_none() {
+            let null = libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC);
+            check(null, "/dev/null")?;
+            check(libc::dup2(null, 0), "stdin")?;
+        }
         if libc::getppid() != parent {
             return Err("the launcher is gone".into());
         }
@@ -492,7 +589,9 @@ fn bind(source: &Path, target: &Path, read_only: bool) -> Step<()> {
     let meta = std::fs::metadata(source).map_err(|err| format!("{}: {err}", source.display()))?;
     if meta.is_dir() {
         std::fs::create_dir_all(target).map_err(|err| format!("{}: {err}", target.display()))?;
-    } else {
+    } else if std::fs::symlink_metadata(target).is_err() {
+        // A file over one that is there already (a part of a read-write
+        // bind) is never truncated: it is mounted over as it is.
         write(target, "")?;
     }
     mount(source, target, "", libc::MS_BIND | libc::MS_REC, "")?;
@@ -574,6 +673,13 @@ fn private_root(spec: &Spec, pinned: &[(String, std::net::SocketAddr)]) -> Step<
     mkdir(&new.join("proc"), 0o755)?;
     mount(Path::new("proc"), &new.join("proc"), "proc", libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC, "")?;
     devices(&old.join("dev"), &new.join("dev"))?;
+    // #EXP-2231: a session's own places, at their own paths, in order (a
+    // read-only one may close a part of a read-write one).
+    if let Some(session) = &spec.session {
+        for (path, write) in &session.binds {
+            bind(&of(path), &new.join(path.strip_prefix("/").unwrap_or(path)), !write)?;
+        }
+    }
 
     // The machine's root goes; the space's becomes read-only but for its own
     // mounts.
@@ -625,9 +731,22 @@ fn first_process(spec: &Spec, pinned: &[(String, std::net::SocketAddr)]) -> Step
         let _ = std::fs::write("/proc/sys/kernel/ns_last_pid", (300 + nonce() / 1000 % 25_000).to_string());
         check(libc::syscall(libc::SYS_close_range, 3, u32::MAX, 0) as libc::c_int, "descriptors")?;
         give_up_privileges()?;
-        check(libc::chdir(c"/space".as_ptr()), "chdir")?;
-        libc::umask(0o077);
-        let args = [PROGRAM, INIT_ARG].into_iter().map(str::to_string).chain(spec.args.iter().cloned());
+        match &spec.session {
+            Some(session) => check(libc::chdir(cstr(&session.cwd)?.as_ptr()), "the working directory")?,
+            None => check(libc::chdir(c"/space".as_ptr()), "chdir")?,
+        }
+        libc::umask(if spec.session.is_some() { 0o022 } else { 0o077 });
+        let program: Vec<String> = match &spec.session {
+            Some(session) => {
+                let ports: Vec<String> = session.loopback.iter().map(u16::to_string).collect();
+                [SESSION_INIT_MARK.to_string(), ports.join(","), session.program.to_string_lossy().into_owned()]
+                    .into_iter()
+                    .chain(session.args.iter().cloned())
+                    .collect()
+            }
+            None => spec.args.clone(),
+        };
+        let args = [PROGRAM, INIT_ARG].into_iter().map(str::to_string).chain(program);
         let argv: Vec<CString> = args.map(|arg| c(&arg)).collect();
         let envp: Vec<CString> = spec.env.iter().map(|(key, value)| c(&format!("{key}={value}"))).collect();
         let (argv, envp) = (pointers(&argv), pointers(&envp));
@@ -663,7 +782,18 @@ fn init() -> Step<i32> {
         libc::sigaddset(&mut set, libc::SIGCHLD);
         libc::sigaddset(&mut set, libc::SIGTERM);
         check(libc::sigprocmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()), "signals")?;
-        let argv: Vec<CString> = std::iter::once(PROGRAM.to_string()).chain(std::env::args().skip(2)).map(|arg| c(&arg)).collect();
+        let rest: Vec<String> = std::env::args().skip(2).collect();
+        let program: Vec<String> = if rest.first().map(String::as_str) == Some(SESSION_INIT_MARK) {
+            // #EXP-2231: the session's program, and its loopback routes.
+            let ports = rest.get(1).ok_or("no ports")?;
+            for port in ports.split(',').filter(|port| !port.is_empty()) {
+                forward(port.parse().map_err(|_| "a port")?)?;
+            }
+            rest.get(2..).filter(|argv| !argv.is_empty()).ok_or("no program")?.to_vec()
+        } else {
+            std::iter::once(PROGRAM.to_string()).chain(rest).collect()
+        };
+        let argv: Vec<CString> = program.iter().map(|arg| c(arg)).collect();
         let envp: Vec<CString> = std::env::vars().map(|(key, value)| c(&format!("{key}={value}"))).collect();
         let (argv, envp) = (pointers(&argv), pointers(&envp));
         let program = libc::fork();
@@ -699,6 +829,33 @@ fn init() -> Step<i32> {
             }
         }
     }
+}
+
+/// #EXP-2231: the space's `127.0.0.1:<port>` reaches the host's, through
+/// the network's [`net::LOOPBACK_ADDR`] (the launcher lets only the listed
+/// ports through). Threads of the init; bound before the program starts.
+fn forward(port: u16) -> Step<()> {
+    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).map_err(|err| format!("the loopback route {port}: {err}"))?;
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(inside) = stream else { continue };
+            std::thread::spawn(move || {
+                let to = std::net::SocketAddr::from((net::LOOPBACK_ADDR, port));
+                let Ok(outside) = std::net::TcpStream::connect_timeout(&to, Duration::from_secs(10)) else { return };
+                let _ = (inside.set_nodelay(true), outside.set_nodelay(true));
+                let (Ok(mut up_in), Ok(mut up_out)) = (inside.try_clone(), outside.try_clone()) else { return };
+                let up = std::thread::spawn(move || {
+                    let _ = io::copy(&mut up_in, &mut up_out);
+                    let _ = up_out.shutdown(std::net::Shutdown::Write);
+                });
+                let (mut down_out, mut down_in) = (outside, inside);
+                let _ = io::copy(&mut down_out, &mut down_in);
+                let _ = down_in.shutdown(std::net::Shutdown::Write);
+                let _ = up.join();
+            });
+        }
+    });
+    Ok(())
 }
 
 /// The processes and threads of one space (counted in its own user
@@ -878,6 +1035,7 @@ pub fn probe(exe: &Path) -> Result<(), String> {
             instance: None,
             only: None,
             grace_secs: 1,
+            session: None,
         };
         let mut child = crate::command(&exe).spawn().map_err(|err| format!("the launcher: {err}"))?;
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
@@ -907,6 +1065,139 @@ pub fn probe(exe: &Path) -> Result<(), String> {
     })();
     let _ = std::fs::remove_dir_all(&dir);
     result
+}
+
+/// #EXP-2231: a throwaway session space: a planted worktree (read-write),
+/// a clone whose `config` is closed (read-only), a secret beside them that
+/// must not be there, a host loopback service it must not reach, and its
+/// stdin and stdout as the ACP pipes.
+pub fn probe_session(exe: &Path) -> Result<(), String> {
+    use std::os::unix::process::CommandExt as _;
+    use std::process::Stdio;
+    let exe = exe.canonicalize().map_err(|err| format!("{}: {err}", exe.display()))?;
+    let dir = std::env::temp_dir().join(format!("exp-sandbox-probe-{}-{}", std::process::id(), nonce()));
+    let result = (|| {
+        for sub in ["", "data", "host", "wt", "clone", "clone/.git"] {
+            mkdir(&dir.join(sub), 0o700)?;
+        }
+        write(&dir.join("host/secret"), "host")?;
+        write(&dir.join("secret"), "the owner's")?;
+        write(&dir.join("clone/.git/config"), "[core]\n")?;
+        let dir = dir.canonicalize().map_err(|err| err.to_string())?;
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|err| err.to_string())?;
+        let port = listener.local_addr().map_err(|err| err.to_string())?.port();
+        let spec = Spec {
+            data: dir.join("data"),
+            host: dir.join("host"),
+            tools: vec![("exponential".into(), exe.clone())],
+            args: Vec::new(),
+            env: crate::environment(std::iter::empty()),
+            instance: None,
+            only: None,
+            grace_secs: 1,
+            session: Some(crate::SessionSpace {
+                program: PathBuf::from(PROGRAM),
+                args: vec![
+                    SESSION_PROBE_ARG.into(),
+                    port.to_string(),
+                    dir.join("secret").to_string_lossy().into_owned(),
+                    dir.join("wt").to_string_lossy().into_owned(),
+                    dir.join("clone/.git/config").to_string_lossy().into_owned(),
+                ],
+                cwd: dir.join("wt"),
+                binds: vec![(dir.join("wt"), true), (dir.join("clone"), true), (dir.join("clone/.git/config"), false)],
+                hosts: Vec::new(),
+                loopback: Vec::new(),
+            }),
+        };
+        let file = dir.join("spec.json");
+        crate::write_session_spec(&file, &spec).map_err(|err| format!("the spec: {err}"))?;
+        let argv = crate::session_argv(&exe, &file);
+        let mut child = std::process::Command::new(&argv[0])
+            .args(&argv[1..])
+            .env_clear()
+            .current_dir("/")
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|err| format!("the launcher: {err}"))?;
+        // The ACP pipe: a line in, its answer out.
+        let mut stdin = child.stdin.take().ok_or("no stdin")?;
+        stdin.write_all(b"ping\n").map_err(|err| err.to_string())?;
+        let (mut out, mut err) = (String::new(), String::new());
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let done = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status.success(),
+                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("The test sandbox did not answer".to_string());
+                }
+            }
+        };
+        drop(stdin);
+        child.stdout.take().map(|pipe| pipe.take(4096).read_to_string(&mut out));
+        child.stderr.take().map(|pipe| pipe.take(4096).read_to_string(&mut err));
+        if Path::new(&file).exists() {
+            return Err("the spec file was not deleted".into());
+        }
+        if done && out.trim() == "ok" {
+            return Ok(());
+        }
+        let line = err.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("The test sandbox failed");
+        Err(explain(line.trim_start_matches("member-space: ")))
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+/// Inside the test session space.
+pub fn session_probe_main() -> ! {
+    match probe_inside().and_then(|()| session_probe_inside()) {
+        Ok(()) => {
+            println!("ok");
+            std::process::exit(0);
+        }
+        Err(err) => {
+            eprintln!("member-space: {err}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn session_probe_inside() -> Step<()> {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let [_, secret, worktree, config] = args.as_slice() else { return Err("no paths".into()) };
+    if std::fs::read(secret).is_ok() || Path::new(secret).exists() {
+        return Err("a file beside the worktree is visible".into());
+    }
+    write(&Path::new(worktree).join("probe"), "x").map_err(|err| format!("the worktree: {err}"))?;
+    if std::env::current_dir().map_err(|err| err.to_string())? != Path::new(worktree) {
+        return Err("the working directory is not the worktree".into());
+    }
+    if std::fs::OpenOptions::new().append(true).open(config).is_ok() {
+        return Err("the clone's config is writable".into());
+    }
+    for gone in ["/dev/dri", "/dev/nvidia0", "/run/docker.sock", "/var/run/docker.sock", "/tmp/.X11-unix"] {
+        if Path::new(gone).exists() {
+            return Err(format!("{gone} is visible"));
+        }
+    }
+    for leak in ["SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"] {
+        if std::env::var_os(leak).is_some() {
+            return Err(format!("{leak} is set"));
+        }
+    }
+    let mut line = String::new();
+    io::stdin().read_line(&mut line).map_err(|err| format!("stdin: {err}"))?;
+    if line.trim() != "ping" {
+        return Err("stdin is not the host's pipe".into());
+    }
+    Ok(())
 }
 
 fn nonce() -> u128 {

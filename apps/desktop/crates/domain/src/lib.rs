@@ -206,6 +206,8 @@ pub mod plan_card;
 pub mod plan_page;
 // #EXP-1710: the merge train's status pill, `…` rows, stuck row and pr_merge lines (merge-train.json).
 pub mod merge_train;
+// #EXP-2231: the sandbox for shared team devices (device-sandbox.json).
+pub mod device_sandbox;
 // #EXP-2161: member spaces (member-space.json).
 pub mod member_space;
 // #FEED-191: every plan and question waiting on the viewer, fixture-locked ×4.

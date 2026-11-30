@@ -8,6 +8,31 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 pub const SPACE_ADDR: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 1);
 pub const DNS_ADDR: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 2);
 pub const INSTANCE_ADDR: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 3);
+/// #EXP-2231: a session space's way to the host's loopback ports of its own
+/// MCP routes ([`crate::SessionSpace::loopback`], only those ports).
+pub const LOOPBACK_ADDR: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 4);
+
+/// #EXP-2231 (device-sandbox.json `hostAllowed`): an address the owner may
+/// never open to a session space, whatever an allowlisted name resolves to:
+/// loopback, unspecified, link-local and metadata, the tailnet
+/// (100.64.0.0/10, fd7a::/16), multicast.
+pub fn forbidden(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => forbidden_v4(v4),
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => forbidden_v4(v4),
+            None => {
+                let s = v6.segments();
+                v6.is_unspecified() || v6.is_loopback() || (s[0] & 0xffc0) == 0xfe80 || (s[0] & 0xff00) == 0xff00 || s[0] == 0xfd7a
+            }
+        },
+    }
+}
+
+fn forbidden_v4(ip: Ipv4Addr) -> bool {
+    let [a, b, _, _] = ip.octets();
+    a == 0 || a == 127 || (a == 169 && b == 254) || (a == 100 && (64..128).contains(&b)) || a >= 224 || METADATA.contains(&ip)
+}
 
 /// One of the host's own addresses and the prefix of its link (a /32 or
 /// /128 has no neighbours).
@@ -282,7 +307,17 @@ pub(crate) mod stack {
         }
     }
 
+    /// #EXP-2231: what a session space reaches beside the public internet.
+    #[derive(Clone, Debug, Default)]
+    pub struct Extra {
+        /// The owner's allowlisted addresses (resolved at the start), TCP.
+        pub hosts: Vec<SocketAddr>,
+        /// The host's loopback ports at [`LOOPBACK_ADDR`].
+        pub loopback: Vec<u16>,
+    }
+
     struct Policy {
+        extra: Extra,
         instance: Option<(String, u16)>,
         /// Nothing but these and the instance ([`crate::Spec::only`]).
         only: Option<Vec<(String, u16)>>,
@@ -349,6 +384,17 @@ pub(crate) mod stack {
                     return Route::To(vec![dst]);
                 }
             }
+            if dst.ip() == IpAddr::V4(LOOPBACK_ADDR) {
+                let port = dst.port();
+                return if !udp && self.extra.loopback.contains(&port) {
+                    Route::To(vec![SocketAddr::from((Ipv4Addr::LOCALHOST, port))])
+                } else {
+                    Route::Refused
+                };
+            }
+            if !udp && !forbidden(dst.ip()) && self.extra.hosts.contains(&dst) {
+                return Route::To(vec![dst]);
+            }
             if self.only.is_some() {
                 return if !udp && self.pinned.contains(&dst) { Route::To(vec![dst]) } else { Route::Refused };
             }
@@ -405,13 +451,18 @@ pub(crate) mod stack {
     }
 
     /// Terminates the space's TUN device for as long as it lives.
-    pub async fn serve(tun: OwnedFd, instance: Option<(String, u16)>, only: Option<(Vec<(String, u16)>, Vec<SocketAddr>)>) -> io::Result<()> {
+    pub async fn serve(
+        tun: OwnedFd,
+        instance: Option<(String, u16)>,
+        only: Option<(Vec<(String, u16)>, Vec<SocketAddr>)>,
+        extra: Extra,
+    ) -> io::Result<()> {
         let flags = unsafe { libc::fcntl(tun.as_raw_fd(), libc::F_GETFL) };
         if flags < 0 || unsafe { libc::fcntl(tun.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } != 0 {
             return Err(io::Error::last_os_error());
         }
         let (only, pinned) = only.map_or((None, Vec::new()), |(only, pinned)| (Some(only), pinned));
-        let policy = Arc::new(Policy { instance, only, pinned });
+        let policy = Arc::new(Policy { extra, instance, only, pinned });
         let flows = Arc::new(Semaphore::new(MAX_FLOWS));
         let mut config = ipstack::IpStackConfig::default();
         config.mtu_unchecked(MTU);
@@ -492,6 +543,29 @@ pub(crate) mod stack {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_allowlisted_name_never_opens_a_forbidden_address() {
+        for (ip, want) in [
+            ("127.0.0.1", true),
+            ("100.100.100.100", true),
+            ("100.64.0.1", true),
+            ("169.254.169.254", true),
+            ("168.63.129.16", true),
+            ("0.0.0.0", true),
+            ("224.0.0.1", true),
+            ("::1", true),
+            ("::ffff:127.0.0.1", true),
+            ("fe80::1", true),
+            ("fd7a:115c:a1e0::1", true),
+            ("192.168.1.20", false),
+            ("10.0.0.7", false),
+            ("fd00::12", false),
+            ("93.184.216.34", false),
+        ] {
+            assert_eq!(forbidden(ip.parse().unwrap()), want, "{ip}");
+        }
+    }
 
     #[test]
     fn only_public_addresses_are_reachable() {

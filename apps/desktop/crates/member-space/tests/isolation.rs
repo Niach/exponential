@@ -50,6 +50,7 @@ mod linux {
                 instance: None,
                 only: None,
                 grace_secs: 2,
+                session: None,
             }
         }
     }

@@ -474,6 +474,9 @@ pub const SHAPES: [ShapeSpec; 40] = [
             // (roots only). `heal_missing_columns` ALTERs it onto existing
             // store tables.
             "clear_tree",
+            // #EXP-2231 (device-sandbox.json): runs in its device's sandbox.
+            // `heal_missing_columns` ALTERs it onto existing store tables.
+            "sandboxed",
             "guide",
             // #EXP-1720: the Assistant conversation root's Teams pick (null =
             // every team). `heal_missing_columns` ALTERs it on.
@@ -715,6 +718,10 @@ pub const SHAPES: [ShapeSpec; 40] = [
             "assistant_team_ids",
             "space_host_id",
             "space_team_id",
+            // #EXP-2231 (device-sandbox.json): the sandbox switch and the
+            // owner's `host:port` allowlist. Healed onto old stores.
+            "sandbox",
+            "sandbox_hosts",
             // EXP-622: the owner's default machine. It was missing from this
             // list (the proxy always served it), so `DeviceRow.is_default`
             // hydrated None on the desktop and every picker fell back to
@@ -1506,6 +1513,8 @@ mod tests {
                 "assistant_team_ids",
                 "space_host_id",
                 "space_team_id",
+                "sandbox",
+                "sandbox_hosts",
                 "is_default",
                 "update_requested_at",
                 "runner",
@@ -1572,7 +1581,7 @@ mod tests {
     fn the_session_tree_shapes_match_the_proxies() {
         let sessions = shape_by_name("sessions").unwrap();
         assert_eq!(sessions.path, "/api/shapes/sessions");
-        assert_eq!(sessions.columns.len(), 43);
+        assert_eq!(sessions.columns.len(), 44);
         // #EXP-1720: the Assistant conversation root's Teams pick; #NEW-49:
         // what it waits on.
         for column in ["parent_id", "root_id", "agent_id", "status", "busy", "needs_input", "shared", "guide", "seal_public_key", "seal_epoch", "seal_rotate_epoch", "sealed_title", "clear_tree", "scope_team_ids", "watching", "voice_call"] {

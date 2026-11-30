@@ -33,6 +33,16 @@
 //!
 //! Every step fails closed: a machine where one of them does not work has no
 //! spaces ([`probe`]), and nothing is ever started without all of them.
+//!
+//! #EXP-2231 (`fixtures/device-sandbox.json` INSIDE): the same launcher runs
+//! a teammate's CODING SESSION on a shared device ([`SessionSpace`], a
+//! [`Spec`] with `session` set, started with [`SESSION_LAUNCHER_ARG`]): the
+//! agent CLI is the program, its stdin and stdout are the host's ACP pipes,
+//! the session's worktree, its team's clone and caches are bound read-write
+//! at their own paths, the toolchains read-only; the owner's allowlisted
+//! `host:port`s are reachable beside the public internet, and the host's
+//! loopback ports of the session's own MCP routes are forwarded to the same
+//! ports on the space's loopback. A SIGTERM to the launcher stops it.
 
 use std::path::{Path, PathBuf};
 
@@ -48,6 +58,14 @@ pub const LAUNCHER_ARG: &str = "__member-space";
 pub const INIT_ARG: &str = "__member-space-init";
 /// Run by [`probe`] inside a throwaway space.
 pub const PROBE_ARG: &str = "__member-space-probe";
+/// #EXP-2231: the launcher of a session space (argv[1]; argv[2] = the file
+/// holding the [`Spec`], read and deleted at once). stdin and stdout are the
+/// program's own.
+pub const SESSION_LAUNCHER_ARG: &str = "__session-space";
+/// Run by [`probe_session`] inside a throwaway session space.
+pub const SESSION_PROBE_ARG: &str = "__session-space-probe";
+/// The init's marker of a session space (`INIT_ARG --session <ports> program args…`).
+pub const SESSION_INIT_MARK: &str = "--session";
 
 /// Where things are inside a space.
 pub const SPACE_HOME: &str = "/space";
@@ -77,6 +95,34 @@ pub struct Spec {
     pub only: Option<Vec<(String, u16)>>,
     /// How long SIGTERM has before SIGKILL.
     pub grace_secs: u64,
+    /// #EXP-2231: set = a coding session's space (see the crate doc).
+    #[serde(default)]
+    pub session: Option<SessionSpace>,
+}
+
+/// #EXP-2231: what a session space adds to its [`Spec`]. Every path is a
+/// REAL host path (no link), bound at the same path inside, so the agent's
+/// cwd, the worktree's gitdir pointer and the toolchains' own paths hold.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionSpace {
+    /// The program inside (`/exp/bin/<tool>` or a path under `read_only`).
+    pub program: PathBuf,
+    /// Its argv after argv[0].
+    pub args: Vec<String>,
+    /// Its working directory (under a writable bind).
+    pub cwd: PathBuf,
+    /// Host paths bound at their own path, IN THIS ORDER, `true` =
+    /// writable (a later read-only bind closes a part of an earlier
+    /// writable one: a clone's `.git/config`).
+    pub binds: Vec<(PathBuf, bool)>,
+    /// The owner's `host:port`s (device-sandbox.json `sandbox_hosts`),
+    /// resolved by the launcher at the start; an address that resolves to a
+    /// forbidden one ([`net::forbidden`]) is dropped.
+    pub hosts: Vec<(String, u16)>,
+    /// The host's loopback ports the session's MCP routes listen on: the
+    /// space's `127.0.0.1:<port>` reaches the host's.
+    pub loopback: Vec<u16>,
 }
 
 /// The environment a space starts with: nothing is inherited but the
@@ -148,6 +194,23 @@ pub fn probe(exe: &Path) -> Result<(), String> {
     }
 }
 
+/// #EXP-2231: [`probe`] for a session space: a throwaway one with a planted
+/// worktree, its stdin and stdout piped, checked from the inside. BLOCKING.
+pub fn probe_session(exe: &Path) -> Result<(), String> {
+    if let Some(reason) = unsupported() {
+        return Err(reason.to_string());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::probe_session(exe)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = exe;
+        Err("Linux servers only".into())
+    }
+}
+
 /// Deletes a space's directory, whatever its member left in it: links are
 /// never followed, closed modes and any depth are no obstacle. Only once
 /// [`quiet`] holds its lock.
@@ -198,6 +261,18 @@ pub fn run_if_requested() {
             #[cfg(not(target_os = "linux"))]
             std::process::exit(1);
         }
+        Some(SESSION_LAUNCHER_ARG) => {
+            #[cfg(target_os = "linux")]
+            linux::session_launcher_main();
+            #[cfg(not(target_os = "linux"))]
+            std::process::exit(1);
+        }
+        Some(SESSION_PROBE_ARG) => {
+            #[cfg(target_os = "linux")]
+            linux::session_probe_main();
+            #[cfg(not(target_os = "linux"))]
+            std::process::exit(1);
+        }
         _ => {}
     }
 }
@@ -221,6 +296,28 @@ pub fn command(exe: &Path) -> std::process::Command {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     command
+}
+
+/// #EXP-2231: the argv that starts a session space: `exe` as the launcher
+/// with the spec file (0600, read and deleted by the launcher before
+/// anything starts). The caller pipes stdin and stdout, keeps its own
+/// process group, and stops it with SIGTERM (SIGKILL ends it at once).
+pub fn session_argv(exe: &Path, spec_file: &Path) -> Vec<String> {
+    vec![exe.to_string_lossy().into_owned(), SESSION_LAUNCHER_ARG.to_string(), spec_file.to_string_lossy().into_owned()]
+}
+
+/// Writes `spec` to `path` (0600, created new) for [`session_argv`].
+pub fn write_session_spec(path: &Path, spec: &Spec) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(serde_json::to_string(spec).map_err(std::io::Error::other)?.as_bytes())
 }
 
 pub fn spec_line(spec: &Spec) -> String {

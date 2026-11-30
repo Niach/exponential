@@ -934,6 +934,12 @@ pub struct SessionRow {
     /// every writer sends plaintext). Roots only; absent = false.
     #[serde(default, deserialize_with = "tolerant_bool_or_false")]
     pub clear_tree: bool,
+    /// #EXP-2231 (device-sandbox.json WHO): this session runs in its
+    /// device's sandbox, decided at its start and kept for its life. Absent
+    /// (an older server) = false; the daemon decides again from the device
+    /// row ([`crate::device_sandbox::runs_sandboxed`]).
+    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
+    pub sandboxed: bool,
     /// THE Guide (`GuideEntry[]`, the old results entries = the PR body);
     /// read through [`crate::session_results`].
     #[serde(default, deserialize_with = "tolerant_opt_json")]
@@ -2009,6 +2015,15 @@ pub struct DeviceRow {
     /// may run their Assistant here (always a subset of `shared_team_ids`).
     #[serde(default, deserialize_with = "tolerant_id_list")]
     pub assistant_team_ids: Vec<String>,
+    /// #EXP-2231 (device-sandbox.json): teammates' sessions here run in the
+    /// sandbox. Absent (an older server) = false.
+    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
+    pub sandbox: bool,
+    /// #EXP-2231 `text[]`: the owner's `host:port` allowlist a sandboxed
+    /// session may reach on the LAN (`device_sandbox::valid_host` each).
+    /// Absent = empty.
+    #[serde(default, deserialize_with = "tolerant_id_list")]
+    pub sandbox_hosts: Vec<String>,
     /// #EXP-2161: set = this row is a member SPACE (the host's `devices` row
     /// id): never listed as a device (`member_space::is_listed`).
     #[serde(default)]

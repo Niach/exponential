@@ -785,6 +785,7 @@ fn spec(data_dir: &Path, instance_url: &str, dir: &Path, args: &[&str]) -> anyho
         instance: instance_endpoint(instance_url),
         only: None,
         grace_secs: GRACE.as_secs(),
+        session: None,
     })
 }
 
