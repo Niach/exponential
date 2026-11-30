@@ -17,7 +17,7 @@ public enum HeaderActions {
     }
 
     static let menuDrops: Set<String> = [
-        "open", "open-new-tab", "move", "new", "new-issue", "new-conversation", "newConversation",
+        "open", "open-new-tab", "move", "new", "new-issue",
     ]
 
     /// TS `headerMenu`: separators tidied; empty = no button.

@@ -19,4 +19,11 @@ describe(`header actions (#EXP-2109)`, () => {
       }
     }
   })
+  test(`#EXP-2239: an agent chat has no +; its … keeps New conversation`, () => {
+    for (const page of [`agent-chat`, `agent`] as const) {
+      for (const form of [`phone`, `wide`] as const) expect(headerActions(page, form)).not.toContain(`add`)
+    }
+    expect(headerMenu([`compact`, `newConversation`])).toEqual([`compact`, `newConversation`])
+    expect(headerMenu([`compact`, `new-conversation`])).toEqual([`compact`, `new-conversation`])
+  })
 })

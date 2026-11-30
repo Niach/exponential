@@ -334,8 +334,8 @@ object SessionScreen {
         linkIssue: Boolean = false,
     ): List<MenuEntry> = menu(kind.wire, phone, member, settings, publish, export, delete, linkIssue)
 
-    /** The phone header's `…` of a chat: [menu] through `headerMenu` (an agent's
-     *  + sends New conversation). */
+    /** The phone header's `…` of a chat: [menu] through `headerMenu` (#EXP-2239:
+     *  an agent's New conversation stays here, after Compact; no +). */
     fun headerMenu(kind: Kind, member: Boolean, settings: Boolean, delete: Boolean, linkIssue: Boolean): List<MenuEntry> {
         val entries = menu(kind, phone = true, member, settings, publish = false, export = false, delete = delete, linkIssue = linkIssue)
         return HeaderActions.menu(entries.map { it.wire }).map { wire -> MenuEntry.entries.first { it.wire == wire } }

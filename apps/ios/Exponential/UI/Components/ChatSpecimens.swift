@@ -425,7 +425,6 @@ struct ChatHeaderSpecimens: View {
                 )
             } trailing: {
                 HeaderCircleButton(icon: AppIcons.voiceCall, label: "Call") {}
-                HeaderCircleButton(icon: AppIcons.uiAdd, label: "New conversation") {}
                 more
             }
         }

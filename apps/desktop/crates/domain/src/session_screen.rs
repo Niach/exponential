@@ -477,8 +477,8 @@ pub fn session_screen_menu_label(kind: &str, entry: SessionScreenMenuEntry) -> S
     }
 }
 
-/// #EXP-2109 (header-actions.json `headerMenu`): the `…` of a header that
-/// carries the + (an agent chat's New conversation).
+/// #EXP-2109 (header-actions.json `headerMenu`): the `…` of a header (an
+/// agent chat's; #EXP-2239: no + any more, New conversation stays).
 pub fn header_session_menu(entries: &[SessionScreenMenuEntry]) -> Vec<SessionScreenMenuEntry> {
     crate::header_actions::header_menu_by(entries, |entry| match entry {
         SessionScreenMenuEntry::NewConversation => "newConversation",

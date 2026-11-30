@@ -77,4 +77,17 @@ class HeaderActionsTest {
             )
         }
     }
+
+    /** #EXP-2239: an agent chat has no +; its `…` keeps New conversation after Compact. */
+    @Test
+    fun anAgentChatsMenuKeepsNewConversation() {
+        for (form in listOf("phone", "wide")) {
+            val actions = strings(fixture.getValue("pages").jsonObject.getValue("agent-chat").jsonObject.getValue(form))
+            assertTrue(form, "add" !in actions)
+        }
+        val entries = SessionScreen.headerMenu(SessionScreen.Kind.Agent, member = true, settings = true, delete = false, linkIssue = true)
+        val compact = entries.indexOf(SessionScreen.MenuEntry.Compact)
+        assertTrue(compact >= 0)
+        assertEquals(SessionScreen.MenuEntry.NewConversation, entries[compact + 1])
+    }
 }

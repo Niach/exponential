@@ -63,12 +63,13 @@ fn constants() {
     assert_eq!(json!(h.menu_drops), f["menuDrops"]);
 }
 
-/// The session screen's menu entries carry the fixture's ids.
+/// #EXP-2239: an agent chat has no + any more, so its `…` keeps New
+/// conversation right after Compact.
 #[test]
-fn the_session_menu_drops_its_new_conversation() {
+fn the_session_menu_keeps_its_new_conversation() {
     use domain::session_screen::{header_session_menu, SessionScreenMenuEntry as E};
     assert_eq!(
         header_session_menu(&[E::LinkIssue, E::Separator, E::Compact, E::NewConversation, E::Separator, E::Settings]),
-        [E::LinkIssue, E::Separator, E::Compact, E::Separator, E::Settings]
+        [E::LinkIssue, E::Separator, E::Compact, E::NewConversation, E::Separator, E::Settings]
     );
 }
