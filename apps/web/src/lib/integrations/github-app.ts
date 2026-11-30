@@ -327,17 +327,21 @@ export async function verifyRepoAccessible(
   throw new Error(`GitHub repo probe failed (${res.status}) for ${repo}`)
 }
 
-// GitHub's authoritative default branch for a repo ("owner/name"), or null if
-// unknown (App not configured, not installed, repo gone). Used to override a
+// GitHub's authoritative default branch and visibility for a repo
+// ("owner/name"), or null if unknown (App not configured, not installed, repo
+// gone). #FEED-322: the visibility rides along (the same GET already returns
+// it) so the list heal keeps `repositories.private` in step with GitHub. Used to override a
 // stale/misseeded `repositories.defaultBranch` at token-mint time so the
 // launcher's `git worktree add … origin/<default>` can't fail on a wrong ref
 // (e.g. a row seeded `main` for a `master` repo).
 // NOTE: must authenticate with an **installation token**, not the App JWT —
 // GitHub only accepts the JWT on app-management endpoints, so a JWT-authed
 // `GET /repos/{repo}` always 401s and the heal silently no-ops.
+export type LiveRepoMeta = { defaultBranch: string; private: boolean }
+
 export async function resolveRepoDefaultBranch(
   repo: string
-): Promise<string | null> {
+): Promise<LiveRepoMeta | null> {
   if (!githubAppConfigured()) return null
   try {
     const token = await resolveRepoInstallationToken(repo)
@@ -346,8 +350,12 @@ export async function resolveRepoDefaultBranch(
       headers: githubApiHeaders(token),
     })
     if (!res.ok) return null
-    const data = (await res.json()) as { default_branch?: string }
-    return data.default_branch ?? null
+    const data = (await res.json()) as {
+      default_branch?: string
+      private?: boolean
+    }
+    if (!data.default_branch) return null
+    return { defaultBranch: data.default_branch, private: data.private === true }
   } catch {
     return null
   }
@@ -415,12 +423,18 @@ export function evictStaleEntries<T extends { at: number }>(
 // branch-diff cache's in-process-map style.
 const DEFAULT_BRANCH_TTL_MS = 5 * 60_000
 export const DEFAULT_BRANCH_CACHE_MAX = 500
-const defaultBranchCache = new Map<string, { at: number; value: string | null }>()
+const defaultBranchCache = new Map<string, { at: number; value: LiveRepoMeta | null }>()
+
+// #FEED-322: a `repository` webhook (privatized, renamed…) drops the entry so
+// the next list heal can't write the old visibility back from the cache.
+export function forgetRepoDefaultBranch(repo: string): void {
+  defaultBranchCache.delete(repo)
+}
 
 export async function resolveRepoDefaultBranchCached(
   repo: string,
   now: number = Date.now()
-): Promise<string | null> {
+): Promise<LiveRepoMeta | null> {
   const cached = defaultBranchCache.get(repo)
   if (cached && now - cached.at < DEFAULT_BRANCH_TTL_MS) return cached.value
   const value = await resolveRepoDefaultBranch(repo)

@@ -29,6 +29,15 @@ object SteerTestHooks {
     /** `ws://10.0.2.2:4002` — scheme, host and port only; null = dial as minted. */
     @Volatile
     var relayAuthority: String? = null
+
+    /**
+     * #FEED-327: CAPTURE-ONLY. The device-side of a session view's feed for
+     * the open-a-long-chat capture (androidTest `Feed327OpenDeviceTest`): a
+     * scripted join replay instead of eNet + the relay tunnel. Only that test
+     * sets it; null in every real run, nothing in the product writes it.
+     */
+    @Volatile
+    internal var transport: ((sessionId: String) -> SteerTransport)? = null
 }
 
 /**

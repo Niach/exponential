@@ -136,9 +136,8 @@ struct TeamsView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     if !teamState.teams.isEmpty {
+                        // #EXP-2230: flat edge-to-edge rows like the Chats list, no group fill.
                         TeamTreeList(teams: teamState.orderedTeams, onOpen: open)
-                            .padding(.vertical, 4)
-                            .glassSection()
                     }
                     ForEach(otherServers) { group in
                         VStack(spacing: 0) {
@@ -152,12 +151,9 @@ struct TeamsView: View {
                                 .accessibilityIdentifier("team-row-\(team.id)")
                             }
                         }
-                        .padding(.vertical, 4)
-                        .glassSection()
                     }
-                    if let emptyTeamId { empty(emptyTeamId) }
+                    if let emptyTeamId { empty(emptyTeamId).padding(.horizontal, 16) }
                 }
-                .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 16)
             }

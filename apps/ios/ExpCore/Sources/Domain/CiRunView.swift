@@ -484,6 +484,33 @@ public enum CiRunView {
         return node(ids.section, "Section", props: ["title": .string(copy.section)], children: children)
     }
 
+    /// #EXP-2175 (runner-settings.json `onboarding`): the device-setup
+    /// block's runner switches, one `Section` per row titled with the
+    /// device's label: the notice `Alert` when not null, then a `SettingsRow`
+    /// (`onboarding.label`, no description) holding the `Switch`. Its change
+    /// fires `RunnerEvents.enabled` with `{deviceId}` as context.
+    public static func runnerOnboardingTree(_ rows: [RunnerSettings.Onboarding.Row]) -> CardJSON {
+        stack("runner-onboarding", "vertical", "md", "stretch", rows.map { row in
+            let id = "runner-onboarding.\(row.deviceId)"
+            var children: [CardJSON] = []
+            if let key = row.notice, let n = RunnerSettings.notices[key] {
+                children.append(node("\(id).notice", "Alert", props: [
+                    "type": .string(n.type), "title": .string(n.title), "message": .string(n.message),
+                ]))
+            }
+            children.append(node(
+                "\(id).row", "SettingsRow",
+                props: ["label": .string(RunnerSettings.Onboarding.label)],
+                children: [
+                    node("\(id).switch", "Switch", props: [
+                        "label": .string(""), "name": .string("\(id).switch"), "checked": .bool(row.checked), "disabled": .bool(row.disabled),
+                    ], extra: on("change", RunnerEvents.enabled, context: ["deviceId": .string(row.deviceId)])),
+                ]
+            ))
+            return node(id, "Section", props: ["title": .string(row.title)], children: children)
+        })
+    }
+
     /// The settings a change event writes (nil = nothing changed / refused)
     /// and whether a label entry was refused.
     public static func runnerSettingsAfter(

@@ -795,7 +795,19 @@ private fun RunFaceContent(
     // #EXP-1998: read with the loaded window in ONE state (find in chat).
     val syncedWindow by viewModel.syncedWindow.collectAsStateWithLifecycle()
     val tailMessages = syncedWindow.messages
-    val feedLive = phase == AgentPhase.Live
+    // #FEED-327 (steer-enet.json TAIL LIVE): live for the synced tail only
+    // once a replay was committed: until then the feed is the painted tail.
+    val replayed by viewModel.replayed.collectAsStateWithLifecycle()
+    val feedLive = com.exponential.app.data.steer.steerTailLive(phase == AgentPhase.Live, replayed)
+    // #FEED-327 (OPEN WAIT): an empty feed draws nothing while the stored
+    // tail is still being read, at most `storedTailWaitMs` after the open.
+    val tailReading by viewModel.tailReading.collectAsStateWithLifecycle()
+    var openWaitOver by remember(viewModel) { mutableStateOf(false) }
+    LaunchedEffect(viewModel) {
+        kotlinx.coroutines.delay(com.exponential.app.data.steer.STEER_STORED_TAIL_WAIT_MS)
+        openWaitOver = true
+    }
+    val openWaits = tailReading && !openWaitOver
     // An EMPTY feed takes it only while the live transcript cannot be
     // loaded (#EXP-2138: the last dial said NO FEED, whatever the row): a
     // device still being dialled may hold it.
@@ -1146,8 +1158,12 @@ private fun RunFaceContent(
     val sessionCards by viewModel.sessionCards.collectAsStateWithLifecycle()
     // #NEW-146: the posted elicitation cards, drawn for their live frames.
     val elicitationCards by viewModel.elicitationCards.collectAsStateWithLifecycle()
-    val cardSlots = remember(feed, sessionCards) {
-        val anchors = AskDock.anchorSessionCards(AskDock.feedCalls(feed), sessionCards.map { it.first })
+    // #FEED-327 (ask-dock.json HELD CARDS): while older transcript can
+    // still load, an answered card with no call in the feed waits for the
+    // page that brings its call (never a pile above the transcript).
+    val olderTranscript = viewModel.hasOlderTranscript()
+    val cardSlots = remember(feed, sessionCards, olderTranscript) {
+        val anchors = AskDock.anchorSessionCards(AskDock.feedCalls(feed), sessionCards.map { it.first }, older = olderTranscript)
         SessionCardSlots(anchors, sessionCards.associate { it.first.id to it.second })
     }
     // S-3 (dock.json, ask-dock.json): a waiting plan or question is
@@ -1369,7 +1385,11 @@ private fun RunFaceContent(
             // EXP-893: the diff is the Changes face and Merge lives in the
             // header. An ended run's byline heads the feed as its first row
             // (so it scrolls with it), or sits above a placeholder.
-            if (bodyPlaceholder) {
+            if (bodyPlaceholder && openWaits) {
+                // #FEED-327 (OPEN WAIT): never the own bubbles alone before
+                // the stored tail paints the agent's rows beside them.
+                Spacer(Modifier.fillMaxWidth().weight(1f).testTag("transcript-open-wait"))
+            } else if (bodyPlaceholder) {
                 Spacer(Modifier.height(topInset))
                 // #EXP-1975 (find-in-chat.json): the placeholder's loaded
                 // rows = the sent inputs above it, then the own tail; find

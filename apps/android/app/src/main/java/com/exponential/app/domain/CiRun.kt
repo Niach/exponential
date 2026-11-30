@@ -192,7 +192,7 @@ object CiRun {
             "pending" -> if (jobs.any { it.first == DomainContract.prCheckStatusInProgress }) RunStatus.Running else RunStatus.Queued
             "success" -> RunStatus.Passed
             else -> {
-                val failing = jobs.filter { PrChecks.isFailing(check(it.first, it.second)) }
+                val failing = jobs.filter { stopped(it.first, it.second) }
                 if (failing.isNotEmpty() && failing.all { it.second == "cancelled" }) RunStatus.Cancelled else RunStatus.Failed
             }
         }
@@ -296,7 +296,12 @@ object CiRun {
         return Failure(Copy.FAILURE_TITLE.replace("{job}", jobCheck), line.removePrefix("Error: "))
     }
 
-    fun isFailing(job: Job): Boolean = PrChecks.isFailing(check(job.status, job.conclusion))
+    /** A red or cancelled job (#FEED-315: `cancelled` left the PR checks'
+     *  failing conclusions; a run's page still counts it here). */
+    private fun stopped(status: String, conclusion: String?): Boolean =
+        PrChecks.isFailing(check(status, conclusion)) || (status == "completed" && conclusion == "cancelled")
+
+    fun isFailing(job: Job): Boolean = stopped(job.status, job.conclusion)
 
     /** The selected job: the requested one, else the first failing, running, any. */
     fun defaultJob(jobs: List<Job>, requested: String?): String? {
@@ -598,6 +603,45 @@ object RunnerSettings {
         "ci-runner" !in caps -> Notice.Update
         else -> null
     }
+
+    /** #EXP-2175 runner-settings.json `onboarding.label`: the device-setup
+     *  block's switch. */
+    const val ONBOARDING_LABEL = "Run CI on this computer"
+
+    /** One device the onboarding switches read (`RunnerOnboardingDevice`). */
+    data class OnboardingDevice(
+        val id: String,
+        val label: String,
+        val kind: String?,
+        val platform: String?,
+        val caps: List<String>?,
+        /** `runner.enabled`; null = no runner yet. */
+        val runnerEnabled: Boolean?,
+    )
+
+    /** One switch row: {deviceId, title, notice, checked, disabled}. */
+    data class OnboardingRow(
+        val deviceId: String,
+        val title: String,
+        val notice: Notice?,
+        val checked: Boolean,
+        val disabled: Boolean,
+    )
+
+    /** #EXP-2175 (`runnerOnboardingRows`, replays `onboarding.cases`): one row
+     *  per desktop or server device; the notice is `unsupported` or `update`
+     *  (never `phone`); disabled = a notice while off. */
+    fun onboardingRows(devices: List<OnboardingDevice>): List<OnboardingRow> = devices
+        .filter { it.kind == "desktop" || it.kind == "server" }
+        .map { device ->
+            val notice = when {
+                unsupported(device.kind, device.platform) -> Notice.Unsupported
+                "ci-runner" in device.caps.orEmpty() -> null
+                else -> Notice.Update
+            }
+            val checked = device.runnerEnabled == true
+            OnboardingRow(device.id, device.label, notice, checked, disabled = notice != null && !checked)
+        }
 
     /** The OS label a runner always has. */
     fun osLabel(platform: String?): String? = when (platform) {

@@ -25,6 +25,25 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-11-30-long-chats-open-without-a-jump`,
+    date: `2026-11-30`,
+    title: `Long chats open on their newest messages`,
+    summary: `Opening a long chat no longer jumps to older answered plan cards and back, and answered cards no longer pile up at the top.`,
+    body: `- **No jump on open**: a long chat stays on its newest messages while its full transcript loads, even on a slow connection.
+- **Cards in place**: answered plan and question cards appear next to the step that posted them as older messages load, never stacked at the top.
+- **Whole conversation at once**: a chat no longer shows only your own messages for a moment before the agent's replies appear.`,
+  },
+  {
+    id: `2026-11-29-start-without-github`,
+    date: `2026-11-29`,
+    title: `Start without GitHub: host your code and run CI on it`,
+    summary: `Getting started now creates a repository hosted on Exponential, pushes your code to it and runs CI on your own computer. GitHub is optional.`,
+    body: `- **Create a repository**: Getting started's second step creates a repository hosted on Exponential. Connecting GitHub moves to the end and is optional.
+- **Push your code**: \`exponential repo add <team>/<name>\` adds the remote in your project's folder (\`--create\` creates the repository), then \`git push\`.
+- **Run CI on this computer**: adding a device offers the switch on Linux desktops and servers.
+- **See CI pass**: a chat on a hosted repository without CI proposes a starter pipeline in its pull request.`,
+  },
+  {
     id: `2026-11-29-github-sync`,
     date: `2026-11-29`,
     title: `Sync hosted repositories with GitHub`,

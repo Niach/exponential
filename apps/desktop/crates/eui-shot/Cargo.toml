@@ -16,6 +16,8 @@ path = "src/bin/exponential-shot.rs"
 [dependencies]
 eui-core = { path = "../eui-core" }
 eui-gpui = { path = "../eui-gpui" }
+# #FEED-325: the IDE's LiveDot + IconDisc painters, so the picture draws them.
+app-painters = { path = "../app-painters" }
 # The headless app context, its offscreen renderer and the platform's real
 # text system only exist under `test-support`: THIS binary links them, the
 # app and the CLI never do.

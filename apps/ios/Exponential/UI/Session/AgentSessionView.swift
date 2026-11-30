@@ -803,6 +803,18 @@ struct AgentSessionView: View {
     /// header pick always reaches an answerable card.
     @ViewBuilder
     private func noFeedBody(_ placeholder: NoFeedPlaceholder, model: AgentSessionModel) -> some View {
+        // #FEED-327 OPEN WAIT (steer-enet.json): while this install's stored
+        // tail is still being read (at most `storedTailWaitMs`), nothing
+        // draws: never the own bubbles alone before the agent's rows.
+        if model.openWaiting {
+            Color.clear
+        } else {
+            noFeedContent(placeholder, model: model)
+        }
+    }
+
+    @ViewBuilder
+    private func noFeedContent(_ placeholder: NoFeedPlaceholder, model: AgentSessionModel) -> some View {
         let waitingIds = sessionCards.filter(\.waiting).map(\.id)
         // Android 0.14.134 (steer-enet.json SENT INPUTS): what was sent shows
         // at once above the placeholder's copy, until the feed lands.
@@ -1132,8 +1144,12 @@ struct AgentSessionView: View {
                             // session card draws inline after the call that
                             // posted it (paired per kind), the ones older than
                             // the window up top (web `renderToolCards`).
+                            // #FEED-327 HELD CARDS: while older transcript
+                            // can still load, a card whose call is on a page
+                            // not loaded yet is `held` (not drawn), never
+                            // piled at the head.
                             let toolCardAnchors = AskDock.anchorSessionCards(
-                                model.feedCalls, cards: sessionCards
+                                model.feedCalls, cards: sessionCards, older: model.canLoadEarlier
                             )
                             inlineToolCards(toolCardAnchors.unanchored, model: model)
                             // #EXP-1736 (transcript-grouping.json): who sent
@@ -1828,7 +1844,8 @@ struct AgentSessionView: View {
     /// synced rows + `fromStart` (the window holds the feed's first row)
     /// go to the grouping, which reads the first prompt as the origin's.
     private func feedGrouping(
-        _ entries: [TranscriptEntry], anchors: (anchors: [Int: [String]], unanchored: [String], tail: [String]),
+        _ entries: [TranscriptEntry],
+        anchors: (anchors: [Int: [String]], unanchored: [String], tail: [String], held: [String]),
         model: AgentSessionModel
     ) -> FeedGrouping {
         let viewerId = deps.auth.userId
@@ -2137,7 +2154,7 @@ struct AgentSessionView: View {
         guard agentTab == nil, toolAsks.contains(where: { $0.id == id }) || surfaceRows[id] != nil else {
             return false
         }
-        let placed = AskDock.anchorSessionCards(model.feedCalls, cards: sessionCards)
+        let placed = AskDock.anchorSessionCards(model.feedCalls, cards: sessionCards, older: model.canLoadEarlier)
         if placed.unanchored.contains(id) || placed.tail.contains(id) { return true }
         return model.transcript.contains { entry in
             Self.rowItemIds(entry.row).contains { placed.anchors[$0]?.contains(id) == true }

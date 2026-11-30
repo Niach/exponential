@@ -696,6 +696,12 @@ class AgentSessionViewModel @AssistedInject constructor(
 
     val activity: StateFlow<ActivityFeedState> = connection.activity
 
+    /** #FEED-327 (steer-enet.json TAIL LIVE): a replay was committed onto the feed. */
+    val replayed: StateFlow<Boolean> = connection.replayed
+
+    /** #FEED-327 (steer-enet.json OPEN WAIT): the stored tail is still being read. */
+    val tailReading: StateFlow<Boolean> = connection.tailReading
+
     /**
      * EXP-1521: the composer's slice of [activity]. A working agent re-sends
      * its `turn` slot every couple of seconds (the clock, the tokens,
@@ -1882,6 +1888,9 @@ class AgentSessionViewModel @AssistedInject constructor(
     /** EXP-783: whether the DEVICE still holds transcript below the oldest row
      *  this client has, and the ask that fetches the next page of it. */
     fun canLoadEarlier(): Boolean = connection.canLoadEarlier()
+
+    /** #FEED-327: [SteerConnection.hasOlderTranscript]. */
+    fun hasOlderTranscript(): Boolean = connection.hasOlderTranscript()
 
     fun loadEarlier() {
         connection.loadEarlier()

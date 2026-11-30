@@ -1441,6 +1441,11 @@ export const sessionsRouter = router({
         if (session.blocked?.kind === `unclaimed` && session.startedAt && session.status !== `queued`) {
           await clearBlockedInTx(tx, [session.id], `unclaimed`)
         }
+        // #FEED-319 (watchdog.json OFFLINE INPUT): an offline-input flag (not
+        // mid-turn): its device is back and took the input in.
+        if (session.blocked?.kind === `device_offline` && session.blocked.resume !== true && session.startedAt && session.status !== `queued`) {
+          await clearBlockedInTx(tx, [session.id], `device_offline`)
+        }
         return { txid }
       })
     }),

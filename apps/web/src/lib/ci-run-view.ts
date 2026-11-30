@@ -22,9 +22,11 @@ import {
   ciSteps,
   normalizeRunnerLabel,
   runnerNotice,
+  RUNNER_ONBOARDING_LABEL,
   runnerOsLabel,
   runnerUnsupported,
   type CiJobRow,
+  type RunnerOnboardingRow,
   type RunnerRecentRow,
   type CiStepLike,
   type RunnerClient,
@@ -374,6 +376,63 @@ export const RUNNER_EVENTS = {
   pause: `runner-pause`,
 } as const
 
+/** The enabled row: the section's, and (#EXP-2175) the device-setup
+ *  block's per device. Its change event carries `{checked}`. */
+function runnerSwitchRow(
+  rowId: string,
+  switchId: string,
+  label: string,
+  description: string | undefined,
+  checked: boolean,
+  disabled: boolean,
+  event: { name: string; context?: Record<string, unknown> } = { name: RUNNER_EVENTS.enabled }
+): NestedNode {
+  return {
+    id: rowId,
+    component: `SettingsRow`,
+    props: description === undefined ? { label } : { label, description },
+    children: [
+      {
+        id: switchId,
+        component: `Switch`,
+        props: { label: ``, name: switchId, checked, disabled },
+        on: { change: { event } },
+      },
+    ],
+  }
+}
+
+/** #EXP-2175 (runner-settings.json `onboarding`): the device-setup block's
+ *  runner switches, a Section per own device. The change event's context
+ *  names the device (`deviceId`). */
+export function runnerOnboardingTree(rows: readonly RunnerOnboardingRow[]): NestedNode {
+  const copy = RUNNER_SETTINGS_COPY
+  return {
+    id: `runner-onboarding`,
+    component: `Stack`,
+    props: { gap: `md` },
+    children: rows.map((row, index) => {
+      const children: NestedNode[] = []
+      if (row.notice) {
+        const n = copy.notice[row.notice]
+        children.push({ id: `runner-onboarding-notice-${index}`, component: `Alert`, props: { type: n.type, title: n.title, message: n.message } })
+      }
+      children.push(
+        runnerSwitchRow(
+          `runner-onboarding-row-${index}`,
+          `runner-onboarding-switch-${index}`,
+          RUNNER_ONBOARDING_LABEL,
+          undefined,
+          row.checked,
+          row.disabled,
+          { name: RUNNER_EVENTS.enabled, context: { deviceId: row.deviceId } }
+        )
+      )
+      return { id: `runner-onboarding-${index}`, component: `Section`, props: { title: row.title }, children }
+    }),
+  }
+}
+
 /** The section (runner-settings.json LAYOUT). */
 export function runnerSectionTree(input: {
   client: RunnerClient
@@ -396,19 +455,9 @@ export function runnerSectionTree(input: {
     const n = copy.notice[notice]
     children.push({ id: `runner-notice`, component: `Alert`, props: { type: n.type, title: n.title, message: n.message } })
   }
-  children.push({
-    id: `runner-enabled-row`,
-    component: `SettingsRow`,
-    props: { label: copy.enabled.label, description: copy.enabled.description },
-    children: [
-      {
-        id: ids.switch,
-        component: `Switch`,
-        props: { label: ``, name: ids.switch, checked: input.settings.enabled, disabled: switchDisabled },
-        on: { change: { event: { name: RUNNER_EVENTS.enabled } } },
-      },
-    ],
-  })
+  children.push(
+    runnerSwitchRow(`runner-enabled-row`, ids.switch, copy.enabled.label, copy.enabled.description, input.settings.enabled, switchDisabled)
+  )
   if (input.settings.enabled) {
     children.push({
       id: ids.labels,

@@ -191,6 +191,9 @@ object AskDock {
         val after: Map<Long, List<String>>,
         val unanchored: List<String>,
         val tail: List<String> = emptyList(),
+        /** #FEED-327 (ask-dock.json HELD CARDS): no-longer-waiting cards
+         *  with no call while older transcript can still load: not drawn. */
+        val held: List<String> = emptyList(),
     )
 
     /** S-3: THE call that posts every kind now (`exponential_show`). */
@@ -208,7 +211,7 @@ object AskDock {
     /** #FEED-231: the call naming the card (the newest; a named call never
      *  joins the count pool), else legacy calls of the card's kind, then the
      *  shared `show` calls (S-3), counting only calls with no card id. */
-    fun anchorSessionCards(calls: List<FeedCall>, cards: List<SessionCard>): Anchors {
+    fun anchorSessionCards(calls: List<FeedCall>, cards: List<SessionCard>, older: Boolean = false): Anchors {
         val byRow = HashMap<String, MutableList<Long>>()
         val named = HashMap<String, Long>()
         for (call in calls) {
@@ -232,15 +235,17 @@ object AskDock {
         val after = LinkedHashMap<Long, MutableList<String>>()
         val unanchored = ArrayList<String>()
         val tail = ArrayList<String>()
+        val held = ArrayList<String>()
         for (card in cards.asReversed()) {
             val call = named[card.id] ?: take(card.kind.postingCall) ?: take(SHOW_CARD_CALL)
             when {
                 call != null -> after.getOrPut(call) { mutableListOf() }.add(0, card.id)
                 card.waiting -> tail.add(0, card.id)
+                older -> held.add(0, card.id)
                 else -> unanchored.add(0, card.id)
             }
         }
-        return Anchors(after, unanchored, tail)
+        return Anchors(after, unanchored, tail, held)
     }
 
     /** The feed's tool calls, as [anchorSessionCards] reads them. */

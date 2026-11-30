@@ -331,6 +331,36 @@ class CiRunTest {
     }
 
     @Test
+    fun `runnerOnboardingRows replays every onboarding case`() {
+        val onboarding = runner.obj("onboarding")
+        assertEquals(onboarding.str("label"), RunnerSettings.ONBOARDING_LABEL)
+        val cases = onboarding.getValue("cases").jsonArray.map { it.jsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val devices = case.getValue("devices").jsonArray.map { it.jsonObject }.map { d ->
+                RunnerSettings.OnboardingDevice(
+                    id = d.str("id")!!,
+                    label = d.str("label")!!,
+                    kind = d.str("kind"),
+                    platform = d.str("platform"),
+                    caps = (d["caps"] as? kotlinx.serialization.json.JsonArray)?.map { it.jsonPrimitive.content },
+                    runnerEnabled = (d["runner"] as? JsonObject)?.get("enabled")?.jsonPrimitive?.boolean,
+                )
+            }
+            val want = case.getValue("expected").jsonArray.map { it.jsonObject }.map { e ->
+                RunnerSettings.OnboardingRow(
+                    deviceId = e.str("deviceId")!!,
+                    title = e.str("title")!!,
+                    notice = e.str("notice")?.let { wire -> RunnerSettings.Notice.entries.first { it.wire == wire } },
+                    checked = e.getValue("checked").jsonPrimitive.boolean,
+                    disabled = e.getValue("disabled").jsonPrimitive.boolean,
+                )
+            }
+            assertEquals(case.str("name"), want, RunnerSettings.onboardingRows(devices))
+        }
+    }
+
+    @Test
     fun `every unsupported case matches the fixture`() {
         for (case in runner.cases("unsupported")) {
             assertEquals(

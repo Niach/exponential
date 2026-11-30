@@ -655,6 +655,11 @@ pub(crate) struct SteerSessionView {
     /// every buffered event; the [`REPLAY_MAX`] cap deliberately does not —
     /// a replay that keeps trickling must still commit.
     staging_started: Option<Instant>,
+    /// #FEED-327 (steer-enet.json JOIN REPLAY COMMIT): a join was answered
+    /// (`Connected(true)`) and its replay's `activity_reset` is still to come:
+    /// that reset stages a JOIN replay, which commits only at its marker or a
+    /// keepalive, never on the quiet window or the cap.
+    join_pending: bool,
     /// Bumped whenever a compaction opens; a [`COMPACTION_TIMEOUT`] backstop
     /// that finds its generation superseded exits without clearing.
     compaction_generation: u64,
@@ -970,6 +975,11 @@ pub(crate) struct SteerSessionView {
     /// (not ended) session the relay has no room for yet: an idle run on
     /// this machine shows its transcript, never an endless "starting".
     journal_seeded: bool,
+    /// #FEED-327 (steer-enet.json OPEN WAIT): when this install's stored tail
+    /// read (the journal or the chat store) went out, while it is out: an
+    /// EMPTY view draws nothing below its header until it answers, at most
+    /// [`steer::enet_steer::STORED_TAIL_WAIT`] (never own bubbles alone).
+    tail_read_since: Option<Instant>,
     /// EXP-1259 (DEV-ONLY, `EXP_DEV_SCROLL_TO=script-card`): the transcript
     /// row the first Script card sat at when the list was last parked on it.
     dev_scrolled_to: Option<usize>,
@@ -1169,6 +1179,7 @@ impl SteerSessionView {
             staging_armed: false,
             staging_last_event: Instant::now(),
             staging_started: None,
+            join_pending: false,
             compaction_generation: 0,
             last_activity: std::time::Instant::now(),
             input,
@@ -1275,6 +1286,7 @@ impl SteerSessionView {
             replies: None,
             working: false,
             journal_seeded: false,
+            tail_read_since: None,
             dev_scrolled_to: None,
             dev_centred: false,
             chips: None,
@@ -1431,6 +1443,7 @@ impl SteerSessionView {
         };
         // The device id is asked for only with a row: no row, no store.
         if may_seed_from_journal(&row, &crate::queries::own_device_id(cx)) {
+            self.note_tail_read(cx);
             self.read_journal(cx);
             return;
         }
@@ -1438,6 +1451,7 @@ impl SteerSessionView {
             self.seed_stream_slots(cx);
             return;
         };
+        self.note_tail_read(cx);
         let session_id = self.session_id.clone();
         let read = cx.background_spawn(async move {
             let started = Instant::now();
@@ -1468,9 +1482,30 @@ impl SteerSessionView {
         .detach();
     }
 
+    /// #FEED-327 (OPEN WAIT): the stored tail read is out; a frame after
+    /// [`steer::enet_steer::STORED_TAIL_WAIT`] stops holding the view.
+    fn note_tail_read(&mut self, cx: &mut gpui::Context<Self>) {
+        self.tail_read_since = Some(Instant::now());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(steer::enet_steer::STORED_TAIL_WAIT).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    }
+
+    /// #FEED-327 (steer-enet.json OPEN WAIT, `openWaitCases`): an empty
+    /// view still waiting for its stored tail draws nothing yet.
+    fn open_waits(&self) -> bool {
+        let waited = self.tail_read_since.map(|since| since.elapsed());
+        steer::enet_steer::open_waits(waited.is_some(), waited.unwrap_or_default())
+    }
+
     /// The journal's answer: too late if the room's replay or a followed
     /// engine got here first (a relay view's seed).
     fn apply_journal_read(&mut self, read: Option<JournalTail>, cx: &mut gpui::Context<Self>) {
+        if self.tail_read_since.take().is_some() {
+            cx.notify();
+        }
         let seed = matches!(self.source, FeedSource::Remote { .. });
         if !self.feed.is_empty() || self.feed.is_staging() || !(seed || matches!(self.source, FeedSource::Journal { .. })) {
             return;
@@ -2963,6 +2998,11 @@ impl SteerSessionView {
     }
 
     #[cfg(test)]
+    pub(crate) fn feed_for_test(&self) -> &SteerFeed {
+        &self.feed
+    }
+
+    #[cfg(test)]
     pub(crate) fn apply_events_for_test(&mut self, events: Vec<ViewerEvent>, cx: &mut gpui::Context<Self>) {
         self.apply_events(events, cx);
     }
@@ -3008,6 +3048,7 @@ impl SteerSessionView {
             ViewerEvent::Phase(phase) => self.note_phase(phase),
             ViewerEvent::Connected(connected) => {
                 self.connected = connected;
+                self.join_pending = connected;
                 if !connected {
                     if self.feed.is_staging() {
                         // A partial replay of a room we are no longer joined to.
@@ -3033,7 +3074,11 @@ impl SteerSessionView {
                 // (and the room pages its history from here on).
                 self.journal_seeded = false;
                 self.local_history = None;
-                self.feed.apply_reset();
+                if std::mem::take(&mut self.join_pending) {
+                    self.feed.apply_join_reset();
+                } else {
+                    self.feed.apply_reset();
+                }
                 self.staging_started = Some(Instant::now());
                 self.arm_staging_swap(cx);
             }
@@ -3077,7 +3122,9 @@ impl SteerSessionView {
                 if self.feed.is_staging() {
                     // Re-minted ids: see the `Synced` arm above.
                     self.edit_memo.clear();
-                    self.feed.force_swap();
+                    if self.feed.commit_on(steer::enet_steer::ReplayTrigger::Keepalive) {
+                        self.replayed = true;
+                    }
                 }
             }
             ViewerEvent::LocalMessage(text) => {
@@ -3343,12 +3390,23 @@ impl SteerSessionView {
                 let capped = this
                     .staging_started
                     .is_some_and(|started| started.elapsed() >= REPLAY_MAX);
-                if this.staging_last_event.elapsed() >= REPLAY_QUIET || capped {
+                let trigger = if capped {
+                    Some(steer::enet_steer::ReplayTrigger::Cap)
+                } else if this.staging_last_event.elapsed() >= REPLAY_QUIET {
+                    Some(steer::enet_steer::ReplayTrigger::Quiet)
+                } else {
+                    None
+                };
+                // #FEED-327: a JOIN replay waits for its marker (or a
+                // keepalive) whatever its pauses: the painted tail stays.
+                let kind = this.feed.staging_kind();
+                let trigger = trigger.filter(|&trigger| kind.is_some_and(|kind| steer::enet_steer::replay_commits(kind, trigger)));
+                if let Some(trigger) = trigger {
                     let was_compacting = this.feed.compacting().is_some();
                     let pulse = feed_pulse(&this.feed);
                     // Re-minted ids: see the `ViewerEvent::Synced` arm.
                     this.edit_memo.clear();
-                    this.feed.force_swap();
+                    this.feed.commit_on(trigger);
                     this.replayed = true;
                     this.refresh_derived();
                     this.note_feed_moved(pulse);
@@ -4223,7 +4281,12 @@ impl SteerSessionView {
                 _ => None,
             })
             .collect();
-        let (anchors, head, open) = crate::surface_card::anchor_cards(&calls, &self.conv_cards);
+        // #FEED-327 HELD CARDS: while older transcript can still load (rows
+        // above the window, or a page the device still holds), a decided
+        // card whose call is not loaded is not drawn: the page bringing its
+        // call draws it in place, never in a pile above the first row.
+        let older = self.window_start() > 0 || (self.history_truncated && !self.history_exhausted);
+        let (anchors, head, open) = crate::surface_card::anchor_cards(&calls, &self.conv_cards, older);
         self.conv_anchors = anchors;
         self.conv_unanchored = head;
         self.conv_open = open;
@@ -6228,6 +6291,12 @@ impl SteerSessionView {
         let muted = cx.theme().muted_foreground;
         // #FEED-260 (SYNCED TAIL): an empty feed whose synced tail holds an
         // agent line is a transcript, never the placeholder.
+        // #FEED-327 (steer-enet.json OPEN WAIT): while this install's stored
+        // tail is still being read, an empty view draws nothing (no
+        // placeholder, no sent inputs, no own tail): never own bubbles alone.
+        if self.feed.is_empty() && self.synced_tail.is_empty() && self.open_waits() {
+            return div().size_full().into_any_element();
+        }
         if self.feed.is_empty() && self.synced_tail.is_empty() {
             // S-3: no paused body; #EXP-1703: the away state below.
             let host_away = self.host_away(cx);
@@ -6736,7 +6805,11 @@ impl SteerSessionView {
     /// opened as every synced message is); none while live, none on a
     /// subagent's tab. Re-read when the rows or the feed moved.
     fn refresh_synced_tail(&mut self, main: bool, cx: &mut gpui::Context<Self>) {
-        let live = self.phase == ViewerPhase::Live;
+        // #FEED-327 (steer-enet.json TAIL LIVE): a remote feed turns live at
+        // its join's `activity_reset`, but until that replay COMMITS the
+        // visible feed is still the painted tail, which keeps its synced tail.
+        let committed = self.replayed || !matches!(self.source, FeedSource::Remote { .. });
+        let live = steer::enet_steer::tail_live(self.phase == ViewerPhase::Live, committed);
         if !main || live {
             self.synced_tail.clear();
             self.synced_tail_all.clear();

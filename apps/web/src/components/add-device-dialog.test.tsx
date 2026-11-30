@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => {
   return { device, createInstallToken: vi.fn() }
 })
 
+// #EXP-2175: the runner switches read the synced devices (tested pure in
+// packages/domain-contract ci-run.test.ts).
+vi.mock(`@/components/ci/runner-section`, () => ({ RunnerOnboarding: () => null }))
 vi.mock(`@/lib/auth/client`, () => ({ authClient: { device: mocks.device } }))
 vi.mock(`@/lib/trpc-client`, () => ({
   trpc: { devices: { createInstallToken: { mutate: mocks.createInstallToken } } },

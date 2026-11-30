@@ -119,7 +119,7 @@ export async function loadGuardDefaultBranches(
   try {
     // Lazy: keeps this module a leaf the routers load cheaply.
     const { resolveRepoDefaultBranchCached } = await import(`@/lib/integrations/github-app`)
-    const defaultBranch = await resolveRepoDefaultBranchCached(opts.repoFullName)
+    const defaultBranch = (await resolveRepoDefaultBranchCached(opts.repoFullName))?.defaultBranch
     return defaultBranch
       ? { defaultBranch, defaultBranchOverride: null, boardDefaultBranches: [] }
       : null

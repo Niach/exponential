@@ -491,6 +491,23 @@ function githubState(job: Pick<CiJob, `status` | `conclusion`>): `pending` | `su
   return job.conclusion === `startup_failure` ? `error` : `failure`
 }
 
+/** Drops the `pipeline` check of `run`'s pipeline at its commit (commit and
+ *  PR rows); true = one was there. */
+async function clearPipelineCheck(run: Pick<CiRun, `repositoryId` | `sha` | `name` | `pullRequestId`>): Promise<boolean> {
+  const name = pipelineCheckName(run.name)
+  const commit = await db
+    .delete(commitChecks)
+    .where(and(eq(commitChecks.repositoryId, run.repositoryId), eq(commitChecks.sha, run.sha), eq(commitChecks.name, name)))
+    .returning({ id: commitChecks.id })
+  const pr = run.pullRequestId
+    ? await db
+        .delete(pullRequestChecks)
+        .where(and(eq(pullRequestChecks.pullRequestId, run.pullRequestId), eq(pullRequestChecks.headSha, run.sha), eq(pullRequestChecks.name, name)))
+        .returning({ id: pullRequestChecks.id })
+    : []
+  return commit.length + pr.length > 0
+}
+
 /** Write the run's jobs (`jobIds`, or every one) as check rows: per commit,
  *  on its PR, and as GitHub statuses when the repo asked for that. */
 export async function reportRun(runId: string, which: { all: true } | { jobIds: readonly string[] }): Promise<void> {
@@ -514,7 +531,11 @@ export async function reportRun(runId: string, which: { all: true } | { jobIds: 
       detailsUrl: ciRunUrl(team.slug, run.id),
     })
   }
-  if (inputs.length === 0) return
+  // A run that planned proves the pipeline reads at this commit: an earlier
+  // run's `pipeline` failure there (a read that timed out, no runner online)
+  // no longer stands, or a green re-run would leave its PR failing.
+  const cleared = `all` in which && !run.error && (await clearPipelineCheck(run))
+  if (inputs.length === 0 && !cleared) return
 
   for (const check of inputs) {
     await writeCommitCheck({ repoFullName: repo.fullName, sha: run.sha, check }).catch((err) =>

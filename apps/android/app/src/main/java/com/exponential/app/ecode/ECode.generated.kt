@@ -222,7 +222,7 @@ object ECode {
     fun isLive(state: PrState): Boolean = state in setOf(PrState.OPEN, PrState.DRAFT)
 
     /** Does this conclusion turn a check red? */
-    fun isFailing(conclusion: CheckConclusion): Boolean = conclusion in setOf(CheckConclusion.FAILURE, CheckConclusion.CANCELLED, CheckConclusion.TIMED_OUT, CheckConclusion.ACTION_REQUIRED, CheckConclusion.STARTUP_FAILURE)
+    fun isFailing(conclusion: CheckConclusion): Boolean = conclusion in setOf(CheckConclusion.FAILURE, CheckConclusion.TIMED_OUT, CheckConclusion.ACTION_REQUIRED, CheckConclusion.STARTUP_FAILURE)
 
     /** May a job that `needs` a check with this conclusion start? */
     fun satisfiesNeeds(conclusion: CheckConclusion): Boolean = conclusion in setOf(CheckConclusion.SUCCESS, CheckConclusion.NEUTRAL, CheckConclusion.SKIPPED)

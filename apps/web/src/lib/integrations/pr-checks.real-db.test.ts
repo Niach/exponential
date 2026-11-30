@@ -49,7 +49,7 @@ if (!ready.ok) console.info(`[pr-checks.real-db] skipped: ${ready.reason}`)
 
 const { sendSession } = await import(`@/lib/sessions/send`)
 const { recordPullRequestOpened } = await import(`@/lib/integrations/pr-sync`)
-const { writePullRequestChecks, flagQueuedChecks, sweepUnsettledChecks, resetPrChecksForTests } = await import(`@/lib/integrations/pr-checks`)
+const { writePullRequestChecks, flagQueuedChecks, sweepUnsettledChecks, resetPrChecksForTests, recordGithubPullRequestHead, repairPullRequestChecks } = await import(`@/lib/integrations/pr-checks`)
 const { pullRequestChecks, pullRequests } = await import(`@/db/schema`)
 
 const id8 = () => crypto.randomUUID().slice(0, 8)
@@ -109,7 +109,7 @@ async function chatWithPr() {
     issueIds: [],
     actorUserId: owner,
   })
-  return { owner, chat, child, prId: pullRequest.id }
+  return { owner, chat, child, prId: pullRequest.id, fullName }
 }
 
 const ciLines = (sessionId: string) =>
@@ -234,6 +234,49 @@ describe.skipIf(!ready.ok)(`EXP-1610: CI checks`, () => {
     ]
     await sweepUnsettledChecks(new Date(Date.now() + 7 * 60 * 60_000))
     expect(await stateOf(w.prId)).toBe(`pending`)
+  })
+
+  // #FEED-315: #3535 sat `failing` for 4 h on runs of its previous head
+  // (cancelled by the push, a workflow_dispatch on the branch) while its
+  // head was green on GitHub.
+  it(`#FEED-315: rows are the head's: an older head's later run is dropped, cancelled is pending`, async () => {
+    const w = await chatWithPr()
+    expect(await recordGithubPullRequestHead({ repoFullName: w.fullName, number: 7, headSha: `new1` })).toEqual([w.prId])
+    await writePullRequestChecks({ pullRequestId: w.prId, headSha: `new1`, checks: [run(`gate`, `completed`, `success`, 0)] })
+    expect(await stateOf(w.prId)).toBe(`success`)
+    // The old head's cancelled and dispatched runs, matched by branch, start LATER.
+    const stale = await writePullRequestChecks({ pullRequestId: w.prId, headSha: `old1`, checks: [run(`gate`, `completed`, `cancelled`, 20), run(`release`, `completed`, `failure`, 21)] })
+    expect(stale?.applied).toBe(false)
+    expect(await stateOf(w.prId)).toBe(`success`)
+    const rows = await db.select().from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, w.prId))
+    expect(rows.map((row) => [row.name, row.headSha])).toEqual([[`gate`, `new1`]])
+    // A cancelled check at the head waits for its re-run: never red.
+    await writePullRequestChecks({ pullRequestId: w.prId, headSha: `new1`, checks: [run(`gate`, `completed`, `cancelled`, 30)] })
+    expect(await stateOf(w.prId)).toBe(`pending`)
+    // GitHub naming the head moves it.
+    await writePullRequestChecks({ pullRequestId: w.prId, headSha: `new2`, prHeadSha: `new2`, checks: [run(`gate`, `in_progress`, null, 40)] })
+    const [pr] = await db.select({ headSha: pullRequests.headSha }).from(pullRequests).where(eq(pullRequests.id, w.prId))
+    expect(pr!.headSha).toBe(`new2`)
+  })
+
+  it(`#FEED-315: a superseded suite repairs at the head branch; the sweep re-reads red rows of another commit`, async () => {
+    resetPrChecksForTests()
+    const w = await chatWithPr()
+    await writePullRequestChecks({ pullRequestId: w.prId, headSha: `r1`, checks: [run(`gate`, `completed`, `failure`)] })
+    // The push's synchronize was lost; only the head moved.
+    await recordGithubPullRequestHead({ repoFullName: w.fullName, number: 7, headSha: `r2` })
+    githubRuns.reads = []
+    githubRuns.runs = [
+      { name: `gate`, status: `completed`, conclusion: `success`, head_sha: `r2`, started_at: at(0).toISOString(), completed_at: at(3).toISOString() },
+    ]
+    expect(await sweepUnsettledChecks(new Date())).toBeGreaterThanOrEqual(1)
+    expect(await stateOf(w.prId)).toBe(`success`)
+    // A late suite of the old commit reads the head branch, never `r1`.
+    resetPrChecksForTests()
+    githubRuns.reads = []
+    await repairPullRequestChecks(w.prId, Date.now(), { headSha: `r1` })
+    expect(githubRuns.reads.some((path) => path.includes(`/commits/r1/`))).toBe(false)
+    expect(await stateOf(w.prId)).toBe(`success`)
   })
 
   it(`a check queued past the limit is flagged once`, async () => {

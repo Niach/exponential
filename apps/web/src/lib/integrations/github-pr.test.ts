@@ -9,6 +9,7 @@ import {
   type GitHubFetch,
   listOpenPullsByBase,
   retargetPullRequest,
+  setPullRequestDraft,
   unstack,
   updatePullRequest,
   GitHubMergeError,
@@ -469,5 +470,29 @@ describe(`deleteBranch (NEW-5)`, () => {
   it(`throws on anything else`, async () => {
     const fetchImpl = (async () => jsonResponse(403, { message: `Resource not accessible by integration` })) as unknown as GitHubFetch
     await expect(deleteBranch({ repo: `o/r`, branch: `exp/EXP-42`, token: `tok`, fetchImpl })).rejects.toThrow(/403/)
+  })
+})
+
+describe(`setPullRequestDraft (#FEED-314)`, () => {
+  const generic = { errors: [{ message: `Something went wrong while executing your query. Please include \`ABC\` when reporting this issue.` }] }
+  const read = jsonResponse(200, { node_id: `PR_1`, draft: false })
+
+  it(`retries GitHub's generic GraphQL failure once`, async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(read)
+      .mockResolvedValueOnce(jsonResponse(200, generic))
+      .mockResolvedValueOnce(jsonResponse(200, { data: {} }))
+    await setPullRequestDraft({ repo: `o/r`, prNumber: 7, draft: true, token: `tok`, fetchImpl: fetchImpl as unknown as GitHubFetch })
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
+  })
+
+  it(`a second failure names the merge train's hold`, async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(read)
+      .mockResolvedValue(jsonResponse(200, generic))
+    await expect(
+      setPullRequestDraft({ repo: `o/r`, prNumber: 7, draft: true, token: `tok`, fetchImpl: fetchImpl as unknown as GitHubFetch })
+    ).rejects.toThrow(/Something went wrong.*put it on hold: pr update \{hold: true\}/)
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
   })
 })

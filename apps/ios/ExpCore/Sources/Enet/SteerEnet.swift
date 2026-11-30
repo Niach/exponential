@@ -29,6 +29,35 @@ public enum SteerEnet {
     /// sessions whose tails stay, and how long an unopened one is kept.
     public static let storedTailMaxSessions = 100
     public static let storedTailMaxAgeDays = 30
+    /// #FEED-327 OPEN WAIT: how long an empty view waits for this install's
+    /// stored tail.
+    public static let storedTailWaitMs = 300
+
+    /// #FEED-327 JOIN REPLAY COMMIT: which replay a staging window holds.
+    /// `join` = the first `activity_reset` after this viewer's `join`.
+    public enum Replay: String, Sendable { case join, republish }
+    /// What ends a staging window.
+    public enum ReplayTrigger: String, Sendable { case marker, keepalive, quiet, cap }
+
+    /// `steerReplayCommits`: the join's replay commits only at its marker
+    /// (or a keepalive, sent once its replay is out); a republish on any
+    /// trigger.
+    public static func replayCommits(replay: Replay, trigger: ReplayTrigger) -> Bool {
+        if replay == .republish { return true }
+        return trigger == .marker || trigger == .keepalive
+    }
+
+    /// `steerTailLive` (TAIL LIVE): the feed counts as live for the SYNCED
+    /// TAIL only once a replay was committed onto it.
+    public static func tailLive(live: Bool, replayed: Bool) -> Bool {
+        live && replayed
+    }
+
+    /// `steerOpenWaits` (OPEN WAIT): an empty view draws nothing while the
+    /// stored tail is still being read, at most `storedTailWaitMs`.
+    public static func openWaits(tailReading: Bool, waitedMs: Int) -> Bool {
+        tailReading && waitedMs < storedTailWaitMs
+    }
 
     /// One parsed envelope; every frame as its own JSON text (what the steer
     /// model's reducer reads off the relay socket too).

@@ -309,6 +309,53 @@ pub fn offline_line(live: bool, rows: usize, ended: bool, no_feed: bool, device_
     if ended { no_feed } else { device_offline }
 }
 
+/// #FEED-327 (`storedTailWaitMs`, OPEN WAIT): how long an EMPTY view waits
+/// for this install's stored tail before its placeholder draws.
+pub const STORED_TAIL_WAIT: Duration = Duration::from_millis(300);
+
+/// #FEED-327 (steer-enet.json JOIN REPLAY COMMIT): which replay is staging.
+/// `Join` = the first `activity_reset` after this viewer's `join` was sent;
+/// `Republish` = any later one (the publisher reset its log).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplayKind {
+    Join,
+    Republish,
+}
+
+/// #FEED-327: what asks a staged replay to commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplayTrigger {
+    /// `activity_synced`, the end marker.
+    Marker,
+    /// A `keepalive` (a device sends one only once its replay is out).
+    Keepalive,
+    /// [`crate::feed::REPLAY_QUIET`] of silence.
+    Quiet,
+    /// [`crate::feed::REPLAY_MAX`], the staging cap.
+    Cap,
+}
+
+/// #FEED-327 (TS `steerReplayCommits`): the replay answering this viewer's
+/// `join` commits only at its marker or a keepalive (a slow link pauses
+/// mid-burst, and a partial commit swapped the painted stored tail for the
+/// replay's OLDEST stretch); a republish commits on any trigger.
+pub fn replay_commits(replay: ReplayKind, trigger: ReplayTrigger) -> bool {
+    replay == ReplayKind::Republish || matches!(trigger, ReplayTrigger::Marker | ReplayTrigger::Keepalive)
+}
+
+/// #FEED-327 (steer-enet.json TAIL LIVE, TS `steerTailLive`): the SYNCED
+/// TAIL reads the feed as live only once a replay was committed onto it.
+pub fn tail_live(live: bool, replayed: bool) -> bool {
+    live && replayed
+}
+
+/// #FEED-327 (steer-enet.json OPEN WAIT, TS `steerOpenWaits`): an EMPTY view
+/// draws nothing while this install's stored tail is still being read, at
+/// most [`STORED_TAIL_WAIT`] after the open.
+pub fn open_waits(tail_reading: bool, waited: Duration) -> bool {
+    tail_reading && waited < STORED_TAIL_WAIT
+}
+
 /// The synced row fields [`row_wakes`] reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WakeRow {
@@ -1493,6 +1540,49 @@ mod tests {
                 case["deviceOnline"].as_bool().unwrap_or(false),
             );
             assert_eq!(line, case["line"].as_bool().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    /// #FEED-327: `replayCommitCases` (JOIN REPLAY COMMIT).
+    #[test]
+    fn replay_commit_cases() {
+        for case in fixture()["replayCommitCases"].as_array().unwrap() {
+            let replay = match case["replay"].as_str().unwrap() {
+                "join" => ReplayKind::Join,
+                "republish" => ReplayKind::Republish,
+                other => panic!("replay {other}"),
+            };
+            let trigger = match case["trigger"].as_str().unwrap() {
+                "marker" => ReplayTrigger::Marker,
+                "keepalive" => ReplayTrigger::Keepalive,
+                "quiet" => ReplayTrigger::Quiet,
+                "cap" => ReplayTrigger::Cap,
+                other => panic!("trigger {other}"),
+            };
+            assert_eq!(replay_commits(replay, trigger), case["commit"].as_bool().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    /// #FEED-327: `tailLiveCases` (TAIL LIVE).
+    #[test]
+    fn tail_live_cases() {
+        for case in fixture()["tailLiveCases"].as_array().unwrap() {
+            let live = tail_live(case["live"].as_bool().unwrap(), case["replayed"].as_bool().unwrap());
+            assert_eq!(live, case["tailLive"].as_bool().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    /// #FEED-327: `storedTailWaitMs` + `openWaitCases` (OPEN WAIT).
+    #[test]
+    fn open_wait_cases() {
+        let f = fixture();
+        assert_eq!(f["storedTailWaitMs"], STORED_TAIL_WAIT.as_millis() as u64);
+        for case in f["openWaitCases"].as_array().unwrap() {
+            let waits = open_waits(
+                case["tailReading"].as_bool().unwrap(),
+                Duration::from_millis(case["waitedMs"].as_u64().unwrap()),
+            );
+            assert_eq!(waits, case["waits"].as_bool().unwrap(), "{}", case["name"]);
         }
     }
 
