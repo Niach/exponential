@@ -159,7 +159,9 @@ export function AudioFace({ host, t, rootProps, part, src, durationMs: given, ti
   const [failed, setFailed] = useState(false)
   // The first play seeks to `startMs`; a new source or offset starts over.
   const seeded = useRef(false)
+  const attempted = useRef(false)
   useEffect(() => {
+    attempted.current = false
     seeded.current = false
     setPosition(start)
     setFailed(false)
@@ -170,7 +172,10 @@ export function AudioFace({ host, t, rootProps, part, src, durationMs: given, ti
     const el = audio.current
     if (!el) return
     if (el.paused) {
-      if (failed) {
+      // A failure shows only after a press (natives load on the press; a
+      // preload error stays quiet until then).
+      attempted.current = true
+      if (failed || el.error) {
         setFailed(false)
         el.load()
       }
@@ -178,7 +183,10 @@ export function AudioFace({ host, t, rootProps, part, src, durationMs: given, ti
         seeded.current = true
         if (start > 0) el.currentTime = start / 1000
       }
-      void el.play()?.catch(() => setPlaying(false))
+      void el.play()?.catch((e: unknown) => {
+        setPlaying(false)
+        if (!(e instanceof DOMException && (e.name === `NotAllowedError` || e.name === `AbortError`))) setFailed(true)
+      })
     } else el.pause()
   }
   return (
@@ -221,7 +229,7 @@ export function AudioFace({ host, t, rootProps, part, src, durationMs: given, ti
         onEnded={() => setPlaying(false)}
         onError={() => {
           setPlaying(false)
-          if (url) setFailed(true)
+          if (url && attempted.current) setFailed(true)
         }}
         onTimeUpdate={(e) => { if (seeded.current) setPosition(e.currentTarget.currentTime * 1000) }}
         onLoadedMetadata={(e) => setLoadedMs(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration * 1000 : null)}

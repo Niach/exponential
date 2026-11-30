@@ -220,8 +220,10 @@ export function AudioPlayerNative(props: NativeProps): JSX.Element {
   const [failed, setFailed] = createSignal(false)
   // The first play seeks to `startMs`; a new source or offset starts over.
   let seeded = false
+  let attempted = false
   createComputed(on([url, start], ([, s]) => {
     seeded = false
+    attempted = false
     setPosition(s)
     setFailed(false)
   }))
@@ -233,7 +235,9 @@ export function AudioPlayerNative(props: NativeProps): JSX.Element {
   const toggle = () => {
     if (!audio) return
     if (audio.paused) {
-      if (failed()) {
+      // A failure shows only after a press (natives load on the press).
+      attempted = true
+      if (failed() || audio.error) {
         setFailed(false)
         audio.load()
       }
@@ -241,7 +245,10 @@ export function AudioPlayerNative(props: NativeProps): JSX.Element {
         seeded = true
         if (start() > 0) audio.currentTime = start() / 1000
       }
-      void audio.play()?.catch(() => setPlaying(false))
+      void audio.play()?.catch((e: unknown) => {
+        setPlaying(false)
+        if (!(e instanceof DOMException && (e.name === `NotAllowedError` || e.name === `AbortError`))) setFailed(true)
+      })
     } else audio.pause()
   }
   const label = () => {
@@ -299,7 +306,7 @@ export function AudioPlayerNative(props: NativeProps): JSX.Element {
         onEnded={() => setPlaying(false)}
         onError={() => {
           setPlaying(false)
-          if (url()) setFailed(true)
+          if (url() && attempted) setFailed(true)
         }}
         onTimeUpdate={(e) => { if (seeded) setPosition(e.currentTarget.currentTime * 1000) }}
         onLoadedMetadata={(e) => setLoadedMs(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration * 1000 : null)}
