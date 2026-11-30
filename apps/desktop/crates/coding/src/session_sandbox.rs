@@ -232,21 +232,21 @@ impl Reach {
         reach
     }
 
-    /// `url` as the session reaches it: a loopback one at the stand-in
-    /// addresses (the instance's, or [`member_space::net::LOOPBACK_ADDR`]
-    /// with its port opened), any other as it is.
+    /// `url` as the session reaches it: the instance's on loopback at its
+    /// stand-in ([`member_space::net::INSTANCE_ADDR`]); another loopback
+    /// server's UNCHANGED, its port opened (the space's own loopback
+    /// forwards it to the host's, so the `Host` it checks still matches);
+    /// any other as it is.
     pub fn inside(&mut self, url: &str) -> String {
         let Some((host, port)) = endpoint(url).filter(|(host, _)| is_loopback(host)) else { return url.to_string() };
-        let stand_in = if self.instance.as_ref().is_some_and(|(_, instance)| *instance == port) {
-            member_space::net::INSTANCE_ADDR
-        } else {
+        if !self.instance.as_ref().is_some_and(|(_, instance)| *instance == port) {
             if !self.loopback.contains(&port) {
                 self.loopback.push(port);
             }
-            member_space::net::LOOPBACK_ADDR
-        };
+            return url.to_string();
+        }
         let authority = |host: &str| if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") };
-        url.replacen(&authority(&host), &format!("{stand_in}:{port}"), 1)
+        url.replacen(&authority(&host), &format!("{}:{port}", member_space::net::INSTANCE_ADDR), 1)
     }
 }
 
@@ -407,11 +407,13 @@ mod tests {
     #[test]
     fn loopback_urls_reach_their_stand_ins() {
         let mut reach = Reach::new("http://localhost:3000");
-        assert_eq!(reach.inside("http://127.0.0.1:4455/gateway"), "http://198.18.0.4:4455/gateway");
+        // A loopback server keeps its URL (and the Host it checks).
+        assert_eq!(reach.inside("http://127.0.0.1:4455/gateway"), "http://127.0.0.1:4455/gateway");
         assert_eq!(reach.inside("http://localhost:3000/api/mcp"), "http://198.18.0.3:3000/api/mcp");
         assert_eq!(reach.inside("https://exponential.at/api/mcp"), "https://exponential.at/api/mcp");
-        assert_eq!(reach.inside("http://127.0.0.1:4455/mcp"), "http://198.18.0.4:4455/mcp");
-        assert_eq!(reach.loopback, vec![4455]);
+        assert_eq!(reach.inside("http://127.0.0.1:4455/mcp"), "http://127.0.0.1:4455/mcp");
+        assert_eq!(reach.inside("http://localhost:5100/mcp"), "http://localhost:5100/mcp");
+        assert_eq!(reach.loopback, vec![4455, 5100]);
         assert_eq!(reach.instance, Some(("localhost".to_string(), 3000)));
         assert_eq!(reach.server, "http://198.18.0.3:3000");
         assert_eq!(Reach::new("https://exponential.at/").server, "https://exponential.at");

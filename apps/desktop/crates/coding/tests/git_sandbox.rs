@@ -11,7 +11,8 @@
 //! there: none may appear. Where git is allowed to run it, it runs inside
 //! the space (its other mark, in the clone's git dir). Then the same work on
 //! a clean clone: it all still works, against a git daemon only the space
-//! reaches (the instance's address).
+//! reaches (the instance's address). A destination the space may not reach
+//! (a LAN address nobody answers at) fails within seconds.
 //!
 //! Skipped, saying why, where the machine cannot run spaces;
 //! `EXP_REQUIRE_SANDBOX=1` (the PR gate) makes that a failure.
@@ -391,6 +392,24 @@ mod linux {
         }
         check(world.escaped().is_empty(), "restored clone: nothing outside".into());
         check(std::fs::read_to_string(world.owner.join(".ssh/id_ed25519")).unwrap() == "SSH-PRIVATE-KEY", "the owner's files stand".into());
+
+        // ── a destination the space may not reach fails at once ──
+        // (a dropped SYN held a teammate's pickup for minutes).
+        for url in ["git://10.255.255.1/origin.git", "http://10.255.255.1/origin.git", "https://169.254.169.254/origin.git"] {
+            let target = world.clone.parent().unwrap().join("lan");
+            let started = Instant::now();
+            let out = eagent::process::Git::new()
+                .args(["clone", "-q", url])
+                .arg(&target)
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .command()
+                .unwrap()
+                .output()
+                .unwrap();
+            let took = started.elapsed();
+            check(!out.status.success() && took < Duration::from_secs(10), format!("a clone from {url} fails within seconds ({took:?})"));
+            let _ = std::fs::remove_dir_all(&target);
+        }
 
         let failed = failed.into_inner();
         drop(world);

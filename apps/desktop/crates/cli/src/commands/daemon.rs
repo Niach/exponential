@@ -3238,6 +3238,10 @@ const DAEMON_SHAPES: &[&str] = &[
     // (`agents.group_chat_id`): a person's message there names its author
     // (`coding::pickup::MemberInputs`).
     "agents",
+    // #EXP-2231 (device-sandbox.json): this device's own row: its sandbox
+    // switch, its owner, its label and the owner's allowed hosts
+    // (`coding::session_sandbox::Rows`).
+    "devices",
 ];
 
 /// #EXP-2161: in a member's space only what its key syncs.
@@ -3561,13 +3565,11 @@ impl DaemonPickup {
         // session's sandbox from: this device's and the tree's root's.
         let (sandbox_sync, sandbox_account, this_device) = (self.sync.clone(), account_id.clone(), self.ctx.device_id());
         coding::session_sandbox::install_rows(Arc::new(move |row: &SessionRow| {
-            let Some(store) = sandbox_sync.as_ref().and_then(|sync| sync.store(&sandbox_account)) else {
-                return coding::session_sandbox::Rows::default();
-            };
-            let device = read_shape_rows_where::<domain::rows::DeviceRow>(&store, "devices", "device_id", &[this_device.as_str()]).into_iter().next();
-            let root = row.root_id_or_self();
-            let root_user_id = if root == row.id { row.user_id.clone() } else { session_row(&store, root).and_then(|root| root.user_id) };
-            coding::session_sandbox::Rows { device, root_user_id }
+            sandbox_sync
+                .as_ref()
+                .and_then(|sync| sync.store(&sandbox_account))
+                .map(|store| sandbox_rows(&store, &this_device, row))
+                .unwrap_or_default()
         }));
         launch::pickup_deps(launch::PickupHost {
             ctx: Arc::clone(&self.ctx),
@@ -4081,6 +4083,15 @@ fn pending_session_ids(messages: &[MessageRow]) -> HashSet<&str> {
 }
 
 /// One synced `sessions` row, point-read by primary key (§5.8).
+/// #EXP-2231: the rows `coding::session_sandbox::decide` reads for `row`:
+/// this device's (`devices`, by its `device_id`) and the tree's root's owner.
+fn sandbox_rows(store: &sync::store::ShapeStore, this_device: &str, row: &SessionRow) -> coding::session_sandbox::Rows {
+    let device = read_shape_rows_where::<domain::rows::DeviceRow>(store, "devices", "device_id", &[this_device]).into_iter().next();
+    let root = row.root_id_or_self();
+    let root_user_id = if root == row.id { row.user_id.clone() } else { session_row(store, root).and_then(|root| root.user_id) };
+    coding::session_sandbox::Rows { device, root_user_id }
+}
+
 fn session_row(store: &sync::store::ShapeStore, session_id: &str) -> Option<SessionRow> {
     let spec = sync::shapes::shape_by_name("sessions")?;
     let row = store
@@ -5204,5 +5215,50 @@ mod tests {
         for shape in PICKUP_SHAPES {
             assert!(DAEMON_SHAPES.contains(shape));
         }
+        // #EXP-2231: the sandbox decides from this device's synced row.
+        assert!(DAEMON_SHAPES.contains(&"devices"));
+    }
+
+    /// #EXP-2231: `decide`, the label and the allowed hosts from the rows the
+    /// daemon's own pipeline stored (Electric's text values).
+    #[test]
+    fn the_sandbox_reads_the_daemons_synced_device_row() {
+        use sync::protocol::{RowKey, ShapeMessage};
+        let dir = std::env::temp_dir().join(format!("exp-sandbox-rows-{}", std::process::id()));
+        let store = sync::store::ShapeStore::open(&dir.join("sync-cli.sqlite")).unwrap();
+        let insert = |value: serde_json::Value| ShapeMessage::Insert {
+            key: RowKey::Single(value["id"].as_str().unwrap().to_string()),
+            value: value.as_object().unwrap().clone(),
+        };
+        let put = |shape: &str, rows: Vec<serde_json::Value>| {
+            let spec = sync::shapes::shape_by_name(shape).unwrap();
+            store.apply_batch(spec, &rows.into_iter().map(insert).collect::<Vec<_>>(), None).unwrap();
+        };
+        put(
+            "devices",
+            vec![
+                serde_json::json!({"id": "row-1", "device_id": "dev-1", "user_id": "owner", "label": "mint", "sandbox": "true", "sandbox_hosts": "{10.0.0.5:5432,127.0.0.1:22}", "shared_team_ids": "{t1}"}),
+                serde_json::json!({"id": "row-2", "device_id": "dev-2", "user_id": "owner", "label": "other", "sandbox": "false"}),
+            ],
+        );
+        put(
+            "sessions",
+            vec![
+                serde_json::json!({"id": "root-mira", "user_id": "mira", "team_id": "t1"}),
+                serde_json::json!({"id": "root-owner", "user_id": "owner", "team_id": "t1"}),
+            ],
+        );
+        let child = |root: &str| -> SessionRow { serde_json::from_value(serde_json::json!({"id": format!("c-{root}"), "root_id": root, "parent_id": root, "user_id": "owner", "team_id": "t1"})).unwrap() };
+        let rows = sandbox_rows(&store, "dev-1", &child("root-mira"));
+        let device = rows.device.as_ref().expect("this device's row");
+        assert_eq!(device.label.as_deref(), Some("mint"));
+        assert_eq!(rows.root_user_id.as_deref(), Some("mira"));
+        assert!(coding::session_sandbox::decide(&child("root-mira"), &rows), "a teammate's tree is sandboxed");
+        assert!(!coding::session_sandbox::decide(&child("root-owner"), &sandbox_rows(&store, "dev-1", &child("root-owner"))), "the owner's own is not");
+        assert!(!coding::session_sandbox::decide(&child("root-mira"), &sandbox_rows(&store, "dev-2", &child("root-mira"))), "a device with the sandbox off");
+        // The owner's allowed hosts reach the launcher (loopback never).
+        let hosts = coding::session_sandbox::resolve_hosts(&device.sandbox_hosts);
+        assert_eq!(hosts, vec![("10.0.0.5".to_string(), "10.0.0.5:5432".parse().unwrap())]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

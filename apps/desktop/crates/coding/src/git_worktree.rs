@@ -1273,7 +1273,16 @@ pub(crate) fn git_output(
     url: Option<&TokenUrl>,
     op: &str,
 ) -> Result<std::process::Output, GitError> {
-    let bound = network_bound(args);
+    // #EXP-2231: a device sandbox's git is bounded even when local: its
+    // space is one more thing that can hang, and the pickup waits on it.
+    let sandboxed = {
+        let mut probe = terminal::process::Git::new().args(args);
+        if let Some(cwd) = cwd {
+            probe = probe.current_dir(cwd);
+        }
+        probe.sandbox_root().is_some()
+    };
+    let bound = network_bound(args).or_else(|| sandboxed.then_some(SANDBOX_LOCAL_BOUND));
     // EXP-1011: a piped stderr gets no progress unless it is asked for, and
     // progress is what keeps an idle deadline from killing a slow transfer.
     let progress = bound.and_then(|_| with_progress(args));
@@ -1365,11 +1374,21 @@ struct NetworkBound {
 }
 
 /// No byte of progress for this long = the transfer is stuck.
-const NETWORK_IDLE: std::time::Duration = std::time::Duration::from_secs(180);
+pub(crate) const NETWORK_IDLE: std::time::Duration = std::time::Duration::from_secs(180);
 /// The hard ceiling on a progressing transfer.
-const NETWORK_CAP: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+pub(crate) const NETWORK_CAP: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 /// See [`NetworkBound::drain`].
 const DRAIN_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// #EXP-2231: a device sandbox's LOCAL git (a worktree add, a status, a
+/// commit): plain git runs those unbounded, but in a sandbox they also wait
+/// on the space being built and torn down. Ten minutes is far past any local
+/// op of a real repository, and still lets the pickup give up.
+const SANDBOX_LOCAL_BOUND: NetworkBound = NetworkBound {
+    idle: std::time::Duration::from_secs(600),
+    cap: std::time::Duration::from_secs(600),
+    drain: DRAIN_GRACE,
+};
 
 fn network_bound(args: &[&str]) -> Option<NetworkBound> {
     let (idle, cap) = match git_subcommand(args)?.1 {
@@ -1513,7 +1532,7 @@ fn kill_inflight_matching(matches: impl Fn(u32) -> bool) -> usize {
 /// which walks parent pids — so it must run while `pid` is still alive,
 /// i.e. before the caller's own `child.kill()`). Without the tree kill
 /// Windows orphaned the hung `git-remote-https` a killed git leaves behind.
-fn kill_process_tree(pid: u32) {
+pub(crate) fn kill_process_tree(pid: u32) {
     #[cfg(unix)]
     // SAFETY: a plain signal send to a group our own live (or not yet
     // reaped) child leads; an invalid pgid is an errno, not UB.
