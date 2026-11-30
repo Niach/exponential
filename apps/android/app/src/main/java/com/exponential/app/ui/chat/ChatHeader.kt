@@ -79,8 +79,6 @@ fun ChatHeader(
     tabs: (@Composable () -> Unit)? = null,
     /** NEW-69: the agent chat's telephone (`AgentCallButton`), left of `…`. */
     call: (@Composable () -> Unit)? = null,
-    /** header-actions.json: an agent chat's + (New conversation); null = none. */
-    onAdd: (() -> Unit)? = null,
     /** S-3: the action slot left of `…` (the chat's Merge pill; it may
      *  draw nothing). */
     action: (@Composable () -> Unit)? = null,
@@ -183,15 +181,6 @@ fun ChatHeader(
                 if (call != null) {
                     Spacer(Modifier.width(actionGap))
                     call()
-                }
-                if (onAdd != null) {
-                    Spacer(Modifier.width(actionGap))
-                    com.exponential.app.ui.components.PageHeaderCircle(
-                        ExpIcons.uiAdd,
-                        com.exponential.app.domain.SessionScreen.Copy.Menu.NEW_CONVERSATION,
-                        onClick = onAdd,
-                        modifier = Modifier.testTag("chat-header-add"),
-                    )
                 }
                 val groups = listOf(menu).plus(menuGroups).filter { it.isNotEmpty() }
                 if (more != null) {

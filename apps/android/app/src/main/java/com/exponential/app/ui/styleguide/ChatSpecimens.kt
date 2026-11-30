@@ -532,7 +532,6 @@ fun ChatHeaderSpecimenScreen() {
                 onBack = {},
                 menu = more,
                 call = { com.exponential.app.ui.components.PageHeaderCircle(ExpIcons.voiceCall, "Call", onClick = {}) },
-                onAdd = {},
             )
         }
     }

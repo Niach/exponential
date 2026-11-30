@@ -420,7 +420,7 @@ export function AgentHeaderMenu({
   className?: string
 }) {
   const isMobile = useIsMobile()
-  // header-actions.json: New conversation is the header's own +.
+  // header-actions.json `headerMenu` (#EXP-2239: New conversation stays, after Compact; no +).
   const rows = tidyMenuEntries(
     useAgentMenuRows({ team, agentId, onSettings, linkIssue }).filter((row) => !HEADER_MENU_DROPS.includes(row.id ?? ``))
   )

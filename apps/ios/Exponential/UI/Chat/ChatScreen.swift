@@ -513,11 +513,6 @@ struct ChatScreen: View {
                     agentDevice: rows.agent?.deviceId, agentLanguage: rows.agent?.voice.language
                 )
                 .buttonStyle(.plain)
-                HeaderCircleButton(
-                    icon: AppIcons.uiAdd, label: SidebarMenus.copy[.newConversation] ?? "", identifier: "agent-new-conversation"
-                ) {
-                    if let text = Chats.agentMenuSends[.newConversation] { reply(text, sessionId: rows.root.id) }
-                }
             }
             if let trailing = editor?.trailing {
                 trailing
@@ -1067,8 +1062,8 @@ struct ChatScreen: View {
             export: app?.export ?? false,
             delete: screenKind == .app ? (app?.delete ?? false) : (screenKind == .session && canSteer && canDelete)
         )
-        let agentChat = screenKind == .agent || screenKind == .assistant
-        var own = ChatMenuSheet.screenEntries(entries.filter { !(agentChat && $0 == .newConversation) }, kind: screenKind)
+        // #EXP-2239: an agent chat has no +; New conversation stays here, after Compact.
+        var own = ChatMenuSheet.screenEntries(entries, kind: screenKind)
         // #EDE-130 (find-in-chat.json `menuCases`): Search in chat first, its
         // own group, while the chat shows (an item over it: not).
         if tab == .chat, opened == nil {

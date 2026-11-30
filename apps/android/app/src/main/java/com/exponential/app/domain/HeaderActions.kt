@@ -24,7 +24,7 @@ object HeaderActions {
     )
 
     val MENU_DROPS: List<String> =
-        listOf("open", "open-new-tab", "move", "new", "new-issue", "new-conversation", "newConversation")
+        listOf("open", "open-new-tab", "move", "new", "new-issue")
 
     const val SEPARATOR = "separator"
 

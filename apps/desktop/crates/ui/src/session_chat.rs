@@ -4064,13 +4064,12 @@ impl SessionChatScreenView {
                 let name = agent.as_ref().map(crate::agent_screen::agent_def_name).unwrap_or_default();
                 let panel = self.call_panel.read(cx).focus_handle(cx);
                 let call = agent.as_ref().map(|agent| crate::agent_screen::agent_header_call(&agent.id, &name, panel, cx));
-                let add = crate::agent_screen::agent_header_add(agent_id, cx);
                 let link = chat_member(model, cx).then(|| self.menu_target(None, cx));
                 let menu = crate::agent_screen::agent_header_menu(agent_id, on_settings, link, cx);
                 let avatar = crate::agent_screen::agent_header_disc(agent.as_ref(), cx);
                 let marks = domain::chats::chat_marks(model.root.shared, model.root.seal_epoch);
                 let title = title_row(&name, &marks, cx).children(sandbox_chip).id("chat-title").into_any_element();
-                (avatar, title, merge.into_iter().chain(call).chain(add).collect::<Vec<_>>(), menu, agent)
+                (avatar, title, merge.into_iter().chain(call).collect::<Vec<_>>(), menu, agent)
             }
             // EXP-1316: a chat's title is derived, plain text (no rename).
             None => {
