@@ -803,6 +803,36 @@
       }
     ]
   },
+  "AudioPlayer\/size=compact" : {
+    "height" : 0,
+    "nodes" : [
+      {
+        "component" : "AudioPlayer",
+        "frame" : [
+          0,
+          0,
+          390,
+          0
+        ],
+        "id" : "audio_player"
+      }
+    ]
+  },
+  "AudioPlayer\/size=default" : {
+    "height" : 0,
+    "nodes" : [
+      {
+        "component" : "AudioPlayer",
+        "frame" : [
+          0,
+          0,
+          390,
+          0
+        ],
+        "id" : "audio_player"
+      }
+    ]
+  },
   "Avatar\/example" : {
     "height" : 32,
     "nodes" : [
