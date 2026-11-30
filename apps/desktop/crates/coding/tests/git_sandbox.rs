@@ -282,7 +282,10 @@ mod linux {
         let control: [&[&str]; 5] = [
             &["status"],
             &["commit", "-q", "--allow-empty", "-m", "control"],
-            &["add", "-A"],
+            // `--renormalize`: the clean filter runs on every tracked file
+            // whether or not the sandboxed run already staged them (a plain
+            // `add -A` after it may find nothing changed and run no filter).
+            &["add", "--renormalize", "."],
             &["fetch", "-q", "origin"],
             &["commit", "-q", "--allow-empty", "-m", "control"],
         ];
