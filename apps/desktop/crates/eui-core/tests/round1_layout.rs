@@ -980,11 +980,10 @@ fn a_switch_menu_entry_toggles_like_a_checkbox_with_a_compact_track_at_its_end()
         let track = nodes.iter().find(|n| n.id == "sm.track.1").expect("the switch row's track");
         assert_eq!(track.component, "Switch");
         assert_eq!(track.props["size"], json!("compact"));
-        let q = track.part_query.as_ref().expect("the Switch/track recipe");
-        assert_eq!((q.component.as_str(), q.part.as_str()), ("Switch", "track"));
         assert!(nodes.iter().all(|n| n.id != "sm.check.0"), "no check glyph on a switch row");
         let row = frame(&s, &out, "sm.item.0");
         let t = frame(&s, &out, "sm.track.0");
+        assert_eq!((t.w, t.h), (28.0, 16.0), "the Switch/track recipe at size compact");
         if dir == "ltr" {
             assert!(t.x + t.w > row.x + row.w * 0.5, "the track sits at the row's end");
         } else {
@@ -996,7 +995,7 @@ fn a_switch_menu_entry_toggles_like_a_checkbox_with_a_compact_track_at_its_end()
         let out = s.layout(&mut m);
         assert!(!out.layers.is_empty(), "the menu stays open");
         let on = s.nodes().into_iter().find(|n| n.id == "sm.track.0").unwrap();
-        assert!(on.part_query.as_ref().unwrap().states.iter().any(|x| x == "checked"));
+        assert!(on.states.iter().any(|x| x == "checked"));
     }
 }
 
