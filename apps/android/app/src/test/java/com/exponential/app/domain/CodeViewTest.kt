@@ -212,6 +212,17 @@ class CodeViewTest {
     }
 
     @Test
+    fun `rank cases`() {
+        val all = cases("rankCases")
+        assertTrue(all.isNotEmpty())
+        for (c in all) {
+            val paths = (c["paths"] as? JsonArray)?.map { it.jsonPrimitive.content } ?: base.files!!.paths
+            val want = (c.getValue("expected") as JsonArray).map { it.jsonPrimitive.content }
+            assertEquals(c.toString(), want, CodeView.rankGotoPaths(paths, c.str("query")!!))
+        }
+    }
+
+    @Test
     fun `info cases`() {
         val expected = cases("infoCases")
         assertTrue(expected.isNotEmpty())

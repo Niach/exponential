@@ -82,7 +82,11 @@ fun CiSurface(
     SideEffect {
         if (painted[0] != tree) {
             painted[0] = tree
+            // #EXP-2227: a rebuild remounts the fields; the one being typed in
+            // (Go to file re-ranks per keystroke) takes its focus back.
+            val typing = model.focusedField
             model.setNested(tree.toString())
+            if (typing != null) model.focusRequest = typing
         }
     }
     ExponentialSurface(model, modifier)

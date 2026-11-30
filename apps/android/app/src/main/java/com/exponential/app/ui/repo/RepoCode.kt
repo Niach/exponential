@@ -71,6 +71,8 @@ data class RepoCodeState(
     /** By ref. */
     val files: Map<String, CodeFiles?> = emptyMap(),
     val expanded: List<String> = emptyList(),
+    /** Go to file's query: the host ranks the paths (code-goto-search). */
+    val query: String = "",
     val commits: RepoCommitsState = RepoCommitsState(),
 )
 
@@ -237,8 +239,7 @@ class RepoCodeController(
             blame = if (route.kind == "blame") pick("blame", s.blames, key) else null,
             files = if (route.kind == "find") pick("files", s.files, route.ref) else s.files[route.ref],
             expanded = s.expanded,
-            // Go to file filters in the SearchList itself.
-            query = "",
+            query = if (route.kind == "find") s.query else "",
             // No server count yet (#EXP-2227 `commitCount` null): History.
             commitCount = null,
             pending = pending,
@@ -358,7 +359,14 @@ class RepoCodeController(
                 val path = context.str("path") ?: value ?: return null
                 open(path, context.str("kind") ?: "file")
             }
-            CodeView.Events.GOTO -> push(CodeView.Route("find", route.ref))
+            CodeView.Events.GOTO -> {
+                update { it.copy(query = "") }
+                push(CodeView.Route("find", route.ref))
+            }
+            CodeView.Events.GOTO_SEARCH -> {
+                val query = payload.str("query") ?: context.str("query") ?: return null
+                update { it.copy(query = query) }
+            }
             CodeView.Events.CLONE -> return CodeEffect.Copy(cloneUrl, CodeView.Copy.COPIED_CLONE)
             CodeView.Events.BRANCHES -> return CodeEffect.Tab(RepoPage.TAB_BRANCHES)
             CodeView.Events.HISTORY -> return history(route.ref, context.str("path") ?: route.path)

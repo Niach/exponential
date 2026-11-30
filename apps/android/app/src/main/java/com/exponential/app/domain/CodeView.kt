@@ -168,6 +168,8 @@ object CodeView {
         const val TREE_TOGGLE = "code-tree-toggle"
         const val COMMIT = "code-commit"
         const val MORE = "code-more"
+        /** Go to file's field (`query` in the payload): rank again. */
+        const val GOTO_SEARCH = "code-goto-search"
     }
 
     /** Where the Code tab is: kind tree | blob | blame | find at [ref]. */
@@ -223,6 +225,35 @@ object CodeView {
     // ── pure rules ────────────────────────────────────────────────────
 
     /** The last path segment ('' for the root). */
+    /** Go to file's order for [query] (web `rankGotoPaths`): whitespace
+     *  dropped, ASCII letters lower-cased; a path matches when the query's
+     *  characters appear in it in order; tier 0 the file name starts with it,
+     *  1 the name contains it, 2 the path contains it, 3 in order only; then
+     *  the shorter path (UTF-16 code units), then code-unit order. A blank
+     *  query keeps [paths]. */
+    fun rankGotoPaths(paths: List<String>, query: String): List<String> {
+        fun lowerAscii(text: String) = buildString { for (c in text) append(if (c in 'A'..'Z') c + 32 else c) }
+        val q = lowerAscii(query.filter { it != ' ' && it != '\t' && it != '\n' && it != '\r' })
+        if (q.isEmpty()) return paths.toList()
+        val ranked = mutableListOf<Pair<Int, String>>()
+        for (path in paths) {
+            val lower = lowerAscii(path)
+            val name = baseName(lower)
+            val tier = when {
+                name.startsWith(q) -> 0
+                name.contains(q) -> 1
+                lower.contains(q) -> 2
+                else -> {
+                    var k = 0
+                    for (c in lower) if (k < q.length && c == q[k]) k++
+                    if (k == q.length) 3 else -1
+                }
+            }
+            if (tier >= 0) ranked += tier to path
+        }
+        return ranked.sortedWith(compareBy<Pair<Int, String>>({ it.first }, { it.second.length }).thenBy { it.second }).map { it.second }
+    }
+
     fun baseName(path: String): String {
         val at = path.lastIndexOf('/')
         return if (at < 0) path else path.substring(at + 1)
@@ -877,14 +908,17 @@ object CodeView {
         } else {
             node(
                 "code-find.list", "SearchList",
-                obj(
-                    "items" to files.paths.map { obj("label" to it, "value" to it, "icon" to "file") },
-                    "query" to input.query,
-                    "placeholder" to Copy.GO_TO_FILE,
-                    "maxRows" to 12,
-                    "showCount" to true,
-                ),
-                on = on("select", Events.OPEN, obj("kind" to "file")),
+                // The host ranks (`on.search`): the best match first and picked.
+                rankGotoPaths(files.paths, input.query).let { ranked ->
+                    obj(
+                        "items" to ranked.map { obj("label" to it, "value" to it, "icon" to "file") },
+                        if (input.query.isNotBlank() && ranked.isNotEmpty()) "value" to ranked.first() else null,
+                        "placeholder" to Copy.GO_TO_FILE,
+                        "maxRows" to 12,
+                        "showCount" to true,
+                    )
+                },
+                on = JsonObject(on("select", Events.OPEN, obj("kind" to "file")) + on("search", Events.GOTO_SEARCH)),
             )
         }
         if (input.phone) {
