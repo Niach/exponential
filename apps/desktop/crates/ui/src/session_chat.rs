@@ -5831,7 +5831,7 @@ mod tests {
             let collections = Store::global(cx).collections().clone();
             let root: SessionRow = serde_json::from_value(serde_json::json!({
                 "id": "r1", "team_id": "t1", "root_id": "r1", "agent_id": "ag1", "status": "idle", "shared": true,
-                "title": "Triage",
+                "title": "Triage", "device_id": "d2", "computer_use": true,
                 "created_at": "2026-11-04T09:00:00.000Z", "updated_at": "2026-11-04T09:00:00.000Z",
             }))
             .unwrap();
@@ -5845,6 +5845,17 @@ mod tests {
             .unwrap();
             collections.agents.update(cx, |c, cx| {
                 c.seed(agent.key(), agent);
+                cx.notify();
+            });
+            // #FEED-316: the agent's device offers Computer use, so the "+"
+            // menu carries its switch row (`chat-composer-menu`).
+            let device: domain::rows::DeviceRow = serde_json::from_value(serde_json::json!({
+                "id": "dev2", "device_id": "d2", "label": "mint", "caps": [coding::doctor::COMPUTER_USE_RUN_CAP],
+                "doctor": {"checkedAt": "2026-11-04T09:00:00.000Z", "items": [{"key": "computer_use", "group": "computer_use", "state": "ok"}]},
+            }))
+            .unwrap();
+            collections.devices.update(cx, |c, cx| {
+                c.seed(sync::protocol::RowKey::Single(device.id.clone()), device);
                 cx.notify();
             });
             let board: domain::rows::Board = serde_json::from_value(serde_json::json!({"id": "b1", "team_id": "t1", "name": "Product Feedback", "slug": "fb", "prefix": "FB", "sort_order": 0})).unwrap();
@@ -5895,7 +5906,8 @@ mod tests {
             steer::ViewerEvent::Activity(2, steer::ActivityEvent::narration("Cold start: where the 660 ms went (Pixel 6a, 20 cold runs):\n\n1. **Sync bootstrap**: 410 ms on the main thread before the first frame, now deferred until after it.\n2. **Board snapshot cache**: the last board paints at launch, visible at 380 ms.\n3. **Highlighting bundle**: 120 ms of grammar parsing, moved behind the first editor open.\n4. **Fonts**: 60 ms for weights the launch screen never uses, trimmed.\n5. **Shapes**: the four the board needs open first, the other seven after idle.\n\nResult: 740 ms median on the Galaxy A54, 690 ms on the Pixel 6a, both under the 800 ms target.\n\nThe trace, gzip + base64, for Perfetto:\nH4sIAAAAAAAAA+1d63LbOJbuz1bNO+Cyuqfb2W7Ldu+4pqtYU7Ilx7atjGnFsW+7NpXSFCVTlpSJp+FP4ihP4HyMjgnzEdRyezWTYF05thOrv6nMOpTqXWyRmK3YBWHbtL6uYhD4+zwF5ycxYVx+mJ4zgE5f2pM4OJbEQIrhXo3zHqm+Of87Fq2Zu5Pbi98wVK2ZqjHjb3kmd56NhYKsUKdz8rpOqahbCSSnmRbW4fe7O3pBcUo9EvDVUTj5jJ2qwlYzaL8bVSbk9LhEfMzlfE7c19HbjstuCGgdLXwUAHU1vdFnQ1cGzdQZy4l1Un5L9cWgCU9iZPA9DgbCubFGEs2ThbhgM8vOXdtnwsmrewFSbcpjvTDKbq4VfQ8bQh9pewGSi9ngfCDOWj9jZ5qhPfbvEp36SAXWgWB0lhsN9rqrxuqSzZYzNLKvgfi6nC0MbB0Qcr8oiU8gW76ZiVCTwYtXYyNj7z2EJ4QRWQk6VFn0nWJ0J8qdSQDbP6hZD3BuEfm3TZJmlYB2T0g8bcKRhOMYmoRzGIo1y5H3J")),
         ];
         let image_events = short.clone();
-        for (name, events, attach) in [("chat-tab-long-answer", long_answer, false), ("chat-tab-long", long, false), ("chat-tab-short", short, false), ("chat-composer-image", image_events, true)] {
+        let menu_events = short.clone();
+        for (name, events, attach) in [("chat-tab-long-answer", long_answer, false), ("chat-tab-long", long, false), ("chat-tab-short", short, false), ("chat-composer-image", image_events, true), ("chat-composer-menu", menu_events, false)] {
             let window = cx
                 .open_window(gpui::size(gpui::px(1100.), gpui::px(if name == "chat-tab-long-answer" { 1300. } else { 760. })), |window, cx| cx.new(|cx| SessionChatScreenView::new("r1".to_string(), window, cx)))
                 .expect("a headless window");
@@ -5906,6 +5918,14 @@ mod tests {
             })
             .expect("events");
             for round in 0..6 {
+                // #FEED-316: the "+" open on the Computer use switch.
+                if name == "chat-composer-menu" && round == 2 {
+                    cx.update_window(window.into(), |_, window, cx| {
+                        let inner = view.read(cx).root_view.read(cx).inner().clone();
+                        assert!(inner.read(cx).open_composer_plus(None, window, cx), "the + opens");
+                    })
+                    .expect("the menu opens");
+                }
                 if attach && round == 2 {
                     let picture = picture.clone();
                     cx.update_window(window.into(), |_, window, cx| {

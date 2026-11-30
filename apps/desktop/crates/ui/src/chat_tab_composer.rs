@@ -954,7 +954,7 @@ impl SteerSessionView {
                     let detail = if picked.is_empty() { String::new() } else { picked.len().to_string() };
                     ChatPlusRow { detail, ..d::plus_row(d::PLUS_MCP_SERVERS) }
                 }
-                // #FEED-316: THE Computer use toggle, a check row of the menu.
+                // #FEED-316: THE Computer use toggle, a switch row of the menu.
                 Row::ComputerUse => {
                     let Some(on) = computer_use else { continue };
                     ChatPlusRow { checked: Some(on), ..d::plus_row(d::PLUS_COMPUTER_USE) }
