@@ -39,7 +39,7 @@ final class CodeViewTests: XCTestCase {
         var base = try JSONDecoder().decode(World.self, from: data)
         switch name as? String {
         case "empty":
-            base.refs = CodeRefs(defaultBranch: nil, refs: [])
+            base.refs = CodeRefs(defaultBranch: nil, refs: [], branchCount: 0, tagCount: 0)
             base.commitCount = nil
             base.folders = [:]
             base.lastCommits = [:]
@@ -66,6 +66,12 @@ final class CodeViewTests: XCTestCase {
         )
     }
 
+    /// A case's own `refMatches` (absent = nil).
+    private func refMatches(_ c: [String: Any]) throws -> [CodeRef]? {
+        guard let list = c["refMatches"] else { return nil }
+        return try JSONDecoder().decode([CodeRef].self, from: JSONSerialization.data(withJSONObject: list))
+    }
+
     /// web `codeCaseInput`: the world's data at the route; every `pending` name nil.
     private func caseInput(_ c: [String: Any]) throws -> CodeView.Input {
         let world = try world(c["world"])
@@ -80,6 +86,7 @@ final class CodeViewTests: XCTestCase {
             phone: c["phone"] as? Bool == true,
             now: world.now,
             refs: world.refs,
+            refMatches: try refMatches(c),
             folder: folder,
             lastCommits: route.kind == .tree ? world.lastCommits[route.path] : file ? world.lastCommits[CodeView.parentPath(route.path)] : nil,
             readme: readmeEntry.flatMap { world.blobs[$0.path] },
@@ -137,6 +144,7 @@ final class CodeViewTests: XCTestCase {
                 phone: c["phone"] as? Bool == true,
                 utcOffsetMinutes: c["utcOffsetMinutes"] as? Int ?? 60,
                 refs: world.refs,
+                refMatches: try refMatches(c),
                 log: log,
                 loadingMore: false,
                 pending: pending
@@ -153,6 +161,15 @@ final class CodeViewTests: XCTestCase {
             let got = CodeView.parseSplat(try XCTUnwrap(c["splat"] as? String), refNames: c["refs"] as? [String] ?? [])
             XCTAssertEqual(got.ref, expected["ref"], "\(c["splat"] ?? "")")
             XCTAssertEqual(got.path, expected["path"], "\(c["splat"] ?? "")")
+        }
+    }
+
+    func testCandidateCases() throws {
+        let cases = try XCTUnwrap(try raw()["candidateCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for c in cases {
+            let splat = try XCTUnwrap(c["splat"] as? String)
+            XCTAssertEqual(CodeView.splatCandidates(splat), try XCTUnwrap(c["expected"] as? [String]), splat)
         }
     }
 

@@ -512,15 +512,22 @@ private struct CodeLogInput: Encodable {
     let limit: Int
 }
 
+private struct CodeRefsInput: Encodable {
+    let repositoryId: String
+    let query: String?
+}
+
 private struct CodeRefInput: Encodable {
     let repositoryId: String
     let ref: String
 }
 
 extension RepositoriesApi {
-    /// The repo's branches and tags (both forges).
-    public func codeRefs(accountId: String, repositoryId: String) async throws -> CodeRefs {
-        try await trpc.query(accountId: accountId, path: "repositories.refs", input: RepositoryIdInput(repositoryId: repositoryId))
+    /// #EXP-2236: ONE page of the repo's branches and tags with the repo's
+    /// counts (both forges); `query` = the ref picker's server search (nil =
+    /// the first page).
+    public func codeRefs(accountId: String, repositoryId: String, query: String? = nil) async throws -> CodeRefs {
+        try await trpc.query(accountId: accountId, path: "repositories.refs", input: CodeRefsInput(repositoryId: repositoryId, query: query))
     }
 
     /// One folder at `ref` (nil = no such folder).
