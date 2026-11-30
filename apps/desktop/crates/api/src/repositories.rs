@@ -898,3 +898,14 @@ mod tests {
         );
     }
 }
+
+/// #EXP-2227 the Code tab's reads (`repositories.refs | tree | blob | readme
+/// | lastCommits | log | blame | files`, member-readable, both forges): the
+/// answer as JSON (`apps/web/src/lib/ecode/code-types.ts` shapes, `null` =
+/// no such path), passed through to `domain::code_view` unchanged.
+/// `procedure` is the name after `repositories.`; `input` carries
+/// `repositoryId` and, per read, `ref`, `path`, `cursor`, `limit`.
+/// Blocking — call from a background executor.
+pub fn code_read(trpc: &TrpcClient, procedure: &str, input: &serde_json::Value) -> Result<serde_json::Value, ApiError> {
+    trpc.query_with_input(&format!("repositories.{procedure}"), input)
+}

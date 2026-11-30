@@ -1743,7 +1743,7 @@
       "blurb": "THE repo page (#EXP-1616, repo-page.json; #EXP-2169 one look): wide = the device page's heading (repository glyph + full name), phones = the pushed header (back + name); the app's segmented switcher (Pull requests · Runs · Branches · Settings); the PR tree as plain Section rows with the checks Chip{dot} and the merge-train pill.",
       "order": 26,
       "web": {
-        "route": "/t/$teamSlug/repos/engine",
+        "route": "/t/$teamSlug/repos/engine?tab=pulls",
         "anchor": {
           "testId": "repo-page",
           "timeoutMs": 20000
@@ -1754,7 +1754,7 @@
       "desktop": {
         "drive": {
           "kind": "settings",
-          "value": "repo:engine"
+          "value": "repo:engine:pulls"
         }
       },
       "ios": {
@@ -1845,6 +1845,151 @@
         "desktop": "The repo page's Settings tab.",
         "ios": "The specimen in StyleguideScreenshots, shot sg_repo-ci.",
         "android": "See ios: the same specimen in StyleguideScreenshotsTest."
+      }
+    },
+    {
+      "id": "repo-code",
+      "group": "settings",
+      "title": "Repository code",
+      "blurb": "The repo page's Code tab (#EXP-2227, code-view.json): ref picker, branch and tag counts, Go to file, Clone; the commit Row card over the header-less file Table (rows pressable); the README Card. Phones: Rows that drill down.",
+      "order": 34,
+      "web": {
+        "route": "/t/$teamSlug/repos/engine/tree/main",
+        "anchor": {
+          "testId": "repo-code",
+          "timeoutMs": 20000
+        },
+        "settleMs": 1500
+      },
+      "webMobile": "inherit",
+      "desktop": {
+        "drive": {
+          "kind": "settings",
+          "value": "repo:engine:code"
+        }
+      },
+      "notes": {
+        "web": "The seeded `acme/engine` with a real history in the bucket (seed-code-repo.ts).",
+        "web-mobile": "Inherits web: the phone drill-down (code-view.json `phone` cases).",
+        "desktop": "The repo page's Code tab over the seeded history.",
+        "ios": "#EXP-2227: no styleguide shot; the Code tab reads live tRPC code reads, captured by hand on the PR (code-view.json replays the trees in ExpCore).",
+        "android": "#EXP-2227: no styleguide shot; the Code tab reads live tRPC code reads, captured by hand on the PR (code-view.json replays the trees in the domain tests)."
+      }
+    },
+    {
+      "id": "repo-file",
+      "group": "settings",
+      "title": "Repository file",
+      "blurb": "A file of the Code tab (#EXP-2227): the left pane (ref, Go to file, Tree) beside the Breadcrumb, the commit Row, the file bar (Code | Blame, lines · size, Raw, Copy, Download) and the CodeBlock with lines 16-22 selected. Phones: a pushed page with a ⋯ menu.",
+      "order": 35,
+      "web": {
+        "route": "/t/$teamSlug/repos/engine/blob/main/src/pack/reader.ts#L16-L22",
+        "anchor": {
+          "testId": "repo-code",
+          "timeoutMs": 20000
+        },
+        "settleMs": 1500
+      },
+      "webMobile": "inherit",
+      "desktop": {
+        "drive": {
+          "kind": "settings",
+          "value": "repo:engine:blob:src/pack/reader.ts#L16-L22"
+        }
+      },
+      "notes": {
+        "web": "The seeded `acme/engine` with a real history in the bucket (seed-code-repo.ts).",
+        "web-mobile": "Inherits web: the phone drill-down (code-view.json `phone` cases).",
+        "desktop": "The repo page's Code tab over the seeded history.",
+        "ios": "#EXP-2227: no styleguide shot; the Code tab reads live tRPC code reads, captured by hand on the PR (code-view.json replays the trees in ExpCore).",
+        "android": "#EXP-2227: no styleguide shot; the Code tab reads live tRPC code reads, captured by hand on the PR (code-view.json replays the trees in the domain tests)."
+      }
+    },
+    {
+      "id": "repo-blame",
+      "group": "settings",
+      "title": "Repository blame",
+      "blurb": "A file's Blame (#EXP-2227): the CodeBlock's blame gutter (avatar, message, age per block; age and avatar below sm).",
+      "order": 36,
+      "web": {
+        "route": "/t/$teamSlug/repos/engine/blame/main/src/pack/reader.ts",
+        "anchor": {
+          "testId": "repo-code",
+          "timeoutMs": 20000
+        },
+        "settleMs": 1500
+      },
+      "webMobile": "inherit",
+      "desktop": {
+        "drive": {
+          "kind": "settings",
+          "value": "repo:engine:blame:src/pack/reader.ts"
+        }
+      },
+      "notes": {
+        "web": "The seeded `acme/engine` with a real history in the bucket (seed-code-repo.ts).",
+        "web-mobile": "Inherits web: the phone drill-down (code-view.json `phone` cases).",
+        "desktop": "The repo page's Code tab over the seeded history.",
+        "ios": "#EXP-2227: no styleguide shot; the Code tab reads live tRPC code reads, captured by hand on the PR (code-view.json replays the trees in ExpCore).",
+        "android": "#EXP-2227: no styleguide shot; the Code tab reads live tRPC code reads, captured by hand on the PR (code-view.json replays the trees in the domain tests)."
+      }
+    },
+    {
+      "id": "repo-goto",
+      "group": "settings",
+      "title": "Go to file",
+      "blurb": "Go to file (`t`, #EXP-2227): a Card holding a SearchList of every path in the Code tab; a full page on phones.",
+      "order": 37,
+      "web": {
+        "route": "/t/$teamSlug/repos/engine/find/main",
+        "anchor": {
+          "testId": "repo-code",
+          "timeoutMs": 20000
+        },
+        "settleMs": 1500
+      },
+      "webMobile": "inherit",
+      "desktop": {
+        "drive": {
+          "kind": "settings",
+          "value": "repo:engine:find"
+        }
+      },
+      "notes": {
+        "web": "The seeded `acme/engine` with a real history in the bucket (seed-code-repo.ts).",
+        "web-mobile": "Inherits web: the phone drill-down (code-view.json `phone` cases).",
+        "desktop": "The repo page's Code tab over the seeded history.",
+        "ios": "#EXP-2227: no styleguide shot; the Code tab reads live tRPC code reads, captured by hand on the PR (code-view.json replays the trees in ExpCore).",
+        "android": "#EXP-2227: no styleguide shot; the Code tab reads live tRPC code reads, captured by hand on the PR (code-view.json replays the trees in the domain tests)."
+      }
+    },
+    {
+      "id": "repo-commits",
+      "group": "settings",
+      "title": "Repository commits",
+      "blurb": "The repo page's Commits tab (#EXP-2227): the ref picker, then the commits in day Sections of Rows (avatar, message, author · age, short sha); History opens it on a path.",
+      "order": 38,
+      "web": {
+        "route": "/t/$teamSlug/repos/engine/commits/main",
+        "anchor": {
+          "testId": "repo-commits",
+          "timeoutMs": 20000
+        },
+        "settleMs": 1500
+      },
+      "webMobile": "inherit",
+      "desktop": {
+        "drive": {
+          "kind": "settings",
+          "value": "repo:engine:commits"
+        }
+      },
+      "notes": {
+        "web": "The seeded `acme/engine` with a real history in the bucket (seed-code-repo.ts).",
+        "web-mobile": "Inherits web: the phone drill-down (code-view.json `phone` cases).",
+        "desktop": "The repo page's Code tab over the seeded history.",
+        "ios": "#EXP-2227: no styleguide shot; the Code tab reads live tRPC code reads, captured by hand on the PR (code-view.json replays the trees in ExpCore).",
+        "android": "#EXP-2227: no styleguide shot; the Code tab reads live tRPC code reads, captured by hand on the PR (code-view.json replays the trees in the domain tests)."
       }
     },
     {

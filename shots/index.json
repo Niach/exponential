@@ -6829,6 +6829,29 @@
         "sha256": "a4de13027355f1232e00c30189bbfb4199b216e2ec33883cb766953f10ef56de"
       }
     },
+    "repo-blame": {
+      "desktop": {
+        "file": "shots/repo-blame/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 63418,
+        "sha256": "41242a988c8a0b16b00555e5c641bbdbbada5fc6d263a8893886540eb3ffa370"
+      },
+      "web": {
+        "file": "shots/repo-blame/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 101112,
+        "sha256": "eb167a523557030dffbc0ca4507fc86234a6a7e37873b5826992a0d6771cb619"
+      },
+      "web-mobile": {
+        "file": "shots/repo-blame/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 82688,
+        "sha256": "c6516e88b256e1bf6f2a6997494b410d1e0bbef9bbd99dae39e35a4b53575e45"
+      }
+    },
     "repo-ci": {
       "android": {
         "file": "shots/repo-ci/android.webp",
@@ -6864,6 +6887,98 @@
         "height": 1800,
         "bytes": 46296,
         "sha256": "ec054227258e357d05310ed2629844919c3d9f7c8d7dad08400277b160689126"
+      }
+    },
+    "repo-code": {
+      "desktop": {
+        "file": "shots/repo-code/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 61210,
+        "sha256": "35464eaa129d097c0d240e8aa6a2a9bef5606ecaf336def9d71f9e3241b08ca6"
+      },
+      "web": {
+        "file": "shots/repo-code/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 81446,
+        "sha256": "b25ab55e4c4fe9738d71d3133712b0bd4bb2e5f4c54a86dee0b7b7da23dc67d7"
+      },
+      "web-mobile": {
+        "file": "shots/repo-code/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 55262,
+        "sha256": "c91fe881498c9089da376eb82678871ca4ca84b24556eb31c970597181901ff4"
+      }
+    },
+    "repo-commits": {
+      "desktop": {
+        "file": "shots/repo-commits/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 42908,
+        "sha256": "11de8b88e00b24705036f28c009d5230b5608dbe853c5fc6fc98cb7c004c4d9a"
+      },
+      "web": {
+        "file": "shots/repo-commits/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 67242,
+        "sha256": "8d9ba83716b49a73f724d9437982f480a452153d3f23e45b35058ab52ed25530"
+      },
+      "web-mobile": {
+        "file": "shots/repo-commits/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 59190,
+        "sha256": "492659bf12c871ea40f1ec9f5874b92a8090ab70d1ebaff74582c305b13988b5"
+      }
+    },
+    "repo-file": {
+      "desktop": {
+        "file": "shots/repo-file/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 74752,
+        "sha256": "1cf946897d21a4d33a652251de1141049efc990e40c37cd687271479bde5f289"
+      },
+      "web": {
+        "file": "shots/repo-file/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 106384,
+        "sha256": "2d3b69e4336e30c561005100b7f0f8686c39c0ac6a70f8814ef8515260389309"
+      },
+      "web-mobile": {
+        "file": "shots/repo-file/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 93074,
+        "sha256": "752db0beee4521923449b35fcfc8fd503bcf9332466eb6232cf00f703874ca73"
+      }
+    },
+    "repo-goto": {
+      "desktop": {
+        "file": "shots/repo-goto/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 31816,
+        "sha256": "e3bcf4a44a545080a12f85b71b9762029fb8f1308c63fb7188d4f333e348e544"
+      },
+      "web": {
+        "file": "shots/repo-goto/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 53768,
+        "sha256": "a77c30a0543fc8f6c6cbf4f0a3bc48207b0eff1c0e4b62ea8b13eedfc882f4d2"
+      },
+      "web-mobile": {
+        "file": "shots/repo-goto/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 24612,
+        "sha256": "8ad3a69194572f78ba5e427afa1495ab1f367668ebfc1b87923a8ed32d90e6c0"
       }
     },
     "repo-runs": {

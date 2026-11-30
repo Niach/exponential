@@ -24,7 +24,7 @@ describe(`repoChecksRollup`, () => {
 
 describe(`repoTab`, () => {
   for (const entry of fixture.tabCases) {
-    test(String(entry.param), () => expect(repoTab(entry.param)).toBe(entry.expected as never))
+    test(`${entry.param} ${entry.hasCommits}`, () => expect(repoTab(entry.param, entry.hasCommits)).toBe(entry.expected as never))
   }
 })
 

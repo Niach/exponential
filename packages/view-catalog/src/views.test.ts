@@ -535,7 +535,13 @@ function walk(dir: string, base = dir): string[] {
  */
 function matchesRoute(pattern: string, declared: string): boolean {
   const patternParts = pattern.split(`/`)
-  const declaredParts = declared.split(`?`)[0]!.split(`/`)
+  const declaredParts = declared.split(/[?#]/)[0]!.split(`/`)
+  // A trailing splat (`$`, TanStack's `_splat`) takes one or more segments.
+  if (patternParts[patternParts.length - 1] === `$`) {
+    const head = patternParts.length - 1
+    if (declaredParts.length <= head) return false
+    return patternParts.slice(0, head).every((part, index) => part.startsWith(`$`) || part === declaredParts[index])
+  }
   if (patternParts.length !== declaredParts.length) return false
   return patternParts.every(
     (part, index) => part.startsWith(`$`) || part === declaredParts[index]

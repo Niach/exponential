@@ -11,7 +11,9 @@ package com.exponential.app.domain
 object RepoPage {
 
     /** repo-page.json `tabs` ids. */
+    const val TAB_CODE = "code"
     const val TAB_PULLS = "pulls"
+    const val TAB_COMMITS = "commits"
     const val TAB_RUNS = "runs"
     const val TAB_BRANCHES = "branches"
     const val TAB_SETTINGS = "settings"
@@ -20,7 +22,9 @@ object RepoPage {
 
     /** repo-page.json `tabs`, in order. */
     val TABS: List<Tab> = listOf(
+        Tab(TAB_CODE, "Code"),
         Tab(TAB_PULLS, "Pull requests"),
+        Tab(TAB_COMMITS, "Commits"),
         Tab(TAB_RUNS, "Runs"),
         Tab(TAB_BRANCHES, "Branches"),
         Tab(TAB_SETTINGS, "Settings"),
@@ -247,8 +251,11 @@ object RepoPage {
         }
     }
 
-    /** The tab a route's `tab` param opens (unknown = pulls). */
-    fun repoTab(param: String?): String = TABS.firstOrNull { it.id == param }?.id ?: TAB_PULLS
+    /** The tab a route's `tab` param opens: a known tab = itself, else Code,
+     *  except Pull requests when the repository is known to have no commit
+     *  (#EXP-2227; [hasCommits] null = not known yet = Code). */
+    fun repoTab(param: String?, hasCommits: Boolean? = null): String =
+        TABS.firstOrNull { it.id == param }?.id ?: if (hasCommits == false) TAB_PULLS else TAB_CODE
 
     const val SYNC_NONE = "none"
     const val SYNC_MIRROR = "mirror"

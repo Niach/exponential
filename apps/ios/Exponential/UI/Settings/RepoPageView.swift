@@ -5,8 +5,10 @@ import SwiftUI
 
 /// #EXP-1616 THE REPO PAGE (repo-page.json, view `repo`; web
 /// `repo-page.tsx`): the AppBar (back + the repo's full name ONLY; the
-/// provider lives in Settings and on the Repositories row) over the pill tabs Pull requests · Runs · Branches · Settings. The PRs
-/// are the synced `pull_requests` rows; branches and settings load on demand.
+/// provider lives in Settings and on the Repositories row) over the pill tabs
+/// Code · Pull requests · Commits · Runs · Branches · Settings (#EXP-2227:
+/// Code first and the default once a commit exists). The PRs are the synced
+/// `pull_requests` rows; code, branches and settings load on demand.
 struct RepoPageView: View {
     let teamId: String
     let repositoryId: String
@@ -17,14 +19,26 @@ struct RepoPageView: View {
     @Environment(\.toaster) private var toaster
     @Environment(\.pushRoute) private var pushRoute
     @Environment(\.dismiss) private var dismiss
-    @State private var tab: RepoPage.Tab
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The tab the person (or the route) picked; nil = `RepoPage.tab`'s default.
+    @State private var picked: RepoPage.Tab?
+    /// #EXP-2227: the repo's refs (nil while loading).
+    @State private var refs: CodeRefs?
+    /// The Code tab's route (nil = the root at the default branch).
+    @State private var codeRoute: CodeView.Route?
+    /// The Commits tab's ref (nil = the default branch) and path.
+    @State private var commitsRef: String?
+    @State private var commitsPath = ""
 
-    init(teamId: String, repositoryId: String, isOwner: Bool, initialTab: RepoPage.Tab = .pulls) {
+    init(teamId: String, repositoryId: String, isOwner: Bool, initialTab: RepoPage.Tab? = nil) {
         self.teamId = teamId
         self.repositoryId = repositoryId
         self.isOwner = isOwner
-        _tab = State(initialValue: initialTab)
+        _picked = State(initialValue: initialTab)
     }
+
+    private var tab: RepoPage.Tab { picked ?? RepoPage.tab(nil, hasCommits: CodeView.hasCommits(refs)) }
+    private var phone: Bool { sizeClass != .regular }
     /// nil = the first load is in flight (skeletons).
     @State private var repo: TeamRepo?
     @State private var loaded = false
@@ -50,6 +64,9 @@ struct RepoPageView: View {
         .pageHeader(repo?.fullName ?? "", pushed: true)
         .accessibilityIdentifier(RepoPage.TestIds.page)
         .task(id: "\(accountId)/\(repositoryId)") { await loadRepo() }
+        .task(id: "\(accountId)/\(repositoryId)/refs") {
+            refs = await RepoCodeRefs.load(deps: deps, accountId: accountId, repositoryId: repositoryId, toaster: toaster)
+        }
         .task(id: "\(accountId)/\(repositoryId)/prs") { await observePrs() }
         .task(id: "\(accountId)/\(repositoryId)/ci") {
             guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
@@ -60,7 +77,7 @@ struct RepoPageView: View {
     // MARK: - Tabs
 
     private var tabs: some View {
-        RepoTabStrip(tab: tab) { tab = $0 }
+        RepoTabStrip(tab: tab) { picked = $0 }
     }
 
     @ViewBuilder
@@ -69,6 +86,40 @@ struct RepoPageView: View {
             SkeletonRows(rowHeight: ListItem.prRowPhone)
         } else if let repo {
             switch tab {
+            case .code:
+                let code = RepoCodeRepo(id: repo.id, fullName: repo.fullName, provider: repo.provider)
+                RepoCodeView(
+                    repo: code, refs: refs, route: codeRoute ?? RepoCodeRefs.rootRoute(refs, fallback: repo.defaultBranch), phone: phone
+                ) { nav in
+                    switch nav {
+                    case let .open(next, replace):
+                        // Phones drill down: a folder, a file, Go to file push.
+                        if phone && !replace && CodeView.screen(CodeView.Input(
+                            repo: code.view, route: next, phone: true, now: "", refs: refs
+                        )).tabs == false {
+                            pushRoute(.repoCode(accountId: accountId, repo: code, route: next))
+                        } else {
+                            codeRoute = next
+                        }
+                    case let .history(ref, path):
+                        commitsRef = ref
+                        commitsPath = path
+                        picked = .commits
+                    case .branches:
+                        picked = .branches
+                    }
+                }
+            case .commits:
+                let code = RepoCodeRepo(id: repo.id, fullName: repo.fullName, provider: repo.provider)
+                RepoCommitsView(
+                    repo: code, refs: refs, ref: commitsRef ?? RepoCodeRefs.rootRoute(refs, fallback: repo.defaultBranch).ref,
+                    path: commitsPath, phone: phone,
+                    onRef: { commitsRef = $0 },
+                    onCommit: { sha in
+                        codeRoute = CodeView.Route(kind: .tree, ref: sha)
+                        picked = .code
+                    }
+                )
             case .pulls:
                 RepoPullsTab(prs: prs)
             case .runs:
