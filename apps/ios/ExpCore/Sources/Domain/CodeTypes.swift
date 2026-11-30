@@ -20,15 +20,35 @@ public struct CodeRef: Codable, Equatable, Sendable {
     }
 }
 
-/// A repo's branches and tags: branches first (the default at the top),
-/// then tags, each by name.
+/// A repo's branches and tags: #EXP-2236 ONE page (the first, or the
+/// matches of a `query`), never the whole list; branches first (the default
+/// at the top), then tags. The counts are the repo's (GitHub `totalCount`).
 public struct CodeRefs: Codable, Equatable, Sendable {
     public var defaultBranch: String?
     public var refs: [CodeRef]
+    /// Every branch of the repo (a query: every matching one).
+    public var branchCount: Int
+    /// Every tag of the repo (a query: every matching one).
+    public var tagCount: Int
 
-    public init(defaultBranch: String?, refs: [CodeRef]) {
+    public init(defaultBranch: String?, refs: [CodeRef], branchCount: Int? = nil, tagCount: Int? = nil) {
         self.defaultBranch = defaultBranch
         self.refs = refs
+        self.branchCount = branchCount ?? refs.filter { $0.kind == "branch" }.count
+        self.tagCount = tagCount ?? refs.filter { $0.kind == "tag" }.count
+    }
+
+    private enum CodingKeys: String, CodingKey { case defaultBranch, refs, branchCount, tagCount }
+
+    /// Old servers send no counts: the list's own.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            defaultBranch: try c.decodeIfPresent(String.self, forKey: .defaultBranch),
+            refs: try c.decode([CodeRef].self, forKey: .refs),
+            branchCount: try c.decodeIfPresent(Int.self, forKey: .branchCount),
+            tagCount: try c.decodeIfPresent(Int.self, forKey: .tagCount)
+        )
     }
 }
 

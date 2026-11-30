@@ -80,6 +80,10 @@ public enum CodeView {
         public static let more = "code-more"
         /// Go to file's field (`query` in the payload): rank again.
         public static let gotoSearch = "code-goto-search"
+        /// #EXP-2236: the ref picker's field (`query` in the payload): the
+        /// host asks the server (`repositories.refs {query}`) and rebuilds
+        /// with `refMatches` (a blank query = nil).
+        public static let refSearch = "code-ref-search"
     }
 
     // MARK: - Inputs
@@ -130,7 +134,12 @@ public enum CodeView {
         public var phone: Bool
         /// ISO now: blame ages.
         public var now: String
+        /// The FIRST page of branches and tags, with the repo's counts
+        /// (#EXP-2236: the page never waits for every ref).
         public var refs: CodeRefs?
+        /// #EXP-2236: the server's answer to the ref picker's query (nil =
+        /// no query): the picker's options instead of `refs`.
+        public var refMatches: [CodeRef]?
         public var folder: CodeTree?
         /// The shown folder's last commits; a file's: its parent folder's.
         public var lastCommits: CodeLastCommits?
@@ -147,7 +156,7 @@ public enum CodeView {
         public var pending: [String]
 
         public init(
-            repo: Repo, route: Route, phone: Bool, now: String, refs: CodeRefs?, folder: CodeTree? = nil,
+            repo: Repo, route: Route, phone: Bool, now: String, refs: CodeRefs?, refMatches: [CodeRef]? = nil, folder: CodeTree? = nil,
             lastCommits: CodeLastCommits? = nil, readme: CodeBlob? = nil, blob: CodeBlob? = nil, blame: CodeBlame? = nil,
             files: CodeFiles? = nil, expanded: [String] = [], query: String = "", commitCount: Int? = nil, pending: [String] = []
         ) {
@@ -156,6 +165,7 @@ public enum CodeView {
             self.phone = phone
             self.now = now
             self.refs = refs
+            self.refMatches = refMatches
             self.folder = folder
             self.lastCommits = lastCommits
             self.readme = readme
@@ -197,8 +207,23 @@ public enum CodeView {
         return String(path[..<at])
     }
 
+    /// The most candidates a splat yields (its 16 shortest prefixes).
+    public static let splatMaxCandidates = 16
+
+    /// #EXP-2236: the ref names a URL splat may start with: every prefix
+    /// ending at a segment end, LONGEST first (`a/b/c` → `a/b/c`, `a/b`,
+    /// `a`), at most the 16 shortest. Empty segments drop. The server checks
+    /// them (`repositories.resolveSplat`) and `parseSplat` picks among the
+    /// real ones: no full ref list needed.
+    public static func splatCandidates(_ splat: String) -> [String] {
+        let parts = splat.split(separator: "/", omittingEmptySubsequences: true)
+        return stride(from: min(parts.count, splatMaxCandidates), to: 0, by: -1).map { parts[0..<$0].joined(separator: "/") }
+    }
+
     /// `ref` + `path` out of a URL splat: the LONGEST known ref name that is
     /// the splat or its prefix up to a `/` wins; else the first segment.
+    /// `refNames` = the candidates the server found real (#EXP-2236), or any
+    /// list of known names.
     public static func parseSplat(_ splat: String, refNames: [String]) -> (ref: String, path: String) {
         let clean = splat.split(separator: "/", omittingEmptySubsequences: true).joined(separator: "/")
         var best = ""
@@ -481,22 +506,38 @@ public enum CodeView {
         return node(id, "Avatar", props: props)
     }
 
-    /// The ref picker: branches, then tags (`refs` order), the current ref
-    /// added first when it is a sha or unknown.
+    /// A full or abbreviated commit sha (7 to 64 hex digits).
+    private static func isShaLike(_ ref: String) -> Bool {
+        (7...64).contains(ref.utf8.count) && ref.unicodeScalars.allSatisfy { CharacterSet(charactersIn: "0123456789abcdefABCDEF").contains($0) }
+    }
+
+    /// The ref picker: the first page of branches, then tags (`refs` order),
+    /// or the server's matches while a query is typed (`refMatches`); the
+    /// current ref added first when not among them (its kind when known, a
+    /// sha short with `hash`, else a branch). Typing fires `code-ref-search`.
     private static func refSelect(_ input: Input, _ variant: String) -> CardJSON {
-        let refs = input.refs?.refs ?? []
-        var options = refs.map { option($0.name, $0.name, $0.kind == "tag" ? "tag" : "git-branch") }
-        if !refs.contains(where: { $0.name == input.route.ref }) {
-            options.insert(option(shortSha(input.route.ref), input.route.ref, "hash"), at: 0)
+        let known = input.refs?.refs ?? []
+        let shown = input.refMatches ?? known
+        func refOption(_ ref: CodeRef) -> CardJSON { option(ref.name, ref.name, ref.kind == "tag" ? "tag" : "git-branch") }
+        var options = shown.map(refOption)
+        let current = input.route.ref
+        if !shown.contains(where: { $0.name == current }) {
+            if let named = known.first(where: { $0.name == current }) ?? input.refMatches?.first(where: { $0.name == current }) {
+                options.insert(refOption(named), at: 0)
+            } else if isShaLike(current) {
+                options.insert(option(shortSha(current), current, "hash"), at: 0)
+            } else {
+                options.insert(option(current, current, "git-branch"), at: 0)
+            }
         }
         return node("code-ref", "Select", props: [
             "name": .string("ref"),
             "options": .array(options),
-            "value": .string(input.route.ref),
+            "value": .string(current),
             "triggerVariant": .string(variant),
             "triggerIcon": .bool(true),
             "searchable": .bool(true),
-        ], on: ["change": event(Events.ref)])
+        ], on: ["change": event(Events.ref), "search": event(Events.refSearch)])
     }
 
     private static func cloneMenu(_ input: Input, phone: Bool) -> CardJSON {
@@ -521,9 +562,9 @@ public enum CodeView {
                 "trailing": hstack("code-toolbar.end", [search, cloneMenu(input, phone: true)], gap: "xs"),
             ])
         }
-        let refs = input.refs?.refs ?? []
-        let branches = refs.filter { $0.kind == "branch" }.count
-        let tags = refs.count - branches
+        // #EXP-2236: the repo's counts (GraphQL `totalCount`), never the page's.
+        let branches = input.refs?.branchCount ?? 0
+        let tags = input.refs?.tagCount ?? 0
         func count(_ id: String, _ n: Int, _ one: String, _ many: String, _ icon: String, _ kind: String) -> CardJSON {
             node(id, "Button", props: [
                 "label": .string("\(groupThousands(n)) \(n == 1 ? one : many)"),
@@ -1037,13 +1078,15 @@ public enum CodeView {
         public var phone: Bool
         public var utcOffsetMinutes: Int
         public var refs: CodeRefs?
+        /// The ref picker's server matches (nil = no query).
+        public var refMatches: [CodeRef]?
         public var log: CodeLog?
         public var loadingMore: Bool
         public var pending: [String]
 
         public init(
-            repo: Repo, ref: String, path: String, phone: Bool, utcOffsetMinutes: Int, refs: CodeRefs?, log: CodeLog?,
-            loadingMore: Bool = false, pending: [String] = []
+            repo: Repo, ref: String, path: String, phone: Bool, utcOffsetMinutes: Int, refs: CodeRefs?, refMatches: [CodeRef]? = nil,
+            log: CodeLog?, loadingMore: Bool = false, pending: [String] = []
         ) {
             self.repo = repo
             self.ref = ref
@@ -1051,6 +1094,7 @@ public enum CodeView {
             self.phone = phone
             self.utcOffsetMinutes = utcOffsetMinutes
             self.refs = refs
+            self.refMatches = refMatches
             self.log = log
             self.loadingMore = loadingMore
             self.pending = pending
@@ -1061,7 +1105,8 @@ public enum CodeView {
     /// commits as day Sections; `Load more` while `next`.
     public static func commitsTree(_ input: CommitsInput) -> CardJSON {
         let asView = Input(
-            repo: input.repo, route: Route(kind: .tree, ref: input.ref, path: input.path), phone: input.phone, now: "", refs: input.refs
+            repo: input.repo, route: Route(kind: .tree, ref: input.ref, path: input.path), phone: input.phone, now: "", refs: input.refs,
+            refMatches: input.refMatches
         )
         var head = [refSelect(asView, input.phone ? "pill" : "button")]
         if !input.path.isEmpty {
