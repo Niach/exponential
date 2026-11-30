@@ -5907,7 +5907,7 @@ mod tests {
         ];
         let image_events = short.clone();
         let menu_events = short.clone();
-        for (name, events, attach) in [("chat-tab-long-answer", long_answer, false), ("chat-tab-long", long, false), ("chat-tab-short", short, false), ("chat-composer-image", image_events, true), ("chat-composer-menu", menu_events, false)] {
+        for (name, events, attach) in [("chat-tab-long-answer", long_answer, false), ("chat-tab-long", long, false), ("chat-tab-short", short, false), ("chat-composer-menu", menu_events, false), ("chat-composer-image", image_events, true)] {
             let window = cx
                 .open_window(gpui::size(gpui::px(1100.), gpui::px(if name == "chat-tab-long-answer" { 1300. } else { 760. })), |window, cx| cx.new(|cx| SessionChatScreenView::new("r1".to_string(), window, cx)))
                 .expect("a headless window");
@@ -5945,6 +5945,23 @@ mod tests {
                 })
                 .expect("a frame draws");
                 cx.run_until_parked();
+            }
+            if name == "chat-composer-menu" {
+                cx.update_window(window.into(), |_, _, cx| {
+                    let inner = view.read(cx).root_view.read(cx).inner().clone();
+                    let document = inner.read(cx).composer_document().expect("the composer document");
+                    let layers: Vec<String> = document.read(cx).layers().iter().map(|layer| layer.owner.clone()).collect();
+                    assert_eq!(layers, vec!["chat_plus".to_string()], "the + menu is open");
+                    // The menu AT REST: its enter animation has run.
+                    document.update(cx, |document, cx| document.advance_clock(std::time::Duration::from_secs(10), cx));
+                })
+                .expect("layers");
+                cx.run_until_parked();
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .expect("a frame draws");
             }
             let shot = cx.capture_screenshot(window.into()).expect("a capture");
             shot.save(format!("{dir}/{name}.png")).expect("saved");
