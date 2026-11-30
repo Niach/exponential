@@ -3391,7 +3391,7 @@ export function registerExponentialTools(
   server.registerTool(
     `exponential_pr_merge`,
     {
-      description: `Queue an open PR in the merge train now and report where it stands (mergeQueue: state, position, testingWith). It lands by itself once tested and pr_merge wakes you, so end your turn; never poll. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Queues that PR only; stack: true = its whole stack. Merging your own PR never ends your session. force: true from a team owner or a team agent = Merge now: next, alone, untested, past any session wait (only when a person says so).`,
+      description: `Queue an open PR in the merge train now and report where it stands (mergeQueue: state, position, testingWith, error = why its last run did not land it). It lands by itself once tested and pr_merge wakes you, so end your turn; never poll. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Queues that PR only; stack: true = its whole stack. Merging your own PR never ends your session. force: true from a team owner or a team agent = Merge now: next, alone, untested, past any session wait (only when a person says so).`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         ...prSelector,

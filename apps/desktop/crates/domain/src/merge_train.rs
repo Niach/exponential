@@ -40,6 +40,7 @@ pub struct PillCopy {
     pub on_hold: String,
     pub stuck: String,
     pub needs_approval: String,
+    pub forge_error: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -262,6 +263,8 @@ pub fn status_pill(input: StatusPillInput<'_>) -> StatusPillView {
     use PillTone::{Muted, Red};
     match input.state {
         contract::PR_MERGE_STATE_DRAFT => status(copy.draft.clone(), G::PrDraft, Muted),
+        // #FEED-314: the forge refused its landing; the worker retries.
+        contract::PR_MERGE_STATE_QUEUED if input.wait == Some("forge") => status(copy.forge_error.clone(), G::CiQueued, Red),
         contract::PR_MERGE_STATE_QUEUED => {
             let label = match input.position.filter(|p| *p > 0) {
                 Some(position) => copy.queued_at.replace("{position}", &ordinal(position)),

@@ -242,8 +242,10 @@ public enum CiRun {
 
     // MARK: - Rules
 
+    /// A red or cancelled job (#FEED-315: `cancelled` left the PR checks'
+    /// failing conclusions; a run's page still counts it here).
     public static func isFailing(status: String, conclusion: String?) -> Bool {
-        PrChecks.isFailing(status: status, conclusion: conclusion)
+        PrChecks.isFailing(status: status, conclusion: conclusion) || (status == "completed" && conclusion == "cancelled")
     }
 
     public static func statusLabel(_ status: Status) -> String {

@@ -1,5 +1,5 @@
 import { repoInstallationId } from "@/lib/ecode/provider-config"
-import { and, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm"
 import {
   aggregateChecksState,
   checkConclusionFromGithub,
@@ -93,9 +93,12 @@ export function checkFromGithubRun(run: {
 }
 
 /** Write the checks of `pullRequestId` at `headSha`. `snapshot` = the
- *  complete list (the repair read): names it lacks are dropped. A delivery
- *  for an older head (its newest start older than the current head's) is
- *  dropped; a newer head replaces the older head's rows. */
+ *  complete list (the repair read): names it lacks are dropped. #FEED-315:
+ *  on a GitHub PR whose head is known (`pull_requests.head_sha`), a write
+ *  for another commit is dropped; `prHeadSha` = GitHub names the PR's head
+ *  (a delivery's `pull_requests[]`, the head branch's tip) and becomes it.
+ *  Unknown head: a delivery for an older head (its newest start older than
+ *  the current head's) is dropped; a newer head replaces the older rows. */
 export async function writePullRequestChecks(args: {
   pullRequestId: string
   headSha: string
@@ -112,19 +115,38 @@ export async function writePullRequestChecks(args: {
   if (args.prHeadSha && args.prHeadSha !== args.headSha) return null
   const result = await db.transaction(async (tx) => {
     const [pr] = await tx
-      .select({ id: pullRequests.id, teamId: pullRequests.teamId, checksState: pullRequests.checksState })
+      .select({
+        id: pullRequests.id,
+        teamId: pullRequests.teamId,
+        checksState: pullRequests.checksState,
+        headSha: pullRequests.headSha,
+        provider: sql<string>`(select ${repositories.provider} from ${repositories} where ${repositories.id} = ${pullRequests.repositoryId})`,
+      })
       .from(pullRequests)
       .where(eq(pullRequests.id, args.pullRequestId))
       .limit(1)
       .for(`update`)
     if (!pr) return null
+    const before = pr.checksState as PrChecksState
+    const github = pr.provider !== `ecode`
+    if (github && args.prHeadSha && pr.headSha !== args.prHeadSha) {
+      await tx.update(pullRequests).set({ headSha: args.prHeadSha }).where(eq(pullRequests.id, pr.id))
+    } else if (github && !args.prHeadSha && pr.headSha && pr.headSha !== args.headSha) {
+      // #FEED-315: an older head's run (cancelled by the push, a
+      // workflow_dispatch on the branch) never stands for the head.
+      return { before, after: before, headSha: args.headSha, applied: false }
+    }
     const existing = await tx
       .select()
       .from(pullRequestChecks)
       .where(eq(pullRequestChecks.pullRequestId, pr.id))
-    const before = pr.checksState as PrChecksState
     const older = existing.filter((row) => row.headSha !== args.headSha)
-    if (older.length > 0) {
+    const headKnown = github && Boolean(args.prHeadSha || pr.headSha)
+    if (older.length > 0 && headKnown) {
+      await tx
+        .delete(pullRequestChecks)
+        .where(and(eq(pullRequestChecks.pullRequestId, pr.id), ne(pullRequestChecks.headSha, args.headSha)))
+    } else if (older.length > 0) {
       // A late delivery for an older head started before the current head's
       // newest check: drop it. Without start times the newer write wins.
       const oldStarts = older.flatMap((row) => (row.startedAt ? [row.startedAt.getTime()] : []))
@@ -374,6 +396,29 @@ export async function flagQueuedChecks(now: Date = new Date()): Promise<number> 
 
 // ── GitHub: webhook routing + the repair read ─────────────────────────────
 
+/** #FEED-315: GitHub's `pull_request` opened / synchronize / reopened names
+ *  the PR's head: every team's live row of it records that commit (the one
+ *  its check rows are about). → the rows written. */
+export async function recordGithubPullRequestHead(opts: {
+  repoFullName: string
+  number: number
+  headSha: string
+}): Promise<string[]> {
+  const repoIds = db.select({ id: repositories.id }).from(repositories).where(eq(repositories.fullName, opts.repoFullName))
+  const rows = await db
+    .update(pullRequests)
+    .set({ headSha: opts.headSha })
+    .where(
+      and(
+        inArray(pullRequests.repositoryId, repoIds),
+        eq(pullRequests.number, opts.number),
+        inArray(pullRequests.state, [...LIVE_PR_STATES])
+      )
+    )
+    .returning({ id: pullRequests.id })
+  return rows.map((row) => row.id)
+}
+
 /** The tracked live PRs a GitHub check delivery is about: the repo's PRs by
  *  number (the payload's `pull_requests`) or, when GitHub sends none (a fork
  *  or a push before the PR), by head branch. Every team that connected the
@@ -584,8 +629,13 @@ export async function repairPullRequestChecks(
       lastUnknown.set(row.id, `not_installed`)
       return
     }
-    const runs = await fetchGithubCheckRuns(row.fullName, opts.headSha || row.head, token)
-    const headSha = runs?.headSha ?? opts.headSha ?? null
+    // #FEED-315: a caller's commit is read only when it is the PR's head
+    // (or no head is known): a superseded suite's commit says nothing about
+    // the head. Else the head branch, whose tip IS the head.
+    const atSha = opts.headSha && (!row.headSha || row.headSha === opts.headSha) ? opts.headSha : null
+    const runs = await fetchGithubCheckRuns(row.fullName, atSha || row.head, token)
+    const headSha = runs?.headSha ?? atSha ?? null
+    const branchTip = !atSha && runs?.headSha ? runs.headSha : null
     // #EXP-1617: our own CI's checks are part of the snapshot (GitHub does
     // not know them); a GitHub name wins a clash (so the checks we plan from
     // a GitHub repo's workflows are named `ecode <job>`, #EXP-2078).
@@ -610,7 +660,14 @@ export async function repairPullRequestChecks(
     lastUnknown.delete(row.id)
     const required = await requiredChecksFor(row.fullName, row.base, token)
     // A list cut at the page cap is no full snapshot: upsert, drop nothing.
-    await writePullRequestChecks({ pullRequestId: row.id, headSha, checks: runs.checks, snapshot: runs.complete, ...(required ? { required } : {}) })
+    await writePullRequestChecks({
+      pullRequestId: row.id,
+      headSha,
+      checks: runs.checks,
+      snapshot: runs.complete,
+      ...(branchTip ? { prHeadSha: branchTip } : {}),
+      ...(required ? { required } : {}),
+    })
   } catch (err) {
     lastUnknown.set(pullRequestId, `unreadable`)
     console.error(`[pr-checks] repair of ${pullRequestId} failed`, err)
@@ -709,6 +766,14 @@ export async function sweepUnsettledChecks(now: Date = new Date()): Promise<numb
           and(
             eq(pullRequests.checksState, `none`),
             gt(pullRequests.updatedAt, new Date(now.getTime() - CHECKS_SWEEP_NONE_MS))
+          ),
+          // #FEED-315: red on rows of another commit than its head (a push
+          // whose own runs never reached us): read the head again.
+          and(
+            eq(pullRequests.checksState, `failure`),
+            ne(repositories.provider, `ecode`),
+            isNotNull(pullRequests.headSha),
+            sql`exists (select 1 from ${pullRequestChecks} where ${pullRequestChecks.pullRequestId} = ${pullRequests.id} and ${pullRequestChecks.headSha} <> ${pullRequests.headSha})`
           )
         )
       )

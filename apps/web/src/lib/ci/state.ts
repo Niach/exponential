@@ -78,10 +78,11 @@ export function jobDiff(row: CiJob, next: SpecJob): Partial<CiJob> {
   return set
 }
 
-/** The run's rollup (checks.json): failure wins, then pending, then success. */
+/** The run's rollup (runner.json): failure wins (a cancelled job too: a
+ *  stopped run never passes), then pending, then success. */
 export function rollupOf(jobs: ReadonlyArray<Pick<SpecJob, `status` | `conclusion`>>): `pending` | `success` | `failure` {
   const failing = (job: Pick<SpecJob, `status` | `conclusion`>) =>
-    job.status === `completed` && job.conclusion !== null && isFailingConclusion(job.conclusion as CheckConclusion)
+    job.status === `completed` && job.conclusion !== null && (isFailingConclusion(job.conclusion as CheckConclusion) || job.conclusion === `cancelled`)
   if (jobs.some(failing)) return `failure`
   if (jobs.some((job) => job.status !== `completed`)) return `pending`
   return `success`

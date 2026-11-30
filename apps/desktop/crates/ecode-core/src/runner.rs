@@ -367,7 +367,11 @@ pub fn schedule(state: &RunnerState, op: &str, args: &Value, at: i64) -> Result<
 
 /// The run's rollup over its jobs: failure wins, then pending, then success.
 pub fn run_conclusion(state: &RunnerState) -> ChecksState {
-    let failing = |job: &Job| job.status == CheckStatus::Completed && job.conclusion.is_some_and(CheckConclusion::is_failing);
+    // A cancelled job too (#FEED-315): a stopped run never passes.
+    let failing = |job: &Job| {
+        job.status == CheckStatus::Completed
+            && job.conclusion.is_some_and(|c| c.is_failing() || c == CheckConclusion::Cancelled)
+    };
     if state.jobs.iter().any(failing) {
         ChecksState::Failure
     } else if state.jobs.iter().any(|job| job.status != CheckStatus::Completed) {

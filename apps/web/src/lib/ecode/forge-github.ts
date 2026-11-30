@@ -617,7 +617,15 @@ export const githubForge: Forge & {
     }
     const message = await githubErrorMessage(res)
     const conflict = res.status === 405 && /conflict|not mergeable/i.test(message)
-    return { ok: false, conflict, message, reason: githubReason(res.status, message) }
+    // #FEED-314: the status rides the message (the run's error, the PR's
+    // reply); a 5xx is GitHub's own failure: retried later, no attempt.
+    return {
+      ok: false,
+      conflict,
+      message: conflict ? message : `GitHub returned ${res.status}: ${message}`,
+      reason: githubReason(res.status, message),
+      transient: res.status >= 500,
+    }
   },
 }
 

@@ -118,8 +118,14 @@ impl CiTone {
     }
 }
 
+/// A red or cancelled job (#FEED-315: `cancelled` left the PR checks'
+/// failing conclusions; a run's page still counts it here).
+fn stopped(status: &str, conclusion: Option<&str>) -> bool {
+    is_failing(status, conclusion) || (status == "completed" && conclusion == Some("cancelled"))
+}
+
 fn job_failing(job: &CiJobRow) -> bool {
-    is_failing(&job.status, job.conclusion.as_deref())
+    stopped(&job.status, job.conclusion.as_deref())
 }
 
 /// `runStatus`: queued = pending with nothing in progress, running = pending
@@ -137,7 +143,7 @@ pub fn ci_run_status_of(state: &str, jobs: &[(&str, Option<&str>)]) -> CiRunStat
         "pending" => CiRunStatus::Queued,
         "success" => CiRunStatus::Passed,
         _ => {
-            let failing: Vec<&(&str, Option<&str>)> = jobs.iter().filter(|(status, conclusion)| is_failing(status, *conclusion)).collect();
+            let failing: Vec<&(&str, Option<&str>)> = jobs.iter().filter(|(status, conclusion)| stopped(status, *conclusion)).collect();
             if !failing.is_empty() && failing.iter().all(|(_, conclusion)| *conclusion == Some("cancelled")) {
                 CiRunStatus::Cancelled
             } else {
@@ -177,7 +183,7 @@ pub fn ci_job_status(status: &str, conclusion: Option<&str>) -> CiRunStatus {
         CiRunStatus::Queued
     } else if status != "completed" {
         CiRunStatus::Running
-    } else if is_failing(status, conclusion) && conclusion != Some("cancelled") {
+    } else if is_failing(status, conclusion) {
         CiRunStatus::Failed
     } else if conclusion == Some("success") {
         CiRunStatus::Passed

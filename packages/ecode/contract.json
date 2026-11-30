@@ -150,7 +150,7 @@
     ]
   },
   "checkConclusion": {
-    "$comment": "A completed check's conclusion; the same enum as domain-contract `prCheckConclusion`. `failing` turns a check (and the rollup) red; `satisfies` lets a job that `needs` it start.",
+    "$comment": "A completed check's conclusion; the same enum as domain-contract `prCheckConclusion`. `failing` turns a check (and the rollup) red (#FEED-315: never `cancelled`, which is pending for a check; a RUN with a cancelled job is still `failure`, runner.json); `satisfies` lets a job that `needs` it start.",
     "values": [
       "success",
       "failure",
@@ -164,7 +164,6 @@
     ],
     "failing": [
       "failure",
-      "cancelled",
       "timed_out",
       "action_required",
       "startup_failure"
@@ -176,7 +175,7 @@
     ]
   },
   "checksState": {
-    "$comment": "The rollup over a PR's checks at its head: none = no checks; failure = any failing (wins over pending); pending = any not completed; success. The same enum and rule as domain-contract `prChecksState`.",
+    "$comment": "The rollup over a PR's checks at its head: none = no checks; failure = any failing (wins over pending); pending = any not completed, or cancelled; success. The same enum and rule as domain-contract `prChecksState`.",
     "values": [
       "none",
       "pending",
