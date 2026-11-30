@@ -2141,6 +2141,22 @@ fn scratch_cwd(deps: &CodingDeps, row: &SessionRow) -> Result<PathBuf, CodingErr
     Ok(dir)
 }
 
+/// #EXP-2231: a sandboxed repo-less session's scratch dir
+/// ([`crate::session_sandbox::TeamDirs::scratch`]), made 0700.
+fn sandbox_scratch(sandbox: &crate::session_sandbox::Launch, row: &SessionRow) -> Result<PathBuf, CodingError> {
+    let dir = sandbox
+        .dirs
+        .scratch(row.root_id_or_self(), &row.id)
+        .ok_or_else(|| CodingError::Io("empty session id".to_string()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| CodingError::Io(format!("create session scratch dir: {e}")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(dir)
+}
+
 /// EXP-1292 — tell the server the branch the launcher put the session on,
 /// once its worktree exists (the host claims with no branch). Best-effort:
 /// a lost write costs the row its branch label until the agent's PR lands,
@@ -2411,7 +2427,12 @@ fn prepare_session(
         // Repo-less: a scratch dir meant to hold only the launcher's
         // sidecars — it goes with the run (EXP-764). No git, no
         // token, no launch hold.
-        None => scratch_cwd(deps, row)?,
+        // #EXP-2231: a sandboxed one's lives in its team's place, the only
+        // working dir its sandbox shows.
+        None => match sandbox.as_ref() {
+            Some(sandbox) => sandbox_scratch(sandbox, row)?,
+            None => scratch_cwd(deps, row)?,
+        },
     };
 
     let personal_key = match join_session_key(
@@ -2720,7 +2741,8 @@ fn sandbox_launch(
     let login = sandbox::login(&deps.data_dir, &home, agent, account)?;
     let hosts = sandbox::resolve_hosts(rows.device.as_ref().map_or(&[][..], |device| device.sandbox_hosts.as_slice()));
     log::info!("session {}: runs in this device's sandbox ({} allowed hosts)", row.id, hosts.len());
-    Ok(Some(sandbox::Launch { exe, dirs, home, host, hosts, reach: sandbox::Reach::new(deps.trpc.base_url()), login }))
+    let label = label.unwrap_or_else(|| device_label.to_string());
+    Ok(Some(sandbox::Launch { exe, dirs, home, host, hosts, reach: sandbox::Reach::new(deps.trpc.base_url()), login, label }))
 }
 
 /// #EXP-2231: a sandboxed run's MCP servers as it reaches them (a loopback
@@ -2766,7 +2788,7 @@ fn session_spawn(
         let program = PathBuf::from(&spawn.program);
         let wrap = crate::session_sandbox::wrap(sandbox, &program, cwd, clone, env, roots).map_err(|reason| {
             log::warn!("session {session_id}: the sandbox: {reason}");
-            crate::session_sandbox::refusal(&default_device_label())
+            crate::session_sandbox::refusal(&sandbox.label)
         })?;
         spawn.space = Some(wrap);
         return Ok(spawn);

@@ -129,6 +129,12 @@ impl TeamDirs {
         Some(self.root.join("homes").join(segment(session_id)?))
     }
 
+    /// A repo-less session's scratch dir: `scratch/<root>/<session>`
+    /// inside the team's place (never the owner's `<data>/scratch`).
+    pub fn scratch(&self, root_id: &str, session_id: &str) -> Option<PathBuf> {
+        Some(self.root.join("scratch").join(segment(root_id)?).join(segment(session_id)?))
+    }
+
     pub fn host(&self, session_id: &str) -> Option<PathBuf> {
         Some(self.root.join("sessions").join(segment(session_id)?))
     }
@@ -280,6 +286,8 @@ pub struct Launch {
     pub reach: Reach,
     /// The login's `(var, inside path)` ([`login`]).
     pub login: (String, String),
+    /// The device's label for the fixture's refusal (`copy.unavailable`).
+    pub label: String,
 }
 
 /// The owner's HOME (the toolchains are shown from it).
@@ -391,6 +399,9 @@ mod tests {
         assert_eq!(dirs.home("s1").unwrap(), Path::new("/data/sandbox/t-1/homes/s1"));
         assert!(TeamDirs::of(Path::new("/data"), "../x").is_none());
         assert!(dirs.home("../../etc").is_none());
+        // A repo-less session's scratch dir stays in the team's place.
+        assert_eq!(dirs.scratch("r1", "s1").unwrap(), Path::new("/data/sandbox/t-1/scratch/r1/s1"));
+        assert!(dirs.scratch("..", "s1").is_none());
     }
 
     #[test]
@@ -426,6 +437,7 @@ mod tests {
         std::fs::create_dir_all(owners.join(".git")).unwrap();
         let exe = std::env::current_exe().unwrap();
         let launch = Launch {
+            label: "mint".into(),
             exe: exe.clone(),
             dirs: dirs.clone(),
             home,
