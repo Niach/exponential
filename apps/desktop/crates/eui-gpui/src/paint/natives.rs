@@ -1158,6 +1158,11 @@ pub fn audio(cx: &LeafCx, controls: AudioControls) -> AnyElement {
     if !compact {
         row = row.child(waveform_or_track(cx, muted_fg, progress, controls.seek.clone()));
     }
+    // Compact: the pill keeps its own width at the start edge (web's
+    // `width: fit-content`), even in a frame a stretching Stack widened.
+    if compact {
+        col = if cx.rtl { col.items_end() } else { col.items_start() };
+    }
     col.child(row.child(clock.whitespace_nowrap())).into_any_element()
 }
 
