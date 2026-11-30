@@ -57,7 +57,7 @@ struct TextLabel: UIViewRepresentable {
             // extra height goes above the ascender); CSS centres them
             // (half-leading). Shift the text up by half the leading.
             let scale = window?.screen.scale ?? traitCollection.displayScale
-            let box = TextLabel.paintRect(rect, alignment: textAlignment, rtl: rtl, scale: scale)
+            let box = TextLabel.labelPaintRect(rect, alignment: textAlignment, rtl: rtl, scale: scale)
             super.drawText(in: box.offsetBy(dx: 0, dy: -halfLeading))
         }
     }
@@ -357,6 +357,19 @@ extension TextLabel {
     /// The slack only absorbs that rounding (≤ 2 px); a line genuinely wider
     /// than its box (a `lines` clamp, a shrunk native) still truncates.
     /// Labels never clip to bounds, so the slack paints like gpui, unclipped.
+    /// #EXP-2229: the UILabel's rect: `paintRect`, also two device pixels
+    /// TALLER, centred (UILabel centres its text block vertically, so the
+    /// lines stay where they were). The frame is the measurer's height
+    /// (`n × lineHeight`, fractional), snapped to the pixel grid; UILabel
+    /// lays out only the lines that fit WHOLE in its rect, so a wrapped
+    /// paragraph a hair taller than its snapped box kept its first line
+    /// alone (a Markdown paragraph, a two-line table cell). A line more
+    /// than the box holds still never shows (the slack is ≤ 2 px).
+    static func labelPaintRect(_ rect: CGRect, alignment: NSTextAlignment, rtl: Bool, scale: CGFloat) -> CGRect {
+        let slack = 2 / max(scale, 1)
+        return paintRect(rect, alignment: alignment, rtl: rtl, scale: scale).insetBy(dx: 0, dy: -slack / 2)
+    }
+
     static func paintRect(_ rect: CGRect, alignment: NSTextAlignment, rtl: Bool, scale: CGFloat) -> CGRect {
         let slack = 2 / max(scale, 1)
         var r = rect
