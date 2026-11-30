@@ -110,3 +110,9 @@ tiny_http = { version = "0.12", default-features = false }
 [[test]]
 name = "git_sandbox"
 harness = false
+
+# #EXP-2231: `exp://` remotes inside the sandbox (the binary is also the
+# launcher and, started as `git-remote-exp`, the helper).
+[[test]]
+name = "exp_remote_sandbox"
+harness = false

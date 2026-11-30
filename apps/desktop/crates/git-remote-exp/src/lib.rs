@@ -11,6 +11,12 @@
 //! ([`main_with`]): the CLI and the desktop app from their signed-in
 //! account (`repositories.credentials {remote}`), the standalone binary from
 //! the environment ([`auth_from_env`]).
+//!
+//! #EXP-2231: inside a device sandbox there is no account: the host sets
+//! `EXP_GIT_SERVER` alone and the helper uses the token of the repository
+//! git runs in, from that repository's own credential file
+//! ([`CREDENTIAL_FILE`], which the host keeps fresh), or `EXP_GIT_TOKEN` for
+//! the one op that has no repository yet (a first clone).
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -35,11 +41,41 @@ pub fn auth_from_session(server: &str, bearer: &str, url: &str) -> Result<Auth, 
     Ok(Auth { server: server.to_string(), token: credentials.token().to_string() })
 }
 
-/// The environment's credential (the standalone binary, device jobs, CI).
+/// The repo token file in a clone's shared git dir (`coding::git_credentials`
+/// writes it, git-credential form: `username=…\npassword=…\n`).
+pub const CREDENTIAL_FILE: &str = "exp-git-credentials";
+
+/// The common git dir of `git_dir` (a linked worktree's names it in
+/// `commondir`).
+fn common_dir(git_dir: &Path) -> PathBuf {
+    match std::fs::read_to_string(git_dir.join("commondir")) {
+        Ok(common) => {
+            let common = Path::new(common.trim_end_matches(['\n', '\r']));
+            if common.is_absolute() {
+                common.to_path_buf()
+            } else {
+                git_dir.join(common)
+            }
+        }
+        Err(_) => git_dir.to_path_buf(),
+    }
+}
+
+/// The repo token in `git_dir`'s repository's [`CREDENTIAL_FILE`].
+pub fn token_of_repository(git_dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(common_dir(git_dir).join(CREDENTIAL_FILE)).ok()?;
+    text.lines().find_map(|line| line.strip_prefix("password=")).map(str::trim).filter(|token| !token.is_empty()).map(str::to_string)
+}
+
+/// The environment's credential (the standalone binary, device jobs, CI, a
+/// device sandbox).
 pub fn auth_from_env(url: &str) -> Result<Auth, String> {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    if let (Some(server), Some(token)) = (var("EXP_GIT_SERVER"), var("EXP_GIT_TOKEN")) {
-        return Ok(Auth { server, token });
+    if let Some(server) = var("EXP_GIT_SERVER") {
+        let git_dir = std::env::var_os("GIT_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".git"));
+        if let Some(token) = var("EXP_GIT_TOKEN").or_else(|| token_of_repository(&git_dir)) {
+            return Ok(Auth { server, token });
+        }
     }
     if let (Some(server), Some(bearer)) = (var("EXP_SERVER"), var("EXP_SESSION_TOKEN")) {
         return auth_from_session(&server, &bearer, url);
@@ -188,4 +224,24 @@ pub fn invoked_as_helper() -> bool {
         .next()
         .and_then(|arg0| Path::new(&arg0).file_stem().map(|s| s.to_string_lossy().into_owned()))
         .is_some_and(|stem| stem == "git-remote-exp")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_worktree_uses_its_repositorys_token() {
+        let root = std::env::temp_dir().join(format!("git-remote-exp-token-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let git_dir = root.join("clone/.git");
+        let linked = git_dir.join("worktrees/w1");
+        std::fs::create_dir_all(&linked).unwrap();
+        assert_eq!(token_of_repository(&git_dir), None);
+        std::fs::write(git_dir.join(CREDENTIAL_FILE), "username=exp\npassword=expg_a.b\n").unwrap();
+        std::fs::write(linked.join("commondir"), "../..\n").unwrap();
+        assert_eq!(token_of_repository(&git_dir).as_deref(), Some("expg_a.b"));
+        assert_eq!(token_of_repository(&linked).as_deref(), Some("expg_a.b"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

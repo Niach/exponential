@@ -463,6 +463,8 @@ jobs:
           cargo test --locked -p member-space
           # #EXP-2231: the device's own git on a teammate's sandbox.
           cargo test --locked -p coding --test git_sandbox
+          # #EXP-2231: exp:// remotes in the sandbox (git-remote-exp, one repo's token).
+          cargo test --locked -p coding --test exp_remote_sandbox
 
   # #EXP-1544: the Android app assembles (assembleProductionDebug: Kotlin,
   # resource + manifest merge, dex) and its JVM unit tests pass when the PR

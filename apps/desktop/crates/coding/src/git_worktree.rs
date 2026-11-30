@@ -1293,6 +1293,14 @@ pub(crate) fn git_output(
     if let Some(cwd) = cwd {
         git = git.current_dir(cwd);
     }
+    // #EXP-2231: an `exp://` remote's helper in a sandbox's git space signs
+    // in with this repository's token alone: the op's own (a first clone has
+    // no credential file yet), else the clone's file.
+    if let Some(url) = url.filter(|url| !url.credentials().is_https()) {
+        if git.sandbox_root().is_some() {
+            git = git.env("EXP_GIT_TOKEN", url.credentials().token());
+        }
+    }
     let spawn_error = |e: std::io::Error| GitError {
         op: op.to_string(),
         detail: if e.kind() == std::io::ErrorKind::NotFound {

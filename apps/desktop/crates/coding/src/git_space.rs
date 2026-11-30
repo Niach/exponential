@@ -16,8 +16,10 @@
 //!   files (so git still knows they live);
 //! - the network a session has: public addresses, the instance and the
 //!   owner's allowed hosts;
-//! - the repository's git token alone (the clone's credential file), a
-//!   HOME of its own, none of the owner's, no secret in its environment.
+//! - the repository's git token alone (the clone's credential file; a first
+//!   clone's in its environment, the op's own), a HOME of its own, none of
+//!   the owner's; `exp://` remotes through `/exp/bin/git-remote-exp`, which
+//!   signs in with that token at the instance ([`session_sandbox::GIT_SERVER_VAR`]).
 //!
 //! Every git goes through `eagent::process::Git`, whose [`Git::command`]
 //! sends a sandbox path here and never to a plain git: no launcher (not
@@ -40,6 +42,8 @@ use crate::session_sandbox;
 #[derive(Clone, Debug, Default)]
 struct Config {
     instance: Option<(String, u16)>,
+    /// The instance's URL as a space reaches it.
+    server: String,
 }
 
 static CONFIG: RwLock<Option<Config>> = RwLock::new(None);
@@ -83,8 +87,8 @@ pub fn install(data_dir: &Path, instance_url: &str) {
     if let Err(err) = mark(data_dir) {
         log::warn!("the device sandbox's root: {err}");
     }
-    *CONFIG.write().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-        Some(Config { instance: session_sandbox::endpoint(instance_url) });
+    let reach = session_sandbox::Reach::new(instance_url);
+    *CONFIG.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Config { instance: reach.instance, server: reach.server });
     eagent::process::install_sandbox(Arc::new(build));
 }
 
@@ -360,6 +364,7 @@ fn spec(git: &Git, root: &Path, exe: &Path) -> io::Result<member_space::Spec> {
         .iter()
         .map(|(key, value)| (key.to_string_lossy().into_owned(), value.to_string_lossy().into_owned()))
         .chain([("GIT_TERMINAL_PROMPT".to_string(), "0".to_string())])
+        .chain((!config.server.is_empty()).then(|| (session_sandbox::GIT_SERVER_VAR.to_string(), config.server.clone())))
         .collect();
     let plan = member_space::session::Plan {
         exe: exe.to_path_buf(),

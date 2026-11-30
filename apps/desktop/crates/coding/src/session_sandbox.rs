@@ -16,7 +16,9 @@
 //!
 //! CREDENTIALS: the picked login's ACCESS token alone, written into the
 //! session's HOME ([`login`]); the session's MCP key in its env; the
-//! repository's git token in the team clone's git dir.
+//! repository's git token in the team clone's git dir: an `exp://` remote's
+//! helper (`/exp/bin/git-remote-exp`) signs in with it alone, at the
+//! instance as the session reaches it ([`GIT_SERVER_VAR`]).
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs as _};
@@ -209,11 +211,19 @@ fn is_loopback(host: &str) -> bool {
 pub struct Reach {
     pub instance: Option<(String, u16)>,
     pub loopback: Vec<u16>,
+    /// The instance's URL as the session reaches it.
+    pub server: String,
 }
+
+/// The instance an `exp://` remote's helper talks to inside a sandbox (it
+/// then signs in with the repository's own token: `git_remote_exp::auth_from_env`).
+pub const GIT_SERVER_VAR: &str = "EXP_GIT_SERVER";
 
 impl Reach {
     pub fn new(instance_url: &str) -> Reach {
-        Reach { instance: endpoint(instance_url), loopback: Vec::new() }
+        let mut reach = Reach { instance: endpoint(instance_url), loopback: Vec::new(), server: String::new() };
+        reach.server = reach.inside(instance_url.trim_end_matches('/'));
+        reach
     }
 
     /// `url` as the session reaches it: a loopback one at the stand-in
@@ -298,6 +308,7 @@ pub fn wrap(launch: &Launch, program: &Path, cwd: &Path, clone: Option<&Path>, e
     }
     let mut env = env;
     env.push(launch.login.clone());
+    env.push((GIT_SERVER_VAR.to_string(), launch.reach.server.clone()));
     let plan = member_space::session::Plan {
         exe: launch.exe.clone(),
         program,
@@ -391,6 +402,8 @@ mod tests {
         assert_eq!(reach.inside("http://127.0.0.1:4455/mcp"), "http://198.18.0.4:4455/mcp");
         assert_eq!(reach.loopback, vec![4455]);
         assert_eq!(reach.instance, Some(("localhost".to_string(), 3000)));
+        assert_eq!(reach.server, "http://198.18.0.3:3000");
+        assert_eq!(Reach::new("https://exponential.at/").server, "https://exponential.at");
     }
 
     #[test]
@@ -427,6 +440,8 @@ mod tests {
         let session = spec.session.as_ref().unwrap();
         assert!(session.binds.iter().any(|bind| bind.write && bind.path == real(&clone.join(".git")).unwrap()));
         assert!(spec.env.iter().any(|(k, v)| k == "CLAUDE_CONFIG_DIR" && v == "/space/.claude"));
+        assert!(spec.env.iter().any(|(k, v)| k == GIT_SERVER_VAR && v == "https://exponential.at"));
+        assert!(!spec.env.iter().any(|(k, _)| k == "EXP_GIT_TOKEN"), "the token stays in the clone's git dir");
         assert!(!spec.env.iter().any(|(k, _)| k == "SSH_AUTH_SOCK"));
         // Never the owner's clone, never a dir outside the team's.
         assert!(super::wrap(&launch, &exe, &worktree, Some(&owners), env.clone(), Vec::new()).is_err());

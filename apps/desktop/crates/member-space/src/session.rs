@@ -8,6 +8,9 @@
 //!   dir and its team's caches (`write`), its private HOME (`/space`);
 //! - read-only: the system, the agent CLI, and the toolchains of the owner's
 //!   HOME that exist ([`TOOLCHAINS`], bin dirs only, never `~/.cargo`);
+//!   `/exp/bin` (on `PATH`, last): this binary as `exponential` and as git's
+//!   `exp://` helper ([`GIT_HELPER`]), which signs in with the repository's
+//!   own token alone (`git_remote_exp::auth_from_env`);
 //! - the environment: an allowlist ([`base_env`]), the caller's own pairs on
 //!   top but never one of [`DENIED_ENV`] or one that moves a path the base
 //!   sets ([`PINNED_ENV`]) — [`normalize_env`], run again by the launcher.
@@ -58,6 +61,9 @@ pub const PINNED_ENV: [&str; 18] = [
     "GOMODCACHE",
     "GOCACHE",
 ];
+
+/// git's `exp://` remote helper, a name of this binary under `/exp/bin`.
+pub const GIT_HELPER: &str = "git-remote-exp";
 
 /// What a session space is built from (host paths).
 #[derive(Clone, Debug)]
@@ -116,7 +122,7 @@ pub fn base_env(plan: &Plan) -> Vec<(String, String)> {
             path.push(bin.display().to_string());
         }
     }
-    path.extend(["/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin"].map(str::to_string));
+    path.extend(["/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin", crate::TOOLS_DIR].map(str::to_string));
     let mut env: Vec<(String, String)> = vec![
         ("PATH".into(), path.join(":")),
         ("HOME".into(), SPACE_HOME.into()),
@@ -216,7 +222,7 @@ pub fn spec(plan: &Plan) -> Result<Spec, String> {
     Ok(Spec {
         data: plan.home.clone(),
         host: plan.host.clone(),
-        tools: vec![("exponential".into(), plan.exe.clone())],
+        tools: vec![("exponential".into(), plan.exe.clone()), (GIT_HELPER.into(), plan.exe.clone())],
         args: Vec::new(),
         env: normalize_env(&env),
         instance: plan.instance.clone(),
@@ -314,6 +320,9 @@ mod tests {
         assert_eq!(get("RUSTUP_HOME"), Some(home.join(".rustup").display().to_string()));
         assert_eq!(get("EXP_MCP_TOKEN").as_deref(), Some("k"));
         assert_eq!(get("HOME").as_deref(), Some(SPACE_HOME));
+        // git finds the `exp://` helper (this binary), after the system's.
+        assert!(get("PATH").unwrap().ends_with(":/exp/bin"));
+        assert!(spec.tools.contains(&(GIT_HELPER.to_string(), program.clone())));
         let _ = std::fs::remove_dir_all(&root);
     }
 }
