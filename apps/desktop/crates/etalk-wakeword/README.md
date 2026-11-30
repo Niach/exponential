@@ -71,6 +71,38 @@ between frames, they cost several times that).
 | phrase | file | threshold | validation (19.2 h, synthetic positives) |
 |---|---|---|---|
 | Hey spezl (spezl, #YO-1) | `hey_spezl.onnx` (172 KB) | 0.18 | 0.10 false accepts/h, 83 % recall (`hey_spezl_eval.json`) |
+| Hey Claude (#NEW-129, opt-in only), a **gate** | `hey_claude_gate.onnx` (960 KB) | 0.02 | 97 % recall (en 98, de 93) at 64 false accepts/h: every detection is checked by Parakeet (below) |
+
+### Gates (#NEW-129)
+
+A model with `verify` is a gate, tuned for recall rather than precision.
+Each detection is only a candidate: 700 ms later (`VERIFY_TAIL_MS`; the gate
+fires early, at "Hey Cla…") the last 2 s go once through the resident
+Parakeet, and it wakes only when that transcript holds the phrase
+(`etalk_engine::wake::verify_match`). The model alone never reaches a usable
+false-wake rate on real speech: the trainer's eval understates real-speech
+false wakes by about 50× (hey_spezl: 0.10/h there, 4.9–6.3/h on LibriSpeech).
+And negatives that END in "Claude" ("okay Claude", "hey clod" for
+cot/caught-merged voices) contradict the positives, which is why the
+single-stage models stayed at 21–46 % recall.
+
+Measured with `examples/wake_listen.rs clips --classifier … --threshold 0.02 --verify`
+on mint's CPU (i9-13900K), NEW-56's corpus (8.5 h LibriSpeech test + 8.5 h
+MLS German dev over CC0 game audio), and Qwen3-TTS CustomVoice's 9 built-in
+voices × 8 texts:
+
+| | English | German |
+|---|---|---|
+| "Hey Claude" woke | 60/72 | 63/72 |
+| false wakes, 8.5 h real speech | 0 (~98 candidates/h) | 0 (~101 candidates/h) |
+| CPU, whole listening path over the corpus | 2.3–2.5 % of a core | 2.5 % |
+| near misses × 27 that woke | cloud 1, Claus 1, Claudia 0, Clyde 0, okay Claude 0, **clod 20** | Klaus 0, Claudia 0, Klo 0, Klaut 2, **Klaudi 17** |
+
+"Hey clod" and "Hey Klaudi" sound like the phrase. The transcript path alone
+(no model, the matcher) gets about the same recall and false wakes, but costs
+15.7–17.7 % of a core under the same audio, because it transcribes every
+segment. In a quiet room nothing changes: the model rests and Silero alone
+listens. Real recorded voices are still to come.
 
 v1 was trained on a Mac (MPS, ~3 h) with `train/hey_spezl.yaml`. Spot-checked with macOS `say`
 voices: 7/7 "Hey spezl" fire (peaks 0.34–0.57), ordinary sentences peak at ≤ 0.13, but
