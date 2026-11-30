@@ -1075,6 +1075,9 @@ fn run_daemon(args: &[String]) -> CommandResult {
                     };
                     coding::session_teardown::sweep_ended(&data_dir, &rows, &live_ids, &still_ended);
                 }
+                // #FEED-331: a leftover scope holding the slice over its
+                // limit no longer refuses every start.
+                coding::session_teardown::reap_scope_under_pressure(&data_dir, &live_ids);
                 sweep_cargo_targets(&repos_root, &data_dir);
                 if let Some(open) = open {
                     sweep_stale_worktrees(&repos_root, &data_dir, live, open, &trpc);
