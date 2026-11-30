@@ -646,7 +646,8 @@ internal fun AudioLeaf(cx: LeafContext) {
             cx,
             src = cx.props.str("src"),
             title = title,
-            durationMs = cx.props.num("durationMs")?.toLong(),
+            durationMs = cx.props.num("durationMs")?.toLong()?.takeIf { it > 0 },
+            startMs = cx.props.num("startMs")?.toLong()?.coerceAtLeast(0) ?: 0L,
             peaks = cx.props.list("peaks").map { it.number },
             titleLine = { LeafLine(cx, it, color = cx.part("AudioPlayer", "track").color ?: cx.ink) },
         )
@@ -666,6 +667,7 @@ internal fun AudioView(
     durationMs: Long?,
     rowHeight: Float = 40f,
     peaks: List<Double?> = emptyList(),
+    startMs: Long = 0,
     titleLine: @Composable (String) -> Unit,
 ) {
     val model = cx.model
@@ -684,8 +686,10 @@ internal fun AudioView(
     val mutedFg = cx.themeColor("mutedForeground") ?: cx.ink.copy(alpha = 0.6f)
     val known = durationMs
     val length = playback.durationMs ?: known
-    val progress = length?.takeIf { it > 0 }?.let { (playback.positionMs.toFloat() / it).coerceIn(0f, 1f) } ?: 0f
-    val elapsed = DateModel.formatDuration(playback.positionMs.toDouble())
+    // #FEED-324: `startMs` is the clock until the first play opens.
+    val position = if (playback.player == null && !playback.loading) startMs else playback.positionMs
+    val progress = length?.takeIf { it > 0 }?.let { (position.toFloat() / it).coerceIn(0f, 1f) } ?: 0f
+    val elapsed = DateModel.formatDuration(position.toDouble())
     run {
         Column(verticalArrangement = Arrangement.spacedBy(cx.spacing("xs").dp)) {
             if (title.isNotEmpty()) titleLine(title)
@@ -699,7 +703,7 @@ internal fun AudioView(
                         .size(28.dp)
                         .background(cx.ink, CircleShape)
                         .clickable(enabled = request != null && !playback.loading, role = Role.Button) {
-                            if (playback.playing) playback.pause() else scope.launch { playback.play(request, police = model::mediaRequest) }
+                            if (playback.playing) playback.pause() else scope.launch { playback.play(request, police = model::mediaRequest, startMs = startMs) }
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -744,9 +748,11 @@ internal fun AudioView(
                         if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(mutedFg, CircleShape))
                     }
                 }
+                // #FEED-323: a failed source reads `mediaFailed` (a press retries), never silence.
+                val failed = playback.error != null
                 ShapedText(
-                    "$elapsed / ${length?.let { DateModel.formatDuration(it.toDouble()) } ?: "0:00"}",
-                    style = cx.composeTextStyle(ts = ResolvedTextStyle(12f, 400, 16f, cx.textStyle.fontFamily), color = mutedFg),
+                    if (failed) model.string("mediaFailed") else "$elapsed / ${length?.let { DateModel.formatDuration(it.toDouble()) } ?: "0:00"}",
+                    style = cx.composeTextStyle(ts = ResolvedTextStyle(12f, 400, 16f, cx.textStyle.fontFamily), color = if (failed) cx.themeColor("destructive") ?: mutedFg else mutedFg),
                     maxLines = 1,
                 )
             }

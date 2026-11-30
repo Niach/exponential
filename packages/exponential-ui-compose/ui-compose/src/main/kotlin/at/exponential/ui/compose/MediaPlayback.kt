@@ -278,7 +278,7 @@ class MediaPlayback(private val context: Context) {
     ) {
         if (request == null) return stop()
         val current = player
-        if (request == opened && current != null) {
+        if (request == opened && current != null && error == null) {
             current.play()
             playing = true
             return
