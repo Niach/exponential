@@ -337,9 +337,17 @@ fn launch(session: bool) -> Step<i32> {
         let code = wait_code(child);
         std::process::exit(code);
     });
-    // The network, on this thread (the child's parent-death signal is this
-    // thread's): without it the space ends.
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|err| format!("the network: {err}"))?;
+    // The network, driven from this thread (the child's parent-death signal
+    // is this thread's: it lives as long as `block_on`): without it the space
+    // ends. Its process tree stands, so threads are no harm here any more:
+    // ONE worker runs the flows, because ipstack's TCP streams end in
+    // `block_in_place`, which a current-thread runtime refuses (a panic per
+    // closed connection, which then never closed).
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .map_err(|err| format!("the network: {err}"))?;
     let ended = runtime.block_on(net::stack::serve(
         tun,
         spec.instance.clone(),
@@ -749,8 +757,14 @@ fn first_process(spec: &Spec, pinned: &[(String, std::net::SocketAddr)]) -> Step
         check(libc::chdir(cstr(&cwd)?.as_ptr()), "chdir")?;
         libc::umask(0o077);
         let init: Vec<String> = match &spec.session {
-            // init, then the program and its whole argv.
-            Some(session) => vec![PROGRAM.into(), SESSION_INIT_ARG.into(), session.program.display().to_string()],
+            // init, the loopback ports it forwards, then the program and
+            // its whole argv.
+            Some(session) => vec![
+                PROGRAM.into(),
+                SESSION_INIT_ARG.into(),
+                session.loopback.iter().map(u16::to_string).collect::<Vec<_>>().join(","),
+                session.program.display().to_string(),
+            ],
             None => vec![PROGRAM.into(), INIT_ARG.into()],
         };
         let args = init.into_iter().chain(spec.args.iter().cloned());
@@ -773,8 +787,9 @@ pub fn init_main() -> ! {
     init_exit(init(false))
 }
 
-/// #EXP-2231: a session space's init: argv[2] is the program, the rest
-/// its whole argv.
+/// #EXP-2231: a session space's init: argv[2] the loopback ports it
+/// forwards ([`forward_loopback`]), argv[3] the program, the rest its whole
+/// argv.
 pub fn session_init_main() -> ! {
     init_exit(init(true))
 }
@@ -799,8 +814,13 @@ fn init(session: bool) -> Step<i32> {
         libc::sigaddset(&mut set, libc::SIGCHLD);
         libc::sigaddset(&mut set, libc::SIGTERM);
         check(libc::sigprocmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()), "signals")?;
+        let mut listeners = Vec::new();
         let (program, argv): (CString, Vec<CString>) = if session {
             let mut args = std::env::args().skip(2);
+            let ports = args.next().ok_or("no ports")?;
+            // Bound before the program runs: it finds them listening, and
+            // can never take one of them first.
+            listeners = loopback_listeners(&ports)?;
             let program = args.next().ok_or("no program")?;
             (c(&program), args.map(|arg| c(&arg)).collect())
         } else {
@@ -826,6 +846,8 @@ fn init(session: bool) -> Step<i32> {
             eprintln!("member-space: the program: {}", io::Error::last_os_error());
             libc::_exit(SETUP_FAILED);
         }
+        // The tree stands: threads from here on.
+        forward_loopback(listeners);
         let signals = libc::signalfd(-1, &set, libc::SFD_CLOEXEC);
         check(signals, "signals")?;
         loop {
@@ -846,6 +868,51 @@ fn init(session: bool) -> Step<i32> {
                 }
             }
         }
+    }
+}
+
+/// #EXP-2231: the space's own loopback at each named port (`"4455,5000"`;
+/// `::1` too where the space has it), so a loopback server's URL works
+/// unchanged inside, with the `Host` it checks. Every other loopback port
+/// stays closed.
+fn loopback_listeners(ports: &str) -> Step<Vec<(std::net::TcpListener, u16)>> {
+    let mut out = Vec::new();
+    for port in ports.split(',').filter(|port| !port.is_empty()) {
+        let port: u16 = port.parse().map_err(|_| format!("a loopback port: {port}"))?;
+        let v4 = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).map_err(|err| format!("the loopback port {port}: {err}"))?;
+        out.push((v4, port));
+        if let Ok(v6) = std::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, port)) {
+            out.push((v6, port));
+        }
+    }
+    Ok(out)
+}
+
+/// Each connection to a listener goes on to the same port of the host's
+/// loopback, through its stand-in ([`net::LOOPBACK_ADDR`]): the launcher
+/// opens those ports alone.
+fn forward_loopback(listeners: Vec<(std::net::TcpListener, u16)>) {
+    use std::net::{Shutdown, TcpStream};
+    fn pipe(mut from: TcpStream, mut to: TcpStream) {
+        let _ = io::copy(&mut from, &mut to);
+        let _ = to.shutdown(Shutdown::Write);
+        let _ = from.shutdown(Shutdown::Read);
+    }
+    for (listener, port) in listeners {
+        std::thread::spawn(move || {
+            for inside in listener.incoming() {
+                let Ok(inside) = inside else { continue };
+                std::thread::spawn(move || {
+                    let host = std::net::SocketAddr::from((net::LOOPBACK_ADDR, port));
+                    // Refused at once by the launcher when nothing listens.
+                    let Ok(out) = TcpStream::connect_timeout(&host, Duration::from_secs(20)) else { return };
+                    let _ = (inside.set_nodelay(true), out.set_nodelay(true));
+                    let (Ok(inside_back), Ok(out_back)) = (inside.try_clone(), out.try_clone()) else { return };
+                    std::thread::spawn(move || pipe(out_back, inside_back));
+                    pipe(inside, out);
+                });
+            }
+        });
     }
 }
 
@@ -1296,7 +1363,10 @@ fn session_probe_inside() -> Step<()> {
     if !answers((net::LOOPBACK_ADDR, open).into()) {
         return Err("the network does not work".into());
     }
-    for addr in [([127, 0, 0, 1], closed).into(), ([127, 0, 0, 1], open).into(), (net::LOOPBACK_ADDR, closed).into()] {
+    if !answers(([127, 0, 0, 1], open).into()) {
+        return Err("the named loopback port is not forwarded".into());
+    }
+    for addr in [([127, 0, 0, 1], closed).into(), (net::LOOPBACK_ADDR, closed).into()] {
         if answers(addr) {
             return Err(format!("{addr} is reachable"));
         }

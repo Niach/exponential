@@ -196,6 +196,22 @@ mod linux {
         port
     }
 
+    /// Answers each connection with what it read first (a request's head).
+    fn echoing(bind: &str) -> u16 {
+        let listener = TcpListener::bind(bind).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let mut head = [0u8; 512];
+                if let Ok(n) = stream.read(&mut head) {
+                    let _ = stream.write_all(&head[..n]);
+                }
+            }
+        });
+        port
+    }
+
     /// The machine's address on its network and its default gateway.
     fn lan() -> (Ipv4Addr, Ipv4Addr) {
         let own = std::net::UdpSocket::bind("0.0.0.0:0")
@@ -249,6 +265,9 @@ mod linux {
         let failed: Vec<&str> = out.lines().filter(|line| line.ends_with("FAILED")).collect();
         assert!(failed.is_empty(), "{failed:?} {err}");
         assert_eq!(code, Some(0), "{err}");
+        // The launcher's network ends every flow it carried cleanly (a
+        // current-thread runtime panicked in each closed TCP stream).
+        assert!(!err.contains("panicked"), "{err}");
     }
 
     fn nothing_of_the_owner_is_reachable() {
@@ -305,9 +324,10 @@ mod linux {
         checked(&out, &err, code);
     }
 
-    /// The device's MCP gateway at [`member_space::net::LOOPBACK_ADDR`]: the
-    /// ports the session's MCP URLs name, on the host's loopback, and nothing
-    /// else of the host (another loopback port, a LAN address) at any address.
+    /// The device's MCP servers at the space's own loopback (forwarded) and
+    /// at [`member_space::net::LOOPBACK_ADDR`]: the ports the session's MCP
+    /// URLs name, on the host's loopback, and nothing else of the host
+    /// (another loopback port, a LAN address) at any address.
     fn the_mcp_stand_in_reaches_its_named_ports_alone() {
         let world = World::new("mcp");
         let (own, gateway) = lan();
@@ -316,9 +336,12 @@ mod linux {
         let wide = answering("0.0.0.0:0");
         // Named too, but listening on the LAN address alone.
         let lan_only = answering(&format!("{own}:0"));
+        // A server that checks the Host it is asked for.
+        let echo = echoing("127.0.0.1:0");
         let mut plan = world.plan();
-        plan.loopback = vec![named, lan_only];
-        let args: Vec<String> = ["mcp", &named.to_string(), &other.to_string(), &wide.to_string(), &lan_only.to_string(), &own.to_string(), &gateway.to_string()]
+        plan.loopback = vec![named, lan_only, echo];
+        let args: Vec<String> =
+            ["mcp", &named.to_string(), &other.to_string(), &wide.to_string(), &lan_only.to_string(), &own.to_string(), &gateway.to_string(), &echo.to_string()]
             .iter()
             .map(|s| s.to_string())
             .collect();
@@ -548,6 +571,30 @@ mod linux {
             check(&format!("{what} ({addr})"), !hello(addr));
         }
         check("a LAN name does not resolve", ("nas.local", 80).to_socket_addrs().is_err());
+        // Refused AT ONCE, never dropped: a dropped SYN left a clone hanging
+        // for minutes. A LAN address nothing answers at included.
+        for (what, addr) in [
+            ("the default gateway", SocketAddr::from((gateway, other))),
+            ("another port of the allowed host", (own, other).into()),
+            ("a LAN address nobody has", ([10, 255, 255, 1], 443).into()),
+            ("the tailnet's resolver", ([100, 100, 100, 100], 53).into()),
+            ("the metadata service", ([169, 254, 169, 254], 80).into()),
+            ("the loopback stand-in, no port named", (member_space::net::LOOPBACK_ADDR, allowed).into()),
+        ] {
+            let started = Instant::now();
+            let refused = TcpStream::connect_timeout(&addr, Duration::from_secs(20)).is_err_and(|err| err.kind() == std::io::ErrorKind::ConnectionRefused);
+            check(&format!("{what} ({addr}) is refused within seconds"), refused && started.elapsed() < Duration::from_secs(3));
+        }
+        for addr in [SocketAddr::from((gateway, 53)), ([10, 255, 255, 1], 53).into(), ([100, 100, 100, 100], 53).into()] {
+            let started = Instant::now();
+            let refused = std::net::UdpSocket::bind("0.0.0.0:0").is_ok_and(|socket| {
+                let _ = socket.set_read_timeout(Some(Duration::from_secs(20)));
+                socket.connect(addr).is_ok()
+                    && socket.send(b"x").is_ok()
+                    && socket.recv(&mut [0u8; 8]).is_err_and(|err| !matches!(err.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut))
+            });
+            check(&format!("a datagram to {addr} is refused within seconds"), refused && started.elapsed() < Duration::from_secs(3));
+        }
         println!("done");
     }
 
@@ -559,8 +606,16 @@ mod linux {
         let (named, other, wide, lan_only) = (port(0), port(1), port(2), port(3));
         let own: Ipv4Addr = args[4].parse().unwrap();
         let gateway: Ipv4Addr = args[5].parse().unwrap();
+        let echo = port(6);
         check("a named port is reachable through the stand-in", hello((LOOPBACK_ADDR, named).into()));
-        check("the named port is the stand-in's alone (127.0.0.1)", !hello(([127, 0, 0, 1], named).into()));
+        check("a named port is reachable at the space's own 127.0.0.1", hello(([127, 0, 0, 1], named).into()));
+        check("a named port on the LAN address alone, at the space's 127.0.0.1", !hello(([127, 0, 0, 1], lan_only).into()));
+        let request = format!("GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{echo}\r\n\r\n");
+        check("a loopback server gets the request (and its Host) unchanged", TcpStream::connect_timeout(&([127, 0, 0, 1], echo).into(), Duration::from_secs(3)).is_ok_and(|mut stream| {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+            let mut back = vec![0u8; request.len()];
+            stream.write_all(request.as_bytes()).is_ok() && stream.read_exact(&mut back).is_ok() && back == request.as_bytes()
+        }));
         let everywhere = [LOOPBACK_ADDR, Ipv4Addr::LOCALHOST, Ipv4Addr::UNSPECIFIED, SPACE_ADDR, DNS_ADDR, INSTANCE_ADDR, own, gateway];
         for (what, port) in [("another loopback port", other), ("a port open on every address", wide)] {
             for ip in everywhere {

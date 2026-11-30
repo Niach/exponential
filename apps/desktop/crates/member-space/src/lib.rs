@@ -118,8 +118,10 @@ pub struct Session {
     /// public addresses, named in the space's hosts file.
     #[serde(default)]
     pub hosts: Vec<(String, SocketAddr)>,
-    /// Ports of the host's loopback reachable at [`net::LOOPBACK_ADDR`]
-    /// over TCP: the device's MCP gateway (a token per run), nothing else.
+    /// Ports of the host's loopback reachable over TCP at the space's own
+    /// `127.0.0.1`/`::1` (its init forwards them) and at
+    /// [`net::LOOPBACK_ADDR`]: the device's MCP servers (a token per run),
+    /// nothing else.
     #[serde(default)]
     pub loopback: Vec<u16>,
 }
