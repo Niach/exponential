@@ -9,6 +9,8 @@ import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import at.exponential.ui.host.MediaOptions
@@ -27,6 +29,7 @@ import com.exponential.app.domain.CodeView
 import com.exponential.app.domain.RepoPage
 import com.exponential.app.domain.sanitizeFilename
 import com.exponential.app.ui.ci.CiSurface
+import com.exponential.app.ui.ci.CiSurfaceHandle
 import com.exponential.app.ui.components.FailedAction
 import com.exponential.app.ui.issue.openFile
 import com.exponential.app.ui.issue.shareFile
@@ -464,14 +467,25 @@ internal fun RepoCodeSurface(
     testTag: String,
     onEvent: (name: String, context: JsonObject?, payload: JsonObject?) -> Unit,
 ) {
+    val handle = remember(surfaceId) { CiSurfaceHandle() }
+    // #EXP-2235: Go to file opens with its field focused (the SearchList
+    // appears once the files are read).
+    val find = remember(tree) { tree.toString().contains("\"id\":\"$GOTO_FIELD\"") }
+    LaunchedEffect(surfaceId, find) {
+        if (find) handle.requestFocus(GOTO_FIELD)
+    }
     CiSurface(
         surfaceId = surfaceId,
         tree = tree,
         modifier = Modifier.fillMaxWidth().testTag(testTag),
+        handle = handle,
         mediaOptions = mediaOptions,
         onAction = onEvent,
     )
 }
+
+/** Go to file's SearchList (code-view.json `code-find.list`). */
+internal const val GOTO_FIELD = "code-find.list"
 
 // ── Raw / Download: the raw endpoint needs the session ─────────────────
 

@@ -256,8 +256,9 @@ export function RepoCodeTab({
         back()
         return
       }
-      if (typing) return
-      if (event.key === `t` && route.kind !== `find`) {
+      // #EXP-2235: Go to file open: its letters are a query, never `y` / `b`.
+      if (typing || route.kind === `find`) return
+      if (event.key === `t`) {
         event.preventDefault()
         open(`find`, route.ref, ``)
       } else if (event.key === `y` && commitSha && route.ref !== commitSha) {
@@ -272,6 +273,26 @@ export function RepoCodeTab({
     window.addEventListener(`keydown`, onKey, true)
     return () => window.removeEventListener(`keydown`, onKey, true)
   }, [route, commitSha, open, back])
+
+  // #EXP-2235: Go to file opens with its field focused (`t`, the button, the
+  // left pane's field), once the SearchList is painted.
+  const rootRef = useRef<HTMLDivElement>(null)
+  const findReady = route.kind === `find` && files !== undefined
+  useEffect(() => {
+    if (!findReady) return
+    let frame = 0
+    let tries = 0
+    const focus = () => {
+      const field = rootRef.current?.querySelector<HTMLInputElement>(`input[role="combobox"]`)
+      if (field) {
+        if (document.activeElement !== field) field.focus()
+        return
+      }
+      if (++tries < 60) frame = requestAnimationFrame(focus)
+    }
+    focus()
+    return () => cancelAnimationFrame(frame)
+  }, [findReady])
 
   const onAction = (event: SurfaceActionEvent) => {
     const context = (key: string) => (typeof event.context[key] === `string` ? (event.context[key] as string) : null)
@@ -340,7 +361,7 @@ export function RepoCodeTab({
   }
 
   return (
-    <div data-testid={`repo-code`} className="w-full min-w-0">
+    <div ref={rootRef} data-testid={`repo-code`} className="w-full min-w-0">
       <CiSurface surfaceId={`repo-code-${repositoryId}`} tree={screen.tree} onAction={onAction} />
     </div>
   )

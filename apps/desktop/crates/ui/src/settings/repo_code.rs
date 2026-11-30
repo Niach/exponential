@@ -725,7 +725,8 @@ mod tests {
                 if node["id"] == "code-commit.history" {
                     return Some(node["props"]["label"].clone());
                 }
-                node["children"].as_array()?.iter().find_map(find).or_else(|| node["slots"].as_object()?.values().find_map(find))
+                let children = node["children"].as_array().and_then(|list| list.iter().find_map(find));
+                children.or_else(|| node["slots"].as_object().and_then(|slots| slots.values().find_map(find)))
             }
             find(&screen["tree"])
         };
