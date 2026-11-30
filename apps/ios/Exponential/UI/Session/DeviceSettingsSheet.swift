@@ -220,7 +220,8 @@ struct DeviceSettingsSheet: View {
         // EXP-909: only a daemon server has an Update section to gate.
         .task {
             guard device.isServer, latestVersions == nil else { return }
-            latestVersions = try? await deps.devicesApi.latestVersions(accountId: accountId)
+            latestVersions = deps.devicesApi.latestVersionsCache.value(accountId: accountId)
+            if let latest = try? await deps.devicesApi.latestVersions(accountId: accountId) { latestVersions = latest }
         }
         // Live echo: a rename/share/defaults change from another client (or
         // this one's own accepted save) lands in the drafts — but only while

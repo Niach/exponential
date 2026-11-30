@@ -80,6 +80,7 @@ struct TeamsView: View {
                 list
             }
         }
+        .tabSwitchContent(.teams, ready: tree.loaded)
         .pageHeader(Chats.Copy.Headers.teams) {
             PageHeaderButton(icon: AppIcons.uiAdd, label: SidebarTree.Copy.newTeam, identifier: "teams-add") {
                 menuOpen = true

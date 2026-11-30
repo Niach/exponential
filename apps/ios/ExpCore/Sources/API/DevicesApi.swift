@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // Mirrors apps/web/src/lib/trpc/devices.ts (EXP-403): the per-user machine
 // registry. Desktops and headless `exponential` daemon servers register
@@ -308,8 +309,45 @@ public struct MemberSpaceMine: Decodable, Sendable {
     public let space: Space?
 }
 
+/// #EXP-2243: `devices.latestVersions`' last answer per account, for the app
+/// run: a Devices page draws it at once and reads the server again only
+/// once it is older than `maxAge`.
+public final class LatestVersionsCache: Sendable {
+    /// How long an answer stands in for a read.
+    public static let maxAge: TimeInterval = 600
+
+    private let entries = OSAllocatedUnfairLock<[String: Entry]>(initialState: [:])
+
+    private struct Entry: Sendable {
+        let versions: LatestVersions
+        let at: Date
+    }
+
+    public init() {}
+
+    /// The last answer, whatever its age.
+    public func value(accountId: String) -> LatestVersions? {
+        entries.withLock { $0[accountId]?.versions }
+    }
+
+    /// The last answer while it is younger than `maxAge`.
+    public func fresh(accountId: String, maxAge: TimeInterval = LatestVersionsCache.maxAge, now: Date = Date()) -> LatestVersions? {
+        entries.withLock { entries in
+            guard let entry = entries[accountId] else { return nil }
+            let age = now.timeIntervalSince(entry.at)
+            return age >= 0 && age < maxAge ? entry.versions : nil
+        }
+    }
+
+    public func store(_ versions: LatestVersions, accountId: String, now: Date = Date()) {
+        entries.withLock { $0[accountId] = Entry(versions: versions, at: now) }
+    }
+}
+
 public final class DevicesApi: Sendable {
     private let trpc: TrpcClient
+    /// #EXP-2243: `latestVersions`' answers.
+    public let latestVersionsCache = LatestVersionsCache()
 
     public init(trpc: TrpcClient) {
         self.trpc = trpc
@@ -319,9 +357,13 @@ public final class DevicesApi: Sendable {
     /// (`devices.latestVersions` query) — instance config, not machine state,
     /// so it rides tRPC while the machines themselves stream off the devices
     /// shape. Gates the Update affordance on an actually-newer build; either
-    /// channel is nil when the server doesn't know.
+    /// channel is nil when the server doesn't know. #EXP-2243: an answer
+    /// younger than `LatestVersionsCache.maxAge` stands in for the read.
     public func latestVersions(accountId: String) async throws -> LatestVersions {
-        try await trpc.query(accountId: accountId, path: "devices.latestVersions")
+        if let fresh = latestVersionsCache.fresh(accountId: accountId) { return fresh }
+        let versions: LatestVersions = try await trpc.query(accountId: accountId, path: "devices.latestVersions")
+        latestVersionsCache.store(versions, accountId: accountId)
+        return versions
     }
 
     /// Rename a registered machine. The REGISTRY label is authoritative, so

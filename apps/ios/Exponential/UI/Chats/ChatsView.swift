@@ -113,6 +113,7 @@ struct ChatsView: View {
             }
         }
         .accessibilityIdentifier(SessionTree.ListCopy.listTestId)
+        .tabSwitchContent(.chats, ready: view == .list && lists.loaded)
     }
 
     private nonisolated(unsafe) static let iso = ISO8601DateFormatter()

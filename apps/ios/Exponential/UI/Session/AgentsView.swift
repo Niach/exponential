@@ -49,7 +49,8 @@ struct AgentsView: View {
     /// EXP-1169: the band's "Add device" sheet.
     @State private var showAddDevice = false
     /// A-16: the instance's latest client builds — the cards' version compare
-    /// (outdated tone, the `⋯` menu's update line). One read per visit.
+    /// (outdated tone, the `⋯` menu's update line). #EXP-2243: the last
+    /// answer at once (`LatestVersionsCache`), a read only once it is stale.
     @State private var latestVersions: LatestVersions?
     /// FEED-149: the teams the caller owns: a Team devices row shared into
     /// one of them offers Remove. Off the synced `team_members` rows.
@@ -102,13 +103,19 @@ struct AgentsView: View {
         }
         // #EXP-2109: pushed from Settings › Devices.
         .pageHeader(Chats.Copy.Headers.devices, pushed: true)
-        // A-16: the version compare's other side — instance config, read
-        // once per visit, never polled.
+        .tabSwitchContent(.devices, ready: viewModel?.devices != nil)
+        .tabSwitchContent(.devices, mark: "versions", ready: latestVersions != nil)
+        // A-16: the version compare's other side — instance config, never
+        // polled: read when the page shows and its answer is stale.
         .task {
-            guard latestVersions == nil else { return }
-            latestVersions = try? await deps.devicesApi.latestVersions(accountId: accountId)
+            guard let latest = try? await deps.devicesApi.latestVersions(accountId: accountId),
+                  latest != latestVersions else { return }
+            latestVersions = latest
         }
         .onAppear {
+            if latestVersions == nil {
+                latestVersions = deps.devicesApi.latestVersionsCache.value(accountId: accountId)
+            }
             if viewModel == nil {
                 viewModel = AgentsViewModel(
                     accountId: accountId, userId: deps.auth.userId, db: deps.db

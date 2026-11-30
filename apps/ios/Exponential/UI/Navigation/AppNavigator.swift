@@ -994,6 +994,7 @@ struct MainNavigator: View {
             if !path.isEmpty { navigate { path = [] } }
             return
         }
+        TabSwitchProbe.begin(target)
         navigate {
             assistantPage = nil
             // A root SWAP, never a pop/push transition.

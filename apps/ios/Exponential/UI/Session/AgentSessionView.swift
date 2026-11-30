@@ -729,22 +729,31 @@ struct AgentSessionView: View {
         return true
     }
 
-    @ViewBuilder
     private func feedBodyContent(_ model: AgentSessionModel) -> some View {
-        if let placeholder = noFeedPlaceholder(model) {
-            noFeedBody(placeholder, model: model)
-        } else {
-            VStack(spacing: 0) {
-                agentTabStrip(model)
-                feedList(model)
+        Group {
+            if let placeholder = noFeedPlaceholder(model) {
+                noFeedBody(placeholder, model: model)
+            } else {
+                VStack(spacing: 0) {
+                    agentTabStrip(model)
+                    feedList(model)
+                }
+                // Only present once real activity has arrived — the store-screenshot
+                // test waits on it so it never captures a placeholder state.
+                // `children: .contain` keeps the feed's own elements queryable; a
+                // bare identifier on a plain container never reaches the hierarchy.
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("agent-feed")
             }
-            // Only present once real activity has arrived — the store-screenshot
-            // test waits on it so it never captures a placeholder state.
-            // `children: .contain` keeps the feed's own elements queryable; a
-            // bare identifier on a plain container never reaches the hierarchy.
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("agent-feed")
         }
+        .tabSwitchContent(.assistant, mark: "transcript", ready: transcriptSettled(model))
+    }
+
+    /// #EXP-2243 (the probe's `transcript` mark): past the first load.
+    private func transcriptSettled(_ model: AgentSessionModel) -> Bool {
+        if model.openWaiting { return false }
+        if case .loading? = noFeedPlaceholder(model) { return false }
+        return true
     }
 
     /// What a session view with no feed shows instead of its transcript; nil
