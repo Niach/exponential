@@ -353,6 +353,7 @@ export function createGithubCodeReads(transport: GithubCodeTransport): GithubCod
       const { owner, name } = splitName(repo.fullName)
       const result: Record<string, CodeCommit | null> = Object.fromEntries(entries.map((e) => [e, null]))
       let folder: CodeCommit | null = null
+      let count: number | null = null
       const chunks: string[][] = []
       for (let i = 0; i < entries.length; i += LAST_COMMITS_BATCH) chunks.push(entries.slice(i, i + LAST_COMMITS_BATCH))
       if (chunks.length === 0) chunks.push([])
@@ -365,9 +366,9 @@ export function createGithubCodeReads(transport: GithubCodeTransport): GithubCod
           if (path) {
             vars.f = path
             decls.push(`$f: String!`)
-            fields.push(`f: history(first: 1, path: $f) { nodes { ...C } }`)
+            fields.push(`f: history(first: 1, path: $f) { totalCount nodes { ...C } }`)
           } else {
-            fields.push(`f: history(first: 1) { nodes { ...C } }`)
+            fields.push(`f: history(first: 1) { totalCount nodes { ...C } }`)
           }
         }
         chunk.forEach((entry, i) => {
@@ -377,7 +378,7 @@ export function createGithubCodeReads(transport: GithubCodeTransport): GithubCod
         })
         const query = `query(${decls.join(`, `)}) { repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit { ${fields.join(` `)} } } } }
 fragment C on Commit { ${COMMIT_FIELDS} }`
-        const { data, errors } = await gql<{ repository: { object: Record<string, { nodes: GqlCommit[] }> | null } | null }>(repo, query, vars)
+        const { data, errors } = await gql<{ repository: { object: Record<string, { totalCount?: number; nodes: GqlCommit[] }> | null } | null }>(repo, query, vars)
         const object = data?.repository?.object
         if (!object) {
           if (errors.length) gqlFailed(repo, errors)
@@ -386,24 +387,25 @@ fragment C on Commit { ${COMMIT_FIELDS} }`
         if (withFolder) {
           const node = object.f?.nodes?.[0]
           folder = node ? commitOf(node) : null
+          count = typeof object.f?.totalCount === `number` ? object.f.totalCount : null
         }
         chunk.forEach((entry, i) => {
           const node = object[`e${i}`]?.nodes?.[0]
           result[entry] = node ? commitOf(node) : null
         })
       }
-      return { commit, path, folder, entries: result }
+      return { commit, path, folder, entries: result, count }
     },
 
     async log(repo, { commit, path, cursor, limit }) {
       const { owner, name } = splitName(repo.fullName)
       const { data, errors } = await gql<{
-        repository: { object: { history: { nodes: GqlCommit[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } | null } | null
+        repository: { object: { history: { totalCount?: number; nodes: GqlCommit[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } | null } | null
       }>(
         repo,
         `query($owner: String!, $name: String!, $oid: GitObjectID!, $first: Int!, $after: String, $path: String) {
           repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit {
-            history(first: $first, after: $after, path: $path) { nodes { ${COMMIT_FIELDS} } pageInfo { hasNextPage endCursor } }
+            history(first: $first, after: $after, path: $path) { totalCount nodes { ${COMMIT_FIELDS} } pageInfo { hasNextPage endCursor } }
           } } } }`,
         { owner, name, oid: commit, first: Math.max(1, Math.min(100, limit)), after: cursor ?? null, path: path || null }
       )
@@ -415,6 +417,7 @@ fragment C on Commit { ${COMMIT_FIELDS} }`
       return {
         commits: history.nodes.map(commitOf),
         next: history.pageInfo.hasNextPage ? history.pageInfo.endCursor : null,
+        count: typeof history.totalCount === `number` ? history.totalCount : null,
       }
     },
 

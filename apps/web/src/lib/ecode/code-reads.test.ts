@@ -127,12 +127,14 @@ function answer(url: string, init: RequestInit): Promise<Response> {
       )
     }
     if (query.includes(`$first`)) {
-      return Promise.resolve(json({ data: { repository: { object: { history: { nodes: [commitNode(3)], pageInfo: { hasNextPage: true, endCursor: `cur1` } } } } } }))
+      return Promise.resolve(json({ data: { repository: { object: { history: { totalCount: 7, nodes: [commitNode(3)], pageInfo: { hasNextPage: true, endCursor: `cur1` } } } } } }))
     }
     // last commits: answer every alias; another commit = another history
     const shift = call.body?.variables?.oid === COMMIT ? 0 : 50
     const object: Record<string, unknown> = {}
     for (const alias of query.matchAll(/(\w+): history\(/g)) object[alias[1]!] = { nodes: [commitNode((Number(alias[1]!.slice(1)) || 0) + shift)] }
+    // the folder's own history carries the count (#EXP-2233)
+    if (object.f) object.f = { ...(object.f as object), totalCount: 1284 + shift }
     return Promise.resolve(json({ data: { repository: { object } } }))
   }
   if (path === `/repos/org/repo/commits/main`) return Promise.resolve(new Response(`${COMMIT}\n`, { status: 200 }))
@@ -204,6 +206,9 @@ describe(`code reads on GitHub (#EXP-2225)`, () => {
     // one aliased history per entry, plus the folder's own
     expect([...graphqlCalls()[0]!.body!.query!.matchAll(/history\(/g)]).toHaveLength(101)
     expect(graphqlCalls()[0]!.body!.variables).toMatchObject({ f: `src`, p0: `src/file-000.ts`, oid: COMMIT })
+    // #EXP-2233: the folder's commit count rides the same call
+    expect(graphqlCalls()[0]!.body!.query).toMatch(/f: history\(first: 1, path: \$f\) \{ totalCount/)
+    expect(first!.count).toBe(1284)
 
     const before = calls.length
     const second = await codeLastCommits(`u1`, at(`src`))
@@ -234,6 +239,7 @@ describe(`code reads on GitHub (#EXP-2225)`, () => {
     expect(graphqlCalls()[1]!.body!.variables).toMatchObject({ oid: other })
     expect(onFeature!.entries[`a.ts`]?.sha).not.toBe(onMain!.entries[`a.ts`]?.sha)
     expect(onFeature!.folder?.sha).not.toBe(onMain!.folder?.sha)
+    expect([onMain!.count, onFeature!.count]).toEqual([1284, 1334])
 
     // A second load of either branch at the same commit = zero GitHub calls.
     const before = calls.length
@@ -329,7 +335,7 @@ describe(`code reads on GitHub (#EXP-2225)`, () => {
     const blame = await codeBlame(`u1`, at(`src/a.ts`))
     expect(blame?.ranges[0]).toMatchObject({ startLine: 1, endLine: 2, commit: { message: `change 1`, authorLogin: `ada` } })
     const log = await codeLog(`u1`, { ...at(`src/a.ts`), limit: 1 })
-    expect(log).toMatchObject({ next: `cur1`, commits: [{ message: `change 3` }] })
+    expect(log).toMatchObject({ next: `cur1`, commits: [{ message: `change 3` }], count: 7 })
     const blameCalls = graphqlCalls().length
     await codeBlame(`u1`, at(`src/a.ts`))
     await codeLog(`u1`, { ...at(`src/a.ts`), limit: 1 })

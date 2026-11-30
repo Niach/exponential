@@ -390,10 +390,10 @@ fn run_clone_streaming(
     on_event: CloneProgress<'_>,
 ) -> Result<(), GitError> {
     let op = format!("git clone {full_name}"); // never the URL
-    let mut child = base_command_no_cwd(&["clone", "--progress", &url.raw(), clone_str])
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
+    let args = ["clone", "--progress", &url.raw(), clone_str];
+    let sandboxed = terminal::process::Git::new().args(args).sandbox_root().is_some();
+    let mut child = base_command_no_cwd(&args)
+        .and_then(|mut command| command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn())
         .map_err(|e| GitError {
             op: op.clone(),
             detail: if e.kind() == std::io::ErrorKind::NotFound {
@@ -407,12 +407,26 @@ fn run_clone_streaming(
         .stderr
         .take()
         .expect("stderr was requested via Stdio::piped");
-    let captured = stream_progress(stderr, on_event);
+    // #EXP-2231: a device sandbox's clone is bounded like a fetch (killed
+    // after `NETWORK_IDLE` without progress, or at `NETWORK_CAP`): the
+    // pickup waits on it, and a space that hangs must not hold it for ever.
+    let watchdog = sandboxed.then(|| Watchdog::start(child.id(), git_worktree::NETWORK_IDLE, git_worktree::NETWORK_CAP));
+    let captured = match &watchdog {
+        Some(watchdog) => stream_progress(Touching { inner: stderr, watchdog }, on_event),
+        None => stream_progress(stderr, on_event),
+    };
 
     let status = child.wait().map_err(|e| GitError {
         op: op.clone(),
         detail: url.scrub(&e.to_string()),
     })?;
+    if let Some(killed) = watchdog.and_then(Watchdog::stop) {
+        // A killed clone leaves a half-written `.git` that `ensure` would
+        // reuse as a finished one: the dir is new (git clones into nothing
+        // else), so it goes.
+        let _ = std::fs::remove_dir_all(clone_str);
+        return Err(GitError { op, detail: killed });
+    }
     if status.success() {
         Ok(())
     } else {
@@ -421,6 +435,74 @@ fn run_clone_streaming(
             detail = format!("exit code {}", status.code().unwrap_or(-1));
         }
         Err(GitError { op, detail })
+    }
+}
+
+/// Kills a child's process group after `idle` without a byte read
+/// ([`Touching`]) or at `cap`.
+struct Watchdog {
+    started: Instant,
+    /// Milliseconds since `started` of the last byte.
+    last: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: std::thread::JoinHandle<Option<String>>,
+}
+
+impl Watchdog {
+    fn start(pid: u32, idle: Duration, cap: Duration) -> Watchdog {
+        use std::sync::atomic::Ordering;
+        let started = Instant::now();
+        let last = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let thread = {
+            let (last, done) = (std::sync::Arc::clone(&last), std::sync::Arc::clone(&done));
+            std::thread::spawn(move || loop {
+                if done.load(Ordering::SeqCst) {
+                    return None;
+                }
+                let elapsed = started.elapsed();
+                let quiet = elapsed.saturating_sub(Duration::from_millis(last.load(Ordering::Relaxed)));
+                let killed = if elapsed >= cap {
+                    Some(format!("timed out after {}s", cap.as_secs()))
+                } else if quiet >= idle {
+                    Some(format!("timed out: no progress for {}s", idle.as_secs()))
+                } else {
+                    None
+                };
+                if killed.is_some() {
+                    git_worktree::kill_process_tree(pid);
+                    return killed;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            })
+        };
+        Watchdog { started, last, done, thread }
+    }
+
+    fn touch(&self) {
+        self.last.store(self.started.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// After the child is reaped: why it was killed, if it was.
+    fn stop(self) -> Option<String> {
+        self.done.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.thread.join().ok().flatten()
+    }
+}
+
+/// A pipe whose every read is progress for its [`Watchdog`].
+struct Touching<'a, R> {
+    inner: R,
+    watchdog: &'a Watchdog,
+}
+
+impl<R: Read> Read for Touching<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        if n > 0 {
+            self.watchdog.touch();
+        }
+        Ok(n)
     }
 }
 
@@ -464,13 +546,10 @@ fn stream_progress<R: Read>(reader: R, on_event: CloneProgress<'_>) -> String {
 /// behind an invisible username/password prompt). Only the progress-streaming
 /// clone needs to build the child itself; every other op goes through
 /// [`git_worktree::run_git`].
-fn base_command_no_cwd(args: &[&str]) -> Command {
+fn base_command_no_cwd(args: &[&str]) -> std::io::Result<Command> {
     // EXP-419: hidden on Windows — the board-open clone must not flash a
-    // conhost window.
-    let mut command = terminal::process::background_command("git");
-    command.args(args);
-    command.env("GIT_TERMINAL_PROMPT", "0");
-    command
+    // conhost window. #EXP-2231: a team clone is made in its git space.
+    terminal::process::Git::new().args(args).env("GIT_TERMINAL_PROMPT", "0").command()
 }
 
 #[cfg(test)]
@@ -478,6 +557,25 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::PathBuf;
+
+    /// #EXP-2231: a sandboxed clone that prints nothing is killed, and says so.
+    #[cfg(unix)]
+    #[test]
+    fn the_watchdog_kills_a_silent_child_and_says_why() {
+        use std::os::unix::process::CommandExt as _;
+        let mut child = Command::new("sleep").arg("30").process_group(0).spawn().unwrap();
+        let started = Instant::now();
+        let watchdog = Watchdog::start(child.id(), Duration::from_millis(300), Duration::from_secs(60));
+        let status = child.wait().unwrap();
+        assert!(!status.success());
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(watchdog.stop().as_deref(), Some("timed out: no progress for 0s"));
+        // A child that ends on its own is not killed.
+        let mut child = Command::new("true").process_group(0).spawn().unwrap();
+        let watchdog = Watchdog::start(child.id(), Duration::from_secs(30), Duration::from_secs(60));
+        child.wait().unwrap();
+        assert_eq!(watchdog.stop(), None);
+    }
 
     // ---- pure: freshness debounce ----
 

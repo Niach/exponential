@@ -339,6 +339,9 @@ describe.skipIf(!ready.ok)(`FEED-149: squats, the owner's drop, the holder's nam
     expect(await status(w.hosted)).toBe(`ended`)
     await registerAs(w.boxOwner, w.deviceId, { launch: true, key: w.box.prove(w.boxOwner, w.deviceId) })
     await devicesAs(w.boxOwner).setShared({ deviceId: w.deviceId, teamId: w.teamId, shared: true })
+    // #EXP-2231: the fresh row's first share turned the sandbox on; this box
+    // cannot sandbox (no Linux probe), so its owner allows full access.
+    await devicesAs(w.boxOwner).setSandbox({ deviceId: w.deviceId, sandbox: false })
     const ages = await db
       .select({ userId: devices.userId })
       .from(devices)
@@ -549,6 +552,8 @@ describe.skipIf(!ready.ok)(`FEED-155: Remove acts like an unshare`, () => {
       key: w.box.prove(w.boxOwner, w.deviceId),
     })
     await devicesAs(w.boxOwner).setShared({ deviceId: w.deviceId, teamId: w.teamId, shared: true })
+    // #EXP-2231: as above, the re-registered row's first share sandboxed it.
+    await devicesAs(w.boxOwner).setSandbox({ deviceId: w.deviceId, sandbox: false })
     const next = (await sendSession({ userId: w.mate, input: { teamId: w.teamId, deviceId: w.deviceId, text: `back` } })).sessionId
     const [started] = await db.select().from(sessions).where(eq(sessions.id, next))
     expect(await resolveSessionHost(started!)).toBe(w.boxOwner)

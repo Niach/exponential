@@ -184,6 +184,7 @@
     { "id": "repo-goto", "class": "expressible", "with": "#EXP-2227: Toolbar + Card holding a SearchList of paths (fuzzy marks); phones the SearchList alone" },
     { "id": "repo-commits", "class": "expressible", "with": "#EXP-2227: Toolbar (Select, Text) + day Sections of Rows (Avatar leading, meta sha) + an outline Load more Button" },
     { "id": "repo-runs", "class": "expressible", "with": "#EXP-1811: a Table (status Icon + label, run, commit, branch, trigger, duration, started) on wide screens, Rows (leading Icon, identifier, subtitle, meta) on phones" },
+    { "id": "device-sandbox", "class": "expressible", "with": "#EXP-2231: a Section of SettingsRows (Switch Sandbox with a Badge, ChipInput allowed hosts + a danger caption) + Badges + a Chip{icon: shield-check}; the confirms = AlertDialog" },
     { "id": "runner-settings", "class": "expressible", "with": "#EXP-1804: Section of SettingsRows (Switch Run CI jobs, ChipInput labels, NumberField parallel jobs, Select job timeout) + recent job Rows (status Icon + duration meta) + an Alert on phones or when the app must update" },
     { "id": "schedule-picker", "class": "expressible", "with": "Section of Rows with trailing Select values (Repeat, Every, Minute, Time, Days, Time zone) + a searchable Select" },
     { "id": "session", "class": "native", "with": "the session feed native; AppBar + Button Stop + Composer otherwise" },

@@ -44,7 +44,7 @@ interface World {
 export function codeWorld(name: unknown): World {
   const base = fixture.world as unknown as World
   if (name === `empty`) {
-    return { ...base, refs: { defaultBranch: null, refs: [], branchCount: 0, tagCount: 0 }, commitCount: null, folders: {}, lastCommits: {}, blobs: {}, blame: {}, files: { commit: ``, paths: [], truncated: false }, log: { commits: [], next: null } }
+    return { ...base, refs: { defaultBranch: null, refs: [], branchCount: 0, tagCount: 0 }, commitCount: null, folders: {}, lastCommits: {}, blobs: {}, blame: {}, files: { commit: ``, paths: [], truncated: false }, log: { commits: [], next: null, count: null } }
   }
   if (name === `github`) return { ...base, repo: { fullName: `acme/engine`, cloneUrl: `https://github.com/acme/engine.git` }, commitCount: null }
   return base

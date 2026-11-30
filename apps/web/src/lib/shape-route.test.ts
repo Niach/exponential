@@ -940,6 +940,10 @@ describe(`team-stable trash-aware child shapes (REV2-5)`, () => {
     // compat mirror retired with the 0.14.30/0.14.32/0.14.37 floors.
     expect(columns).toContain(`shared_team_ids`)
     expect(columns).not.toContain(`shared_team_id`)
+    // #EXP-2231: the sandbox + its hosts sync; the decision stamp never does.
+    expect(columns).toContain(`sandbox`)
+    expect(columns).toContain(`sandbox_hosts`)
+    expect(columns).not.toContain(`sandbox_decided_at`)
 
     // Anonymous: requireAuth — explicit 401, never a sentinel shape.
     resolveSession.mockResolvedValue(null)

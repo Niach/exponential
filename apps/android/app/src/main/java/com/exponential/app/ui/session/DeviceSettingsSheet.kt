@@ -35,6 +35,7 @@ import com.exponential.app.data.api.DeviceLaunchDefaults
 import com.exponential.app.data.api.SteerDevice
 import com.exponential.app.data.api.deviceUpdateAvailable
 import com.exponential.app.domain.DeviceReadiness
+import com.exponential.app.domain.DeviceSandbox
 import com.exponential.app.domain.MemberSpace
 import com.exponential.app.domain.DomainContract
 import com.exponential.app.ui.components.ClaimedFailedActionToast
@@ -128,6 +129,11 @@ fun DeviceSettingsSheet(
     val spaceMembers by viewModel.members.collectAsStateWithLifecycle()
     val removingSpace by viewModel.removingSpace.collectAsStateWithLifecycle()
     var optInTeam by remember { mutableStateOf<String?>(null) }
+    // #EXP-2231 (device-sandbox.json): the off confirm and the first-share
+    // confirm (the team waiting on it).
+    val sandboxBusy by viewModel.sandboxBusy.collectAsStateWithLifecycle()
+    var confirmSandboxOff by remember { mutableStateOf(false) }
+    var shareConfirm by remember { mutableStateOf<String?>(null) }
     DisposableEffect(device.rowId, device.isServer) {
         viewModel.followMembers(device.rowId.takeIf { device.isServer })
         onDispose { viewModel.followMembers(null) }
@@ -143,6 +149,33 @@ fun DeviceSettingsSheet(
             ),
             loading = MemberSpace.ACTION_ALLOW.takeIf { assistantsBusy },
             testTags = mapOf(MemberSpace.ACTION_ALLOW to "member-space-allow"),
+        )
+    }
+
+    if (confirmSandboxOff) {
+        PromptAlert(
+            prompt = DeviceSandbox.offPrompt(),
+            onDismiss = { confirmSandboxOff = false },
+            handlers = mapOf(
+                DeviceSandbox.ACTION_OFF to {
+                    viewModel.setSandbox(device.deviceId, false) { confirmSandboxOff = false }
+                },
+            ),
+            loading = DeviceSandbox.ACTION_OFF.takeIf { sandboxBusy },
+            testTags = mapOf(DeviceSandbox.ACTION_OFF to "device-sandbox-off-confirm"),
+        )
+    }
+    shareConfirm?.let { teamId ->
+        PromptAlert(
+            prompt = DeviceSandbox.sharePrompt(teams.firstOrNull { it.id == teamId }?.name.orEmpty()),
+            onDismiss = { shareConfirm = null },
+            handlers = mapOf(
+                DeviceSandbox.ACTION_SHARE to {
+                    viewModel.setShared(device.deviceId, teamId, true)
+                    shareConfirm = null
+                },
+            ),
+            testTags = mapOf(DeviceSandbox.ACTION_SHARE to "device-sandbox-share-confirm"),
         )
     }
 
@@ -369,7 +402,13 @@ fun DeviceSettingsSheet(
                                 title = team.name,
                                 checked = device.sharedTeamIds.contains(team.id),
                                 onCheckedChange = { next ->
-                                    viewModel.setShared(device.deviceId, team.id, next)
+                                    // #EXP-2231: the first share turns the
+                                    // sandbox on, so it asks first.
+                                    if (DeviceSandbox.shareNeedsConfirm(device.sharedTeamIds, device.sandbox, next)) {
+                                        shareConfirm = team.id
+                                    } else {
+                                        viewModel.setShared(device.deviceId, team.id, next)
+                                    }
                                 },
                                 enabled = !shareBusy,
                             )
@@ -400,6 +439,19 @@ fun DeviceSettingsSheet(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
                         modifier = Modifier.padding(horizontal = 32.dp, vertical = 2.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    // #EXP-2231: the Sandbox group, right under Sharing.
+                    DeviceSandboxGroup(
+                        checked = device.sandbox,
+                        owner = device.isMine,
+                        badge = DeviceSandbox.badge(device),
+                        hosts = device.sandboxHosts,
+                        busy = sandboxBusy,
+                        onToggle = { next ->
+                            if (next) viewModel.setSandbox(device.deviceId, true) else confirmSandboxOff = true
+                        },
+                        onHosts = { hosts -> viewModel.setSandboxHosts(device.deviceId, hosts) },
                     )
                     Spacer(Modifier.height(8.dp))
                     // #EXP-2161: `copy.members`, who runs their Assistant here.

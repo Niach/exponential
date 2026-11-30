@@ -37,10 +37,15 @@ struct CiSurface: View {
     var media: ((String) -> URLRequest?)? = nil
     /// The media policy `media`'s requests pass (the instance's own host).
     var mediaOptions: MediaOptions? = nil
+    /// #EXP-2235: a field focused each time it appears in the tree (Go to
+    /// file opens typing).
+    var focus: String? = nil
     let onAction: (String, [String: CardJSON]?, [String: CardJSON]?) -> Void
 
     @State private var own = CiSurfaceHandle()
     @State private var model: SurfaceModel?
+    /// `focus` is in the painted tree (it was asked for when it appeared).
+    @State private var focusShown = false
 
     private var box: CiSurfaceHandle { handle ?? own }
 
@@ -54,7 +59,10 @@ struct CiSurface: View {
                 Color.clear.frame(height: 1)
             }
         }
-        .task { build() }
+        .task {
+            build()
+            focusIfShown()
+        }
         .onChange(of: tree) { _, next in
             guard let model else { return }
             // #EXP-2227: a rebuild remounts the fields; the one being typed in
@@ -65,7 +73,17 @@ struct CiSurface: View {
             if let typing {
                 DispatchQueue.main.async { model.requestFocus(typing, keyboard: model.keyboardFocus) }
             }
+            focusIfShown()
         }
+    }
+
+    private func focusIfShown() {
+        guard let model, let focus else { return }
+        let shown = model.index(of: focus) != nil
+        if shown, !focusShown {
+            DispatchQueue.main.async { model.requestFocus(focus, keyboard: model.keyboardFocus) }
+        }
+        focusShown = shown
     }
 
     private func build() {

@@ -6,6 +6,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 ## Unreleased
 
 - Code reads as typed on the web too (#EXP-2227): code, log and Markdown code text turns ligatures off (`font-variant-ligatures: none`), so JetBrains Mono's `!==` stays three glyphs, as on gpui (#EXP-2224), SwiftUI and Compose.
+- Icon `color` (colour-typed, bindable): the glyph's own colour, over `tone`, over the theme's `Icon/root` colour (a team's status colour beside a status glyph). A literal must be `$color.<name>` (`expected $color.<name>` otherwise); a host binds its resolved `#rrggbb[aa]` from data. An unreadable value is ignored (the tone, else the default). The web renderers resolve it with `propColor`. The Icon specimen gains `color · over tone`. Prompt budget 10,319 → 10,345 tokens.
 - `flattenSurface` / `defineSurface` carry a node's `@checks`, `@accessibility`, `@metadata` and `@catalogId` from node level (beside `props`, round 9 §5.1) onto the flat entry's `@` keys (#VAPP-308): in 0.22.0 the fixtures' node-level checks (`dashboard.json` `invite_email`, `kitchen-sink.json`) were dropped. A bare `props.checks` is no longer renamed: it stays a bare `checks` key, which the reducer refuses (`write @checks`). The typed factories take `"@checks"` in their third argument. `fixtures/flatten.json`, replayed by TS and eui-core.
 
 ## 0.22.0 (2026-11-29)

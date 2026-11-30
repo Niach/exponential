@@ -245,6 +245,19 @@ public struct DeviceCommand: Decodable, Sendable {
     public var isFailed: Bool { status == "failed" }
 }
 
+// #EXP-2231 (device-sandbox.json): the sandbox and its allowed hosts.
+private struct SetSandboxInput: Encodable {
+    let deviceId: String
+    let sandbox: Bool
+    /// A team owner's row of the machine; the owner's own call sends none.
+    let id: String?
+}
+
+private struct SetSandboxHostsInput: Encodable {
+    let deviceId: String
+    let hosts: [String]
+}
+
 // #EXP-2161 (member-space.json): members' Assistants on a shared device.
 private struct SetAssistantTeamInput: Encodable {
     let deviceId: String
@@ -375,6 +388,23 @@ public final class DevicesApi: Sendable {
             accountId: accountId,
             path: "devices.setShared",
             input: SetSharedInput(deviceId: deviceId, teamId: teamId, shared: shared)
+        )
+    }
+
+    /// #EXP-2231: the device's owner turns the sandbox on or off; a team
+    /// owner (`id` = their sharing row) only on.
+    public func setSandbox(accountId: String, deviceId: String, sandbox: Bool, id: String? = nil) async throws {
+        try await trpc.mutationVoid(
+            accountId: accountId, path: "devices.setSandbox",
+            input: SetSandboxInput(deviceId: deviceId, sandbox: sandbox, id: id)
+        )
+    }
+
+    /// #EXP-2231: the owner's allowed `host:port` list (stored normalised).
+    public func setSandboxHosts(accountId: String, deviceId: String, hosts: [String]) async throws {
+        try await trpc.mutationVoid(
+            accountId: accountId, path: "devices.setSandboxHosts",
+            input: SetSandboxHostsInput(deviceId: deviceId, hosts: hosts)
         )
     }
 

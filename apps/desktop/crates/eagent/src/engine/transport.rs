@@ -427,6 +427,11 @@ pub fn spawn_lines(spec: &SpawnSpec, stderr: StderrPolicy) -> std::io::Result<Ch
     // #EXP-1868: a session's run gets the scope its end stops by name.
     let session =
         spec.env.iter().find(|(key, _)| key == crate::run_scope::SESSION_ENV).map(|(_, value)| value.as_str());
+    // #EXP-2231: a sandboxed run spawns its sandbox's launcher (the agent's
+    // pipes are its own); the redactor below still masks the run's secrets.
+    let run = spec;
+    let wrapped = crate::spawn::sandboxed(run)?;
+    let spec = &wrapped;
     let argv = mode.wrap_for(&spec.program, &spec.args, session);
     // #FEED-308: measured as spawned (the scope wrap included), so a line
     // the system would refuse fails here, naming the argument.
@@ -515,7 +520,7 @@ pub fn spawn_lines(spec: &SpawnSpec, stderr: StderrPolicy) -> std::io::Result<Ch
         // its config on stderr would write them straight into the daemon's
         // journal. Same masking the wire gets (`steer::Redactor`), off this
         // spawn's OWN env.
-        let redactor = Arc::new(crate::wire::Redactor::new(secret_env_values(&spec.env)));
+        let redactor = Arc::new(crate::wire::Redactor::new(secret_env_values(&run.env)));
         // #PERF-12: on the caller's runtime when there is one (the
         // adapters spawn from inside their connection) — a thread per
         // child for a stream that is silent nearly always was one of the

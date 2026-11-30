@@ -180,7 +180,8 @@ fn rev(worktree: &Path, spec: &str) -> Option<String> {
 pub(crate) fn git_dir(worktree: &Path) -> Option<PathBuf> {
     git(worktree, &["rev-parse", "--absolute-git-dir"], "git rev-parse --git-dir")
         .ok()
-        .map(|out| PathBuf::from(out.trim()))
+        // #EXP-2231: a sandboxed worktree's answer is used only inside it.
+        .and_then(|out| crate::git_space::confine(worktree, PathBuf::from(out.trim())))
 }
 
 /// A history-rewriting operation is half done: pushing now would publish
@@ -472,11 +473,12 @@ pub fn snapshot(worktree: &Path, branch: &str) -> Result<Option<Snapshot>, Strin
         list.extend_from_slice(path.as_bytes());
         list.push(0);
     }
-    std::fs::write(&pathspec, &list).map_err(|err| format!("write pathspec: {err}"))?;
+    // #EXP-2231: a git dir a teammate may write: never through a link.
+    let _ = std::fs::remove_file(&pathspec);
+    crate::git_space::write_file(&pathspec, &list).map_err(|err| format!("write pathspec: {err}"))?;
     let result = (|| {
         let local = |args: &[&str]| -> Result<String, String> {
-            let mut command = terminal::process::background_command("git");
-            command
+            let mut command = terminal::process::Git::new()
                 .args(args)
                 .current_dir(worktree)
                 .env("GIT_INDEX_FILE", &index)
@@ -485,7 +487,9 @@ pub fn snapshot(worktree: &Path, branch: &str) -> Result<Option<Snapshot>, Strin
                 .env("GIT_AUTHOR_NAME", WIP_NAME)
                 .env("GIT_AUTHOR_EMAIL", WIP_EMAIL)
                 .env("GIT_COMMITTER_NAME", WIP_NAME)
-                .env("GIT_COMMITTER_EMAIL", WIP_EMAIL);
+                .env("GIT_COMMITTER_EMAIL", WIP_EMAIL)
+                .command()
+                .map_err(|err| err.to_string())?;
             let output = command.output().map_err(|err| err.to_string())?;
             if output.status.success() {
                 Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())

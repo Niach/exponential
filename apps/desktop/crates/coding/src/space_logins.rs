@@ -109,6 +109,14 @@ fn document_of(agent: CodingAgent, dir: &Path) -> Option<Value> {
     }
 }
 
+/// #EXP-2231 (device-sandbox.json CREDENTIALS): ONE login (`account`, a
+/// profile of `data_dir`) as a sandboxed session may have it: its access
+/// document alone. None = no such login, or one without an access token.
+pub fn access_document(data_dir: &Path, agent: CodingAgent, account: Option<&str>) -> Option<Value> {
+    let dir = crate::agent_profiles::account_dir(data_dir, Some(agent), account)?;
+    document_of(agent, &dir)
+}
+
 /// HOST: the logins of this device as a space may have them. BLOCKING (files).
 pub fn collect(data_dir: &Path, mut status: AgentStatusPayload) -> SpaceLogins {
     let mut agents = BTreeMap::new();
@@ -278,6 +286,23 @@ mod tests {
         for dir in [host_dir, files, space] {
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    #[test]
+    fn a_sandbox_gets_the_picked_access_token_alone() {
+        let dir = temp("one");
+        host(&dir);
+        let picked = access_document(&dir, CodingAgent::Claude, Some("aaaa1111")).unwrap().to_string();
+        assert!(picked.contains("sk-ant-oat01-ACCESS"));
+        for secret in SECRETS {
+            assert!(!picked.contains(secret), "{secret}");
+        }
+        // A setup token, an API key: no access token to give.
+        assert!(access_document(&dir, CodingAgent::Claude, Some("bbbb2222")).is_none());
+        assert!(access_document(&dir, CodingAgent::Codex, Some("dddd4444")).is_none());
+        assert!(access_document(&dir, CodingAgent::Codex, Some("cccc3333")).unwrap().to_string().contains("ACCESS"));
+        assert!(access_document(&dir, CodingAgent::Claude, None).is_none());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

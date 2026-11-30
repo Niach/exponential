@@ -126,6 +126,8 @@ export async function subagentEdgeInTx(
       depth: live.depth + 1,
       userId: live.userId,
       shared: live.shared,
+      // #EXP-2231: it runs inside its parent's process: its sandbox.
+      sandboxed: live.sandboxed,
       deviceId: live.deviceId,
       // It shares the parent's worktree and branch, never its own.
       repositoryId: live.repositoryId,

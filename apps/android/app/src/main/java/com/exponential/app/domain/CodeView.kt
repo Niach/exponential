@@ -60,11 +60,13 @@ data class CodeLastCommits(
     val path: String,
     val folder: CodeCommit? = null,
     val entries: Map<String, CodeCommit?> = emptyMap(),
+    /** #EXP-2233: the commits reachable from `commit` touching `path` (the root's `N commits`); null = unknown. */
+    val count: Int? = null,
 )
 
-/** One page of a path's history (`repositories.log`). */
+/** One page of a path's history (`repositories.log`); `count` = the path's whole history length. */
 @Serializable
-data class CodeLog(val commits: List<CodeCommit> = emptyList(), val next: String? = null)
+data class CodeLog(val commits: List<CodeCommit> = emptyList(), val next: String? = null, val count: Int? = null)
 
 @Serializable
 data class CodeBlameRange(val startLine: Int, val endLine: Int, val commit: CodeCommit)

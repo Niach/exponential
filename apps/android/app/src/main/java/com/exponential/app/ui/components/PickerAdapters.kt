@@ -116,6 +116,7 @@ fun SteerDevice.toPickerDevice(startGate: Boolean = true): DevicePickerDevice = 
         else -> LaunchDeviceRules.blockedCaption(this)
     },
     disabled = startGate && !LaunchDeviceRules.startable(this),
+    sandbox = com.exponential.app.domain.DeviceSandbox.badge(this),
 )
 
 /**

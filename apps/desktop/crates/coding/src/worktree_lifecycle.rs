@@ -165,7 +165,9 @@ fn remove_stale_locks(git_dir: &Path, now: SystemTime) -> Vec<PathBuf> {
     }
     let mut dirs = vec![git_dir.to_path_buf()];
     if let Ok(entries) = std::fs::read_dir(git_dir.join("worktrees")) {
-        dirs.extend(entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()));
+        // #EXP-2231: a real dir, never a link (a sandbox's git dir is a
+        // teammate's to write).
+        dirs.extend(entries.flatten().filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir())).map(|entry| entry.path()));
     }
     let mut removed = Vec::new();
     for dir in dirs {

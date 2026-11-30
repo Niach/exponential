@@ -299,7 +299,7 @@ export function RepoCodeTab({
     files: files ?? null,
     expanded,
     query,
-    commitCount: null,
+    commitCount: lastCommits?.count ?? null,
     pending: pendingKey ? pendingKey.split(`,`) : [],
   }
   return codeViewScreen(input)
@@ -354,8 +354,9 @@ export function RepoCodeTab({
         back()
         return
       }
-      if (typing) return
-      if (event.key === `t` && route.kind !== `find`) {
+      // #EXP-2235: Go to file open: its letters are a query, never `y` / `b`.
+      if (typing || route.kind === `find`) return
+      if (event.key === `t`) {
         event.preventDefault()
         open(`find`, route.ref, ``)
       } else if (event.key === `y` && commitSha && route.ref !== commitSha) {
@@ -370,6 +371,26 @@ export function RepoCodeTab({
     window.addEventListener(`keydown`, onKey, true)
     return () => window.removeEventListener(`keydown`, onKey, true)
   }, [route, commitSha, open, back])
+
+  // #EXP-2235: Go to file opens with its field focused (`t`, the button, the
+  // left pane's field), once the SearchList is painted.
+  const rootRef = useRef<HTMLDivElement>(null)
+  const findReady = route.kind === `find` && files !== undefined
+  useEffect(() => {
+    if (!findReady) return
+    let frame = 0
+    let tries = 0
+    const focus = () => {
+      const field = rootRef.current?.querySelector<HTMLInputElement>(`input[role="combobox"]`)
+      if (field) {
+        if (document.activeElement !== field) field.focus()
+        return
+      }
+      if (++tries < 60) frame = requestAnimationFrame(focus)
+    }
+    focus()
+    return () => cancelAnimationFrame(frame)
+  }, [findReady])
 
   const onAction = (event: SurfaceActionEvent) => {
     const context = (key: string) => (typeof event.context[key] === `string` ? (event.context[key] as string) : null)
@@ -441,7 +462,7 @@ export function RepoCodeTab({
   }
 
   return (
-    <div data-testid={`repo-code`} className="w-full min-w-0">
+    <div ref={rootRef} data-testid={`repo-code`} className="w-full min-w-0">
       <CiSurface surfaceId={`repo-code-${repositoryId}`} tree={screen.tree} onAction={onAction} />
     </div>
   )
@@ -479,7 +500,7 @@ export function RepoCommitsTab({
       .then((log) => live && setPages({ key, log }))
       .catch((err: unknown) => {
         if (!live) return
-        setPages({ key, log: { commits: [], next: null } })
+        setPages({ key, log: { commits: [], next: null, count: null } })
         failedAction(`load`, `the commits`, err)
       })
     return () => {
@@ -492,7 +513,7 @@ export function RepoCommitsTab({
     setLoadingMore(true)
     trpc.repositories.log
       .query({ repositoryId: repo.id, ref, path, cursor: log.next, limit: 30 }, SKIP_ERROR_TOAST)
-      .then((next) => setPages((now) => (now && now.key === key ? { key, log: { commits: [...now.log.commits, ...next.commits], next: next.next } } : now)))
+      .then((next) => setPages((now) => (now && now.key === key ? { key, log: { commits: [...now.log.commits, ...next.commits], next: next.next, count: next.count ?? now.log.count } } : now)))
       .catch((err: unknown) => failedAction(`load`, `more commits`, err))
       .finally(() => setLoadingMore(false))
   }

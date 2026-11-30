@@ -209,7 +209,9 @@ marginally stable.
 
 Overflow: when the exp-linux jobs already waiting exceed two per online
 runner, `pick-runner.yml` sends the run to GitHub-hosted instead (input
-`linux-overflow`; 2026-11-03..07 the Mint queued 16 min at p90).
+`linux-overflow`; 2026-11-03..07 the Mint queued 16 min at p90). The Macs
+overflow the same way past one waiting job per online Mac (`mac-overflow`;
+2026-11-30: 13 Mac jobs queued 30+ min on two Macs).
 
 Disk: `prune.sh` (a weekly user crontab line, see its header) drops images
 nothing used for a week and build cache above 20 GB, never volumes. The caches (sccache, cargo, rustup,

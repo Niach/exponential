@@ -1171,7 +1171,7 @@ fn read_status(root: &Path) -> HashMap<String, char> {
 /// --directory` (ignored dirs collapse to one `dir/` entry). argv git only
 /// (DNR L5). Empty on any failure — nothing gets dimmed.
 fn list_ignored(root: &Path) -> Vec<String> {
-    let output = terminal::process::background_command("git")
+    let output = terminal::process::Git::new()
         .args([
             "ls-files",
             "-o",
@@ -1181,7 +1181,8 @@ fn list_ignored(root: &Path) -> Vec<String> {
         ])
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .output();
+        .command()
+        .and_then(|mut command| command.output());
     let Ok(output) = output else {
         return Vec::new();
     };

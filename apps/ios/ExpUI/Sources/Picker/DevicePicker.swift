@@ -17,11 +17,14 @@ public struct DevicePickerDevice: Identifiable, Hashable {
     public let section: String?
     /// #EXP-2161: the picked device's other row (listed under two teams).
     public let checked: Bool
+    /// #EXP-2231: THE sandbox badge of a shared device (nil = none).
+    public let tag: PickerTag?
 
     public init(
         id: String, name: String, icon: String? = nil, description: String? = nil, disabled: Bool = false,
-        section: String? = nil, checked: Bool = false
+        section: String? = nil, checked: Bool = false, tag: PickerTag? = nil
     ) {
+        self.tag = tag
         self.section = section
         self.checked = checked
         self.id = id
@@ -80,7 +83,8 @@ public struct DevicePicker<Trigger: View>: View {
                 description: device.description,
                 disabled: device.disabled,
                 checked: device.checked ? .all : nil,
-                section: device.section
+                section: device.section,
+                tag: device.tag
             )
         }
     }

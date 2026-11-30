@@ -266,6 +266,41 @@ class DeviceSettingsViewModel @Inject constructor(
         }
     }
 
+    // ── #EXP-2231 (device-sandbox.json): the sandbox for teammates' trees ──
+
+    private val _sandboxBusy = MutableStateFlow(false)
+    val sandboxBusy: StateFlow<Boolean> = _sandboxBusy
+
+    /** `devices.setSandbox`: turning it off has been confirmed by the sheet. */
+    fun setSandbox(deviceId: String, sandbox: Boolean, onDone: () -> Unit = {}) {
+        if (_sandboxBusy.value) return
+        viewModelScope.launch {
+            val accountId = auth.activeAccountId.value ?: return@launch
+            _sandboxBusy.value = true
+            try {
+                devicesApi.setSandbox(accountId, deviceId, sandbox)
+                onDone()
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                fail("update", "the sandbox", t, if (sandbox) ({ setSandbox(deviceId, true) }) else null)
+            } finally {
+                _sandboxBusy.value = false
+            }
+        }
+    }
+
+    /** `devices.setSandboxHosts`: the stored list ([DeviceSandbox.hostsFrom]). */
+    fun setSandboxHosts(deviceId: String, hosts: List<String>) {
+        viewModelScope.launch {
+            val accountId = auth.activeAccountId.value ?: return@launch
+            runCatching { devicesApi.setSandboxHosts(accountId, deviceId, hosts) }
+                .onFailure { t ->
+                    if (t is CancellationException) throw t
+                    fail("save", "the allowed hosts", t) { setSandboxHosts(deviceId, hosts) }
+                }
+        }
+    }
+
     // ── #EXP-2161 (member-space.json): members' Assistants on this machine ──
 
     private val _assistantsBusy = MutableStateFlow(false)

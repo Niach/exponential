@@ -143,6 +143,12 @@ impl DetailShell {
         Self { scroll: gpui::ScrollHandle::new(), dev_parked_end: Default::default(), slot, view, _binding: binding }
     }
 
+    /// The detail column's scroller (#EXP-2234: a page scrolls a deep
+    /// link's line into view).
+    pub(crate) fn scroll_handle(&self) -> gpui::ScrollHandle {
+        self.scroll.clone()
+    }
+
     /// Back to the top (a section switch).
     pub(crate) fn rewind(&self) {
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));

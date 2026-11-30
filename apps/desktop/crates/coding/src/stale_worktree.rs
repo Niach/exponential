@@ -73,8 +73,13 @@ struct Delta {
 }
 
 fn git_bytes(worktree: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let mut command = terminal::process::background_command("git");
-    command.args(args).current_dir(worktree).env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C");
+    let mut command = terminal::process::Git::new()
+        .args(args)
+        .current_dir(worktree)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .command()
+        .map_err(|err| err.to_string())?;
     let output = command.output().map_err(|err| err.to_string())?;
     if output.status.success() {
         Ok(output.stdout)
@@ -347,7 +352,8 @@ fn stale_at(
         }
     }
     for (path, bytes) in &merges {
-        std::fs::write(worktree.join(path), bytes).map_err(|err| format!("write {path}: {err}"))?;
+        // #EXP-2231: never through a link a teammate planted.
+        crate::git_space::write_in(worktree, path, bytes).map_err(|err| format!("write {path}: {err}"))?;
     }
     let mut kept: Vec<&str> = dropped.iter().filter(|entry| entry.status != 'D').map(|entry| entry.path.as_str()).collect();
     kept.extend(modes);
@@ -356,7 +362,7 @@ fn stale_at(
     chunked(worktree, &["rm", "-q", "-f", "--cached", "--ignore-unmatch"], &gone)?;
     for path in &gone {
         // `parent`'s own blob, byte for byte: history has it.
-        let _ = std::fs::remove_file(worktree.join(path));
+        let _ = crate::git_space::remove_in(worktree, path);
     }
     Ok(Some(Stale { head: head.to_string(), parent: parent.to_string(), dropped: dropped.len(), merged: merges.len() }))
 }

@@ -2076,6 +2076,43 @@
         "sha256": "2ba0cb1ee8fe6b2500f5ed161f4b8b5a595ee1d88536b418d39995675e515fd8"
       }
     },
+    "device-sandbox": {
+      "android": {
+        "file": "shots/device-sandbox/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 42942,
+        "sha256": "43c2d110eea2fd583f28227d67399fb03f34e8a32a9588c2cc680f62384b6936"
+      },
+      "desktop": {
+        "file": "shots/device-sandbox/desktop.webp",
+        "width": 1800,
+        "height": 1419,
+        "bytes": 47534,
+        "sha256": "ce283e84578fee164ac2bbd8d3def552ee3ae6c0d06d7ae7790827dbfc37a5a2"
+      },
+      "ios": {
+        "file": "shots/device-sandbox/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 53538,
+        "sha256": "321a8cfc5a2cfc3ccad2ebd90aaa5fdd05ecd2c0c67fa35a9edefb2d999d9c57"
+      },
+      "web": {
+        "file": "shots/device-sandbox/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 61970,
+        "sha256": "d5dd83c556259365292ae0e3482f8d26bfd5d74875c25baefdae5881769cf239"
+      },
+      "web-mobile": {
+        "file": "shots/device-sandbox/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 46772,
+        "sha256": "3e08b572a2cc26c1ad28a77b30208e49421dc8d2aa2a11adc1f2cf1677f20111"
+      }
+    },
     "dock-card": {
       "android": {
         "file": "shots/dock-card/android.webp",

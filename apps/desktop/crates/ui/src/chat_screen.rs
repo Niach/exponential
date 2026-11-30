@@ -2660,7 +2660,8 @@ impl ChatScreenView {
                 .device
                 .devices
                 .iter()
-                .map(|device| (device.device_id.clone(), device.label.clone()))
+                // #EXP-2231: THE sandbox badge of a shared device.
+                .map(|device| (device.device_id.clone(), device.label.clone(), crate::device_sandbox::device_id_badge(&device.device_id, cx)))
                 .collect(),
             device_picked: self.device.device_id.clone(),
             repos: self.team_repos.clone(),
@@ -3339,8 +3340,8 @@ pub(crate) fn composer_menu_rows(surface: ComposerSurface, conditions: ComposerM
 /// Model, Repository), read off the host view in ONE pass for the menu.
 #[derive(Clone, Default)]
 pub(crate) struct RunnerMenu {
-    /// `(device_id, label)` candidates; the picked id.
-    pub(crate) devices: Vec<(String, String)>,
+    /// `(device_id, label, sandbox badge)` candidates; the picked id.
+    pub(crate) devices: Vec<(String, String, Option<domain::device_sandbox::SandboxBadge>)>,
     pub(crate) device_picked: Option<String>,
     pub(crate) accounts: Vec<coding::AccountOption>,
     pub(crate) account_picked: String,
@@ -3381,7 +3382,7 @@ impl RunnerMenu {
 
     fn device_value(&self) -> Option<String> {
         let picked = self.device_picked.as_deref()?;
-        self.devices.iter().find(|(id, _)| id == picked).map(|(_, label)| label.clone())
+        self.devices.iter().find(|(id, _, _)| id == picked).map(|(_, label, _)| label.clone())
     }
 
     pub(crate) fn account_value(&self) -> Option<String> {
@@ -3616,18 +3617,26 @@ pub(crate) fn plus_menu(
                     window,
                     cx,
                     move |mut sub, _, _| {
-                        for (id, label) in &devices {
+                        for (id, label, badge) in &devices {
                             let view = view.clone();
                             let id = id.clone();
                             let checked = picked.as_deref() == Some(id.as_str());
-                            sub = sub.item(pointer_check_item(label.clone(), checked, move |window, cx| {
+                            let on_pick = move |window: &mut Window, cx: &mut App| {
                                 if let Some(view) = view.upgrade() {
                                     view.update(cx, |this, cx| {
                                         this.set_device(id.clone(), window, cx);
                                         cx.notify();
                                     });
                                 }
-                            }));
+                            };
+                            // #EXP-2231: THE sandbox badge, then the check.
+                            let badge = *badge;
+                            sub = sub.item(crate::controls::pointer_check_item_hinted(
+                                label.clone(),
+                                checked,
+                                move |cx| badge.map(|badge| crate::device_sandbox::sandbox_tag(badge, cx).into_any_element()),
+                                on_pick,
+                            ));
                         }
                         sub
                     },

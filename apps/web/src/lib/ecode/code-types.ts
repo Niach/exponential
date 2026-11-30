@@ -97,6 +97,10 @@ export interface CodeLastCommits {
   folder: CodeCommit | null
   /** Entry name → its last commit (null = unknown). */
   entries: Record<string, CodeCommit | null>
+  /** #EXP-2233: how many commits reachable from `commit` touch `path`
+   *  ('' = every commit): the root's `N commits`. null = unknown. Cached by
+   *  commit sha + path (`code-reads.ts`). */
+  count: number | null
 }
 
 /** One page of a path's history (`log`). */
@@ -104,6 +108,9 @@ export interface CodeLog {
   commits: CodeCommit[]
   /** Pass back as `cursor` for the next page; null = the end. */
   next: string | null
+  /** #EXP-2233: the path's whole history length at the commit (see
+   *  `CodeLastCommits.count`); null = unknown. */
+  count: number | null
 }
 
 /** Consecutive lines last changed by one commit (`blame`), 1-based, inclusive. */

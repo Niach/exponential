@@ -5,6 +5,8 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Icon `color` (catalog): the layout tree hands the Icon leaf its resolved `color` beside `tone` (`tests/icon_color.rs`); a literal hex is refused.
+
 ## 0.22.0 (2026-11-29)
 
 - A ScrollArea without `direction` scrolls vertically (#EXP-1939): an omitted macro prop expands to its catalogue default (the generated catalog; `catalog-macros.json` `ScrollArea/direction-omitted`).

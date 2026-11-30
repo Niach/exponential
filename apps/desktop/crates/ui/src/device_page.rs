@@ -243,6 +243,9 @@ pub(crate) struct DevicePageView {
     /// and a `devices.dropAssistantTeam` in flight.
     members: Option<Entity<crate::member_spaces::MemberSpacesList>>,
     owner_busy: bool,
+    /// #EXP-2231: a team owner's Sandbox switch (on only) on a device they
+    /// do not own.
+    sandbox: Option<Entity<crate::device_sandbox::SandboxSection>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -261,7 +264,7 @@ impl DevicePageView {
             }
         })
         .detach();
-        Self { device_id: String::new(), scroll: ScrollHandle::new(), panes: None, members: None, owner_busy: false, _subscriptions: subscriptions }
+        Self { device_id: String::new(), scroll: ScrollHandle::new(), panes: None, members: None, owner_busy: false, sandbox: None, _subscriptions: subscriptions }
     }
 
     /// Point the page at `device_id` (empty = this device); the same id is a
@@ -344,6 +347,36 @@ impl DevicePageView {
         Some(div().w_full().min_w_0().child(section).child(members))
     }
 
+    /// #EXP-2231: the Sandbox group for a team owner, while it is off on a
+    /// server shared with a team they own; `None` otherwise.
+    fn render_team_owner_sandbox(&mut self, row: &DeviceRow, window: &mut Window, cx: &mut gpui::Context<Self>) -> Option<Entity<crate::device_sandbox::SandboxSection>> {
+        let owns_a_team = row.shared_team_ids.iter().any(|team_id| crate::settings::is_owner(cx, team_id));
+        if !row.is_server() || row.sandbox || !owns_a_team {
+            return None;
+        }
+        let section = match self.sandbox.clone() {
+            Some(section) => section,
+            None => {
+                let section = cx.new(|cx| crate::device_sandbox::SandboxSection::new("device-page-sandbox", window, cx));
+                self.sandbox = Some(section.clone());
+                section
+            }
+        };
+        let input = crate::device_sandbox::SandboxInput {
+            device_id: row.device_id.clone().unwrap_or_default(),
+            row_id: Some(row.id.clone()),
+            checked: row.sandbox,
+            badge: crate::device_sandbox::row_badge(row, cx),
+            hosts: Vec::new(),
+            owner: false,
+            team_owner: true,
+            specimen: false,
+            refused: false,
+        };
+        section.update(cx, |section, cx| section.set_input(input, cx));
+        Some(section)
+    }
+
     fn ensure_panes(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
         if self.panes.is_some() {
             return;
@@ -383,6 +416,8 @@ impl DevicePageView {
                 this.child(div().flex_shrink_0().text_sm().text_color(muted).child(SharedString::from(format!("v{version}"))))
             })
             .when(row.is_some(), |this| this.child(status))
+            // #EXP-2231: THE sandbox badge of a shared device.
+            .children(row.and_then(|row| crate::device_sandbox::row_badge(row, cx)).map(|badge| crate::device_sandbox::sandbox_tag(badge, cx)))
             .child(div().flex_1())
             .children(settings)
     }
@@ -676,6 +711,12 @@ impl Render for DevicePageView {
             if !mine {
                 if let Some(spaces) = self.render_team_owner_spaces(row, window, cx) {
                     column = column.child(spaces);
+                }
+                // #EXP-2231 (device-sandbox.json toggleCases): an owner of a
+                // team the device is shared with may turn the sandbox ON,
+                // never off.
+                if let Some(sandbox) = self.render_team_owner_sandbox(row, window, cx) {
+                    column = column.child(sandbox);
                 }
             }
             column = column.child(self.render_running(row, cx));

@@ -506,6 +506,21 @@ impl SurfaceView {
         self.fields.get(id).map(|f| f.focus_handle(cx))
     }
 
+    /// Set field `id`'s text and send it like an edit (the core's echo and
+    /// a SearchList's `search` follow): a host resetting a field the core
+    /// remembered across a remount (#EXP-2235: Go to file reopens empty,
+    /// as the web's remounted field does).
+    pub fn set_field_text(&mut self, id: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(f) = self.fields.get_mut(id) else { return false };
+        if f.value(cx) == text {
+            return true;
+        }
+        f.set_value(text.to_string(), window, cx);
+        f.revision += 1;
+        self.flush_field(id, None, window, cx);
+        true
+    }
+
     /// The current text of field `id`.
     pub fn field_text(&self, id: &str, cx: &App) -> Option<String> {
         self.fields.get(id).map(|f| f.value(cx))

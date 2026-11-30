@@ -30,6 +30,11 @@ import kotlinx.serialization.json.JsonObject
 class CiSurfaceHandle {
     internal var model: SurfaceModel? = null
 
+    /** Focus field [id] once it is composed (#EXP-2235: Go to file opens typing). */
+    fun requestFocus(id: String) {
+        model?.focusRequest = id
+    }
+
     fun setData(path: String, value: JsonElement) {
         model?.setData(path, JsonValue.parse(value.toString()))
     }

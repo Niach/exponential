@@ -482,6 +482,10 @@ struct ChatScreen: View {
                         needsYou: waiting != nil,
                         busy: rows.sessions.contains { $0.busy && $0.status != DomainContract.sessionStatusEnded }
                     ),
+                    // #EXP-2231: a sandboxed chat says so, with its device.
+                    titleAccessory: rows.root.sandboxed
+                        ? AnyView(SandboxSessionChip(device: rows.rootDevice?.label))
+                        : nil,
                     onSubtitle: openWaiting
                 )
             }

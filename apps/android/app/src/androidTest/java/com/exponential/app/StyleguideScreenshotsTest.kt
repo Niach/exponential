@@ -102,6 +102,8 @@ import com.exponential.app.ui.styleguide.CiPageSpecimenTestId
 import com.exponential.app.ui.styleguide.CiRunSpecimenScreen
 import com.exponential.app.ui.styleguide.CiRunSpecimenTestId
 import com.exponential.app.ui.styleguide.RunnerSettingsSpecimenScreen
+import com.exponential.app.ui.styleguide.DeviceSandboxSpecimenScreen
+import com.exponential.app.ui.styleguide.DeviceSandboxSpecimenTestId
 import com.exponential.app.ui.styleguide.RunnerSettingsSpecimenTestId
 import com.exponential.app.ui.styleguide.RepoCiSpecimenScreen
 import com.exponential.app.ui.styleguide.RepoCiSpecimenTestId
@@ -176,7 +178,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_issue-create · sg_search · sg_my-issues · sg_agents ·
  *   sg_chat · sg_composer-menu · sg_chat-issues ·
  *   sg_machine-settings · sg_chats ·
- *   sg_session-row · sg_pr-row · sg_pr-checks · sg_ci-run · sg_ci · sg_runner-settings ·
+ *   sg_session-row · sg_pr-row · sg_pr-checks · sg_ci-run · sg_ci · sg_runner-settings · sg_device-sandbox ·
  *   sg_settings-root · sg_settings-team ·
  *   sg_settings-account · sg_onboarding · sg_onboarding-create-team ·
  *   sg_invite-accept · sg_onboarding-invite ·
@@ -292,6 +294,8 @@ class StyleguideScreenshotsTest {
             "sg_team-avatar",
             // #EXP-1643: the device cards' attention badge + THE account panel.
             "sg_device-attention",
+            // #EXP-2231: the sandbox's group, badges and session chip.
+            "sg_device-sandbox",
             "sg_chat-list", "sg_phone-tab-bar", "sg_phone-page-header", "sg_chat-header", "sg_chat-transcript", "sg_chat-menus", "sg_schedule-picker",
             // #EXP-1388: the Chats multi-selection + the Archived entry.
             "sg_chat-selection",
@@ -2072,6 +2076,9 @@ class StyleguideScreenshotsTest {
         flow.screenshot("sg_team-avatar")
         show(DeviceAttentionSpecimenTestId) { DeviceAttentionSpecimenScreen() }
         flow.screenshot("sg_device-attention")
+        // #EXP-2231 (device-sandbox.json): web's `?dev=device-sandbox`.
+        show(DeviceSandboxSpecimenTestId) { DeviceSandboxSpecimenScreen() }
+        flow.screenshot("sg_device-sandbox")
         show(PhonePageHeaderSpecimenTestId) { PhonePageHeaderSpecimenScreen() }
         flow.screenshot("sg_phone-page-header")
         show(ChatHeaderSpecimenTestId) { ChatHeaderSpecimenScreen() }

@@ -25,11 +25,38 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-11-30-device-sandbox`,
+    date: `2026-11-30`,
+    title: `A sandbox for shared team devices`,
+    summary: `Teammates' sessions on a machine you share with your team now run in a sandbox: no access to your files, logins, local network or screen.`,
+    body: `- **Sandbox switch**: Device settings of a shared server have a Sandbox switch. The first share turns it on, and turning it off asks first.
+- **What a sandboxed session sees**: its own worktree, a separate copy of the repository per team, its team's build caches and one login's short-lived token. It reaches the internet, but not your home folder, SSH keys, other logins, your local network, VPN, docker or screen.
+- **Allowed hosts**: let sandboxed sessions reach chosen hosts on your network, such as a package registry, as host:port.
+- **Badges**: shared devices show Sandboxed, Full access or Sandbox unavailable, and a sandboxed session says so in its header.
+- **Already shared machines**: the sandbox is on for them now, and their owners get a notification. It runs on Linux servers; elsewhere teammates' sessions wait until the owner allows full access.`,
+  },
+  {
+    id: `2026-11-30-desktop-cli-0-14-190-android-ios`,
+    date: `2026-11-30`,
+    title: `Repositories without GitHub, GitHub sync, and long chats that open on the newest message`,
+    summary: `Desktop and CLI 0.14.190, Android 0.14.163 and iOS 0.14.149 (after App Store review): hosted repositories without GitHub, Sync with GitHub, the merge train saying why it waits, and long chats that open on their newest messages.`,
+    body: `- **Repositories without GitHub**: start a repository hosted by Exponential, push to it and add CI steps, on every platform.
+- **Sync with GitHub**: mirror a repository to GitHub, or import one once, from its Settings or when you create it. A repository's visibility and renames follow GitHub.
+- **The merge train says why it waits**: a pill names the GitHub error or the missing check, only checks from the pull request's current head count, and cancelled checks no longer block.
+- **Long chats open on their newest messages**, without jumping to older cards and back.
+- **Teams on phones** is a flat list of edge-to-edge rows, like Chats.
+- **Desktop updates on an idle machine**: an update no longer holds new sessions when nothing is running, a leftover process holding memory after a restart no longer blocks every new start, and the app logs why it quit.
+- **An offline device says so**: when a session's device is offline the sender is told right away, its parent hears it once instead of waiting silently, and a late wake-up says when it was due.
+- **Move an issue to another board**: agents move an issue to another board of its team over MCP; it gets a new identifier and keeps its comments, attachments and links.
+- **App screenshots**: status dots draw as dots, and an app package can't use a component some platform can't draw.
+- **iOS 0.14.149**: Inter, the same key symbols as your other devices, and the CI page around the merge queue reach iOS after App Store review.`,
+  },
+  {
     id: `2026-11-30-code-tab`,
     date: `2026-11-30`,
     title: `Browse your code in Exponential`,
     summary: `Every repository page opens on a Code tab now: browse folders and files, read blame, jump to any file with t and follow a file's history, on the web, desktop and phones.`,
-    body: `- **Code tab**: pick a branch or tag, see the latest commit and every folder's files with their last change, and read the README below.
+    body: `- **Code tab**: pick a branch or tag, see the latest commit, how many commits it has and every folder's files with their last change, and read the README below.
 - **Files**: line numbers you can link to (\`#L16-L22\`), Blame, Markdown preview, Raw, Copy and Download; images show inline, large, binary and Git LFS files say so.
 - **Go to file**: press t (or the search button) and type a few letters of any path.
 - **Commits**: a new tab with every commit by day; History on a file or folder opens it for that path.

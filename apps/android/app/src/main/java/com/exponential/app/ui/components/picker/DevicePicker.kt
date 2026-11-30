@@ -27,6 +27,8 @@ data class DevicePickerDevice(
     val section: String? = null,
     /** #EXP-2161: the picked device's other row (it is listed under two teams). */
     val checked: Boolean = false,
+    /** #EXP-2231: THE sandbox badge of a shared device; null = none. */
+    val sandbox: com.exponential.app.domain.DeviceSandbox.Badge? = null,
 )
 
 fun devicePickerItems(devices: List<DevicePickerDevice>): List<PickerItem<String>> =
@@ -41,6 +43,13 @@ fun devicePickerItems(devices: List<DevicePickerDevice>): List<PickerItem<String
             icon = deviceIcon(device.icon, isServer = device.isServer),
             section = device.section,
             checked = if (device.checked) PickerChecked.All else null,
+            tag = device.sandbox?.let { badge ->
+                PickerTag(
+                    badge.text,
+                    warning = badge.warning,
+                    shield = badge.kind == com.exponential.app.domain.DeviceSandbox.BADGE_SANDBOXED,
+                )
+            },
         )
     }
 

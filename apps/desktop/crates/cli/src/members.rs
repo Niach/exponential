@@ -389,6 +389,8 @@ enum Work {
 pub struct Members {
     tx: flume::Sender<Work>,
     probed: Arc<Mutex<Option<Result<(), String>>>>,
+    /// #EXP-2231: the session sandbox's probe (the `sandbox` doctor item).
+    sandbox: Arc<Mutex<Option<Result<(), String>>>>,
 }
 
 impl Members {
@@ -396,9 +398,10 @@ impl Members {
     pub fn spawn(deps: Deps) -> Members {
         let (tx, rx) = flume::unbounded();
         let probed = Arc::new(Mutex::new(None));
-        let members = Members { tx, probed: Arc::clone(&probed) };
+        let sandbox = Arc::new(Mutex::new(None));
+        let members = Members { tx, probed: Arc::clone(&probed), sandbox: Arc::clone(&sandbox) };
         let spawned = std::thread::Builder::new().name("exp-members".into()).spawn(move || {
-            Supervisor { deps, spaces: BTreeMap::new(), probed, probed_at: None, logins_at: None, status: Vec::new(), held: false, ending: BTreeMap::new(), end_failed: BTreeMap::new() }.run(rx)
+            Supervisor { deps, spaces: BTreeMap::new(), probed, sandbox, probed_at: None, logins_at: None, status: Vec::new(), held: false, ending: BTreeMap::new(), end_failed: BTreeMap::new() }.run(rx)
         });
         if let Err(err) = spawned {
             log::warn!("member spaces: no supervisor: {err}");
@@ -429,6 +432,10 @@ impl Members {
         if let Some(probed) = lock(&self.probed).as_ref() {
             coding::device_doctor::add_member_space(doctor, probed);
         }
+        // #EXP-2231: the gate of teammates' starts (Linux only).
+        if let Some(probed) = lock(&self.sandbox).as_ref() {
+            coding::device_doctor::add_sandbox(doctor, probed);
+        }
     }
 }
 
@@ -436,6 +443,7 @@ struct Supervisor {
     deps: Deps,
     spaces: BTreeMap<String, Space>,
     probed: Arc<Mutex<Option<Result<(), String>>>>,
+    sandbox: Arc<Mutex<Option<Result<(), String>>>>,
     probed_at: Option<Instant>,
     logins_at: Option<Instant>,
     /// What `status.json` last said.
@@ -488,10 +496,30 @@ impl Supervisor {
     }
 
     fn probe(&mut self) {
-        let answer = match crate::commands::update::running_exe() {
-            Ok(exe) => member_space::probe(&exe),
+        let exe = crate::commands::update::running_exe().and_then(|exe| Ok(exe.canonicalize()?));
+        let answer = match &exe {
+            Ok(exe) => member_space::probe(exe),
             Err(err) => Err(err.to_string()),
         };
+        // #EXP-2231: a throwaway session sandbox, the same binary its
+        // launcher is; the launcher refuses teammates' starts until it holds.
+        let sandbox = match &exe {
+            Ok(exe) => member_space::probe_session(exe),
+            Err(err) => Err(err.to_string()),
+        };
+        if let Ok(exe) = &exe {
+            coding::session_sandbox::set_probed(exe.clone(), sandbox.clone());
+        }
+        {
+            let mut held = lock(&self.sandbox);
+            if held.as_ref() != Some(&sandbox) {
+                if let Err(reason) = &sandbox {
+                    log::info!("teammates' sessions cannot be sandboxed here: {reason}");
+                }
+                *held = Some(sandbox);
+                self.deps.beat_soon.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
         self.probed_at = Some(Instant::now());
         let mut probed = lock(&self.probed);
         if probed.as_ref() != Some(&answer) {
@@ -508,7 +536,8 @@ impl Supervisor {
     }
 
     fn tick(&mut self) {
-        let every = if self.can_isolate() { PROBE_OK_EVERY } else { PROBE_FAILED_EVERY };
+        let sandboxed = matches!(*lock(&self.sandbox), Some(Ok(())));
+        let every = if self.can_isolate() && sandboxed { PROBE_OK_EVERY } else { PROBE_FAILED_EVERY };
         if self.probed_at.is_none_or(|at| at.elapsed() >= every) {
             self.probe();
         }
@@ -785,6 +814,7 @@ fn spec(data_dir: &Path, instance_url: &str, dir: &Path, args: &[&str]) -> anyho
         instance: instance_endpoint(instance_url),
         only: None,
         grace_secs: GRACE.as_secs(),
+        session: None,
     })
 }
 
@@ -1053,6 +1083,7 @@ mod tests {
             },
             spaces: BTreeMap::new(),
             probed: Arc::new(Mutex::new(None)),
+            sandbox: Arc::new(Mutex::new(None)),
             probed_at: Some(Instant::now()),
             logins_at: None,
             status: Vec::new(),

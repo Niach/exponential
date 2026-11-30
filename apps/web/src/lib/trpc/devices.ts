@@ -22,6 +22,14 @@ import {
 } from "@/lib/sessions/watchdog"
 import { z } from "zod"
 import { MEMBER_SPACE, mayOptIn } from "@exp/domain-contract/member-space"
+import {
+  afterShare,
+  DEVICE_SANDBOX_COPY,
+  mayToggleSandbox,
+  SANDBOX_MAX_HOSTS,
+  validHost,
+  type SandboxCaller,
+} from "@exp/domain-contract/device-sandbox"
 import { assertNotAgentApiKeySession } from "@/lib/auth/api-key-kind"
 import { assertOutsideSpace, spaceOf } from "@/lib/spaces/context"
 import { endInvalidSpacesInTx, endSpacesInTx, finishEndedSpaces, spaceIdsOf, spacesOnHosts, type EndedSpace } from "@/lib/spaces/end"
@@ -83,7 +91,7 @@ import {
   transferView,
   TRANSFER_PATH_MAX,
 } from "@/lib/device-transfers"
-import { assertTeamMember, assertTeamOwner, getTeamMember } from "@/lib/team-membership"
+import { assertTeamMember, assertTeamOwner, getTeamMember, getUserTeamIds } from "@/lib/team-membership"
 import { stopMeetingUnlessPrivate, voiceSettingsOf } from "@/lib/trpc/voice"
 import { parseVersionTuple, versionPayload } from "@/lib/client-version"
 import { endHostedSessions, foreignHostedSessionIds, pauseDeviceAgents } from "@/lib/sessions/lifecycle"
@@ -887,6 +895,60 @@ async function writeAssistantTeam(tx: Pick<Context[`db`], `update`>, rowId: stri
       updatedAt: new Date(),
     })
     .where(eq(devices.id, rowId))
+}
+
+/** #EXP-2231 (`hostCases`): the `sandbox_hosts` to store: each entry
+ *  `validHost`-normalised (an invalid one = BAD_REQUEST `copy.hostInvalid`),
+ *  deduplicated in input order, at most `maxHosts` (BAD_REQUEST). */
+export function normalizedSandboxHosts(entries: readonly string[]): string[] {
+  const hosts: string[] = []
+  for (const entry of entries) {
+    const host = validHost(entry)
+    if (!host) throw new TRPCError({ code: `BAD_REQUEST`, message: DEVICE_SANDBOX_COPY.hostInvalid })
+    if (!hosts.includes(host)) hosts.push(host)
+  }
+  if (hosts.length > SANDBOX_MAX_HOSTS) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `At most ${SANDBOX_MAX_HOSTS} allowed hosts` })
+  }
+  return hosts
+}
+
+/** #EXP-2231: the row `devices.setSandbox` changes, locked, and who asks:
+ *  the caller's own row of the machine (its owner), else a sharing row of a
+ *  team the caller is in (a team owner of one of those teams, else a
+ *  member). A row the caller cannot see is NOT_FOUND. */
+async function sandboxTarget(
+  tx: Pick<Context[`db`], `select`>,
+  userId: string,
+  input: { deviceId: string; id?: string }
+): Promise<{ id: string; caller: SandboxCaller }> {
+  const rows = await tx
+    .select({ id: devices.id, userId: devices.userId, sharedTeamIds: devices.sharedTeamIds })
+    .from(devices)
+    .where(
+      and(
+        eq(devices.deviceId, input.deviceId),
+        isNull(devices.spaceHostId),
+        ...(input.id ? [eq(devices.id, input.id)] : [])
+      )
+    )
+    .for(`update`)
+  const own = rows.find((row) => row.userId === userId)
+  if (own) return { id: own.id, caller: `deviceOwner` }
+  const teams = await getUserTeamIds(userId)
+  const visible = rows.filter((row) => (row.sharedTeamIds ?? []).some((teamId) => teams.includes(teamId)))
+  if (visible.length === 0) throw new TRPCError({ code: `NOT_FOUND`, message: `Device not found` })
+  const owned: string[] = []
+  for (const row of visible) {
+    for (const teamId of row.sharedTeamIds ?? []) {
+      if (!teams.includes(teamId) || owned.includes(row.id)) continue
+      if ((await getTeamMember(userId, teamId))?.role === `owner`) owned.push(row.id)
+    }
+  }
+  if (owned.length > 1) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `Several accounts share this machine: pass the row's id` })
+  }
+  return owned.length === 1 ? { id: owned[0]!, caller: `teamOwner` } : { id: visible[0]!.id, caller: `member` }
 }
 
 /** #EXP-2161: a member space is no device of the lists: the device procedures
@@ -2058,6 +2120,9 @@ export const devicesRouter = router({
           label: devices.label,
           sharedTeamIds: devices.sharedTeamIds,
           publicKey: devices.publicKey,
+          // #EXP-2231: the first share decides the sandbox (`afterShare`).
+          sandbox: devices.sandbox,
+          sandboxDecidedAt: devices.sandboxDecidedAt,
           // FEED-154: the key pinned for this machine id (any account's).
           pinnedKey: deviceKeys.publicKey,
         })
@@ -2140,9 +2205,18 @@ export const devicesRouter = router({
           ending.push(...(await foreignHostedSessionIds(tx, ctx.session.user.id, teamId, [input.deviceId])))
         }
         const pause = await firstSharerTeams(tx, { id: row.id, deviceId: input.deviceId }, disarm)
+        // #EXP-2231 (device-sandbox.json `firstShareCases`): the first share
+        // turns the sandbox on and stamps it; a later one leaves it be.
+        const decided = row.sandboxDecidedAt !== null
+        const sandbox = afterShare({ decided, sandbox: row.sandbox, adds: added.length > 0 })
+        const now = new Date()
         await tx
           .update(devices)
-          .set({ sharedTeamIds: next, updatedAt: new Date() })
+          .set({
+            sharedTeamIds: next,
+            ...(sandbox.decided && !decided ? { sandbox: sandbox.sandbox, sandboxDecidedAt: now } : {}),
+            updatedAt: now,
+          })
           .where(eq(devices.id, row.id))
         // #EXP-1951: its installs no longer read the revoked teams' trees
         // as the device: their wraps go, the trees are due for rotation.
@@ -2237,6 +2311,59 @@ export const devicesRouter = router({
         return id
       })
       await finishEndedSpaces(spaces)
+      return { ok: true, txid }
+    }),
+
+  // #EXP-2231 (device-sandbox.json `toggleCases`): THE sandbox of a device.
+  // Input `{deviceId, sandbox, id?}`: the device's OWNER names their machine
+  // by `deviceId` (their row) and turns it on or off; an OWNER of a team the
+  // device is shared with may only turn it ON, addressing another account's
+  // row by `deviceId` (the machine's one sharing row for their team) or,
+  // like `dropShare`, by its row `id` when several accounts' rows share that
+  // machine with teams they own. Anyone else: NOT_FOUND (not visible) or
+  // FORBIDDEN (a member); never an agent's key. Stamps `sandbox_decided_at`.
+  setSandbox: authedProcedure
+    .input(z.object({ deviceId: deviceIdInput, sandbox: z.boolean(), id: z.string().uuid().optional() }))
+    .mutation(async ({ ctx, input }) => {
+      assertNotSpace(input.deviceId)
+      await assertNotAgentApiKeySession(ctx.db, ctx.session, `An agent's key cannot change a device's sandbox`)
+      const userId = ctx.session.user.id
+      const txid = await ctx.db.transaction(async (tx) => {
+        const id = await generateTxId(tx)
+        const row = await sandboxTarget(tx, userId, input)
+        if (!mayToggleSandbox(row.caller, input.sandbox)) {
+          throw new TRPCError({ code: `FORBIDDEN`, message: `Only the device's owner can change its sandbox` })
+        }
+        const now = new Date()
+        await tx
+          .update(devices)
+          .set({ sandbox: input.sandbox, sandboxDecidedAt: now, updatedAt: now })
+          .where(eq(devices.id, row.id))
+        return id
+      })
+      return { ok: true, txid }
+    }),
+
+  // #EXP-2231 (`hostCases`): the owner's allowlist of LAN `host:port`
+  // entries the sandbox may reach. Input `{deviceId, hosts}`; the owner only.
+  // Each entry passes `validHost` (else BAD_REQUEST `copy.hostInvalid`),
+  // stored normalised and deduplicated in input order, at most `maxHosts`.
+  setSandboxHosts: authedProcedure
+    .input(z.object({ deviceId: deviceIdInput, hosts: z.array(z.string().max(300)).max(256) }))
+    .mutation(async ({ ctx, input }) => {
+      assertNotSpace(input.deviceId)
+      await assertNotAgentApiKeySession(ctx.db, ctx.session, `An agent's key cannot change a device's sandbox`)
+      const hosts = normalizedSandboxHosts(input.hosts)
+      const txid = await ctx.db.transaction(async (tx) => {
+        const id = await generateTxId(tx)
+        const updated = await tx
+          .update(devices)
+          .set({ sandboxHosts: hosts, updatedAt: new Date() })
+          .where(and(eq(devices.userId, ctx.session.user.id), eq(devices.deviceId, input.deviceId), isNull(devices.spaceHostId)))
+          .returning({ id: devices.id })
+        if (updated.length === 0) throw new TRPCError({ code: `NOT_FOUND`, message: `Device not found` })
+        return id
+      })
       return { ok: true, txid }
     }),
 

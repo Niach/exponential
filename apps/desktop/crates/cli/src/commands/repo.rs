@@ -5,7 +5,7 @@
 
 use std::ffi::OsStr;
 use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
 use anyhow::{bail, Context as _};
 
@@ -224,10 +224,11 @@ fn on_path(path: &OsStr, program: &str) -> bool {
 }
 
 fn git(dir: &Path, args: &[&str]) -> anyhow::Result<std::process::Output> {
-    Command::new("git")
+    terminal::process::Git::new()
         .args(args)
         .current_dir(dir)
-        .output()
+        .command()
+        .and_then(|mut command| command.output())
         .context("run git (is it installed?)")
 }
 

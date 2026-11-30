@@ -1,3 +1,9 @@
+- Inter everywhere: the same typeface, sizes and spacing as the web, with real italics
+- Shortcut keys like ⌘ and ⇧ look the same as on your other devices
+- Long chats open on their newest messages
+- Teams is a flat list of edge-to-edge rows, like Chats
+- The CI page is built around the merge queue, and the merge train says why a pull request waits
+- Start a repository without GitHub, or sync one with GitHub from its Settings
 - Adding a passkey on an older sign-in asks you to confirm it's you, then carries on
 - Every page has the same header: a round back button, the title on the left, round actions on the right
 - Your private Assistant can run on a device shared with your team
@@ -42,10 +48,3 @@
 - Settings values draw in the muted value colour
 - A call opens with the agent's own words in its own voice; when you hang up, a summary lands in the chat
 - Each call is one card in the chat; during a call, Chat and Voice tabs let you read and write while you talk
-- Find in chat: search the chat you have open
-- Long messages always show in full
-- An agent's chat header has no tabs
-- Your chats are kept on the phone, older messages included
-- Sending into an older chat no longer waits and fails
-- Long-press a picture to Copy image or Share it
-- A picture or video from another website shows as a link and is never loaded

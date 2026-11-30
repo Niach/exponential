@@ -88,6 +88,8 @@ public extension SteerDevice {
             updateBlocked: entity.updateRequestedAt != nil && entity.activeSessions > 0,
             sharedTeamIds: entity.sharedTeamIds,
             assistantTeamIds: entity.assistantTeamIds,
+            sandbox: entity.sandbox,
+            sandboxHosts: entity.sandboxHosts,
             owner: mine ? nil : DeviceOwner(id: entity.userId, name: ownerName ?? entity.userId),
             // EXP-622: a default belongs to the row's OWNER — never surface a
             // teammate's shared server as the caller's default.

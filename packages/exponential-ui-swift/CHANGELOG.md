@@ -8,6 +8,8 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 - Code without ligatures (#EXP-2227): every monospaced face (`TextFonts.font`, shared by the measurer and the label) turns off `liga`, `clig`, `dlig` and `calt`, so JetBrains Mono's `!==` stays three glyphs, like the web's `font-variant-ligatures: none` and desktop.
 - One-line ellipsis (#EXP-2227, #EXP-2173): a `lines: 1` Text cut on iOS cuts like CSS `text-overflow: ellipsis` and Compose (`TextLabel.tailCut`: the longest start of whole graphemes that fits with the `…`, a trailing space kept), not TextKit's tail cut, which dropped the space and cut elsewhere: a CI row's `7m 6s` read `7m…` on iOS and `7m …` on web and Android.
 - Wrapped text on iOS (#EXP-2229): a label lays its text out in a rect two device pixels taller, centred (`TextLabel.labelPaintRect`). Its box is the measured `n × lineHeight`, snapped to the pixel grid, and UILabel drops a line that does not fit whole, so a plain Markdown paragraph that wraps (or a two-line table cell) showed only its first line. Paragraphs with inline code already painted line by line.
+- Icon `color`: `IconLeaf` paints the glyph in `LeafContext.propColor` over `cx.tone`, else the ink; unreadable = ignored.
+
 ## 0.22.0 (2026-11-29)
 
 - The A2UI 1.0 flag day (#VAPP-289), the `@` envelope keys (`@checks`, #AXC-19) and the vertical default of a ScrollArea without `direction` (#EXP-1939) come through the core.

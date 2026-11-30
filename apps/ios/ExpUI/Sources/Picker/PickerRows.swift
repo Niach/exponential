@@ -85,7 +85,9 @@ public extension DevicePickerDevice {
             id: device.deviceId,
             name: device.deviceLabel.isEmpty ? device.deviceId : device.deviceLabel,
             icon: DeviceIconDisplay.iconName(for: device),
-            description: device.owner?.name
+            description: device.owner?.name,
+            // #EXP-2231: THE sandbox badge of a shared device.
+            tag: .sandbox(device.sandboxBadge)
         )
     }
 }
