@@ -49,11 +49,14 @@ describe(`sessionCards`, () => {
 describe(`anchorSessionCards`, () => {
   for (const entry of fixture.anchorCases) {
     test(entry.name, () => {
-      const { anchors, unanchored, tail } = anchorSessionCards(entry.feed, entry.cards as never)
+      const { anchors, unanchored, tail, held } = anchorSessionCards(entry.feed, entry.cards as never, {
+        older: (entry as { older?: boolean }).older,
+      })
       expect({
         anchors: Object.fromEntries([...anchors].map(([id, cards]) => [String(id), cards])),
         unanchored,
         tail,
+        held,
       }).toEqual(entry.expected)
     })
   }

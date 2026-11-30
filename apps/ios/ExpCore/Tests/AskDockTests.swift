@@ -203,14 +203,15 @@ final class AskDockTests: XCTestCase {
             }
             let expected = try XCTUnwrap(c["expected"] as? [String: Any])
             let anchors = try XCTUnwrap(expected["anchors"] as? [String: [String]])
-            let got = AskDock.anchorSessionCards(calls, cards: cards)
+            let got = AskDock.anchorSessionCards(calls, cards: cards, older: c["older"] as? Bool ?? false)
             XCTAssertEqual(
                 Dictionary(uniqueKeysWithValues: got.anchors.map { (String($0.key), $0.value) }), anchors,
                 "\(c["name"] ?? "")"
             )
             XCTAssertEqual(got.unanchored, expected["unanchored"] as? [String], "\(c["name"] ?? "")")
             XCTAssertEqual(got.tail, expected["tail"] as? [String], "\(c["name"] ?? "")")
-            XCTAssertEqual(Set(expected.keys), ["anchors", "unanchored", "tail"], "\(c["name"] ?? "")")
+            XCTAssertEqual(got.held, expected["held"] as? [String], "\(c["name"] ?? "")")
+            XCTAssertEqual(Set(expected.keys), ["anchors", "unanchored", "tail", "held"], "\(c["name"] ?? "")")
         }
     }
 

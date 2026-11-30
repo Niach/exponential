@@ -283,6 +283,37 @@ fun <T> steerSyncedTail(
     return tail.takeLast(max.coerceAtLeast(0)).map { it.first }
 }
 
+/** #FEED-327 (fixtures/steer-enet.json `storedTailWaitMs`, OPEN WAIT). */
+internal const val STEER_STORED_TAIL_WAIT_MS = 300L
+
+/** #FEED-327: which staged replay ([steerReplayCommits]). */
+enum class SteerReplayKind { Join, Republish }
+
+/** #FEED-327: what would commit a staged replay. */
+enum class SteerReplayTrigger { Marker, Keepalive, Quiet, Cap }
+
+/**
+ * #FEED-327 (fixtures/steer-enet.json JOIN REPLAY COMMIT, TS
+ * `steerReplayCommits`): the replay answering this viewer's `join` commits
+ * only at its marker (or a keepalive); a republish on any trigger.
+ */
+fun steerReplayCommits(replay: SteerReplayKind, trigger: SteerReplayTrigger): Boolean =
+    replay == SteerReplayKind.Republish || trigger == SteerReplayTrigger.Marker || trigger == SteerReplayTrigger.Keepalive
+
+/**
+ * #FEED-327 (fixtures/steer-enet.json TAIL LIVE, TS `steerTailLive`): the
+ * synced tail reads the feed as live only once a replay was committed onto it.
+ */
+fun steerTailLive(live: Boolean, replayed: Boolean): Boolean = live && replayed
+
+/**
+ * #FEED-327 (fixtures/steer-enet.json OPEN WAIT, TS `steerOpenWaits`): an
+ * empty view draws nothing while the stored tail is still being read, at
+ * most [STEER_STORED_TAIL_WAIT_MS] after the open.
+ */
+fun steerOpenWaits(tailReading: Boolean, waitedMs: Long): Boolean =
+    tailReading && waitedMs < STEER_STORED_TAIL_WAIT_MS
+
 /**
  * #EXP-2138 (fixtures/steer-enet.json "SYNCED TAIL" `unreachable`, TS
  * `steerTailUnreachable`): the last dial said NO FEED, or a row not ended

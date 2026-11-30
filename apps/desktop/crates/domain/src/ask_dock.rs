@@ -295,14 +295,21 @@ pub fn card_call_row(name: &str) -> Option<&'static str> {
 /// one the tail (#EXP-2087: after the transcript's last row). `calls` =
 /// the feed's settled, unfailed Exponential calls in feed order: (feed item
 /// id, display row, card id). Returns card INDICES into `cards` (id, kind,
-/// waiting): (anchors, unanchored, tail).
+/// waiting): (anchors, unanchored, tail, held).
+///
+/// #FEED-327 HELD CARDS: `older` = older transcript can still load above the
+/// feed. While it holds, a card that no longer waits and has no call left is
+/// `held` (card order), NOT drawn: the page bringing its call draws it right
+/// after that call, never in a pile above the transcript.
 pub fn anchor_session_cards(
     calls: &[(u64, &str, Option<&str>)],
     cards: &[(&str, SessionCardKind, bool)],
-) -> (HashMap<u64, Vec<usize>>, Vec<usize>, Vec<usize>) {
+    older: bool,
+) -> (HashMap<u64, Vec<usize>>, Vec<usize>, Vec<usize>, Vec<usize>) {
     let mut anchors: HashMap<u64, Vec<usize>> = HashMap::new();
     let mut unanchored = Vec::new();
     let mut tail = Vec::new();
+    let mut held = Vec::new();
     let mut named: HashMap<&str, u64> = HashMap::new();
     let mut pool: Vec<(u64, &str)> = Vec::new();
     for &(id, row, card) in calls {
@@ -327,10 +334,11 @@ pub fn anchor_session_cards(
         match call {
             Some(id) => anchors.entry(id).or_default().insert(0, index),
             None if *waiting => tail.insert(0, index),
+            None if older => held.insert(0, index),
             None => unanchored.insert(0, index),
         }
     }
-    (anchors, unanchored, tail)
+    (anchors, unanchored, tail, held)
 }
 
 #[cfg(test)]
@@ -513,7 +521,8 @@ mod tests {
                 .iter()
                 .map(|card| (card["id"].as_str().unwrap(), kind_of(card["kind"].as_str().unwrap()), card["waiting"] == true))
                 .collect();
-            let (anchors, unanchored, tail) = anchor_session_cards(&calls, &kinds);
+            let older = case["older"] == true;
+            let (anchors, unanchored, tail, held) = anchor_session_cards(&calls, &kinds, older);
             let id = |index: &usize| cards[*index]["id"].clone();
             let anchors: serde_json::Map<String, Value> = anchors
                 .iter()
@@ -523,6 +532,7 @@ mod tests {
                 "anchors": anchors,
                 "unanchored": unanchored.iter().map(id).collect::<Vec<_>>(),
                 "tail": tail.iter().map(id).collect::<Vec<_>>(),
+                "held": held.iter().map(id).collect::<Vec<_>>(),
             });
             assert_eq!(actual, case["expected"], "{}", case["name"]);
         }
