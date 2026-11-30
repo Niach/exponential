@@ -37,6 +37,8 @@ export const CODE_VIEW_EVENTS = {
   treeSelect: `code-tree-select`,
   treeToggle: `code-tree-toggle`,
   commit: `code-commit`,
+  /** Go to file's field (`query` in the payload): rank again. */
+  gotoSearch: `code-goto-search`,
 } as const
 
 export type CodeRouteKind = `tree` | `blob` | `blame` | `find`
@@ -258,6 +260,36 @@ export function commitDays(commits: readonly CodeCommit[], utcOffsetMinutes: num
     else groups.push({ id, title: CODE_VIEW_COPY.commitsOn.replace(`{date}`, `${months[m]} ${d}, ${y}`), commits: [commit] })
   }
   return groups
+}
+
+const asciiLower = (text: string) => text.replace(/[A-Z]/g, (c) => c.toLowerCase())
+
+/** Go to file's order for `query` (whitespace dropped, ASCII letters
+ *  lower-cased): a path matches when the query's characters appear in it in
+ *  order; ranked by tier (0 the file name starts with the query, 1 the name
+ *  contains it, 2 the path contains it, 3 only in order), then the shorter
+ *  path (UTF-16 code units), then code-unit order. An empty query keeps
+ *  `paths` as given. */
+export function rankGotoPaths(paths: readonly string[], query: string): string[] {
+  const q = asciiLower(query.replace(/[ \t\n\r]/g, ``))
+  if (!q) return [...paths]
+  const ranked: Array<{ path: string; tier: number }> = []
+  for (const path of paths) {
+    const lower = asciiLower(path)
+    const name = baseName(lower)
+    let tier = -1
+    if (name.startsWith(q)) tier = 0
+    else if (name.includes(q)) tier = 1
+    else if (lower.includes(q)) tier = 2
+    else {
+      let k = 0
+      for (let i = 0; i < lower.length && k < q.length; i += 1) if (lower[i] === q[k]) k += 1
+      if (k === q.length) tier = 3
+    }
+    if (tier >= 0) ranked.push({ path, tier })
+  }
+  ranked.sort((a, b) => a.tier - b.tier || a.path.length - b.path.length || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  return ranked.map((entry) => entry.path)
 }
 
 /** The default tab once refs are known: Code when a commit exists. */
@@ -786,14 +818,20 @@ function findScreen(input: CodeViewInput): CodeViewScreen {
       : {
           id: `code-find.list`,
           component: `SearchList`,
-          props: {
-            items: files.paths.map((path) => ({ label: path, value: path, icon: `file` })),
-            query: input.query,
-            placeholder: copy.goToFile,
-            maxRows: 12,
-            showCount: true,
-          },
-          on: { select: event(CODE_VIEW_EVENTS.open, { kind: `file` }) },
+          props: (() => {
+            // The host ranks (`on.search`): the best match first and picked.
+            const ranked = rankGotoPaths(files.paths, input.query)
+            const picked = input.query.trim() && ranked.length > 0 ? { value: ranked[0] } : {}
+            return {
+              items: ranked.map((path) => ({ label: path, value: path, icon: `file` })),
+              query: input.query,
+              ...picked,
+              placeholder: copy.goToFile,
+              maxRows: 12,
+              showCount: true,
+            }
+          })(),
+          on: { select: event(CODE_VIEW_EVENTS.open, { kind: `file` }), search: event(CODE_VIEW_EVENTS.gotoSearch) },
         }
   if (input.phone) return { title: copy.goToFile, tabs: false, tree: vstack(`code`, [{ ...list, id: `code-find` }], `md`) }
   const count = files ? `${groupThousands(files.paths.length)} ${files.paths.length === 1 ? copy.file : copy.filesCount}` : ``

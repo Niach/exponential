@@ -1,5 +1,5 @@
 {
- "$comment": "#EXP-2227 (#EXP-2173 Phase 3, the approved drafts of session b9f5f767 and the decisions on #EXP-2173) THE CODE TAB, THE FILE VIEW, BLAME, GO TO FILE AND THE COMMITS TAB ×4 as genUI trees, the same on every platform. The reference is apps/web/src/lib/code-view.ts (+ code-view-replay.ts; its test replays this file; regenerate after a deliberate change with `bun apps/web/scripts/bless-code-view.ts` and review the diff); desktop domain::code_view, iOS ExpCore CodeView and Android domain CodeView mirror it node for node and replay EVERY case comparing the WHOLE output. DATA = tRPC `repositories.refs / tree / blob / readme / lastCommits / log / blame / files` (lib/ecode/code-types.ts shapes, both forges) and the raw endpoint `/api/repos/:id/raw/:ref/*path` (natives make `rawUrl`/`downloadUrl` absolute before building). INPUT (`CodeViewInput`): repo {fullName, cloneUrl}, route {kind tree|blob|blame|find, ref, path ('' = root, no slashes at the ends), selection (`L16` / `L16-L22` or null), plain (a Markdown file's Code view, GitHub's `?plain=1`)}, phone, now (ISO, blame ages only), refs, folder (`tree` of the route's path on a tree route, else null), lastCommits (a tree route: the folder's; a blob/blame route: its PARENT folder's, whose entry is the file's last commit), readme (a tree route whose folder has a file entry named readme.md in any case: that blob), blob (blob/blame routes), blame (blame route), files, expanded (Tree folders the person opened), query (Go to file), commitCount (null = unknown: the button reads History), pending (names of the fields still loading; each is null). The replay builds a case's input from `world` this way (`world` case key: absent = the scenario, `empty` = no refs and no data, `github` = cloneUrl https://github.com/acme/engine.git and commitCount null). OUTPUT `screen` {title, tabs, tree}: tabs = the platform shows its repo tab switcher above the tree; false (phones: a folder, a file, Go to file) = a pushed page titled `title` with back (back = the parent folder; the root's back = the repo page's own back). SCREENS: refs pending = a Skeleton; no refs = the empty EmptyState (Copy clone URL). Root (wide): the repo Toolbar (ref Select (no label) `button` searchable, `N branches`, `N tags` ghost Buttons; trailing Go to file outline + the Clone Menu over THE one default Button) then, gap none, the commit Row card (a Skeleton while lastCommits is pending, left out when there is no commit for it; avatar, message, `fill` author · relative age, trailing short sha + History ghost Button labelled `N commits` on the root when commitCount is known) over the file Table (`header: false`, density compact, a `slot` name column of Icon + plain Text, the last commit message truncated, the age a `relativeTime` column, the WHOLE row pressable: `rowPress` → code-open {path, kind} bound to the row), then the README Card. A folder (wide): the left pane (260 wide: the ref Select `field` + a search Button, the Go to file Input (focus opens Go to file), the Tree from `files`: the open folders = every ancestor of the route's path, the folder itself on a tree route, plus `expanded`, sorted; open folders nest their children, closed ones `hasChildren`; folders first then files, code-point order; value = the route's path) beside the Breadcrumb (repo name, then each segment; select → code-open {kind dir} with the segment's path as `value`) + the copy-path icon Button, the commit Row (History), the Table with a `..` row first. Phones: the root = the Toolbar (ref Select `pill`, trailing a search icon Button + Clone Button), the compact commit Row (icon History), a divided List of Rows (icon, name, relative age as meta, a folder's chevron right; press → code-open), the README Card; a folder = the muted caption `engine / src / pack`, the commit Row, the Rows. A FILE (blob, blame): wide = the left pane beside the Breadcrumb, the file's commit Row (History) and, gap sm, the file bar Toolbar (Segmented Code | Blame, Markdown Preview | Code | Blame, none for a non-text file; the info Text `blobInfo`: `41 lines (36 loc) · 1.5 KB`; trailing Raw outline, Copy icon (text only), Download icon; each → code-file {action}) over the content; phones = the caption `<parent folder or repo name> · <info>`, a Toolbar of the Segmented with the ⋯ Menu trailing (Raw, Copy (text only), Download, `Copy link to L16-L22` or `Copy link`, History → code-file with the item's `value`) and the content (no commit Row). CONTENT: text = CodeBlock {code, title = the path (its language), header false, lineNumbers, anchors, copyable false, selection when set} (select → code-select {anchor}); blame = the same with gutter blame and `blame` entries {start, author, age (`shortAge`), message, commit (short sha), seed (author email, else the author)}; Markdown preview = Markdown in a Card (phones: bare); image = a Card holding the Image of `rawUrl` (contain, maxHeight 640); binary, LFS, too large = a Card holding an EmptyState (page) with the size and Download (binary, LFS) or View raw (too large) → code-file {action}. GO TO FILE (find; `t`): wide = the repo Toolbar, then a Card titled Go to file, described `<ref> · N files`, holding a SearchList of every path (icon file, maxRows 12, showCount; select → code-open {kind file}); phones = the SearchList alone, a pushed page; Esc and back return to where it opened. COMMITS TAB (`commitsCases`, `codeCommitsTree`; History opens it on the path): a Toolbar (the ref Select; `History for <path>` muted when a path), then the commits in day Sections `Commits on Nov 29, 2026` (the viewer's utcOffsetMinutes) of Rows (avatar, message, `fill` author · relative age, wide meta = the short sha; press → code-commit {sha} = browse the tree at that sha) and an outline Load more while `next` (code-more); none = EmptyState No commits. RULES (each mirror replays them): `parseCodeSplat` (splitCases: the longest known ref that is the splat or its prefix up to a `/`, else the first segment; empty segments dropped), `codeHref` (hrefCases, the URL after `/t/<team>/repos/<slug>/`: `tree/<ref>[/<path>]`, `blob|blame/<ref>/<path>[#L..]`, `find/<ref>`, `commits/<ref>[/<path>]`, each segment percent-encoded), `formatBytes` (bytesCases: under 1024 `N B`, else KB/MB/GB/TB 1024-based, one decimal rounded half up, `.0` dropped, 1024.0 of a unit = 1 of the next), `shortAge` (ageCases: under 60 s `now`, m, h, d under 7 days, w under 30, mo under 365, y; the future = now), `codeLoc` (locCases: lines holding anything but space, tab, CR; a trailing newline starts no line), `blobInfo` (infoCases), `codeTreeOpen` + `codeTreeItems` (treeItemCases). PLATFORM (not in the tree): the tab switcher is the repo page's own (repo-page.json tabs: Code, Pull requests, Commits, Runs, Branches, Settings; on phones it scrolls sideways); URLs mirror GitHub (`/t/$teamSlug/repos/$slug/tree/$ref/$path`, `blob/…#L16-L22`, `blame/…`, `find/$ref`, `commits/$ref/$path`; ref names with `/` resolved by parseCodeSplat against `refs`; the bare repo URL = the Code tab at the default branch); keys on wide (web, desktop; never while typing): `t` Go to file, `y` the same view at the commit sha (permalink, replaces the URL), `b` Blame of the shown file, Esc closes Go to file. Events: code-ref (value = the ref: the same path at it), code-open {path, kind dir|file|submodule (submodules do nothing)} (a Breadcrumb or SearchList carries the path as `value`), code-goto, code-clone (copies cloneUrl, toast), code-branches {kind} (the Branches tab), code-history {path} (the Commits tab on the path), code-mode (value code|blame|preview: blob / blame / Markdown preview, code on Markdown = plain), code-file {action} or value raw (open rawUrl) | copy (the text) | download (downloadUrl) | link (the URL with the selection) | history, code-copy-path {path}, code-select {anchor} (the URL hash, replace), code-tree-select {id} (opens that file), code-tree-toggle {id, open} (load = open; updates `expanded`), code-commit {sha}, code-more. Feedback (feedback-states.json): skeletons while pending, a failed read = toast + its EmptyState, a missing path = `copy.notFound`.",
+ "$comment": "#EXP-2227 (#EXP-2173 Phase 3, the approved drafts of session b9f5f767 and the decisions on #EXP-2173) THE CODE TAB, THE FILE VIEW, BLAME, GO TO FILE AND THE COMMITS TAB ×4 as genUI trees, the same on every platform. The reference is apps/web/src/lib/code-view.ts (+ code-view-replay.ts; its test replays this file; regenerate after a deliberate change with `bun apps/web/scripts/bless-code-view.ts` and review the diff); desktop domain::code_view, iOS ExpCore CodeView and Android domain CodeView mirror it node for node and replay EVERY case comparing the WHOLE output. DATA = tRPC `repositories.refs / tree / blob / readme / lastCommits / log / blame / files` (lib/ecode/code-types.ts shapes, both forges) and the raw endpoint `/api/repos/:id/raw/:ref/*path` (natives make `rawUrl`/`downloadUrl` absolute before building). INPUT (`CodeViewInput`): repo {fullName, cloneUrl}, route {kind tree|blob|blame|find, ref, path ('' = root, no slashes at the ends), selection (`L16` / `L16-L22` or null), plain (a Markdown file's Code view, GitHub's `?plain=1`)}, phone, now (ISO, blame ages only), refs, folder (`tree` of the route's path on a tree route, else null), lastCommits (a tree route: the folder's; a blob/blame route: its PARENT folder's, whose entry is the file's last commit), readme (a tree route whose folder has a file entry named readme.md in any case: that blob), blob (blob/blame routes), blame (blame route), files, expanded (Tree folders the person opened), query (Go to file), commitCount (null = unknown: the button reads History), pending (names of the fields still loading; each is null). The replay builds a case's input from `world` this way (`world` case key: absent = the scenario, `empty` = no refs and no data, `github` = cloneUrl https://github.com/acme/engine.git and commitCount null). OUTPUT `screen` {title, tabs, tree}: tabs = the platform shows its repo tab switcher above the tree; false (phones: a folder, a file, Go to file) = a pushed page titled `title` with back (back = the parent folder; the root's back = the repo page's own back). SCREENS: refs pending = a Skeleton; no refs = the empty EmptyState (Copy clone URL). Root (wide): the repo Toolbar (ref Select (no label) `button` searchable, `N branches`, `N tags` ghost Buttons; trailing Go to file outline + the Clone Menu over THE one default Button) then, gap none, the commit Row card (a Skeleton while lastCommits is pending, left out when there is no commit for it; avatar, message, `fill` author · relative age, trailing short sha + History ghost Button labelled `N commits` on the root when commitCount is known) over the file Table (`header: false`, density compact, a `slot` name column of Icon + plain Text, the last commit message truncated, the age a `relativeTime` column, the WHOLE row pressable: `rowPress` → code-open {path, kind} bound to the row), then the README Card. A folder (wide): the left pane (260 wide: the ref Select `field` + a search Button, the Go to file Input (focus opens Go to file), the Tree from `files`: the open folders = every ancestor of the route's path, the folder itself on a tree route, plus `expanded`, sorted; open folders nest their children, closed ones `hasChildren`; folders first then files, code-point order; value = the route's path) beside the Breadcrumb (repo name, then each segment; select → code-open {kind dir} with the segment's path as `value`) + the copy-path icon Button, the commit Row (History), the Table with a `..` row first. Phones: the root = the Toolbar (ref Select `pill`, trailing a search icon Button + Clone Button), the compact commit Row (icon History), a divided List of Rows (icon, name, relative age as meta, a folder's chevron right; press → code-open), the README Card; a folder = the muted caption `engine / src / pack`, the commit Row, the Rows. A FILE (blob, blame): wide = the left pane beside the Breadcrumb, the file's commit Row (History) and, gap sm, the file bar Toolbar (Segmented Code | Blame, Markdown Preview | Code | Blame, none for a non-text file; the info Text `blobInfo`: `41 lines (36 loc) · 1.5 KB`; trailing Raw outline, Copy icon (text only), Download icon; each → code-file {action}) over the content; phones = the caption `<parent folder or repo name> · <info>`, a Toolbar of the Segmented with the ⋯ Menu trailing (Raw, Copy (text only), Download, `Copy link to L16-L22` or `Copy link`, History → code-file with the item's `value`) and the content (no commit Row). CONTENT: text = CodeBlock {code, title = the path (its language), header false, lineNumbers, anchors, copyable false, selection when set} (select → code-select {anchor}); blame = the same with gutter blame and `blame` entries {start, author, age (`shortAge`), message, commit (short sha), seed (author email, else the author)}; Markdown preview = Markdown in a Card (phones: bare); image = a Card holding the Image of `rawUrl` (contain, maxHeight 640); binary, LFS, too large = a Card holding an EmptyState (page) with the size and Download (binary, LFS) or View raw (too large) → code-file {action}. GO TO FILE (find; `t`): wide = the repo Toolbar, then a Card titled Go to file, described `<ref> · N files`, holding a SearchList of the paths ranked by `rankGotoPaths(files, query)` (icon file, maxRows 12, showCount, `value` = the first when the query is not blank; select → code-open {kind file}; the host ranks: `search` → code-goto-search {query} rebuilds with that query); phones = the SearchList alone, a pushed page; Esc and back return to where it opened. COMMITS TAB (`commitsCases`, `codeCommitsTree`; History opens it on the path): a Toolbar (the ref Select; `History for <path>` muted when a path), then the commits in day Sections `Commits on Nov 29, 2026` (the viewer's utcOffsetMinutes) of Rows (avatar, message, `fill` author · relative age, wide meta = the short sha; press → code-commit {sha} = browse the tree at that sha) and an outline Load more while `next` (code-more); none = EmptyState No commits. RULES (each mirror replays them): `parseCodeSplat` (splitCases: the longest known ref that is the splat or its prefix up to a `/`, else the first segment; empty segments dropped), `codeHref` (hrefCases, the URL after `/t/<team>/repos/<slug>/`: `tree/<ref>[/<path>]`, `blob|blame/<ref>/<path>[#L..]`, `find/<ref>`, `commits/<ref>[/<path>]`, each segment percent-encoded), `formatBytes` (bytesCases: under 1024 `N B`, else KB/MB/GB/TB 1024-based, one decimal rounded half up, `.0` dropped, 1024.0 of a unit = 1 of the next), `shortAge` (ageCases: under 60 s `now`, m, h, d under 7 days, w under 30, mo under 365, y; the future = now), `codeLoc` (locCases: lines holding anything but space, tab, CR; a trailing newline starts no line), `blobInfo` (infoCases), `rankGotoPaths` (rankCases: whitespace dropped and ASCII letters lower-cased; a path matches when the query's characters appear in it in order; tier 0 the file name starts with it, 1 the name contains it, 2 the path contains it, 3 in order only; then the shorter path in UTF-16 code units, then code-unit order; a blank query keeps the paths as given), `codeTreeOpen` + `codeTreeItems` (treeItemCases). PLATFORM (not in the tree): the tab switcher is the repo page's own (repo-page.json tabs: Code, Pull requests, Commits, Runs, Branches, Settings; on phones it scrolls sideways); URLs mirror GitHub (`/t/$teamSlug/repos/$slug/tree/$ref/$path`, `blob/…#L16-L22`, `blame/…`, `find/$ref`, `commits/$ref/$path`; ref names with `/` resolved by parseCodeSplat against `refs`; the bare repo URL = the Code tab at the default branch); keys on wide (web, desktop; never while typing): `t` Go to file, `y` the same view at the commit sha (permalink, replaces the URL), `b` Blame of the shown file, Esc closes Go to file. Events: code-ref (value = the ref: the same path at it), code-open {path, kind dir|file|submodule (submodules do nothing)} (a Breadcrumb or SearchList carries the path as `value`), code-goto, code-clone (copies cloneUrl, toast), code-branches {kind} (the Branches tab), code-history {path} (the Commits tab on the path), code-mode (value code|blame|preview: blob / blame / Markdown preview, code on Markdown = plain), code-file {action} or value raw (open rawUrl) | copy (the text) | download (downloadUrl) | link (the URL with the selection) | history, code-copy-path {path}, code-select {anchor} (the URL hash, replace), code-tree-select {id} (opens that file), code-tree-toggle {id, open} (load = open; updates `expanded`), code-commit {sha}, code-more. Feedback (feedback-states.json): skeletons while pending, a failed read = toast + its EmptyState, a missing path = `copy.notFound`.",
  "copy": {
   "ref": "Branch or tag",
   "clone": "Clone",
@@ -4794,18 +4794,13 @@
          "props": {
           "items": [
            {
-            "label": ".github/workflows/ci.yml",
-            "value": ".github/workflows/ci.yml",
+            "label": "src/pack/reader.ts",
+            "value": "src/pack/reader.ts",
             "icon": "file"
            },
            {
-            "label": "crates/pack/Cargo.toml",
-            "value": "crates/pack/Cargo.toml",
-            "icon": "file"
-           },
-           {
-            "label": "crates/pack/src/lib.rs",
-            "value": "crates/pack/src/lib.rs",
+            "label": "src/pack/reader.test.ts",
+            "value": "src/pack/reader.test.ts",
             "icon": "file"
            },
            {
@@ -4819,92 +4814,18 @@
             "icon": "file"
            },
            {
-            "label": "docs/hosting.md",
-            "value": "docs/hosting.md",
-            "icon": "file"
-           },
-           {
             "label": "docs/pack-reader.md",
             "value": "docs/pack-reader.md",
-            "icon": "file"
-           },
-           {
-            "label": "scripts/release.sh",
-            "value": "scripts/release.sh",
-            "icon": "file"
-           },
-           {
-            "label": "src/main.ts",
-            "value": "src/main.ts",
-            "icon": "file"
-           },
-           {
-            "label": "src/mirror/push.ts",
-            "value": "src/mirror/push.ts",
             "icon": "file"
            },
            {
             "label": "src/mirror/ref-reader.ts",
             "value": "src/mirror/ref-reader.ts",
             "icon": "file"
-           },
-           {
-            "label": "src/pack/delta.ts",
-            "value": "src/pack/delta.ts",
-            "icon": "file"
-           },
-           {
-            "label": "src/pack/index-v2.ts",
-            "value": "src/pack/index-v2.ts",
-            "icon": "file"
-           },
-           {
-            "label": "src/pack/index.ts",
-            "value": "src/pack/index.ts",
-            "icon": "file"
-           },
-           {
-            "label": "src/pack/reader.test.ts",
-            "value": "src/pack/reader.test.ts",
-            "icon": "file"
-           },
-           {
-            "label": "src/pack/reader.ts",
-            "value": "src/pack/reader.ts",
-            "icon": "file"
-           },
-           {
-            "label": "src/train/queue.ts",
-            "value": "src/train/queue.ts",
-            "icon": "file"
-           },
-           {
-            "label": ".gitignore",
-            "value": ".gitignore",
-            "icon": "file"
-           },
-           {
-            "label": "Cargo.lock",
-            "value": "Cargo.lock",
-            "icon": "file"
-           },
-           {
-            "label": "Cargo.toml",
-            "value": "Cargo.toml",
-            "icon": "file"
-           },
-           {
-            "label": "LICENSE",
-            "value": "LICENSE",
-            "icon": "file"
-           },
-           {
-            "label": "README.md",
-            "value": "README.md",
-            "icon": "file"
            }
           ],
           "query": "reader",
+          "value": "src/pack/reader.ts",
           "placeholder": "Go to file",
           "maxRows": 12,
           "showCount": true
@@ -4916,6 +4837,11 @@
             "context": {
              "kind": "file"
             }
+           }
+          },
+          "search": {
+           "event": {
+            "name": "code-goto-search"
            }
           }
          }
@@ -9507,18 +9433,13 @@
        "props": {
         "items": [
          {
-          "label": ".github/workflows/ci.yml",
-          "value": ".github/workflows/ci.yml",
+          "label": "src/pack/reader.ts",
+          "value": "src/pack/reader.ts",
           "icon": "file"
          },
          {
-          "label": "crates/pack/Cargo.toml",
-          "value": "crates/pack/Cargo.toml",
-          "icon": "file"
-         },
-         {
-          "label": "crates/pack/src/lib.rs",
-          "value": "crates/pack/src/lib.rs",
+          "label": "src/pack/reader.test.ts",
+          "value": "src/pack/reader.test.ts",
           "icon": "file"
          },
          {
@@ -9532,92 +9453,18 @@
           "icon": "file"
          },
          {
-          "label": "docs/hosting.md",
-          "value": "docs/hosting.md",
-          "icon": "file"
-         },
-         {
           "label": "docs/pack-reader.md",
           "value": "docs/pack-reader.md",
-          "icon": "file"
-         },
-         {
-          "label": "scripts/release.sh",
-          "value": "scripts/release.sh",
-          "icon": "file"
-         },
-         {
-          "label": "src/main.ts",
-          "value": "src/main.ts",
-          "icon": "file"
-         },
-         {
-          "label": "src/mirror/push.ts",
-          "value": "src/mirror/push.ts",
           "icon": "file"
          },
          {
           "label": "src/mirror/ref-reader.ts",
           "value": "src/mirror/ref-reader.ts",
           "icon": "file"
-         },
-         {
-          "label": "src/pack/delta.ts",
-          "value": "src/pack/delta.ts",
-          "icon": "file"
-         },
-         {
-          "label": "src/pack/index-v2.ts",
-          "value": "src/pack/index-v2.ts",
-          "icon": "file"
-         },
-         {
-          "label": "src/pack/index.ts",
-          "value": "src/pack/index.ts",
-          "icon": "file"
-         },
-         {
-          "label": "src/pack/reader.test.ts",
-          "value": "src/pack/reader.test.ts",
-          "icon": "file"
-         },
-         {
-          "label": "src/pack/reader.ts",
-          "value": "src/pack/reader.ts",
-          "icon": "file"
-         },
-         {
-          "label": "src/train/queue.ts",
-          "value": "src/train/queue.ts",
-          "icon": "file"
-         },
-         {
-          "label": ".gitignore",
-          "value": ".gitignore",
-          "icon": "file"
-         },
-         {
-          "label": "Cargo.lock",
-          "value": "Cargo.lock",
-          "icon": "file"
-         },
-         {
-          "label": "Cargo.toml",
-          "value": "Cargo.toml",
-          "icon": "file"
-         },
-         {
-          "label": "LICENSE",
-          "value": "LICENSE",
-          "icon": "file"
-         },
-         {
-          "label": "README.md",
-          "value": "README.md",
-          "icon": "file"
          }
         ],
         "query": "reader",
+        "value": "src/pack/reader.ts",
         "placeholder": "Go to file",
         "maxRows": 12,
         "showCount": true
@@ -9629,6 +9476,11 @@
           "context": {
            "kind": "file"
           }
+         }
+        },
+        "search": {
+         "event": {
+          "name": "code-goto-search"
          }
         }
        }
@@ -11885,6 +11737,333 @@
          "component": "Markdown",
          "props": {
           "text": "# engine\n\nPack reader, mirror and merge-train helpers for Exponential's hosted git (`exp://`).\n\n## Getting started\n\n```bash\ngit clone exp://acme/engine\ncargo test --workspace\n```\n\n## Layout\n\n| Folder | What lives there |\n| --- | --- |\n| `crates/` | The Rust pack reader and the mirror |\n| `src/` | The TypeScript twin the web server runs |\n| `docs/` | Hosting, mirrors and the merge train |\n\n- Every object is hash-checked on read.\n- Mirrors push on every ref change."
+         }
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "go to file, empty query, wide",
+   "phone": false,
+   "route": {
+    "kind": "find",
+    "ref": "main",
+    "path": "",
+    "selection": null,
+    "plain": false
+   },
+   "screen": {
+    "title": "acme/engine",
+    "tabs": true,
+    "tree": {
+     "id": "code",
+     "component": "Stack",
+     "props": {
+      "direction": "vertical",
+      "gap": "md",
+      "align": "stretch"
+     },
+     "children": [
+      {
+       "id": "code-toolbar",
+       "component": "Toolbar",
+       "children": [
+        {
+         "id": "code-ref",
+         "component": "Select",
+         "props": {
+          "name": "ref",
+          "options": [
+           {
+            "label": "main",
+            "value": "main",
+            "icon": "git-branch"
+           },
+           {
+            "label": "exp/APP-31",
+            "value": "exp/APP-31",
+            "icon": "git-branch"
+           },
+           {
+            "label": "release/0.4",
+            "value": "release/0.4",
+            "icon": "git-branch"
+           },
+           {
+            "label": "wip",
+            "value": "wip",
+            "icon": "git-branch"
+           },
+           {
+            "label": "v0.4.0",
+            "value": "v0.4.0",
+            "icon": "tag"
+           }
+          ],
+          "value": "main",
+          "triggerVariant": "button",
+          "triggerIcon": true,
+          "searchable": true
+         },
+         "on": {
+          "change": {
+           "event": {
+            "name": "code-ref"
+           }
+          }
+         }
+        },
+        {
+         "id": "code-branches",
+         "component": "Button",
+         "props": {
+          "label": "4 branches",
+          "icon": "git-branch",
+          "variant": "ghost",
+          "size": "sm"
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-branches",
+            "context": {
+             "kind": "branch"
+            }
+           }
+          }
+         }
+        },
+        {
+         "id": "code-tags",
+         "component": "Button",
+         "props": {
+          "label": "1 tag",
+          "icon": "tag",
+          "variant": "ghost",
+          "size": "sm"
+         },
+         "on": {
+          "press": {
+           "event": {
+            "name": "code-branches",
+            "context": {
+             "kind": "tag"
+            }
+           }
+          }
+         }
+        }
+       ],
+       "slots": {
+        "trailing": {
+         "id": "code-toolbar.end",
+         "component": "Stack",
+         "props": {
+          "direction": "horizontal",
+          "gap": "sm",
+          "align": "center"
+         },
+         "children": [
+          {
+           "id": "code-goto",
+           "component": "Button",
+           "props": {
+            "label": "Go to file",
+            "icon": "search",
+            "variant": "outline",
+            "size": "sm"
+           },
+           "on": {
+            "press": {
+             "event": {
+              "name": "code-goto"
+             }
+            }
+           }
+          },
+          {
+           "id": "code-clone",
+           "component": "Menu",
+           "props": {
+            "label": "Clone",
+            "icon": "code",
+            "items": [
+             {
+              "label": "Copy exp://acme/engine",
+              "value": "copy",
+              "icon": "copy"
+             }
+            ]
+           },
+           "on": {
+            "select": {
+             "event": {
+              "name": "code-clone"
+             }
+            }
+           },
+           "children": [
+            {
+             "id": "code-clone.button",
+             "component": "Button",
+             "props": {
+              "label": "Clone",
+              "icon": "code",
+              "size": "sm"
+             }
+            }
+           ]
+          }
+         ]
+        }
+       }
+      },
+      {
+       "id": "code-find",
+       "component": "Card",
+       "props": {
+        "title": "Go to file",
+        "description": "main · 22 files"
+       },
+       "children": [
+        {
+         "id": "code-find.list",
+         "component": "SearchList",
+         "props": {
+          "items": [
+           {
+            "label": ".github/workflows/ci.yml",
+            "value": ".github/workflows/ci.yml",
+            "icon": "file"
+           },
+           {
+            "label": "crates/pack/Cargo.toml",
+            "value": "crates/pack/Cargo.toml",
+            "icon": "file"
+           },
+           {
+            "label": "crates/pack/src/lib.rs",
+            "value": "crates/pack/src/lib.rs",
+            "icon": "file"
+           },
+           {
+            "label": "crates/pack/src/reader.rs",
+            "value": "crates/pack/src/reader.rs",
+            "icon": "file"
+           },
+           {
+            "label": "crates/pack/tests/reader.rs",
+            "value": "crates/pack/tests/reader.rs",
+            "icon": "file"
+           },
+           {
+            "label": "docs/hosting.md",
+            "value": "docs/hosting.md",
+            "icon": "file"
+           },
+           {
+            "label": "docs/pack-reader.md",
+            "value": "docs/pack-reader.md",
+            "icon": "file"
+           },
+           {
+            "label": "scripts/release.sh",
+            "value": "scripts/release.sh",
+            "icon": "file"
+           },
+           {
+            "label": "src/main.ts",
+            "value": "src/main.ts",
+            "icon": "file"
+           },
+           {
+            "label": "src/mirror/push.ts",
+            "value": "src/mirror/push.ts",
+            "icon": "file"
+           },
+           {
+            "label": "src/mirror/ref-reader.ts",
+            "value": "src/mirror/ref-reader.ts",
+            "icon": "file"
+           },
+           {
+            "label": "src/pack/delta.ts",
+            "value": "src/pack/delta.ts",
+            "icon": "file"
+           },
+           {
+            "label": "src/pack/index-v2.ts",
+            "value": "src/pack/index-v2.ts",
+            "icon": "file"
+           },
+           {
+            "label": "src/pack/index.ts",
+            "value": "src/pack/index.ts",
+            "icon": "file"
+           },
+           {
+            "label": "src/pack/reader.test.ts",
+            "value": "src/pack/reader.test.ts",
+            "icon": "file"
+           },
+           {
+            "label": "src/pack/reader.ts",
+            "value": "src/pack/reader.ts",
+            "icon": "file"
+           },
+           {
+            "label": "src/train/queue.ts",
+            "value": "src/train/queue.ts",
+            "icon": "file"
+           },
+           {
+            "label": ".gitignore",
+            "value": ".gitignore",
+            "icon": "file"
+           },
+           {
+            "label": "Cargo.lock",
+            "value": "Cargo.lock",
+            "icon": "file"
+           },
+           {
+            "label": "Cargo.toml",
+            "value": "Cargo.toml",
+            "icon": "file"
+           },
+           {
+            "label": "LICENSE",
+            "value": "LICENSE",
+            "icon": "file"
+           },
+           {
+            "label": "README.md",
+            "value": "README.md",
+            "icon": "file"
+           }
+          ],
+          "query": "",
+          "placeholder": "Go to file",
+          "maxRows": 12,
+          "showCount": true
+         },
+         "on": {
+          "select": {
+           "event": {
+            "name": "code-open",
+            "context": {
+             "kind": "file"
+            }
+           }
+          },
+          "search": {
+           "event": {
+            "name": "code-goto-search"
+           }
+          }
          }
         }
        ]
@@ -14416,6 +14595,101 @@
   {
    "path": "docs/dump.sql",
    "expected": "20,001 lines · 3.4 MB"
+  }
+ ],
+ "rankCases": [
+  {
+   "query": "reader",
+   "expected": [
+    "src/pack/reader.ts",
+    "src/pack/reader.test.ts",
+    "crates/pack/src/reader.rs",
+    "crates/pack/tests/reader.rs",
+    "docs/pack-reader.md",
+    "src/mirror/ref-reader.ts"
+   ]
+  },
+  {
+   "query": "",
+   "expected": [
+    ".github/workflows/ci.yml",
+    "crates/pack/Cargo.toml",
+    "crates/pack/src/lib.rs",
+    "crates/pack/src/reader.rs",
+    "crates/pack/tests/reader.rs",
+    "docs/hosting.md",
+    "docs/pack-reader.md",
+    "scripts/release.sh",
+    "src/main.ts",
+    "src/mirror/push.ts",
+    "src/mirror/ref-reader.ts",
+    "src/pack/delta.ts",
+    "src/pack/index-v2.ts",
+    "src/pack/index.ts",
+    "src/pack/reader.test.ts",
+    "src/pack/reader.ts",
+    "src/train/queue.ts",
+    ".gitignore",
+    "Cargo.lock",
+    "Cargo.toml",
+    "LICENSE",
+    "README.md"
+   ]
+  },
+  {
+   "query": "  READER ",
+   "expected": [
+    "src/pack/reader.ts",
+    "src/pack/reader.test.ts",
+    "crates/pack/src/reader.rs",
+    "crates/pack/tests/reader.rs",
+    "docs/pack-reader.md",
+    "src/mirror/ref-reader.ts"
+   ]
+  },
+  {
+   "query": "pr",
+   "expected": [
+    "scripts/release.sh",
+    "src/pack/reader.ts",
+    "docs/pack-reader.md",
+    "crates/pack/Cargo.toml",
+    "crates/pack/src/lib.rs",
+    "src/pack/reader.test.ts",
+    "crates/pack/src/reader.rs",
+    "crates/pack/tests/reader.rs"
+   ]
+  },
+  {
+   "query": "cargo",
+   "expected": [
+    "Cargo.lock",
+    "Cargo.toml",
+    "crates/pack/Cargo.toml"
+   ]
+  },
+  {
+   "query": "zzz",
+   "expected": []
+  },
+  {
+   "query": "ab",
+   "paths": [
+    "x/ab",
+    "ab",
+    "b/a/b",
+    "a/b/ab.c",
+    "abc/x",
+    "xab"
+   ],
+   "expected": [
+    "ab",
+    "x/ab",
+    "a/b/ab.c",
+    "xab",
+    "abc/x",
+    "b/a/b"
+   ]
   }
  ]
 }

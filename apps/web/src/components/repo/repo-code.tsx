@@ -167,6 +167,11 @@ export function RepoCodeTab({
   const files = useRead<CodeFiles>(wantsFiles ? at : null, () => trpc.repositories.files.query({ repositoryId, ref: route.ref }, SKIP_ERROR_TOAST), `the files`)
 
   const [expanded, setExpanded] = useState<string[]>([])
+  // Go to file's query: the host ranks the paths (code-goto-search).
+  const [query, setQuery] = useState(``)
+  useEffect(() => {
+    if (route.kind !== `find`) setQuery(``)
+  }, [route.kind])
   const now = useMemo(() => new Date().toISOString(), [blame])
 
   const pending: string[] = []
@@ -195,12 +200,12 @@ export function RepoCodeTab({
     blame: blame ?? null,
     files: files ?? null,
     expanded,
-    query: ``,
+    query,
     commitCount: null,
     pending: pendingKey ? pendingKey.split(`,`) : [],
   }
   return codeViewScreen(input)
-  }, [repo.fullName, cloneUrl, route.kind, route.ref, route.path, route.selection, route.plain, phone, now, refs, folder, lastCommits, readme, blob, blame, files, expanded, pendingKey])
+  }, [repo.fullName, cloneUrl, route.kind, route.ref, route.path, route.selection, route.plain, phone, now, refs, folder, lastCommits, readme, blob, blame, files, expanded, query, pendingKey])
 
   const open = useCallback((kind: CodeRouteKind, ref: string, path: string, selection: string | null = null, replace = false) => go(navigate, teamSlug, name, codeHref(kind, ref, path, selection), replace), [navigate, teamSlug, name])
   const back = useCallback(() => {
@@ -323,6 +328,9 @@ export function RepoCodeTab({
         if (anchor && anchor !== route.selection) open(route.kind, route.ref, route.path, anchor, true)
         return
       }
+      case CODE_VIEW_EVENTS.gotoSearch:
+        if (typeof event.payload?.query === `string`) setQuery(event.payload.query)
+        return
       case CODE_VIEW_EVENTS.commit: {
         const sha = context(`sha`)
         if (sha) open(`tree`, sha, ``)

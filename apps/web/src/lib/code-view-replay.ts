@@ -14,6 +14,7 @@ import {
   codeTreeOpen,
   codeViewScreen,
   formatBytes,
+  rankGotoPaths,
   parentPath,
   parseCodeSplat,
   shortAge,
@@ -113,6 +114,7 @@ export function replayRules() {
       const text = typeof c === `string` ? c : (c as { text: string }).text
       return { text, expected: codeLoc(text) }
     }),
+    rankCases: (fixture as unknown as { rankCases: Array<{ query: string; paths?: string[] }> }).rankCases.map((c) => ({ query: c.query, ...(c.paths ? { paths: c.paths } : {}), expected: rankGotoPaths(c.paths ?? world.files.paths, c.query) })),
     infoCases: Object.values(world.blobs).map((blob) => ({ path: blob.path, expected: blobInfo(blob) })),
     treeItemCases: fixture.treeItemCases.map((c) => {
       const open = codeTreeOpen(c.route as CodeRoute, c.expanded)
