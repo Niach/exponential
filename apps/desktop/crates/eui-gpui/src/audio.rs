@@ -727,10 +727,19 @@ mod tests {
         Ok(Box::new(Capture(rate, channels)))
     }
 
+    /// The engine tests share the player registry and [`CAPTURED`]: one at a time.
+    static SERIAL: StdMutex<()> = StdMutex::new(());
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn wait(what: &str, secs: u64, mut done: impl FnMut() -> bool) {
         let until = Instant::now() + Duration::from_secs(secs);
         while !done() {
-            assert!(Instant::now() < until, "timed out: {what}");
+            if Instant::now() >= until {
+                let keys: Vec<String> = players().lock().unwrap().keys().cloned().collect();
+                panic!("timed out: {what}; players: {:?}", keys.iter().map(|k| (k, snapshot(k))).collect::<Vec<_>>());
+            }
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -759,6 +768,7 @@ mod tests {
     }
 
     fn plays_to_the_end(bytes: &'static [u8], name: &str) {
+        let _one = serial();
         let (base, _) = serve(bytes);
         let k = format!("test-{name}");
         CAPTURED.lock().unwrap().clear();
@@ -787,6 +797,7 @@ mod tests {
 
     #[test]
     fn start_ms_seeks_the_first_play_and_a_pause_holds_the_position() {
+        let _one = serial();
         let (base, _) = serve(M4A);
         let k = "test-start";
         toggle_with(k, || Some(Source::Http(key(format!("{base}/api/attachments/s"), true))), 2_000, capture);
@@ -804,6 +815,7 @@ mod tests {
 
     #[test]
     fn a_refused_source_is_a_visible_failure() {
+        let _one = serial();
         let (base, _) = serve(M4A);
         let k = "test-refused";
         toggle_with(k, || Some(Source::Http(key(format!("{base}/api/attachments/x"), false))), 0, capture);
