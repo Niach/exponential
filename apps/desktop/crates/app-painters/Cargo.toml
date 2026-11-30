@@ -1,0 +1,14 @@
+[package]
+name = "app-painters"
+description = "#FEED-325: the gpui painters of the Exponential app extension's natives (LiveDot, IconDisc): ONE set the IDE's app host and `exponential-shot` both install, so a screenshot draws what the IDE draws. The names it paints are drift-gated against extension.json `painted.desktop`."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+eui-core = { path = "../eui-core" }
+eui-gpui = { path = "../eui-gpui", default-features = false }
+theme = { path = "../theme" }
+gpui.workspace = true
+serde_json.workspace = true

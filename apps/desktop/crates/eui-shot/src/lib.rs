@@ -133,8 +133,8 @@ fn icons() -> Icons {
 }
 
 /// The app extension (IconDisc, LiveDot…), so a package using it validates;
-/// its natives paint their fallback here.
-const APP_EXTENSION_JSON: &str = include_str!("../../../../../packages/ui/exponential-ui/extension.json");
+/// #FEED-325: its natives paint with the IDE's own painters (`app-painters`).
+const APP_EXTENSION_JSON: &str = app_painters::APP_EXTENSION_JSON;
 
 struct Frame {
     surface: Option<Entity<eui_gpui::view::SurfaceView>>,
@@ -170,11 +170,16 @@ pub fn render(bundle: &Bundle) -> Result<image::RgbaImage, String> {
         .and_then(|hex| eui_gpui::paint::color::parse_hex(hex))
         .unwrap_or_else(|| if bundle.mode == Mode::Dark { gpui::rgb(0x0c0c0f).into() } else { gpui::rgb(0xffffff).into() });
     let issues: Rc<std::cell::RefCell<Vec<String>>> = Rc::default();
+    let icons = Rc::new(icons());
     let options = HostOptions {
         extensions: eui_core::extension::parse_extension(APP_EXTENSION_JSON).map(|e| vec![e]).unwrap_or_default(),
         theme: Some(theme),
         mode: bundle.mode,
-        plugin: Rc::new(icons()),
+        painters: app_painters::painters({
+            let icons = icons.clone();
+            Rc::new(move |name: &str| icons.icon(name))
+        }),
+        plugin: icons,
         read_only: true,
         ..HostOptions::default()
     };
