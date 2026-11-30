@@ -2,6 +2,8 @@ package com.exponential.app
 
 import com.exponential.app.data.api.AuthApi
 import com.exponential.app.data.auth.AuthRepository
+import com.exponential.app.data.chatstore.ChatStoreManager
+import com.exponential.app.data.db.DatabaseHolder
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
@@ -25,4 +27,8 @@ import dagger.hilt.components.SingletonComponent
 interface ScreenshotSessionEntryPoint {
     fun authRepository(): AuthRepository
     fun authApi(): AuthApi
+
+    /** #FEED-327: the open-a-long-chat capture seeds its rows and stored tail. */
+    fun databaseHolder(): DatabaseHolder
+    fun chatStores(): ChatStoreManager
 }
