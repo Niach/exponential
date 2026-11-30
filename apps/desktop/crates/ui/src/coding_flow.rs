@@ -593,6 +593,9 @@ fn quit_engine_wait(
 /// that clock starts.
 pub fn install_quit_hook(cx: &mut App) {
     cx.on_app_quit(|cx| {
+        // #FEED-329: what quit it, beside what the quit does.
+        log::info!("[ui] quit: {}", crate::quit_reason::reason());
+        crate::quit_reason::note_quit();
         // #EXP-2174: running CI jobs are cut and handed back to the server
         // (queued again once) before the app goes.
         if ci_runner::running() > 0 {

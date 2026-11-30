@@ -21,6 +21,7 @@
 //! stays reachable behind `EXP_DEV_BOARD=1`.
 
 mod account_switch;
+pub mod quit_reason;
 mod ci_runner_host;
 mod call_view;
 // #EXP-1958: taps on sealed replies / suggestions cards.
@@ -396,6 +397,8 @@ pub fn init(cx: &mut App) {
     // launched — without it a closed IDE ghosts the "coding now" badge on
     // every client until the server staleness sweep catches it.
     coding_flow::install_quit_hook(cx);
+    // #FEED-329: a previous run that ended without a quit is named.
+    quit_reason::note_start();
     // EXP-65 multi-window undock: the observable registry the screens panel
     // and session bar filter against.
     undock::init(cx);

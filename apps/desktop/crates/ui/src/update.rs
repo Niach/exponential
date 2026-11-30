@@ -592,6 +592,7 @@ pub(crate) fn relaunch(restart_path: Option<PathBuf>, cx: &mut App) {
         if let Some(path) = restart_path {
             cx.set_restart_path(path);
         }
+        crate::quit_reason::note("an update's restart");
         cx.restart();
         return;
     };
@@ -606,10 +607,11 @@ pub(crate) fn relaunch(restart_path: Option<PathBuf>, cx: &mut App) {
         cx.update(|cx| match spawned {
             Ok(()) => {
                 log::info!("[ui] update: relaunch started, quitting");
-                cx.quit();
+                crate::quit_reason::quit("an update's relaunch", cx);
             }
             Err(err) => {
                 log::warn!("[ui] update: relaunch failed to start ({err}), using gpui's restart");
+                crate::quit_reason::note("an update's restart");
                 cx.restart();
             }
         });
