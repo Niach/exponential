@@ -1605,6 +1605,16 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
   Icon: [{
     label: `name · non-Lucide`,
     node: { id: `marks`, component: `Stack`, props: { direction: `horizontal`, gap: `md` }, children: [`os-apple`, `os-windows`, `os-linux`, `progress-2-4`, `brand-exponential`].map((name) => ({ id: name, component: `Icon`, props: { name, size: `lg` } })) },
+  }, {
+    // `color` wins over `tone`. A literal is a `$color.<name>` token (the
+    // validator refuses a literal hex); a host binds its resolved `#rrggbb`
+    // (a team's status colour) from data, which a specimen cannot carry.
+    label: `color · over tone`,
+    node: { id: `status_glyphs`, component: `Stack`, props: { direction: `horizontal`, gap: `md` }, children: [
+      { id: `glyph_color`, component: `Icon`, props: { name: `status-in-review`, color: `$color.info`, size: `lg` } },
+      { id: `glyph_over_tone`, component: `Icon`, props: { name: `status-in-review`, color: `$color.info`, tone: `danger`, size: `lg` } },
+      { id: `glyph_tone`, component: `Icon`, props: { name: `status-in-review`, tone: `danger`, size: `lg` } },
+    ] },
   }],
   // VAPP-162: the navigation rail (a vertical bar) with counts.
   Segmented: [{

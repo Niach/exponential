@@ -3926,6 +3926,11 @@
           ],
           "description": "Colour tone instead of the current text colour."
         },
+        "color": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "pattern": "^\\$color\\.[a-zA-Z0-9]+$",
+          "description": "A literal colour (#rrggbb, e.g. a team's status colour) for the glyph; wins over tone."
+        },
         "label": {
           "type": "string",
           "description": "Accessibility label when the icon stands alone."

@@ -1,6 +1,6 @@
 import { appTriggerIssues, automationAsTrigger, keepUnknownKinds, mergeTriggerWrite, triggerAutomationName } from "@/lib/agents/app-triggers"
 import { describe, expect, it } from "vitest"
-import { APP_CATALOG_SECTIONS, APP_SOURCE_NAMES, APP_UNPAINTED, appCatalogText, appExtension, appPackageIssues, componentCatalogText, linkableScreens, migratedPackageIssues, unpaintedComponents, upstreamIssues, validateAppPackage } from "@/lib/apps/package"
+import { APP_CATALOG_SECTIONS, APP_SOURCE_NAMES, APP_UNPAINTED, appCatalogText, appExtension, appPackageIssues, linkableScreens, unpaintedComponents, upstreamIssues, validateAppPackage } from "@/lib/apps/package"
 import type { ExtensionDef } from "@exponential_app/eui"
 import emcp from "@exp/emcp/fixtures/exposes.json" with { type: "json" }
 
@@ -278,27 +278,20 @@ describe(`natives every client paints (#FEED-325)`, () => {
   const using = (component: string, props: Record<string, unknown> = {}) =>
     pkg({ templates: { main: { bindings: [{ path: `/issues`, source: `exp:issues?board=b1&limit=5` }], components: [{ id: `root`, component: `Stack`, children: [`x`] }, { id: `x`, component, ...props }] } } })
 
-  it(`accepts the natives painted on all four clients`, () => {
+  it(`every component of the app extension draws on all four clients`, () => {
+    expect([...APP_UNPAINTED.keys()]).toEqual([])
+  })
+
+  it(`accepts the painted natives and the macros`, () => {
     expect(validateAppPackage(using(`LiveDot`, { tone: `live`, ping: true })).id).toBe(`acme.board`)
     expect(validateAppPackage(using(`IconDisc`, { icon: `nav-devices` })).id).toBe(`acme.board`)
-    expect(validateAppPackage(using(`LabelChip`, { name: `bug`, color: `#EF4444` })).id).toBe(`acme.board`)
+    expect(validateAppPackage(using(`DiffCounts`, { additions: 1, deletions: 2 })).id).toBe(`acme.board`)
+    expect(validateAppPackage(using(`IssueChip`, { identifier: `EXP-1`, status: { icon: `status-done`, color: `#3B82F6` } })).id).toBe(`acme.board`)
   })
 
-  it(`refuses a native one client cannot draw, naming the platforms`, () => {
-    expect(() => validateAppPackage(using(`DiffCounts`, { additions: 1, deletions: 2 }))).toThrow(/DiffCounts is not drawn by Exponential's ios, android, desktop app hosts/)
-    expect(() => validateAppPackage(using(`DecisionCard`, { kind: `question`, text: `Which?` }))).toThrow(/DecisionCard is not drawn by Exponential's web, ios, android, desktop/)
-  })
-
-  it(`refuses a macro that expands to an unpainted native`, () => {
-    expect(APP_UNPAINTED.get(`IssueChip`)).toEqual([`ios`, `android`, `desktop`])
-    expect(APP_UNPAINTED.has(`LabelChip`)).toBe(false)
-    expect(appPackageIssues(using(`IssueChip`, { identifier: `EXP-1`, status: { icon: `status-done` } }))).toEqual([
-      { path: `/templates/main/components/1/component`, message: expect.stringContaining(`IssueChip is not drawn`) },
-    ])
-  })
-
-  it(`a stored package using one still loads (the migration's checks skip the rule)`, () => {
-    expect(migratedPackageIssues(using(`DiffCounts`, { additions: 1, deletions: 2 }))).toEqual([])
+  it(`the dropped natives are gone`, () => {
+    expect(() => validateAppPackage(using(`DecisionCard`, { kind: `question`, text: `Which?` }))).toThrow(/DecisionCard/)
+    expect(() => validateAppPackage(using(`ComposerHeadline`, { verb: `run` }))).toThrow(/ComposerHeadline/)
   })
 
   it(`a native one client does not paint is unpainted, and so is a macro expanding to it`, () => {
@@ -318,11 +311,9 @@ describe(`natives every client paints (#FEED-325)`, () => {
     expect(Object.fromEntries(missing)).toEqual({ Dot: [`android`], Wrap: [`android`] })
   })
 
-  it(`the catalog the agents read leaves the unpainted ones out`, () => {
+  it(`the catalog the agents read lists the app's components`, () => {
     const text = `${appCatalogText()}\n${appCatalogText([`index`])}`
-    expect(text).toContain(`LiveDot`)
-    expect(text).toContain(`LabelChip`)
-    for (const name of APP_UNPAINTED.keys()) expect(text).not.toMatch(new RegExp(`\\b${name}\\b`))
-    expect(componentCatalogText([`DecisionCard`])).toBe(`DecisionCard: no such component`)
+    for (const name of [`LiveDot`, `IssueRow`, `StatusGlyph`, `DiffFileRow`]) expect(text).toContain(name)
+    expect(text).not.toMatch(/DecisionCard|ComposerHeadline/)
   })
 })

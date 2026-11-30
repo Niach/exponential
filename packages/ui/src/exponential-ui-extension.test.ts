@@ -62,8 +62,6 @@ describe(`Exponential app extension (VAPP-85)`, () => {
       `StatusGlyph`,
       `LiveDot`,
       `IconDisc`,
-      `ComposerHeadline`,
-      `DecisionCard`,
       `ChoiceDialog`,
       `ResultTile`,
       `ResultGroup`,
@@ -93,7 +91,7 @@ describe(`Exponential app extension (VAPP-85)`, () => {
     expect(expandMacros(chip)).toEqual(chip)
   })
 
-  it(`IssueRow is a pressable Row: the StatusGlyph leads, labels + avatar trail`, () => {
+  it(`IssueRow is a pressable Row: the status Icon leads, labels + avatar trail`, () => {
     const { root, issues } = reduce({
       component: `IssueRow`,
       identifier: `EXP-12`,
@@ -113,9 +111,9 @@ describe(`Exponential app extension (VAPP-85)`, () => {
     expect(root.props.pressable).toBe(true)
     expect(root.on?.press).toEqual({ event: { name: `open` } })
     const parts = root.children.map((c) => c.recipe?.part ?? c.component)
-    expect(parts[0]).toBe(`status`)
-    expect(root.children[0]!.component).toBe(`StatusGlyph`)
-    expect(root.children[0]!.props.status).toEqual({ icon: `status-in-progress` })
+    // #FEED-325: the StatusGlyph macro = a core Icon (its colour via `color`).
+    expect(root.children[0]!.component).toBe(`Icon`)
+    expect(root.children[0]!.props.name).toBe(`status-in-progress`)
     expect(parts).toContain(`identifier`)
     const nodes = walk(root)
     const labelRoots = nodes.filter((n) => n.recipe?.macro === `Chip` && n.recipe.part === `root`)
@@ -138,7 +136,7 @@ describe(`Exponential app extension (VAPP-85)`, () => {
     expect(guides.props).toEqual({ depth: 1, elbowAt: 0, tee: false, passThrough: [] })
   })
 
-  it(`IssueChip is a rect Chip led by the StatusGlyph, press + remove routed`, () => {
+  it(`IssueChip is a rect Chip led by the status Icon, press + remove routed`, () => {
     const { root, issues } = reduce({
       component: `IssueChip`,
       identifier: `EXP-874`,
@@ -150,13 +148,14 @@ describe(`Exponential app extension (VAPP-85)`, () => {
     expect(issues).toEqual([])
     expectNative(root)
     expect(root.recipe).toMatchObject({ macro: `Chip`, part: `root`, props: { shape: `rect` } })
-    expect(root.children[0]!.component).toBe(`StatusGlyph`)
+    expect(root.children[0]!.component).toBe(`Icon`)
+    expect(root.children[0]!.props.name).toBe(`status-done`)
     expect(root.on?.press).toEqual({ event: { name: `open` } })
     const remove = root.children.find((c) => c.recipe?.part === `remove`)!
     expect(remove.on?.press).toEqual({ event: { name: `drop` } })
   })
 
-  it(`IssueGroupBand is a Section headed by the StatusGlyph over its rows`, () => {
+  it(`IssueGroupBand is a Section headed by the status Icon over its rows`, () => {
     const { root, issues } = reduce({
       component: `IssueGroupBand`,
       title: `In Progress`,
@@ -168,7 +167,7 @@ describe(`Exponential app extension (VAPP-85)`, () => {
     expectNative(root)
     expect(root.recipe).toMatchObject({ macro: `Section`, part: `root` })
     const header = root.children.find((c) => c.recipe?.part === `header`)!
-    expect(header.children.find((c) => c.component === `StatusGlyph`)).toBeTruthy()
+    expect(walk(header).find((c) => c.component === `Icon` && c.props.name === `status-in-progress`)).toBeTruthy()
     expect(header.children.find((c) => c.recipe?.part === `count`)?.props.text).toBe(`2`)
     const body = root.children.find((c) => c.recipe?.part === `body`)!
     expect(body.children.map((c) => c.id)).toEqual([`r1`])
@@ -188,7 +187,8 @@ describe(`Exponential app extension (VAPP-85)`, () => {
     expect(issues).toEqual([])
     expectNative(root)
     const body = root.children.find((c) => c.recipe?.part === `body`)!
-    expect(body.children.map((c) => c.component)).toEqual([`Markdown`, `DiffFileRow`, `Box`])
+    expect(body.children.map((c) => c.component)).toEqual([`Markdown`, `Box`, `Box`])
+    expect(body.children[1]!.id).toBe(`f1`)
     const changes = body.children[2]!
     expect(changes.recipe).toMatchObject({ macro: `Row`, part: `root` })
     expect(changes.on?.press).toEqual({ event: { name: `openChanges` } })
