@@ -975,13 +975,17 @@ final class AgentSessionModel {
         if fromStart != transcriptFromStart { transcriptFromStart = fromStart }
         // #FEED-260: the synced tail after a not-live feed, and its last line.
         let live = phase == .live
-        let nextTail = live ? [] : syncedTailItems()
+        // #FEED-327 TAIL LIVE: the painted tail keeps its synced tail until a
+        // replay of THIS link was committed onto it (the phase turns live at
+        // the join's reset, while the replay is still staging).
+        let tailLive = SteerEnet.tailLive(live: live, replayed: linkReplayed)
+        let nextTail = tailLive ? [] : syncedTailItems()
         if nextTail != syncedTail {
             syncedTail = nextTail
             tailVersion &+= 1
         }
         if nextTail.isEmpty, !syncedTailMessageIds.isEmpty { syncedTailMessageIds = [:] }
-        let synced = live ? nil : FindInChat.Synced(
+        let synced = tailLive ? nil : FindInChat.Synced(
             loaded: tailMessages.map(\.id), drawable: syncedTailDrawable,
             more: tailMessages.count >= tailFetchedLimit
         )
@@ -1110,6 +1114,13 @@ final class AgentSessionModel {
     /// #EXP-1623: a join replay (or a stored one) has committed at least
     /// once, so the latest-wins slots are the device's, not a guess.
     private(set) var replayed = false
+    /// #FEED-327 TAIL LIVE: a replay was committed since the last dial.
+    @ObservationIgnored private var linkReplayed = false
+    /// #FEED-327 OPEN WAIT: an empty view draws nothing while this install's
+    /// stored tail is being read, at most `storedTailWaitMs` after the open.
+    private(set) var openWaiting = false
+    @ObservationIgnored private var storedTailReading = false
+    @ObservationIgnored private var openedAt: Date?
 
     /// The composer's placeholder. EXP-820: always the generic prompt — the
     /// composer HIDES while a card is pending (`cardPending`), and a card's
@@ -1403,6 +1414,11 @@ final class AgentSessionModel {
     @ObservationIgnored private var stagedFrames: [(activity: SteerWireFrame.Activity, seq: Int?, text: String?)]?
     @ObservationIgnored private var stagingStartedAt: Date?
     @ObservationIgnored private var lastStagedFrameAt: Date?
+    /// #FEED-327 JOIN REPLAY COMMIT: the next `activity_reset` answers this
+    /// viewer's `join` (set at every join sent), and which replay the open
+    /// staging window holds: the join's commits only at its marker.
+    @ObservationIgnored private var awaitingJoinReplay = false
+    @ObservationIgnored private var stagedReplay: SteerEnet.Replay = .republish
     /// The one task that watches an in-flight staging window (quiet timeout +
     /// hard cap, both decided by SteerReplayStaging.shouldCommit).
     @ObservationIgnored private var stagingWatcherTask: Task<Void, Never>?
@@ -2524,6 +2540,11 @@ final class AgentSessionModel {
         dialInFlight = true
         dialStartedAt = Date()
         lastFrameAt = nil
+        awaitingJoinReplay = true
+        if linkReplayed {
+            linkReplayed = false
+            refreshSyncedTail()
+        }
         // #EXP-1528: eNet first, the sealed relay after `stallMs` / no feed /
         // a drop; the first carrier to deliver ends this dial.
         let feed = SteerFeedCarriers(
@@ -2543,6 +2564,8 @@ final class AgentSessionModel {
         guard !stopped, generation == dialGeneration else { return }
         switch signal {
         case let .active(carrier):
+            // Each carrier joins: its first reset is a join replay.
+            awaitingJoinReplay = true
             if let settled = viewStats?.active(carrier, enetPath: carriers?.enetPath) { recordStats([settled]) }
             if !connected { attachFeed(generation: generation) }
         case let .frames(frames):
@@ -3045,11 +3068,27 @@ final class AgentSessionModel {
         tailRestoreStarted = true
         let read = StoredTailReads.take(accountId: accountId, sessionId: sessionId)
             ?? StoredTailReads.read(accountId: accountId, sessionId: sessionId, db: db)
+        storedTailReading = true
+        openedAt = Date()
+        refreshOpenWait()
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(SteerEnet.storedTailWaitMs + 5))
+            self?.refreshOpenWait()
+        }
         Task { [weak self] in
             let restored = await read.value
             self?.storeTruncated = restored.truncated
             self?.applyStoredTail(restored.frames)
+            self?.storedTailReading = false
+            self?.refreshOpenWait()
         }
+    }
+
+    /// #FEED-327 OPEN WAIT (`steerOpenWaits`).
+    private func refreshOpenWait() {
+        let waitedMs = openedAt.map { Int(Date().timeIntervalSince($0) * 1000) } ?? 0
+        let waits = SteerEnet.openWaits(tailReading: storedTailReading, waitedMs: waitedMs)
+        if waits != openWaiting { openWaiting = waits }
     }
 
     /// Fold the stored tail into the empty feed, unless a replay got there
@@ -3164,6 +3203,8 @@ final class AgentSessionModel {
     private func beginStaging() {
         stagedFrames = []
         stagedLocalEchoes = []
+        stagedReplay = awaitingJoinReplay ? .join : .republish
+        awaitingJoinReplay = false
         let now = Date()
         stagingStartedAt = now
         lastStagedFrameAt = now
@@ -3195,7 +3236,8 @@ final class AgentSessionModel {
                     lastFrameAt: self.lastStagedFrameAt ?? startedAt,
                     startedAt: startedAt,
                     quiet: Self.replayQuietSeconds,
-                    max: Self.replayMaxSeconds
+                    max: Self.replayMaxSeconds,
+                    replay: self.stagedReplay
                 ) else { continue }
                 let capped = now.timeIntervalSince(startedAt) >= Self.replayMaxSeconds
                 self.commitStaging(why: capped ? "deadline" : "quiet", firstSeq: nil)
@@ -3300,9 +3342,10 @@ final class AgentSessionModel {
         }
         applyingBatch = nested
         if !replayed { replayed = true }
+        linkReplayed = true
         if !nested { reproject() }
         logger.info(
-            "replay committed why=\(why, privacy: .public) frames=\(staged.count) items=\(self.feed.count)"
+            "replay committed why=\(why, privacy: .public) replay=\(self.stagedReplay.rawValue, privacy: .public) frames=\(staged.count) items=\(self.feed.count)"
         )
     }
 
@@ -3759,6 +3802,7 @@ final class AgentSessionModel {
                 if Date().timeIntervalSince(last) > stale {
                     logger.info("feed silent for \(stale)s, re-joining")
                     rejoinedAt = Date()
+                    self.awaitingJoinReplay = true
                     feed.rejoin()
                 }
             }

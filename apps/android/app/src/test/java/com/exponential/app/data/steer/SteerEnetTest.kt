@@ -374,6 +374,40 @@ class SteerEnetTest {
     }
 
     @Test
+    fun theFeed327CasesAreTheFixtures() {
+        // #FEED-327: JOIN REPLAY COMMIT, TAIL LIVE, OPEN WAIT.
+        assertEquals(fixture["storedTailWaitMs"]!!.jsonPrimitive.long, STEER_STORED_TAIL_WAIT_MS)
+        val commits = fixture["replayCommitCases"]!!.jsonArray
+        assertTrue(commits.isNotEmpty())
+        commits.forEach { element ->
+            val c = element.jsonObject
+            val replay = if (c["replay"]!!.jsonPrimitive.content == "join") SteerReplayKind.Join else SteerReplayKind.Republish
+            val trigger = SteerReplayTrigger.entries.first { it.name.lowercase() == c["trigger"]!!.jsonPrimitive.content }
+            assertEquals(c["name"]!!.jsonPrimitive.content, c["commit"]!!.jsonPrimitive.boolean, steerReplayCommits(replay, trigger))
+        }
+        val live = fixture["tailLiveCases"]!!.jsonArray
+        assertTrue(live.isNotEmpty())
+        live.forEach { element ->
+            val c = element.jsonObject
+            assertEquals(
+                c["name"]!!.jsonPrimitive.content,
+                c["tailLive"]!!.jsonPrimitive.boolean,
+                steerTailLive(c["live"]!!.jsonPrimitive.boolean, c["replayed"]!!.jsonPrimitive.boolean),
+            )
+        }
+        val waits = fixture["openWaitCases"]!!.jsonArray
+        assertTrue(waits.isNotEmpty())
+        waits.forEach { element ->
+            val c = element.jsonObject
+            assertEquals(
+                c["name"]!!.jsonPrimitive.content,
+                c["waits"]!!.jsonPrimitive.boolean,
+                steerOpenWaits(c["tailReading"]!!.jsonPrimitive.boolean, c["waitedMs"]!!.jsonPrimitive.long),
+            )
+        }
+    }
+
+    @Test
     fun theTailUnreachableCasesAreTheFixtures() {
         // #EXP-2138: fixtures/steer-enet.json SYNCED TAIL.
         val cases = fixture["tailUnreachableCases"]!!.jsonArray

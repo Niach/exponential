@@ -61,10 +61,13 @@ import { currentSteerCarrier } from "@/lib/enet/steer-bridge"
 import {
   STEER_ENET_SEND_TIMEOUT_MS,
   STEER_ENET_STALE_MS,
+  STEER_ENET_STORED_TAIL_WAIT_MS,
   STEER_SEARCH_HITS_MAX,
   type SteerSearchHit,
   type SteerSearchResult,
   steerOfflineRedial,
+  steerOpenWaits,
+  steerReplayCommits,
   steerShowConnectionLost,
   steerRowWakes,
   steerStartingRetryDelayMs,
@@ -701,6 +704,10 @@ export interface SteerSessionSnapshot {
   /** #EXP-1678: a join replay has landed in this snapshot (at least once):
    *  a chat's child probe reads the Queue only once it is there. */
   replayed: boolean
+  /** #FEED-327 (steer-enet.json OPEN WAIT): this install's stored tail is
+   *  still being read, at most `storedTailWaitMs` after the open — an empty
+   *  view draws nothing below its header meanwhile. */
+  tailReading: boolean
 }
 
 export interface SteerDraftSnapshot {
@@ -1013,6 +1020,10 @@ export function createSteerSessionStore(
   /** #EDE-115: the feed on screen was opened from the chat store and no
    *  live replay has replaced it yet: older pages come from the store. */
   let fromStore = false
+  /** #FEED-327: when the stored-tail read went out (null = none out). */
+  let tailReadAt: number | null = null
+  const tailReading = () =>
+    tailReadAt !== null && steerOpenWaits({ tailReading: true, waitedMs: Date.now() - tailReadAt })
   /** Numbers the request ids, so a late chunk from a superseded ask is
    *  dropped rather than prepended twice. */
   let historyRequests = 0
@@ -1031,6 +1042,14 @@ export function createSteerSessionStore(
   /** `activity_reset` ops enqueued but not yet applied — a keepalive that
    *  lands in that window still has to ride the queue to end the replay. */
   let queuedResets = 0
+  /** #FEED-327 (steer-enet.json JOIN REPLAY COMMIT): what the staging buffer
+   *  holds — the replay answering THIS viewer's `join` commits only at its
+   *  marker (or a keepalive), a republish also on the quiet/cap timers. */
+  let stagedReplay: `join` | `republish` = `republish`
+  /** #FEED-327: a `join` was sent on the current socket and its answering
+   *  `activity_reset` has not arrived yet. Read at frame ARRIVAL (the reset
+   *  op carries it through the coalescer). */
+  let joinAwaitingReset = false
   /** True while `commitStaging` folds the replay: the replay is authoritative,
    *  so its `user_message` rows never dedupe against a local echo. */
   let foldingReplay = false
@@ -1066,6 +1085,7 @@ export function createSteerSessionStore(
     canLoadEarlier: false,
     deviceOffline,
     replayed,
+    tailReading: false,
   }
   let draftSnapshot: SteerDraftSnapshot = { text: draftText, images: draftImages }
 
@@ -1098,6 +1118,7 @@ export function createSteerSessionStore(
       canLoadEarlier: historyTruncated && !historyExhausted && (connected || fromStore),
       deviceOffline,
       replayed,
+      tailReading: tailReading(),
     }
     notify()
   }
@@ -1684,8 +1705,12 @@ export function createSteerSessionStore(
 
   /** The timer fallbacks commit OUTSIDE the coalescer's flush, so they
    *  publish the snapshot themselves. */
-  const commitStagingFromTimer = (why: string) => {
+  const commitStagingFromTimer = (why: `quiet` | `cap`) => {
     if (disposed || staged === null) return
+    // #FEED-327: a join replay that pauses mid-burst (a slow link) never
+    // commits its first part — that swapped the painted stored tail for the
+    // replay's OLDEST stretch.
+    if (!steerReplayCommits({ replay: stagedReplay, trigger: why })) return
     commitStaging(why)
     reconcileResolvedAnswers()
     commit()
@@ -1694,16 +1719,20 @@ export function createSteerSessionStore(
   /** `activity_reset`: open (or restart) the staging buffer. The VISIBLE feed
    *  is untouched — a second reset mid-replay means the publisher restarted
    *  its stream, so the half we buffered is dead, never committed. */
-  const beginStaging = () => {
+  const beginStaging = (replay: `join` | `republish` = `republish`) => {
     clearStagingTimers()
+    stagedReplay = replay
     staged = []
     stagedEchoes = []
     // The replay is the ONLY copy of everything sent before the reset, so
     // its transcript rows must render — only echoes sent DURING the window
     // (pushed after this) still dedupe their late twins.
     recentEchoes.length = 0
-    // A republish that never goes quiet still has to land eventually.
-    stageCapTimer = setTimeout(() => commitStagingFromTimer(`cap`), REPLAY_MAX_MS)
+    // A republish that never goes quiet still has to land eventually; a join
+    // replay waits for its marker (#FEED-327).
+    if (steerReplayCommits({ replay, trigger: `cap` })) {
+      stageCapTimer = setTimeout(() => commitStagingFromTimer(`cap`), REPLAY_MAX_MS)
+    }
   }
 
   /** Buffer one replayed event and push the quiet deadline out. */
@@ -1711,6 +1740,7 @@ export function createSteerSessionStore(
     if (staged === null) return
     staged.push({ event, seq })
     if (stageQuietTimer) clearTimeout(stageQuietTimer)
+    if (!steerReplayCommits({ replay: stagedReplay, trigger: `quiet` })) return
     stageQuietTimer = setTimeout(
       () => commitStagingFromTimer(`quiet`),
       REPLAY_QUIET_MS
@@ -2047,7 +2077,7 @@ export function createSteerSessionStore(
   // buffered frames. The queue outlives redials (order is preserved across
   // them) and only dispose cancels it.
   const activityQueue = createActivityCoalescer<
-    | { t: `reset` }
+    | { t: `reset`; join: boolean }
     | { t: `event`; event: ActivityEvent; seq: number }
     | { t: `synced`; firstSeq: number }
     | { t: `page`; events: ActivityEvent[]; seqs: number[] }
@@ -2058,7 +2088,7 @@ export function createSteerSessionStore(
       switch (op.t) {
         case `reset`:
           queuedResets = Math.max(0, queuedResets - 1)
-          beginStaging()
+          beginStaging(op.join ? `join` : `republish`)
           break
         case `event`:
           if (staged !== null) stageEvent(op.event, op.seq)
@@ -2240,6 +2270,7 @@ export function createSteerSessionStore(
       // explicit `activity_reset` immediately before its join replay, so
       // a redial that never lands keeps showing what was already there.
       sock.send(JSON.stringify({ t: `join`, channel: `activity` }))
+      joinAwaitingReset = true
       // NOT live yet: the phase flips to live on the first confirming
       // frame (the replay's `activity_reset`).
       // EXP-625: the join is always answered, so arm a deadline for that
@@ -2283,7 +2314,9 @@ export function createSteerSessionStore(
           return
         case `activity_reset`: {
           queuedResets++
-          activityQueue.enqueue({ t: `reset` })
+          // #FEED-327: the first reset after our join is the join's replay.
+          activityQueue.enqueue({ t: `reset`, join: joinAwaitingReset })
+          joinAwaitingReset = false
           if (markLive()) commit()
           return
         }
@@ -2526,11 +2559,26 @@ export function createSteerSessionStore(
       if (phase.kind !== `idle` && phase.kind !== `closed`) return
       // #EDE-115: the chat store paints first; the dial runs beside it.
       if (phase.kind === `idle` && feed.length === 0 && deps.stored) {
+        // #FEED-327 (OPEN WAIT): an empty view waits for this read, at most
+        // STEER_ENET_STORED_TAIL_WAIT_MS, before it draws a placeholder.
+        const readAt = Date.now()
+        tailReadAt = readAt
+        const settle = () => {
+          if (tailReadAt !== readAt) return
+          tailReadAt = null
+          if (!disposed) commit()
+        }
+        const waitTimer = setTimeout(settle, STEER_ENET_STORED_TAIL_WAIT_MS)
+        commit()
         void deps.stored
           .openTail(sessionId)
           .catch(() => null)
           .then((tail) => {
+            clearTimeout(waitTimer)
+            const waiting = tailReadAt === readAt
+            if (waiting) tailReadAt = null
             if (tail) seedFromStore(tail)
+            if (waiting && !disposed) commit()
           })
       }
       void dial(false)

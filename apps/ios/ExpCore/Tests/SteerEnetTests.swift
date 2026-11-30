@@ -51,6 +51,42 @@ final class SteerEnetTests: XCTestCase {
         XCTAssertEqual(f["storedTail"] as? Int, SteerEnet.storedTail)
         XCTAssertEqual(f["storedTailMaxSessions"] as? Int, SteerEnet.storedTailMaxSessions)
         XCTAssertEqual(f["storedTailMaxAgeDays"] as? Int, SteerEnet.storedTailMaxAgeDays)
+        XCTAssertEqual(f["storedTailWaitMs"] as? Int, SteerEnet.storedTailWaitMs)
+    }
+
+    // #FEED-327: JOIN REPLAY COMMIT, TAIL LIVE, OPEN WAIT.
+    func testReplayCommitCases() throws {
+        let all = try cases("replayCommitCases")
+        XCTAssertFalse(all.isEmpty)
+        for c in all {
+            let replay = try XCTUnwrap((c["replay"] as? String).flatMap(SteerEnet.Replay.init(rawValue:)))
+            let trigger = try XCTUnwrap((c["trigger"] as? String).flatMap(SteerEnet.ReplayTrigger.init(rawValue:)))
+            XCTAssertEqual(
+                SteerEnet.replayCommits(replay: replay, trigger: trigger), c["commit"] as? Bool, "\(c["name"] ?? "")"
+            )
+        }
+    }
+
+    func testTailLiveCases() throws {
+        let all = try cases("tailLiveCases")
+        XCTAssertFalse(all.isEmpty)
+        for c in all {
+            let got = SteerEnet.tailLive(
+                live: try XCTUnwrap(c["live"] as? Bool), replayed: try XCTUnwrap(c["replayed"] as? Bool)
+            )
+            XCTAssertEqual(got, c["tailLive"] as? Bool, "\(c["name"] ?? "")")
+        }
+    }
+
+    func testOpenWaitCases() throws {
+        let all = try cases("openWaitCases")
+        XCTAssertFalse(all.isEmpty)
+        for c in all {
+            let got = SteerEnet.openWaits(
+                tailReading: try XCTUnwrap(c["tailReading"] as? Bool), waitedMs: try XCTUnwrap(c["waitedMs"] as? Int)
+            )
+            XCTAssertEqual(got, c["waits"] as? Bool, "\(c["name"] ?? "")")
+        }
     }
 
     func testParseCases() throws {
