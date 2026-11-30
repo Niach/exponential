@@ -25,6 +25,19 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-11-30-desktop-cli-0-14-190-android-ios`,
+    date: `2026-11-30`,
+    title: `Repositories without GitHub, GitHub sync, and long chats that open on the newest message`,
+    summary: `Desktop and CLI 0.14.190, Android 0.14.163 and iOS 0.14.149 (after App Store review): hosted repositories without GitHub, Sync with GitHub, the merge train saying why it waits, and long chats that open on their newest messages.`,
+    body: `- **Repositories without GitHub**: start a repository hosted by Exponential, push to it and add CI steps, on every platform.
+- **Sync with GitHub**: mirror a repository to GitHub, or import one once, from its Settings or when you create it. A repository's visibility follows GitHub.
+- **The merge train says why it waits**: a pill names the GitHub error or the missing check, and checks are always the pull request head's.
+- **Long chats open on their newest messages**, without jumping to older cards and back.
+- **Teams on phones** is a flat list of edge-to-edge rows, like Chats.
+- **Desktop updates on an idle machine**: an update no longer holds new sessions when nothing is running, and the app says what made it quit.
+- **iOS 0.14.149**: Inter, the same key symbols as your other devices, and the CI page around the merge queue reach iOS after App Store review.`,
+  },
+  {
     id: `2026-11-30-long-chats-open-without-a-jump`,
     date: `2026-11-30`,
     title: `Long chats open on their newest messages`,
