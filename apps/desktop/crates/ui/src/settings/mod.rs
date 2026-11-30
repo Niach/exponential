@@ -1068,7 +1068,12 @@ impl Render for SettingsView {
             SettingsSection::Repository(key) => {
                 if self.repo_page.as_ref().is_none_or(|(k, _)| k != key) {
                     let nav = self.nav.clone();
-                    let page = cx.new(|cx| repo_page::RepoPage::new(nav, key.clone(), window, cx));
+                    let scroll = self.shell.scroll_handle();
+                    let page = cx.new(|cx| {
+                        let mut page = repo_page::RepoPage::new(nav, key.clone(), window, cx);
+                        page.set_outer_scroll(scroll);
+                        page
+                    });
                     self.repo_page = Some((key.clone(), page));
                 }
                 self.repo_page.as_ref().map(|(_, page)| pane_of(page)).unwrap_or_else(empty_pane)

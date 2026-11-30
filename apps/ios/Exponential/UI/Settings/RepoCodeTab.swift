@@ -159,6 +159,8 @@ struct RepoCodeView: View {
             files: files ?? nil,
             expanded: expanded,
             query: route.kind == .find ? query : "",
+            // #EXP-2233: the folder's count (`lastCommits.count`; nil = History).
+            commitCount: (last ?? nil)?.count,
             pending: pending
         ))
     }

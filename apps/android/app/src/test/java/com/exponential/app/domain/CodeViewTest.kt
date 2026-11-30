@@ -272,4 +272,13 @@ class CodeViewTest {
         )
         assertEquals(setOf("columns", "tabs"), copy.filterValues { it !is JsonPrimitive }.keys)
     }
+
+    /** #EXP-2233: `repositories.lastCommits` / `log` carry the path's commit count (absent on an older server = null). */
+    @Test
+    fun theReadsCarryTheCommitCount() {
+        val last = json.decodeFromString(CodeLastCommits.serializer(), """{"commit":"c","path":"","folder":null,"entries":{},"count":1284}""")
+        assertEquals(1284, last.count)
+        assertEquals(null, json.decodeFromString(CodeLastCommits.serializer(), """{"commit":"c","path":"","entries":{}}""").count)
+        assertEquals(7, json.decodeFromString(CodeLog.serializer(), """{"commits":[],"next":null,"count":7}""").count)
+    }
 }

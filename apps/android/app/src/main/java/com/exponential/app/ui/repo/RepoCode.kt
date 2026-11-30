@@ -222,6 +222,11 @@ class RepoCodeController(
         }
         val tree = route.kind == "tree"
         val file = route.kind == "blob" || route.kind == "blame"
+        val lastCommits = when {
+            tree -> pick("lastCommits", s.lastCommits, key)
+            file -> s.lastCommits[codeKey(route.ref, CodeView.parentPath(route.path))]
+            else -> null
+        }
         return CodeView.Input(
             repo = repo,
             route = route,
@@ -229,19 +234,15 @@ class RepoCodeController(
             now = now,
             refs = s.refs,
             folder = if (tree) pick("folder", s.trees, key) else null,
-            lastCommits = when {
-                tree -> pick("lastCommits", s.lastCommits, key)
-                file -> s.lastCommits[codeKey(route.ref, CodeView.parentPath(route.path))]
-                else -> null
-            },
+            lastCommits = lastCommits,
             readme = if (tree) pick("readme", s.readmes, key) else null,
             blob = if (file) pick("blob", s.blobs, key) else null,
             blame = if (route.kind == "blame") pick("blame", s.blames, key) else null,
             files = if (route.kind == "find") pick("files", s.files, route.ref) else s.files[route.ref],
             expanded = s.expanded,
             query = if (route.kind == "find") s.query else "",
-            // No server count yet (#EXP-2227 `commitCount` null): History.
-            commitCount = null,
+            // #EXP-2233: the folder's count (`lastCommits.count`; null = History).
+            commitCount = lastCommits?.count,
             pending = pending,
         )
     }

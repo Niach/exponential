@@ -147,8 +147,11 @@ export function ecodeCodeReads(deps: EcodeCodeDeps): CodeReads {
       const clean = checkPath(path)
       const reader = await objects(repo)
       await (await index()).ensureIndexed(repo.id, reader, commit)
-      const found = await (await index()).lastCommitsFor(repo.id, commit, clean, entries)
-      return { commit, path: clean, ...found }
+      const [found, count] = await Promise.all([
+        (await index()).lastCommitsFor(repo.id, commit, clean, entries),
+        (await index()).countFor(repo.id, commit, clean),
+      ])
+      return { commit, path: clean, ...found, count }
     },
 
     async log(repo, { commit, path, cursor, limit }) {
@@ -157,8 +160,12 @@ export function ecodeCodeReads(deps: EcodeCodeDeps): CodeReads {
       await (await index()).ensureIndexed(repo.id, reader, commit)
       const offset = cursor && /^\d+$/.test(cursor) ? Number(cursor) : 0
       const page = Math.max(1, Math.min(100, limit))
-      const { commits, more } = await (await index()).logFor(repo.id, commit, clean, offset, page)
-      return { commits, next: more ? String(offset + page) : null }
+      const [{ commits, more }, count] = await Promise.all([
+        (await index()).logFor(repo.id, commit, clean, offset, page),
+        // Later pages: the caller's count cache answers (`code-reads.ts`).
+        offset === 0 ? (await index()).countFor(repo.id, commit, clean) : Promise.resolve(null),
+      ])
+      return { commits, next: more ? String(offset + page) : null, count }
     },
 
     async blame(repo, { commit, path }) {

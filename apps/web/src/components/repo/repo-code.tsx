@@ -201,7 +201,7 @@ export function RepoCodeTab({
     files: files ?? null,
     expanded,
     query,
-    commitCount: null,
+    commitCount: lastCommits?.count ?? null,
     pending: pendingKey ? pendingKey.split(`,`) : [],
   }
   return codeViewScreen(input)

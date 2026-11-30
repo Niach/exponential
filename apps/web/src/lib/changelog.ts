@@ -29,7 +29,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: `2026-11-30`,
     title: `Browse your code in Exponential`,
     summary: `Every repository page opens on a Code tab now: browse folders and files, read blame, jump to any file with t and follow a file's history, on the web, desktop and phones.`,
-    body: `- **Code tab**: pick a branch or tag, see the latest commit and every folder's files with their last change, and read the README below.
+    body: `- **Code tab**: pick a branch or tag, see the latest commit, how many commits it has and every folder's files with their last change, and read the README below.
 - **Files**: line numbers you can link to (\`#L16-L22\`), Blame, Markdown preview, Raw, Copy and Download; images show inline, large, binary and Git LFS files say so.
 - **Go to file**: press t (or the search button) and type a few letters of any path.
 - **Commits**: a new tab with every commit by day; History on a file or folder opens it for that path.
