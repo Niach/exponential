@@ -19578,7 +19578,7 @@
     },
     "menuItem": {
       "type": "object",
-      "description": "One menu entry: an action, a checkbox, a separator, a group label or a submenu.",
+      "description": "One menu entry: an action, a checkbox, a switch, a separator, a group label or a submenu.",
       "properties": {
         "label": {
           "type": "string",
@@ -19586,7 +19586,7 @@
         },
         "value": {
           "type": "string",
-          "description": "Value reported on select (actions and checkboxes)."
+          "description": "Value reported on select (actions, checkboxes and switches)."
         },
         "kind": {
           "enum": [
@@ -19594,9 +19594,10 @@
             "checkbox",
             "separator",
             "label",
-            "submenu"
+            "submenu",
+            "switch"
           ],
-          "description": "What the entry is.",
+          "description": "What the entry is; `switch` = a checkbox (same `select`, menu stays open) shown as a compact Switch at the row's end.",
           "default": "item"
         },
         "icon": {
@@ -20232,7 +20233,7 @@
         },
         "checked": {
           "$ref": "common_types.json#/$defs/DynamicBoolean",
-          "description": "Checkbox entry's state; bind it."
+          "description": "Checkbox or switch entry's state; bind it."
         },
         "destructive": {
           "type": "boolean",

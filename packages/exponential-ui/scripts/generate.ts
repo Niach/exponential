@@ -1199,6 +1199,23 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
         children: [{ id: `composer_plus`, component: `Button`, props: { icon: `ui-add`, label: `Options`, variant: `ghost`, size: `icon` } }],
       },
     },
+    // FEED-316: switch entries (a checkbox's behaviour, a compact Switch at
+    // the row's end): one on, one off.
+    {
+      label: `items · switch`,
+      node: {
+        id: `switch_menu`,
+        component: `Menu`,
+        props: {
+          label: `Options`,
+          items: [
+            { label: `Computer use`, value: `computer_use`, kind: `switch`, icon: `nav-computer`, checked: true },
+            { label: `Plan first`, value: `plan`, kind: `switch` },
+          ],
+        },
+        children: [{ id: `switch_plus`, component: `Button`, props: { icon: `ui-add`, label: `Options`, variant: `ghost`, size: `icon` } }],
+      },
+    },
   ],
   // #EXP-1629 / #EXP-1754 (fixtures/avatar.json): no seed = the name keys the
   // hue, nothing at all = the muted fallback, an

@@ -1268,7 +1268,7 @@
           "description": "Whether it shows; bind it."
         }
       },
-      "description": "Actions, checkboxes, groups, submenus; opens from its child.",
+      "description": "Actions, checkboxes, switches, groups, submenus; opens from its child.",
       "example": {
         "label": "More",
         "items": [
@@ -4083,10 +4083,10 @@
           "description": "Entry text (a separator has none)."
         },
         "value": {
-          "description": "Value reported on select (actions and checkboxes)."
+          "description": "Value reported on select (actions, checkboxes and switches)."
         },
         "kind": {
-          "description": "What the entry is."
+          "description": "What the entry is; `switch` = a checkbox (same `select`, menu stays open) shown as a compact Switch at the row's end."
         },
         "icon": {
           "description": "Icon before the text."
@@ -4107,7 +4107,7 @@
           "description": "{root, data?} shown beside the row while hovered or highlighted; sandboxed like Embed, its events fire the Menu's `action`."
         },
         "checked": {
-          "description": "Checkbox entry's state; bind it."
+          "description": "Checkbox or switch entry's state; bind it."
         },
         "destructive": {
           "description": "Styles the entry as a destructive action: text and icon in `$color.destructive`, its highlight in `$color.destructiveHover` (web's destructive DropdownMenuItem)."
@@ -4125,7 +4125,7 @@
           "description": "Searchable submenu's placeholder."
         }
       },
-      "description": "One menu entry: an action, a checkbox, a separator, a group label or a submenu."
+      "description": "One menu entry: an action, a checkbox, a switch, a separator, a group label or a submenu."
     },
     "searchItem": {
       "properties": {

@@ -3566,7 +3566,7 @@
       "group": "overlay",
       "lite": false,
       "specimenId": "exponential-ui-menu",
-      "description": "Actions, checkboxes, groups, submenus; opens from its child.",
+      "description": "Actions, checkboxes, switches, groups, submenus; opens from its child.",
       "children": "one",
       "slots": [],
       "events": [
@@ -3647,13 +3647,13 @@
       ],
       "accessibility": {
         "role": "menu",
-        "notes": "menu / menuitem / menuitemcheckbox / group / separator; `openOn: contextmenu` opens at the pointer",
+        "notes": "menu / menuitem / menuitemcheckbox (a checkbox or switch entry) / group / separator; `openOn: contextmenu` opens at the pointer",
         "keys": [
           "Enter, Space, ArrowDown on the trigger: open on the first item; ArrowUp: open on the last",
           "Shift+F10 or the Menu key on the focused child (contextmenu): open at the child",
           "ArrowDown/ArrowUp: next/previous item (wraps, skips disabled)",
           "Home/End: first/last item",
-          "Enter, Space: run the item (a checkbox item toggles and stays open)",
+          "Enter, Space: run the item (a checkbox or switch item toggles and stays open)",
           "ArrowRight on a submenu: open it; ArrowLeft or Escape inside: close it",
           "A searchable submenu opens with its filter input focused: typing filters, ArrowDown/ArrowUp move the active row, Enter picks it, ArrowLeft with the caret at the start or Escape closes it",
           "Escape: close and return focus to the trigger",
