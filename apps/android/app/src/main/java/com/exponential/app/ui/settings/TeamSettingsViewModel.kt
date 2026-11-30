@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.exponential.app.data.ARG_TEAM
 import com.exponential.app.data.screenTeamFlow
+import com.exponential.app.data.electric.SyncManager
+import com.exponential.app.domain.TeamLeave
 import com.exponential.app.domain.DomainContract
 import com.exponential.app.domain.PlaceholderStatus
 import com.exponential.app.domain.GithubCopy
@@ -150,6 +152,7 @@ class TeamSettingsViewModel @Inject constructor(
     private val integrationsApi: IntegrationsApi,
     private val deepLinkBus: DeepLinkBus,
     private val connectStarter: GithubConnectStarter,
+    private val syncManager: SyncManager,
     @ApplicationContext private val appContext: Context,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -209,6 +212,10 @@ class TeamSettingsViewModel @Inject constructor(
 
     private val _transient = MutableStateFlow<FailedAction?>(null)
     private val _teamDeleted = MutableStateFlow(false)
+    private val _leftTeam = MutableStateFlow(false)
+
+    /** #FEED-328: Leave team succeeded; the screen lands (`TeamLeave.LANDING`). */
+    val leftTeam: StateFlow<Boolean> = _leftTeam
     private val _repos = MutableStateFlow<List<TeamRepo>>(emptyList())
     private val _reposLoaded = MutableStateFlow(false)
     private val _resolvingRepoId = MutableStateFlow<String?>(null)
@@ -480,6 +487,27 @@ class TeamSettingsViewModel @Inject constructor(
         val accountId = auth.activeAccountId.value ?: return@launch
         runCatching { membersApi.remove(accountId, memberId) }
             .onFailure { fail("remove", "the member", it) }
+    }
+
+    /**
+     * #FEED-328 (team-leave.json): Leave team. Success = the team leaves the
+     * local store at once and the pipeline restarts
+     * ([SyncManager.forgetTeam]), then the screen lands ([leftTeam]). A
+     * failure = the failed-action toast, nothing dropped, the screen stays.
+     */
+    fun leaveTeam(memberId: String) = viewModelScope.launch {
+        val accountId = auth.activeAccountId.value ?: return@launch
+        val teamId = screenTeam.value ?: return@launch
+        runCatching { membersApi.remove(accountId, memberId) }
+            .onSuccess {
+                // The server already let go: a failed local drop only loses
+                // the at-once part, the refetch still drops the team.
+                runCatching { syncManager.forgetTeam(accountId, teamId) }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    .onFailure { android.util.Log.w("TeamSettings", "leave: local drop failed", it) }
+                _leftTeam.value = true
+            }
+            .onFailure { fail(TeamLeave.FAILURE_VERB, TeamLeave.FAILURE_THING, it) }
     }
 
     fun deleteLabel(labelId: String) = viewModelScope.launch {

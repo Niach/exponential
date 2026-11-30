@@ -31,6 +31,7 @@ import { isPlanLimitError } from "@/lib/plan-limit-error"
 import type { User, TeamMember } from "@/db/schema"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { TEAM_LEAVE_LANDING } from "@exp/domain-contract/team-leave"
 import { invalidateBillingCache } from "@/hooks/use-billing"
 import { useTeamById, useTeamInvites } from "@/hooks/use-team-data"
 import { displayUserName } from "@/lib/user-display"
@@ -151,9 +152,9 @@ export function TeamMembersSection({
       invalidateBillingCache()
       // Leaving the team you're looking at changes every shape's where
       // clause and drops your read access — hard-navigate home so all Electric
-      // collections restart cleanly.
+      // collections restart cleanly (#FEED-328, team-leave.json `landing.web`).
       if (removeTarget.isSelf) {
-        window.location.assign(`/t/default`)
+        window.location.assign(TEAM_LEAVE_LANDING.web)
         return
       }
       setRemoveTarget(null)

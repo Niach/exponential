@@ -523,6 +523,15 @@ impl<T: ShapeRow> Collection<T> {
         }
     }
 
+    /// #FEED-328: remove every key of `keys`; `true` = something went.
+    fn drop_keys(&mut self, keys: &[RowKey]) -> bool {
+        let revision = self.revision;
+        for key in keys {
+            self.remove(key);
+        }
+        self.revision != revision
+    }
+
     fn clear(&mut self) {
         self.rows.clear();
         self.seeded.clear();
@@ -1059,6 +1068,18 @@ impl Collections {
             }
         })
         .detach();
+    }
+
+    /// #FEED-328: drop `keys` from `shape`'s collection at once (rows the
+    /// store just deleted; seeded rows under the same keys go too).
+    fn drop_rows(&self, shape: &str, keys: &[RowKey], cx: &mut App) {
+        for_each_collection!(self, entity => if entity_spec(entity).name == shape {
+            entity.update(cx, |collection, cx| {
+                if collection.drop_keys(keys) {
+                    cx.notify();
+                }
+            });
+        });
     }
 
     fn clear_all(&self, cx: &mut App) {
@@ -1710,6 +1731,26 @@ impl Store {
         }
     }
 
+    /// #FEED-328 (team-leave.json): Leave team SUCCEEDED for the active
+    /// account. (1) Drop the team from its store in one transaction
+    /// ([`ShapeStore::drop_team`]) and the same rows from the collections at
+    /// once, so the team leaves the list, the switcher, the sidebar and
+    /// Needs you before any sync; (2) restart the pipeline (the team
+    /// create/join path, EXP-470) so every rotated shape re-polls now
+    /// instead of waiting out its live hold. No-op when not `Synced`.
+    pub fn forget_team(&self, team_id: &str, cx: &mut App) -> Result<(), StoreError> {
+        let Some(account_id) = self.session(cx).account_id().map(str::to_string) else {
+            return Ok(());
+        };
+        if let Some(sqlite) = self.manager.store(&account_id) {
+            for (spec, keys) in sqlite.drop_team(team_id)? {
+                self.collections.drop_rows(spec.name, &keys, cx);
+            }
+        }
+        self.manager.restart_account(&account_id);
+        Ok(())
+    }
+
     /// `Synced/AuthExpired → SignedOut` (§5.10 sign-out): stop the pipeline
     /// (SQLite stays on disk for offline resume), clear the in-memory
     /// collections, route to login.
@@ -2285,6 +2326,25 @@ mod tests {
         collection.clear();
         assert!(!collection.is_seeded("t-new"));
         assert!(collection.is_empty());
+    }
+
+    /// #FEED-328: the left team's keys leave the collection at once, synced
+    /// and seeded alike; the other team stays; nothing to drop = no write.
+    #[test]
+    fn drop_keys_removes_the_left_teams_rows_only() {
+        let mut collection: Collection<Team> = Collection::new();
+        for (id, name) in [("t1", "Left"), ("t2", "Kept")] {
+            let row = team(id, name);
+            collection.upsert(row.key(), row);
+        }
+        let seeded = team("t3", "Seeded");
+        collection.seed(seeded.key(), seeded);
+        assert!(collection.drop_keys(&[RowKey::Single("t1".into()), RowKey::Single("t3".into())]));
+        assert!(collection.get("t1").is_none() && collection.get("t3").is_none());
+        assert_eq!(collection.get("t2").map(|t| t.name.as_str()), Some("Kept"));
+        let revision = collection.revision();
+        assert!(!collection.drop_keys(&[RowKey::Single("t1".into())]));
+        assert_eq!(collection.revision(), revision);
     }
 
     /// #LOGS-11: a chat's messages read through the group index, kept
