@@ -299,7 +299,7 @@ export function AudioPlayerNative(props: NativeProps): JSX.Element {
       <audio
         ref={audio}
         src={url()}
-        preload="metadata"
+        preload="none"
         aria-label={title() || undefined}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}

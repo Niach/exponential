@@ -219,10 +219,11 @@ export function AudioFace({ host, t, rootProps, part, src, durationMs: given, ti
           <span className="xui-audio-clock">{`${mediaClock(position)} / ${mediaClock(durationMs)}`}</span>
         )}
       </div>
+      {/* preload none: nothing loads before the press, as on the natives (a list of players stays quiet). */}
       <audio
         ref={audio}
         src={url}
-        preload="metadata"
+        preload="none"
         aria-label={title || undefined}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
