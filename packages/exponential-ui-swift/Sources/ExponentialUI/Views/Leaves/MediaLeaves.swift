@@ -348,7 +348,7 @@ struct AudioLeaf: View {
     let cx: LeafContext
 
     var body: some View {
-        AudioFace(model: cx.model, title: cx.props.str("title"), src: cx.props.str("src"), durationMs: cx.props.num("durationMs"), peaks: (cx.props["peaks"]?.array ?? []).map(dataVizNumber), ink: cx.ink, font: cx.font, titleColor: cx.part("AudioPlayer", "track").color, size: cx.inner.size)
+        AudioFace(model: cx.model, title: cx.props.str("title"), src: cx.props.str("src"), durationMs: cx.props.num("durationMs").flatMap { $0 > 0 ? $0 : nil }, startMs: max(0, cx.props.num("startMs") ?? 0), peaks: (cx.props["peaks"]?.array ?? []).map(dataVizNumber), ink: cx.ink, font: cx.font, titleColor: cx.part("AudioPlayer", "track").color, size: cx.inner.size)
             .offset(x: cx.inner.minX, y: cx.inner.minY)
     }
 }
@@ -360,6 +360,8 @@ struct AudioFace: View {
     let title: String
     let src: String
     var durationMs: Double? = nil
+    /// #FEED-324 `startMs`: the clock until the first play, where it starts.
+    var startMs: Double = 0
     /// Group D: the `peaks` waveform in place of the plain track.
     var peaks: [Double?] = []
     let ink: Color
@@ -375,14 +377,15 @@ struct AudioFace: View {
         let mutedFg = model.color("mutedForeground") ?? ink.opacity(0.6)
         let known = durationMs.map { $0 / 1000 }
         let length = playback.duration ?? known
-        let progress = length.map { $0 > 0 ? min(1, playback.time / $0) : 0 } ?? 0
+        let position = playback.player == nil && !playback.loading ? startMs / 1000 : playback.time
+        let progress = length.map { $0 > 0 ? min(1, position / $0) : 0 } ?? 0
         VStack(alignment: .leading, spacing: model.spacing("xs")) {
             if !title.isEmpty {
                 Text(title).font(font).foregroundStyle(titleColor ?? ink).lineLimit(1)
             }
             HStack(spacing: 8) {
                 Button {
-                    if playback.playing { playback.pause() } else { Task { await playback.play(request, options: model.mediaPolicy) } }
+                    if playback.playing { playback.pause() } else { Task { await playback.play(request, options: model.mediaPolicy, startSeconds: startMs / 1000) } }
                 } label: {
                     Circle().fill(ink).frame(width: 28, height: 28).overlay {
                         if playback.loading {
@@ -429,7 +432,12 @@ struct AudioFace: View {
                         playback.seek(fraction: DataViz.seekFraction(x: model.isRTL ? geo.size.width - g.location.x : g.location.x, width: geo.size.width), fallbackDuration: known)
                     })
                 }
-                Text("\(formatDuration(playback.time * 1000)) / \(length.map { formatDuration($0 * 1000) } ?? "0:00")").font(.system(size: 12)).foregroundStyle(mutedFg)
+                // #FEED-323: a failed source reads `mediaFailed` (a press retries), never silence.
+                if playback.failed {
+                    Text(model.builtinString("mediaFailed")).font(.system(size: 12)).foregroundStyle(model.color("destructive") ?? mutedFg)
+                } else {
+                    Text("\(formatDuration(position * 1000)) / \(length.map { formatDuration($0 * 1000) } ?? "0:00")").font(.system(size: 12)).foregroundStyle(mutedFg)
+                }
             }
             .padding(.horizontal, 8)
             .frame(height: model.control("row", SurfaceMeasurer.audioControlsHeight))
