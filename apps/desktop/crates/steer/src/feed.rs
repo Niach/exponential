@@ -639,6 +639,9 @@ struct Staged {
     /// so the commit re-appends (and re-logs, at its send time) whatever it
     /// did not carry back.
     local_echoes: Vec<(String, i64)>,
+    /// #FEED-327: the replay answering this viewer's `join` commits only at
+    /// its marker or a keepalive ([`crate::enet_steer::replay_commits`]).
+    join: bool,
 }
 
 /// The viewer's whole rendering state. Feed it frames, read it for rendering.
@@ -925,6 +928,37 @@ impl SteerFeed {
     pub fn apply_reset(&mut self) {
         self.touch();
         self.staged = Some(Staged::default());
+    }
+
+    /// #FEED-327 (steer-enet.json JOIN REPLAY COMMIT): the FIRST
+    /// `activity_reset` after this viewer's `join` was sent. It stages like
+    /// [`SteerFeed::apply_reset`], but [`SteerFeed::commit_on`] commits it
+    /// only at its marker or a keepalive: a slow link pauses mid-burst, and
+    /// a quiet/cap commit swapped the painted stored tail (the newest rows)
+    /// for the replay's OLDEST stretch.
+    pub fn apply_join_reset(&mut self) {
+        self.touch();
+        self.staged = Some(Staged { join: true, ..Staged::default() });
+    }
+
+    /// #FEED-327: which replay is staging, `None` when nothing is.
+    pub fn staging_kind(&self) -> Option<crate::enet_steer::ReplayKind> {
+        use crate::enet_steer::ReplayKind;
+        self.staged.as_ref().map(|s| if s.join { ReplayKind::Join } else { ReplayKind::Republish })
+    }
+
+    /// #FEED-327: the markerless commit ([`SteerFeed::force_swap`]) on
+    /// `trigger`, only when [`crate::enet_steer::replay_commits`] lets this
+    /// staging commit on it (a join replay waits for its marker or a
+    /// keepalive; a republish commits on any). `true` = it committed.
+    pub fn commit_on(&mut self, trigger: crate::enet_steer::ReplayTrigger) -> bool {
+        match self.staging_kind() {
+            Some(kind) if crate::enet_steer::replay_commits(kind, trigger) => {
+                self.force_swap();
+                true
+            }
+            _ => false,
+        }
     }
 
     /// `activity_synced` (EXP-656) — "the picture is complete, commit it".
@@ -4270,6 +4304,51 @@ mod tests {
         feed.force_swap();
         assert!(!feed.is_staging());
         assert_eq!(texts(&feed), vec!["replayed"]);
+    }
+
+    /// #FEED-327 regression: a join replay that pauses mid-burst past the
+    /// quiet window and the cap keeps the painted (stored) tail exactly as it
+    /// is until its marker; only then does the whole replay swap in.
+    #[test]
+    fn a_join_replay_keeps_the_painted_tail_past_quiet_and_cap_until_its_marker() {
+        use crate::enet_steer::{ReplayKind, ReplayTrigger};
+        let mut feed = SteerFeed::new();
+        // The stored tail: the NEWEST rows, painted on open.
+        feed.apply_seq(Some(498), ActivityEvent::narration("newest 1"));
+        feed.apply_seq(Some(499), ActivityEvent::narration("newest 2"));
+        feed.apply_join_reset();
+        assert_eq!(feed.staging_kind(), Some(ReplayKind::Join));
+        // The replay's OLDEST stretch arrives, then the link pauses.
+        feed.apply_seq(Some(0), ActivityEvent::narration("oldest 1"));
+        feed.apply_seq(Some(1), ActivityEvent::narration("oldest 2"));
+        assert!(!feed.commit_on(ReplayTrigger::Quiet));
+        assert!(!feed.commit_on(ReplayTrigger::Cap));
+        assert!(feed.is_staging());
+        assert_eq!(texts(&feed), vec!["newest 1", "newest 2"], "no jump to the replay's oldest rows");
+        // The rest of the burst and its marker.
+        feed.apply_seq(Some(498), ActivityEvent::narration("newest 1"));
+        feed.apply_seq(Some(499), ActivityEvent::narration("newest 2"));
+        feed.apply_synced_from(0);
+        assert!(!feed.is_staging());
+        assert_eq!(texts(&feed), vec!["oldest 1", "oldest 2", "newest 1", "newest 2"]);
+    }
+
+    #[test]
+    fn a_join_replay_commits_on_a_keepalive_and_a_republish_on_quiet() {
+        use crate::enet_steer::{ReplayKind, ReplayTrigger};
+        let mut feed = SteerFeed::new();
+        feed.apply(ActivityEvent::narration("painted"));
+        feed.apply_join_reset();
+        feed.apply(ActivityEvent::narration("replayed"));
+        assert!(feed.commit_on(ReplayTrigger::Keepalive));
+        assert_eq!(texts(&feed), vec!["replayed"]);
+        // A later reset is a republish: quiet commits it, as before.
+        feed.apply_reset();
+        assert_eq!(feed.staging_kind(), Some(ReplayKind::Republish));
+        feed.apply(ActivityEvent::narration("republished"));
+        assert!(feed.commit_on(ReplayTrigger::Quiet));
+        assert_eq!(texts(&feed), vec!["republished"]);
+        assert!(!feed.commit_on(ReplayTrigger::Cap), "nothing staging");
     }
 
     #[test]
