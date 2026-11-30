@@ -5922,7 +5922,7 @@ mod tests {
                 if name == "chat-composer-menu" && round == 2 {
                     cx.update_window(window.into(), |_, window, cx| {
                         let inner = view.read(cx).root_view.read(cx).inner().clone();
-                        assert!(inner.read(cx).open_composer_plus(None, window, cx), "the + opens");
+                        assert!(inner.update(cx, |inner, cx| inner.open_composer_plus(None, window, cx)), "the + opens");
                     })
                     .expect("the menu opens");
                 }
