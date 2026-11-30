@@ -46,7 +46,7 @@ pub fn install_rows(rows: RowsFn) {
     *ROWS.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(rows);
 }
 
-fn rows_of(row: &SessionRow) -> Rows {
+pub(crate) fn rows_of(row: &SessionRow) -> Rows {
     let rows = ROWS.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
     rows.map(|rows| rows(row)).unwrap_or_default()
 }
@@ -134,6 +134,10 @@ impl TeamDirs {
     /// Made (0700), real paths: the launcher refuses a link.
     pub fn ensure(&self, session_id: &str) -> Result<(PathBuf, PathBuf), String> {
         let (home, host) = (self.home(session_id).ok_or("the session id")?, self.host(session_id).ok_or("the session id")?);
+        // Every git on what lies below runs in the sandbox (`git_space`).
+        if let Some(data) = self.root.parent().and_then(Path::parent) {
+            crate::git_space::mark(data).map_err(|err| format!("the sandbox's root: {err}"))?;
+        }
         for dir in [&self.root, &self.repos_root(), &self.cache(), &home, &host] {
             make_private(dir)?;
         }
@@ -302,6 +306,7 @@ pub fn wrap(launch: &Launch, program: &Path, cwd: &Path, clone: Option<&Path>, e
         host: launch.host.clone(),
         cwd,
         write,
+        read: Vec::new(),
         cache: Some(real(&launch.dirs.cache())?),
         env,
         instance: launch.reach.instance.clone(),

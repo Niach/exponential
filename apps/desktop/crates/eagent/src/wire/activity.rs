@@ -222,10 +222,12 @@ pub fn secrets_from_worktree(worktree: &Path) -> Vec<String> {
 /// clone's file; the output is relative for a non-linked checkout (`.git`)
 /// and absolute for a linked worktree — both are handled.
 fn credential_file_token(worktree: &Path) -> Option<String> {
-    let output = crate::process::background_command("git")
+    let output = crate::process::Git::new()
         .arg("-C")
         .arg(worktree)
         .args(["rev-parse", "--git-common-dir"])
+        .command()
+        .ok()?
         .output()
         .ok()?;
     if !output.status.success() {
@@ -241,6 +243,11 @@ fn credential_file_token(worktree: &Path) -> Option<String> {
     } else {
         PathBuf::from(common)
     };
+    // #EXP-2231: a sandboxed worktree's answer names its own sandbox's git
+    // dir, never a file elsewhere (its pointer is a teammate's to write).
+    if crate::process::sandbox_root_of(worktree).is_some_and(|root| !crate::process::confined(&common_dir.join(GIT_CREDENTIALS_FILE), &root)) {
+        return None;
+    }
     let raw = std::fs::read_to_string(common_dir.join(GIT_CREDENTIALS_FILE)).ok()?;
     let token = raw
         .lines()
@@ -253,10 +260,12 @@ fn credential_file_token(worktree: &Path) -> Option<String> {
 /// (`https://x-access-token:<token>@github.com/<full>.git`) — the pre-EXP-73
 /// scheme; only a not-yet-healed clone still matches.
 fn git_remote_token(worktree: &Path) -> Option<String> {
-    let output = crate::process::background_command("git")
+    let output = crate::process::Git::new()
         .arg("-C")
         .arg(worktree)
         .args(["remote", "get-url", "origin"])
+        .command()
+        .ok()?
         .output()
         .ok()?;
     if !output.status.success() {
@@ -397,11 +406,8 @@ fn git_diff(worktree: &Path, cached: bool) -> Option<String> {
 fn git_out_bounded(worktree: &Path, args: &[&str], max_bytes: usize) -> Option<String> {
     use std::io::Read as _;
     use std::process::Stdio;
-    let mut cmd = crate::process::background_command("git");
-    cmd.arg("-C")
-        .arg(worktree)
-        .args(args)
-        .stdin(Stdio::null())
+    let mut cmd = crate::process::Git::new().arg("-C").arg(worktree).args(args).command().ok()?;
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut child = cmd.spawn().ok()?;
@@ -443,8 +449,7 @@ fn git_out_bounded(worktree: &Path, args: &[&str], max_bytes: usize) -> Option<S
 
 /// Stdout of one git command; `None` on a spawn failure or non-zero exit.
 fn git_out(worktree: &Path, args: &[&str]) -> Option<String> {
-    let mut cmd = crate::process::background_command("git");
-    cmd.arg("-C").arg(worktree).args(args);
+    let Ok(mut cmd) = crate::process::Git::new().arg("-C").arg(worktree).args(args).command() else { return None };
     match cmd.output() {
         Ok(output) if output.status.success() => {
             Some(String::from_utf8_lossy(&output.stdout).into_owned())

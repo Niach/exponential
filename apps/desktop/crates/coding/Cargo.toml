@@ -104,3 +104,9 @@ windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem"] }
 # EXP-1458: the MCP gateway tests run a fake upstream on loopback and call
 # the gateway over HTTP (both already in the tree via codemode).
 tiny_http = { version = "0.12", default-features = false }
+
+# #EXP-2231: the escape tests of the device's own git on a teammate's
+# sandbox (its own main: the binary is also the launcher).
+[[test]]
+name = "git_sandbox"
+harness = false

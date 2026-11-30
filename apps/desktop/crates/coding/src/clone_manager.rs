@@ -391,9 +391,7 @@ fn run_clone_streaming(
 ) -> Result<(), GitError> {
     let op = format!("git clone {full_name}"); // never the URL
     let mut child = base_command_no_cwd(&["clone", "--progress", &url.raw(), clone_str])
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
+        .and_then(|mut command| command.stdout(Stdio::null()).stderr(Stdio::piped()).spawn())
         .map_err(|e| GitError {
             op: op.clone(),
             detail: if e.kind() == std::io::ErrorKind::NotFound {
@@ -464,13 +462,10 @@ fn stream_progress<R: Read>(reader: R, on_event: CloneProgress<'_>) -> String {
 /// behind an invisible username/password prompt). Only the progress-streaming
 /// clone needs to build the child itself; every other op goes through
 /// [`git_worktree::run_git`].
-fn base_command_no_cwd(args: &[&str]) -> Command {
+fn base_command_no_cwd(args: &[&str]) -> std::io::Result<Command> {
     // EXP-419: hidden on Windows — the board-open clone must not flash a
-    // conhost window.
-    let mut command = terminal::process::background_command("git");
-    command.args(args);
-    command.env("GIT_TERMINAL_PROMPT", "0");
-    command
+    // conhost window. #EXP-2231: a team clone is made in its git space.
+    terminal::process::Git::new().args(args).env("GIT_TERMINAL_PROMPT", "0").command()
 }
 
 #[cfg(test)]

@@ -103,6 +103,8 @@ pub mod session_retention;
 pub mod session_env;
 /// #EXP-2231: teammates' sessions in a shared device's sandbox.
 pub mod session_sandbox;
+/// #EXP-2231: the git of a device sandbox's paths, in a git-only space.
+pub mod git_space;
 pub mod session_manifest;
 pub mod session_teardown;
 pub mod settings;

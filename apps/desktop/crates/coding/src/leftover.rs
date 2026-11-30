@@ -512,6 +512,13 @@ pub fn remove_worktree(clone: &Path, worktree: &Path, op: &str, verified: &Verif
     if let Err(err) = remove_contents(worktree) {
         return Err(restore(err.to_string()));
     }
+    // #EXP-2231: a sandbox's worktree is its git space's mount point, which
+    // no git inside can delete: it goes here (a link is never followed),
+    // then its registration through a prune in the space.
+    if terminal::process::sandbox_root_of(worktree).is_some() {
+        remove_tree(&worktree.join(".git")).and_then(|()| remove_tree(worktree)).map_err(|err| GitError { op: op.to_string(), detail: err.to_string() })?;
+        return run_git(Some(clone), &["worktree", "prune"], None, op).map(|_| ());
+    }
     let path = worktree.to_string_lossy().into_owned();
     if let Err(err) = run_git(
         Some(clone),

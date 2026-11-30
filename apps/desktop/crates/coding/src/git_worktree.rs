@@ -897,8 +897,12 @@ fn adopt_origin_branch(clone: &Path, branch: &str, url: &TokenUrl) -> bool {
 /// `worktree add` just wrote the file, and a hand-made non-worktree dir
 /// no-ops via the failed open (`write(true)` never truncates).
 fn refresh_worktree_stamp(worktree: &Path) {
-    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(worktree.join(".git")) {
-        let _ = file.set_modified(std::time::SystemTime::now());
+    let link = worktree.join(".git");
+    // #EXP-2231: the link file itself, never what a planted link names.
+    if std::fs::symlink_metadata(&link).is_ok_and(|meta| meta.is_file()) {
+        if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&link) {
+            let _ = file.set_modified(std::time::SystemTime::now());
+        }
     }
 }
 
@@ -1011,8 +1015,22 @@ pub fn ensure_local_excludes(clone: &Path, entries: &[&str]) -> std::io::Result<
 fn append_local_excludes(git_dir: &Path, entries: &[&str]) -> std::io::Result<()> {
     let info_dir = git_dir.join("info");
     std::fs::create_dir_all(&info_dir)?;
+    // #EXP-2231: a sandbox's git dir is a teammate's to write: never a link
+    // out of it, never a file through one.
+    let sandboxed = terminal::process::sandbox_root_of(git_dir).is_some();
+    if sandboxed && crate::git_space::confine(git_dir, info_dir.clone()).is_none() {
+        return Err(std::io::Error::other("the git dir's info/ leads out of the sandbox"));
+    }
     let exclude = info_dir.join("exclude");
-    let current = std::fs::read_to_string(&exclude).unwrap_or_default();
+    let current = if sandboxed {
+        match crate::git_space::read_file(&exclude) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(err) => return Err(err),
+        }
+    } else {
+        std::fs::read_to_string(&exclude).unwrap_or_default()
+    };
     let existing: std::collections::HashSet<&str> =
         current.lines().map(str::trim).collect();
     let mut additions = String::new();
@@ -1030,6 +1048,9 @@ fn append_local_excludes(git_dir: &Path, entries: &[&str]) -> std::io::Result<()
         content.push('\n');
     }
     content.push_str(&additions);
+    if sandboxed {
+        return crate::git_space::write_file(&exclude, content.as_bytes());
+    }
     std::fs::write(&exclude, content)
 }
 
@@ -1078,6 +1099,11 @@ pub fn ensure_ignored(cwd: &Path, entries: &[&str]) -> Result<(), GitError> {
     } else {
         toplevel.join(common_raw)
     };
+    // #EXP-2231: a sandboxed worktree's git dir is written only inside it.
+    let common = crate::git_space::confine(cwd, common).ok_or_else(|| GitError {
+        op: "write .git/info/exclude".to_string(),
+        detail: "the git dir lies outside the sandbox".to_string(),
+    })?;
     append_local_excludes(&common, entries).map_err(|e| GitError {
         op: "write .git/info/exclude".to_string(),
         detail: e.to_string(),
@@ -1252,21 +1278,20 @@ pub(crate) fn git_output(
     // progress is what keeps an idle deadline from killing a slow transfer.
     let progress = bound.and_then(|_| with_progress(args));
     // EXP-419: hidden on Windows — a visible conhost would flash per git op.
-    let mut command = terminal::process::background_command("git");
-    command.args(progress.as_deref().unwrap_or(args));
-    command.env("GIT_TERMINAL_PROMPT", "0");
+    // #EXP-2231: a device sandbox's path runs in its git space.
+    let mut git = terminal::process::Git::new().args(progress.as_deref().unwrap_or(args)).env("GIT_TERMINAL_PROMPT", "0");
     if progress.is_some() {
         // git-lfs prints no progress on a piped stderr either, so a long LFS
         // upload/download read as idle and was killed; its meter lines
         // (`Uploading LFS objects:  50% (1/2), …`) strip like git's.
-        command.env("GIT_LFS_FORCE_PROGRESS", "1");
+        git = git.env("GIT_LFS_FORCE_PROGRESS", "1");
     }
     // C-locale messages: error-text classification (and stable test
     // assertions) rely on git's English phrasing — localized git would
     // break them.
-    command.env("LC_ALL", "C");
+    git = git.env("LC_ALL", "C");
     if let Some(cwd) = cwd {
-        command.current_dir(cwd);
+        git = git.current_dir(cwd);
     }
     let spawn_error = |e: std::io::Error| GitError {
         op: op.to_string(),
@@ -1279,7 +1304,9 @@ pub(crate) fn git_output(
             }
         },
     };
+    let command = git.command().map_err(spawn_error)?;
     let Some(bound) = bound else {
+        let mut command = command;
         return command.output().map_err(spawn_error);
     };
     let started = std::time::SystemTime::now();
@@ -1672,6 +1699,12 @@ fn sweep_stale_git_files(
         }
     });
     let (Some(git_dir), Some(common_dir)) = (dirs.next(), dirs.next()) else {
+        return Vec::new();
+    };
+    // #EXP-2231: never a sandboxed git's pointer out of its sandbox.
+    let (Some(git_dir), Some(common_dir)) =
+        (crate::git_space::confine(cwd, git_dir), crate::git_space::confine(cwd, common_dir))
+    else {
         return Vec::new();
     };
     // Coarse filesystem timestamps: a lock taken in the op's first second

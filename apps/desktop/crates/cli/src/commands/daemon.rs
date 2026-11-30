@@ -448,6 +448,11 @@ fn run_daemon(args: &[String]) -> CommandResult {
         observability::connect(&ctx.account.instance_url, Some(&ctx.account.user_id));
     }
 
+    // #EXP-2231: before any git of this process: every git on a device
+    // sandbox's path (`<data>/sandbox/`) runs in a git-only space, startup's
+    // own (a teammate's last session may have planted the clone).
+    coding::git_space::install(&ctx.data_dir, &ctx.account.instance_url);
+
     // EXP-746: ONE registry decision for every end this process issues.
     // Installed before any session can launch (first caller wins,
     // process-wide).

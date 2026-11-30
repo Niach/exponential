@@ -76,6 +76,8 @@ pub struct Plan {
     pub cwd: PathBuf,
     /// More read-write dirs: the team clone's git dir, the team's caches.
     pub write: Vec<PathBuf>,
+    /// More read-only paths (a git space: the other worktrees' links).
+    pub read: Vec<PathBuf>,
     /// The team's cache dir (`cargo`, `target`, `bun`, `npm`, `pip`, `go`).
     pub cache: Option<PathBuf>,
     /// The caller's pairs (the login, the MCP key, the model picks).
@@ -202,7 +204,12 @@ pub fn spec(plan: &Plan) -> Result<Spec, String> {
     binds.extend(program_binds);
     binds.push(Bind { path: plan.cwd.clone(), write: true });
     for dir in &plan.write {
-        binds.push(Bind { path: dir.clone(), write: true });
+        if !binds.iter().any(|bind| bind.write && bind.path == *dir) {
+            binds.push(Bind { path: dir.clone(), write: true });
+        }
+    }
+    for path in &plan.read {
+        binds.push(Bind { path: path.clone(), write: false });
     }
     let mut env = base_env(plan);
     env.extend(plan.env.iter().cloned());
@@ -286,6 +293,7 @@ mod tests {
             host: home.join("host"),
             cwd: home.join("work"),
             write: vec![],
+            read: vec![],
             cache: Some(home.join("cache")),
             env: vec![("CARGO_HOME".into(), home.join(".cargo").display().to_string()), ("EXP_MCP_TOKEN".into(), "k".into())],
             instance: None,

@@ -118,6 +118,7 @@ mod linux {
                 host: self.team.join("sessions").join(SESSION),
                 cwd: self.worktree.clone(),
                 write: vec![self.team.join("repos/acme/web/.git"), self.team.join("cache")],
+                read: vec![],
                 cache: Some(self.team.join("cache")),
                 env: [
                     ("EXP_MCP_TOKEN", "the-sessions-mcp-key"),
