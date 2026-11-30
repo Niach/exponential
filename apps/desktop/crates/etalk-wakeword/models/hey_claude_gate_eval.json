@@ -1,0 +1,13 @@
+{
+  "aut": 0.005153494466621231,
+  "fpph": 0.39431408820952196,
+  "recall": 0.34441666666666665,
+  "accuracy": 0.6720988016421641,
+  "threshold": 0.5,
+  "optimal_threshold": 0.04,
+  "optimal_recall": 0.93575,
+  "optimal_fpph": 28.741115762827377,
+  "n_positive": 12000,
+  "n_negative": 41084,
+  "validation_hours": 22.82
+}

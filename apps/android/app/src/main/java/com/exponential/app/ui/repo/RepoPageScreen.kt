@@ -1,6 +1,14 @@
 package com.exponential.app.ui.repo
 
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.exponential.app.domain.CodeView
+import com.exponential.app.ui.components.LocalToaster
+import kotlinx.coroutines.launch
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.components.PinnedScaffold
 import androidx.compose.ui.semantics.semantics
@@ -155,15 +163,58 @@ fun RepoPageScreen(
     val ciJobs by viewModel.ciJobs.collectAsStateWithLifecycle()
     val ciPageInput by viewModel.ciPageInput.collectAsStateWithLifecycle()
     val runsTab by viewModel.runsTab.collectAsStateWithLifecycle()
+    val codeState by viewModel.code.state.collectAsStateWithLifecycle()
     FailedActionToast(failure, onShown = viewModel::clearFailure)
     var tab by rememberSaveable { mutableStateOf(viewModel.initialTab) }
+    // #EXP-2227: a param-less route lands on Code, or Pull requests once the
+    // refs say the repository has no commit (repoTab), until the person picks.
+    var picked by rememberSaveable { mutableStateOf(false) }
+    val hasCommits = if (codeState.refsLoaded) CodeView.codeHasCommits(codeState.refs) else null
+    LaunchedEffect(hasCommits) {
+        if (!picked) tab = RepoPage.repoTab(viewModel.tabParam, hasCommits)
+    }
+    LaunchedEffect(tab, codeState.refsLoaded) {
+        if (tab == RepoPage.TAB_COMMITS) viewModel.code.ensureCommits()
+    }
     val repo = state.repo
+    val toaster = LocalToaster.current
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val teamSlug by viewModel.teamSlug.collectAsStateWithLifecycle()
+    val codeRepo = remember(repo, teamSlug) { repo?.let { CodeView.Repo(it.fullName, viewModel.cloneUrl(it, teamSlug)) } }
+    val media = remember(repo) { codeMediaOptions(viewModel.serverOrigin(), viewModel.serverToken()) }
+    // The Code tab's screen (code-view.json): `tabs` false = a pushed page
+    // titled `screen.title` whose back is the page under it.
+    val codeScreen = if (tab == RepoPage.TAB_CODE && codeRepo != null) {
+        val nowIso = remember(codeState) { Instant.now().toString() }
+        remember(codeState, codeRepo, nowIso) { CodeView.codeViewScreen(viewModel.code.input(codeRepo, nowIso)) }
+    } else {
+        null
+    }
+    val pushed = codeScreen != null && !codeScreen.tabs
+    val back: () -> Unit = if (pushed) { { viewModel.code.pop() } } else onBack
+    BackHandler(enabled = tab == RepoPage.TAB_CODE && codeState.stack.size > 1) { viewModel.code.pop() }
+    fun perform(effect: CodeEffect?) {
+        when (effect) {
+            null -> Unit
+            is CodeEffect.Copy -> {
+                clipboard.setText(AnnotatedString(effect.text))
+                toaster.success(effect.toast)
+            }
+            is CodeEffect.Tab -> {
+                picked = true
+                tab = effect.id
+            }
+            is CodeEffect.Raw, is CodeEffect.Download -> scope.launch { viewModel.transferCode(context, effect) }
+        }
+    }
 
     PinnedScaffold(
         topBar = {
             PageHeader(
-                title = repo?.fullName.orEmpty(),
-                onBack = onBack,
+                title = if (pushed) codeScreen!!.title else repo?.fullName.orEmpty(),
+                onBack = back,
                 modifier = Modifier.statusBarsPadding(),
             )
         },
@@ -177,13 +228,23 @@ fun RepoPageScreen(
                 .testTag(REPO_PAGE_TEST_ID),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            GlassSegmentedControl(
-                options = RepoPage.TABS.map { it.id },
-                selected = tab,
-                label = { id -> RepoPage.TABS.firstOrNull { it.id == id }?.label ?: id },
-                onSelect = { tab = it },
-                testTag = { id -> "repo-tab-$id" },
-            )
+            // #EXP-2227: six tabs; on phones the strip scrolls sideways. A
+            // pushed Code page (a folder, a file, Go to file) has none.
+            if (!pushed) {
+                Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    GlassSegmentedControl(
+                        options = RepoPage.TABS.map { it.id },
+                        selected = tab,
+                        label = { id -> RepoPage.TABS.firstOrNull { it.id == id }?.label ?: id },
+                        onSelect = {
+                            picked = true
+                            tab = it
+                        },
+                        testTag = { id -> "repo-tab-$id" },
+                        hug = true,
+                    )
+                }
+            }
             when {
                 !state.loaded -> SkeletonRows(rowHeight = 52.dp)
                 repo == null -> EmptyState(
@@ -191,6 +252,27 @@ fun RepoPageScreen(
                     icon = ExpIcons.settingsRepositories,
                     size = EmptyStateSize.List,
                 )
+                tab == RepoPage.TAB_CODE && codeScreen != null -> {
+                    val route = viewModel.code.route()
+                    RepoCodeSurface(
+                        surfaceId = "repo-code-${route.kind}-${route.ref}-${route.path}",
+                        tree = codeScreen.tree,
+                        mediaOptions = media,
+                        testTag = "repo-code",
+                    ) { name, ctx, payload ->
+                        perform(viewModel.code.onCodeEvent(name, ctx, payload, codeRepo!!.cloneUrl))
+                    }
+                }
+                tab == RepoPage.TAB_COMMITS && codeRepo != null -> {
+                    val offset = remember { utcOffsetMinutes(System.currentTimeMillis()) }
+                    val tree = remember(codeState, codeRepo, offset) { CodeView.codeCommitsTree(viewModel.code.commitsInput(codeRepo, offset)) }
+                    RepoCodeSurface(
+                        surfaceId = "repo-commits",
+                        tree = tree,
+                        mediaOptions = media,
+                        testTag = "repo-commits",
+                    ) { name, ctx, payload -> perform(viewModel.code.onCommitsEvent(name, ctx, payload)) }
+                }
                 tab == RepoPage.TAB_PULLS -> PullsTab(prs)
                 tab == RepoPage.TAB_RUNS -> {
                     val input = ciPageInput

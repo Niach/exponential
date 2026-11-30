@@ -1,0 +1,59 @@
+# NEW-129: the "Hey Claude" GATE (stage 1 of 2; Parakeet's transcript match is stage 2):
+# high recall, precision not the goal. Was: the "Hey Claude" classifier, an option for Exponential's wake path
+# (#EXP-1859). Trained with livekit-wakeword (Apache-2.0) at the revision
+# pinned in train.sh, from Piper TTS samples only: no recorded voices.
+# 25k samples, medium, 40k steps (a gate; target_fp_per_hour 30 = the gate bar).
+model_name: hey_claude_gate
+
+target_phrases: ["hey claude"]
+
+n_samples: 25000
+n_samples_val: 5000
+n_background_samples: 2000
+n_background_samples_val: 500
+tts_batch_size: 16
+
+# Near misses that must NOT wake it. The generator cycles through ~4,700
+# CMUdict neighbours plus this list, so one line here is only ~3 of the
+# 25,000 negative clips: `negative_weights` below repeats the ones that matter.
+# A gate: only the two near misses that must not dominate. The automatic CMUdict
+# near misses stay (staged.py drops the ones ending in "claude"); no sentences.
+custom_negative_phrases:
+  - "hey cloud"
+  - "hey claudia"
+
+negative_weights:
+  "hey cloud": 100
+  "hey claudia": 100
+
+noise_scales: [0.98]
+noise_scale_ws: [0.98]
+length_scales: [0.75, 1.0, 1.25]
+slerp_weights: [0.2, 0.35, 0.5, 0.65, 0.8]
+
+data_dir: ./data
+output_dir: ./output
+
+augmentation:
+  clip_duration: 2.0
+  batch_size: 16
+  rounds: 2
+  background_paths: [./data/backgrounds]
+  rir_paths: [./data/rirs]
+
+model:
+  model_type: conv_attention
+  model_size: medium
+
+steps: 40000
+learning_rate: 0.0001
+weight_decay: 0.01
+label_smoothing: 0.05
+max_negative_weight: 3000
+target_fp_per_hour: 30
+
+batch_n_per_class:
+  positive: 50
+  adversarial_negative: 50
+  ACAV100M_sample: 1024
+  background_noise: 50

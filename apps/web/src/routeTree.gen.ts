@@ -198,7 +198,12 @@ import { Route as TTeamSlugSettingsSkillsSkillIdRouteImport } from './routes/t/$
 import { Route as TTeamSlugSettingsSkillsNewRouteImport } from './routes/t/$teamSlug/settings/skills/new'
 import { Route as ApiReposRepositoryIdRawRefSplatRouteImport } from './routes/api/repos/$repositoryId/raw/$ref/$'
 import { Route as TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRouteImport } from './routes/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
+import { Route as TTeamSlugReposNameBlameSplatRouteImport } from './routes/t/$teamSlug/repos/$name_.blame.$'
+import { Route as TTeamSlugReposNameBlobSplatRouteImport } from './routes/t/$teamSlug/repos/$name_.blob.$'
+import { Route as TTeamSlugReposNameCommitsSplatRouteImport } from './routes/t/$teamSlug/repos/$name_.commits.$'
+import { Route as TTeamSlugReposNameFindSplatRouteImport } from './routes/t/$teamSlug/repos/$name_.find.$'
 import { Route as TTeamSlugReposNamePullsNumberRouteImport } from './routes/t/$teamSlug/repos/$name_.pulls.$number'
+import { Route as TTeamSlugReposNameTreeSplatRouteImport } from './routes/t/$teamSlug/repos/$name_.tree.$'
 import { Route as TTeamSlugSessionsSessionIdPlanMessageIdRouteImport } from './routes/t/$teamSlug/sessions/$sessionId_.plan.$messageId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -1201,10 +1206,40 @@ const TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute =
     path: '/boards/$boardSlug/issues/$issueIdentifier',
     getParentRoute: () => TTeamSlugRouteRoute,
   } as any)
+const TTeamSlugReposNameBlameSplatRoute =
+  TTeamSlugReposNameBlameSplatRouteImport.update({
+    id: '/repos/$name_/blame/$',
+    path: '/repos/$name/blame/$',
+    getParentRoute: () => TTeamSlugRouteRoute,
+  } as any)
+const TTeamSlugReposNameBlobSplatRoute =
+  TTeamSlugReposNameBlobSplatRouteImport.update({
+    id: '/repos/$name_/blob/$',
+    path: '/repos/$name/blob/$',
+    getParentRoute: () => TTeamSlugRouteRoute,
+  } as any)
+const TTeamSlugReposNameCommitsSplatRoute =
+  TTeamSlugReposNameCommitsSplatRouteImport.update({
+    id: '/repos/$name_/commits/$',
+    path: '/repos/$name/commits/$',
+    getParentRoute: () => TTeamSlugRouteRoute,
+  } as any)
+const TTeamSlugReposNameFindSplatRoute =
+  TTeamSlugReposNameFindSplatRouteImport.update({
+    id: '/repos/$name_/find/$',
+    path: '/repos/$name/find/$',
+    getParentRoute: () => TTeamSlugRouteRoute,
+  } as any)
 const TTeamSlugReposNamePullsNumberRoute =
   TTeamSlugReposNamePullsNumberRouteImport.update({
     id: '/repos/$name_/pulls/$number',
     path: '/repos/$name/pulls/$number',
+    getParentRoute: () => TTeamSlugRouteRoute,
+  } as any)
+const TTeamSlugReposNameTreeSplatRoute =
+  TTeamSlugReposNameTreeSplatRouteImport.update({
+    id: '/repos/$name_/tree/$',
+    path: '/repos/$name/tree/$',
     getParentRoute: () => TTeamSlugRouteRoute,
   } as any)
 const TTeamSlugSessionsSessionIdPlanMessageIdRoute =
@@ -1402,7 +1437,12 @@ export interface FileRoutesByFullPath {
   '/t/$teamSlug/settings/skills/': typeof TTeamSlugSettingsSkillsIndexRoute
   '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
+  '/t/$teamSlug/repos/$name/blame/$': typeof TTeamSlugReposNameBlameSplatRoute
+  '/t/$teamSlug/repos/$name/blob/$': typeof TTeamSlugReposNameBlobSplatRoute
+  '/t/$teamSlug/repos/$name/commits/$': typeof TTeamSlugReposNameCommitsSplatRoute
+  '/t/$teamSlug/repos/$name/find/$': typeof TTeamSlugReposNameFindSplatRoute
   '/t/$teamSlug/repos/$name/pulls/$number': typeof TTeamSlugReposNamePullsNumberRoute
+  '/t/$teamSlug/repos/$name/tree/$': typeof TTeamSlugReposNameTreeSplatRoute
   '/t/$teamSlug/sessions/$sessionId/plan/$messageId': typeof TTeamSlugSessionsSessionIdPlanMessageIdRoute
 }
 export interface FileRoutesByTo {
@@ -1589,7 +1629,12 @@ export interface FileRoutesByTo {
   '/t/$teamSlug/settings/skills': typeof TTeamSlugSettingsSkillsIndexRoute
   '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
+  '/t/$teamSlug/repos/$name/blame/$': typeof TTeamSlugReposNameBlameSplatRoute
+  '/t/$teamSlug/repos/$name/blob/$': typeof TTeamSlugReposNameBlobSplatRoute
+  '/t/$teamSlug/repos/$name/commits/$': typeof TTeamSlugReposNameCommitsSplatRoute
+  '/t/$teamSlug/repos/$name/find/$': typeof TTeamSlugReposNameFindSplatRoute
   '/t/$teamSlug/repos/$name/pulls/$number': typeof TTeamSlugReposNamePullsNumberRoute
+  '/t/$teamSlug/repos/$name/tree/$': typeof TTeamSlugReposNameTreeSplatRoute
   '/t/$teamSlug/sessions/$sessionId/plan/$messageId': typeof TTeamSlugSessionsSessionIdPlanMessageIdRoute
 }
 export interface FileRoutesById {
@@ -1783,7 +1828,12 @@ export interface FileRoutesById {
   '/t/$teamSlug/settings/skills/': typeof TTeamSlugSettingsSkillsIndexRoute
   '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
+  '/t/$teamSlug/repos/$name_/blame/$': typeof TTeamSlugReposNameBlameSplatRoute
+  '/t/$teamSlug/repos/$name_/blob/$': typeof TTeamSlugReposNameBlobSplatRoute
+  '/t/$teamSlug/repos/$name_/commits/$': typeof TTeamSlugReposNameCommitsSplatRoute
+  '/t/$teamSlug/repos/$name_/find/$': typeof TTeamSlugReposNameFindSplatRoute
   '/t/$teamSlug/repos/$name_/pulls/$number': typeof TTeamSlugReposNamePullsNumberRoute
+  '/t/$teamSlug/repos/$name_/tree/$': typeof TTeamSlugReposNameTreeSplatRoute
   '/t/$teamSlug/sessions/$sessionId_/plan/$messageId': typeof TTeamSlugSessionsSessionIdPlanMessageIdRoute
 }
 export interface FileRouteTypes {
@@ -1976,7 +2026,12 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/skills/'
     | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
+    | '/t/$teamSlug/repos/$name/blame/$'
+    | '/t/$teamSlug/repos/$name/blob/$'
+    | '/t/$teamSlug/repos/$name/commits/$'
+    | '/t/$teamSlug/repos/$name/find/$'
     | '/t/$teamSlug/repos/$name/pulls/$number'
+    | '/t/$teamSlug/repos/$name/tree/$'
     | '/t/$teamSlug/sessions/$sessionId/plan/$messageId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -2163,7 +2218,12 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/skills'
     | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
+    | '/t/$teamSlug/repos/$name/blame/$'
+    | '/t/$teamSlug/repos/$name/blob/$'
+    | '/t/$teamSlug/repos/$name/commits/$'
+    | '/t/$teamSlug/repos/$name/find/$'
     | '/t/$teamSlug/repos/$name/pulls/$number'
+    | '/t/$teamSlug/repos/$name/tree/$'
     | '/t/$teamSlug/sessions/$sessionId/plan/$messageId'
   id:
     | '__root__'
@@ -2356,7 +2416,12 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/skills/'
     | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
+    | '/t/$teamSlug/repos/$name_/blame/$'
+    | '/t/$teamSlug/repos/$name_/blob/$'
+    | '/t/$teamSlug/repos/$name_/commits/$'
+    | '/t/$teamSlug/repos/$name_/find/$'
     | '/t/$teamSlug/repos/$name_/pulls/$number'
+    | '/t/$teamSlug/repos/$name_/tree/$'
     | '/t/$teamSlug/sessions/$sessionId_/plan/$messageId'
   fileRoutesById: FileRoutesById
 }
@@ -3792,11 +3857,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRouteImport
       parentRoute: typeof TTeamSlugRouteRoute
     }
+    '/t/$teamSlug/repos/$name_/blame/$': {
+      id: '/t/$teamSlug/repos/$name_/blame/$'
+      path: '/repos/$name/blame/$'
+      fullPath: '/t/$teamSlug/repos/$name/blame/$'
+      preLoaderRoute: typeof TTeamSlugReposNameBlameSplatRouteImport
+      parentRoute: typeof TTeamSlugRouteRoute
+    }
+    '/t/$teamSlug/repos/$name_/blob/$': {
+      id: '/t/$teamSlug/repos/$name_/blob/$'
+      path: '/repos/$name/blob/$'
+      fullPath: '/t/$teamSlug/repos/$name/blob/$'
+      preLoaderRoute: typeof TTeamSlugReposNameBlobSplatRouteImport
+      parentRoute: typeof TTeamSlugRouteRoute
+    }
+    '/t/$teamSlug/repos/$name_/commits/$': {
+      id: '/t/$teamSlug/repos/$name_/commits/$'
+      path: '/repos/$name/commits/$'
+      fullPath: '/t/$teamSlug/repos/$name/commits/$'
+      preLoaderRoute: typeof TTeamSlugReposNameCommitsSplatRouteImport
+      parentRoute: typeof TTeamSlugRouteRoute
+    }
+    '/t/$teamSlug/repos/$name_/find/$': {
+      id: '/t/$teamSlug/repos/$name_/find/$'
+      path: '/repos/$name/find/$'
+      fullPath: '/t/$teamSlug/repos/$name/find/$'
+      preLoaderRoute: typeof TTeamSlugReposNameFindSplatRouteImport
+      parentRoute: typeof TTeamSlugRouteRoute
+    }
     '/t/$teamSlug/repos/$name_/pulls/$number': {
       id: '/t/$teamSlug/repos/$name_/pulls/$number'
       path: '/repos/$name/pulls/$number'
       fullPath: '/t/$teamSlug/repos/$name/pulls/$number'
       preLoaderRoute: typeof TTeamSlugReposNamePullsNumberRouteImport
+      parentRoute: typeof TTeamSlugRouteRoute
+    }
+    '/t/$teamSlug/repos/$name_/tree/$': {
+      id: '/t/$teamSlug/repos/$name_/tree/$'
+      path: '/repos/$name/tree/$'
+      fullPath: '/t/$teamSlug/repos/$name/tree/$'
+      preLoaderRoute: typeof TTeamSlugReposNameTreeSplatRouteImport
       parentRoute: typeof TTeamSlugRouteRoute
     }
     '/t/$teamSlug/sessions/$sessionId_/plan/$messageId': {
@@ -4018,7 +4118,12 @@ interface TTeamSlugRouteRouteChildren {
   TTeamSlugInboxIndexRoute: typeof TTeamSlugInboxIndexRoute
   TTeamSlugBoardsBoardSlugIndexRoute: typeof TTeamSlugBoardsBoardSlugIndexRoute
   TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute: typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
+  TTeamSlugReposNameBlameSplatRoute: typeof TTeamSlugReposNameBlameSplatRoute
+  TTeamSlugReposNameBlobSplatRoute: typeof TTeamSlugReposNameBlobSplatRoute
+  TTeamSlugReposNameCommitsSplatRoute: typeof TTeamSlugReposNameCommitsSplatRoute
+  TTeamSlugReposNameFindSplatRoute: typeof TTeamSlugReposNameFindSplatRoute
   TTeamSlugReposNamePullsNumberRoute: typeof TTeamSlugReposNamePullsNumberRoute
+  TTeamSlugReposNameTreeSplatRoute: typeof TTeamSlugReposNameTreeSplatRoute
   TTeamSlugSessionsSessionIdPlanMessageIdRoute: typeof TTeamSlugSessionsSessionIdPlanMessageIdRoute
 }
 
@@ -4048,7 +4153,12 @@ const TTeamSlugRouteRouteChildren: TTeamSlugRouteRouteChildren = {
   TTeamSlugBoardsBoardSlugIndexRoute: TTeamSlugBoardsBoardSlugIndexRoute,
   TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute:
     TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute,
+  TTeamSlugReposNameBlameSplatRoute: TTeamSlugReposNameBlameSplatRoute,
+  TTeamSlugReposNameBlobSplatRoute: TTeamSlugReposNameBlobSplatRoute,
+  TTeamSlugReposNameCommitsSplatRoute: TTeamSlugReposNameCommitsSplatRoute,
+  TTeamSlugReposNameFindSplatRoute: TTeamSlugReposNameFindSplatRoute,
   TTeamSlugReposNamePullsNumberRoute: TTeamSlugReposNamePullsNumberRoute,
+  TTeamSlugReposNameTreeSplatRoute: TTeamSlugReposNameTreeSplatRoute,
   TTeamSlugSessionsSessionIdPlanMessageIdRoute:
     TTeamSlugSessionsSessionIdPlanMessageIdRoute,
 }

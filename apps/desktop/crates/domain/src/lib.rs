@@ -221,6 +221,7 @@ pub mod placeholder_status;
 pub mod pr_checks;
 // #EXP-1804: the CI run page and a device's CI runner section, fixture-locked ×4.
 pub mod ci_page;
+pub mod code_view;
 pub mod ci_run;
 pub mod pr_graph;
 pub mod pr_stack;

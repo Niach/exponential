@@ -772,6 +772,10 @@ fn wake_detector<H: Hearing>(hearing: &mut H, listeners: &[Listener]) -> (WakeSc
     for (index, listener) in listeners.iter().enumerate() {
         if let Some(model) = hearing.wake_model(&listener.phrase) {
             detector.models.push((index, model));
+            // #NEW-129: a gate's detections are checked by the transcriber.
+            if etalk_wakeword::models::model_for(&listener.phrase).is_some_and(|model| model.verify) {
+                detector.verify.push(index);
+            }
         }
     }
     let matched = listeners.iter().enumerate().filter(|(index, _)| !detector.models.iter().any(|(modelled, _)| modelled == index));

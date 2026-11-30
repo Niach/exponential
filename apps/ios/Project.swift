@@ -247,6 +247,8 @@ let shareExtensionSources: SourceFilesList = [
     "ExpCore/Sources/API/SessionKeysApi.swift",
     "ExpCore/Sources/API/InstallsApi.swift",
     "ExpCore/Sources/API/RepositoriesApi.swift",
+    // #EXP-2227: the code reads' wire types (RepositoriesApi's code reads).
+    "ExpCore/Sources/Domain/CodeTypes.swift",
     "ExpCore/Sources/Sealed/SealedContent.swift",
     "ExpCore/Sources/Sealed/SealedKeyRing.swift",
     "ExpCore/Sources/Sealed/TreeKeyHolder.swift",

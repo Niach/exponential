@@ -4,7 +4,8 @@
 //!   cargo run --release -p etalk-engine --example wake_listen -- <data-dir> idle
 //!       [--phrase "Hey spezl"] [--seconds 120] [--settle 15] [--rate 48000] [--chunk-ms 10] [room.wav]
 //!   cargo run --release -p etalk-engine --example wake_listen -- <data-dir> clips
-//!       [--phrase "Hey spezl"] [--classifier <file.onnx> --threshold 0.5] [--lead 4] <clip.wav | dir>...
+//!       [--phrase "Hey spezl"] [--classifier <file.onnx> --threshold 0.5] [--lead 4]
+//!       [--verify] [--language en] <clip.wav | dir>...
 //!
 //! `idle`: the worker's own listening thread (`etalk_engine::listener`, the
 //! real engines) hears a room for `--seconds`, in real time, from a stand-in
@@ -22,7 +23,10 @@
 //! 20 ms captures as fast as it decodes: where each clip wakes (samples from
 //! its start). `--classifier` scores with another classifier than the
 //! phrase's own (the tests' `hey_livekit.onnx`). Clips under a directory
-//! named `positives` should wake, every other clip should not.
+//! named `positives` should wake, every other clip should not. `--verify`
+//! (#NEW-129): a detection is a candidate the transcriber checks
+//! (`SetDetector::verify`); `candidates` = what each candidate's window was
+//! heard as.
 //!
 //! Prints one JSON line.
 //!
@@ -242,7 +246,26 @@ fn wavs(path: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn clips(data_dir: PathBuf, phrase: String, classifier: Option<(PathBuf, f32)>, lead: usize, inputs: &[String]) {
+/// #NEW-129: the transcriber a `--verify` scan checks its candidates with,
+/// counting them and keeping what each heard.
+struct Counted<'a> {
+    inner: &'a mut Engines,
+    heard: Vec<String>,
+}
+
+impl etalk_engine::listen::Transcriber for Counted<'_> {
+    fn transcribe(&mut self, pcm: &[f32], language: &str) -> Result<String, String> {
+        let text = self.inner.transcribe(pcm, language)?;
+        self.heard.push(text.clone());
+        Ok(text)
+    }
+    fn partials(&self) -> bool {
+        false
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn clips(data_dir: PathBuf, phrase: String, classifier: Option<(PathBuf, f32)>, lead: usize, inputs: &[String], verify: bool, language: String) {
     Engines::download(&data_dir, |_, _| {}).expect("download");
     let mut engines = Engines::load(&data_dir, false).expect("load");
     let mut models = etalk_engine::wake_model::WakeModels::default();
@@ -271,16 +294,20 @@ fn clips(data_dir: PathBuf, phrase: String, classifier: Option<(PathBuf, f32)>, 
     inputs.iter().for_each(|input| wavs(Path::new(input), &mut paths));
     let quiet = room(RATE, lead.max(1));
     let (mut results, mut accepted, mut positives, mut false_accepts) = (Vec::new(), 0, 0, 0);
+    let (mut audio_seconds, mut candidates) = (0.0f64, 0usize);
     for path in &paths {
         let clip = read_wav(&std::fs::read(path).expect("read")).expect("a WAV");
         let audio = [&quiet[..lead * RATE], clip.as_slice(), &quiet[..RATE * 2]].concat();
         let mut vad = engines.vad().expect("vad");
         let mut scanner = WakeScanner::for_model();
         let mut model = SetDetector::model(0, detector());
-        let listeners = [Listener::new("", phrase.as_str(), "en")];
+        model.verify = if verify { vec![0] } else { Vec::new() };
+        let listeners = [Listener::new("", phrase.as_str(), language.as_str())];
         let mut wakes = Vec::new();
+        let mut counted = Counted { inner: &mut engines, heard: Vec::new() };
+        audio_seconds += audio.len() as f64 / RATE as f64;
         for (index, chunk) in audio.chunks(RATE / 50).enumerate() {
-            if scan(&mut scanner, &mut model, &mut vad, &mut engines, chunk, &listeners, false).expect("scan").is_some() {
+            if scan(&mut scanner, &mut model, &mut vad, &mut counted, chunk, &listeners, false).expect("scan").is_some() {
                 wakes.push((index + 1) * (RATE / 50) - lead * RATE);
             }
         }
@@ -288,7 +315,8 @@ fn clips(data_dir: PathBuf, phrase: String, classifier: Option<(PathBuf, f32)>, 
         positives += usize::from(positive);
         accepted += usize::from(positive && !wakes.is_empty());
         false_accepts += if positive { 0 } else { wakes.len() };
-        results.push(serde_json::json!({ "clip": path.display().to_string(), "positive": positive, "wakes": wakes }));
+        candidates += counted.heard.len();
+        results.push(serde_json::json!({ "clip": path.display().to_string(), "positive": positive, "wakes": wakes, "candidates": counted.heard }));
     }
     println!(
         "{}",
@@ -300,6 +328,9 @@ fn clips(data_dir: PathBuf, phrase: String, classifier: Option<(PathBuf, f32)>, 
             "accepted": accepted,
             "negatives": paths.len() - positives,
             "falseAccepts": false_accepts,
+            "verify": verify,
+            "candidates": candidates,
+            "audioSeconds": audio_seconds,
             "results": results,
         })
     );
@@ -321,11 +352,14 @@ fn main() {
     let lead = number(flag("--lead"), 4);
     let threshold: f32 = flag("--threshold").and_then(|value| value.parse().ok()).unwrap_or(etalk_wakeword::models::THRESHOLD);
     let classifier = flag("--classifier").map(|path| (PathBuf::from(path), threshold));
+    let language = flag("--language").unwrap_or_else(|| "en".into());
+    let verify = args.iter().any(|arg| arg == "--verify");
+    args.retain(|arg| arg != "--verify");
     match args.as_slice() {
         [data_dir, mode, rest @ ..] if mode == "idle" && rest.len() <= 1 => {
             idle(PathBuf::from(data_dir), phrase, seconds, settle, rate, chunk_ms, rest.first().map(PathBuf::from))
         }
-        [data_dir, mode, inputs @ ..] if mode == "clips" && !inputs.is_empty() => clips(PathBuf::from(data_dir), phrase, classifier, lead, inputs),
+        [data_dir, mode, inputs @ ..] if mode == "clips" && !inputs.is_empty() => clips(PathBuf::from(data_dir), phrase, classifier, lead, inputs, verify, language),
         _ => {
             eprintln!("usage: wake_listen <data-dir> idle [--phrase P] [--seconds N] [--settle N] [--rate 48000] [--chunk-ms 10] [room.wav]");
             eprintln!("       wake_listen <data-dir> clips [--phrase P] [--classifier F --threshold T] [--lead N] <clip.wav | dir>...");

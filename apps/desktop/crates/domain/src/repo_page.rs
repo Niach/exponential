@@ -330,13 +330,19 @@ pub fn repo_checks_rollup(prs: &[RepoPr]) -> Option<&'static str> {
     }
 }
 
-/// The tab a route's `tab` param opens (unknown = `pulls`).
-pub fn repo_tab(param: Option<&str>) -> &'static str {
+/// The tab a route's `tab` param opens (`repoTab`, #EXP-2227): a known tab,
+/// else Code, except Pull requests when the repository has no commit
+/// (`has_commits` `None` = not known yet).
+pub fn repo_tab(param: Option<&str>, has_commits: Option<bool>) -> &'static str {
     match param {
+        Some("code") => "code",
+        Some("pulls") => "pulls",
+        Some("commits") => "commits",
         Some("runs") => "runs",
         Some("branches") => "branches",
         Some("settings") => "settings",
-        _ => "pulls",
+        _ if has_commits == Some(false) => "pulls",
+        _ => "code",
     }
 }
 
@@ -395,7 +401,11 @@ mod tests {
     #[test]
     fn the_spec_loads() {
         let ids: Vec<&str> = REPO_PAGE.tabs.iter().map(|tab| tab.id.as_str()).collect();
-        assert_eq!(ids, ["pulls", "runs", "branches", "settings"]);
+        assert_eq!(ids, ["code", "pulls", "commits", "runs", "branches", "settings"]);
+        // repo_tab knows every tab the fixture lists.
+        for id in &ids {
+            assert_eq!(repo_tab(Some(id), Some(true)), *id);
+        }
         assert_eq!(REPO_PAGE.copy.provider.label("ecode"), "Exponential");
         assert_eq!(REPO_PAGE.copy.new.title, "New repository");
         assert_eq!(REPO_PAGE.copy.checks.of("failure").map(|chip| chip.tone.as_str()), Some("red"));
@@ -442,7 +452,7 @@ mod tests {
         let cases = fixture["tabCases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
-            assert_eq!(repo_tab(case["param"].as_str()), case["expected"].as_str().unwrap(), "{}", case["param"]);
+            assert_eq!(repo_tab(case["param"].as_str(), case["hasCommits"].as_bool()), case["expected"].as_str().unwrap(), "{case}");
         }
     }
 

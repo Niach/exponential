@@ -4,6 +4,10 @@
 //! the repo's full name, no back) over a genUI document: the `Tabs{pill}` of
 //! `domain::repo_page::REPO_PAGE.tabs`:
 //!
+//! - Code (#EXP-2227, the default per `repo_tab`) and Commits:
+//!   `domain::code_view`'s trees (code-view.json) over the tRPC code reads,
+//!   the route state and its events in [`super::repo_code`]; keys `t` Go to
+//!   file, `y` the view at the commit sha, `b` Blame, Esc closes Go to file;
 //! - Pull requests: `Section{tree}` of `repo_pr_tree` rows over the synced
 //!   `pull_requests` (`Row{depth, identifier, title, subtitle}`, the checks
 //!   `Chip{dot}` and the merge-train pill as its trailing meta);
@@ -30,7 +34,7 @@
 
 use std::rc::Rc;
 
-use gpui::{div, App, AppContext as _, ClipboardItem, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window};
+use gpui::{div, App, AppContext as _, ClipboardItem, Entity, InteractiveElement as _, IntoElement, ParentElement, Render, Styled, Subscription, Window};
 use serde_json::{json, Value};
 use sync::Store;
 
@@ -50,7 +54,9 @@ use super::SettingsSection;
 
 /// The dev drive's prefix: `name:<name>` = the repo whose full name ends in
 /// `/<name>` (`EXP_DEV_SETTINGS=repo:<name>`; `repo:<name>:<tab>` opens
-/// that tab, the view-catalog's `repo-runs` / `repo-ci` drives).
+/// that tab, the view-catalog's `repo-runs` / `repo-ci` drives; #EXP-2227
+/// `repo:<name>:code`, `…:tree:<path>`, `…:blob:<path>`, `…:blame:<path>`,
+/// `…:find`, `…:commits[:<path>]` open the Code / Commits states).
 pub(crate) const BY_NAME: &str = "name:";
 
 /// What the page fetched (`None` = still loading).
@@ -105,6 +111,14 @@ pub struct RepoPage {
     /// #EXP-2171: drawn as its own work tab ([`RepoScreen`]), not inside
     /// Settings: back goes back, a removal lands on Home.
     screen: bool,
+    /// #EXP-2227: the Code + Commits tabs' route state and reads.
+    code: super::repo_code::CodeState,
+    /// The tab was asked for (a drive, a menu, a pick): the empty-repository
+    /// fallback to Pull requests (`repo_tab`) leaves it alone.
+    tab_explicit: bool,
+    /// #EXP-2227: the page's own focus, so the Code keys reach it with no
+    /// field focused (a click on the page that focused nothing takes it).
+    focus: gpui::FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -119,7 +133,7 @@ impl gpui::Global for RepoTabRequest {}
 
 /// Open repository `id`'s page on `tab` (repo-page.json `repoTab`).
 pub(crate) fn request_tab(id: &str, tab: &str, cx: &mut App) {
-    cx.set_global(RepoTabRequest(Some((id.to_string(), domain::repo_page::repo_tab(Some(tab))))));
+    cx.set_global(RepoTabRequest(Some((id.to_string(), domain::repo_page::repo_tab(Some(tab), None)))));
 }
 
 impl RepoPage {
@@ -137,9 +151,20 @@ impl RepoPage {
         let page = cx.weak_entity();
         let handle = window.window_handle();
         // `name:<name>:<tab>` (the dev drive) opens on that tab.
-        let (key, tab) = match key.strip_prefix(BY_NAME).and_then(|rest| rest.split_once(':')) {
-            Some((name, tab)) => (format!("{BY_NAME}{name}"), domain::repo_page::repo_tab(Some(tab))),
-            None => (key, domain::repo_page::repo_tab(None)),
+        // #EXP-2227: `name:<name>:blob:<path>` (…) opens a Code state.
+        let mut code = super::repo_code::CodeState::default();
+        let (key, tab, tab_explicit) = match key.strip_prefix(BY_NAME).and_then(|rest| rest.split_once(':')) {
+            Some((name, rest)) => {
+                let tab = match super::repo_code::CodeState::from_drive(rest) {
+                    Some((state, tab)) => {
+                        code = state;
+                        tab
+                    }
+                    None => domain::repo_page::repo_tab(Some(rest), None),
+                };
+                (format!("{BY_NAME}{name}"), tab, true)
+            }
+            None => (key, domain::repo_page::repo_tab(None, None), false),
         };
         let binding = cx.new(|_| {
             let mut binding = Binding::new(
@@ -170,6 +195,20 @@ impl RepoPage {
                     None
                 });
             }
+            // #EXP-2227: the Code + Commits trees' events, their whole context
+            // (+ the interaction: a Tree's `load` opens).
+            for name in domain::code_view::events::ALL {
+                let page = page.clone();
+                binding.on_action(name, move |_, event, cx| {
+                    let (event, page) = (event.clone(), page.clone());
+                    cx.defer(move |cx| {
+                        let _ = handle.update(cx, |_, window, cx| {
+                            let _ = page.update(cx, |page, cx| page.code_event(&event, window, cx));
+                        });
+                    });
+                    None
+                });
+            }
             // #EXP-2214: the Runs tab's CI events (the inner tab, Open log,
             // the queue's Merge now / Hold / Resume) carry their whole context.
             for name in [
@@ -193,8 +232,8 @@ impl RepoPage {
         });
         // #EXP-2169: the native tab switcher reads the bound tab.
         subscriptions.push(cx.observe(&binding, |_, _, cx| cx.notify()));
-        let view = mount_with("settings-repo", document(&Ink::of(cx), &json!({"phase": "loading"})), &binding, Rc::new(super::doc::ide_plugin()), true, window, cx);
-        Self { nav, key, fetched: Fetched::default(), started: false, built: None, shot: None, binding, view, screen: false, _subscriptions: subscriptions }
+        let view = mount_with("settings-repo", document(&Ink::of(cx), &json!({"phase": "loading"})), &binding, Rc::new(super::repo_code::RepoCodeHost::new(super::doc::ide_plugin(), cx)), true, window, cx);
+        Self { nav, key, fetched: Fetched::default(), started: false, built: None, shot: None, binding, view, screen: false, code, tab_explicit, focus: cx.focus_handle(), _subscriptions: subscriptions }
     }
 
     #[cfg(test)]
@@ -445,6 +484,7 @@ impl RepoPage {
             return;
         }
         cx.set_global(RepoTabRequest(None));
+        self.tab_explicit = true;
         self.binding.update(cx, |binding, cx| binding.update_state(|state| state["tab"] = json!(tab), cx));
     }
 
@@ -486,7 +526,8 @@ impl RepoPage {
                 cx.notify();
             }
             "tab" => {
-                let tab = domain::repo_page::repo_tab(value.as_deref());
+                self.tab_explicit = true;
+                let tab = domain::repo_page::repo_tab(value.as_deref(), self.code.refs().as_ref().and_then(|refs| domain::code_view::code_has_commits(Some(refs))));
                 self.binding.update(cx, |binding, cx| binding.update_state(|state| state["tab"] = json!(tab), cx));
             }
             "pr" => {
@@ -754,6 +795,200 @@ impl RepoPage {
         })
     }
 
+    /// #EXP-2227: the Code tab's repo (its full name and clone URL).
+    fn code_repo(&self, repo: &RepoRow) -> domain::code_view::CodeViewRepo {
+        let clone_url = self.clone_url().unwrap_or_else(|| domain::sidebar_tree::repository_clone_url(repo.provider(), &repo.full_name));
+        domain::code_view::CodeViewRepo { full_name: repo.full_name.clone(), clone_url }
+    }
+
+    /// #EXP-2227: the Code screen (`code_view_screen`, with its `tabs`) and
+    /// the Commits tree of the tab shown (`Null` for the others).
+    fn code_trees(&self, repo: &RepoRow, tab: &str, _cx: &App) -> (Value, Value) {
+        match tab {
+            "code" => {
+                // The blame ages read a minute-stable clock (no rebuild per frame).
+                let now_ms = self.now_ms() / 60_000 * 60_000;
+                let now = chrono::DateTime::from_timestamp_millis(now_ms).unwrap_or_default().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+                let screen = domain::code_view::code_view_screen(&self.code.input(self.code_repo(repo), &repo.default_branch, &now));
+                (json!({"tree": screen.tree, "tabs": screen.tabs, "title": screen.title}), Value::Null)
+            }
+            "commits" => {
+                let offset = i64::from(chrono::Local::now().offset().local_minus_utc() / 60);
+                (Value::Null, domain::code_view::code_commits_tree(&self.code.commits_input(self.code_repo(repo), &repo.default_branch, offset)))
+            }
+            _ => (Value::Null, Value::Null),
+        }
+    }
+
+    /// #EXP-2227: start the reads the Code / Commits tab needs now.
+    fn ensure_code(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.pinned() {
+            return;
+        }
+        let Some(repo) = self.repo().cloned() else { return };
+        let tab = self.binding.read(cx).state()["tab"].as_str().unwrap_or_default().to_string();
+        // An empty repository opens on Pull requests unless a tab was asked for.
+        if tab == "code" && !self.tab_explicit && domain::code_view::code_has_commits(self.code.refs().as_ref()) == Some(false) {
+            self.binding.update(cx, |binding, cx| binding.update_state(|state| state["tab"] = json!("pulls"), cx));
+            return;
+        }
+        let reads = self.code.reads(&repo.id, &repo.default_branch, &tab);
+        let missing = self.code.take_missing(reads);
+        if missing.is_empty() {
+            return;
+        }
+        for read in missing {
+            let Some(trpc) = queries::trpc_client(cx) else {
+                // Signed out: forget the marks, a later render retries.
+                self.code.forget(&read.key);
+                continue;
+            };
+            cx.spawn(async move |this, cx| {
+                let origin = trpc.base_url().to_string();
+                let (key, procedure, input) = (read.key, read.procedure, read.input);
+                let result = cx.background_executor().spawn(async move { api::repositories::code_read(&trpc, procedure, &input) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Err(err) = &result {
+                        crate::action_error::failed_action_err("load", "the code", err, cx);
+                    }
+                    this.code.answer(key, result.map_err(|err| err.user_message()), &origin);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// #EXP-2227: one Code / Commits tree event (code-view.json Events).
+    fn code_event(&mut self, event: &eui_gpui::host::ActionEvent, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let Some(repo) = self.repo().cloned() else { return };
+        let tab = self.binding.read(cx).state()["tab"].as_str().unwrap_or_default().to_string();
+        let mut context = event.context.clone();
+        if let Some(map) = context.as_object_mut() {
+            map.insert("event".into(), json!(event.event));
+            // A press carries its value in the context, a pick in the
+            // payload: the payload's `value` / `anchor` win (web `onAction`).
+            if let Some(Value::Object(payload)) = &event.payload {
+                for (key, value) in payload {
+                    if matches!(key.as_str(), "value" | "anchor") && value.is_string() {
+                        map.insert(key.clone(), value.clone());
+                    } else {
+                        map.entry(key.clone()).or_insert_with(|| value.clone());
+                    }
+                }
+            }
+        }
+        let clone_url = self.code_repo(&repo).clone_url;
+        let before = self.code.route.clone();
+        let effect = self.code.on_event(&event.name, &context, &tab, &repo.default_branch, &clone_url);
+        // The view moved (a pick, a row, a ref): the field that fired it goes
+        // away, so the page takes the keys back (`t`, `y`, `b`, Esc).
+        if self.code.route != before {
+            window.focus(&self.focus, cx);
+        }
+        self.run_code_effect(effect, &repo, window, cx);
+        cx.notify();
+    }
+
+    fn run_code_effect(&mut self, effect: super::repo_code::CodeEffect, repo: &RepoRow, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        use super::repo_code::CodeEffect;
+        match effect {
+            CodeEffect::None => {}
+            CodeEffect::Tab(tab) => {
+                self.tab_explicit = true;
+                self.binding.update(cx, |binding, cx| binding.update_state(|state| state["tab"] = json!(tab), cx));
+            }
+            CodeEffect::Copy(text, toast) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                crate::toast::success(domain::code_view::copy(toast), window, cx);
+            }
+            CodeEffect::Open(url) => {
+                if !self.pinned() {
+                    super::open_url(cx, url);
+                }
+            }
+            CodeEffect::CopyLink => {
+                if let Some(url) = self.code_link(repo, cx) {
+                    cx.write_to_clipboard(ClipboardItem::new_string(url));
+                    crate::toast::success(domain::code_view::copy("copiedLink"), window, cx);
+                }
+            }
+            CodeEffect::More => {
+                let (Some(read), Some(trpc)) = (self.code.next_page(&repo.id, &repo.default_branch), queries::trpc_client(cx)) else { return };
+                if self.pinned() {
+                    return;
+                }
+                self.code.loading_more = true;
+                cx.spawn(async move |this, cx| {
+                    let (key, input) = (read.key, read.input);
+                    let result = cx.background_executor().spawn(async move { api::repositories::code_read(&trpc, "log", &input) }).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if let Err(err) = &result {
+                            crate::action_error::failed_action_err("load", "more commits", err, cx);
+                        }
+                        this.code.answer_more(key, result.map_err(|err| err.user_message()));
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+
+    /// The web URL of the shown Code / Commits view
+    /// (`/t/<team>/repos/<slug>/<code_href>`).
+    fn code_link(&self, repo: &RepoRow, cx: &App) -> Option<String> {
+        let base = queries::active_account(cx)?.instance_url.trim_end_matches('/').to_string();
+        let collections = Store::try_global(cx)?.collections().clone();
+        let row = collections.repository(&repo.id, cx)?;
+        let team = collections.teams.read(cx).get(&row.team_id).and_then(|team| team.slug.clone())?;
+        let slug = row.slug.clone()?;
+        Some(format!("{base}/t/{team}/repos/{slug}/{}", self.code.link_href(&repo.default_branch)))
+    }
+
+    /// #EXP-2227 keys on the Code tab (never while a text field has focus):
+    /// `t` Go to file, `y` the view at the commit sha, `b` Blame, Esc closes
+    /// Go to file.
+    fn code_key(&mut self, event: &gpui::KeyDownEvent, _window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let keystroke = &event.keystroke;
+        let m = keystroke.modifiers;
+        if m.control || m.alt || m.platform || m.function || m.shift {
+            return;
+        }
+        // Esc closes Go to file from its own search field too.
+        if self.binding.read(cx).state()["tab"].as_str() != Some("code") || (keystroke.key != "escape" && self.typing(cx)) {
+            return;
+        }
+        let Some(repo) = self.repo().cloned() else { return };
+        let moved = match keystroke.key.as_str() {
+            "t" => {
+                self.code.open_find();
+                true
+            }
+            "y" => self.code.pin_commit(&repo.default_branch),
+            "b" => self.code.blame(),
+            "escape" => self.code.close_find(),
+            _ => false,
+        };
+        if moved {
+            cx.stop_propagation();
+            cx.notify();
+        }
+    }
+
+    /// A text field of the page has focus (the Go to file input, a picker's
+    /// search, the SearchList's query).
+    fn typing(&self, cx: &App) -> bool {
+        let view = self.view.read(cx);
+        let Some(focused) = view.focused() else { return false };
+        view.placed_nodes().iter().find(|n| n.index == focused).is_some_and(|n| {
+            matches!(
+                (n.component.as_str(), n.part.as_deref()),
+                ("Input" | "Textarea", Some("field")) | ("Composer", None) | ("NumberField", Some("input")) | ("ChipInput", Some("input")) | ("Select", Some("search")) | ("SearchList", Some("search"))
+            )
+        })
+    }
+
     /// The data the tree is built from.
     fn data(&self, cx: &App) -> Value {
         let repo = match &self.fetched.repo {
@@ -808,6 +1043,8 @@ impl RepoPage {
                 json!({"key": backup.id, "title": backup.created_at.get(..16).unwrap_or(&backup.created_at).replace('T', " "), "subtitle": format!("{refs} \u{b7} {}", crate::issue_files::format_bytes(backup.bytes))})
             })
             .collect();
+        let tab = self.binding.read(cx).state()["tab"].as_str().unwrap_or_default().to_string();
+        let (code_tree, commits_tree) = self.code_trees(repo, &tab, cx);
         // #EXP-2176: the sync's server side (the drafts live at `/pane`).
         let now_ms = self.now_ms();
         let sync = settings.map(|settings| {
@@ -820,7 +1057,7 @@ impl RepoPage {
         });
         let (runs, jobs) = self.ci_rows(&repo.id, cx);
         let runs_tab = self.binding.read(cx).state()["runsTab"].as_str().and_then(domain::ci_page::CiTab::parse).unwrap_or_default();
-        let runs_tree = crate::ci_page::repo_runs_tree(&self.ci_input(repo, &runs, &jobs, cx), &repo.id, runs_tab, false);
+        let runs_tree = if tab == "runs" { crate::ci_page::repo_runs_tree(&self.ci_input(repo, &runs, &jobs, cx), &repo.id, runs_tab, false) } else { Value::Null };
         let pipelines: Vec<Value> = repo_ci::pipeline_rows(&runs).into_iter().map(|row| json!({"name": row.name, "state": row.state})).collect();
         let ci = match &self.fetched.ci {
             None => Value::Null,
@@ -841,6 +1078,9 @@ impl RepoPage {
             "owner": owner,
             "manager": self.manager(cx),
             "runsTree": runs_tree,
+            "codeTree": code_tree["tree"].clone(),
+            "codeTabs": code_tree["tabs"].clone(),
+            "commitsTree": commits_tree,
             "pipelines": pipelines,
             "ci": ci,
             "switches": repo_ci::switches(repo.provider()),
@@ -875,7 +1115,11 @@ impl Render for RepoPage {
         let _span = tracing::trace_span!("render", view = "RepoPage").entered();
         self.ensure_loaded(cx);
         self.take_tab_request(cx);
+        self.ensure_code(cx);
         let data = self.data(cx);
+        // #EXP-2227: the Code screen says whether the repo tabs show above it
+        // (`screen.tabs`; always on the desktop's wide layout).
+        let code_tabs_hidden = !data["codeTree"].is_null() && data["codeTabs"].as_bool() == Some(false);
         if self.built.as_ref() != Some(&data) {
             let tree: eui_core::NestedNode = serde_json::from_value(document(&Ink::of(cx), &data)).expect("the repo page parses");
             self.view.update(cx, |view, cx| {
@@ -892,7 +1136,7 @@ impl Render for RepoPage {
         let tab = self.binding.read(cx).state()["tab"].as_str().unwrap_or_default().to_string();
         let binding = self.binding.clone();
         let on_pick: Rc<dyn Fn(String, &mut Window, &mut App)> = Rc::new(move |value, _, cx| {
-            let tab = domain::repo_page::repo_tab(Some(&value));
+            let tab = domain::repo_page::repo_tab(Some(&value), None);
             binding.update(cx, |binding, cx| binding.update_state(|state| state["tab"] = json!(tab), cx));
         });
         let tabs: Vec<crate::controls::PageTab> = REPO_PAGE
@@ -900,9 +1144,24 @@ impl Render for RepoPage {
             .iter()
             .map(|tab| crate::controls::PageTab { value: tab.id.clone(), label: tab.label.clone(), count: None })
             .collect();
-        let ready = self.repo().is_some();
+        let ready = self.repo().is_some() && (tab != "code" || !code_tabs_hidden);
         let tabs = ready.then(|| crate::controls::page_tabs("repo-tabs", tabs, &tab, on_pick, cx));
-        gpui_component::v_flex().w_full().min_w_0().gap_6().children(heading).children(tabs).child(self.view.clone())
+        gpui_component::v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_6()
+            .track_focus(&self.focus)
+            .capture_any_mouse_down(cx.listener(|page, _, window, cx| {
+                    if !page.focus.contains_focused(window, cx) {
+                        window.focus(&page.focus, cx);
+                    }
+                }))
+            // Capture: Go to file's search field keeps Esc to itself otherwise
+            // (web listens in the capture phase too).
+            .capture_key_down(cx.listener(|page, event: &gpui::KeyDownEvent, window, cx| page.code_key(event, window, cx)))
+            .children(heading)
+            .children(tabs)
+            .child(self.view.clone())
     }
 }
 
@@ -1197,6 +1456,8 @@ fn document(ink: &Ink, data: &Value) -> Value {
     // natively above, web's `SegmentedControl`); the document holds the
     // current tab's panel.
     let panel = match data["tab"].as_str().unwrap_or_default() {
+        "code" => column("code_tab", vec![data["codeTree"].clone()]),
+        "commits" => column("commits_tab", vec![data["commitsTree"].clone()]),
         "runs" => runs_tab(data),
         "branches" => branches_tab(data),
         "settings" => settings_tab(data),
@@ -1228,6 +1489,9 @@ mod tests {
             "sync": {"lastSynced": "5m", "error": "remote rejected", "hasToken": true},
             "manager": true, "switches": ["githubStatuses", "actionsRunners", "pullRequestSecrets"],
             "runsTree": crate::ci_page::repo_runs_tree(&domain::ci_page::scenario(), "repo-engine", domain::ci_page::CiTab::Train, false),
+            "codeTree": domain::code_view::CODE_VIEW["cases"][0]["screen"]["tree"].clone(),
+            "codeTabs": true,
+            "commitsTree": domain::code_view::CODE_VIEW["commitsCases"][0]["tree"].clone(),
             "pipelines": [{"name": "ci", "state": "pending"}, {"name": "nightly", "state": "failure"}],
             "ci": {"suggestions": [{"label": "lint", "value": "lint"}], "secrets": [{"name": "NPM_TOKEN", "updated": "2026-11-12T09:00:00.000Z"}]},
             "removePrompt": {"title": "Remove acme/web from this team?", "body": "Its pull requests and runs go with it.", "confirm": "Remove"}})
@@ -1252,7 +1516,7 @@ mod tests {
         let mut failed_ci = ready();
         failed_ci["ci"] = json!({"failed": true});
         let tabs = |data: Value| -> Vec<Value> {
-            ["pulls", "runs", "branches", "settings"]
+            ["code", "pulls", "commits", "runs", "branches", "settings"]
                 .into_iter()
                 .map(|tab| {
                     let mut data = data.clone();
