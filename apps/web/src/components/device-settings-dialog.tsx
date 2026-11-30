@@ -78,6 +78,11 @@ import {
 import { requestAgentLogin } from "@/components/agent-login-dialog"
 import { MemberSpaceMembers, MemberSpaceOptInRow } from "@/components/devices/member-spaces"
 import { RunnerSection } from "@/components/ci/runner-section"
+import {
+  DeviceSandboxSection,
+  SandboxShareConfirm,
+  shareNeedsSandboxConfirm,
+} from "@/components/devices/device-sandbox"
 import { workScreenPickerItems } from "@/lib/work-screen-picker"
 
 const RemoveIcon = conceptIcon(`ui-delete`)
@@ -438,6 +443,13 @@ export function DeviceSettingsBody({
       if (!deviceId) return
       await trpc.devices.setShared.mutate({ deviceId, teamId, shared }, SKIP_ERROR_TOAST)
     })
+  // #EXP-2231 (device-sandbox.json): the first share turns the sandbox on,
+  // so it asks first (`copy.share*`); see `shareNeedsSandboxConfirm`.
+  const [shareConfirm, setShareConfirm] = useState<{ id: string; name: string } | null>(null)
+  const toggleShared = (team: { id: string; name: string }, shared: boolean) => {
+    if (shareNeedsSandboxConfirm(row, shared)) setShareConfirm(team)
+    else void setShared(team.id, shared)
+  }
 
   // EXP-622: a single toggle — written straight through, no debounce. The
   // switch renders off the LIVE row, so the server clearing the previous
@@ -860,9 +872,7 @@ export function DeviceSettingsBody({
                           id={`device-settings-share-${team.id}`}
                           label={team.name}
                           checked={row?.sharedTeamIds?.includes(team.id) ?? false}
-                          onCheckedChange={(checked) =>
-                            void setShared(team.id, checked)
-                          }
+                          onCheckedChange={(checked) => toggleShared(team, checked)}
                           disabled={busySection !== null}
                         />
                         {/* #EXP-2161: members' Assistants, per shared team. */}
@@ -887,6 +897,14 @@ export function DeviceSettingsBody({
                   Teammates of a shared team can start coding sessions on this
                   device.
                 </p>
+                {/* #EXP-2231: the Sandbox group, right under Sharing. */}
+                {deviceId && row && (
+                  <DeviceSandboxSection
+                    deviceId={deviceId}
+                    device={row}
+                    owner={!device?.owner}
+                  />
+                )}
                 {open && (
                   <MemberSpaceMembers
                     rowId={row?.id}
@@ -1112,6 +1130,20 @@ export function DeviceSettingsBody({
           actions={promptActions(updateCopy, {
             update: { busy: deviceBusy, onSelect: () => updateNow() },
           })}
+        />
+
+        <SandboxShareConfirm
+          team={shareConfirm?.name ?? null}
+          open={shareConfirm !== null}
+          onOpenChange={(next) => {
+            if (!next) setShareConfirm(null)
+          }}
+          busy={busySection === `sharing`}
+          onConfirm={async () => {
+            if (!shareConfirm) return
+            await setShared(shareConfirm.id, true)
+            setShareConfirm(null)
+          }}
         />
 
         <Prompt

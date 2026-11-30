@@ -25,6 +25,17 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-11-30-device-sandbox`,
+    date: `2026-11-30`,
+    title: `A sandbox for shared team devices`,
+    summary: `Teammates' sessions on a machine you share with your team now run in a sandbox: no access to your files, logins, local network or screen.`,
+    body: `- **Sandbox switch**: Device settings of a shared server have a Sandbox switch. The first share turns it on, and turning it off asks first.
+- **What a sandboxed session sees**: its own worktree, a separate copy of the repository per team, its team's build caches and one login's short-lived token. It reaches the internet, but not your home folder, SSH keys, other logins, your local network, VPN, docker or screen.
+- **Allowed hosts**: let sandboxed sessions reach chosen hosts on your network, such as a package registry, as host:port.
+- **Badges**: shared devices show Sandboxed, Full access or Sandbox unavailable, and a sandboxed session says so in its header.
+- **Already shared machines**: the sandbox is on for them now, and their owners get a notification. It runs on Linux servers; elsewhere teammates' sessions wait until the owner allows full access.`,
+  },
+  {
     id: `2026-11-30-desktop-cli-0-14-190-android-ios`,
     date: `2026-11-30`,
     title: `Repositories without GitHub, GitHub sync, and long chats that open on the newest message`,

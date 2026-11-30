@@ -7,6 +7,7 @@ import { Button, conceptIcon, DevicePicker, type DevicePickerDevice } from "@exp
 import { useSession } from "@/hooks/use-session"
 import { useSessionOwnDevices } from "@/hooks/use-chat-teams"
 import { useSteerDevices } from "@/hooks/use-steer-devices"
+import { DeviceSandboxBadge, type SandboxDeviceInput } from "@/components/devices/device-sandbox"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { canSteerSession } from "@/lib/session-account-switch"
 import {
@@ -35,6 +36,9 @@ type MoveSession = Pick<
   `id` | `teamId` | `cli` | `deviceId` | `userId` | `shared` | `status` | `agentId`
 >
 
+const sandboxHint = (device: SandboxDeviceInput | undefined) =>
+  device ? <DeviceSandboxBadge device={device} /> : undefined
+
 export function SessionDeviceMoveButton({ session, label }: { session: MoveSession; label: string }) {
   const { data: auth } = useSession()
   const viewerId = auth?.user.id ?? null
@@ -55,6 +59,8 @@ export function SessionDeviceMoveButton({ session, label }: { session: MoveSessi
         name: row.name,
         icon: row.icon,
         kind: row.kind,
+        // #EXP-2231: THE sandbox badge of a shared device.
+        hint: sandboxHint(devices?.find((device) => device.deviceId === row.id)),
         ...(row.reason ? { description: row.reason, disabled: true } : {}),
       })),
     [devices, session, viewerId]

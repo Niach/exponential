@@ -214,7 +214,8 @@ extension DevicePickerDevice {
             name: base.name,
             icon: base.icon,
             description: row.blockedReason ?? base.description,
-            disabled: row.blockedReason != nil
+            disabled: row.blockedReason != nil,
+            tag: base.tag
         )
     }
 }

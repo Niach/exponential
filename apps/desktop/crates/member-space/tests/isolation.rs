@@ -50,6 +50,7 @@ mod linux {
                 instance: None,
                 only: None,
                 grace_secs: 2,
+                session: None,
             }
         }
     }
@@ -95,6 +96,8 @@ mod linux {
 
     pub fn all() {
         if let Err(reason) = member_space::probe(&exe()) {
+            // #EXP-2231: the PR gate's sandbox job says the machine can.
+            assert!(std::env::var("EXP_REQUIRE_SANDBOX").is_err(), "this machine must run member spaces: {reason}");
             println!("skipped: this machine runs no member spaces: {reason}");
             return;
         }

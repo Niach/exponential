@@ -46,72 +46,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-11-30-desktop-cli-0-14-190-android-ios",
+    id: "2026-11-30-device-sandbox",
     date: "2026-11-30",
-    title: "Repositories without GitHub, GitHub sync, and long chats that open on the newest message",
-    summary: "Desktop and CLI 0.14.190, Android 0.14.163 and iOS 0.14.149 (after App Store review): hosted repositories without GitHub, Sync with GitHub, the merge train saying why it waits, and long chats that open on their newest messages.",
-    body: r##"- **Repositories without GitHub**: start a repository hosted by Exponential, push to it and add CI steps, on every platform.
-- **Sync with GitHub**: mirror a repository to GitHub, or import one once, from its Settings or when you create it. A repository's visibility and renames follow GitHub.
-- **The merge train says why it waits**: a pill names the GitHub error or the missing check, only checks from the pull request's current head count, and cancelled checks no longer block.
-- **Long chats open on their newest messages**, without jumping to older cards and back.
-- **Teams on phones** is a flat list of edge-to-edge rows, like Chats.
-- **Desktop updates on an idle machine**: an update no longer holds new sessions when nothing is running, a leftover process holding memory after a restart no longer blocks every new start, and the app logs why it quit.
-- **An offline device says so**: when a session's device is offline the sender is told right away, its parent hears it once instead of waiting silently, and a late wake-up says when it was due.
-- **Move an issue to another board**: agents move an issue to another board of its team over MCP; it gets a new identifier and keeps its comments, attachments and links.
-- **App screenshots**: status dots draw as dots, and an app package can't use a component some platform can't draw.
-- **iOS 0.14.149**: Inter, the same key symbols as your other devices, and the CI page around the merge queue reach iOS after App Store review."##,
-};
-
-/// An earlier head entry, kept so the mirror's history reads in place.
-#[allow(dead_code)]
-const PREVIOUS_404: ChangelogEntry = ChangelogEntry {
-    id: "2026-11-30-code-tab",
-    date: "2026-11-30",
-    title: "Browse your code in Exponential",
-    summary: "Every repository page opens on a Code tab now: browse folders and files, read blame, jump to any file with t and follow a file's history, on the web, desktop and phones.",
-    body: r##"- **Code tab**: pick a branch or tag, see the latest commit and every folder's files with their last change, and read the README below.
-- **Files**: line numbers you can link to (`#L16-L22`), Blame, Markdown preview, Raw, Copy and Download; images show inline, large, binary and Git LFS files say so.
-- **Go to file**: press t (or the search button) and type a few letters of any path.
-- **Commits**: a new tab with every commit by day; History on a file or folder opens it for that path.
-- **Phones**: folders and files open as pages you drill into, with the same tabs scrolling sideways."##,
-};
-
-/// An earlier head entry, kept so the mirror's history reads in place.
-#[allow(dead_code)]
-const PREVIOUS_403: ChangelogEntry = ChangelogEntry {
-    id: "2026-11-30-long-chats-open-without-a-jump",
-    date: "2026-11-30",
-    title: "Long chats open on their newest messages",
-    summary: "Opening a long chat no longer jumps to older answered plan cards and back, and answered cards no longer pile up at the top.",
-    body: r#"- **No jump on open**: a long chat stays on its newest messages while its full transcript loads, even on a slow connection.
-- **Cards in place**: answered plan and question cards appear next to the step that posted them as older messages load, never stacked at the top.
-- **Whole conversation at once**: a chat no longer shows only your own messages for a moment before the agent's replies appear."#,
-};
-
-/// An earlier head entry, kept so the mirror's history reads in place.
-#[allow(dead_code)]
-const PREVIOUS_402: ChangelogEntry = ChangelogEntry {
-    id: "2026-11-29-start-without-github",
-    date: "2026-11-29",
-    title: "Start without GitHub: host your code and run CI on it",
-    summary: "Getting started now creates a repository hosted on Exponential, pushes your code to it and runs CI on your own computer. GitHub is optional.",
-    body: r#"- **Create a repository**: Getting started's second step creates a repository hosted on Exponential. Connecting GitHub moves to the end and is optional.
-- **Push your code**: `exponential repo add <team>/<name>` adds the remote in your project's folder (`--create` creates the repository), then `git push`.
-- **Run CI on this computer**: adding a device offers the switch on Linux desktops and servers.
-- **See CI pass**: a chat on a hosted repository without CI proposes a starter pipeline in its pull request."#,
-};
-
-/// An earlier head entry, kept so the mirror's history reads in place.
-#[allow(dead_code)]
-const PREVIOUS_401: ChangelogEntry = ChangelogEntry {
-    id: "2026-11-29-github-sync",
-    date: "2026-11-29",
-    title: "Sync hosted repositories with GitHub",
-    summary: "A hosted repository can now mirror to GitHub on every change, or import a GitHub repository once.",
-    body: r#"- **Mirror to GitHub**: every push, new or deleted branch and landing reaches the mirror within about a minute. Exponential stays the source.
-- **Import once**: copy a GitHub repository, even a large one, into a new hosted repository.
-- **Sync status**: the repository's Settings show the last sync and any error. A failed sync is also an event in your team's stream.
-- **Other hosts**: mirrors to GitLab or Gitea use a deploy token stored encrypted for that repository."#,
+    title: "A sandbox for shared team devices",
+    summary: "Teammates' sessions on a machine you share with your team now run in a sandbox: no access to your files, logins, local network or screen.",
+    body: r#"- **Sandbox switch**: Device settings of a shared server have a Sandbox switch. The first share turns it on, and turning it off asks first.
+- **What a sandboxed session sees**: its own worktree, a separate copy of the repository per team, its team's build caches and one login's short-lived token. It reaches the internet, but not your home folder, SSH keys, other logins, your local network, VPN, docker or screen.
+- **Allowed hosts**: let sandboxed sessions reach chosen hosts on your network, such as a package registry, as host:port.
+- **Badges**: shared devices show Sandboxed, Full access or Sandbox unavailable, and a sandboxed session says so in its header.
+- **Already shared machines**: the sandbox is on for them now, and their owners get a notification. It runs on Linux servers; elsewhere teammates' sessions wait until the owner allows full access."#,
 };
 
 /// An earlier head entry, kept so the mirror's history reads in place.

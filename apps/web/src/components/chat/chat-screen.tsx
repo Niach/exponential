@@ -54,6 +54,7 @@ import {
   type SessionIssueEntry,
 } from "@/components/chat/session-screen-bodies"
 import { useDeviceGlyphs } from "@/hooks/use-device-glyphs"
+import { SandboxSessionChip } from "@/components/devices/device-sandbox"
 import { DeepLinkContext, useDeepLinkDriver, useDeepLinkHost } from "@/hooks/use-deep-link"
 import { InPlaceSession } from "@/components/chat/session-body"
 import { CallSessionBody, useCallView } from "@/components/chat/call-session-view"
@@ -715,7 +716,13 @@ function ChatScreenBody({
             testId="chat-page"
             avatar={avatar}
             title={agent?.name ?? view.title}
-            titleTrailing={<ChatMarks marks={chatMarks(root)} />}
+            titleTrailing={
+              <>
+                <ChatMarks marks={chatMarks(root)} />
+                {/* #EXP-2231: a sandboxed root says so, with its device. */}
+                {root.sandboxed && <SandboxSessionChip device={deviceGlyph(root.deviceId)?.name ?? null} />}
+              </>
+            }
             subtitle={subtitle}
             subtitleClass={CHAT_HEADER_TONE_CLASS[sessionScreenTone(status)]}
             onSubtitlePress={waiting ? openWaiting : null}

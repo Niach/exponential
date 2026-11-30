@@ -436,6 +436,8 @@ pub struct DeviceSettingsView {
     readiness: Entity<crate::settings::readiness::ReadinessBlock>,
     /// #EXP-1804: the machine's CI runner section (runner-settings.json).
     runner: Entity<crate::ci_run::RunnerSection>,
+    /// #EXP-2231 (device-sandbox.json): the Sandbox group under Sharing.
+    sandbox: Entity<crate::device_sandbox::SandboxSection>,
     /// #EXP-2161: a `devices.setAssistantTeam` in flight, and the members
     /// running their Assistant here (Sharing's `copy.members`).
     assistants_busy: bool,
@@ -497,6 +499,8 @@ impl DeviceSettingsView {
                 is_default: None,
                 update_requested_at: None,
                 runner: None,
+                sandbox: false,
+                sandbox_hosts: Vec::new(),
                 created_at: None,
                 updated_at: None,
             });
@@ -636,6 +640,7 @@ impl DeviceSettingsView {
             remove_busy: false,
             readiness: cx.new(|cx| crate::settings::readiness::ReadinessBlock::new("device-readiness", window, cx)),
             runner: cx.new(|cx| crate::ci_run::RunnerSection::new("device-runner", window, cx)),
+            sandbox: cx.new(|cx| crate::device_sandbox::SandboxSection::new("device-sandbox-hosts", window, cx)),
             assistants_busy: false,
             members: cx.new(|cx| crate::member_spaces::MemberSpacesList::new(window, cx)),
             removed: false,
@@ -1714,6 +1719,7 @@ impl DeviceSettingsView {
             .flat_map(|team| {
                 let checked = row.is_some_and(|row| row.is_shared_with(&team.id));
                 let team_id = team.id.clone();
+                let team_name = team.name.to_string();
                 // #EXP-2161 (member-space.json UI ×4): under each SHARED
                 // team's switch, members' Assistants; on confirms first.
                 let opt_in = (checked && !self.device_id.is_empty()).then(|| {
@@ -1752,7 +1758,18 @@ impl DeviceSettingsView {
                     )))
                     .checked(checked)
                         .disabled(busy)
-                        .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                        .on_click(cx.listener(move |this, checked: &bool, window, cx| {
+                            // #EXP-2231 (device-sandbox.json): the first
+                            // share turns the sandbox on, so it asks first.
+                            if domain::device_sandbox::share_needs_confirm(this.row(cx).as_ref(), *checked) {
+                                let (view, team_id) = (cx.entity().downgrade(), team_id.clone());
+                                let alert = crate::device_sandbox::share_alert(&team_name, move |cx| {
+                                    let team_id = team_id.clone();
+                                    let _ = view.update(cx, |this, cx| this.save_sharing(team_id, true, cx));
+                                });
+                                native_dialog::open_alert(window, cx, alert);
+                                return;
+                            }
                             this.save_sharing(team_id.clone(), *checked, cx);
                             cx.notify();
                         }))
@@ -2195,6 +2212,23 @@ impl Render for DeviceSettingsView {
             let (row_id, version) = (row.as_ref().map(|row| row.id.clone()), row.as_ref().map(|row| row.assistant_team_ids.join(",")).unwrap_or_default());
             self.members.update(cx, |members, cx| members.set_device(row_id, version, cx));
             body = body.child(self.render_sharing_section(row.as_ref(), cx));
+            // #EXP-2231 (device-sandbox.json UI ×4): the Sandbox group,
+            // right under Sharing.
+            if let Some(row) = row.as_ref().filter(|row| row.device_id.is_some()) {
+                let input = crate::device_sandbox::SandboxInput {
+                    device_id: row.device_id.clone().unwrap_or_default(),
+                    row_id: Some(row.id.clone()),
+                    checked: row.sandbox,
+                    badge: crate::device_sandbox::row_badge(row, cx),
+                    hosts: row.sandbox_hosts.clone(),
+                    owner: mine,
+                    team_owner: false,
+                    specimen: false,
+                    refused: false,
+                };
+                self.sandbox.update(cx, |sandbox, cx| sandbox.set_input(input, cx));
+                body = body.child(self.sandbox.clone());
+            }
         }
         // The autosave says nothing while it succeeds; a write in flight or a
         // failed one reports under the group it belongs to.

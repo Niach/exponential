@@ -51,6 +51,8 @@ pub mod lockfile;
 pub mod mcp;
 // EXP-419: the one `Command` constructor for background spawns.
 pub mod process;
+/// #EXP-2231: the one way git runs (`process::Git`).
+pub mod git_command;
 // VAPP-264: `AgentProvider`, one way to start a run above the spawn seams
 // (`AcpAgent`, `LocalModel` behind `local-model`, `RemoteSession`).
 pub mod provider;

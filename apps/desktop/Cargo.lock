@@ -1840,6 +1840,7 @@ dependencies = [
  "git-remote-exp",
  "libc",
  "log",
+ "member-space",
  "reqwest",
  "serde",
  "serde_json",

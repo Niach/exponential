@@ -30,6 +30,8 @@ import { useSessionChatTeams } from "@/hooks/use-chat-teams"
 import { pageTitle, usePageTitle } from "@/lib/page-title"
 import { CHAT_COPY, type SessionRow } from "@/lib/session-tree"
 import { cn } from "@/lib/utils"
+import { useDeviceGlyphs } from "@/hooks/use-device-glyphs"
+import { SandboxSessionChip } from "@/components/devices/device-sandbox"
 
 // EXP-1293 / EXP-1316: ONE session's RAW WORK. Two hosts:
 //
@@ -214,6 +216,7 @@ export function SessionScreen({
   const name = card?.name ?? (isRoot ? chatTitle : null)
   usePageTitle(name ? pageTitle(name, isRoot ? null : chatTitle) : undefined)
 
+  const deviceGlyph = useDeviceGlyphs()
   const CardIcon = conceptIcon((card?.icon ?? `coding-assistant`) as IconConcept)
 
   const header = (
@@ -253,6 +256,8 @@ export function SessionScreen({
         >
           {name}
         </h1>
+        {/* #EXP-2231: a sandboxed session says so, with its device. */}
+        {row.sandboxed && <SandboxSessionChip device={deviceGlyph(row.deviceId)?.name ?? null} />}
       </div>
       <SessionViaApp viaAppId={row.viaAppId} className="px-0" />
     </div>

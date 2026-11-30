@@ -44,6 +44,7 @@ import {
   resolveSessionDevice,
   resolveSessionDeviceInTx,
 } from "@/lib/sessions/send"
+import { startSandboxed } from "@/lib/sessions/sandbox"
 import {
   AGENT_MCP_ROW,
   AGENT_VOICE,
@@ -615,6 +616,13 @@ export const agentsRouter = router({
           .where(eq(agents.id, agent.id))
           .returning()
         const ids = await conversationIds(tx, agent.id)
+        // #EXP-2231: a move is a start on the new box: each conversation's
+        // sandbox is decided again for its own member (refused, nothing
+        // stored, when one would be sandboxed where it cannot be).
+        if (moved && ids.length > 0) {
+          const members = await tx.select({ userId: sessions.userId }).from(sessions).where(inArray(sessions.id, ids))
+          for (const member of members) startSandboxed(moved, member.userId)
+        }
         if (ids.length > 0) {
           // The conversations follow the definition: the login + model they
           // resume on and (on a move) the device.
@@ -629,7 +637,16 @@ export const agentsRouter = router({
               // #EXP-1793: and the MCP servers it resolves (re-read between turns).
               ...(mcpServerIds !== undefined ? { mcpServerIds: mcpServerIds.length > 0 ? mcpServerIds : null } : {}),
               ...(moved
-                ? { deviceId: input.deviceId, shared: moved.shared, status: `queued` as const, busy: false, background: false }
+                ? {
+                    deviceId: input.deviceId,
+                    shared: moved.shared,
+                    sandboxed: moved.sandbox?.on ? sql`${sessions.userId} <> ${moved.ownerId}` : false,
+                    // A sandboxed session never keeps computer use.
+                    ...(moved.sandbox?.on ? { computerUse: sql`${sessions.computerUse} AND ${sessions.userId} = ${moved.ownerId}` } : {}),
+                    status: `queued` as const,
+                    busy: false,
+                    background: false,
+                  }
                 : {}),
               updatedAt: now,
             })

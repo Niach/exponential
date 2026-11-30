@@ -480,6 +480,9 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
     /// #EXP-1943: a call session's call (`sessions.voice_call` jsonb, stored
     /// as its JSON text; `TreeVoiceCall.parse` reads it). nil = not a call.
     public let voiceCall: String?
+    /// #EXP-2231 (device-sandbox.json): runs in its device's sandbox
+    /// (decided at its start, kept for its life).
+    public let sandboxed: Bool
 
     public init(
         id: String,
@@ -523,10 +526,12 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
         digest: String? = nil,
         watching: String? = nil,
         clearTree: Bool = false,
-        voiceCall: String? = nil
+        voiceCall: String? = nil,
+        sandboxed: Bool = false
     ) {
         self.clearTree = clearTree
         self.voiceCall = voiceCall
+        self.sandboxed = sandboxed
         self.scopeTeamIds = scopeTeamIds
         self.digest = digest
         self.watching = watching
@@ -606,6 +611,7 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
         case scopeTeamIds = "scope_team_ids"
         case clearTree = "clear_tree"
         case voiceCall = "voice_call"
+        case sandboxed
     }
 }
 
@@ -677,6 +683,8 @@ extension SessionEntity: Codable {
         // #EXP-1943: the jsonb as JSON text; absent on a pre-v112 row / an
         // older server = not a call.
         voiceCall = c.decodeWireJsonString(forKey: .voiceCall)
+        // #EXP-2231: absent on a pre-v120 row / an older server = not sandboxed.
+        sandboxed = c.decodeWireBool(forKey: .sandboxed, default: false)
     }
 }
 
@@ -3189,6 +3197,11 @@ public struct DeviceEntity: FetchableRecord, PersistableRecord, Identifiable, Eq
     /// through.
     public let spaceHostId: String?
     public let spaceTeamId: String?
+    /// #EXP-2231 (device-sandbox.json): teammates' sessions run sandboxed
+    /// here; `sandboxHosts` = the owner's LAN allowlist (`text[]`, like
+    /// `sharedTeamIds`).
+    public let sandbox: Bool
+    public let sandboxHosts: [String]
     /// EXP-622: the ROW OWNER's default machine — the one every device picker
     /// prefills. Honoured only when `userId` is the signed-in user: a
     /// teammate's shared server carries THEIR preference, not ours.
@@ -3223,6 +3236,8 @@ public struct DeviceEntity: FetchableRecord, PersistableRecord, Identifiable, Eq
         assistantTeamIds: [String] = [],
         spaceHostId: String? = nil,
         spaceTeamId: String? = nil,
+        sandbox: Bool = false,
+        sandboxHosts: [String] = [],
         isDefault: Bool = false,
         updateRequestedAt: String? = nil,
         createdAt: String? = nil,
@@ -3253,6 +3268,8 @@ public struct DeviceEntity: FetchableRecord, PersistableRecord, Identifiable, Eq
         self.assistantTeamIds = assistantTeamIds
         self.spaceHostId = spaceHostId
         self.spaceTeamId = spaceTeamId
+        self.sandbox = sandbox
+        self.sandboxHosts = sandboxHosts
         self.isDefault = isDefault
         self.updateRequestedAt = updateRequestedAt
         self.createdAt = createdAt
@@ -3276,6 +3293,8 @@ public struct DeviceEntity: FetchableRecord, PersistableRecord, Identifiable, Eq
         case assistantTeamIds = "assistant_team_ids"
         case spaceHostId = "space_host_id"
         case spaceTeamId = "space_team_id"
+        case sandbox
+        case sandboxHosts = "sandbox_hosts"
         case isDefault = "is_default"
         case updateRequestedAt = "update_requested_at"
         case createdAt = "created_at"
@@ -3331,6 +3350,9 @@ extension DeviceEntity: Codable {
         assistantTeamIds = c.decodeWireStringList(forKey: .assistantTeamIds)
         spaceHostId = try c.decodeIfPresent(String.self, forKey: .spaceHostId)
         spaceTeamId = try c.decodeIfPresent(String.self, forKey: .spaceTeamId)
+        // #EXP-2231: absent on an older server = off, no hosts.
+        sandbox = c.decodeWireBool(forKey: .sandbox, default: false)
+        sandboxHosts = c.decodeWireStringList(forKey: .sandboxHosts)
         isDefault = c.decodeWireBool(forKey: .isDefault, default: false)
         updateRequestedAt = try c.decodeIfPresent(String.self, forKey: .updateRequestedAt)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)

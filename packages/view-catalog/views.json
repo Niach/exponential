@@ -1410,6 +1410,51 @@
       }
     },
     {
+      "id": "device-sandbox",
+      "group": "coding",
+      "title": "Device sandbox",
+      "blurb": "The sandbox for shared team devices (#EXP-2231, device-sandbox.json): under Sharing in a server's Device settings, the Sandbox switch with its badge and, while on, the allowed hosts (a refused entry says so inline); the badge every shared device wears (Sandboxed, Full access, Sandbox unavailable); a team owner's on-only switch; and the chip a sandboxed session's header shows.",
+      "order": 106,
+      "web": {
+        "route": "/home?dev=device-sandbox",
+        "anchor": {
+          "testId": "device-sandbox-specimen",
+          "timeoutMs": 20000
+        },
+        "settleMs": 800
+      },
+      "webMobile": {
+        "route": "/home?dev=device-sandbox",
+        "anchor": {
+          "testId": "device-sandbox-specimen",
+          "timeoutMs": 20000
+        },
+        "settleMs": 800
+      },
+      "ios": {
+        "shot": "sg_device-sandbox",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_device-sandbox",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "specimen:device-sandbox"
+        },
+        "anchorDelayMs": 1500
+      },
+      "notes": {
+        "web": "The DEV-ONLY `?dev=device-sandbox`: the fixture's states side by side (live: Device settings of a server, the Devices page cards, the device pickers, the session header).",
+        "web-mobile": "Inherits web.",
+        "desktop": "The DEV-ONLY `EXP_DEV_SCREEN=specimen:device-sandbox`: the web specimen state for state (the REAL Sandbox group, writes kept local).",
+        "ios": "#EXP-2231: the web draft first; iOS copies it once approved.",
+        "android": "#EXP-2231: the web draft first; Android copies it once approved."
+      }
+    },
+    {
       "id": "add-server",
       "group": "coding",
       "title": "Add a device",

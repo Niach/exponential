@@ -164,6 +164,8 @@ pub mod composer_attachments;
 pub mod composer_send;
 // EXP-1162: the detail chrome (title collapse + edge strips), fixture-locked ×4.
 pub mod detail_chrome;
+// #EXP-2231: the sandbox for shared team devices (device-sandbox.json).
+pub mod device_sandbox;
 pub mod devices_list;
 pub mod diff;
 pub mod diff_tree;

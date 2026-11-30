@@ -430,6 +430,42 @@ jobs:
           EXP_RUN_SCOPE_EXPECT_WRAP: '1'
         run: cargo test --locked -p eagent --lib run_scope
 
+  # #EXP-2231 (device-sandbox.json): the sandbox of teammates' sessions on a
+  # shared device and the members' spaces under it, on a real kernel (user
+  # namespaces, a TUN device): member-space's isolation tests and the escape
+  # tests (tests/session_sandbox.rs), and the device's own git on a
+  # teammate's clone (coding/tests/git_sandbox.rs). GitHub's Ubuntu keeps unprivileged user
+  # namespaces behind AppArmor, lifted for this run; EXP_REQUIRE_SANDBOX=1
+  # makes a machine that cannot build the sandbox a failure, never a skip.
+  desktop-sandbox:
+    needs: [pick, changes]
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+          workspaces: apps/desktop
+      - uses: ./.github/actions/cargo-fetch
+      - name: Unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          ls -l /dev/net/tun
+      - name: Isolation and escape tests
+        working-directory: apps/desktop
+        env:
+          EXP_REQUIRE_SANDBOX: '1'
+        run: |
+          cargo test --locked -p member-space
+          # #EXP-2231: the device's own git on a teammate's sandbox.
+          cargo test --locked -p coding --test git_sandbox
+          # #EXP-2231: exp:// remotes in the sandbox (git-remote-exp, one repo's token).
+          cargo test --locked -p coding --test exp_remote_sandbox
+
   # #EXP-1544: the Android app assembles (assembleProductionDebug: Kotlin,
   # resource + manifest merge, dex) and its JVM unit tests pass when the PR
   # touches what it builds or reads. Android otherwise built only in
@@ -1057,7 +1093,7 @@ jobs:
   # gate" ruleset). Green = every job passed or was path-skipped; a fork PR
   # (pick skipped, nothing ran) stays red.
   gate:
-    needs: [pick, changes, web, web-build, migrations, embeddings, desktop, desktop-scope, ede, ede-scope, ede-shell, ede-goldens-lite, shots, uicore-ts, android, runner-android, eui, gpui-revs, rewrite-gaps, actionlint, site, merge-train, engine-ts, contract-ts, release-scripts, plugins, eui-swift]
+    needs: [pick, changes, web, web-build, migrations, embeddings, desktop, desktop-scope, desktop-sandbox, ede, ede-scope, ede-shell, ede-goldens-lite, shots, uicore-ts, android, runner-android, eui, gpui-revs, rewrite-gaps, actionlint, site, merge-train, engine-ts, contract-ts, release-scripts, plugins, eui-swift]
     if: always()
     runs-on: ubuntu-latest
     steps:

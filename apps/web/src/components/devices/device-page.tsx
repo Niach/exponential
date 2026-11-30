@@ -12,6 +12,7 @@ import { PageHeading, pageFrameClass } from "@/components/page-frame"
 import { DeviceAccountsSection } from "@/components/devices/device-accounts-section"
 import { DeviceRunningSection } from "@/components/devices/device-running-section"
 import { TeamOwnerSpaces } from "@/components/devices/member-spaces"
+import { DeviceSandboxBadge, DeviceSandboxSection, deviceSandboxOn } from "@/components/devices/device-sandbox"
 import { useTeamMemberships } from "@/hooks/use-team-data"
 import { useDevicePage } from "@/components/devices/use-device-page"
 
@@ -59,6 +60,8 @@ function DeviceHeading({
           <div className="shrink-0">
             <DeviceStatusLine online={deviceIsOnline(device)} lastSeenAt={device.lastSeenAt} />
           </div>
+          {/* #EXP-2231: THE sandbox badge of a shared device. */}
+          <DeviceSandboxBadge device={device} />
         </>
       }
       trailing={trailing}
@@ -99,6 +102,11 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
       <DeviceAccountsSection device={device} now={now} latestVersions={page.latestVersions} />
       {/* #EXP-2161: a team owner's off switch on a device they do not own. */}
       {!page.mine && <TeamOwnerSpaces device={device} ownedTeams={page.teams.filter((team) => owned.has(team.id))} />}
+      {/* #EXP-2231 (device-sandbox.json toggleCases): an owner of a team the
+          device is shared with may turn the sandbox ON, never off. */}
+      {!page.mine && device.kind === `server` && !deviceSandboxOn(device) && (device.sharedTeamIds ?? []).some((id) => owned.has(id)) && (
+        <DeviceSandboxSection deviceId={device.deviceId} rowId={device.rowId} device={device} owner={false} teamOwner />
+      )}
       <DeviceRunningSection deviceId={device.deviceId} teams={page.teams} />
     </div>
   )

@@ -185,6 +185,7 @@ mod app_mcp_twins;
 mod board_detail;
 mod box_fields;
 mod change_email;
+mod device_sandbox;
 mod field_variants;
 mod focus;
 mod issues;

@@ -91,7 +91,7 @@ pub(crate) fn show(view: &Entity<SurfaceView>, last: &mut Value, tree: Value, cx
     });
 }
 
-fn set_data(view: &Entity<SurfaceView>, path: &str, value: Value, cx: &mut App) {
+pub(crate) fn set_data(view: &Entity<SurfaceView>, path: &str, value: Value, cx: &mut App) {
     view.update(cx, |view, cx| {
         if let Err(error) = view.set_data(path, Some(value), cx) {
             log::warn!("[ci] the document data {path}: {error}");

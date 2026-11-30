@@ -5,6 +5,7 @@ import { db } from "@/db/connection"
 import { agents, apps, devices, sessions, type Agent, type App, type Session } from "@/db/schema"
 import { getTeamMember } from "@/lib/auth/membership"
 import { resolveSessionDevice } from "@/lib/sessions/send"
+import { startSandboxed } from "@/lib/sessions/sandbox"
 import type { Tx } from "@/lib/sessions/tx"
 
 // VAPP-110: an app's EDITOR SESSION: ONE root per (app, member)
@@ -89,6 +90,8 @@ export async function createEditorSessionInTx(
   const slot = agent?.deviceId ? agent : null
   const target = slot ? slot.deviceId : deviceId
   const device = await resolveSessionDevice(userId, app.teamId, target)
+  // #EXP-2231: on a teammate's slot the member's editor runs in its sandbox.
+  const sandboxed = startSandboxed(device, userId)
   const id = crypto.randomUUID()
   const [session] = await tx
     .insert(sessions)
@@ -110,6 +113,7 @@ export async function createEditorSessionInTx(
       repositoryId: null,
       status: `queued`,
       shared: device.shared,
+      sandboxed,
       title: app.name,
     })
     .onConflictDoNothing()

@@ -33,7 +33,17 @@
 //!
 //! Every step fails closed: a machine where one of them does not work has no
 //! spaces ([`probe`]), and nothing is ever started without all of them.
+//!
+//! #EXP-2231 (`packages/domain-contract/fixtures/device-sandbox.json`,
+//! INSIDE): the same launcher runs a teammate's SESSION on a shared device
+//! ([`Session`], [`session::spec`]): started as [`SESSION_ARG`] with the spec
+//! in [`SPEC_ENV`], its program's stdin and stdout are the launcher's (the
+//! ACP pipes), and more of the host is shown at the same paths ([`Bind`]):
+//! the session's worktree, its team's own clone's git dir and caches
+//! read-write, the toolchains and the agent CLI read-only. A SIGTERM to the
+//! launcher (its process group's) ends it gracefully.
 
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -41,6 +51,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(target_os = "linux")]
 mod linux;
 pub mod net;
+pub mod session;
 
 /// The launcher's argv[1].
 pub const LAUNCHER_ARG: &str = "__member-space";
@@ -48,6 +59,14 @@ pub const LAUNCHER_ARG: &str = "__member-space";
 pub const INIT_ARG: &str = "__member-space-init";
 /// Run by [`probe`] inside a throwaway space.
 pub const PROBE_ARG: &str = "__member-space-probe";
+/// #EXP-2231: a session launcher's argv[1] (its spec in [`SPEC_ENV`]).
+pub const SESSION_ARG: &str = "__session-space";
+/// The init of a session space: runs [`Session::program`].
+pub const SESSION_INIT_ARG: &str = "__session-space-init";
+/// Run by [`probe_session`] inside a throwaway session space.
+pub const SESSION_PROBE_ARG: &str = "__session-space-probe";
+/// The spec of a session launcher (its stdin is the program's).
+pub const SPEC_ENV: &str = "EXP_SESSION_SPACE_SPEC";
 
 /// Where things are inside a space.
 pub const SPACE_HOME: &str = "/space";
@@ -77,6 +96,42 @@ pub struct Spec {
     pub only: Option<Vec<(String, u16)>>,
     /// How long SIGTERM has before SIGKILL.
     pub grace_secs: u64,
+    /// #EXP-2231: set = a session space ([`SESSION_ARG`]).
+    #[serde(default)]
+    pub session: Option<Session>,
+}
+
+/// #EXP-2231: what a session space adds to a member space's: its program,
+/// where it starts, the host paths it sees and the addresses it reaches.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Session {
+    /// The program's path inside (one of [`Self::binds`], the system or
+    /// `/exp/bin`); `Spec::args` is its whole argv.
+    pub program: PathBuf,
+    /// Its working directory (inside one of the read-write binds).
+    pub cwd: PathBuf,
+    /// Host paths shown at the SAME path inside.
+    #[serde(default)]
+    pub binds: Vec<Bind>,
+    /// The owner's allowed `host:port`s, resolved and checked by the host
+    /// (device-sandbox.json `addressCases`): reachable over TCP beside the
+    /// public addresses, named in the space's hosts file.
+    #[serde(default)]
+    pub hosts: Vec<(String, SocketAddr)>,
+    /// Ports of the host's loopback reachable over TCP at the space's own
+    /// `127.0.0.1`/`::1` (its init forwards them) and at
+    /// [`net::LOOPBACK_ADDR`]: the device's MCP servers (a token per run),
+    /// nothing else.
+    #[serde(default)]
+    pub loopback: Vec<u16>,
+}
+
+/// One host path inside a session space, at the same path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bind {
+    pub path: PathBuf,
+    #[serde(default)]
+    pub write: bool,
 }
 
 /// The environment a space starts with: nothing is inherited but the
@@ -148,6 +203,25 @@ pub fn probe(exe: &Path) -> Result<(), String> {
     }
 }
 
+/// #EXP-2231 (device-sandbox.json `doctorKey`): starts a real SESSION space
+/// in a throwaway directory (its stdin a pipe, a worktree read-write, the
+/// network device with one loopback port) and has it check, from the inside,
+/// that it is closed off. `exe` = this binary. BLOCKING (seconds).
+pub fn probe_session(exe: &Path) -> Result<(), String> {
+    if let Some(reason) = unsupported() {
+        return Err(reason.to_string());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::probe_session(exe)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = exe;
+        Err("Linux servers only".into())
+    }
+}
+
 /// Deletes a space's directory, whatever its member left in it: links are
 /// never followed, closed modes and any depth are no obstacle. Only once
 /// [`quiet`] holds its lock.
@@ -198,6 +272,24 @@ pub fn run_if_requested() {
             #[cfg(not(target_os = "linux"))]
             std::process::exit(1);
         }
+        Some(SESSION_ARG) => {
+            #[cfg(target_os = "linux")]
+            linux::session_launcher_main();
+            #[cfg(not(target_os = "linux"))]
+            std::process::exit(1);
+        }
+        Some(SESSION_INIT_ARG) => {
+            #[cfg(target_os = "linux")]
+            linux::session_init_main();
+            #[cfg(not(target_os = "linux"))]
+            std::process::exit(1);
+        }
+        Some(SESSION_PROBE_ARG) => {
+            #[cfg(target_os = "linux")]
+            linux::session_probe_main();
+            #[cfg(not(target_os = "linux"))]
+            std::process::exit(1);
+        }
         _ => {}
     }
 }
@@ -215,6 +307,26 @@ pub fn command(exe: &Path) -> std::process::Command {
     command
         .arg(LAUNCHER_ARG)
         .env_clear()
+        .current_dir("/")
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+/// #EXP-2231: a command that starts the session space `spec` through the
+/// launcher: its program's stdin and stdout are this command's pipes, its
+/// own process group; a SIGTERM to the launcher ends it gracefully.
+#[cfg(unix)]
+pub fn session_command(exe: &Path, spec: &Spec) -> std::process::Command {
+    use std::os::unix::process::CommandExt as _;
+    use std::process::Stdio;
+    let mut command = std::process::Command::new(exe);
+    command
+        .arg(SESSION_ARG)
+        .env_clear()
+        .env(SPEC_ENV, serde_json::to_string(spec).unwrap_or_default())
         .current_dir("/")
         .process_group(0)
         .stdin(Stdio::piped())

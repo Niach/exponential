@@ -66,6 +66,8 @@ export const SESSION_COLUMNS = [
   `subagent_key`,
   // #NEW-49: what it waits on ("Waiting on …"), the projection of its server-only `session_watches`.
   `watching`,
+  // #EXP-2231 (device-sandbox.json): runs in its device's sandbox (decided at start).
+  `sandboxed`,
   `created_at`,
   `updated_at`,
 ]

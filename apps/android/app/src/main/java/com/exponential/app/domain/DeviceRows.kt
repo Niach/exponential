@@ -186,6 +186,8 @@ fun DeviceEntity.toSteerDevice(
     updateBlocked = updateRequestedAt != null && activeSessions > 0,
     sharedTeamIds = sharedTeamIds,
     assistantTeamIds = assistantTeamIds,
+    sandbox = sandbox,
+    sandboxHosts = sandboxHosts,
     owner = if (userId == currentUserId || currentUserId == null) {
         null
     } else {

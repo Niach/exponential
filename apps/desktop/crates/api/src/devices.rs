@@ -496,6 +496,36 @@ pub fn set_assistant_team(trpc: &TrpcClient, device_id: &str, team_id: &str, all
     Ok(())
 }
 
+/// #EXP-2231 `devices.setSandbox` (device-sandbox.json `toggleCases`): the
+/// device's owner turns the sandbox on or off, an owner of a team it is
+/// shared with only on (`id` = that teammate's ROW id; `None` = the
+/// caller's own row).
+pub fn set_sandbox(trpc: &TrpcClient, device_id: &str, sandbox: bool, id: Option<&str>) -> Result<(), ApiError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        device_id: &'a str,
+        sandbox: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<&'a str>,
+    }
+    let _: OkResult = trpc.mutation("devices.setSandbox", &Input { device_id, sandbox, id })?;
+    Ok(())
+}
+
+/// #EXP-2231 `devices.setSandboxHosts` (`hostCases`): the owner's allowed
+/// LAN `host:port` list (each through `validHost`, the server normalises).
+pub fn set_sandbox_hosts(trpc: &TrpcClient, device_id: &str, hosts: &[String]) -> Result<(), ApiError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        device_id: &'a str,
+        hosts: &'a [String],
+    }
+    let _: OkResult = trpc.mutation("devices.setSandboxHosts", &Input { device_id, hosts })?;
+    Ok(())
+}
+
 /// #EXP-2161 `devices.dropAssistantTeam`: an OWNER of `team_id` switches its
 /// members' Assistants off on a device they do not own (`id` = the ROW id).
 pub fn drop_assistant_team(trpc: &TrpcClient, id: &str, team_id: &str) -> Result<(), ApiError> {
