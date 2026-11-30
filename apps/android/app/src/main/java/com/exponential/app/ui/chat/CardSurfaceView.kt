@@ -101,9 +101,16 @@ internal fun cardAllowPrivate(origin: String?): List<String>? = origin
 /** The card host plugin (see [CardSurfaceHandle]). Session 58cb32df: a
  *  [SurfaceCard] passes [onAction] (a press's event name + context) so a
  *  `reply` reaches the chat; a plan / question card passes none. */
-private class CardSurfaceHost(
+internal class CardSurfaceHost(
     base: String?,
-    token: String?,
+    /** #FEED-323: the instance account's Bearer, read LATE (at each media
+     *  request, like the image loader's InstanceUrlInterceptor): a host built
+     *  before the accounts load, or before a sign-in rotates the session
+     *  token, must not freeze a missing or stale token into the media rule
+     *  (an AudioPlayer / Video of an `/api/attachments` src then got a 401
+     *  and stayed silent while the card's images, loaded through the
+     *  interceptor, still worked). */
+    private val token: () -> String?,
     private val onActionEvent: ((name: String, context: JsonObject?, userMessage: String?) -> Unit)? = null,
     private val onOpenUrl: (String) -> Unit = {},
     private val onTextLinks: (String) -> List<TextLinkSegment>? = { null },
@@ -113,17 +120,16 @@ private class CardSurfaceHost(
 
     private val ownHost: List<String>? = cardAllowPrivate(origin)
 
-    override val mediaOptions: MediaOptions = MediaOptions(
-        baseUrl = origin,
-        rules = if (origin != null && token != null) {
-            listOf(MediaRule("$origin/api/attachments/", mapOf("Authorization" to "Bearer $token")))
-        } else {
-            emptyList()
-        },
-        // https, plus the instance's own scheme (a local http dev stack).
-        schemes = listOfNotNull("https", origin?.substringBefore("://")?.takeIf { it == "http" }),
-        allowPrivate = ownHost,
-    )
+    override val mediaOptions: MediaOptions
+        get() = MediaOptions(
+            baseUrl = origin,
+            rules = token()?.takeIf { origin != null }?.let { t ->
+                listOf(MediaRule("$origin/api/attachments/", mapOf("Authorization" to "Bearer $t")))
+            } ?: emptyList(),
+            // https, plus the instance's own scheme (a local http dev stack).
+            schemes = listOfNotNull("https", origin?.substringBefore("://")?.takeIf { it == "http" }),
+            allowPrivate = ownHost,
+        )
 
     // #EXP-1674: https, plus the instance's own scheme (a local http dev stack);
     // `~/x` = the card's team, read late (the slug lands after the first frame).
@@ -168,7 +174,7 @@ private fun cardHost(
         EntryPointAccessors.fromApplication(context.applicationContext, CardSurfaceEntryPoint::class.java).authRepository()
     }.getOrNull()
     val base = auth?.instanceUrl?.value
-    val token = auth?.let { a -> base?.let { resolveAccountForUrl(a.accounts.value, a.activeAccountId.value, it)?.token } }
+    val token = { auth?.let { a -> base?.let { resolveAccountForUrl(a.accounts.value, a.activeAccountId.value, it)?.token } } }
     return CardSurfaceHost(base, token, onAction, onOpenUrl, onTextLinks, linkBase)
 }
 

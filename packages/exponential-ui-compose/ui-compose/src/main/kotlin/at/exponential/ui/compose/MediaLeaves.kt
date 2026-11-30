@@ -546,6 +546,9 @@ private fun rememberPlayback(model: at.exponential.ui.model.SurfaceModel, src: S
     val context = LocalContext.current
     val playback = remember { MediaPlayback(context.applicationContext ?: context) }
     DisposableEffect(playback) { onDispose { playback.stop() } }
+    // The leaf's identity (enabled, a src change stops); a press asks
+    // `model.mediaRequest(src)` AGAIN (#FEED-323): a host's auth header is read
+    // when playback starts, never frozen at first composition.
     val request = remember(src, model.host) { if (src.isEmpty()) null else model.mediaRequest(src) }
     return playback to request
 }
@@ -610,7 +613,7 @@ internal fun VideoView(
                 .size(44.dp)
                 .background(Color.White.copy(alpha = 0.18f), CircleShape)
                 .clickable(enabled = request != null && !playback.loading, role = Role.Button) {
-                    scope.launch { playback.play(request, police = model::mediaRequest) }
+                    scope.launch { playback.play(model.mediaRequest(src) ?: request, police = model::mediaRequest) }
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -703,7 +706,7 @@ internal fun AudioView(
                         .size(28.dp)
                         .background(cx.ink, CircleShape)
                         .clickable(enabled = request != null && !playback.loading, role = Role.Button) {
-                            if (playback.playing) playback.pause() else scope.launch { playback.play(request, police = model::mediaRequest, startMs = startMs) }
+                            if (playback.playing) playback.pause() else scope.launch { playback.play(model.mediaRequest(src) ?: request, police = model::mediaRequest, startMs = startMs) }
                         },
                     contentAlignment = Alignment.Center,
                 ) {
