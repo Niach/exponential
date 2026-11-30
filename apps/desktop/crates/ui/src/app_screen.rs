@@ -1825,6 +1825,9 @@ impl Render for AppScreenView {
         };
         // VAPP-242: THE RUN VIEW = the surface pane alone, full screen.
         if self.run {
+            if crate::tab_probe::awaiting() && self.preview.as_ref().is_some_and(|preview| preview.ide.host.read(cx).surface(&preview.surface_id).is_some()) {
+                crate::tab_probe::content("app", window);
+            }
             return self.render_surface(false, window, cx);
         }
         // #EXP-1732 (session-screen.json LAYOUT): the beside rule; the chat

@@ -992,6 +992,11 @@ impl Render for SettingsView {
             self.last_section = Some(effective.clone());
         }
 
+        // The synced sections are on screen at once; a server-read pane says
+        // so itself once its read landed.
+        if !matches!(effective, SettingsSection::Account | SettingsSection::Notifications | SettingsSection::Voice | SettingsSection::ApiKeys | SettingsSection::Widget | SettingsSection::Mcp | SettingsSection::McpActivity | SettingsSection::Repository(_)) {
+            crate::tab_probe::content("settings", window);
+        }
         let pane: PaneBuild = match &effective {
             SettingsSection::General => pane_of(&self.general),
             SettingsSection::Members => pane_of(&self.members),

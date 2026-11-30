@@ -231,6 +231,9 @@ impl Render for BoardView {
         let _span = tracing::trace_span!("render", view = "BoardView").entered();
         let bulk_bar = self.issue_list.update(cx, |list, cx| list.bulk_bar(window, cx));
         let tabs = self.board_id.is_some().then(|| self.tabs(cx));
+        if sync::Store::try_global(cx).is_some_and(|store| store.collections().issues.read(cx).is_ready()) {
+            crate::tab_probe::content("board", window);
+        }
 
         v_flex()
             .size_full()

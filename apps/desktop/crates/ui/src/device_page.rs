@@ -706,6 +706,7 @@ impl Render for DevicePageView {
 
         let mut column = v_flex().gap_6().child(self.render_header(row.as_ref(), online, mine, cx));
         if let Some(row) = row.as_ref() {
+            crate::tab_probe::content("device", window);
             column = column.child(self.render_accounts(row, online, mine, this_device, cx));
             // #EXP-2161: a team owner's off switch on a device they do not own.
             if !mine {

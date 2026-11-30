@@ -775,6 +775,7 @@ impl Render for NeedsYouView {
         let trust = crate::install_approval::snapshot(cx);
         let trust_shown = trust.as_ref().is_some_and(|trust| trust.waiting() || !trust.rows.is_empty());
         let column: Option<AnyElement> = if ready {
+            crate::tab_probe::content("needs-you", window);
             // #EXP-2027: every member team's rows.
             let rows = rows_in_all_teams(cx);
             let marks = crate::chats_view::team_marks(cx);

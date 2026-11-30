@@ -138,6 +138,11 @@ impl SignInMethodsSection {
     }
 
     /// Server read — refetch on every pane entry.
+    /// Whether the methods are on screen (the tab-switch probe).
+    pub(super) fn loaded(&self) -> bool {
+        matches!(self.load, Load::Ready(_))
+    }
+
     pub fn mark_stale(&mut self, cx: &mut gpui::Context<Self>) {
         if matches!(self.load, Load::Ready(_) | Load::Error) {
             self.load = Load::Idle;

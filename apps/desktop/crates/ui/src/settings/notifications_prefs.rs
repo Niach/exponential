@@ -601,9 +601,12 @@ impl NotificationsPrefsPane {
 }
 
 impl Render for NotificationsPrefsPane {
-    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "NotificationsPrefsPane").entered();
         self.ensure_loaded(cx);
+        if matches!(self.binding.read(cx).state().load, Load::Ready(_)) {
+            crate::tab_probe::content("settings", window);
+        }
         div().w_full().min_w_0().child(self.view.clone())
     }
 }

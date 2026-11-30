@@ -1181,9 +1181,12 @@ impl VoicePrefsPane {
 }
 
 impl Render for VoicePrefsPane {
-    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "VoicePrefsPane").entered();
         self.ensure_loaded(cx);
+        if self.binding.read(cx).state().fixed.is_some() || matches!(self.binding.read(cx).state().load, Load::Ready(_)) {
+            crate::tab_probe::content("settings", window);
+        }
         // The menus and the wake placeholder are the tree's: a new device,
         // agent or app rebuilds it.
         let now = options(self.binding.read(cx).state(), cx);

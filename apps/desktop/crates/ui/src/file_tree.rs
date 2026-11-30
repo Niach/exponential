@@ -769,6 +769,9 @@ impl Render for FileTreeView {
         }
 
         let still_resolving = matches!(self.load, Load::Idle | Load::Loading);
+        if !still_resolving {
+            crate::tab_probe::content("files", window);
+        }
         let body: gpui::AnyElement = if self.active_root.is_none() {
             // EXP-1142: no team = nothing will ever resolve; say so instead
             // of "Loading files…" for good.

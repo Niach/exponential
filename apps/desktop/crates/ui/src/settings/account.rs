@@ -369,6 +369,9 @@ impl Render for AccountPane {
         let _span = tracing::trace_span!("render", view = "AccountPane").entered();
         self.ensure_timezone_loaded(cx);
         self.sign_in_methods.update(cx, |section, cx| section.ensure_loaded(cx));
+        if matches!(self.timezone, Timezone::Ready(_)) && self.sign_in_methods.read(cx).loaded() {
+            crate::tab_probe::content("settings", window);
+        }
         let projection = self.project(cx);
         self.binding.update(cx, |binding, cx| binding.update_state(|state| *state = projection, cx));
         // The bench's open Select: its trigger's press once it is laid out

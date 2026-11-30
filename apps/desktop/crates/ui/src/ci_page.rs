@@ -1009,6 +1009,9 @@ impl Render for CiPageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "CiPageView").entered();
         let input = self.input(cx);
+        if input.is_some() {
+            crate::tab_probe::content("ci", window);
+        }
         let tree = input
             .as_ref()
             .map(|input| page_tree(input, &self.state))

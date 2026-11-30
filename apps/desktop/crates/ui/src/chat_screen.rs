@@ -2700,6 +2700,7 @@ impl Render for ChatScreenView {
         // shapes have synced — a seed taken on the first paint of a cold
         // start would resolve no issue rows and be lost.
         if self.team_id.is_some() && navigation::shapes_ready(cx) {
+            crate::tab_probe::content("home", window);
             // EXP-1037: a DIALOG composer carries its own seed (its window
             // has no pending-seed nav of its own); the page takes the nav's.
             let seed = self

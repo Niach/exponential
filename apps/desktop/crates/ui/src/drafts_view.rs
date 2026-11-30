@@ -197,6 +197,9 @@ impl Render for DraftsView {
         // §4.1 `is_ready`: a skeleton while the shape has not caught up —
         // an empty collection before that is "still syncing", never "no
         // drafts".
+        if is_ready {
+            crate::tab_probe::content("drafts", window);
+        }
         let column = if !is_ready {
             // EXP-1259 D8: the list's rows as placeholders.
             v_flex().min_w_0().child(crate::feedback::skeleton_rows(

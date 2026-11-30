@@ -429,6 +429,9 @@ impl Render for ChatsView {
             session_data::ensure_assistant(&team_id, cx);
         }
         let model = self.model(cx);
+        if ready {
+            crate::tab_probe::content("chats", window);
+        }
         if let Some(at) = session_data::chats_model_stale_until(cx).filter(|_| !self.held_wake) {
             self.held_wake = true;
             let wait = at.saturating_duration_since(cx.background_executor().now());

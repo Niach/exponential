@@ -885,9 +885,12 @@ impl Focusable for SourceControlView {
 }
 
 impl Render for SourceControlView {
-    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "SourceControlView").entered();
         self.ensure_scope(cx);
+        if matches!(self.scope_load, Load::Ready) {
+            crate::tab_probe::content("source-control", window);
+        }
         // Follow the sidebar history list's selection.
         let want = self.rail.read(cx).sc_selection().clone();
         if want != self.seen_selection {

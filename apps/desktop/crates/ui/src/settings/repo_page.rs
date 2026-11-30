@@ -1273,6 +1273,12 @@ impl Render for RepoPage {
             self.settle_code(window, cx);
         }
         let data = self.data(cx);
+        if self.repo().is_some() {
+            crate::tab_probe::mark("repository", "head");
+            if self.fetched.branches.is_some() {
+                crate::tab_probe::content("repository", window);
+            }
+        }
         // #EXP-2227: the Code screen says whether the repo tabs show above it
         // (`screen.tabs`; always on the desktop's wide layout).
         let code_tabs_hidden = !data["codeTree"].is_null() && data["codeTabs"].as_bool() == Some(false);
