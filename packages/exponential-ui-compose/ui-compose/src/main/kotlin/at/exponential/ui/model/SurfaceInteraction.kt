@@ -860,6 +860,10 @@ fun SurfaceModel.segmentedValues(index: Int): List<String> {
 /** The checked state of a Checkbox / Switch (mirror over prop). */
 fun SurfaceModel.checked(index: Int): Boolean {
     val o = owner(index) ?: return false
+    // FEED-316: a control part inside another owner (a Menu `switch`
+    // entry's track) carries its own `checked` (the core's, per row).
+    val n = node(index)
+    if (n != null && n.component == "Switch" && o.component != "Switch") return n.props["checked"]?.bool ?: false
     return mirrored(o.id, o.props["checked"] ?: JsonValue.Bool(false)).bool ?: false
 }
 
