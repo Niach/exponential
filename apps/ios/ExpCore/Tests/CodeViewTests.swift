@@ -226,4 +226,13 @@ final class CodeViewTests: XCTestCase {
         ]
         XCTAssertEqual(CardJSON(any: mine), CardJSON(any: copy))
     }
+
+    /// #EXP-2233: `lastCommits` / `log` carry the path's commit count
+    /// (absent on an older server = nil).
+    func testTheReadsCarryTheCommitCount() throws {
+        let decode = { (text: String) in try JSONDecoder().decode(CodeLastCommits.self, from: Data(text.utf8)) }
+        XCTAssertEqual(try decode(#"{"commit":"c","path":"","folder":null,"entries":{},"count":1284}"#).count, 1284)
+        XCTAssertNil(try decode(#"{"commit":"c","path":"","entries":{}}"#).count)
+        XCTAssertEqual(try JSONDecoder().decode(CodeLog.self, from: Data(#"{"commits":[],"next":null,"count":7}"#.utf8)).count, 7)
+    }
 }

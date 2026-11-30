@@ -99,23 +99,30 @@ public struct CodeLastCommits: Codable, Equatable, Sendable {
     public var folder: CodeCommit?
     /// Entry name → its last commit (nil = unknown).
     public var entries: [String: CodeCommit?]
+    /// #EXP-2233: the commits reachable from `commit` touching `path` (the
+    /// root's `N commits`); nil = unknown (an older server).
+    public var count: Int?
 
-    public init(commit: String, path: String, folder: CodeCommit?, entries: [String: CodeCommit?]) {
+    public init(commit: String, path: String, folder: CodeCommit?, entries: [String: CodeCommit?], count: Int? = nil) {
         self.commit = commit
         self.path = path
         self.folder = folder
         self.entries = entries
+        self.count = count
     }
 }
 
-/// One page of a path's history (`log`); `next` = the next page's cursor.
+/// One page of a path's history (`log`); `next` = the next page's cursor,
+/// `count` the path's whole history length (#EXP-2233).
 public struct CodeLog: Codable, Equatable, Sendable {
     public var commits: [CodeCommit]
     public var next: String?
+    public var count: Int?
 
-    public init(commits: [CodeCommit], next: String?) {
+    public init(commits: [CodeCommit], next: String?, count: Int? = nil) {
         self.commits = commits
         self.next = next
+        self.count = count
     }
 }
 

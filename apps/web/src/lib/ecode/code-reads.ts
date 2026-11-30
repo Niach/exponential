@@ -8,7 +8,9 @@
 //   or not.
 // - Caches: a ref → commit sha for 30 s; everything after it is keyed by
 //   an object sha (or a commit sha + path) and never changes: trees, blobs
-//   (by blob sha), last commits (by the folder's TREE sha), blame, history.
+//   (by blob sha), last commits (by the folder's TREE sha), blame, history,
+//   and a path's commit count (by commit sha + path, shared by lastCommits
+//   and log, #EXP-2233).
 // - Per-member rate limit on what reaches the forge (cache hits are free).
 import { TRPCError } from "@trpc/server"
 import { resolveTeamAccess } from "@/lib/auth/access"
@@ -78,6 +80,7 @@ const blobs = new CodeCache<ForgeBlob>({
 const lastCommitsByTree = new CodeCache<CodeLastCommits>({ maxBytes: 32 * 1024 * 1024, size: jsonBytes })
 const blames = new CodeCache<CodeBlame | null>({ maxBytes: 32 * 1024 * 1024, size: (b) => (b ? jsonBytes(b) : 64) })
 const logs = new CodeCache<CodeLog>({ maxBytes: 16 * 1024 * 1024, size: jsonBytes })
+const commitCounts = new CodeCache<number>({ maxBytes: 2 * 1024 * 1024, size: () => 160 })
 
 /** Tests: stub the repo row, the membership gate and the token. */
 export function setCodeReadsDepsForTests(next: Partial<Deps> | null): void {
@@ -86,7 +89,7 @@ export function setCodeReadsDepsForTests(next: Partial<Deps> | null): void {
 
 /** Tests: forget every cache and rate-limit bucket. */
 export function resetCodeReadsForTests(): void {
-  for (const cache of [refShas, refLists, trees, fileLists, blobs, lastCommitsByTree, blames, logs]) cache.clear()
+  for (const cache of [refShas, refLists, trees, fileLists, blobs, lastCommitsByTree, blames, logs, commitCounts]) cache.clear()
   limiter = new TokenBucketLimiter({ capacity: 600, refillPerHour: 3_600, maxEntries: 10_000 })
 }
 
@@ -284,6 +287,18 @@ export function codeReadme(userId: string, input: At): Promise<CodeBlob | null> 
   })
 }
 
+/** A path's commit count at `commit`: the forge's answer, kept by commit
+ *  sha + path (it never changes); a forge answering null (a later log page)
+ *  reads it back. */
+function countOf(repositoryId: string, commit: ObjectSha, path: string, found: number | null | undefined): number | null {
+  const key = `${repositoryId}|${commit}|${path}`
+  if (typeof found === `number`) {
+    commitCounts.set(key, found)
+    return found
+  }
+  return commitCounts.get(key) ?? null
+}
+
 /**
  * The last commit per entry of one folder: cached by the folder's tree sha
  * AND the commit viewed. The same tree on two branches can have different
@@ -300,7 +315,8 @@ export function codeLastCommits(userId: string, input: At): Promise<CodeLastComm
     const cached = lastCommitsByTree.get(key)
     if (cached) return cached
     const { forge, repo } = await ctx.forge()
-    const answer = await forge.lastCommits(repo, { commit, path, entries: tree.entries.map((e) => e.name) })
+    const found = await forge.lastCommits(repo, { commit, path, entries: tree.entries.map((e) => e.name) })
+    const answer = { ...found, count: countOf(ctx.row.id, commit, path, found.count) }
     lastCommitsByTree.set(key, answer)
     return answer
   })
@@ -316,7 +332,8 @@ export function codeLog(userId: string, input: At & { cursor?: string | null; li
     const cached = logs.get(key)
     if (cached) return cached
     const { forge, repo } = await ctx.forge()
-    const log = await forge.log(repo, { commit, path, cursor: input.cursor ?? null, limit })
+    const page = await forge.log(repo, { commit, path, cursor: input.cursor ?? null, limit })
+    const log = { ...page, count: countOf(ctx.row.id, commit, path, page.count) }
     logs.set(key, log)
     return log
   })

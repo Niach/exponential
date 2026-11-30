@@ -91,6 +91,7 @@ describe.skipIf(!ready.ok)(`ecode code reads`, () => {
       "big.txt": gitLast(`big.txt`),
     })
     expect(last.folder?.sha).toBe(head)
+    expect(last.count).toBe(Number(git.git(`rev-list`, `--count`, `main`).trim()))
     const lib = await reads.lastCommits(repo, { commit: head, path: `src/lib`, entries: [`a.ts`] })
     expect(lib.entries[`a.ts`]?.sha).toBe(gitLast(`src/lib/a.ts`))
     expect(lib.entries[`a.ts`]?.message).toBe(`feature: a`)
@@ -110,6 +111,8 @@ describe.skipIf(!ready.ok)(`ecode code reads`, () => {
         next = page.next
       }
       expect(all.map((c) => c.sha)).toEqual(gitLog(path))
+      // #EXP-2233: the first page carries the path's whole count
+      expect(page1.count).toBe(gitLog(path).length)
     }
 
     const blob = await reads.blob(repo, { commit: head, path: `README.md` })

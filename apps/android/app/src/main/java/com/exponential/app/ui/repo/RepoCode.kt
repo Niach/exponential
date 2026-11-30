@@ -9,6 +9,8 @@ import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import at.exponential.ui.host.MediaOptions
@@ -27,6 +29,7 @@ import com.exponential.app.domain.CodeView
 import com.exponential.app.domain.RepoPage
 import com.exponential.app.domain.sanitizeFilename
 import com.exponential.app.ui.ci.CiSurface
+import com.exponential.app.ui.ci.CiSurfaceHandle
 import com.exponential.app.ui.components.FailedAction
 import com.exponential.app.ui.issue.openFile
 import com.exponential.app.ui.issue.shareFile
@@ -45,6 +48,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -222,6 +227,11 @@ class RepoCodeController(
         }
         val tree = route.kind == "tree"
         val file = route.kind == "blob" || route.kind == "blame"
+        val lastCommits = when {
+            tree -> pick("lastCommits", s.lastCommits, key)
+            file -> s.lastCommits[codeKey(route.ref, CodeView.parentPath(route.path))]
+            else -> null
+        }
         return CodeView.Input(
             repo = repo,
             route = route,
@@ -229,19 +239,15 @@ class RepoCodeController(
             now = now,
             refs = s.refs,
             folder = if (tree) pick("folder", s.trees, key) else null,
-            lastCommits = when {
-                tree -> pick("lastCommits", s.lastCommits, key)
-                file -> s.lastCommits[codeKey(route.ref, CodeView.parentPath(route.path))]
-                else -> null
-            },
+            lastCommits = lastCommits,
             readme = if (tree) pick("readme", s.readmes, key) else null,
             blob = if (file) pick("blob", s.blobs, key) else null,
             blame = if (route.kind == "blame") pick("blame", s.blames, key) else null,
             files = if (route.kind == "find") pick("files", s.files, route.ref) else s.files[route.ref],
             expanded = s.expanded,
             query = if (route.kind == "find") s.query else "",
-            // No server count yet (#EXP-2227 `commitCount` null): History.
-            commitCount = null,
+            // #EXP-2233: the folder's count (`lastCommits.count`; null = History).
+            commitCount = lastCommits?.count,
             pending = pending,
         )
     }
@@ -463,13 +469,30 @@ internal fun RepoCodeSurface(
     testTag: String,
     onEvent: (name: String, context: JsonObject?, payload: JsonObject?) -> Unit,
 ) {
+    val handle = remember(surfaceId) { CiSurfaceHandle() }
+    // #EXP-2235: Go to file opens with its field focused (the SearchList
+    // appears once the files are read): its `search` part, whose id follows
+    // the list's (`code-find.list` wide, `code-find` on phones).
+    val field = remember(tree) { searchListId(tree)?.let { "$it.search" } }
+    LaunchedEffect(surfaceId, field) {
+        field?.let { handle.requestFocus(it) }
+    }
     CiSurface(
         surfaceId = surfaceId,
         tree = tree,
         modifier = Modifier.fillMaxWidth().testTag(testTag),
+        handle = handle,
         mediaOptions = mediaOptions,
         onAction = onEvent,
     )
+}
+
+/** The id of the tree's SearchList (Go to file), null when it shows none. */
+internal fun searchListId(node: JsonElement): String? = when (node) {
+    is JsonObject -> if ((node["component"] as? JsonPrimitive)?.contentOrNull == "SearchList") (node["id"] as? JsonPrimitive)?.contentOrNull
+    else node.values.firstNotNullOfOrNull { searchListId(it) }
+    is JsonArray -> node.firstNotNullOfOrNull { searchListId(it) }
+    else -> null
 }
 
 // ── Raw / Download: the raw endpoint needs the session ─────────────────

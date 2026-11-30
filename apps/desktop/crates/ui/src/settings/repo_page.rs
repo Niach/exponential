@@ -119,7 +119,28 @@ pub struct RepoPage {
     /// #EXP-2227: the page's own focus, so the Code keys reach it with no
     /// field focused (a click on the page that focused nothing takes it).
     focus: gpui::FocusHandle,
+    /// #EXP-2234: the scroller the page sits in (the work tab's, Settings'
+    /// detail column): a deep link's selection scrolls it.
+    outer: Option<gpui::ScrollHandle>,
+    /// #EXP-2234: a selection that came from outside (a `blob/…#L16-L22`
+    /// link), scrolled into view once its line is laid out.
+    reveal: Option<String>,
+    /// #EXP-2235: Go to file just opened: its search field takes the focus
+    /// once it is laid out.
+    focus_find: bool,
+    /// Extra draws `settle_code` asked for (a cap, should a node never show).
+    settle_tries: u8,
     _subscriptions: Vec<Subscription>,
+}
+
+/// #EXP-2234: where a deep link's reveal stands after a draw.
+enum Reveal {
+    /// The line shows (or there is nothing to scroll).
+    Done,
+    /// The scroller moved, or has not grown to the page yet: check again.
+    Scrolled,
+    /// No line laid out yet.
+    NotLaidOut,
 }
 
 const PATH: &str = "/pane";
@@ -233,7 +254,122 @@ impl RepoPage {
         // #EXP-2169: the native tab switcher reads the bound tab.
         subscriptions.push(cx.observe(&binding, |_, _, cx| cx.notify()));
         let view = mount_with("settings-repo", document(&Ink::of(cx), &json!({"phase": "loading"})), &binding, Rc::new(super::repo_code::RepoCodeHost::new(super::doc::ide_plugin(), cx)), true, window, cx);
-        Self { nav, key, fetched: Fetched::default(), started: false, built: None, shot: None, binding, view, screen: false, code, tab_explicit, focus: cx.focus_handle(), _subscriptions: subscriptions }
+        let reveal = code.route.selection.clone();
+        let focus_find = code.route.kind == domain::code_view::CodeRouteKind::Find;
+        Self {
+            nav,
+            key,
+            fetched: Fetched::default(),
+            started: false,
+            built: None,
+            shot: None,
+            binding,
+            view,
+            screen: false,
+            code,
+            tab_explicit,
+            focus: cx.focus_handle(),
+            outer: None,
+            reveal,
+            focus_find,
+            settle_tries: 0,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// #EXP-2234: the scroller the page is drawn in.
+    pub(crate) fn set_outer_scroll(&mut self, handle: gpui::ScrollHandle) {
+        self.outer = Some(handle);
+    }
+
+    /// At a render, against the last frame's layout: focus Go to file's
+    /// field (#EXP-2235) and scroll a deep link's first selected line into
+    /// view (#EXP-2234). Each waits for its read (a render follows the
+    /// answer); once the built tree holds its node, a surface a frame
+    /// behind gets a few more draws.
+    fn settle_code(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        use domain::code_view::CodeRouteKind;
+        let on_code = self.binding.read(cx).state()["tab"].as_str() == Some("code");
+        let mut again = false;
+        if self.focus_find {
+            if !on_code || self.code.route.kind != CodeRouteKind::Find {
+                self.focus_find = false;
+            } else if let Some(id) = self.view.read(cx).placed_nodes().iter().find(|n| !n.removed && n.component == "SearchList" && n.part.as_deref() == Some("search")).map(|n| n.id.clone()) {
+                // The core keeps a removed field's text: it opens with the query.
+                let query = self.code.query.clone();
+                if self.view.update(cx, |view, cx| view.set_field_text(&id, &query, window, cx) && view.focus_field(&id, window, cx)) {
+                    self.focus_find = false;
+                }
+            } else {
+                again |= self.built_has("SearchList");
+            }
+        }
+        if let Some(selection) = self.reveal.clone() {
+            let file = matches!(self.code.route.kind, CodeRouteKind::Blob | CodeRouteKind::Blame);
+            if !on_code || !file || self.code.route.selection.as_deref() != Some(selection.as_str()) {
+                self.reveal = None;
+            } else {
+                match self.reveal_line(&selection, cx) {
+                    Reveal::Done => self.reveal = None,
+                    Reveal::Scrolled => again = true,
+                    Reveal::NotLaidOut => again |= self.built_has("CodeBlock"),
+                }
+            }
+        }
+        if again {
+            self.settle_tries += 1;
+            if self.settle_tries > 20 {
+                self.reveal = None;
+                self.focus_find = false;
+            }
+            cx.notify();
+        } else {
+            self.settle_tries = 0;
+        }
+    }
+
+    /// The tree last built holds a `component` node.
+    fn built_has(&self, component: &str) -> bool {
+        fn has(node: &Value, component: &str) -> bool {
+            match node {
+                Value::Object(map) => map.get("component").and_then(Value::as_str) == Some(component) || map.values().any(|v| has(v, component)),
+                Value::Array(list) => list.iter().any(|v| has(v, component)),
+                _ => false,
+            }
+        }
+        self.built.as_ref().is_some_and(|data| has(&data["codeTree"], component))
+    }
+
+    /// Scroll the outer scroller so the selection's first line shows (the
+    /// web's anchor jump, CodeBlock's `ciRevealOffset` rule).
+    fn reveal_line(&self, selection: &str, cx: &mut gpui::Context<Self>) -> Reveal {
+        let (Some(outer), Some(start)) = (self.outer.clone(), super::repo_code::selection_start(selection)) else { return Reveal::Done };
+        let view = self.view.read(cx);
+        // Any laid-out line of the CodeBlock: the lines share one height.
+        let Some((line, frame)) = view
+            .placed_nodes()
+            .iter()
+            .filter(|n| !n.removed && n.owner_component.as_deref() == Some("CodeBlock") && n.part.as_deref() == Some("line"))
+            .filter_map(|n| Some((n.props.get("line")?.as_u64()?, view.frame(n.index)?)))
+            .find(|(_, frame)| frame.h > 0.0)
+        else {
+            return Reveal::NotLaidOut;
+        };
+        let viewport = outer.bounds();
+        let height = f32::from(viewport.size.height);
+        if height <= 0.0 {
+            return Reveal::NotLaidOut;
+        }
+        let scroll = -f32::from(outer.offset().y);
+        let top = f32::from(view.origin().y) + frame.y + (start as f32 - line as f32) * frame.h - f32::from(viewport.origin.y) + scroll;
+        let next = super::repo_code::reveal_scroll(top, frame.h, scroll, height, f32::from(outer.max_offset().y));
+        if next != scroll {
+            let offset = outer.offset();
+            outer.set_offset(gpui::point(offset.x, gpui::px(-next)));
+            return Reveal::Scrolled;
+        }
+        // In view; else the scroller has not grown to the page yet.
+        if top >= scroll && top + frame.h <= scroll + height { Reveal::Done } else { Reveal::Scrolled }
     }
 
     #[cfg(test)]
@@ -885,6 +1021,8 @@ impl RepoPage {
         // away, so the page takes the keys back (`t`, `y`, `b`, Esc).
         if self.code.route != before {
             window.focus(&self.focus, cx);
+            // #EXP-2235: Go to file opened (its button, the left pane's field).
+            self.focus_find |= self.code.route.kind == domain::code_view::CodeRouteKind::Find && before.kind != domain::code_view::CodeRouteKind::Find;
         }
         self.run_code_effect(effect, &repo, window, cx);
         cx.notify();
@@ -949,7 +1087,7 @@ impl RepoPage {
     /// #EXP-2227 keys on the Code tab (never while a text field has focus):
     /// `t` Go to file, `y` the view at the commit sha, `b` Blame, Esc closes
     /// Go to file.
-    fn code_key(&mut self, event: &gpui::KeyDownEvent, _window: &mut Window, cx: &mut gpui::Context<Self>) {
+    fn code_key(&mut self, event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut gpui::Context<Self>) {
         let keystroke = &event.keystroke;
         let m = keystroke.modifiers;
         if m.control || m.alt || m.platform || m.function || m.shift {
@@ -960,14 +1098,28 @@ impl RepoPage {
             return;
         }
         let Some(repo) = self.repo().cloned() else { return };
+        // #EXP-2235: Go to file open: its letters are a query, never `y` / `b`.
+        if self.code.route.kind == domain::code_view::CodeRouteKind::Find && keystroke.key != "escape" {
+            return;
+        }
         let moved = match keystroke.key.as_str() {
             "t" => {
+                // #EXP-2235: its field takes the focus once laid out.
+                self.focus_find = self.code.route.kind != domain::code_view::CodeRouteKind::Find;
                 self.code.open_find();
                 true
             }
             "y" => self.code.pin_commit(&repo.default_branch),
             "b" => self.code.blame(),
-            "escape" => self.code.close_find(),
+            "escape" => {
+                let closed = self.code.close_find();
+                // The field goes away: the page takes the keys back.
+                if closed {
+                    self.focus_find = false;
+                    window.focus(&self.focus, cx);
+                }
+                closed
+            }
             _ => false,
         };
         if moved {
@@ -1111,11 +1263,15 @@ fn load_branches(trpc: &api::TrpcClient, repo: &RepoRow) -> Result<Vec<RepoBranc
 }
 
 impl Render for RepoPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "RepoPage").entered();
         self.ensure_loaded(cx);
         self.take_tab_request(cx);
         self.ensure_code(cx);
+        // #EXP-2234 / #EXP-2235: against the last frame's layout.
+        if self.focus_find || self.reveal.is_some() {
+            self.settle_code(window, cx);
+        }
         let data = self.data(cx);
         // #EXP-2227: the Code screen says whether the repo tabs show above it
         // (`screen.tabs`; always on the desktop's wide layout).
@@ -1126,6 +1282,11 @@ impl Render for RepoPage {
                 view.set_nested(tree, cx);
             });
             self.built = Some(data);
+        }
+        // #EXP-2234 / #EXP-2235: a target whose node this tree just brought
+        // is checked on the next render (once this frame laid it out).
+        if (self.focus_find && self.built_has("SearchList")) || (self.reveal.is_some() && self.built_has("CodeBlock")) {
+            cx.notify();
         }
         // #EXP-2169 ("one look"): the device page's entity heading (the
         // repositories glyph + the full name, no back) over the document.
@@ -1558,9 +1719,11 @@ impl RepoScreen {
         }
         let nav = crate::navigation::nav_for_window(window, cx);
         let key = repository_id.clone();
+        let scroll = self.scroll.clone();
         let page = cx.new(|cx| {
             let mut page = RepoPage::new(nav, key, window, cx);
             page.screen = true;
+            page.set_outer_scroll(scroll);
             page
         });
         self.page = Some((repository_id, page));
@@ -1577,5 +1740,174 @@ impl Render for RepoScreen {
             None => div().into_any_element(),
         };
         crate::scroll_pane::page_scaffold("repository-page-scroll", &self.scroll, div().w_full().child(body), window, cx)
+    }
+}
+
+/// #EXP-2234 / #EXP-2235: the Code tab in a real window, the page in its
+/// work tab's scroller (code-view.json's `world` as the reads' answers).
+#[cfg(test)]
+mod code_tests {
+    use std::time::Duration;
+
+    use domain::code_view::CodeRouteKind;
+    use gpui::{px, Entity, VisualTestContext};
+
+    use super::{RepoPage, RepoPageShot, RepoScreen};
+
+    fn frame(cx: &mut VisualTestContext) {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
+    }
+
+    /// The repo page opened by the drive `drive` (`blob:<path>#L16-L22`, …)
+    /// in a `height`-px window, its Code reads answered.
+    fn open<'a>(drive: &str, height: f32, cx: &'a mut gpui::TestAppContext) -> (Entity<RepoScreen>, Entity<RepoPage>, &'a mut VisualTestContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let (screen, cx) = cx.add_window_view(|window, cx| RepoScreen::new(window, cx));
+        cx.simulate_resize(gpui::size(px(1280.), px(height)));
+        let key = format!("{}engine:{drive}", super::BY_NAME);
+        screen.update_in(cx, |screen, window, cx| screen.set_repository(key, window, cx));
+        let page = screen.read_with(cx, |screen, _| screen.page.as_ref().map(|(_, page)| page.clone()).expect("the page"));
+        page.update(cx, |page, cx| {
+            page.show(
+                RepoPageShot {
+                    repo: serde_json::json!({"id": "r1", "fullName": "acme/engine", "provider": "ecode", "defaultBranch": "main", "boards": []}),
+                    owner: true,
+                    tab: "code",
+                    pulls: Vec::new(),
+                    branches: Some(vec![("main", "")]),
+                    settings: None,
+                    runs: Vec::new(),
+                    jobs: Vec::new(),
+                    ci: None,
+                    now_ms: Some(1_764_417_600_000),
+                },
+                cx,
+            );
+            page.code.load_fixture_world();
+            cx.notify();
+        });
+        for _ in 0..4 {
+            frame(cx);
+        }
+        (screen, page, cx)
+    }
+
+    /// Line `line`'s top in the window, and the scroller's viewport.
+    fn line_and_viewport(screen: &Entity<RepoScreen>, page: &Entity<RepoPage>, line: u64, cx: &mut VisualTestContext) -> (f32, f32, f32) {
+        let viewport = screen.read_with(cx, |screen, _| screen.scroll.bounds());
+        let top = page.read_with(cx, |page, cx| {
+            let view = page.view.read(cx);
+            let (at, frame) = view
+                .placed_nodes()
+                .iter()
+                .filter(|n| !n.removed && n.owner_component.as_deref() == Some("CodeBlock") && n.part.as_deref() == Some("line"))
+                .filter_map(|n| Some((n.props.get("line")?.as_u64()?, view.frame(n.index)?)))
+                .find(|(_, frame)| frame.h > 0.0)
+                .expect("the CodeBlock's lines");
+            f32::from(view.origin().y) + frame.y + (line as f32 - at as f32) * frame.h
+        });
+        (top, f32::from(viewport.origin.y), f32::from(viewport.origin.y + viewport.size.height))
+    }
+
+    /// #EXP-2234: `blob/…#L16-L22` scrolls line 16 into view on open (it
+    /// sits below the fold of a 420-px window); without a selection the
+    /// page stays at its top.
+    #[gpui::test]
+    fn a_deep_link_scrolls_its_first_line_into_view(cx: &mut gpui::TestAppContext) {
+        let (screen, page, cx) = open("blob:src/pack/reader.ts#L16-L22", 420., cx);
+        assert_eq!(page.read_with(cx, |page, _| page.code.route.selection.clone()), Some("L16-L22".to_string()));
+        let offset = screen.read_with(cx, |screen, _| f32::from(screen.scroll.offset().y));
+        let (top, viewport_top, viewport_bottom) = line_and_viewport(&screen, &page, 16, cx);
+        let state = page.read_with(cx, |page, _| (page.reveal.clone(), page.settle_tries, page.outer.is_some(), page.built_has("CodeBlock")));
+        let max = screen.read_with(cx, |screen, _| screen.scroll.max_offset());
+        assert!(offset < 0., "the page scrolled ({offset}; line 16 at {top}, viewport {viewport_top}..{viewport_bottom}, {state:?}, max {max:?})");
+        assert!(top >= viewport_top && top < viewport_bottom, "line 16 at {top} shows in {viewport_top}..{viewport_bottom}");
+        assert!(page.read_with(cx, |page, _| page.reveal.is_none()), "revealed once");
+        // A press on a line (the selection from inside) does not jump.
+        screen.update(cx, |screen, _| screen.scroll.set_offset(gpui::point(px(0.), px(0.))));
+        page.update(cx, |page, cx| {
+            page.code.route.selection = Some("L30".into());
+            cx.notify();
+        });
+        frame(cx);
+        assert_eq!(screen.read_with(cx, |screen, _| f32::from(screen.scroll.offset().y)), 0.);
+    }
+
+    #[gpui::test]
+    fn a_file_without_a_selection_opens_at_its_top(cx: &mut gpui::TestAppContext) {
+        let (screen, page, cx) = open("blob:src/pack/reader.ts", 420., cx);
+        assert!(page.read_with(cx, |page, _| page.reveal.is_none()));
+        assert_eq!(screen.read_with(cx, |screen, _| f32::from(screen.scroll.offset().y)), 0.);
+    }
+
+    /// Draw, answer the reads the new route needs (`files`), draw again.
+    fn answer(page: &Entity<RepoPage>, cx: &mut VisualTestContext) {
+        frame(cx);
+        page.update(cx, |page, cx| {
+            page.code.load_fixture_world();
+            cx.notify();
+        });
+        for _ in 0..3 {
+            frame(cx);
+        }
+    }
+
+    /// The SearchList's field has the focus.
+    fn find_focused(page: &Entity<RepoPage>, cx: &mut VisualTestContext) -> bool {
+        page.read_with(cx, |page, cx| {
+            let view = page.view.read(cx);
+            view.focused().and_then(|index| view.placed_nodes().iter().find(|n| n.index == index)).is_some_and(|n| n.component == "SearchList" && n.part.as_deref() == Some("search"))
+        })
+    }
+
+    /// #EXP-2235: `t` (the real key path, the page focused as a click does)
+    /// opens Go to file with its field focused; typing filters at once; Esc
+    /// returns, and the page has the keys again. The Go to file button does
+    /// the same.
+    #[gpui::test]
+    fn go_to_file_focuses_its_field(cx: &mut gpui::TestAppContext) {
+        let (_screen, page, cx) = open("code", 900., cx);
+        page.update_in(cx, |page, window, cx| window.focus(&page.focus, cx));
+        cx.simulate_keystrokes("t");
+        answer(&page, cx);
+        assert_eq!(page.read_with(cx, |page, _| page.code.route.kind), CodeRouteKind::Find);
+        assert!(find_focused(&page, cx), "`t` focuses Go to file's field");
+        // The page's `y` / `b` stay quiet while Go to file is open, even
+        // with the focus back on the page.
+        page.update_in(cx, |page, window, cx| window.focus(&page.focus, cx));
+        cx.simulate_keystrokes("y b");
+        frame(cx);
+        assert_eq!(page.read_with(cx, |page, _| (page.code.route.kind, page.code.route.r#ref.clone())), (CodeRouteKind::Find, String::new()));
+        page.update_in(cx, |page, window, cx| {
+            let id = page.view.read(cx).placed_nodes().iter().find(|n| n.component == "SearchList" && n.part.as_deref() == Some("search")).map(|n| n.id.clone()).unwrap();
+            page.view.update(cx, |view, cx| view.focus_field(&id, window, cx));
+        });
+        cx.simulate_input("reader");
+        for _ in 0..3 {
+            frame(cx);
+        }
+        assert_eq!(page.read_with(cx, |page, _| page.code.query.clone()), "reader", "typing filters at once");
+        cx.simulate_keystrokes("escape");
+        frame(cx);
+        assert_eq!(page.read_with(cx, |page, _| (page.code.route.kind, page.code.query.clone())), (CodeRouteKind::Tree, String::new()));
+        assert!(page.update_in(cx, |page, window, cx| page.focus.contains_focused(window, cx)), "the page has the keys again");
+
+        // The Go to file button.
+        let button = page.read_with(cx, |page, cx| page.view.read(cx).placed_nodes().iter().find(|n| !n.removed && n.id == "code-goto").map(|n| n.index).expect("the Go to file button"));
+        page.update_in(cx, |page, window, cx| page.view.update(cx, |view, cx| view.press(button, window, cx)));
+        answer(&page, cx);
+        assert_eq!(page.read_with(cx, |page, _| page.code.route.kind), CodeRouteKind::Find);
+        assert!(find_focused(&page, cx), "the button focuses Go to file's field");
+        cx.simulate_input("lib");
+        for _ in 0..3 {
+            frame(cx);
+        }
+        assert_eq!(page.read_with(cx, |page, _| page.code.query.clone()), "lib");
     }
 }

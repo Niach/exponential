@@ -287,15 +287,15 @@ impl CodeState {
             now: now.to_string(),
             refs,
             folder,
-            last_commits,
+            last_commits: last_commits.clone(),
             readme,
             blob,
             blame,
             files,
             expanded: self.expanded.clone(),
             query: self.query.clone(),
-            // No read answers the commit count yet: the button reads History.
-            commit_count: None,
+            // #EXP-2233: the folder's count from `lastCommits` (null = History).
+            commit_count: last_commits.as_ref().and_then(|last| last["count"].as_i64()),
             pending,
         }
     }
@@ -525,6 +525,28 @@ impl CodeState {
         }
     }
 
+    /// Tests: answer every read the route needs from code-view.json's
+    /// `world` (the server's answers, no commit count).
+    #[cfg(test)]
+    pub(crate) fn load_fixture_world(&mut self) {
+        let world = domain::code_view::CODE_VIEW["world"].clone();
+        for _ in 0..3 {
+            for read in self.take_missing(self.reads("r1", "main", "code")) {
+                let path = read.input["path"].as_str().unwrap_or_default().to_string();
+                let value = match read.procedure {
+                    "refs" => world["refs"].clone(),
+                    "tree" => world["folders"][&path].clone(),
+                    "lastCommits" => world["lastCommits"][&path].clone(),
+                    "blob" => world["blobs"][&path].clone(),
+                    "blame" => world["blame"][&path].clone(),
+                    "files" => world["files"].clone(),
+                    _ => Value::Null,
+                };
+                self.answer(read.key, Ok(value), "https://x.test");
+            }
+        }
+    }
+
     /// The URL tail Copy link copies: the shown file at its commit sha (a
     /// permalink, else the ref) with the selection (web `fileAction` link).
     pub(crate) fn link_href(&self, repo_default: &str) -> String {
@@ -606,6 +628,27 @@ impl eui_gpui::host::HostPlugin for RepoCodeHost {
     }
 }
 
+/// #EXP-2234: a selection's first line (`L16-L22` → 16).
+pub(crate) fn selection_start(selection: &str) -> Option<u64> {
+    if !is_selection(selection) {
+        return None;
+    }
+    let (start, end) = selection.split_once('-').unwrap_or((selection, selection));
+    let (start, end): (u64, u64) = (start[1..].parse().ok()?, end[1..].parse().ok()?);
+    Some(start.min(end))
+}
+
+/// #EXP-2234: the page scroll (px from the top) that shows a line at
+/// content `top` (`size` high): kept while the line is in view, else the
+/// line a third down the viewport, within `0..=max` (CodeBlock's
+/// `ciRevealOffset`, the web's anchor jump).
+pub(crate) fn reveal_scroll(top: f32, size: f32, scroll: f32, viewport: f32, max: f32) -> f32 {
+    if top >= scroll && top + size <= scroll + viewport {
+        return scroll;
+    }
+    (top - viewport / 3.0).clamp(0.0, max.max(0.0))
+}
+
 /// `L16` / `L16-L22` (the web's `/^L\d+(-L\d+)?$/`).
 fn is_selection(hash: &str) -> bool {
     let line = |part: &str| part.strip_prefix('L').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
@@ -642,22 +685,7 @@ mod tests {
 
     /// A state with every read the fixture world answers.
     fn loaded(state: &mut CodeState) {
-        let world = world();
-        for _ in 0..3 {
-            for read in state.take_missing(state.reads("r1", "main", "code")) {
-                let path = read.input["path"].as_str().unwrap_or_default().to_string();
-                let value = match read.procedure {
-                    "refs" => world["refs"].clone(),
-                    "tree" => world["folders"][&path].clone(),
-                    "lastCommits" => world["lastCommits"][&path].clone(),
-                    "blob" => world["blobs"][&path].clone(),
-                    "blame" => world["blame"][&path].clone(),
-                    "files" => world["files"].clone(),
-                    _ => Value::Null,
-                };
-                state.answer(read.key, Ok(value), "https://x.test");
-            }
-        }
+        state.load_fixture_world();
     }
 
     /// The page's input after every read equals the fixture's (the replay's
@@ -685,6 +713,58 @@ mod tests {
             let screen = serde_json::to_value(domain::code_view::code_view_screen(&input)).unwrap();
             assert_eq!(screen, case["screen"], "{}", case["name"]);
         }
+    }
+
+    /// #EXP-2233: the root's `lastCommits.count` labels History `N commits`
+    /// (a folder keeps History; no count = History).
+    #[test]
+    fn the_last_commits_count_labels_history() {
+        let label = |state: &CodeState| {
+            let screen = serde_json::to_value(domain::code_view::code_view_screen(&state.input(repo(), "main", world()["now"].as_str().unwrap()))).unwrap();
+            fn find(node: &Value) -> Option<Value> {
+                if node["id"] == "code-commit.history" {
+                    return Some(node["props"]["label"].clone());
+                }
+                let children = node["children"].as_array().and_then(|list| list.iter().find_map(find));
+                children.or_else(|| node["slots"].as_object().and_then(|slots| slots.values().find_map(find)))
+            }
+            find(&screen["tree"])
+        };
+        let mut state = CodeState::default();
+        loaded(&mut state);
+        assert_eq!(label(&state), Some(json!("History")));
+        let mut last = world()["lastCommits"][""].clone();
+        last["count"] = json!(1284);
+        state.answer("lastCommits|main|".into(), Ok(last), "https://x.test");
+        assert_eq!(state.input(repo(), "main", "2026-11-29T12:00:00.000Z").commit_count, Some(1284));
+        assert_eq!(label(&state), Some(json!("1,284 commits")));
+        let mut one = world()["lastCommits"][""].clone();
+        one["count"] = json!(1);
+        state.answer("lastCommits|main|".into(), Ok(one), "https://x.test");
+        assert_eq!(label(&state), Some(json!("1 commit")));
+        // A folder's row keeps History.
+        state.on_event(events::OPEN, &json!({"path": "src/pack", "kind": "dir"}), "code", "main", "u");
+        loaded(&mut state);
+        let mut pack = world()["lastCommits"]["src/pack"].clone();
+        pack["count"] = json!(300);
+        state.answer("lastCommits|main|src/pack".into(), Ok(pack), "https://x.test");
+        assert_eq!(label(&state), Some(json!("History")));
+    }
+
+    /// #EXP-2234: a deep link's first line, and the scroll that shows it.
+    #[test]
+    fn a_selection_reveals_its_first_line() {
+        assert_eq!(selection_start("L16-L22"), Some(16));
+        assert_eq!(selection_start("L22-L16"), Some(16));
+        assert_eq!(selection_start("L7"), Some(7));
+        assert_eq!(selection_start("nope"), None);
+        // In view: kept.
+        assert_eq!(reveal_scroll(100.0, 20.0, 0.0, 400.0, 2000.0), 0.0);
+        // Below the fold: a third down the viewport.
+        assert_eq!(reveal_scroll(900.0, 20.0, 0.0, 300.0, 2000.0), 800.0);
+        // Above: the same rule; clamped at both ends.
+        assert_eq!(reveal_scroll(50.0, 20.0, 500.0, 300.0, 2000.0), 0.0);
+        assert_eq!(reveal_scroll(1990.0, 20.0, 0.0, 300.0, 1500.0), 1500.0);
     }
 
     #[test]

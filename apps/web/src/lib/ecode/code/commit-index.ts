@@ -172,6 +172,19 @@ export async function logFor(
   return { commits: rows.slice(0, limit).map(toCodeCommit), more: rows.length > limit }
 }
 
+/** #EXP-2233: how many commits reachable from `commit` touch `path` ('' =
+ *  every ancestor): the `repo_commits` ancestry, the same rows `logFor`
+ *  pages through. */
+export async function countFor(repositoryId: string, commit: string, path: string): Promise<number> {
+  const result = await db.execute(sql`
+    ${ancestors(repositoryId, commit)}
+    SELECT count(*)::int AS n FROM repo_commits c JOIN anc ON anc.sha = c.sha
+    WHERE c.repository_id = ${repositoryId} AND ${touches(path)}
+  `)
+  const row = (rowsOf(result) as unknown as Array<{ n: number | string }>)[0]
+  return Number(row?.n ?? 0)
+}
+
 /** The commits touching `path` at `commit` as shas with parents, newest
  *  first (blame's walk). */
 export async function pathHistory(repositoryId: string, commit: string, path: string, limit = 5000): Promise<Array<{ sha: string; parents: string[] }>> {
