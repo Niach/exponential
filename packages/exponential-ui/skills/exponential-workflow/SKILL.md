@@ -5,7 +5,7 @@ description: "Work in Exponential the way its sessions do: the noun tools and th
 
 # The Exponential workflow
 
-> Generated from docs/spec/workflow.md (genUI 0.21.0) by packages/exponential-ui/scripts/generate-skills.ts — do not edit.
+> Generated from docs/spec/workflow.md (genUI 0.22.0) by packages/exponential-ui/scripts/generate-skills.ts — do not edit.
 
 Exponential is a team's issue tracker and agent layer: issues on boards, sessions (roots, children, team agents) with pull requests and results. This is how an agent works in it, over MCP or inside a session.
 

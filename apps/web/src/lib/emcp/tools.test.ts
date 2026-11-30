@@ -25,6 +25,8 @@ const h = vi.hoisted(() => {
       // EXP-684: statusId passthrough on create.
       create: vi.fn(),
       update: vi.fn(),
+      // #FEED-326
+      move: vi.fn(),
     },
     boards: { delete: vi.fn(), setRepository: vi.fn() },
     teams: { create: vi.fn(), update: vi.fn() },
@@ -619,7 +621,7 @@ const descriptors: Array<Descriptor> = [
     args: { teamId: WS, fullName: `dogfood`, provider: `exponential` },
     resolved: { repository: { id: REPO, fullName: `t/dogfood` } },
     expected: { id: REPO, fullName: `t/dogfood` },
-    calledWith: { teamId: WS, name: `dogfood`, mirrorUrl: null },
+    calledWith: { teamId: WS, name: `dogfood` },
   },
   {
     tool: `exponential_boards_delete`,
@@ -1793,6 +1795,58 @@ describe(`exponential_issues_update statusId passthrough`, () => {
       statusId: PROJ,
       description: undefined,
     })
+  })
+})
+
+// #FEED-326: the UI's board move over MCP; a board-scoped key needs BOTH the
+// source and the target board.
+describe(`exponential_issues_move (FEED-326)`, () => {
+  const TARGET = `cccccccc-cccc-cccc-cccc-cccccccccccc`
+  const confined = (boards: Array<string>): McpAccess => ({
+    full: false,
+    fullTeamIds: new Set(),
+    grantedBoardIds: new Set(boards),
+    visibleTeamIds: new Set([`ws-1`]),
+  })
+
+  it(`moves via issues.move and replies with the new and old identifier`, async () => {
+    dbRows.current = [{ identifier: `STR-5` }]
+    caller.issues.move.mockResolvedValue({
+      txId: 1,
+      issue: { id: UUID, boardId: TARGET, identifier: `HOME-1` },
+      boardSlug: `home`,
+    })
+    const result = await tool(`exponential_issues_move`)({ id: UUID, boardId: TARGET })
+    expect(parseOk(result)).toEqual({
+      id: UUID,
+      boardId: TARGET,
+      identifier: `HOME-1`,
+      previousIdentifier: `STR-5`,
+      boardSlug: `home`,
+    })
+    expect(caller.issues.move).toHaveBeenCalledWith({ id: UUID, boardId: TARGET })
+  })
+
+  it(`moves under a key granted both boards`, async () => {
+    caller.issues.move.mockResolvedValue({ txId: 1, issue: { id: UUID }, boardSlug: `home` })
+    const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, confined([`proj-1`, TARGET]))
+      .get(`exponential_issues_move`)!({ id: UUID, boardId: TARGET })
+    expect(result.isError).toBeFalsy()
+    expect(caller.issues.move).toHaveBeenCalled()
+  })
+
+  it(`refuses a board-scoped key that is not granted the target board`, async () => {
+    const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, confined([`proj-1`]))
+      .get(`exponential_issues_move`)!({ id: UUID, boardId: TARGET })
+    expect(result.isError).toBe(true)
+    expect(caller.issues.move).not.toHaveBeenCalled()
+  })
+
+  it(`refuses a board-scoped key that is not granted the source board`, async () => {
+    const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, confined([TARGET]))
+      .get(`exponential_issues_move`)!({ id: UUID, boardId: TARGET })
+    expect(result.isError).toBe(true)
+    expect(caller.issues.move).not.toHaveBeenCalled()
   })
 })
 
@@ -3297,6 +3351,7 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
     next: PLAN_CARD_COPY.proposeNext,
   }
   const surface = {
+    version: `1.0`,
     root: { id: `r`, component: `Stack`, children: [{ id: `t`, component: `Text`, props: { text: `Hi` } }] },
     data: { name: `x` },
   }
@@ -3374,19 +3429,20 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
       `listed twice`,
     ],
     [`an unanswerable question`, { questions: [{ id: `q`, prompt: `Q?`, custom: false, options: [] }] }, `cannot be answered`],
-    [`a surface outside the core catalog`, { surface: { root: { id: `r`, component: `Nope` } } }, `unknown component Nope`],
-    [`a surface with invalid props`, { surface: { root: { id: `r`, component: `Icon` } } }, `props.name: required`],
-    [`a surface root that is no node`, { surface: { root: { kind: `x` } } }, `genUI node`],
-    [`a malformed surface tree`, { surface: { root: { id: `r`, component: `Stack`, children: `x` } } }, `not a valid`],
+    [`a surface outside the core catalog`, { surface: { version: `1.0`, root: { id: `r`, component: `Nope` } } }, `unknown component Nope`],
+    [`a surface with invalid props`, { surface: { version: `1.0`, root: { id: `r`, component: `Icon` } } }, `props.name: required`],
+    [`a surface root that is no node`, { surface: { version: `1.0`, root: { kind: `x` } } }, `genUI node`],
+    [`a malformed surface tree`, { surface: { version: `1.0`, root: { id: `r`, component: `Stack`, children: `x` } } }, `not a valid`],
     [
       `a surface past the byte cap`,
-      { surface: { root: { id: `r`, component: `Text`, props: { text: `x`.repeat(70_000) } } } },
+      { surface: { version: `1.0`, root: { id: `r`, component: `Text`, props: { text: `x`.repeat(70_000) } } } },
       `the cap is 65536`,
     ],
     [
       `a surface past the component cap`,
       {
         surface: {
+          version: `1.0`,
           root: {
             id: `r`,
             component: `Stack`,
@@ -3516,6 +3572,7 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
 // card's surface (the builder runs for real; the DB write is stubbed).
 describe(`exponential_show {surface} (Chats)`, () => {
   const surface = {
+    version: `1.0`,
     root: { id: `r`, component: `Stack`, children: [{ id: `t`, component: `Badge`, props: { text: `Hi` } }] },
   }
   const show = (args: Record<string, unknown>) => collectTools(USER, SESSION).get(`exponential_show`)!(args)
@@ -3533,7 +3590,7 @@ describe(`exponential_show {surface} (Chats)`, () => {
       userId: USER.id,
       sessionId: SESSION,
       replace: false,
-      card: { kind: `surface`, surface: { root: surface.root, data: null }, title: `Login screen` },
+      card: { kind: `surface`, surface: { version: `1.0`, root: surface.root, data: null }, title: `Login screen` },
     })
   })
 
@@ -3542,7 +3599,7 @@ describe(`exponential_show {surface} (Chats)`, () => {
     [`a surface root that is no node`, { root: { kind: `x` } }, `genUI node`],
     [`a surface past the byte cap`, { root: { id: `r`, component: `Text`, props: { text: `x`.repeat(70_000) } } }, `the cap is 65536`],
   ])(`refuses %s`, async (_name, bad, message) => {
-    const result = await show({ surface: bad })
+    const result = await show({ surface: { version: `1.0`, ...bad } })
     expect(result.isError).toBe(true)
     expect(result.content[0]!.text).toContain(message)
     expect(postShowCard).not.toHaveBeenCalled()
@@ -3552,6 +3609,16 @@ describe(`exponential_show {surface} (Chats)`, () => {
     const schema = collectToolDefs().get(`exponential_show`)!.inputSchema!
     expect(schema.safeParse({ surface }).success).toBe(true)
     expect(schema.safeParse({ surface, extra: 1 }).success).toBe(false)
+  })
+
+  // Round 9 §13: a card names 1.0; the refusal names the fix.
+  it(`refuses a surface without version 1.0`, () => {
+    const schema = collectToolDefs().get(`exponential_show`)!.inputSchema!
+    const { version: _version, ...old } = surface
+    const missing = schema.safeParse({ surface: old })
+    expect(missing.success).toBe(false)
+    expect(missing.error!.issues[0]!.message).toContain(`"version": "1.0"`)
+    expect(schema.safeParse({ surface: { ...surface, version: `v0.9` } }).success).toBe(false)
   })
 
   it(`only works inside a session`, async () => {
@@ -3569,7 +3636,7 @@ describe(`exponential_show {surface} (Chats)`, () => {
       SHOW_TEXT_ONLY_ERROR,
     ],
   ])(`refuses %s (EXP-1445)`, async (_name, bad, message) => {
-    const result = await show({ surface: bad })
+    const result = await show({ surface: { version: `1.0`, ...bad } })
     expect(result.isError).toBe(true)
     expect(result.content[0]!.text).toBe(message)
     expect(postShowCard).not.toHaveBeenCalled()

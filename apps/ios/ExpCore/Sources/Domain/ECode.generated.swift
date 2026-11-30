@@ -162,7 +162,7 @@ public enum ECode {
 
     /// Does this conclusion turn a check red?
     public static func isFailing(_ conclusion: CheckConclusion) -> Bool {
-        ([.failure, .cancelled, .timedOut, .actionRequired, .startupFailure] as [CheckConclusion]).contains(conclusion)
+        ([.failure, .timedOut, .actionRequired, .startupFailure] as [CheckConclusion]).contains(conclusion)
     }
 
     /// May a job that `needs` a check with this conclusion start?

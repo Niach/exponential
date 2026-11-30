@@ -167,6 +167,31 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(oldCommitRows).toEqual([])
   })
 
+  // #EXP-2192: a landed train's fast-forward pushes the very commit its
+  // `merge_train` run tested: one run per landing, not two.
+  it(`a push of a sha the train's run tested (green or running) plans no second run`, async () => {
+    const f = await fixture()
+    const file = { ...PIPELINE, on: { ...PIPELINE.on, merge_train: {} } }
+    const push = (sha: string, pipeline: object = file) => runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `push`, ref: `main`, file: pipeline })
+    const train = (sha: string) => runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `merge_train`, ref: `exp-train/t-${sha.slice(0, 4)}`, file })
+    const tested = `a1`.repeat(20)
+    expect((await train(tested)).started).toBe(true)
+    // Still running: the push waits on it, no run of its own.
+    expect(await push(tested)).toEqual({ started: false, reason: `exists` })
+    const red = `b2`.repeat(20)
+    const redRun = (await train(red)) as { runId: string }
+    await db.update(ciRuns).set({ state: `failure` }).where(eq(ciRuns.id, redRun.runId))
+    // A red train run proves nothing: the push runs.
+    expect((await push(red)).started).toBe(true)
+    // A push-only job (a deploy) the train never ran: the push runs.
+    const deploy = `c3`.repeat(20)
+    expect((await train(deploy)).started).toBe(true)
+    const withDeploy = { ...file, jobs: { ...file.jobs, deploy: { runsOn: [`linux`], steps: [{ name: `deploy`, run: `true` }] } } }
+    expect((await push(deploy, withDeploy)).started).toBe(true)
+    const pushes = await db.select({ sha: ciRuns.sha }).from(ciRuns).where(and(eq(ciRuns.repositoryId, f.repositoryId), eq(ciRuns.trigger, `push`)))
+    expect(pushes.map((row) => row.sha).sort()).toEqual([red, deploy].sort())
+  })
+
   it(`plans, dispatches, claims, runs the chain and writes check rows`, async () => {
     const f = await fixture()
     const started = await runs.startRun({ repositoryId: f.repositoryId, sha: `a`.repeat(40), trigger: `push`, ref: `main`, file: PIPELINE })
@@ -552,6 +577,52 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
         .from(commitChecks)
         .where(and(eq(commitChecks.repositoryId, f.repositoryId), eq(commitChecks.sha, sha)))
       expect([check.name, check.conclusion]).toEqual([`pipeline`, `failure`])
+    } finally {
+      setForgeForTests(() =>
+        partialForgeForTests({ kind: `github`, requiredChecks: async () => [], reportStatus: async () => {}, readFile: async () => null, listFiles: async () => null })
+      )
+    }
+  })
+
+  // The #EXP-2175 staging walk: the PR's first run could not read the
+  // pipeline (no runner online); its green re-run must not leave the PR
+  // failing on that run's `pipeline` check.
+  it(`a re-run that plans clears the failed read's pipeline check on the PR`, async () => {
+    const f = await fixture()
+    const [pr] = await db
+      .insert(pullRequests)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, number: 8, url: `https://x/8`, head: `starter-ci`, base: `main` })
+      .returning({ id: pullRequests.id })
+    const sha = `8`.repeat(40)
+    let readable = false
+    setForgeForTests(() =>
+      partialForgeForTests({
+        kind: `github`,
+        requiredChecks: async () => [],
+        reportStatus: async () => {},
+        readFile: async () => {
+          if (!readable) throw new Error(`No CI runner of the team is online to run read_file`)
+          return JSON.stringify(PIPELINE)
+        },
+      })
+    )
+    try {
+      const started = await runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `pull_request`, base: `main`, pullRequestId: pr!.id })
+      const failed = (started as { runId: string }).runId
+      const before = await db.select().from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pr!.id))
+      expect(before.map((c) => [c.name, c.conclusion])).toEqual([[`pipeline`, `failure`]])
+
+      readable = true
+      await runs.rerunRun({ runId: failed, failedOnly: true, userId: f.userId })
+      const after = await db.select().from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pr!.id))
+      expect(after.map((c) => c.name).sort()).toEqual([`build`, `mac`, `test`])
+      const [row] = await db.select({ checksState: pullRequests.checksState }).from(pullRequests).where(eq(pullRequests.id, pr!.id))
+      expect(row!.checksState).not.toBe(`failure`)
+      const commit = await db
+        .select()
+        .from(commitChecks)
+        .where(and(eq(commitChecks.repositoryId, f.repositoryId), eq(commitChecks.sha, sha), eq(commitChecks.name, `pipeline`)))
+      expect(commit).toEqual([])
     } finally {
       setForgeForTests(() =>
         partialForgeForTests({ kind: `github`, requiredChecks: async () => [], reportStatus: async () => {}, readFile: async () => null, listFiles: async () => null })

@@ -1,6 +1,15 @@
 import { useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
+import { and, eq, useLiveQuery } from "@tanstack/react-db"
+import spec from "@exp/domain-contract/fixtures/getting-started.json"
+import { TRACE_COPY } from "@exp/domain-contract/trace"
 import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockTitle,
   Dialog,
   DialogContent,
   DialogHeader,
@@ -16,7 +25,11 @@ import {
   GETTING_STARTED_MAX_WIDTH,
   GETTING_STARTED_STEP_TITLES,
 } from "@/components/getting-started/getting-started-copy"
-import type { GettingStartedTarget } from "@/components/getting-started/getting-started-model"
+import {
+  pushCommands,
+  type GettingStartedTarget,
+} from "@/components/getting-started/getting-started-model"
+import { repositoryCollection } from "@/lib/collections"
 import { CreateBoardDialog } from "@/components/create-board-dialog"
 import { AddDeviceDialog } from "@/components/add-device-dialog"
 import { InviteMemberForm } from "@/components/team/invite-member-form"
@@ -79,7 +92,7 @@ export function GettingStartedBlock({
   const navigate = useNavigate()
   const openComposer = useOpenComposer()
   const [dialog, setDialog] = useState<
-    `create-board` | `add-device` | `invite` | `mcp` | null
+    `create-board` | `add-device` | `invite` | `mcp` | `push` | null
   >(null)
 
   const run = (target: GettingStartedTarget) => {
@@ -87,6 +100,8 @@ export function GettingStartedBlock({
       case `create-board`:
       case `add-device`:
       case `invite`:
+      // #EXP-2175: the commands that add the remote and push.
+      case `push`:
       // The per-client setup instructions (Claude, ChatGPT, Codex, Cursor…);
       // the row turns done once an MCP grant or API key exists.
       case `mcp`:
@@ -103,6 +118,14 @@ export function GettingStartedBlock({
         if (!openGithubConnect({ teamId: team.id })) {
           toast.error(POPUP_BLOCKED_MESSAGE)
         }
+        return
+      case `new-repository`:
+        onLeave?.()
+        void navigate({ to: `/t/$teamSlug/new/repository`, params: { teamSlug } })
+        return
+      case `ci`:
+        onLeave?.()
+        void navigate({ to: `/ci` })
         return
       case `agent`:
         onLeave?.()
@@ -150,6 +173,12 @@ export function GettingStartedBlock({
         open={dialog === `mcp`}
         onOpenChange={(open) => setDialog(open ? `mcp` : null)}
       />
+      <PushDialog
+        open={dialog === `push`}
+        onOpenChange={(open) => setDialog(open ? `push` : null)}
+        teamId={team.id}
+        teamSlug={teamSlug}
+      />
       <InviteDialog
         open={dialog === `invite`}
         onOpenChange={(open) => setDialog(open ? `invite` : null)}
@@ -176,6 +205,55 @@ function InviteDialog({
           <DialogTitle>{GETTING_STARTED_STEP_TITLES.invite}</DialogTitle>
         </DialogHeader>
         <InviteMemberForm teamId={teamId} layout="stack" autoFocus="email" />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** #EXP-2175 (getting-started.json `push`): the remote and the push for the
+ *  team's first hosted repository, one copyable block. */
+function PushDialog({
+  open,
+  onOpenChange,
+  teamId,
+  teamSlug,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  teamId: string
+  teamSlug: string
+}) {
+  const { data: hosted } = useLiveQuery(
+    (query) =>
+      query
+        .from({ r: repositoryCollection })
+        .where(({ r }) => and(eq(r.teamId, teamId), eq(r.provider, `ecode`)))
+        .orderBy(({ r }) => r.sortOrder)
+        .orderBy(({ r }) => r.fullName),
+    [teamId]
+  )
+  const repo = hosted?.[0]
+  const commands = repo
+    ? pushCommands(teamSlug, repo.fullName, repo.defaultBranchOverride ?? repo.defaultBranch)
+    : ``
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg" aria-describedby={undefined}>
+        <DialogHeader>
+          <DialogTitle>{spec.push.title}</DialogTitle>
+        </DialogHeader>
+        <CodeBlock size="sm" data-testid="getting-started-push">
+          <CodeBlockHeader>
+            <CodeBlockTitle>{spec.push.language}</CodeBlockTitle>
+            <CodeBlockActions>
+              <CodeBlockCopyButton
+                value={commands}
+                labels={{ copy: TRACE_COPY.copy, copied: TRACE_COPY.copied }}
+              />
+            </CodeBlockActions>
+          </CodeBlockHeader>
+          <CodeBlockContent language={spec.push.language}>{commands}</CodeBlockContent>
+        </CodeBlock>
       </DialogContent>
     </Dialog>
   )

@@ -7,6 +7,10 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 - Code without ligatures (#EXP-2227): every monospaced face (`TextFonts.font`, shared by the measurer and the label) turns off `liga`, `clig`, `dlig` and `calt`, so JetBrains Mono's `!==` stays three glyphs, like the web's `font-variant-ligatures: none` and desktop.
 - One-line ellipsis (#EXP-2227, #EXP-2173): a `lines: 1` Text cut on iOS cuts like CSS `text-overflow: ellipsis` and Compose (`TextLabel.tailCut`: the longest start of whole graphemes that fits with the `…`, a trailing space kept), not TextKit's tail cut, which dropped the space and cut elsewhere: a CI row's `7m 6s` read `7m…` on iOS and `7m …` on web and Android.
+## 0.22.0 (2026-11-29)
+
+- The A2UI 1.0 flag day (#VAPP-289), the `@` envelope keys (`@checks`, #AXC-19) and the vertical default of a ScrollArea without `direction` (#EXP-1939) come through the core.
+- **Breaking:** the A2UI 1.0 flag day (#VAPP-289): the core refuses 0.9 messages and format 5 packages; host function names are flat (`app_toast`, `harness_*`).
 - Through the core (#EXP-2224): CodeBlock `header: false`, the language from the title, the blame avatar + message (compact below `sm`), Table `header: false`, SearchList's marked label (Text runs on a part).
 - Inter italic (#EXP-2221): `ExponentialUIPrimitives` bundles `Inter-Italic` (400, desktop's file) beside the four faces. Italic Inter under weight 500 is that face (genUI Text and runs, `Font.inter(…, italic:)`, `PlatformInter.font(…, italic:)`, SwiftUI's `.italic()`); a heavier italic is the weight's own face slanted at Inter-Italic's angle (`InterFont.face` / `ctFont` / `isItalic`), never the 400 italic, so a bold italic stays bold and keeps its measured advances.
 - Table cells (#EXP-2220): a word wider than its column breaks inside the word, like the web's `overflow-wrap: anywhere` and Compose, instead of an ellipsis (`TextShaper.lines(…, anywhere:)`, painting only: the core's frames are unchanged); a `truncate` column still truncates.

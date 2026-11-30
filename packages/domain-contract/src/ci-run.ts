@@ -27,13 +27,17 @@ export interface CiJobLike {
 export const CI_STATUS_TONES = pageFixture.statusTones as Record<CiRunStatus, { glyph: CheckGlyph; tone: CiTone }>
 const STATUS_TONE = (status: CiRunStatus): CiTone => CI_STATUS_TONES[status].tone
 
+/** A red or cancelled job (#FEED-315: `cancelled` left the PR checks'
+ *  failing conclusions; a run's page still counts it here). */
+const stopped = (job: CiJobLike): boolean => isFailingCheck(job) || (job.status === `completed` && job.conclusion === `cancelled`)
+
 /** The run's status for its first tile. */
 export function ciRunStatus(state: string, jobs: readonly CiJobLike[]): { status: CiRunStatus; tone: CiTone } {
   let status: CiRunStatus
   if (state === `pending`) status = jobs.some((job) => job.status === `in_progress`) ? `running` : `queued`
   else if (state === `success`) status = `passed`
   else {
-    const failing = jobs.filter(isFailingCheck)
+    const failing = jobs.filter(stopped)
     status = failing.length > 0 && failing.every((job) => job.conclusion === `cancelled`) ? `cancelled` : `failed`
   }
   return { status, tone: STATUS_TONE(status) }
@@ -70,7 +74,7 @@ export interface CiJobRow {
 export function ciJobStatus(job: CiJobLike): CiRunStatus {
   if (job.status === `queued`) return `queued`
   if (job.status !== `completed`) return `running`
-  if (isFailingCheck(job) && job.conclusion !== `cancelled`) return `failed`
+  if (isFailingCheck(job)) return `failed`
   if (job.conclusion === `success`) return `passed`
   return `cancelled`
 }
@@ -123,7 +127,7 @@ export function ciDefaultJob(
 ): string | null {
   const ordered = byPosition(jobs)
   if (requested && ordered.some((job) => job.id === requested)) return requested
-  return (ordered.find(isFailingCheck) ?? ordered.find((job) => job.status === `in_progress`) ?? ordered[0])?.id ?? null
+  return (ordered.find(stopped) ?? ordered.find((job) => job.status === `in_progress`) ?? ordered[0])?.id ?? null
 }
 
 export interface CiStepLike {
@@ -338,6 +342,42 @@ export function runnerNotice(
   if (PHONES.has(client)) return `phone`
   if (!caps.includes(`ci-runner`)) return `update`
   return null
+}
+
+/** #EXP-2175 (runner-settings.json `onboarding`): a device as the
+ *  device-setup block's runner switch reads it. */
+export interface RunnerOnboardingDevice {
+  id: string
+  label: string
+  kind: string | null | undefined
+  platform: string | null | undefined
+  caps: readonly string[] | null | undefined
+  runner: { enabled?: boolean } | null | undefined
+}
+
+export interface RunnerOnboardingRow {
+  deviceId: string
+  title: string
+  notice: `unsupported` | `update` | null
+  checked: boolean
+  disabled: boolean
+}
+
+export const RUNNER_ONBOARDING_LABEL = runnerFixture.onboarding.label
+
+/** One switch per own desktop or server device, in the given order. */
+export function runnerOnboardingRows(devices: readonly RunnerOnboardingDevice[]): RunnerOnboardingRow[] {
+  return devices
+    .filter((device) => device.kind === `desktop` || device.kind === `server`)
+    .map((device) => {
+      const notice = runnerUnsupported(device.kind, device.platform)
+        ? (`unsupported` as const)
+        : (device.caps ?? []).includes(`ci-runner`)
+          ? null
+          : (`update` as const)
+      const checked = device.runner?.enabled === true
+      return { deviceId: device.id, title: device.label, notice, checked, disabled: notice !== null && !checked }
+    })
 }
 
 /** The OS label a runner always has. */

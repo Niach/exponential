@@ -4,12 +4,12 @@ import GRDB
 
 /// Live completion state of Getting started (EXP-698 r5, EXP-1270).
 ///
-/// Every signal but one is a synced table this client already holds, so the
+/// Every signal but two is a synced table this client already holds, so the
 /// block ticks itself off the moment the desktop registers, a board appears or
-/// the first run starts: no polling, no refresh button. The exception is the
-/// GitHub connection, which is server-only (`repositories` is never synced and
-/// installations list live off the member's GitHub account): that is one tRPC
-/// read on mount.
+/// the first run starts: no polling, no refresh button. The exceptions are the
+/// GitHub connection (installations list live off the member's GitHub
+/// account) and #EXP-2175's `hasPushedCode` (`repositories.hasCode`: refs never
+/// sync): one tRPC read each on mount, re-asked on `refresh()`.
 ///
 /// EXP-1270 (EXP-1259 D6): the derivation is ExpCore's
 /// `GettingStarted.derive` (the fixture-locked port of web's
@@ -24,6 +24,16 @@ final class GettingStartedProgress {
     private struct Signals: Equatable {
         var model = GettingStarted.Signals()
         var isOwner = false
+        /// The Push your code sheet's words: the team's slug and its first
+        /// hosted repository (sidebar order) with its default branch.
+        var push: PushTarget?
+    }
+
+    /// What `GettingStarted.pushCommands` fills in.
+    struct PushTarget: Equatable {
+        let team: String
+        let fullName: String
+        let branch: String
     }
 
     /// The block as the model derives it (nil until bound).
@@ -35,11 +45,17 @@ final class GettingStartedProgress {
     var entries: [GettingStarted.Entry] { state?.entries ?? [] }
     /// The block (and its entry) disappear once every visible step is done.
     var complete: Bool { state?.complete ?? false }
+    /// The Push your code sheet's repository (nil = no hosted one yet).
+    var push: PushTarget? { signals.push }
 
     private var signals = Signals()
     /// The one-shot `integrations.github.status` answer, kept apart from the
     /// observed board rule so a re-emission never drops it.
     private var githubStatusInstalled = false
+    /// The one-shot `repositories.hasCode` answer, kept apart the same way.
+    private var hasCodeAnswer = false
+    private var hasCodeInFlight = false
+    private var repositoriesApi: RepositoriesApi?
     private var boundKey: String?
     /// What the GitHub retry needs to re-run itself after a transient failure.
     private var boundAccountId: String?
@@ -70,6 +86,8 @@ final class GettingStartedProgress {
         loading = true
         signals = Signals()
         githubStatusInstalled = false
+        hasCodeAnswer = false
+        hasCodeInFlight = false
         recompute()
 
         guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
@@ -77,6 +95,7 @@ final class GettingStartedProgress {
         boundAccountId = accountId
         boundTeamId = teamId
         integrationsApi = deps.integrationsApi
+        repositoriesApi = deps.repositoriesApi
 
         // ONE observation over the five tables: GRDB tracks every region the
         // fetch reads, so a device registering, the first board and the first
@@ -86,11 +105,27 @@ final class GettingStartedProgress {
             // OWN machines only. The devices shape also carries teammates'
             // SHARED servers, and an unknown viewer id must read as "no
             // machine of mine" rather than counting somebody else's.
+            let devices = DeviceEntity.listed(try DeviceEntity.fetchAll(db))
             if let userId {
-                for device in DeviceEntity.listed(try DeviceEntity.fetchAll(db)) where device.userId == userId {
+                for device in devices where device.userId == userId {
                     if device.kind == "desktop" { next.model.hasDesktopDevice = true }
                     if device.kind == "server" { next.model.hasServerDevice = true }
                 }
+            }
+            // #EXP-2175: ANY synced device (own or shared with the team) with
+            // its runner on.
+            next.model.hasRunner = devices.contains { RunnerSettings.Settings(json: $0.runner).enabled }
+            let repositories = try RepositoryEntity
+                .filter(Column("team_id") == teamId)
+                .order(Column("sort_order"), Column("full_name"))
+                .fetchAll(db)
+            next.model.hasRepository = !repositories.isEmpty
+            next.model.hasGreenRun = try CiRunEntity
+                .filter(Column("team_id") == teamId && Column("state") == "success")
+                .fetchCount(db) > 0
+            if let hosted = repositories.first(where: { $0.isEcode || $0.provider == "exponential" }),
+               let team = try TeamEntity.fetchOne(db, key: teamId) {
+                next.push = PushTarget(team: team.slug, fullName: hosted.fullName, branch: hosted.branch)
             }
             let boards = try BoardEntity.fetchAll(db).filter { $0.teamId == teamId }
             next.model.hasBoard = !boards.isEmpty
@@ -115,6 +150,7 @@ final class GettingStartedProgress {
                     // The one-shot GitHub read below counts too; keep it.
                     var merged = next
                     merged.model.githubInstalled = next.model.githubInstalled || self.githubStatusInstalled
+                    merged.model.hasPushedCode = self.hasCodeAnswer
                     self.signals = merged
                     self.loading = false
                     self.recompute()
@@ -126,6 +162,7 @@ final class GettingStartedProgress {
         })
 
         readGithubStatus(accountId: accountId, teamId: teamId, api: deps.integrationsApi)
+        readHasCode(accountId: accountId, teamId: teamId, api: deps.repositoriesApi)
     }
 
     /// The GitHub install state is server-only — `repositories` is never
@@ -134,13 +171,30 @@ final class GettingStartedProgress {
     /// otherwise leave the step "available" for the whole session, so the host
     /// re-runs this when the app comes back to the foreground (and after a
     /// trip to team settings, where the install actually happens).
-    func refreshGithubStatus() {
-        guard !signals.model.githubInstalled,
-              let accountId = boundAccountId,
-              let teamId = boundTeamId,
-              let api = integrationsApi
-        else { return }
-        readGithubStatus(accountId: accountId, teamId: teamId, api: api)
+    /// #EXP-2175: `hasPushedCode` is server-only too (a push lands from a
+    /// terminal elsewhere), so the same re-ask covers it.
+    func refresh() {
+        guard let accountId = boundAccountId, let teamId = boundTeamId else { return }
+        if !signals.model.githubInstalled, let api = integrationsApi {
+            readGithubStatus(accountId: accountId, teamId: teamId, api: api)
+        }
+        if !hasCodeAnswer, let api = repositoriesApi {
+            readHasCode(accountId: accountId, teamId: teamId, api: api)
+        }
+    }
+
+    private func readHasCode(accountId: String, teamId: String, api: RepositoriesApi) {
+        guard !hasCodeInFlight else { return }
+        hasCodeInFlight = true
+        tasks.add(Task { [weak self] in
+            let hasCode = try? await api.hasCode(accountId: accountId, teamId: teamId)
+            guard let self else { return }
+            self.hasCodeInFlight = false
+            guard hasCode == true, self.boundTeamId == teamId else { return }
+            self.hasCodeAnswer = true
+            self.signals.model.hasPushedCode = true
+            self.recompute()
+        })
     }
 
     private func readGithubStatus(accountId: String, teamId: String, api: IntegrationsApi) {
@@ -159,6 +213,8 @@ final class GettingStartedProgress {
         boundAccountId = nil
         boundTeamId = nil
         integrationsApi = nil
+        repositoriesApi = nil
+        hasCodeInFlight = false
     }
 
     // MARK: - Derivation

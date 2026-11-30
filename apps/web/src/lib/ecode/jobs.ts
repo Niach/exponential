@@ -32,6 +32,8 @@ const ONLINE_MS = 2 * 60_000
 export type EcodeMaintenanceJob =
   | { op: `backup` }
   | { op: `mirror`; url: string; username?: string; token?: string }
+  // #EXP-2176: a one-time copy of another remote into this (empty) repo.
+  | { op: `import`; url: string; username?: string; token?: string }
   | { op: `repack` }
   | { op: `restore`; bundle: string }
 
@@ -47,6 +49,10 @@ const WAIT_MS: Record<EcodeJob[`op`], number> = {
   // #EXP-1617: a whole batch, the repo's setup + resolver commands included.
   compose: 30 * 60_000,
 }
+
+/** #EXP-2176: the job token of the jobs that move a whole repository
+ *  (an import of a GB, a first mirror push) outlives the default 20 min. */
+const LONG_JOB_TTL_MS = { import: 4 * 60 * 60_000, mirror: 60 * 60_000 } as const
 
 export interface JobDevice {
   rowId: string
@@ -79,7 +85,8 @@ export async function queueJob(
   device: JobDevice,
   job: EcodeJob | EcodeMaintenanceJob
 ): Promise<string> {
-  const { token } = mintRepoToken({ repositoryId: repo.id, userId: device.ownerId, scope: `job` })
+  const ttlMs = LONG_JOB_TTL_MS[job.op as keyof typeof LONG_JOB_TTL_MS]
+  const { token } = mintRepoToken({ repositoryId: repo.id, userId: device.ownerId, scope: `job`, ...(ttlMs ? { ttlMs } : {}) })
   const [command] = await db
     .insert(deviceCommands)
     .values({
@@ -129,9 +136,8 @@ export async function runJob<K extends EcodeJob[`op`]>(
   return parseJobAnswer<K>(outcome.status, outcome.result)
 }
 
-/** A maintenance job, not awaited. One pending per (repo, op): a second
- *  landing while a backup is queued reuses it. Null = no device online. */
-export async function queueMaintenance(repo: { id: string; teamId: string }, job: EcodeMaintenanceJob): Promise<string | null> {
+/** The pending maintenance job of (repo, op), if any. */
+export async function pendingMaintenance(repositoryId: string, op: EcodeMaintenanceJob[`op`]): Promise<string | null> {
   const [pending] = await db
     .select({ id: deviceCommands.id })
     .from(deviceCommands)
@@ -139,12 +145,19 @@ export async function queueMaintenance(repo: { id: string; teamId: string }, job
       and(
         eq(deviceCommands.kind, ECODE_JOB_KIND),
         eq(deviceCommands.status, `pending`),
-        sql`${deviceCommands.payload}->>'repositoryId' = ${repo.id}`,
-        sql`${deviceCommands.payload}->>'op' = ${job.op}`
+        sql`${deviceCommands.payload}->>'repositoryId' = ${repositoryId}`,
+        sql`${deviceCommands.payload}->>'op' = ${op}`
       )
     )
     .limit(1)
-  if (pending) return pending.id
+  return pending?.id ?? null
+}
+
+/** A maintenance job, not awaited. One pending per (repo, op): a second
+ *  landing while a backup is queued reuses it. Null = no device online. */
+export async function queueMaintenance(repo: { id: string; teamId: string }, job: EcodeMaintenanceJob): Promise<string | null> {
+  const pending = await pendingMaintenance(repo.id, job.op)
+  if (pending) return pending
   const device = await pickJobDevice(repo.teamId)
   if (!device) return null
   return queueJob(repo, device, job)

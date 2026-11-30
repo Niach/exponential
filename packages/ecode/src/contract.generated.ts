@@ -125,7 +125,7 @@ const REASON_CODES: Record<ForgeReason, string> = {
   commit_exists: "conflict",
   unsupported: "forbidden",
 }
-const FAILING: readonly CheckConclusion[] = ["failure", "cancelled", "timed_out", "action_required", "startup_failure"]
+const FAILING: readonly CheckConclusion[] = ["failure", "timed_out", "action_required", "startup_failure"]
 const SATISFIES: readonly CheckConclusion[] = ["success", "neutral", "skipped"]
 const SKIP_CONCLUSIONS: Record<Skip, CheckConclusion> = {
   paths: "skipped",

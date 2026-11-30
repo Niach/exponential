@@ -232,6 +232,16 @@ impl ExpGit {
         Ok(packs.len())
     }
 
+    /// #EXP-2176: moves the cursor past every live pack without downloading
+    /// them (the repository already holds their objects: an import pushed
+    /// them from here). A pack it lacks is still read by `fetch_wanted`.
+    pub fn skip_fetched(&self, git_dir: &Path) -> Result<()> {
+        match self.packs(self.read_cursor(git_dir))?.last() {
+            Some(pack) => self.write_cursor(git_dir, pack.seq),
+            None => Ok(()),
+        }
+    }
+
     /// Fetches until every sha in `wanted` is here (a pruned or lost local
     /// copy re-reads from the first pack).
     pub fn fetch_wanted(&self, git_dir: &Path, wanted: &[&str]) -> Result<()> {

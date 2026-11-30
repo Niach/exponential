@@ -53,6 +53,8 @@ pub struct NewRepositoryCopy {
     pub create: String,
     pub link: String,
     pub connect_github: String,
+    /// #EXP-2176: the hosted form's Sync with GitHub (a mode `Select`).
+    pub sync: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -77,11 +79,38 @@ pub struct RepoSettingsCopy {
     pub restore: String,
     pub restore_title: String,
     pub restore_confirm: String,
-    pub mirror: String,
-    pub mirror_url: String,
+    /// #EXP-2176 SYNC: the `Section` title and its rows.
+    pub sync: String,
+    pub sync_mode: String,
+    pub sync_url: String,
+    pub sync_token: String,
+    pub last_synced: String,
     /// #EXP-2171: the managers' last row, opening prompts.json
     /// `remove-repository`.
     pub remove: String,
+}
+
+/// #EXP-2176 (`copy.sync`): the mode labels and the sync's outcome words.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncCopy {
+    pub none: String,
+    pub mirror: String,
+    pub import: String,
+    pub never: String,
+    pub failed: String,
+    pub token_saved: String,
+}
+
+impl SyncCopy {
+    /// A mode's label (`none` | `mirror` | `import`; unknown = Off).
+    pub fn mode(&self, mode: &str) -> &str {
+        match mode {
+            "mirror" => &self.mirror,
+            "import" => &self.import,
+            _ => &self.none,
+        }
+    }
 }
 
 /// One checks state's chip: its label and dot tone (green | amber | red).
@@ -119,6 +148,7 @@ pub struct RepoPageCopy {
     pub runs: EmptyCopy,
     pub branches: BranchesCopy,
     pub settings: RepoSettingsCopy,
+    pub sync: SyncCopy,
     pub checks: ChecksCopy,
 }
 
@@ -316,6 +346,25 @@ pub fn repo_tab(param: Option<&str>, has_commits: Option<bool>) -> &'static str 
     }
 }
 
+/// #EXP-2176: the sync modes the Settings tab offers: Off and Mirror to
+/// GitHub always, Import once while the repository has no branch (or
+/// already imports).
+pub fn repo_sync_modes(mode: &str, empty: bool) -> Vec<&'static str> {
+    if empty || mode == "import" { vec!["none", "mirror", "import"] } else { vec!["none", "mirror"] }
+}
+
+/// #EXP-2176: a sync URL whose host is not github.com needs the deploy
+/// token (GitHub gets the team's App token per job); no URL, no token.
+pub fn repo_sync_needs_token(url: Option<&str>) -> bool {
+    let text = url.unwrap_or_default().trim();
+    if text.is_empty() {
+        return false;
+    }
+    let rest = text.find("://").map_or(text, |at| &text[at + 3..]);
+    let host = rest.split('/').next().unwrap_or_default().split(':').next().unwrap_or_default().to_lowercase();
+    host != "github.com"
+}
+
 /// The merge-train pill label of a live PR row (a draft reads the draft pill).
 pub fn merge_pill_label(row: &PullRequestRow) -> String {
     merge_pill(row).label
@@ -404,6 +453,18 @@ mod tests {
         assert!(!cases.is_empty());
         for case in cases {
             assert_eq!(repo_tab(case["param"].as_str(), case["hasCommits"].as_bool()), case["expected"].as_str().unwrap(), "{case}");
+        }
+    }
+
+    #[test]
+    fn repo_page_sync_cases() {
+        let fixture = fixture();
+        let cases = fixture["syncCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let modes = repo_sync_modes(case["mode"].as_str().unwrap(), case["empty"].as_bool().unwrap());
+            let got = serde_json::json!({"modes": modes, "token": repo_sync_needs_token(case["url"].as_str())});
+            assert_eq!(got, case["expected"], "{}", case["name"]);
         }
     }
 }

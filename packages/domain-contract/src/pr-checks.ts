@@ -26,13 +26,19 @@ export function isFailingCheck(check: Pick<PrCheckLike, `status` | `conclusion`>
   return check.status === `completed` && check.conclusion !== null && FAILING.has(check.conclusion)
 }
 
+/** #FEED-315: not settled = not completed, or `cancelled` (a push or a
+ *  person stopped it; its re-run decides, never red). */
+export function isPendingCheck(check: Pick<PrCheckLike, `status` | `conclusion`>): boolean {
+  return check.status !== `completed` || check.conclusion === `cancelled`
+}
+
 /** The aggregate over a PR's checks at its head: none (no rows) · failure
- *  (any completed red one; wins over pending) · pending (any not completed)
- *  · success. */
+ *  (any completed red one; wins over pending) · pending (any not completed,
+ *  or cancelled) · success. */
 export function aggregateChecksState(checks: readonly PrCheckLike[]): PrChecksState {
   if (checks.length === 0) return `none`
   if (checks.some(isFailingCheck)) return `failure`
-  if (checks.some((check) => check.status !== `completed`)) return `pending`
+  if (checks.some(isPendingCheck)) return `pending`
   return `success`
 }
 
@@ -49,9 +55,9 @@ export function checksWakeState<T extends PrCheckLike>(
   const names = new Set(required)
   const gated = names.size > 0 ? checks.filter((check) => names.has(check.name)) : [...checks]
   if (gated.length === 0) return null
-  if (gated.some((check) => isFailingCheck(check) && check.conclusion !== `cancelled`)) return { state: `failure`, gated }
+  if (gated.some(isFailingCheck)) return { state: `failure`, gated }
   if (names.size > 0 && [...names].some((name) => !gated.some((check) => check.name === name))) return null
-  if (gated.some((check) => check.status !== `completed` || check.conclusion === `cancelled`)) return null
+  if (gated.some(isPendingCheck)) return null
   return { state: `success`, gated }
 }
 
@@ -169,7 +175,7 @@ export function checksBrief(
     failing: checks
       .filter(isFailingCheck)
       .map((check) => ({ name: check.name, url: check.detailsUrl ?? null, required: Boolean(check.required) })),
-    pending: checks.filter((check) => check.status !== `completed`).map((check) => check.name),
+    pending: checks.filter(isPendingCheck).map((check) => check.name),
     ...(unknown && checks.length === 0 ? { unknown, note: uiFixture.unknownText[unknown] } : {}),
   }
 }
@@ -275,7 +281,7 @@ export function checksSummary(
       return {
         glyph: `ci-running`,
         tone: `muted`,
-        value: fill(PR_CHECKS_COPY.summary.running, checks.filter((check) => check.status !== `completed`).length),
+        value: fill(PR_CHECKS_COPY.summary.running, checks.filter(isPendingCheck).length),
       }
     case `success`:
       return { glyph: `ci-passed`, tone: `green`, value: fill(PR_CHECKS_COPY.summary.passed, checks.length) }

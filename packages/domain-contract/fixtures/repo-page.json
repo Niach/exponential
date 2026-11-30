@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-1616 (eCode E3, #NEW-36) THE REPO PAGE ×4 + the Settings › Repositories additions; genUI catalogue components only, mockups approved. SETTINGS › REPOSITORIES (settings-repositories ×4): every row's SECOND line (the `Used by` line) starts with a `Badge` naming its provider (`copy.provider.github` | `copy.provider.ecode`) then, when `repoChecksRollup` over its PRs is non-null, a `Chip{dot}` for that state: `copy.checks[state]` gives its label and its dot tone (green | amber | red, the theme's semantic colours). Tapping a row opens its repo page. `Add repository` (owners) opens a `Dialog` (web, desktop) or a `Drawer` (phones): `ChoiceTiles` (`copy.add.github` | `copy.add.ecode`); for Exponential an `Input` (`copy.add.name`, a name of [A-Za-z0-9._-]), a `Select` (`copy.add.defaultBranch`, `main` default, `master`, `develop`), a `SettingsRow` + `Switch` (`copy.add.mirror`, revealing an `Input` for the mirror URL) and `FormActions` (`copy.add.cancel` / `copy.add.create`); GitHub keeps the existing connect flow. THE REPO PAGE (view `repo`, route `/t/$teamSlug/repos/$name?tab=`, `repoTab(tab)` picks the tab, unknown = pulls): `Page` + `AppBar` (back + the repo's full name, NOTHING else: the provider `Badge` lives in the Settings tab and on the list row) + `Tabs{pill}` over `tabs` in order. PULL REQUESTS = `Section{tree:true}` of `repoPrTree(prs)` rows: `Row{depth, identifier, title, subtitle, meta}`; a PR row is TWO lines ×4: the title, then the plain genUI `Row` subtitle under it (muted, small, NOT mono); `#n` before them; meta = the `Chip{dot}` of `checks` (`copy.checks`, none when null; on PHONES, web-mobile included, the dot alone, its label the accessibility label, so the title keeps the width) then the merge-train `Badge` (merge-train.json `statusPill`, from the row's merge fields); a draft row reads the draft pill. Only live PRs (open | draft). A PR's parent = the live PR whose head is its base (lowest number when two share a head); roots newest first, children oldest first, depth-first; a loop of live PRs (no root) starts at its newest member, depth 0, the others nested under it. BRANCHES = `Section` of `repoBranches` rows: `Row{title: name, subtitle: sha, meta}` with a `Badge` `copy.branches.default` on the default branch and the PR identifier `#n` of a live PR on it; the default first, then code-point order. RUNS = an `EmptyState` (`copy.runs.empty`) until eCode CI (#EXP-1617, E4) fills the tab; the tab and its route stay. SETTINGS = `SettingsRow`s: provider (`Badge`), default branch (`Select` over the branches, owners), the clone URL (`exp://<team>/<name>`, copyable), backups (`Row` per backup, newest first, + `copy.settings.restore` → `AlertDialog` `copy.settings.restoreTitle` / `copy.settings.restoreConfirm`, owners), mirror (`Switch` + `Input`, owners). Desktop also lists the PR tree in the IDE sidebar with the same Section/Row tree. FEEDBACK (feedback-states.json): skeleton rows on first load, an empty tab = its `EmptyState` (`copy.pulls.empty`, `copy.branches.empty`), a failed action = a toast. Replayed by packages/domain-contract (bun test), desktop domain::repo_page, iOS ExpCore RepoPage, Android domain RepoPage: every mirror replays `treeCases`, `branchCases`, `rollupCases` and `tabCases`, comparing the WHOLE result. #EXP-2171: THE ROUTE KEY is `repositories.slug` (route `/t/$teamSlug/repos/$slug`; synced in the repositories shape, the 34th), unique per team, set by the server (the `populate_repository_slug` trigger): the full name's last segment lowercased, every run of characters outside [a-z0-9._-] one `-`, trimmed of `-`, at most 100, `repo` when empty; when the team already holds that slug, the WHOLE `owner/name` slugged the same way; still taken, that plus `-` and the id's first 8. A client resolves a slug ONLY against the synced rows' `slug` (never the name's last segment). The repository's sidebar row, its menu and New › Repository: sidebar-tree.json, sidebar-menus.json. NEW › REPOSITORY (#EXP-2171, owners; sidebar-tree.json THE NEW LIST): ONE page titled `copy.new.title`, the Settings › Repositories Add dialog's choice as a page: `ChoiceTiles` `copy.new.hosted` (+ `hostedHint`, FIRST and preselected) | `copy.new.github` (+ `githubHint`). Hosted: `Input` `copy.add.name`, `Input` `copy.new.description` (optional), `Select` `copy.add.defaultBranch`, `SettingsRow` + `Switch` `copy.new.runCi` (on by default: our CI, repositories configure_ci), `SettingsRow` + `Switch` `copy.add.mirror` revealing `copy.add.mirrorUrl`, `FormActions` (`copy.add.cancel` / `copy.new.create`). GitHub: today's connect list (the repository picker) with `copy.new.link`; with no GitHub connection the `copy.new.connectGithub` step in its place. A created repository opens its page; a failure is a toast, an invalid name inline. The Settings › Repositories Add stays. SETTINGS gains, for its managers (owners, the sharer), a last row `copy.settings.remove` whose action pill (the prompt's destructive label) opens prompts.json `remove-repository`; done = back to Settings › Repositories. #EXP-2227 (code-view.json): the tabs are Code, Pull requests, Commits, Runs, Branches, Settings; `repoTab(param, hasCommits)`: a known tab = itself, else Code, except Pull requests when the repository is known to have no commit (`hasCommits` false: refs loaded and empty; null = not known yet = Code). On phones the switcher scrolls sideways. Code and Commits are code-view.json's trees; the routes `/t/$teamSlug/repos/$slug/{tree,blob,blame,find,commits}/…` open them.",
+  "$comment": "#EXP-1616 (eCode E3, #NEW-36) THE REPO PAGE ×4 + the Settings › Repositories additions; genUI catalogue components only, mockups approved. SETTINGS › REPOSITORIES (settings-repositories ×4): every row's SECOND line (the `Used by` line) starts with a `Badge` naming its provider (`copy.provider.github` | `copy.provider.ecode`) then, when `repoChecksRollup` over its PRs is non-null, a `Chip{dot}` for that state: `copy.checks[state]` gives its label and its dot tone (green | amber | red, the theme's semantic colours). Tapping a row opens its repo page. `Add repository` (owners) opens a `Dialog` (web, desktop) or a `Drawer` (phones): `ChoiceTiles` (`copy.add.github` | `copy.add.ecode`); for Exponential an `Input` (`copy.add.name`, a name of [A-Za-z0-9._-]), a `Select` (`copy.add.defaultBranch`, `main` default, `master`, `develop`), a `SettingsRow` + `Switch` (`copy.add.mirror`, revealing an `Input` for the mirror URL) and `FormActions` (`copy.add.cancel` / `copy.add.create`); GitHub keeps the existing connect flow. THE REPO PAGE (view `repo`, route `/t/$teamSlug/repos/$name?tab=`, `repoTab(tab)` picks the tab, unknown = pulls): `Page` + `AppBar` (back + the repo's full name, NOTHING else: the provider `Badge` lives in the Settings tab and on the list row) + `Tabs{pill}` over `tabs` in order. PULL REQUESTS = `Section{tree:true}` of `repoPrTree(prs)` rows: `Row{depth, identifier, title, subtitle, meta}`; a PR row is TWO lines ×4: the title, then the plain genUI `Row` subtitle under it (muted, small, NOT mono); `#n` before them; meta = the `Chip{dot}` of `checks` (`copy.checks`, none when null; on PHONES, web-mobile included, the dot alone, its label the accessibility label, so the title keeps the width) then the merge-train `Badge` (merge-train.json `statusPill`, from the row's merge fields); a draft row reads the draft pill. Only live PRs (open | draft). A PR's parent = the live PR whose head is its base (lowest number when two share a head); roots newest first, children oldest first, depth-first; a loop of live PRs (no root) starts at its newest member, depth 0, the others nested under it. BRANCHES = `Section` of `repoBranches` rows: `Row{title: name, subtitle: sha, meta}` with a `Badge` `copy.branches.default` on the default branch and the PR identifier `#n` of a live PR on it; the default first, then code-point order. RUNS = an `EmptyState` (`copy.runs.empty`) until eCode CI (#EXP-1617, E4) fills the tab; the tab and its route stay. SETTINGS = `SettingsRow`s: provider (`Badge`), default branch (`Select` over the branches, owners), the clone URL (`exp://<team>/<name>`, copyable), backups (`Row` per backup, newest first, + `copy.settings.restore` → `AlertDialog` `copy.settings.restoreTitle` / `copy.settings.restoreConfirm`, owners), then SYNC (#EXP-2176, plan §10.3: Mirror to GitHub = Exponential is the source, pushed on every ref change; Import once = a one-time copy into an EMPTY repository; no two-way sync), a `Section` titled `copy.settings.sync` of `SettingsRow`s, written by owners, read by members: `copy.settings.syncMode` + `Select` over `repoSyncModes({mode, empty})` (labels `copy.sync[mode]`; a mode other than `none` needs a URL), `copy.settings.syncUrl` + `Input` (an https git URL, saved on blur or enter), when `repoSyncNeedsToken(url)` `copy.settings.syncToken` + `Input{type: password}` (written, never read back: its placeholder is `copy.sync.tokenSaved` when one is stored; saved on blur, empty keeps it), and while the mode is not `none` `copy.settings.lastSynced` whose value is the list caption's compact relative time of `sync.lastSyncedAt` (`just now · 5m · 2h · 3d`, the device page's Last seen) or `copy.sync.never`; a `sync.lastError` adds an `Alert{type: error}` titled `copy.sync.failed` with the error as its message (the same failure is a `repository.sync_failed` event in the team stream). `repoSyncModes` = `none`, `mirror`, plus `import` while the repository has no branch (or already imports); `repoSyncNeedsToken` = a URL whose host is not github.com (GitHub gets the team's GitHub App token per job); `syncCases` replay both ×4. Desktop also lists the PR tree in the IDE sidebar with the same Section/Row tree. FEEDBACK (feedback-states.json): skeleton rows on first load, an empty tab = its `EmptyState` (`copy.pulls.empty`, `copy.branches.empty`), a failed action = a toast. Replayed by packages/domain-contract (bun test), desktop domain::repo_page, iOS ExpCore RepoPage, Android domain RepoPage: every mirror replays `treeCases`, `branchCases`, `rollupCases` and `tabCases`, comparing the WHOLE result. #EXP-2171: THE ROUTE KEY is `repositories.slug` (route `/t/$teamSlug/repos/$slug`; synced in the repositories shape, the 34th), unique per team, set by the server (the `populate_repository_slug` trigger): the full name's last segment lowercased, every run of characters outside [a-z0-9._-] one `-`, trimmed of `-`, at most 100, `repo` when empty; when the team already holds that slug, the WHOLE `owner/name` slugged the same way; still taken, that plus `-` and the id's first 8. A client resolves a slug ONLY against the synced rows' `slug` (never the name's last segment). The repository's sidebar row, its menu and New › Repository: sidebar-tree.json, sidebar-menus.json. NEW › REPOSITORY (#EXP-2171, owners; sidebar-tree.json THE NEW LIST): ONE page titled `copy.new.title`, the Settings › Repositories Add dialog's choice as a page: `ChoiceTiles` `copy.new.hosted` (+ `hostedHint`, FIRST and preselected) | `copy.new.github` (+ `githubHint`). Hosted: `Input` `copy.add.name`, `Input` `copy.new.description` (optional), `Select` `copy.add.defaultBranch`, `SettingsRow` + `Switch` `copy.new.runCi` (on by default: our CI, repositories configure_ci), `SettingsRow` `copy.new.sync` + `Select` over `repoSyncModes({mode: none, empty: true})` (#EXP-2176: Off, Mirror to GitHub, Import once) revealing the Settings tab's `copy.settings.syncUrl` and, when `repoSyncNeedsToken`, `copy.settings.syncToken` (created with `sync {mode, url, token}`: a mirror pushes on every change from then on, an import fills the new repository), `FormActions` (`copy.add.cancel` / `copy.new.create`). GitHub: today's connect list (the repository picker) with `copy.new.link`; with no GitHub connection the `copy.new.connectGithub` step in its place. A created repository opens its page; a failure is a toast, an invalid name inline. The Settings › Repositories Add stays. SETTINGS gains, for its managers (owners, the sharer), a last row `copy.settings.remove` whose action pill (the prompt's destructive label) opens prompts.json `remove-repository`; done = back to Settings › Repositories. #EXP-2227 (code-view.json): the tabs are Code, Pull requests, Commits, Runs, Branches, Settings; `repoTab(param, hasCommits)`: a known tab = itself, else Code, except Pull requests when the repository is known to have no commit (`hasCommits` false: refs loaded and empty; null = not known yet = Code). On phones the switcher scrolls sideways. Code and Commits are code-view.json's trees; the routes `/t/$teamSlug/repos/$slug/{tree,blob,blame,find,commits}/…` open them.",
   "tabs": [
     {
       "id": "code",
@@ -52,7 +52,8 @@
       "runCi": "Run CI",
       "create": "Create repository",
       "link": "Link repository",
-      "connectGithub": "Connect GitHub"
+      "connectGithub": "Connect GitHub",
+      "sync": "Sync with GitHub"
     },
     "pulls": {
       "empty": "No open pull requests"
@@ -73,9 +74,20 @@
       "restore": "Restore…",
       "restoreTitle": "Restore this backup?",
       "restoreConfirm": "Restore",
-      "mirror": "Mirror",
-      "mirrorUrl": "Mirror URL",
+      "sync": "Sync with GitHub",
+      "syncMode": "Sync",
+      "syncUrl": "URL",
+      "syncToken": "Token",
+      "lastSynced": "Last synced",
       "remove": "Remove repository"
+    },
+    "sync": {
+      "none": "Off",
+      "mirror": "Mirror to GitHub",
+      "import": "Import once",
+      "never": "Never",
+      "failed": "Sync failed",
+      "tokenSaved": "Saved"
     },
     "checks": {
       "success": {
@@ -560,6 +572,102 @@
       "param": "nope",
       "hasCommits": false,
       "expected": "pulls"
+    }
+  ],
+  "syncCases": [
+    {
+      "name": "an empty repository may import",
+      "mode": "none",
+      "url": null,
+      "empty": true,
+      "expected": {
+        "modes": [
+          "none",
+          "mirror",
+          "import"
+        ],
+        "token": false
+      }
+    },
+    {
+      "name": "a repository with branches only mirrors",
+      "mode": "none",
+      "url": null,
+      "empty": false,
+      "expected": {
+        "modes": [
+          "none",
+          "mirror"
+        ],
+        "token": false
+      }
+    },
+    {
+      "name": "an import keeps its mode once its branches came",
+      "mode": "import",
+      "url": "https://github.com/acme/old",
+      "empty": false,
+      "expected": {
+        "modes": [
+          "none",
+          "mirror",
+          "import"
+        ],
+        "token": false
+      }
+    },
+    {
+      "name": "GitHub needs no token (the App's)",
+      "mode": "mirror",
+      "url": "https://github.com/acme/app.git",
+      "empty": false,
+      "expected": {
+        "modes": [
+          "none",
+          "mirror"
+        ],
+        "token": false
+      }
+    },
+    {
+      "name": "another host needs the deploy token",
+      "mode": "mirror",
+      "url": "https://gitlab.com/acme/app",
+      "empty": false,
+      "expected": {
+        "modes": [
+          "none",
+          "mirror"
+        ],
+        "token": true
+      }
+    },
+    {
+      "name": "the host is matched whole, case-insensitively",
+      "mode": "mirror",
+      "url": "https://GitHub.com.evil.example/acme/app",
+      "empty": false,
+      "expected": {
+        "modes": [
+          "none",
+          "mirror"
+        ],
+        "token": true
+      }
+    },
+    {
+      "name": "no URL yet: no token row",
+      "mode": "none",
+      "url": "  ",
+      "empty": true,
+      "expected": {
+        "modes": [
+          "none",
+          "mirror",
+          "import"
+        ],
+        "token": false
+      }
     }
   ]
 }

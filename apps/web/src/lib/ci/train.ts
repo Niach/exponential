@@ -122,6 +122,20 @@ async function record(trainId: string, outcome: TrainPipelineOutcome): Promise<v
   console.error(`[ci] train ${trainId}: its row never recorded the dispatch; the outcome is dropped`)
 }
 
+/** #EXP-2192: `releasePipelines` of the ecode forge: every train ref
+ *  (`exp-train/<id>`) of a train no longer live is deleted. A bare ref
+ *  delete, no `branch_deleted` event: nothing plans CI on it, and the next
+ *  landing's mirror push prunes it there. → the branches deleted. */
+export async function releaseEcodeTrains(host: EcodeHost, repo: ForgeRepo, live: readonly string[]): Promise<string[]> {
+  const keep = new Set(live.map((id) => `${TRAIN_REF_PREFIX}${id}`))
+  const dropped: string[] = []
+  for (const [branch, sha] of Object.entries(await host.branches(repo))) {
+    if (!branch.startsWith(TRAIN_REF_PREFIX) || keep.has(branch)) continue
+    if (await host.moveBranches(repo, [{ branch, expected: sha, sha: null }])) dropped.push(branch)
+  }
+  return dropped
+}
+
 /** `readPipeline` of the ecode forge: the outcome on the row, once composed. */
 export function readEcodeTrain(runRef: string | null): ForgePipelineResult {
   if (!runRef || runRef === PENDING || !runRef.startsWith(PREFIX)) return { outcome: null, finished: false }

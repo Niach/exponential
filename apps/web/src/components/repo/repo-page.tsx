@@ -7,15 +7,20 @@ import {
   repoTab,
   repoBranches,
   repoPrTree,
+  repoSyncModes,
+  repoSyncNeedsToken,
   type RepoPr,
+  type RepoSyncMode,
   type RepoTab,
 } from "@exp/domain-contract/repo-page"
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   MobileDetailHeader,
   EmptyState,
   GlassSectionHeader,
   GlassInputRow,
-  GlassToggleRow,
   ListRow,
   Pill,
   PrList,
@@ -41,6 +46,7 @@ import { RepoCiSection, RepoRunsTab } from "@/components/repo/repo-ci"
 import { RepoCodeTab, RepoCommitsTab, codeRouteOf, useCodeRefs } from "@/components/repo/repo-code"
 import type { CodeRouteKind } from "@/lib/code-view"
 import { useSession } from "@/hooks/use-session"
+import { compactRelativeTime } from "@/lib/relative-time"
 import { PageHeading, pageFrameClass } from "@/components/page-frame"
 import { PushedTitle } from "@/components/team/mobile-page-header"
 
@@ -271,6 +277,104 @@ export function isRepoManager(repo: { sharedByUserId?: string | null }, userId: 
   return isOwner || (Boolean(userId) && repo.sharedByUserId === userId)
 }
 
+/** #EXP-2176 (repo-page.json SYNC): Mirror to GitHub or Import once, its
+ *  URL, the deploy token a non-GitHub remote needs, and the last outcome. */
+function RepoSyncSection({
+  settings,
+  isOwner,
+  busy,
+  empty,
+  act,
+  repositoryId,
+}: {
+  settings: Settings
+  isOwner: boolean
+  busy: boolean
+  empty: boolean
+  act: (verb: string, thing: string, fn: () => Promise<unknown>) => Promise<void>
+  repositoryId: string
+}) {
+  const sync = settings.sync
+  const [url, setUrl] = useState(sync.url ?? ``)
+  const [token, setToken] = useState(``)
+  useEffect(() => setUrl(sync.url ?? ``), [sync.url])
+  const save = (patch: { mode?: RepoSyncMode; url?: string | null; token?: string }) =>
+    act(`save`, `the sync`, () =>
+      trpc.repositories.setSync.mutate(
+        { repositoryId, mode: patch.mode ?? sync.mode, url: patch.url === undefined ? url.trim() || null : patch.url, ...(patch.token ? { token: patch.token } : {}) },
+        SKIP_ERROR_TOAST
+      )
+    )
+  const modes = repoSyncModes({ mode: sync.mode, empty })
+  return (
+    <div data-testid="repo-sync">
+      <GlassSectionHeader label={COPY.settings.sync} />
+      <div className={SETTINGS_LIST_CLASS}>
+        <ListRow className="gap-3 px-4 py-3">
+          <span className="flex-1 text-sm">{COPY.settings.syncMode}</span>
+          <Select
+            value={sync.mode}
+            disabled={!isOwner || busy}
+            onValueChange={(mode) => void save({ mode: mode as RepoSyncMode })}
+          >
+            <SelectTrigger size="sm" className="w-auto">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {modes.map((mode) => (
+                <SelectItem key={mode} value={mode} disabled={mode !== `none` && !url.trim()}>
+                  {COPY.sync[mode]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </ListRow>
+        <GlassInputRow
+          id="repo-sync-url"
+          label={COPY.settings.syncUrl}
+          value={url}
+          disabled={!isOwner || busy}
+          placeholder="https://github.com/owner/name"
+          onChange={(e) => setUrl(e.target.value)}
+          onKeyDown={(e) => e.key === `Enter` && e.currentTarget.blur()}
+          onBlur={() => url.trim() !== (sync.url ?? ``) && void save({ url: url.trim() || null, ...(url.trim() ? {} : { mode: `none` }) })}
+        />
+        {repoSyncNeedsToken(url) && (
+          <GlassInputRow
+            id="repo-sync-token"
+            type="password"
+            autoComplete="off"
+            label={COPY.settings.syncToken}
+            value={token}
+            disabled={!isOwner || busy}
+            placeholder={settings.sync.hasToken ? COPY.sync.tokenSaved : ``}
+            onChange={(e) => setToken(e.target.value)}
+            onKeyDown={(e) => e.key === `Enter` && e.currentTarget.blur()}
+            onBlur={() => {
+              if (!token.trim()) return
+              const value = token.trim()
+              setToken(``)
+              void save({ token: value })
+            }}
+          />
+        )}
+        {sync.mode !== `none` && (
+          <ListRow className="gap-3 px-4 py-3">
+            <span className="flex-1 text-sm">{COPY.settings.lastSynced}</span>
+            <span className="text-xs text-muted-foreground">{sync.lastSyncedAt ? compactRelativeTime(sync.lastSyncedAt) : COPY.sync.never}</span>
+          </ListRow>
+        )}
+      </div>
+      {sync.lastError && (
+        <Alert variant="destructive" className="mt-2">
+          <AlertTitle>{COPY.sync.failed}</AlertTitle>
+          <AlertDescription className="break-words">{sync.lastError}</AlertDescription>
+        </Alert>
+      )}
+    </div>
+  )
+}
+
 function SettingsTab({ repo, isOwner, onRemoved }: { repo: Repo; isOwner: boolean; onRemoved?: () => void }) {
   const [removeOpen, setRemoveOpen] = useState(false)
   const removeCopy = removeRepositoryPrompt(repo.fullName)
@@ -279,7 +383,6 @@ function SettingsTab({ repo, isOwner, onRemoved }: { repo: Repo; isOwner: boolea
   const [settings, setSettings] = useState<Settings | null>(null)
   const [branches, setBranches] = useState<string[]>([])
   const [restoreId, setRestoreId] = useState<string | null>(null)
-  const [mirrorUrl, setMirrorUrl] = useState(``)
   const [busy, setBusy] = useState(false)
   const ecode = repo.provider === `ecode`
 
@@ -291,7 +394,6 @@ function SettingsTab({ repo, isOwner, onRemoved }: { repo: Repo; isOwner: boolea
         trpc.repositories.branches.query({ repositoryId: repo.id }, SKIP_ERROR_TOAST),
       ])
       setSettings(next)
-      setMirrorUrl(next.mirrorUrl ?? ``)
       setBranches(list.branches.map((b) => b.name))
     } catch (err) {
       failedAction(`load`, `the repository settings`, err)
@@ -376,39 +478,7 @@ function SettingsTab({ repo, isOwner, onRemoved }: { repo: Repo; isOwner: boolea
               )}
             </div>
           </div>
-          <div>
-            <GlassSectionHeader label={COPY.settings.mirror} />
-            <div className={SETTINGS_LIST_CLASS}>
-              <GlassToggleRow
-                id="repo-mirror"
-                label={COPY.add.mirror}
-                checked={settings.mirrorEnabled}
-                disabled={!isOwner || busy || !mirrorUrl.trim()}
-                onCheckedChange={(enabled) =>
-                  void act(`save`, `the mirror`, () =>
-                    trpc.repositories.setMirror.mutate({ repositoryId: repo.id, mirrorUrl: mirrorUrl.trim() || null, enabled }, SKIP_ERROR_TOAST)
-                  )
-                }
-              />
-              <GlassInputRow
-                id="repo-mirror-url"
-                label={COPY.settings.mirrorUrl}
-                value={mirrorUrl}
-                disabled={!isOwner || busy}
-                placeholder="https://github.com/owner/name"
-                onChange={(e) => setMirrorUrl(e.target.value)}
-                onBlur={() =>
-                  mirrorUrl.trim() !== (settings.mirrorUrl ?? ``) &&
-                  void act(`save`, `the mirror`, () =>
-                    trpc.repositories.setMirror.mutate(
-                      { repositoryId: repo.id, mirrorUrl: mirrorUrl.trim() || null, enabled: settings.mirrorEnabled },
-                      SKIP_ERROR_TOAST
-                    )
-                  )
-                }
-              />
-            </div>
-          </div>
+          <RepoSyncSection settings={settings} isOwner={isOwner} busy={busy} empty={branches.length === 0} act={act} repositoryId={repo.id} />
         </>
       )}
 

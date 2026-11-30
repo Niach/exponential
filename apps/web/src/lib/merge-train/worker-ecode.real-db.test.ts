@@ -134,6 +134,27 @@ describe.skipIf(!ready.ok)(`#EXP-2170: the merge train on a hosted repository`, 
     expect(jobs.calls.map((c) => c.op)).toContain(`read_file`)
   })
 
+  // #EXP-2192: every landing left `exp-train/<id>` on the hosted repo.
+  it(`a finished train's ref is deleted on the next pass; the live train's stays`, async () => {
+    const w = await hostedWorld()
+    const train = (state: string) => ({ teamId: w.teamId, repositoryId: w.repoId, base: `main`, baseSha: MAIN, units: [], heads: {}, state, ...(state === `landed` ? { finishedAt: new Date() } : {}) })
+    const [done] = await db.insert(mergeTrains).values(train(`landed`)).returning({ id: mergeTrains.id })
+    // Still testing (its pipeline has not reported): the pass polls it and stays busy.
+    const [live] = await db.insert(mergeTrains).values(train(`testing`)).returning({ id: mergeTrains.id })
+    expect(
+      await compareAndSwapRefs(w.repoId, [
+        { ref: `refs/heads/exp-train/${done!.id}`, old: null, new: HEAD },
+        { ref: `refs/heads/exp-train/${live!.id}`, old: null, new: HEAD },
+      ])
+    ).toBe(true)
+    await worker.runRepository(w.repoId)
+    await worker.drainMergeTrainEdges()
+    const refs = Object.keys(await listRefs(w.repoId))
+    expect(refs).not.toContain(`refs/heads/exp-train/${done!.id}`)
+    expect(refs).toContain(`refs/heads/exp-train/${live!.id}`)
+    expect(refs).toContain(`refs/heads/main`)
+  })
+
   // #EXP-2199: a stacked PR whose base landed moves onto main; before, the
   // hosted repo's forge had no token and every child was silently kept.
   it(`a landed PR's stacked child moves onto main on a hosted repo`, async () => {

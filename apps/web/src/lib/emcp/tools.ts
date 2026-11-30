@@ -211,6 +211,7 @@ import {
 import { findConversation, loadAgentForUser } from "@/lib/agents/conversation"
 import { loadAppForUser } from "@/lib/apps/editor-session"
 import { APP_CATALOG_SECTIONS, appCatalogText, componentCatalogText, linkableScreens } from "@/lib/apps/package"
+import { A2UI_VERSION } from "@exponential_app/eui"
 import coreCatalog from "@exponential_app/eui/catalog/core.catalog.json"
 import { emitEventInTx } from "@/lib/events"
 import {
@@ -460,6 +461,7 @@ const cardOptionInput = z.strictObject({
 })
 const cardSurfaceInput = z
   .strictObject({
+    version: z.literal(A2UI_VERSION, { error: `version is required: write "version": "${A2UI_VERSION}"` }),
     root: z.record(z.string(), z.unknown()),
     data: z.record(z.string(), z.unknown()).optional(),
   })
@@ -468,7 +470,7 @@ const cardSurfaceInput = z
 // S-3: the show tool's description (always-loaded bytes; its own per-tool
 // cap in context-budget.test.ts): the nested node syntax, one example, the
 // reply rule and the component names; props come from the apps catalog.
-const SHOW_TOOL_DESCRIPTION = `ONE card in your chat a turn (result, status, draft, choice); replace: true edits it. surface = nested nodes {id, component, props?, children?, slots?, on?} + data. The chat draws the card: never a Card root; a Stack/List of real components (Row, Badge, StatTile, Table…); text only = a plain message. E.g. {root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"},slots:{trailing:{id:"g",component:"Badge",props:{text:"Green"}}}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on). plan = text (GFM) + questions [{id, prompt, options}]. pictures = labels (screenshots, platform first: 'web chats'; options; ![a](upload:label) in plan.text); run each curl. Pictures make a result (+description) and are PR pictures; result: false = chat only. After ask/plan end your turn; the answer comes next.`
+const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"},slots:{trailing:{id:"g",component:"Badge",props:{text:"Green"}}}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on). plan = text (GFM) + questions [{id, prompt, options}]. pictures = labels (screenshots, platform first: 'web chats'; options; ![a](upload:label) in plan.text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
 
 // EXP-1445: the chat already draws every surface in a card, so a Card root
 // is a card in a card; a surface of text alone adds nothing over a plain
@@ -1573,6 +1575,42 @@ export function registerExponentialTools(
         })
         noteAgentIssueActivity(id, user.id)
         return ok(result.issue)
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  // #FEED-326: the UI's board move (issues.move) — same team only; the issue
+  // gets the target board's next number, keeps its comments, attachments,
+  // relations and links, and records board_moved.
+  server.registerTool(
+    `exponential_issues_move`,
+    {
+      description: `Move an issue (UUID or identifier) to another board of its team: it gets a new identifier there and keeps its comments, attachments, labels, relations and links.`,
+      inputSchema: strictInput({ id: z.string().min(1), boardId: uuidString }),
+    },
+    async ({ id: idOrIdentifier, boardId }) => {
+      try {
+        const id = await resolveIssueId(idOrIdentifier, user.id, access)
+        const ctxIssue = await getIssueTeamContext(id)
+        if (!access.full) {
+          assertBoardGranted(access, ctxIssue.boardId, ctxIssue.teamId)
+          const target = await getBoardTeamId(boardId)
+          assertBoardGranted(access, boardId, target.teamId)
+        }
+        const [before] = await db
+          .select({ identifier: issues.identifier })
+          .from(issues)
+          .where(eq(issues.id, id))
+          .limit(1)
+        const result = await caller(user, request).issues.move({ id, boardId })
+        noteAgentIssueActivity(id, user.id)
+        return ok({
+          ...result.issue,
+          previousIdentifier: before?.identifier ?? null,
+          boardSlug: result.boardSlug,
+        })
       } catch (e) {
         return err(e)
       }
@@ -3353,7 +3391,7 @@ export function registerExponentialTools(
   server.registerTool(
     `exponential_pr_merge`,
     {
-      description: `Queue an open PR in the merge train now and report where it stands (mergeQueue: state, position, testingWith). It lands by itself once tested and pr_merge wakes you, so end your turn; never poll. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Queues that PR only; stack: true = its whole stack. Merging your own PR never ends your session. force: true from a team owner or a team agent = Merge now: next, alone, untested, past any session wait (only when a person says so).`,
+      description: `Queue an open PR in the merge train now and report where it stands (mergeQueue: state, position, testingWith, error = why its last run did not land it). It lands by itself once tested and pr_merge wakes you, so end your turn; never poll. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Queues that PR only; stack: true = its whole stack. Merging your own PR never ends your session. force: true from a team owner or a team agent = Merge now: next, alone, untested, past any session wait (only when a person says so).`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         ...prSelector,
@@ -4063,7 +4101,7 @@ export function registerExponentialTools(
   server.registerTool(
     `exponential_repositories_add`,
     {
-      description: `Register a GitHub repository ("owner/name") in a team so boards can be backed by it: any member, the repo must be one YOUR GitHub connection grants. provider "exponential" = a new empty repository hosted on Exponential (fullName = its name; owners; mirrorUrl = an optional https GitHub mirror).`,
+      description: `Register a GitHub repository ("owner/name") in a team so boards can be backed by it: any member, the repo must be one YOUR GitHub connection grants. provider "exponential" = a new empty repository hosted on Exponential (fullName = its name; owners; sync = {mode: "mirror" (pushed on every change) | "import" (copied once), url: https}).`,
       inputSchema: strictInput({
         teamId: uuidString,
         fullName: z.string().min(1).max(255),
@@ -4071,10 +4109,10 @@ export function registerExponentialTools(
         defaultBranch: z.string().min(1).max(255).optional(),
         private: z.boolean().optional(),
         installationId: z.number().int().optional(),
-        mirrorUrl: z.string().max(400).optional(),
+        sync: z.object({ mode: z.enum([`mirror`, `import`]), url: z.string().min(1).max(400) }).strict().optional(),
       }),
     },
-    async ({ provider, mirrorUrl, ...input }) => {
+    async ({ provider, sync, ...input }) => {
       try {
         assertTeamFullyGranted(access, input.teamId)
         if (provider === `exponential`) {
@@ -4082,7 +4120,7 @@ export function registerExponentialTools(
             teamId: input.teamId,
             name: input.fullName,
             ...(input.defaultBranch ? { defaultBranch: input.defaultBranch } : {}),
-            mirrorUrl: mirrorUrl ?? null,
+            ...(sync ? { sync } : {}),
           })
           return ok(result.repository)
         }

@@ -21,6 +21,17 @@ The spec, the server seam, our own git and our own CI are built and ship in Expo
 | **Plain `git clone` over HTTPS** | stock git with no Exponential software | planned (#EXP-2177) |
 | **Release** | the `ecode-v*` tag | planned |
 
+## Push an existing project
+
+In the project's git repository, with the [CLI](/docs/build/cli/) signed in:
+
+```sh
+exponential repo add <team>/<name>   # add --create to create it
+git push -u exponential main
+```
+
+The first command adds the remote `exponential` (`exp://<team>/<name>`) and links `git-remote-exp`, which git uses for `exp://` URLs.
+
 ## What the spec covers
 
 | Fixture | What |

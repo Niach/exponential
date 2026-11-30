@@ -16,6 +16,7 @@ import {
   issues,
   boards,
   pullRequests,
+  repoRefs,
   repositories,
   users,
 } from "@/db/schema"
@@ -27,6 +28,7 @@ import {
   peekBranchDiff,
   resolveRepoDefaultBranch,
   resolveRepoDefaultBranchCached,
+  type LiveRepoMeta,
   resolveRepoInstallationTokenInfo,
 } from "@/lib/integrations/github-app"
 import { forgeFor, type ForgeRepo } from "@/lib/ecode/forge"
@@ -155,6 +157,8 @@ export async function connectRepositoryInTx(
       archivedAt: null,
       providerConfig: providerConfigWithInstallation(installationId),
       inaccessibleAt: null,
+      // #FEED-322: the connect gate just read GitHub's visibility.
+      private: resolved.private,
       sharedByUserId: sql`case when ${repositories.archivedAt} is not null or ${repositories.sharedByUserId} is null then ${input.userId} else ${repositories.sharedByUserId} end`,
     })
     .where(
@@ -176,8 +180,9 @@ export async function connectRepositoryInTx(
   return existing.id
 }
 
-// Heal a batch of repo rows against GitHub's authoritative default branch (L30):
-// return each row carrying the live value when it's known and disagrees, and
+// Heal a batch of repo rows against GitHub's authoritative default branch (L30)
+// and visibility (#FEED-322): return each row carrying the live values when
+// they're known and disagree, and
 // persist the fix best-effort (`persist` failures never fail the read). A
 // resolved live branch also proves the App can still reach the repo, so it
 // clears a stale `inaccessibleAt` flag; a null result never SETS the flag —
@@ -185,26 +190,30 @@ export async function connectRepositoryInTx(
 // verified token mint set it). The `resolve` lookup defaults to the
 // short-cached resolver so a fan-out read can't hammer GitHub; both `resolve`
 // and `persist` are injectable for tests.
+export type RepoHealPatch = {
+  defaultBranch?: string
+  private?: boolean
+  clearInaccessible?: boolean
+}
+
 export async function healRepoDefaultBranches<
   R extends {
     id: string
     fullName: string
     defaultBranch: string
+    private?: boolean
     inaccessibleAt?: Date | null
   },
 >(
   repos: R[],
-  persist: (
-    id: string,
-    patch: { defaultBranch?: string; clearInaccessible?: boolean }
-  ) => Promise<void>,
+  persist: (id: string, patch: RepoHealPatch) => Promise<void>,
   resolve: (
     fullName: string
-  ) => Promise<string | null> = resolveRepoDefaultBranchCached
+  ) => Promise<LiveRepoMeta | null> = resolveRepoDefaultBranchCached
 ): Promise<R[]> {
   return Promise.all(
     repos.map(async (repo) => {
-      let live: string | null = null
+      let live: LiveRepoMeta | null = null
       try {
         live = await resolve(repo.fullName)
       } catch (err) {
@@ -214,10 +223,11 @@ export async function healRepoDefaultBranches<
         )
       }
       if (!live) return repo
-      const patch: { defaultBranch?: string; clearInaccessible?: boolean } = {}
-      if (live !== repo.defaultBranch) patch.defaultBranch = live
+      const patch: RepoHealPatch = {}
+      if (live.defaultBranch !== repo.defaultBranch) patch.defaultBranch = live.defaultBranch
+      if (repo.private !== undefined && live.private !== repo.private) patch.private = live.private
       if (repo.inaccessibleAt != null) patch.clearInaccessible = true
-      if (!patch.defaultBranch && !patch.clearInaccessible) return repo
+      if (!patch.defaultBranch && patch.private === undefined && !patch.clearInaccessible) return repo
       try {
         await persist(repo.id, patch)
       } catch (err) {
@@ -228,7 +238,8 @@ export async function healRepoDefaultBranches<
       }
       return {
         ...repo,
-        defaultBranch: live,
+        defaultBranch: live.defaultBranch,
+        ...(patch.private !== undefined ? { private: patch.private } : {}),
         ...(patch.clearInaccessible ? { inaccessibleAt: null } : {}),
       }
     })
@@ -342,6 +353,7 @@ export async function loadRepository(repositoryId: string) {
       remoteUrl: repositories.remoteUrl,
       defaultBranch: repositories.defaultBranch,
       defaultBranchOverride: repositories.defaultBranchOverride,
+      private: repositories.private,
       installationId: repoInstallationId(),
       inaccessibleAt: repositories.inaccessibleAt,
       sharedByUserId: repositories.sharedByUserId,
@@ -493,6 +505,7 @@ export async function loadRepositoryByFullName(
       remoteUrl: repositories.remoteUrl,
       defaultBranch: repositories.defaultBranch,
       defaultBranchOverride: repositories.defaultBranchOverride,
+      private: repositories.private,
       installationId: repoInstallationId(),
       inaccessibleAt: repositories.inaccessibleAt,
       sharedByUserId: repositories.sharedByUserId,
@@ -599,11 +612,12 @@ async function mintRepoCredentials(
   // row when it drifted; fall back to the stored value if the lookup fails.
   // A team-chosen override (EXP-462) wins over both — the launcher must
   // base worktrees on the branch the team actually develops on.
-  const liveDefaultBranch = await resolveRepoDefaultBranch(repo.fullName)
-  if (liveDefaultBranch && liveDefaultBranch !== repo.defaultBranch) {
+  const live = await resolveRepoDefaultBranch(repo.fullName)
+  const liveDefaultBranch = live?.defaultBranch ?? null
+  if (live && (live.defaultBranch !== repo.defaultBranch || live.private !== repo.private)) {
     await db
       .update(repositories)
-      .set({ defaultBranch: liveDefaultBranch })
+      .set({ defaultBranch: live.defaultBranch, private: live.private })
       .where(eq(repositories.id, repo.id))
   }
   const boardBranch = input.boardId
@@ -628,14 +642,22 @@ async function mintRepoCredentials(
 }
 
 /** #EXP-1614: a row as clients see it: `provider_config` is server-only. */
-function clientRepository<T extends { providerConfig?: unknown }>(
+function clientRepository<T extends { providerConfig?: unknown; syncTokenCiphertext?: unknown }>(
   row: T
-): Omit<T, `providerConfig`> & { installationId: number | null } {
-  const { providerConfig, ...rest } = row
+): Omit<T, `providerConfig` | `syncTokenCiphertext`> & { installationId: number | null } {
+  // #EXP-2176: the sealed deploy token never leaves the server.
+  const { providerConfig, syncTokenCiphertext: _sealed, ...rest } = row
   // The installation stays on the wire (the settings rows name it) though
   // the column moved into provider_config.
   return { ...rest, installationId: installationIdOf(providerConfig) }
 }
+
+/** #EXP-2176: a sync's mode, the other side and its deploy token. */
+const syncInput = z.object({
+  mode: z.enum([`mirror`, `import`]),
+  url: z.string().max(400).nullish(),
+  token: z.string().max(4096).nullish(),
+})
 
 /** A Code tab read's place: a ref (branch, tag, sha) and a repo path ('' = root). */
 const codeAt = z.object({
@@ -677,6 +699,7 @@ export const repositoriesRouter = router({
             ...(patch.defaultBranch
               ? { defaultBranch: patch.defaultBranch }
               : {}),
+            ...(patch.private !== undefined ? { private: patch.private } : {}),
             ...(patch.clearInaccessible ? { inaccessibleAt: null } : {}),
           })
           .where(eq(repositories.id, id))
@@ -919,6 +942,7 @@ export const repositoriesRouter = router({
 
       let override = input.branch
       let live: string | null = null
+      let livePrivate: boolean | null = null
       if (override != null) {
         // Validate against GitHub so a typo can't brick every worktree/PR
         // base. Verified with the same gated token the reads use; an
@@ -944,7 +968,9 @@ export const repositoriesRouter = router({
         // rename, pinning the stale-stored name must store the pin, not
         // silently clear it. Unresolvable (App can't reach the repo right
         // now) degrades to the stored value.
-        live = await resolveRepoDefaultBranchCached(repo.fullName)
+        const meta = await resolveRepoDefaultBranchCached(repo.fullName)
+        live = meta?.defaultBranch ?? null
+        livePrivate = meta?.private ?? null
         if (override === (live ?? repo.defaultBranch)) override = null
       }
 
@@ -957,6 +983,9 @@ export const repositoriesRouter = router({
           defaultBranchOverride: override,
           ...(live && live !== repo.defaultBranch
             ? { defaultBranch: live }
+            : {}),
+          ...(livePrivate != null && livePrivate !== repo.private
+            ? { private: livePrivate }
             : {}),
         })
         .where(eq(repositories.id, repo.id))
@@ -976,6 +1005,27 @@ export const repositoriesRouter = router({
       }
     }),
 
+  // #EXP-2175 (getting-started.json `push`): whether the team has code: a
+  // linked GitHub repository, or a hosted one holding a ref. One cheap
+  // existence query (never `list`, which heals against GitHub).
+  hasCode: authedProcedure
+    .input(z.object({ teamId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      await assertTeamMember(ctx.session.user.id, input.teamId)
+      const [row] = await ctx.db
+        .select({ id: repositories.id })
+        .from(repositories)
+        .where(
+          and(
+            eq(repositories.teamId, input.teamId),
+            isNull(repositories.archivedAt),
+            sql`(${repositories.provider} = 'github' OR EXISTS (SELECT 1 FROM ${repoRefs} WHERE ${repoRefs.repositoryId} = ${repositories.id}))`
+          )
+        )
+        .limit(1)
+      return { hasCode: row !== undefined }
+    }),
+
   // #EXP-1616 (eCode's own git): an owner creates an EMPTY repo on the
   // team bucket; its first `git push exp://<team>/<name>` fills it.
   create: authedProcedure
@@ -987,11 +1037,19 @@ export const repositoriesRouter = router({
         mirrorUrl: z.string().max(400).nullable().optional(),
         // #EXP-2171 (New › Repository): a line under the name.
         description: z.string().max(400).nullable().optional(),
+        // #EXP-2176: Sync with GitHub from the start (mirror), or Import
+        // once into the new, empty repository.
+        sync: syncInput.optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
       const { createEcodeRepository } = await import(`@/lib/ecode/repos`)
-      const row = await createEcodeRepository(ctx.session.user.id, input)
+      const { sync, ...create } = input
+      const row = await createEcodeRepository(ctx.session.user.id, sync ? { ...create, mirrorUrl: null } : create)
+      if (sync) {
+        const { setRepositorySync } = await import(`@/lib/ecode/sync`)
+        await setRepositorySync(ctx.session.user.id, { repositoryId: row.id, ...sync })
+      }
       return { repository: clientRepository(row) }
     }),
 
@@ -1045,7 +1103,28 @@ export const repositoriesRouter = router({
       return { branches: await ecodeBranches(ctx.session.user.id, input.repositoryId) }
     }),
 
-  // #EXP-1616: owner: the optional mirror, pushed after each landing.
+  // #EXP-2176: owner: the GitHub sync (`repositories.sync`): `mirror`
+  // pushes every ref change, `import` copies the URL once into an empty
+  // repository, `none` stops. `token` = a deploy token for a non-GitHub
+  // remote (sealed; undefined keeps it, null clears it). Answers the
+  // Settings tab's `sync` (never the token).
+  setSync: authedProcedure
+    .input(syncInput.extend({ repositoryId: z.string().uuid(), mode: z.enum([`none`, `mirror`, `import`]) }))
+    .mutation(async ({ ctx, input }) => {
+      const { setRepositorySync } = await import(`@/lib/ecode/sync`)
+      return setRepositorySync(ctx.session.user.id, input)
+    }),
+
+  // #EXP-2176: owner: Import once (`setSync` with mode `import`).
+  import: authedProcedure
+    .input(z.object({ repositoryId: z.string().uuid(), url: z.string().min(1).max(400), token: z.string().max(4096).nullish() }))
+    .mutation(async ({ ctx, input }) => {
+      const { setRepositorySync } = await import(`@/lib/ecode/sync`)
+      return setRepositorySync(ctx.session.user.id, { ...input, mode: `import` })
+    }),
+
+  // #EXP-1616: owner: the optional mirror. #EXP-2176: the released
+  // clients' call, now `setSync` (mirror | none).
   setMirror: authedProcedure
     .input(z.object({ repositoryId: z.string().uuid(), mirrorUrl: z.string().max(400).nullable(), enabled: z.boolean() }))
     .mutation(async ({ ctx, input }) => {

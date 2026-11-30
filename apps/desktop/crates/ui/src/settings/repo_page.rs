@@ -19,8 +19,10 @@
 //! - Branches: `repo_branches` rows (`repositories.branches` for eCode,
 //!   `repositories.listBranches` names for GitHub);
 //! - Settings: `SettingsRow`s (provider, default branch, clone URL,
-//!   backups + Restore… behind an `AlertDialog`, mirror `Switch` + `Input`),
-//!   then the `CI` `Section` (repo-ci.json): the pipelines' `Row`s with the
+//!   backups + Restore… behind an `AlertDialog`), the `Sync with GitHub`
+//!   `Section` (#EXP-2176: the mode `Select`, its URL, a non-GitHub remote's
+//!   deploy token, Last synced and a failure's `Alert`), then the `CI`
+//!   `Section` (repo-ci.json): the pipelines' `Row`s with the
 //!   checks `Chip{dot}`, the required checks `ChipInput`, the secrets `Table`
 //!   (delete behind an `AlertDialog`, Add secret = a `Dialog` with a password
 //!   `Input`) and the GitHub-only `Switch`es. Only the repo's managers (its
@@ -28,7 +30,7 @@
 //!   `ci.setRepoConfig`, `ci.setSecret`, `ci.deleteSecret`).
 //!
 //! The tree is rebuilt whenever its data moves (the voice pane's way); the
-//! tab, the mirror draft, the switch and the alert stay bound at `/pane`.
+//! tab, the sync drafts, the switches and the alerts stay bound at `/pane`.
 
 use std::rc::Rc;
 
@@ -40,7 +42,7 @@ use eui_gpui::binding::Binding;
 use eui_gpui::view::SurfaceView;
 
 use domain::repo_ci;
-use domain::repo_page::{repo_branches, repo_pr_tree, RepoBranch, RepoPr, REPO_PAGE};
+use domain::repo_page::{repo_branches, repo_pr_tree, repo_sync_modes, repo_sync_needs_token, RepoBranch, RepoPr, REPO_PAGE};
 use domain::rows::{CiJobRow, CiRunRow, PullRequestRow};
 
 use crate::navigation::{screen_team_id, Navigation};
@@ -167,7 +169,7 @@ impl RepoPage {
         let binding = cx.new(|_| {
             let mut binding = Binding::new(
                 PATH,
-                json!({"tab": tab, "mirrorUrl": "", "mirrorEnabled": false, "restoreOpen": false, "removeOpen": false,
+                json!({"tab": tab, "syncMode": "none", "syncUrl": "", "syncToken": "", "syncNeedsToken": false, "syncOptions": [], "restoreOpen": false, "removeOpen": false,
                     "required": [], "githubStatuses": false, "actionsRunners": false, "pullRequestSecrets": false,
                     "secretOpen": false, "secretName": "", "secretValue": "", "secretInvalid": false, "deleteOpen": false, "deleteName": "",
                     "runsTab": "train"}),
@@ -175,7 +177,7 @@ impl RepoPage {
             );
             binding.set_toasts(Rc::new(IdeToasts));
             for name in [
-                "retry", "tab", "pr", "copy", "branch", "restore", "restore_confirm", "restore_cancel", "mirror_edit", "mirror_save", "mirror_toggle",
+                "retry", "tab", "pr", "copy", "branch", "restore", "restore_confirm", "restore_cancel", "sync_mode", "sync_url_edit", "sync_url_save", "sync_token_edit", "sync_token_save",
                 crate::ci_page::EVENT_OPEN_RUN, "required", "ci_switch", "secret_add", "secret_edit", "secret_save", "secret_cancel", "secret_dialog", "secret_delete", "delete_confirm", "delete_cancel",
                 "remove", "remove_confirm", "remove_cancel",
             ] {
@@ -277,13 +279,7 @@ impl RepoPage {
         self.fetched.repo = Some(Ok(serde_json::from_value(shot.repo).expect("a repository row")));
         self.fetched.branches = shot.branches.map(|list| Ok(list.into_iter().map(|(name, sha)| RepoBranch { name: name.into(), sha: sha.into() }).collect()));
         self.fetched.settings = shot.settings.map(|settings| Ok(serde_json::from_value(settings).expect("repository settings")));
-        if let Some(Ok(settings)) = &self.fetched.settings {
-            let (url, enabled) = (settings.mirror_url.clone().unwrap_or_default(), settings.mirror_enabled);
-            self.binding.update(cx, |binding, cx| binding.update_state(|state| {
-                state["mirrorUrl"] = json!(url);
-                state["mirrorEnabled"] = json!(enabled);
-            }, cx));
-        }
+        self.adopt_sync(cx);
         self.fetched.ci = shot.ci.map(|ci| Ok(serde_json::from_value(ci).expect("CI settings")));
         self.adopt_ci(cx);
         let tab = shot.tab;
@@ -389,6 +385,37 @@ impl RepoPage {
         }, cx));
     }
 
+    /// #EXP-2176: the loaded sync into the bound controls (the mode, the URL
+    /// draft, the token row, the options); the token is never read back.
+    fn adopt_sync(&mut self, cx: &mut gpui::Context<Self>) {
+        let Some(sync) = self.sync().cloned() else { return };
+        let empty = self.repo_empty();
+        self.binding.update(cx, |binding, cx| binding.update_state(|state| {
+            let url = sync.url.clone().unwrap_or_default();
+            state["syncMode"] = json!(sync.mode);
+            state["syncUrl"] = json!(url);
+            state["syncToken"] = json!("");
+            sync_draft(state, &sync.mode, empty, &url);
+        }, cx));
+    }
+
+    fn sync(&self) -> Option<&api::repositories::RepoSync> {
+        self.fetched.settings.as_ref().and_then(|settings| settings.as_ref().ok()).map(|settings| &settings.sync)
+    }
+
+    /// No branch yet (web: the branch list is empty): Import once is offered.
+    fn repo_empty(&self) -> bool {
+        !matches!(&self.fetched.branches, Some(Ok(list)) if !list.is_empty())
+    }
+
+    /// #EXP-2176: one `repositories.setSync` (owners); `token` = a new one.
+    fn save_sync(&mut self, mode: String, url: String, token: Option<String>, cx: &mut gpui::Context<Self>) {
+        let Some(repo) = self.repo().cloned() else { return };
+        self.write("save", "the sync", cx, move |trpc| {
+            api::repositories::set_sync(trpc, &repo.id, &mode, (!url.is_empty()).then_some(url.as_str()), token.as_deref()).map(|_| ())
+        });
+    }
+
     fn repo(&self) -> Option<&RepoRow> {
         self.fetched.repo.as_ref().and_then(|repo| repo.as_ref().ok())
     }
@@ -441,14 +468,8 @@ impl RepoPage {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(Ok(settings)) = &fetched.settings {
-                    let (url, enabled) = (settings.mirror_url.clone().unwrap_or_default(), settings.mirror_enabled);
-                    this.binding.update(cx, |binding, cx| binding.update_state(|state| {
-                        state["mirrorUrl"] = json!(url);
-                        state["mirrorEnabled"] = json!(enabled);
-                    }, cx));
-                }
                 this.fetched = fetched;
+                this.adopt_sync(cx);
                 this.adopt_ci(cx);
                 cx.notify();
             });
@@ -483,6 +504,7 @@ impl RepoPage {
                 this.fetched.branches = Some(branches);
                 if settings.is_some() {
                     this.fetched.settings = settings;
+                    this.adopt_sync(cx);
                 }
                 // A failed re-read keeps what the page shows.
                 if ci.is_ok() || this.fetched.ci.is_none() {
@@ -563,25 +585,58 @@ impl RepoPage {
                 }
                 self.write("restore", "the backup", cx, move |trpc| api::repositories::restore(trpc, &repo.id, &backup));
             }
-            "mirror_edit" => {
-                let url = value.unwrap_or_default();
-                self.binding.update(cx, |binding, cx| binding.update_state(|state| state["mirrorUrl"] = json!(url), cx));
+            // #EXP-2176 SYNC: a mode other than Off needs a URL.
+            "sync_mode" => {
+                let Some(sync) = self.sync().cloned() else { return };
+                let Some(mode) = value.filter(|mode| ["none", "mirror", "import"].contains(&mode.as_str())) else { return };
+                let url = self.binding.read(cx).state()["syncUrl"].as_str().unwrap_or_default().trim().to_string();
+                if mode == sync.mode || (mode != "none" && url.is_empty()) {
+                    return;
+                }
+                let empty = self.repo_empty();
+                let bound = mode.clone();
+                self.binding.update(cx, |binding, cx| binding.update_state(|state| {
+                    state["syncMode"] = json!(bound);
+                    sync_draft(state, &bound, empty, &url);
+                }, cx));
+                self.save_sync(mode, url, None, cx);
             }
-            "mirror_toggle" | "mirror_save" => {
-                if name == "mirror_toggle" {
-                    let checked = payload.get("checked").and_then(Value::as_bool).unwrap_or(false);
-                    self.binding.update(cx, |binding, cx| binding.update_state(|state| state["mirrorEnabled"] = json!(checked), cx));
+            "sync_url_edit" | "sync_url_save" => {
+                let empty = self.repo_empty();
+                if let Some(url) = value {
+                    self.binding.update(cx, |binding, cx| binding.update_state(|state| {
+                        let mode = state["syncMode"].as_str().unwrap_or("none").to_string();
+                        state["syncUrl"] = json!(url);
+                        sync_draft(state, &mode, empty, &url);
+                    }, cx));
                 }
-                if name == "mirror_save" {
-                    if let Some(url) = value {
-                        self.binding.update(cx, |binding, cx| binding.update_state(|state| state["mirrorUrl"] = json!(url), cx));
-                    }
+                if name == "sync_url_edit" {
+                    return;
                 }
-                let Some(repo) = self.repo().cloned() else { return };
+                // Saved on blur or enter; an empty URL turns the sync off.
+                let Some(sync) = self.sync().cloned() else { return };
+                let url = self.binding.read(cx).state()["syncUrl"].as_str().unwrap_or_default().trim().to_string();
+                if url == sync.url.clone().unwrap_or_default() {
+                    return;
+                }
+                let mode = if url.is_empty() { "none".to_string() } else { sync.mode.clone() };
+                self.save_sync(mode, url, None, cx);
+            }
+            "sync_token_edit" => {
+                let token = value.unwrap_or_default();
+                self.binding.update(cx, |binding, cx| binding.update_state(|state| state["syncToken"] = json!(token), cx));
+            }
+            // Saved on blur; empty keeps the stored one.
+            "sync_token_save" => {
+                let Some(sync) = self.sync().cloned() else { return };
                 let state = self.binding.read(cx).state();
-                let url = state["mirrorUrl"].as_str().unwrap_or_default().trim().to_string();
-                let enabled = state["mirrorEnabled"].as_bool().unwrap_or(false);
-                self.write("save", "the mirror", cx, move |trpc| api::repositories::set_mirror(trpc, &repo.id, (!url.is_empty()).then_some(url.as_str()), enabled));
+                let token = value.unwrap_or_else(|| state["syncToken"].as_str().unwrap_or_default().to_string()).trim().to_string();
+                let url = state["syncUrl"].as_str().unwrap_or_default().trim().to_string();
+                if token.is_empty() {
+                    return;
+                }
+                self.binding.update(cx, |binding, cx| binding.update_state(|state| state["syncToken"] = json!(""), cx));
+                self.save_sync(sync.mode, url, Some(token), cx);
             }
             _ => self.ci_action(name, key, payload, window, cx),
         }
@@ -990,6 +1045,16 @@ impl RepoPage {
             .collect();
         let tab = self.binding.read(cx).state()["tab"].as_str().unwrap_or_default().to_string();
         let (code_tree, commits_tree) = self.code_trees(repo, &tab, cx);
+        // #EXP-2176: the sync's server side (the drafts live at `/pane`).
+        let now_ms = self.now_ms();
+        let sync = settings.map(|settings| {
+            let sync = &settings.sync;
+            let last = (sync.mode != "none").then(|| match sync.last_synced_at.as_deref().filter(|at| !at.is_empty()) {
+                Some(at) => crate::inbox::relative_time_at(at, now_ms),
+                None => REPO_PAGE.copy.sync.never.clone(),
+            });
+            json!({"lastSynced": last, "error": sync.last_error.clone().filter(|error| !error.is_empty()), "hasToken": sync.has_token})
+        });
         let (runs, jobs) = self.ci_rows(&repo.id, cx);
         let runs_tab = self.binding.read(cx).state()["runsTab"].as_str().and_then(domain::ci_page::CiTab::parse).unwrap_or_default();
         let runs_tree = if tab == "runs" { crate::ci_page::repo_runs_tree(&self.ci_input(repo, &runs, &jobs, cx), &repo.id, runs_tab, false) } else { Value::Null };
@@ -1025,6 +1090,7 @@ impl RepoPage {
             "branchNames": names,
             "cloneUrl": self.clone_url(),
             "backups": backups,
+            "sync": sync,
             "removePrompt": {"title": remove.title, "body": remove.body, "confirm": remove.action("remove").label},
         })
     }
@@ -1097,6 +1163,19 @@ impl Render for RepoPage {
             .children(tabs)
             .child(self.view.clone())
     }
+}
+
+/// #EXP-2176: the bound sync controls that follow the URL draft: the token
+/// row (a non-GitHub host) and the options (a mode other than Off needs a URL).
+fn sync_draft(state: &mut Value, mode: &str, empty: bool, url: &str) {
+    let copy = &REPO_PAGE.copy.sync;
+    let blank = url.trim().is_empty();
+    let options: Vec<Value> = repo_sync_modes(mode, empty)
+        .into_iter()
+        .map(|option| json!({"label": copy.mode(option), "value": option, "disabled": option != "none" && blank}))
+        .collect();
+    state["syncNeedsToken"] = json!(repo_sync_needs_token(Some(url)));
+    state["syncOptions"] = json!(options);
 }
 
 /// The checks `Chip{dot}` of `state` (`None` = no chip).
@@ -1281,8 +1360,40 @@ fn setting(id: &str, label: &str, children: Vec<Value>) -> Value {
     json!({"id": id, "component": "SettingsRow", "props": {"label": label}, "children": children})
 }
 
+/// #EXP-2176 (repo-page.json SYNC): the `Sync with GitHub` `Section` (the
+/// mode, its URL, a non-GitHub remote's token, Last synced while on), then a
+/// failure's `Alert`.
+fn sync_section(data: &Value, owner: bool) -> Vec<Value> {
+    let copy = &REPO_PAGE.copy;
+    let sync = &data["sync"];
+    let mut rows = vec![
+        setting("sync_mode", &copy.settings.sync_mode, vec![json!({"id": "sync_mode_select", "component": "Select",
+            "props": {"name": "syncMode", "label": copy.settings.sync_mode, "value": {"@path": "/pane/syncMode"}, "options": {"@path": "/pane/syncOptions"}, "disabled": !owner, "triggerVariant": "pill"},
+            "on": {"change": {"event": {"name": "sync_mode"}}}})]),
+        setting("sync_url", &copy.settings.sync_url, vec![json!({"id": "sync_url_input", "component": "Input",
+            "props": {"label": copy.settings.sync_url, "name": "syncUrl", "placeholder": "https://github.com/owner/name", "value": {"@path": "/pane/syncUrl"}, "disabled": !owner, "size": "sm", "variant": "box"},
+            "style": {"width": 320, "maxWidth": "100%"},
+            "on": {"change": {"event": {"name": "sync_url_edit"}}, "submit": {"event": {"name": "sync_url_save"}}, "blur": {"event": {"name": "sync_url_save"}}}})]),
+    ];
+    let placeholder = if sync["hasToken"].as_bool() == Some(true) { copy.sync.token_saved.as_str() } else { "" };
+    let mut token = setting("sync_token", &copy.settings.sync_token, vec![json!({"id": "sync_token_input", "component": "Input",
+        "props": {"type": "password", "label": copy.settings.sync_token, "name": "syncToken", "placeholder": placeholder, "value": {"@path": "/pane/syncToken"}, "disabled": !owner, "size": "sm", "variant": "box"},
+        "style": {"width": 320, "maxWidth": "100%"},
+        "on": {"change": {"event": {"name": "sync_token_edit"}}, "submit": {"event": {"name": "sync_token_save"}}, "blur": {"event": {"name": "sync_token_save"}}}})]);
+    token["visible"] = json!({"@path": "/pane/syncNeedsToken"});
+    rows.push(token);
+    if let Some(last) = sync["lastSynced"].as_str() {
+        rows.push(setting("sync_last", &copy.settings.last_synced, vec![json!({"id": "sync_last_text", "component": "Text", "props": {"text": last, "variant": "caption"}})]));
+    }
+    let mut out = vec![json!({"id": "sync", "component": "Section", "props": {"title": copy.settings.sync}, "children": rows})];
+    if let Some(error) = sync["error"].as_str() {
+        out.push(json!({"id": "sync_failed", "component": "Alert", "props": {"type": "error", "title": copy.sync.failed, "message": error}}));
+    }
+    out
+}
+
 /// The Settings tab: provider, default branch, then an eCode repo's clone
-/// URL, backups and mirror.
+/// URL, backups and Sync with GitHub.
 fn settings_tab(data: &Value) -> Value {
     let copy = &REPO_PAGE.copy.settings;
     let owner = data["owner"].as_bool() == Some(true);
@@ -1317,11 +1428,9 @@ fn settings_tab(data: &Value) -> Value {
             vec![json!({"id": "set_backups_list", "component": "Section", "style": {"width": "100%"}, "children": rows})]
         };
         rows.push(json!({"id": "set_backups", "component": "SettingsRow", "props": {"label": copy.backups, "stackBelow": "xl"}, "children": backup_rows}));
-        rows.push(setting("set_mirror", &copy.mirror, vec![json!({"id": "set_mirror_switch", "component": "Switch", "props": {"label": "", "name": "mirror", "checked": {"@path": "/pane/mirrorEnabled"}, "disabled": !owner},
-            "on": {"change": {"event": {"name": "mirror_toggle"}}}})]));
-        rows.push(setting("set_mirror_url", &copy.mirror_url, vec![json!({"id": "set_mirror_input", "component": "Input", "props": {"label": copy.mirror_url, "name": "mirrorUrl", "placeholder": "https://github.com/acme/repo.git", "value": {"@path": "/pane/mirrorUrl"}, "disabled": !owner, "size": "sm", "variant": "box"},
-            "style": {"width": 320, "maxWidth": "100%"},
-            "on": {"change": {"event": {"name": "mirror_edit"}}, "submit": {"event": {"name": "mirror_save"}}}})]));
+        if data["sync"].is_object() {
+            rows.extend(sync_section(data, owner));
+        }
     }
     rows.push(ci_section(data));
     // #EXP-2171: removing the repository (its sharer or a team owner) asks
@@ -1377,6 +1486,7 @@ mod tests {
             "branches": [{"name": "main", "sha": "0123456", "isDefault": true, "pr": null}],
             "defaultBranch": "main", "branchNames": ["main"], "cloneUrl": "exp://acme/web",
             "backups": [{"key": "b1", "title": "2026-11-12 10:00", "subtitle": "3 refs · 4 KB"}],
+            "sync": {"lastSynced": "5m", "error": "remote rejected", "hasToken": true},
             "manager": true, "switches": ["githubStatuses", "actionsRunners", "pullRequestSecrets"],
             "runsTree": crate::ci_page::repo_runs_tree(&domain::ci_page::scenario(), "repo-engine", domain::ci_page::CiTab::Train, false),
             "codeTree": domain::code_view::CODE_VIEW["cases"][0]["screen"]["tree"].clone(),

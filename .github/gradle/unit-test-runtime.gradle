@@ -1,0 +1,20 @@
+// `resolveUnitTestRuntime`: downloads every external jar of a project's debug
+// unit-test runtime classpath into ~/.gradle/caches/modules-2, without running
+// a test. A compile never resolves the runtime-only ones (Robolectric's
+// nativeruntime-dist-compat, ~40 MB): seed-gradle-caches.yml skipped them and
+// every cold `compose` job fetched them from Maven Central, which answers 429.
+// External modules only: an Android project dependency has no primary artifact
+// outside AGP's own artifact views, and the build itself resolves those.
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+allprojects {
+    def runtimes = configurations.matching { it.canBeResolved && it.name ==~ /(?i).*debugUnitTestRuntimeClasspath/ }
+    tasks.register('resolveUnitTestRuntime') {
+        doLast {
+            runtimes.each { c ->
+                def files = c.incoming.artifactView { componentFilter { it instanceof ModuleComponentIdentifier } }.files.files
+                logger.lifecycle("${c.name}: ${files.size()} jars")
+            }
+        }
+    }
+}

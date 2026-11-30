@@ -719,6 +719,8 @@ private fun AuthenticatedNav(
                     ?: navController.selectTab(MainTabs.TEAMS, tabSwitch)
                 // Session 58cb32df: the inbox is a page, pushed.
                 EntityTarget.Inbox -> navController.navigate(MainTabs.INBOX) { launchSingleTop = true }
+                is EntityTarget.NewRepository -> navController.navigate(Routes.newRepository(target.teamId))
+                EntityTarget.Ci -> navController.navigate(Routes.CI) { launchSingleTop = true }
             }
         } }
     }

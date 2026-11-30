@@ -1,0 +1,375 @@
+// #EXP-2176: GitHub sync of a hosted (`ecode`) repository, `repositories.sync`.
+// Two honest modes, no two-way sync (plan §10.3):
+//
+// - MIRROR: Exponential is the source. EVERY ref change (a push, a branch
+//   created or deleted, a landing, a restore) marks `changedAt` and queues
+//   one `mirror` job (`ecode_job` op `mirror` on a team device: every branch
+//   and tag, forced and pruned, the internal `exp-train/*` refs excluded).
+//   A burst coalesces into the one pending job; a change landing while it
+//   runs queues the next one when it answers; the watchdog (every minute)
+//   re-queues what no device took, so a mirror is at most a minute behind.
+// - IMPORT: a one-time copy of another remote into an EMPTY repository (op
+//   `import`: fetched by the device, pushed into the bucket in batches under
+//   the 2 GB upload cap).
+//
+// Credentials: a github.com remote the team's GitHub App covers gets a fresh
+// installation token per job; any other remote (or a GitHub one the App does
+// not cover) the repository's sealed deploy token (`sync_token_ciphertext`,
+// the eMCP vault), never the device's own git credentials. A job's token is
+// stripped from its `device_commands` row once it answers.
+//
+// Every outcome lands in `sync` (`lastSyncedAt` | `lastError` + `failedAt`);
+// a change of the settings and a NEW failure are events in the team stream
+// (`repository.sync_changed`, `repository.sync_failed`).
+import { TRPCError } from "@trpc/server"
+import { and, eq, sql } from "drizzle-orm"
+import { parseRemote } from "@exp/ecode"
+import { db } from "@/db/connection"
+import { deviceCommands, devices, repositories, type RepositorySync } from "@/db/schema"
+import { resolveTeamAccess } from "@/lib/auth/access"
+import { emitEventInTx } from "@/lib/events"
+import { HEADS, listRefs } from "@/lib/ecode/git-store"
+import { ECODE_JOB_KIND, pendingMaintenance, queueMaintenance, type EcodeMaintenanceJob } from "@/lib/ecode/jobs"
+import { redactUrlQueries } from "@/lib/ecode/redact-urls"
+import { openSecret, sealSecret, syncTokenSlot } from "@/lib/emcp/vault"
+import { TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
+
+export const SYNC_CHANGED_EVENT = `repository.sync_changed`
+export const SYNC_FAILED_EVENT = `repository.sync_failed`
+export type SyncMode = RepositorySync[`mode`]
+type SyncOp = `mirror` | `import`
+
+/** A failed mirror is tried again after this pause (not every minute). */
+export const SYNC_RETRY_MS = 10 * 60_000
+/** A job pending this long is given up (its device never answered). */
+export const SYNC_STALE_MS: Record<SyncOp, number> = { mirror: 60 * 60_000, import: 4 * 60 * 60_000 }
+/** A device seen this recently still runs its pending job. */
+const DEVICE_ONLINE_MS = 2 * 60_000
+export const SYNC_ERROR_MAX = 500
+export const SYNC_TOKEN_MAX = 4096
+
+function fail(code: TRPCError[`code`], message: string): never {
+  throw new TRPCError({ code, message })
+}
+
+/** A URL the settings accept: an https remote (remote.json `parse`). */
+export function validSyncUrl(url: string): boolean {
+  return parseRemote(url)?.scheme === `https`
+}
+
+/** A ref the mirror carries: branches and tags, never the merge train's
+ *  `exp-train/*` (nor anything outside heads and tags, e.g. `refs/exp-wip/*`). */
+export function isMirroredRef(ref: string): boolean {
+  if (ref.startsWith(`refs/tags/`)) return true
+  return ref.startsWith(HEADS) && !ref.slice(HEADS.length).startsWith(TRAIN_REF_PREFIX)
+}
+
+/** `user:token` or a bare token (username `x-access-token`, which GitHub,
+ *  GitLab and Gitea accept for a personal or deploy token). */
+export function splitSyncToken(plain: string): { username: string; token: string } {
+  const at = plain.indexOf(`:`)
+  if (at > 0 && at < plain.length - 1 && !/\s/.test(plain.slice(0, at))) return { username: plain.slice(0, at), token: plain.slice(at + 1) }
+  return { username: `x-access-token`, token: plain }
+}
+
+/** The job of `op` against `url` with its credentials (module header). */
+export async function syncJob(
+  op: SyncOp,
+  repo: { id: string; syncTokenCiphertext: string | null },
+  url: string
+): Promise<EcodeMaintenanceJob> {
+  const remote = parseRemote(url)
+  if (remote?.scheme === `https` && remote.host === `github.com`) {
+    const { resolveRepoInstallationTokenInfo } = await import(`@/lib/integrations/github-app`)
+    const resolved = await resolveRepoInstallationTokenInfo(remote.path).catch(() => null)
+    if (resolved) return { op, url: `https://github.com/${remote.path}.git`, username: `x-access-token`, token: resolved.token }
+  }
+  const plain = repo.syncTokenCiphertext ? openSecret(repo.syncTokenCiphertext, syncTokenSlot(repo.id)) : null
+  return plain ? { op, url, ...splitSyncToken(plain) } : { op, url }
+}
+
+interface SyncRow {
+  id: string
+  teamId: string
+  sync: RepositorySync
+  syncTokenCiphertext: string | null
+}
+
+const syncColumns = {
+  id: repositories.id,
+  teamId: repositories.teamId,
+  sync: repositories.sync,
+  syncTokenCiphertext: repositories.syncTokenCiphertext,
+}
+
+/** Queues the repository's sync job (one pending per repo and op). */
+async function queueSync(row: SyncRow, op: SyncOp): Promise<string | null> {
+  const url = row.sync.url?.trim()
+  if (!url || row.sync.mode !== op) return null
+  const pending = await pendingMaintenance(row.id, op)
+  if (pending) return pending
+  return queueMaintenance(row, await syncJob(op, row, url))
+}
+
+/** Every ref change of a hosted repo comes here (pushes, CAS moves, a
+ *  restore): a mirror marks `changedAt` and queues its push. Best effort. */
+export async function noteRefChange(repositoryId: string, refs: readonly string[] | `all`): Promise<void> {
+  if (refs !== `all` && !refs.some(isMirroredRef)) return
+  const [row] = await db
+    .update(repositories)
+    // The database's clock, like the job row's `created_at` it is compared with.
+    .set({ sync: sql`jsonb_set(${repositories.sync}, '{changedAt}', to_jsonb(to_char(clock_timestamp() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))` })
+    .where(and(eq(repositories.id, repositoryId), sql`${repositories.sync}->>'mode' = 'mirror'`))
+    .returning(syncColumns)
+  if (row) await queueSync(row, `mirror`)
+}
+
+/** Fire and forget: `noteRefChange` off the caller's path. */
+export function noteRefChangeLater(repositoryId: string, refs: readonly string[] | `all`): void {
+  void noteRefChange(repositoryId, refs).catch((err: unknown) => console.error(`[ecode] queuing the mirror of ${repositoryId} failed`, err))
+}
+
+type CommandPayload = Record<string, string | number | boolean>
+
+/** A job row's payload without its credentials (the token never outlives the job). */
+function strippedPayload(payload: Record<string, unknown>): CommandPayload {
+  const kept: CommandPayload = {}
+  for (const [key, value] of Object.entries(payload)) {
+    if (key !== `token` && (typeof value === `string` || typeof value === `number` || typeof value === `boolean`)) kept[key] = value
+  }
+  try {
+    const args = JSON.parse(String(payload.args ?? `{}`)) as Record<string, unknown>
+    delete args.token
+    delete args.username
+    kept.args = JSON.stringify(args)
+  } catch {
+    kept.args = `{}`
+  }
+  return kept
+}
+
+/** The message of a failed job's answer (redacted, capped). */
+export function syncErrorMessage(result: string | null): string {
+  const text = redactUrlQueries(result) ?? ``
+  let message = text
+  try {
+    const parsed = JSON.parse(text) as { message?: unknown }
+    if (typeof parsed.message === `string`) message = parsed.message
+  } catch {
+    // A plain text answer (`timed out`, an old daemon).
+  }
+  message = message.trim() || `The sync failed`
+  return message.length > SYNC_ERROR_MAX ? `${message.slice(0, SYNC_ERROR_MAX - 1)}…` : message
+}
+
+export interface SyncCommand {
+  id: string
+  kind: string
+  status: string
+  result: string | null
+  payload: Record<string, unknown>
+  createdAt: Date
+}
+
+/** A sync job answered (`devices.completeCommand`) or was given up (the
+ *  watchdog): its outcome into `sync`, a new failure as an event, the next
+ *  mirror when refs moved meanwhile. Other commands are ignored. */
+export async function recordSyncOutcome(command: SyncCommand, now = new Date()): Promise<void> {
+  const op = command.payload.op
+  if (command.kind !== ECODE_JOB_KIND || (op !== `mirror` && op !== `import`)) return
+  const repositoryId = String(command.payload.repositoryId ?? ``)
+  await db.update(deviceCommands).set({ payload: strippedPayload(command.payload) }).where(eq(deviceCommands.id, command.id))
+  const ok = command.status === `done`
+  const error = ok ? null : syncErrorMessage(command.result)
+  const at = now.toISOString()
+  const head = ok && op === `import` ? importedHead(command.result) : null
+  const row = await db.transaction(async (tx) => {
+    const [current] = await tx.select(syncColumns).from(repositories).where(eq(repositories.id, repositoryId)).for(`update`).limit(1)
+    // The settings changed since the job was queued: its outcome is stale.
+    if (!current || current.sync.mode !== op) return null
+    const queuedAt = command.createdAt.toISOString()
+    const next: RepositorySync = ok
+      ? { ...current.sync, lastSyncedAt: at, lastError: null, failedAt: null }
+      : { ...current.sync, lastError: error, failedAt: at }
+    // A mirror carried every change made before it was queued.
+    if (ok && op === `mirror` && (next.changedAt ?? ``) <= queuedAt) next.changedAt = null
+    await tx
+      .update(repositories)
+      .set({ sync: next, ...(head ? { defaultBranch: head, defaultBranchOverride: null } : {}) })
+      .where(eq(repositories.id, repositoryId))
+    if (!ok && current.sync.lastError !== error) {
+      await emitEventInTx(tx, {
+        teamId: current.teamId,
+        name: SYNC_FAILED_EVENT,
+        payload: { repositoryId, mode: op, url: current.sync.url ?? null, error },
+        emittedBy: { server: true },
+      })
+    }
+    return { ...current, sync: next }
+  })
+  if (row && ok && op === `mirror` && row.sync.changedAt) await queueSync(row, `mirror`)
+}
+
+/** The imported remote's default branch (the job's `head`), when the
+ *  import brought it. */
+function importedHead(result: string | null): string | null {
+  try {
+    const head = (JSON.parse(result ?? ``) as { result?: { head?: unknown } }).result?.head
+    return typeof head === `string` && /^[A-Za-z0-9._/-]{1,255}$/.test(head) ? head : null
+  } catch {
+    return null
+  }
+}
+
+/** Withdraws the pending sync jobs of a repo (its settings changed). */
+async function withdrawPending(repositoryId: string): Promise<void> {
+  const rows = await db
+    .update(deviceCommands)
+    .set({ status: `failed`, result: `superseded`, completedAt: new Date() })
+    .where(
+      and(
+        eq(deviceCommands.kind, ECODE_JOB_KIND),
+        eq(deviceCommands.status, `pending`),
+        sql`${deviceCommands.payload}->>'repositoryId' = ${repositoryId}`,
+        sql`${deviceCommands.payload}->>'op' in ('mirror', 'import')`
+      )
+    )
+    .returning({ id: deviceCommands.id, payload: deviceCommands.payload })
+  for (const row of rows) {
+    await db
+      .update(deviceCommands)
+      .set({ payload: strippedPayload(row.payload as Record<string, unknown>) })
+      .where(eq(deviceCommands.id, row.id))
+  }
+}
+
+/** What the repository's Settings tab shows (never the token). */
+export function syncView(row: { sync: RepositorySync; syncTokenCiphertext: string | null }) {
+  return {
+    mode: row.sync.mode,
+    url: row.sync.url ?? null,
+    lastSyncedAt: row.sync.lastSyncedAt ?? null,
+    lastError: row.sync.lastError ?? null,
+    hasToken: Boolean(row.syncTokenCiphertext),
+  }
+}
+
+export interface SetSyncInput {
+  repositoryId: string
+  mode: SyncMode
+  url?: string | null
+  /** The deploy token: undefined keeps it, null or `` clears it. */
+  token?: string | null
+}
+
+/** Owner: the repository's sync (#EXP-2176 `setSync`). `mirror` pushes
+ *  everything at once; `import` copies `url` into the EMPTY repository;
+ *  `none` stops (the URL stays). */
+export async function setRepositorySync(userId: string, input: SetSyncInput) {
+  const [repo] = await db
+    .select({ ...syncColumns, provider: repositories.provider, fullName: repositories.fullName })
+    .from(repositories)
+    .where(eq(repositories.id, input.repositoryId))
+    .limit(1)
+  if (!repo) fail(`NOT_FOUND`, `Repository not found`)
+  if (repo.provider !== `ecode`) fail(`PRECONDITION_FAILED`, `${repo.fullName} is not an Exponential repository`)
+  await resolveTeamAccess(userId, repo.teamId, `mutate_resources`, { roles: [`owner`] })
+  const url = (input.url === undefined ? repo.sync.url : input.url)?.trim() || null
+  if (input.mode !== `none` && !url) fail(`BAD_REQUEST`, `A sync needs the other repository's URL`)
+  if (url && !validSyncUrl(url)) fail(`BAD_REQUEST`, `The URL must be an https git URL`)
+  if (input.token && input.token.length > SYNC_TOKEN_MAX) fail(`BAD_REQUEST`, `The token is too long`)
+  if (input.mode === `import` && Object.keys(await listRefs(repo.id)).length > 0) {
+    fail(`PRECONDITION_FAILED`, `Only an empty repository can import`)
+  }
+  const now = new Date().toISOString()
+  const same = repo.sync.mode === input.mode && (repo.sync.url ?? null) === url
+  const sync: RepositorySync = {
+    mode: input.mode,
+    url,
+    lastSyncedAt: same ? (repo.sync.lastSyncedAt ?? null) : null,
+    lastError: null,
+    failedAt: null,
+    changedAt: input.mode === `mirror` ? now : null,
+  }
+  const token =
+    input.token === undefined ? repo.syncTokenCiphertext : input.token ? sealSecret(input.token.trim(), syncTokenSlot(repo.id)) : null
+  await withdrawPending(repo.id)
+  const [row] = await db.transaction(async (tx) => {
+    const updated = await tx
+      .update(repositories)
+      .set({ sync, syncTokenCiphertext: token })
+      .where(eq(repositories.id, repo.id))
+      .returning(syncColumns)
+    await emitEventInTx(tx, {
+      teamId: repo.teamId,
+      name: SYNC_CHANGED_EVENT,
+      payload: { repositoryId: repo.id, mode: input.mode, url },
+      emittedBy: { userId },
+    })
+    return updated
+  })
+  if (input.mode !== `none`) await queueSync(row!, input.mode)
+  return syncView(row!)
+}
+
+/** The watchdog's minute: jobs whose device went away are withdrawn, jobs
+ *  pending past their limit fail, and every mirror with changes no job
+ *  carries is queued (a failed one after `SYNC_RETRY_MS`). The queued count. */
+export async function sweepSync(now = new Date()): Promise<number> {
+  const pending = await db
+    .select({
+      id: deviceCommands.id,
+      kind: deviceCommands.kind,
+      status: deviceCommands.status,
+      result: deviceCommands.result,
+      payload: deviceCommands.payload,
+      createdAt: deviceCommands.createdAt,
+      lastSeenAt: devices.lastSeenAt,
+    })
+    .from(deviceCommands)
+    .innerJoin(devices, eq(devices.id, deviceCommands.deviceRowId))
+    .where(
+      and(
+        eq(deviceCommands.kind, ECODE_JOB_KIND),
+        eq(deviceCommands.status, `pending`),
+        sql`${deviceCommands.payload}->>'op' in ('mirror', 'import')`
+      )
+    )
+    .limit(500)
+  for (const job of pending) {
+    const op = (job.payload as { op?: SyncOp }).op ?? `mirror`
+    const stale = now.getTime() - job.createdAt.getTime() > SYNC_STALE_MS[op]
+    const offline = !job.lastSeenAt || now.getTime() - job.lastSeenAt.getTime() > DEVICE_ONLINE_MS
+    if (!stale && !offline) continue
+    const result = stale ? `No device finished the ${op} in time` : `withdrawn: the device went offline`
+    const [given] = await db
+      .update(deviceCommands)
+      .set({ status: `failed`, result, completedAt: now })
+      .where(and(eq(deviceCommands.id, job.id), eq(deviceCommands.status, `pending`)))
+      .returning({ id: deviceCommands.id })
+    if (!given) continue
+    const command = { ...job, status: `failed`, result, payload: job.payload as Record<string, unknown> }
+    // Offline: withdrawn quietly (re-queued below on another device).
+    if (stale) await recordSyncOutcome(command, now)
+    else await db.update(deviceCommands).set({ payload: strippedPayload(command.payload) }).where(eq(deviceCommands.id, job.id))
+  }
+  const retryBefore = new Date(now.getTime() - SYNC_RETRY_MS).toISOString()
+  const behind = await db
+    .select(syncColumns)
+    .from(repositories)
+    .where(
+      and(
+        eq(repositories.provider, `ecode`),
+        sql`${repositories.archivedAt} is null`,
+        sql`${repositories.sync}->>'mode' = 'mirror'`,
+        sql`coalesce(${repositories.sync}->>'changedAt', '') <> ''`,
+        sql`coalesce(${repositories.sync}->>'failedAt', '') < ${retryBefore}`
+      )
+    )
+    .limit(200)
+  let queued = 0
+  for (const row of behind) {
+    if (await queueSync(row, `mirror`).catch(() => null)) queued += 1
+  }
+  return queued
+}

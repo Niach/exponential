@@ -298,6 +298,11 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
     fork: input.fork === true,
   }) : null
   if (errors.length === 0 && !plan) return { started: false, reason: `not_triggered` }
+  // #EXP-2192: a landed train's push to its base is the commit the train's
+  // `merge_train` run tested (green or still running): no second run.
+  if (plan && input.trigger === `push` && !input.rerunOf && (await trainTested(repo.id, input.sha, (plan.name ?? runName).slice(0, 64), plan.jobs))) {
+    return { started: false, reason: `exists` }
+  }
 
   const now = new Date()
   const prTitle = input.pullRequestId
@@ -388,6 +393,31 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
   return { started: true, runId }
 }
 
+/** A `merge_train` run of ours at `sha`, pending or green, that holds every
+ *  check the push would run (a push-only job, a deploy, still runs). */
+async function trainTested(repositoryId: string, sha: string, name: string, jobs: ReadonlyArray<{ check: string; skip?: unknown }>): Promise<boolean> {
+  const runs = await db
+    .select({ id: ciRuns.id })
+    .from(ciRuns)
+    .where(
+      and(
+        eq(ciRuns.repositoryId, repositoryId),
+        eq(ciRuns.sha, sha),
+        eq(ciRuns.trigger, `merge_train`),
+        eq(ciRuns.provider, OWN_CI),
+        eq(ciRuns.name, name),
+        inArray(ciRuns.state, [`pending`, `success`])
+      )
+    )
+  if (runs.length === 0) return false
+  const wanted = jobs.filter((job) => !job.skip).map((job) => job.check)
+  const rows = await db.select({ runId: ciJobs.runId, check: ciJobs.check }).from(ciJobs).where(inArray(ciJobs.runId, runs.map((run) => run.id)))
+  return runs.some((run) => {
+    const checks = new Set(rows.filter((row) => row.runId === run.id).map((row) => row.check))
+    return wanted.every((check) => checks.has(check))
+  })
+}
+
 /** A push to a PR supersedes its older heads (like GitHub's `concurrency`
  *  with cancel-in-progress): their unfinished runs of the same pipeline are
  *  cancelled (a running job stops at its next log or beat), so a busy runner
@@ -461,6 +491,23 @@ function githubState(job: Pick<CiJob, `status` | `conclusion`>): `pending` | `su
   return job.conclusion === `startup_failure` ? `error` : `failure`
 }
 
+/** Drops the `pipeline` check of `run`'s pipeline at its commit (commit and
+ *  PR rows); true = one was there. */
+async function clearPipelineCheck(run: Pick<CiRun, `repositoryId` | `sha` | `name` | `pullRequestId`>): Promise<boolean> {
+  const name = pipelineCheckName(run.name)
+  const commit = await db
+    .delete(commitChecks)
+    .where(and(eq(commitChecks.repositoryId, run.repositoryId), eq(commitChecks.sha, run.sha), eq(commitChecks.name, name)))
+    .returning({ id: commitChecks.id })
+  const pr = run.pullRequestId
+    ? await db
+        .delete(pullRequestChecks)
+        .where(and(eq(pullRequestChecks.pullRequestId, run.pullRequestId), eq(pullRequestChecks.headSha, run.sha), eq(pullRequestChecks.name, name)))
+        .returning({ id: pullRequestChecks.id })
+    : []
+  return commit.length + pr.length > 0
+}
+
 /** Write the run's jobs (`jobIds`, or every one) as check rows: per commit,
  *  on its PR, and as GitHub statuses when the repo asked for that. */
 export async function reportRun(runId: string, which: { all: true } | { jobIds: readonly string[] }): Promise<void> {
@@ -484,7 +531,11 @@ export async function reportRun(runId: string, which: { all: true } | { jobIds: 
       detailsUrl: ciRunUrl(team.slug, run.id),
     })
   }
-  if (inputs.length === 0) return
+  // A run that planned proves the pipeline reads at this commit: an earlier
+  // run's `pipeline` failure there (a read that timed out, no runner online)
+  // no longer stands, or a green re-run would leave its PR failing.
+  const cleared = `all` in which && !run.error && (await clearPipelineCheck(run))
+  if (inputs.length === 0 && !cleared) return
 
   for (const check of inputs) {
     await writeCommitCheck({ repoFullName: repo.fullName, sha: run.sha, check }).catch((err) =>

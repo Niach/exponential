@@ -5,6 +5,10 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+## 0.22.0 (2026-11-29)
+
+- A ScrollArea without `direction` scrolls vertically (#EXP-1939), and an Embed's nested surface fills it (#EXP-1769, the shared base CSS).
+- **Breaking:** the A2UI 1.0 flag day (#VAPP-289): `useSurface` takes 1.0 messages only; a 0.9 message is refused (`INVALID_MESSAGE`).
 - An action's relative paths read the event's payload first (#EDE-264, the core's rule): `on={select: fn(value=$value)}` passes the picked value to the function; `fixtures/interactions-round1.json` `eventArgs` (`interactions-fixture.test.tsx`).
 - `Inter Symbols` after every theme family (the core's shared web recipes: font stacks + the inlined `@font-face` rules), so ⌘ and the other key symbols draw in the same face on every platform.
 - Select option `section` (#EXP-2161): the unsectioned options first, then each section's run under its `sectionHeading` part (`role=presentation`, never an option; `selectSectionGap` under a row), both popups.

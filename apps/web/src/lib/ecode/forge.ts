@@ -138,7 +138,7 @@ export type FastForwardResult =
 
 export type DirectMergeResult =
   | { ok: true; sha: string | null }
-  | { ok: false; conflict: boolean; message: string; reason?: ForgeReason | null }
+  | { ok: false; conflict: boolean; message: string; reason?: ForgeReason | null; transient?: boolean }
 
 export interface Forge {
   readonly kind: Provider
@@ -235,6 +235,9 @@ export interface Forge {
   ): Promise<{ ok: true; runRef: string | null } | { ok: false; missing: boolean; message: string }>
   /** The run's report (the `exp-train` result on `exp-train/<train_id>`). */
   readPipeline(repo: ForgeRepo, trainId: string, runRef: string | null): Promise<ForgePipelineResult>
+  /** #EXP-2192: drop the refs of every train but the `live` ones (eCode:
+   *  `exp-train/<id>`, never an event); absent = the forge's pipeline cleans up. */
+  releasePipelines?(repo: ForgeRepo, live: readonly string[]): Promise<void>
   /** Every check at `sha`, null = unreadable (no permission, rate limited). */
   checksAt(repo: ForgeRepo, sha: string): Promise<TrainCheck[] | null>
   /** #FEED-212: `branch` points at or contains `sha` (read now, after a
@@ -311,6 +314,8 @@ export function partialForgeForTests(ops: Partial<Forge> & Pick<Forge, `kind`>):
     get(target, key) {
       if (key in target) return target[key as keyof Forge]
       if (key === `capabilities`) return []
+      // An optional op not given is absent, never a throwing stub.
+      if (key === `releasePipelines`) return undefined
       if (typeof key !== `string` || key === `then`) return undefined
       return () => {
         throw new Error(`fake forge: ${key} is not implemented`)

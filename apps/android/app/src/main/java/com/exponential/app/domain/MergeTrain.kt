@@ -33,6 +33,7 @@ object MergeTrain {
             const val ON_HOLD = "On hold"
             const val STUCK = "Auto-merge stuck"
             const val NEEDS_APPROVAL = "Needs approval"
+            const val FORGE_ERROR = "GitHub error, retrying"
         }
 
         object Menu {
@@ -195,6 +196,7 @@ object MergeTrain {
         StatusPillInput(state = "queued", wait = null, position = 3, batchSize = null, holdReason = null, stack = false, checks = 0),
         StatusPillInput(state = "checks", wait = "approval", position = null, batchSize = null, holdReason = null, stack = false, checks = 0),
         StatusPillInput(state = "checks", wait = "approval", position = null, batchSize = null, holdReason = null, stack = true, checks = 3),
+        StatusPillInput(state = "queued", wait = "forge", position = 1, batchSize = null, holdReason = null, stack = false, checks = 3),
     )
 
     /** 1st 2nd 3rd 4th 11th 12th 13th 21st. */
@@ -221,7 +223,8 @@ object MergeTrain {
         )
         return when (input.state) {
             "draft" -> status(copy.DRAFT, "pr-draft")
-            "queued" -> status(
+            // #FEED-314: the forge refused its landing; the worker retries.
+            "queued" -> if (input.wait == "forge") status(copy.FORGE_ERROR, "ci-queued", "red") else status(
                 input.position?.takeIf { it > 0 }?.let { copy.QUEUED_AT.replace("{position}", ordinal(it)) } ?: copy.QUEUED,
                 "ci-queued",
             )

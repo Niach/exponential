@@ -4,10 +4,10 @@ version = 4
 
 [[package]]
 name = "a2ui-express"
-version = "0.1.0"
-source = "git+https://github.com/Niach/a2ui-express-compiler-rust?rev=df5a7cbf344cc236dab345af7c6af4fb9c257486#df5a7cbf344cc236dab345af7c6af4fb9c257486"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "050f47d5bf9559d9ba79a75e205ef04ae36957f50a081dbe93d7121791c4bc02"
 dependencies = [
- "serde",
  "serde_json",
  "thiserror 2.0.21",
 ]
@@ -329,7 +329,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 
 [[package]]
 name = "api"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "app"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "anyhow",
  "api",
@@ -1596,7 +1596,7 @@ checksum = "6e4de3bc4ea267985becf712dc6d9eed8b04c953b3fcfb339ebc87acd9804901"
 
 [[package]]
 name = "ci-runner"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "api",
  "dirs 6.0.0",
@@ -1788,7 +1788,7 @@ dependencies = [
 
 [[package]]
 name = "codemode"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "domain",
  "emcp",
@@ -1808,7 +1808,7 @@ dependencies = [
 
 [[package]]
 name = "coding"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "anyhow",
  "api",
@@ -2215,7 +2215,7 @@ dependencies = [
 
 [[package]]
 name = "crash-monitor"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "crash-handler",
  "futures-executor",
@@ -2767,7 +2767,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "chrono",
  "eengine",
@@ -2979,7 +2979,7 @@ dependencies = [
 
 [[package]]
 name = "ede-protocol"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "ecore",
  "libc",
@@ -3005,7 +3005,7 @@ dependencies = [
 
 [[package]]
 name = "ede-shell"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "anyhow",
  "api",
@@ -3185,7 +3185,7 @@ checksum = "91622ff5e7162018101f2fea40d6ebf4a78bbe5a49736a2020649edf9693679e"
 
 [[package]]
 name = "elocal"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "api",
  "domain",
@@ -3193,7 +3193,9 @@ dependencies = [
  "eagent-hub-core",
  "ecore",
  "emcp",
+ "eui-core",
  "flume 0.11.1",
+ "indexmap 2.14.0",
  "jiff",
  "log",
  "serde",
@@ -3308,7 +3310,7 @@ dependencies = [
 
 [[package]]
 name = "engine"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
@@ -3651,7 +3653,7 @@ dependencies = [
 
 [[package]]
 name = "eui-core"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "a2ui-express",
  "cosmic-text",
@@ -3668,7 +3670,7 @@ dependencies = [
 
 [[package]]
 name = "eui-gpui"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "eui-core",
  "eui-motion",
@@ -3722,7 +3724,7 @@ dependencies = [
 
 [[package]]
 name = "eui-shot"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "eui-core",
  "eui-gpui",
@@ -3757,7 +3759,7 @@ dependencies = [
 
 [[package]]
 name = "exp-cli"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "anyhow",
  "api",
@@ -3796,7 +3798,7 @@ dependencies = [
 
 [[package]]
 name = "exp-http"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "reqwest",
  "rustls",
@@ -3846,7 +3848,7 @@ dependencies = [
 
 [[package]]
 name = "exponential-ui-ffi"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "eui-core",
  "eui-motion",
@@ -7794,7 +7796,7 @@ dependencies = [
 
 [[package]]
 name = "member-space"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "ipstack",
  "libc",
@@ -9366,7 +9368,7 @@ dependencies = [
 
 [[package]]
 name = "observability"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "crash-monitor",
  "exp-http",
@@ -12315,7 +12317,7 @@ dependencies = [
 
 [[package]]
 name = "stall-watch"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "libc",
  "log",
@@ -12329,7 +12331,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "steer"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "api",
  "chat-store",
@@ -12533,7 +12535,7 @@ dependencies = [
 
 [[package]]
 name = "sync"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "api",
  "domain",
@@ -12758,7 +12760,7 @@ dependencies = [
 
 [[package]]
 name = "terminal"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "anyhow",
  "eagent",
@@ -12785,7 +12787,7 @@ dependencies = [
 
 [[package]]
 name = "theme"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "eui-core",
  "gpui-component",
@@ -13949,7 +13951,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "anyhow",
  "api",
@@ -14016,7 +14018,7 @@ dependencies = [
 
 [[package]]
 name = "uicore-data"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "ede-protocol",
  "libc",
@@ -14028,7 +14030,7 @@ dependencies = [
 
 [[package]]
 name = "uicore-docs"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "ede-ui",
  "eui-core",
@@ -14038,7 +14040,7 @@ dependencies = [
 
 [[package]]
 name = "uicore-gpui"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "ede-ui",
  "eui-core",
@@ -14058,7 +14060,7 @@ dependencies = [
 
 [[package]]
 name = "uicore-model"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "serde",
  "serde_json",
@@ -14317,7 +14319,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "updater"
-version = "0.14.188"
+version = "0.14.189"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",

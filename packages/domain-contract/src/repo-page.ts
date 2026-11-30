@@ -125,3 +125,22 @@ export function repoTab(param: string | null | undefined, hasCommits: boolean | 
   if (REPO_TABS.some((tab) => tab.id === param)) return param as RepoTab
   return hasCommits === false ? `pulls` : `code`
 }
+
+export type RepoSyncMode = `none` | `mirror` | `import`
+
+/** #EXP-2176: the sync modes the Settings tab offers: Off and Mirror to
+ *  GitHub always, Import once while the repository has no branch (or
+ *  already imports). */
+export function repoSyncModes(input: { mode: RepoSyncMode; empty: boolean }): RepoSyncMode[] {
+  return input.empty || input.mode === `import` ? [`none`, `mirror`, `import`] : [`none`, `mirror`]
+}
+
+/** #EXP-2176: a sync URL whose host is not github.com needs the deploy
+ *  token (GitHub gets the team's App token per job); no URL, no token. */
+export function repoSyncNeedsToken(url: string | null | undefined): boolean {
+  const text = (url ?? ``).trim()
+  if (!text) return false
+  const rest = text.includes(`://`) ? text.slice(text.indexOf(`://`) + 3) : text
+  const host = rest.split(`/`)[0]!.split(`:`)[0]!.toLowerCase()
+  return host !== `github.com`
+}

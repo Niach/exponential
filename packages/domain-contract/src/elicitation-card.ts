@@ -69,13 +69,13 @@ export interface ElicitationCard {
   options: string[]
   custom: false
   multi: false
-  surface: { root: Record<string, unknown>; data: Record<string, unknown> }
+  surface: { version: string; root: Record<string, unknown>; data: Record<string, unknown> }
   elicitation: ElicitationSidecar
 }
 
 type Node = Record<string, unknown>
 
-const bind = (name: string) => ({ path: `/${ELICITATION_FORM_KEY}/${name}` })
+const bind = (name: string) => ({ "@path": `/${ELICITATION_FORM_KEY}/${name}` })
 
 /** Untrimmed text, else null. */
 const text = (value: unknown): string | null =>
@@ -221,7 +221,7 @@ export function elicitationCard(request: ElicitationRequest): ElicitationCard | 
       options: [fixture.copy.done, fixture.copy.decline],
       custom: false,
       multi: false,
-      surface: { root: { id: `root`, component: `Stack`, props: { direction: `vertical`, gap: `sm` }, children }, data: {} },
+      surface: { version: `1.0`, root: { id: `root`, component: `Stack`, props: { direction: `vertical`, gap: `sm` }, children }, data: {} },
       elicitation: { server, mode: `url`, required: [], url: review.url },
     }
   }
@@ -235,6 +235,7 @@ export function elicitationCard(request: ElicitationRequest): ElicitationCard | 
     custom: false,
     multi: false,
     surface: {
+      version: `1.0`,
       root: {
         id: `root`,
         component: `Stack`,

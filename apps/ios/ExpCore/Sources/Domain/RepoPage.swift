@@ -62,6 +62,8 @@ public enum RepoPage {
             public static let create = "Create repository"
             public static let link = "Link repository"
             public static let connectGithub = "Connect GitHub"
+            /// #EXP-2176: the hosted form's sync row (replaces the mirror switch).
+            public static let sync = "Sync with GitHub"
         }
 
         public enum Pulls {
@@ -86,10 +88,32 @@ public enum RepoPage {
             public static let restore = "Restore…"
             public static let restoreTitle = "Restore this backup?"
             public static let restoreConfirm = "Restore"
-            public static let mirror = "Mirror"
-            public static let mirrorUrl = "Mirror URL"
+            /// #EXP-2176: the SYNC section (title + its rows).
+            public static let sync = "Sync with GitHub"
+            public static let syncMode = "Sync"
+            public static let syncUrl = "URL"
+            public static let syncToken = "Token"
+            public static let lastSynced = "Last synced"
             /// #EXP-2171: the managers' last row (prompts.json `remove-repository`).
             public static let remove = "Remove repository"
+        }
+
+        /// #EXP-2176 `copy.sync`: the mode labels and the section's states.
+        public enum Sync {
+            public static let none = "Off"
+            public static let mirror = "Mirror to GitHub"
+            public static let `import` = "Import once"
+            public static let never = "Never"
+            public static let failed = "Sync failed"
+            public static let tokenSaved = "Saved"
+
+            public static func label(_ mode: SyncMode) -> String {
+                switch mode {
+                case .none: none
+                case .mirror: mirror
+                case .import: `import`
+                }
+            }
         }
 
         /// `copy.checks[state]`: the chip's label and its dot tone.
@@ -290,6 +314,33 @@ public enum RepoPage {
     public static func tab(_ param: String?, hasCommits: Bool? = nil) -> Tab {
         if let tab = param.flatMap(Tab.init(rawValue:)) { return tab }
         return hasCommits == false ? .pulls : .code
+    }
+
+    // MARK: - Sync (#EXP-2176)
+
+    /// `none` | `mirror` | `import` (RepositoriesApi's `RepoSyncMode`).
+    public typealias SyncMode = RepoSyncMode
+
+    /// The modes the Settings tab offers: Off and Mirror to GitHub always,
+    /// Import once while the repository has no branch (or already imports).
+    public static func syncModes(mode: SyncMode, empty: Bool) -> [SyncMode] {
+        empty || mode == .import ? [.none, .mirror, .import] : [.none, .mirror]
+    }
+
+    /// A sync URL whose host is not github.com needs the deploy token (GitHub
+    /// gets the team's App token per job); no URL, no token.
+    public static func syncNeedsToken(_ url: String?) -> Bool {
+        let text = (url ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return false }
+        let rest: Substring
+        if let range = text.range(of: "://") {
+            rest = text[range.upperBound...]
+        } else {
+            rest = Substring(text)
+        }
+        let authority = rest.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+        let host = (authority.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).first ?? "").lowercased()
+        return host != "github.com"
     }
 }
 

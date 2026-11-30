@@ -100,25 +100,55 @@ pub(crate) fn progress_label(done: usize, total: usize) -> String {
     format!("{done} of {total}")
 }
 
+/// #EXP-2175 `push`: the Push your code dialog's title, its CodeBlock's
+/// language and the command lines.
+pub(crate) const PUSH_TITLE: &str = "Push your code";
+pub(crate) const PUSH_LANGUAGE: &str = "bash";
+pub(crate) const PUSH_COMMANDS: [&str; 2] = [
+    "exponential repo add {team}/{repository}",
+    "git push -u exponential {branch}",
+];
+
+/// Web `pushCommands`: {team} = the team's slug, {repository} = the full
+/// name after its last `/`, {branch} = the default branch.
+pub(crate) fn push_commands(team: &str, full_name: &str, branch: &str) -> String {
+    let name = full_name.rsplit('/').next().unwrap_or(full_name);
+    PUSH_COMMANDS
+        .iter()
+        .map(|line| {
+            line.replace("{team}", team)
+                .replace("{repository}", name)
+                .replace("{branch}", branch)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum StepKey {
     Board,
-    Github,
+    Repository,
     Device,
+    Push,
     Run,
+    Ci,
     Invite,
     Server,
     Mcp,
     Widget,
+    Github,
 }
 
 impl StepKey {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             StepKey::Board => "board",
-            StepKey::Github => "github",
+            StepKey::Repository => "repository",
             StepKey::Device => "device",
+            StepKey::Push => "push",
             StepKey::Run => "run",
+            StepKey::Ci => "ci",
+            StepKey::Github => "github",
             StepKey::Invite => "invite",
             StepKey::Server => "server",
             StepKey::Mcp => "mcp",
@@ -131,6 +161,12 @@ impl StepKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     CreateBoard,
+    /// New › Repository (#EXP-2175).
+    NewRepository,
+    /// The Push your code dialog (#EXP-2175).
+    Push,
+    /// The CI page (#EXP-2175).
+    Ci,
     Github,
     AddDevice,
     Agent,
@@ -146,6 +182,9 @@ impl Target {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Target::CreateBoard => "create-board",
+            Target::NewRepository => "new-repository",
+            Target::Push => "push",
+            Target::Ci => "ci",
             Target::Github => "github",
             Target::AddDevice => "add-device",
             Target::Agent => "agent",
@@ -180,6 +219,13 @@ pub(crate) struct Step {
     pub icon: &'static str,
     pub target: Target,
     pub needs_device: bool,
+    /// #EXP-2175: opens New › Repository while the team has none.
+    pub needs_repository: bool,
+    /// #EXP-2175: opens the device-setup block (its runner switch) while no
+    /// device runs CI.
+    pub needs_runner: bool,
+    /// #EXP-2175: listed, never next, never counted (GitHub).
+    pub optional: bool,
     pub visible_when: Option<Permission>,
     pub phones: bool,
     /// The fixture's `doneWhen`, verbatim; [`step_done`] evaluates it.
@@ -191,14 +237,17 @@ pub(crate) struct Step {
     pub cta: &'static str,
 }
 
-/// The eight steps, in contract order.
-pub(crate) const STEPS: [Step; 8] = [
+/// The 11 steps, in contract order.
+pub(crate) const STEPS: [Step; 11] = [
     Step {
         key: StepKey::Board,
         title: "Create a board",
         icon: "ui-folder",
         target: Target::CreateBoard,
         needs_device: false,
+        needs_repository: false,
+        needs_runner: false,
+        optional: false,
         visible_when: None,
         phones: true,
         done_when: "hasBoard",
@@ -206,16 +255,19 @@ pub(crate) const STEPS: [Step; 8] = [
         cta: "Create a board",
     },
     Step {
-        key: StepKey::Github,
-        title: "Connect GitHub",
-        icon: "ui-github",
-        target: Target::Github,
+        key: StepKey::Repository,
+        title: "Create a repository",
+        icon: "ui-repository",
+        target: Target::NewRepository,
         needs_device: false,
+        needs_repository: false,
+        needs_runner: false,
+        optional: false,
         visible_when: None,
         phones: true,
-        done_when: "githubInstalled",
-        why: "Sessions branch, push and open pull requests on your repositories.",
-        cta: "Connect GitHub",
+        done_when: "hasRepository",
+        why: "Sessions branch, push and open pull requests on it.",
+        cta: "Create a repository",
     },
     Step {
         key: StepKey::Device,
@@ -223,6 +275,9 @@ pub(crate) const STEPS: [Step; 8] = [
         icon: "ui-device",
         target: Target::AddDevice,
         needs_device: false,
+        needs_repository: false,
+        needs_runner: false,
+        optional: false,
         visible_when: None,
         phones: true,
         done_when: "hasDesktopDevice || hasServerDevice",
@@ -230,11 +285,29 @@ pub(crate) const STEPS: [Step; 8] = [
         cta: "Add a device",
     },
     Step {
+        key: StepKey::Push,
+        title: "Push your code",
+        icon: "sc-push",
+        target: Target::Push,
+        needs_device: true,
+        needs_repository: true,
+        needs_runner: false,
+        optional: false,
+        visible_when: None,
+        phones: true,
+        done_when: "hasPushedCode",
+        why: "Add the remote from your project's folder, then push.",
+        cta: "Push your code",
+    },
+    Step {
         key: StepKey::Run,
         title: "Start a session",
         icon: "action-run",
         target: Target::Agent,
         needs_device: true,
+        needs_repository: false,
+        needs_runner: false,
+        optional: false,
         visible_when: None,
         phones: true,
         done_when: "hasCodingSession",
@@ -242,11 +315,29 @@ pub(crate) const STEPS: [Step; 8] = [
         cta: "Start a session",
     },
     Step {
+        key: StepKey::Ci,
+        title: "See CI pass",
+        icon: "nav-ci",
+        target: Target::Ci,
+        needs_device: false,
+        needs_repository: false,
+        needs_runner: true,
+        optional: false,
+        visible_when: None,
+        phones: true,
+        done_when: "hasGreenRun",
+        why: "Your first chat proposes a pipeline when the repository has none.",
+        cta: "See CI pass",
+    },
+    Step {
         key: StepKey::Invite,
         title: "Invite your team",
         icon: "ui-invite",
         target: Target::Invite,
         needs_device: false,
+        needs_repository: false,
+        needs_runner: false,
+        optional: false,
         visible_when: Some(Permission::CanManageMembers),
         phones: true,
         done_when: "hasInvitedTeam",
@@ -259,6 +350,9 @@ pub(crate) const STEPS: [Step; 8] = [
         icon: "ui-server",
         target: Target::AddServer,
         needs_device: false,
+        needs_repository: false,
+        needs_runner: false,
+        optional: false,
         visible_when: None,
         phones: true,
         done_when: "hasServerDevice",
@@ -271,6 +365,9 @@ pub(crate) const STEPS: [Step; 8] = [
         icon: "ui-mcp",
         target: Target::Mcp,
         needs_device: false,
+        needs_repository: false,
+        needs_runner: false,
+        optional: false,
         visible_when: None,
         phones: false,
         done_when: "mcpConnected",
@@ -283,11 +380,29 @@ pub(crate) const STEPS: [Step; 8] = [
         icon: "ui-widget",
         target: Target::Widget,
         needs_device: false,
+        needs_repository: false,
+        needs_runner: false,
+        optional: false,
         visible_when: Some(Permission::CanManageWidgets),
         phones: false,
         done_when: "hasWidget",
         why: "A snippet on your site turns feedback into issues.",
         cta: "Feedback widget",
+    },
+    Step {
+        key: StepKey::Github,
+        title: "Connect GitHub",
+        icon: "ui-github",
+        target: Target::Github,
+        needs_device: false,
+        needs_repository: false,
+        needs_runner: false,
+        optional: true,
+        visible_when: None,
+        phones: true,
+        done_when: "githubInstalled",
+        why: "Link repositories that stay on GitHub, or mirror to it.",
+        cta: "Connect GitHub",
     },
 ];
 
@@ -308,6 +423,14 @@ pub(crate) fn step(key: StepKey) -> &'static Step {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Signals {
     pub has_board: bool,
+    /// #EXP-2175: the synced repositories shape has a row of the team.
+    pub has_repository: bool,
+    /// #EXP-2175: `repositories.hasCode`.
+    pub has_pushed_code: bool,
+    /// #EXP-2175: a synced device has `runner.enabled`.
+    pub has_runner: bool,
+    /// #EXP-2175: a synced team `ci_runs` row is `success`.
+    pub has_green_run: bool,
     pub github_installed: bool,
     /// The synced `devices` shape (own rows) has a desktop-kind device.
     pub has_desktop_device: bool,
@@ -357,9 +480,12 @@ impl Permissions {
 pub(crate) fn step_done(key: StepKey, signals: &Signals) -> bool {
     match key {
         StepKey::Board => signals.has_board,
-        StepKey::Github => signals.github_installed,
+        StepKey::Repository => signals.has_repository,
         StepKey::Device => signals.has_device(),
+        StepKey::Push => signals.has_pushed_code,
         StepKey::Run => signals.has_coding_session,
+        StepKey::Ci => signals.has_green_run,
+        StepKey::Github => signals.github_installed,
         StepKey::Invite => signals.has_invited_team,
         StepKey::Server => signals.has_server_device,
         StepKey::Mcp => signals.mcp_connected,
@@ -387,35 +513,52 @@ pub(crate) struct Model {
     pub complete: bool,
 }
 
+/// Web `targetOf`: the device step first, then New repository, then the
+/// device step again for its runner switch.
+fn target_of(step: &Step, signals: &Signals) -> Target {
+    if step.needs_device && !signals.has_device() {
+        Target::AddDevice
+    } else if step.needs_repository && !signals.has_repository {
+        Target::NewRepository
+    } else if step.needs_runner && !signals.has_runner {
+        Target::AddDevice
+    } else {
+        step.target
+    }
+}
+
 /// Web `deriveGettingStarted`: the visible steps in contract order (a
 /// `visibleWhen` permission the viewer lacks or a `phones: false` step on a
 /// phone drops out), each with its done flag and click target, the first
-/// open one marked `next`.
+/// open non-optional one marked `next`; optional steps never count.
 pub(crate) fn derive_getting_started(
     signals: &Signals,
     permissions: Permissions,
     platform: Platform,
 ) -> Model {
-    let mut entries: Vec<Entry> = STEPS
+    let visible: Vec<&Step> = STEPS
         .iter()
         .filter(|step| step.visible_when.is_none_or(|p| permissions.allows(p)))
         .filter(|step| platform == Platform::Pointer || step.phones)
+        .collect();
+    let mut entries: Vec<Entry> = visible
+        .iter()
         .map(|step| Entry {
             key: step.key,
             done: step_done(step.key, signals),
-            target: if step.needs_device && !signals.has_device() {
-                Target::AddDevice
-            } else {
-                step.target
-            },
+            target: target_of(step, signals),
             next: false,
         })
         .collect();
-    if let Some(next) = entries.iter_mut().find(|entry| !entry.done) {
+    if let Some(next) = entries
+        .iter_mut()
+        .find(|entry| !entry.done && !step(entry.key).optional)
+    {
         next.next = true;
     }
-    let done = entries.iter().filter(|entry| entry.done).count();
-    let total = entries.len();
+    let counted = entries.iter().filter(|entry| !step(entry.key).optional);
+    let done = counted.clone().filter(|entry| entry.done).count();
+    let total = counted.count();
     Model {
         entries,
         done,
@@ -433,6 +576,8 @@ pub(crate) fn derive_getting_started(
 #[derive(Clone, Debug, Default)]
 struct TeamAnswers {
     github_installed: Option<bool>,
+    /// #EXP-2175: `repositories.hasCode` (re-asked every poll round).
+    has_code: Option<bool>,
     /// `None` = not answered (or never asked — members never ask).
     has_widget: Option<bool>,
 }
@@ -596,10 +741,11 @@ impl GettingStartedProgress {
                 .background_executor()
                 .spawn(async move {
                     let github = crate::github_connect::fetch_github_status(&trpc, &fetch_team);
+                    let has_code = api::repositories::has_code(&trpc, &fetch_team);
                     let widgets = ask_widgets.then(|| api::widgets::list(&trpc, &fetch_team));
                     let grants = api::users::mcp_grants_has_any(&trpc);
                     let keys = api::users::list_personal_api_keys(&trpc);
-                    (github, widgets, grants, keys)
+                    (github, has_code, widgets, grants, keys)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -607,7 +753,7 @@ impl GettingStartedProgress {
                     return;
                 }
                 this.inflight = false;
-                let (github, widgets, grants, keys) = result;
+                let (github, has_code, widgets, grants, keys) = result;
                 // Both halves best-effort, a failure counts as "no" for that
                 // half (a setup hint, not access control).
                 let has_grant = grants.unwrap_or_else(|err| {
@@ -627,6 +773,11 @@ impl GettingStartedProgress {
                     Ok(status) => answers.github_installed = Some(status.installed),
                     Err(err) => log::warn!("[ui] getting-started github.status failed: {err}"),
                 }
+                // A failure counts as "no" (web): the step stays open.
+                answers.has_code = Some(has_code.unwrap_or_else(|err| {
+                    log::warn!("[ui] getting-started repositories.hasCode failed: {err}");
+                    false
+                }));
                 match widgets {
                     Some(Ok(list)) => answers.has_widget = Some(!list.is_empty()),
                     Some(Err(err)) => {
@@ -641,9 +792,10 @@ impl GettingStartedProgress {
     }
 
     /// EXP-485: the device signals come off the SYNCED `devices` shape —
-    /// `(desktop, server)` among the signed-in user's OWN rows, `None` while
+    /// `(desktop, server, runner)`: the first two among the signed-in user's
+    /// OWN rows, the runner (#EXP-2175) among every synced row; `None` while
     /// the shape is still Waiting.
-    fn device_kinds(cx: &App) -> Option<(bool, bool)> {
+    fn device_kinds(cx: &App) -> Option<(bool, bool, bool)> {
         let collections = Store::global(cx).collections();
         let devices = collections.devices.read(cx);
         if !devices.is_ready() {
@@ -652,6 +804,13 @@ impl GettingStartedProgress {
         // `devices.user_id` = the Better Auth user id, never `Account::id`
         // (the per-instance account key).
         let me = queries::active_account(cx)?.user_id;
+        let runner = devices.iter().filter(|row| !row.is_space()).any(|row| {
+            row.runner
+                .as_ref()
+                .and_then(|runner| runner.get("enabled"))
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+        });
         let mut desktop = false;
         let mut server = false;
         for row in devices
@@ -664,7 +823,7 @@ impl GettingStartedProgress {
                 _ => {}
             }
         }
-        Some((desktop, server))
+        Some((desktop, server, runner))
     }
 
     fn signals(&self, team_id: &str, cx: &App) -> Signals {
@@ -688,15 +847,21 @@ impl GettingStartedProgress {
             .iter()
             .any(|invite| invite.team_id == team_id);
         let answers = self.teams.get(team_id);
-        let (has_desktop_device, has_server_device) =
-            Self::device_kinds(cx).unwrap_or((false, false));
+        let (has_desktop_device, has_server_device, has_runner) =
+            Self::device_kinds(cx).unwrap_or((false, false, false));
+        let has_repository = !collections.repositories_in_team(team_id, cx).is_empty();
+        let has_green_run = collections
+            .ci_runs
+            .read(cx)
+            .iter()
+            .any(|run| run.team_id.as_deref() == Some(team_id) && run.state == "success");
         Signals {
             has_board,
-            // A repo-backed board proves a teammate connected GitHub for the
-            // team: the step is done for everyone, not only for whoever
-            // linked it.
-            github_installed: answers.and_then(|a| a.github_installed) == Some(true)
-                || boards.iter().any(|board| board.repository_id.is_some()),
+            has_repository,
+            has_pushed_code: answers.and_then(|a| a.has_code) == Some(true),
+            has_runner,
+            has_green_run,
+            github_installed: answers.and_then(|a| a.github_installed) == Some(true),
             has_desktop_device,
             has_server_device,
             has_coding_session,
@@ -720,10 +885,13 @@ impl GettingStartedProgress {
         // too (`is_owner` is transiently false before the viewer's own row
         // lands).
         let membership_resolved = crate::settings::my_membership(cx, team_id).is_some();
+        let repositories_ready = Store::global(cx).collections().repositories.read(cx).is_ready();
         let loading = !membership_resolved
+            || !repositories_ready
             || Self::device_kinds(cx).is_none()
             || self.mcp_connected.is_none()
             || answers.and_then(|a| a.github_installed).is_none()
+            || answers.and_then(|a| a.has_code).is_none()
             || (permissions.can_manage_widgets && answers.and_then(|a| a.has_widget).is_none());
         Snapshot { loading, model }
     }
@@ -774,6 +942,16 @@ fn run_target_here(target: Target, team_id: String, window: &mut Window, cx: &mu
     use crate::settings::SettingsSection;
     match target {
         Target::CreateBoard => crate::create_board_dialog::open(window, cx, team_id),
+        Target::NewRepository => crate::navigation::navigate(
+            window,
+            cx,
+            crate::navigation::Screen::NewItem {
+                team_id,
+                kind: crate::navigation::NewItemKind::Repository,
+            },
+        ),
+        Target::Push => open_push_dialog(team_id, window, cx),
+        Target::Ci => crate::navigation::navigate(window, cx, crate::navigation::Screen::Ci),
         Target::Github => open_settings(SettingsSection::Repositories, window, cx),
         // The ONE device-setup block (desktop card over the server card).
         Target::AddDevice | Target::AddServer => {
@@ -791,6 +969,79 @@ fn run_target_here(target: Target, team_id: String, window: &mut Window, cx: &mu
         Target::Mcp => open_settings(SettingsSection::Mcp, window, cx),
         Target::Widget => open_settings(SettingsSection::Widget, window, cx),
     }
+}
+
+// ---------------------------------------------------------------------------
+// The Push your code dialog (#EXP-2175)
+// ---------------------------------------------------------------------------
+
+/// The team's slug and its first HOSTED repository (sidebar order): the
+/// full name and the default branch; `None` while either is missing.
+fn push_input(team_id: &str, cx: &App) -> Option<(String, String, String)> {
+    let collections = Store::global(cx).collections();
+    let slug = collections.teams.read(cx).get(team_id)?.slug.clone()?;
+    let repo = collections
+        .repositories_in_team(team_id, cx)
+        .into_iter()
+        .find(|repo| repo.provider() == "ecode")?;
+    let branch = repo.effective_default_branch().to_string();
+    Some((slug, repo.full_name, branch))
+}
+
+/// The dialog's ONE copyable CodeBlock (genUI), live off the synced rows.
+struct PushBlock {
+    team_id: String,
+    view: Entity<eui_gpui::view::SurfaceView>,
+    last: serde_json::Value,
+}
+
+impl PushBlock {
+    fn new(team_id: String, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        let view = crate::ci_run::mount("getting-started-push", std::rc::Rc::new(|_, _| {}), window, cx);
+        Self { team_id, view, last: serde_json::Value::Null }
+    }
+}
+
+impl Render for PushBlock {
+    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        let _span = tracing::trace_span!("render", view = "PushBlock").entered();
+        let commands = push_input(&self.team_id, cx)
+            .map(|(team, full_name, branch)| push_commands(&team, &full_name, &branch))
+            .unwrap_or_default();
+        let tree = serde_json::json!({
+            "id": "getting-started-push",
+            "component": "CodeBlock",
+            "props": {
+                "code": commands,
+                "title": PUSH_LANGUAGE,
+                "language": PUSH_LANGUAGE,
+                "copyable": true,
+                "wrap": true,
+            },
+        });
+        crate::ci_run::show(&self.view, &mut self.last, tree, cx);
+        div().w_full().min_w_0().child(self.view.clone())
+    }
+}
+
+/// The `push` target: [`PUSH_TITLE`] over the commands (web `PushDialog`,
+/// `sm:max-w-lg`; no footer: the ✕, Escape and the scrim close it).
+fn open_push_dialog(team_id: String, window: &mut Window, cx: &mut App) {
+    let block: std::rc::Rc<std::cell::RefCell<Option<Entity<PushBlock>>>> =
+        std::rc::Rc::new(std::cell::RefCell::new(None));
+    let spec = native_dialog::AlertSpec::new(PUSH_TITLE, "", "Done")
+        .without_cancel()
+        .without_footer()
+        .width(px(512.))
+        .content(move |window, cx| {
+            let team = team_id.clone();
+            block
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| PushBlock::new(team, window, cx)))
+                .clone()
+                .into_any_element()
+        });
+    native_dialog::open_alert(window, cx, spec);
 }
 
 // ---------------------------------------------------------------------------
@@ -1158,6 +1409,10 @@ mod tests {
             let s = &case["signals"];
             let signals = Signals {
                 has_board: flag(s, "hasBoard"),
+                has_repository: flag(s, "hasRepository"),
+                has_pushed_code: flag(s, "hasPushedCode"),
+                has_runner: flag(s, "hasRunner"),
+                has_green_run: flag(s, "hasGreenRun"),
                 github_installed: flag(s, "githubInstalled"),
                 has_desktop_device: flag(s, "hasDesktopDevice"),
                 has_server_device: flag(s, "hasServerDevice"),
@@ -1181,7 +1436,7 @@ mod tests {
         }
     }
 
-    /// The copy, the geometry, the test ids and the eight steps (with their
+    /// The copy, the geometry, the test ids and the steps (with their
     /// `why` + `cta`), locked to the contract.
     #[test]
     fn constants_and_steps_match_the_contract() {
@@ -1233,6 +1488,21 @@ mod tests {
                 step.needs_device,
                 "{key}"
             );
+            assert_eq!(
+                expected["needsRepository"].as_bool().unwrap_or(false),
+                step.needs_repository,
+                "{key}"
+            );
+            assert_eq!(
+                expected["needsRunner"].as_bool().unwrap_or(false),
+                step.needs_runner,
+                "{key}"
+            );
+            assert_eq!(
+                expected["optional"].as_bool().unwrap_or(false),
+                step.optional,
+                "{key}"
+            );
             let visible_when = step.visible_when.map(|p| match p {
                 Permission::CanManageMembers => "canManageMembers",
                 Permission::CanManageWidgets => "canManageWidgets",
@@ -1242,6 +1512,32 @@ mod tests {
             assert_eq!(expected["doneWhen"], step.done_when, "{key}");
             assert_eq!(expected["why"], step.why, "{key}");
             assert_eq!(expected["cta"], step.cta, "{key}");
+        }
+    }
+
+    /// #EXP-2175 `push`: the dialog's copy and every `push.cases` entry.
+    #[test]
+    fn push_commands_replay_the_fixture() {
+        let fixture = fixture();
+        let push = &fixture["push"];
+        assert_eq!(push["title"], PUSH_TITLE);
+        assert_eq!(push["language"], PUSH_LANGUAGE);
+        let commands: Vec<&str> = push["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| line.as_str().unwrap())
+            .collect();
+        assert_eq!(commands, PUSH_COMMANDS);
+        let cases = push["cases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let got = push_commands(
+                case["team"].as_str().unwrap(),
+                case["fullName"].as_str().unwrap(),
+                case["branch"].as_str().unwrap(),
+            );
+            assert_eq!(got, case["expected"].as_str().unwrap(), "{case}");
         }
     }
 

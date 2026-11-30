@@ -61,7 +61,7 @@ import {
   postPrMerge,
 } from "@/lib/merge-train/messages"
 import { buildUnits, decideRun, queuePositions, subtreeIdle, type PlanRun } from "@/lib/merge-train/plan"
-import { LIVE_PR_STATES } from "@/lib/pr-merge-guard"
+import { isRepoDefaultBranch, LIVE_PR_STATES, loadRepoDefaultBranches } from "@/lib/pr-merge-guard"
 import type { Tx } from "@/lib/sessions/tx"
 import { generateTxId } from "@/lib/trpc"
 
@@ -152,12 +152,12 @@ export async function stepPullRequestInTx(
   if (after.state === `queued` && before.state !== `queued` && before.state !== `testing`) set.mergeReadyAt = ctx.now
   if (after.state !== `queued`) set.mergePosition = null
   if (leftTesting) set.mergeTrainId = null
-  // A bounce is a train verdict, not a readiness wait: the pill reads the state.
-  if (post === `conflict` || post === `failing`) set.mergeWait = null
-  if (after.state === `held` || after.state === `merged`) set.mergeWait = null
   for (const [key, value] of Object.entries(ctx.extra ?? {})) {
     if ((pr as Record<string, unknown>)[key] !== value) (set as Record<string, unknown>)[key] = value
   }
+  // A bounce is a train verdict, not a readiness wait: the pill reads the state.
+  if (post === `conflict` || post === `failing`) set.mergeWait = null
+  if (after.state === `held` || after.state === `merged`) set.mergeWait = null
   if (Object.keys(set).length > 0) {
     await generateTxId(tx)
     await tx.update(pullRequests).set(set).where(eq(pullRequests.id, pr.id))
@@ -457,7 +457,10 @@ async function readiness(repo: RepoRow, prs: PrRow[], forge: Forge, now: Date): 
       const wait = hold === `wait` ? `checks` : waitOf(pr, inputs)
       // A queued PR stays queued through its opener's work: no `session` pill.
       // #FEED-293: a Merge now waits for no check (only a draft stops it).
-      const shown = (pr.mergeState === `queued` && wait === `session`) || (pr.mergeNow && wait !== `draft`) ? null : wait
+      const ready = (pr.mergeState === `queued` && wait === `session`) || (pr.mergeNow && wait !== `draft`) ? null : wait
+      // #FEED-314: a queued PR the forge refused keeps saying so until a
+      // run composes it again (`train_start` clears it).
+      const shown = ready === null && pr.mergeState === `queued` && pr.mergeWait === `forge` ? `forge` : ready
       await stepPullRequest(pr.id, { type: `readiness`, wait, at }, { base, now, extra: { mergeWait: shown } })
     }
     await stepPullRequest(pr.id, { type: `tick`, now: at }, { base, now })
@@ -481,8 +484,8 @@ async function finishRun(run: RunRow, state: string, extra: Partial<RunRow> = {}
     .where(eq(mergeTrains.id, run.id))
 }
 
-async function requeue(ids: string[], base: string, now: Date): Promise<void> {
-  for (const id of ids) await stepPullRequest(id, { type: `train_requeued` }, { base, now })
+async function requeue(ids: string[], base: string, now: Date, wait?: `forge`): Promise<void> {
+  for (const id of ids) await stepPullRequest(id, { type: `train_requeued` }, { base, now, ...(wait ? { extra: { mergeWait: wait } } : {}) })
 }
 
 /** #FEED-212: a landing the forge refused or never confirmed: its PRs back to
@@ -544,7 +547,14 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   const checks = dispatched ? ((await readCommitChecks(forge, fr, outcome.head!)) ?? []) : []
   // #FEED-221: unreadable is no verdict (an empty list would read as green).
   const forgeRequired = dispatched ? await forge.requiredChecks(fr, run.base).catch(() => null) : []
-  if (!forgeRequired) return true
+  if (!forgeRequired) {
+    // #FEED-314: but never forever: the run's timeout still applies.
+    if (now.getTime() - run.createdAt.getTime() <= RUN_TIMEOUT_MS) return true
+    await requeue([...units.flat(), ...pendingIds], run.base, now)
+    backoff.set(repo.id, now.getTime() + PIPELINE_ERROR_BACKOFF_MS)
+    await finishRun(run, `error`, { error: `the required checks of ${run.base} were unreadable until the run timed out` })
+    return false
+  }
   // #EXP-1617: the repo's own required checks gate the train too.
   const required = withRepoRequired(repo.ciConfig, forgeRequired)
   const verdict = trainVerdict({ outcome, checks, required })
@@ -856,6 +866,17 @@ async function startRun(
     const reads = ok ? await Promise.all(members.map((pr) => forge.readPullRequest(fr, pr!.number).catch(() => null))) : []
     if (!ok || reads.some((r) => !r || r.state !== `open` || r.draft || !r.headSha)) {
       // Not ready any more (a push, a hold, a close): back to readiness.
+      // #FEED-314: never silently.
+      const why = !ok
+        ? `left the queue`
+        : reads.some((r) => !r)
+          ? `unreadable on the forge`
+          : reads.some((r) => r!.state !== `open`)
+            ? `not open on the forge`
+            : reads.some((r) => r!.draft)
+              ? `a draft on the forge`
+              : `no head on the forge`
+      console.warn(`[merge-train] ${repo.fullName}: skipped ${members.map((pr) => `#${pr?.number ?? `?`}`).join(`, `)}: ${why}`)
       await requeue(unit.filter((id) => prs.get(id)?.mergeState === `testing`), base, now)
       continue
     }
@@ -900,7 +921,7 @@ async function startRun(
     })
     .returning()
   for (const id of units.flat()) {
-    await stepPullRequest(id, { type: `train_start` }, { base, now, extra: { mergeTrainId: run!.id, mergeHeadSha: heads[id] } })
+    await stepPullRequest(id, { type: `train_start` }, { base, now, extra: { mergeTrainId: run!.id, mergeHeadSha: heads[id], mergeWait: null } })
   }
   const dispatch = await forge.dispatchPipeline(fr, {
     train_id: run!.id,
@@ -919,7 +940,8 @@ async function startRun(
   }
   console.error(`[merge-train] ${repo.fullName}: dispatch failed: ${redactUrlQueries(dispatch.message)}`)
   backoff.set(repo.id, now.getTime() + 5 * 60_000)
-  await requeue([...units.flat(), ...plan.pending.flat(2)], base, now)
+  // #FEED-314: the pill and the reply say the forge refused it.
+  await requeue([...units.flat(), ...plan.pending.flat(2)], base, now, `forge`)
   await finishRun(run!, `error`, { error: dispatch.message })
 }
 
@@ -944,6 +966,8 @@ async function landDirect(
   }
   const prs = await loadPrs(units.flat())
   const landed: string[] = []
+  let conflicted = false
+  const refusals: string[] = []
   for (const unit of units) {
     const [bottom, ...above] = unit
     await requeue(above, base, now)
@@ -988,12 +1012,27 @@ async function landDirect(
       console.error(`[merge-train] ${repo.fullName}: #${pr.number}'s merge ${merged.sha ?? `(no sha)`} is not on ${base}`)
       await stepPullRequest(bottom!, { type: `train_unlanded` }, { base, now })
     } else if (merged.conflict) {
+      conflicted = true
       await stepPullRequest(bottom!, { type: `train_conflict` }, { base, now, files: [merged.message] })
     } else {
-      await requeue([bottom!], base, now)
+      // #FEED-314 (merge-train.json `landing` refusals): the forge refused
+      // the merge (no conflict): its message is the run's error (the PR's
+      // `pr merge` reply says it); a forge error (5xx) backs the repository
+      // off and re-queues, any other refusal counts as an attempt, so a
+      // persistent one reaches held instead of re-trying every pass.
+      refusals.push(`#${pr.number}: ${merged.message}`)
+      console.error(`[merge-train] ${repo.fullName}: GitHub refused merging #${pr.number}: ${redactUrlQueries(merged.message)}`)
+      if (merged.transient) {
+        backoff.set(repo.id, now.getTime() + PIPELINE_ERROR_BACKOFF_MS)
+        await requeue([bottom!], base, now, `forge`)
+      } else {
+        await stepPullRequest(bottom!, { type: `train_unlanded` }, { base, now, extra: { mergeWait: `forge` } })
+      }
     }
   }
-  await finishRun(run, landed.length > 0 ? `landed` : `conflict`, { untested: true, error: `no pipeline: landed directly` })
+  const state = landed.length > 0 ? `landed` : conflicted ? `conflict` : refusals.length > 0 ? `error` : `cancelled`
+  const error = refusals.length > 0 ? `no pipeline: ${refusals.join(`; `)}` : `no pipeline: landed directly`
+  await finishRun(run, state, { untested: true, error: error.slice(0, 2000) })
 }
 
 // ── one repository pass ──────────────────────────────────────────────────
@@ -1028,8 +1067,12 @@ async function landedBranches(
   repo: RepoRow,
   branches: string[]
 ): Promise<Array<{ id: string; head: string; mergedAt: Date | null }>> {
+  // #FEED-314: every branch the repo is developed on (its default, the
+  // override, a board's pin), like pr-sync: a develop → master promotion
+  // never strands the PRs on develop.
+  const defaults = await loadRepoDefaultBranches(db, { teamId: repo.teamId, repoFullName: repo.fullName })
   const target = repo.defaultBranchOverride ?? repo.defaultBranch
-  const names = branches.filter((name) => name !== target)
+  const names = branches.filter((name) => name !== target && !isRepoDefaultBranch(defaults, name))
   if (names.length === 0) return []
   return db
     .select({ id: pullRequests.id, head: pullRequests.head, mergedAt: pullRequests.mergedAt })
@@ -1123,6 +1166,8 @@ export async function advanceRepository(repositoryId: string, now: Date = new Da
     .orderBy(asc(mergeTrains.createdAt))
     .limit(1)
   let busy = live ? await pollRun(repo, live, forge, now) : false
+  // #EXP-2192: a finished train (landed, red, cancelled, an error) leaves no ref.
+  if (forge.releasePipelines) await releaseTrains(repo, forge)
   await landEarlierLandings(repo, await livePrs(repo.id), forge, now)
 
   const until = backoff.get(repo.id)
@@ -1181,6 +1226,16 @@ export async function advanceRepository(repositoryId: string, now: Date = new Da
         isNotNull(pullRequests.mergePosition)
       )
     )
+}
+
+async function releaseTrains(repo: RepoRow, forge: Forge): Promise<void> {
+  const live = await db
+    .select({ id: mergeTrains.id })
+    .from(mergeTrains)
+    .where(and(eq(mergeTrains.repositoryId, repo.id), inArray(mergeTrains.state, [...LIVE_RUN_STATES])))
+  await forge.releasePipelines!(forgeRepo(repo), live.map((row) => row.id)).catch((err: unknown) =>
+    console.error(`[merge-train] ${repo.fullName}: releasing train refs failed`, err)
+  )
 }
 
 // ── serialization, edges, the tick ───────────────────────────────────────
@@ -1413,6 +1468,9 @@ export interface QueueReport {
   behind: number[]
   holdReason: HoldReason | null
   attempts: number
+  /** #FEED-314: why its last run did not land it (the forge's refusal, a
+   *  pipeline error), while it waits again; null = none. */
+  error: string | null
 }
 
 /** Where a PR stands (MCP `pr merge`). */
@@ -1437,9 +1495,20 @@ export async function queueReport(pullRequestId: string): Promise<QueueReport | 
             .where(and(eq(pullRequests.repositoryId, pr.repositoryId), eq(pullRequests.mergeState, `testing`), ne(pullRequests.id, pr.id)))
             .orderBy(asc(pullRequests.number))
         ).map((row) => row.number)
+  // #FEED-314: the newest run that composed it, when it ended in an error.
+  const [last] =
+    pr.mergeState === `queued` || pr.mergeState === `held`
+      ? await db
+          .select({ state: mergeTrains.state, error: mergeTrains.error })
+          .from(mergeTrains)
+          .where(and(eq(mergeTrains.repositoryId, pr.repositoryId), sql`jsonb_exists(${mergeTrains.heads}, ${pr.id})`))
+          .orderBy(desc(mergeTrains.createdAt))
+          .limit(1)
+      : []
   return {
     state: pr.mergeState as PrMergeState,
     wait: pr.mergeWait,
+    error: last?.state === `error` ? (last.error ?? null) : null,
     position: pr.mergePosition,
     testingWith,
     behind,

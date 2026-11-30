@@ -4,8 +4,10 @@ import { and, asc, eq, inArray, isNull, lte, ne, or, sql, type SQL } from "drizz
 import { TRPCError } from "@trpc/server"
 import { checksWakeText } from "@exp/domain-contract/pr-checks"
 import { parseSessionWatchSpec, UUID_RE, type SessionWatchSpec } from "@exp/db-schema/domain"
+import { contract } from "@exp/domain-contract"
 import { db } from "@/db/connection"
 import {
+  devices,
   issues,
   pullRequests,
   repositories,
@@ -17,7 +19,9 @@ import {
   type SessionWatchKind,
 } from "@/db/schema"
 import { LIVE_PR_STATES } from "@/lib/pr-merge-guard"
+import { hostRowCondition, resolveSessionHost } from "@/lib/sessions/host"
 import { insertMessage } from "@/lib/sessions/messages"
+import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 import { deriveSessionTitles } from "@/lib/sessions/title"
 import { ownAssistantTeam, treeTeams } from "@/lib/sessions/tree-teams"
 import type { Tx } from "@/lib/sessions/tx"
@@ -44,6 +48,9 @@ export const WATCH_COPY = {
   tooMany: (max: number) =>
     `A session waits on at most ${max} things at once; cancel one first (exponential_sessions_send {wakeOn: ["-<id>"]}).`,
   at: (label: string) => `It is ${label}, the time you asked to be woken at.`,
+  // #FEED-320: due while the watcher's host is offline (the line waits for it).
+  atLate: (label: string) =>
+    `You asked to be woken at ${label}; your device was offline then, so this wake waited for it. Check the time before you act.`,
   prMerged: (number: number) => `#${number} was merged.`,
   prClosed: (number: number) => `#${number} was closed without merging.`,
   issueMoved: (identifier: string, status: string) => `${identifier} moved to ${status}.`,
@@ -457,23 +464,24 @@ export async function fireWatches(
 
 async function postFired(
   tx: Tx,
-  rows: Array<{ watch: typeof sessionWatches.$inferSelect; session: Session }>,
-  text: (first: typeof sessionWatches.$inferSelect) => string
+  rows: Array<{ watch: typeof sessionWatches.$inferSelect; session: Session; offline?: boolean }>,
+  /** `offline` = the watcher's host is offline now (#FEED-320). */
+  text: (first: typeof sessionWatches.$inferSelect, offline: boolean) => string
 ): Promise<string[]> {
-  const bySession = new Map<string, { session: Session; watches: Array<typeof sessionWatches.$inferSelect> }>()
+  const bySession = new Map<string, { session: Session; offline: boolean; watches: Array<typeof sessionWatches.$inferSelect> }>()
   for (const row of rows) {
-    const entry = bySession.get(row.session.id) ?? { session: row.session, watches: [] }
+    const entry = bySession.get(row.session.id) ?? { session: row.session, offline: row.offline === true, watches: [] }
     entry.watches.push(row.watch)
     bySession.set(row.session.id, entry)
   }
   const woken: string[] = []
-  for (const [id, { session, watches }] of [...bySession].sort(([a], [b]) => (a < b ? -1 : 1))) {
+  for (const [id, { session, offline, watches }] of [...bySession].sort(([a], [b]) => (a < b ? -1 : 1))) {
     await tx.delete(sessionWatches).where(inArray(sessionWatches.id, watches.map((entry) => entry.id)))
     // Pending input: the session wakes and reads the line (the device delivers it like the CI line).
     await insertMessage(tx, session, {
       authorKind: `user`,
       authorId: session.userId,
-      body: text(watches[0]!),
+      body: text(watches[0]!, offline),
       card: { kind: `event`, event: `watch_fired`, sessionId: id, watchId: watches[0]!.id },
     })
     woken.push(id)
@@ -482,11 +490,18 @@ async function postFired(
   return woken
 }
 
-/** The watchdog (every minute): each live session's time watches that came due fire, one line per watcher. */
+/** The watchdog (every minute): each live session's time watches that came due fire, one line per watcher
+ *  (#FEED-320: copy `atLate` when its host is offline then, rule 4's reading), each host nudged once after. */
 export async function fireDueTimeWatches(now: Date = new Date()): Promise<number> {
-  return db.transaction(async (tx) => {
+  const online = new Date(now.getTime() - contract.device.onlineWindowSeconds * 1000)
+  const woken: Session[] = []
+  const fired = await db.transaction(async (tx) => {
     const rows = await tx
-      .select({ watch: sessionWatches, session: sessions })
+      .select({
+        watch: sessionWatches,
+        session: sessions,
+        offline: sql<boolean>`NOT (COALESCE(${sessions.lastActivityAt} BETWEEN ${online} AND ${now}, false) OR EXISTS (SELECT 1 FROM ${devices} h WHERE ${hostRowCondition(`h`)} AND h.last_seen_at >= ${online}))`,
+      })
       .from(sessionWatches)
       .innerJoin(sessions, eq(sessions.id, sessionWatches.sessionId))
       .where(and(eq(sessionWatches.kind, `at`), lte(sessionWatches.at, now), ne(sessions.status, `ended`)))
@@ -494,8 +509,22 @@ export async function fireDueTimeWatches(now: Date = new Date()): Promise<number
       .limit(500)
       .for(`update`, { of: sessionWatches, skipLocked: true })
     if (rows.length === 0) return 0
-    return (await postFired(tx, rows, (first) => WATCH_COPY.at(first.label))).length
+    const ids = await postFired(tx, rows, (first, offline) => (offline ? WATCH_COPY.atLate : WATCH_COPY.at)(first.label))
+    for (const id of ids) woken.push(rows.find((row) => row.session.id === id)!.session)
+    return ids.length
   })
+  // eagent `fireWatches`: the woken watchers' hosts, nudged once each, after the commit.
+  const config = getSteerRelayConfig()
+  if (config) {
+    const seen = new Set<string>()
+    for (const session of woken) {
+      const host = await resolveSessionHost(session)
+      if (!host || seen.has(`${host}:${session.deviceId}`)) continue
+      seen.add(`${host}:${session.deviceId}`)
+      void relayPostNudge(config, host, session.deviceId).catch(() => {})
+    }
+  }
+  return fired
 }
 
 /** `sessions get` (MCP): what a session waits on, ids first (`unwatch` takes them). */

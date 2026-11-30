@@ -221,3 +221,25 @@ fn settings_add_repo_ecode() {
         },
     );
 }
+
+/// #EXP-2176: New › Repository (the page), hosted, Mirror to GitHub picked
+/// on a non-GitHub URL: the URL and the deploy token rows revealed.
+#[test]
+#[ignore]
+fn settings_new_repo_sync() {
+    shoot_pane_acted(
+        "new-repo-sync",
+        |window, cx| {
+            cx.set_reduce_motion(true);
+            Body { view: cx.new(|cx| AddRepositoryDialogView::page("t".into(), window, cx)) }
+        },
+        |_, _| {},
+        None,
+        &[],
+        move |body, _, cx| {
+            body.view.update(cx, |view, cx| {
+                view.show_sync(EcodeShot { name: "engine", branch: "main", mirror: false, mirror_url: "https://gitlab.com/acme/engine.git" }, "mirror", cx);
+            })
+        },
+    );
+}

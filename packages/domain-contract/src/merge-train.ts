@@ -26,7 +26,9 @@ const HOUR = 3_600_000
 
 // ── READINESS ──────────────────────────────────────────────────────────────
 
-export type MergeWait = `draft` | `failing` | `checks` | `session` | `approval` | `stack`
+/** `forge` (#FEED-314): never readiness's; the worker's, on a queued PR the
+ *  forge refused to land. */
+export type MergeWait = `draft` | `failing` | `checks` | `session` | `approval` | `stack` | `forge`
 
 export interface ReadinessInput {
   draft: boolean
@@ -850,6 +852,8 @@ export function statusPill(input: StatusPillInput): StatusPillView {
         }
       return status(input.wait === `session` ? copy.sessionWorking : copy.checksRunning, `spinner`)
     case `queued`:
+      // #FEED-314: the forge refused its landing; the worker retries.
+      if (input.wait === `forge`) return status(copy.forgeError, `ci-queued`, `red`)
       return status(
         input.position ? copy.queuedAt.replace(`{position}`, ordinal(input.position)) : copy.queued,
         `ci-queued`

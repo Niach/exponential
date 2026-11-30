@@ -59,6 +59,71 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
 
 /// An earlier head entry, kept so the mirror's history reads in place.
 #[allow(dead_code)]
+const PREVIOUS_402: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-29-start-without-github",
+    date: "2026-11-29",
+    title: "Start without GitHub: host your code and run CI on it",
+    summary: "Getting started now creates a repository hosted on Exponential, pushes your code to it and runs CI on your own computer. GitHub is optional.",
+    body: r#"- **Create a repository**: Getting started's second step creates a repository hosted on Exponential. Connecting GitHub moves to the end and is optional.
+- **Push your code**: `exponential repo add <team>/<name>` adds the remote in your project's folder (`--create` creates the repository), then `git push`.
+- **Run CI on this computer**: adding a device offers the switch on Linux desktops and servers.
+- **See CI pass**: a chat on a hosted repository without CI proposes a starter pipeline in its pull request."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_401: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-29-github-sync",
+    date: "2026-11-29",
+    title: "Sync hosted repositories with GitHub",
+    summary: "A hosted repository can now mirror to GitHub on every change, or import a GitHub repository once.",
+    body: r#"- **Mirror to GitHub**: every push, new or deleted branch and landing reaches the mirror within about a minute. Exponential stays the source.
+- **Import once**: copy a GitHub repository, even a large one, into a new hosted repository.
+- **Sync status**: the repository's Settings show the last sync and any error. A failed sync is also an event in your team's stream.
+- **Other hosts**: mirrors to GitLab or Gitea use a deploy token stored encrypted for that repository."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_400: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-29-hosted-repos-cleaner-trains",
+    date: "2026-11-29",
+    title: "Hosted repositories: tidier merge queue, one CI run per landing",
+    summary: "A landing on a hosted repository runs CI once, leaves no merge queue branch behind, and its pull request replies show your own CI's checks.",
+    body: r#"- **One CI run per landing**: a pull request the merge queue lands no longer runs CI a second time on the default branch when the queue already tested that commit.
+- **No leftover branches**: the merge queue deletes its `exp-train/…` branch once a batch lands or stops.
+- **Checks on hosted pull requests**: agents read your own CI's checks on a hosted pull request instead of a note about GitHub.
+- **Repository sharer**: whoever creates a hosted repository can manage it, as with a connected GitHub repository."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_399: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-29-apps-and-cards-a2ui-1",
+    date: "2026-11-29",
+    title: "Apps and cards speak A2UI 1.0",
+    summary: "Apps and cards now speak A2UI 1.0; your apps and chat cards move over on their own.",
+    body: r#"- **A2UI 1.0**: apps and cards now speak A2UI 1.0, and only that. Your apps and chat cards move over on their own.
+- **Older encrypted cards**: a card from before this release in an encrypted chat cannot be moved and shows a short line instead of its view; its title, question and plan text stay."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_398: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-29-desktop-cli-0-14-189-android-ede",
+    date: "2026-11-29",
+    title: "The CI page around the merge queue, Inter on your phone, and a smoother desktop",
+    summary: "Desktop and CLI 0.14.189, Android 0.14.162 and Exponential Desktop 0.2.42: the CI page built around the merge queue, Inter on Android, a desktop app that stays responsive, and the Windows app again.",
+    body: r##"- **The CI page around the merge queue**: Merge queue, Pull requests, Releases and Runners, and pull request rows fold their runs.
+- **Code views**: files and blame from GitHub and hosted repositories load faster and look like GitHub's.
+- **Inter on Android**: the same typeface, sizes and spacing as the web, with real italics. iOS follows after App Store review.
+- **A smoother desktop app**: no more freezes while a busy machine syncs, and idle windows stop redrawing on X11.
+- **Windows is back**: the Windows app updates to 0.14.189.
+- **Exponential Desktop 0.2.42**: System Settings' Exponential category opens your account and team pages, taskbar buttons group by application, and computer-use steps are easier to read."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
 const PREVIOUS_397: ChangelogEntry = ChangelogEntry {
     id: "2026-11-29-smoother-desktop",
     date: "2026-11-29",

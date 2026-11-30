@@ -14,6 +14,7 @@ final class RepoPageTests: XCTestCase {
         let branchCases: [BranchCase]
         let rollupCases: [RollupCase]
         let tabCases: [TabCase]
+        let syncCases: [SyncCase]
     }
 
     private struct TabEntry: Decodable { let id: String; let label: String }
@@ -26,6 +27,7 @@ final class RepoPageTests: XCTestCase {
         let runs: [String: String]
         let branches: [String: String]
         let settings: [String: String]
+        let sync: [String: String]
         let checks: [String: CheckJSON]
     }
 
@@ -86,6 +88,16 @@ final class RepoPageTests: XCTestCase {
 
     private struct TabCase: Decodable { let param: String?; let hasCommits: Bool?; let expected: String }
 
+    private struct SyncExpected: Decodable, Equatable { let modes: [String]; let token: Bool }
+
+    private struct SyncCase: Decodable {
+        let name: String
+        let mode: String
+        let url: String?
+        let empty: Bool
+        let expected: SyncExpected
+    }
+
     private func fixture() throws -> Fixture {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()          // ExpCore/Tests/
@@ -137,6 +149,19 @@ final class RepoPageTests: XCTestCase {
         }
     }
 
+    func testSyncCases() throws {
+        let cases = try fixture().syncCases
+        XCTAssertFalse(cases.isEmpty)
+        for entry in cases {
+            let mode = try XCTUnwrap(RepoPage.SyncMode(rawValue: entry.mode), entry.name)
+            let got = SyncExpected(
+                modes: RepoPage.syncModes(mode: mode, empty: entry.empty).map(\.rawValue),
+                token: RepoPage.syncNeedsToken(entry.url)
+            )
+            XCTAssertEqual(got, entry.expected, entry.name)
+        }
+    }
+
     func testTabsAndCopy() throws {
         let f = try fixture()
         XCTAssertEqual(f.tabs.map(\.id), RepoPage.tabs.map(\.rawValue))
@@ -157,7 +182,7 @@ final class RepoPageTests: XCTestCase {
         XCTAssertEqual(f.copy.new, [
             "title": N.title, "hosted": N.hosted, "hostedHint": N.hostedHint, "github": N.github,
             "githubHint": N.githubHint, "description": N.description, "runCi": N.runCi, "create": N.create,
-            "link": N.link, "connectGithub": N.connectGithub,
+            "link": N.link, "connectGithub": N.connectGithub, "sync": N.sync,
         ])
         XCTAssertEqual(f.copy.pulls, ["empty": RepoPage.Copy.Pulls.empty])
         XCTAssertEqual(f.copy.runs, ["empty": RepoPage.Copy.Runs.empty])
@@ -171,10 +196,19 @@ final class RepoPageTests: XCTestCase {
             "restore": RepoPage.Copy.Settings.restore,
             "restoreTitle": RepoPage.Copy.Settings.restoreTitle,
             "restoreConfirm": RepoPage.Copy.Settings.restoreConfirm,
-            "mirror": RepoPage.Copy.Settings.mirror,
-            "mirrorUrl": RepoPage.Copy.Settings.mirrorUrl,
+            "sync": RepoPage.Copy.Settings.sync,
+            "syncMode": RepoPage.Copy.Settings.syncMode,
+            "syncUrl": RepoPage.Copy.Settings.syncUrl,
+            "syncToken": RepoPage.Copy.Settings.syncToken,
+            "lastSynced": RepoPage.Copy.Settings.lastSynced,
             "remove": RepoPage.Copy.Settings.remove,
         ])
+        typealias S = RepoPage.Copy.Sync
+        XCTAssertEqual(f.copy.sync, [
+            "none": S.none, "mirror": S.mirror, "import": S.import,
+            "never": S.never, "failed": S.failed, "tokenSaved": S.tokenSaved,
+        ])
+        XCTAssertEqual(RepoPage.SyncMode.allCases.map(S.label), [S.none, S.mirror, S.import])
         for (state, check) in f.copy.checks {
             let mine = try XCTUnwrap(RepoPage.Copy.checks(state), state)
             XCTAssertEqual(mine.label, check.label, state)

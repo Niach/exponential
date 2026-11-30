@@ -1926,7 +1926,22 @@ export const devicesRouter = router({
             eq(deviceCommands.status, `pending`)
           )
         )
-        .returning({ id: deviceCommands.id })
+        .returning({
+          id: deviceCommands.id,
+          kind: deviceCommands.kind,
+          status: deviceCommands.status,
+          result: deviceCommands.result,
+          payload: deviceCommands.payload,
+          createdAt: deviceCommands.createdAt,
+        })
+      // #EXP-2176: a mirror or import job's outcome is the repository's sync status.
+      const [done] = updated
+      if (done?.kind === `ecode_job`) {
+        const { recordSyncOutcome } = await import(`@/lib/ecode/sync`)
+        await recordSyncOutcome({ ...done, payload: (done.payload ?? {}) as Record<string, unknown> }).catch((err: unknown) =>
+          console.error(`[ecode] recording the sync outcome failed`, err)
+        )
+      }
       return { ok: updated.length > 0 }
     }),
 

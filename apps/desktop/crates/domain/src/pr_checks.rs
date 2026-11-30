@@ -72,14 +72,24 @@ fn row_failing(row: &PullRequestCheckRow) -> bool {
     is_failing(&row.status, row.conclusion.as_deref())
 }
 
+/// #FEED-315: not settled = not completed, or `cancelled` (a push or a
+/// person stopped it; its re-run decides, never red).
+pub fn is_pending(status: &str, conclusion: Option<&str>) -> bool {
+    status != contract::PR_CHECK_STATUS_COMPLETED || conclusion == Some(contract::PR_CHECK_CONCLUSION_CANCELLED)
+}
+
+fn row_pending(row: &PullRequestCheckRow) -> bool {
+    is_pending(&row.status, row.conclusion.as_deref())
+}
+
 /// The aggregate (contract `prChecksState`): none · failure (wins) ·
-/// pending · success.
+/// pending (or cancelled) · success.
 pub fn aggregate_state(rows: &[PullRequestCheckRow]) -> &'static str {
     if rows.is_empty() {
         contract::PR_CHECKS_STATE_NONE
     } else if rows.iter().any(row_failing) {
         contract::PR_CHECKS_STATE_FAILURE
-    } else if rows.iter().any(|row| row.status != contract::PR_CHECK_STATUS_COMPLETED) {
+    } else if rows.iter().any(row_pending) {
         contract::PR_CHECKS_STATE_PENDING
     } else {
         contract::PR_CHECKS_STATE_SUCCESS
@@ -187,7 +197,7 @@ pub fn checks_summary(rows: &[PullRequestCheckRow]) -> Option<ChecksSummary> {
             tone: CheckTone::Muted,
             value: fill(
                 SUMMARY_RUNNING,
-                rows.iter().filter(|row| row.status != contract::PR_CHECK_STATUS_COMPLETED).count(),
+                rows.iter().filter(|row| row_pending(row)).count(),
             ),
         }),
         contract::PR_CHECKS_STATE_SUCCESS => Some(ChecksSummary {

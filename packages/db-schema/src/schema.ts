@@ -1454,6 +1454,10 @@ export interface RepositorySync {
   url?: string | null
   lastSyncedAt?: string | null
   lastError?: string | null
+  /** #EXP-2176: when the error was recorded (a failed mirror retries after a pause). */
+  failedAt?: string | null
+  /** #EXP-2176: the newest ref change a mirror has to carry (ISO). */
+  changedAt?: string | null
 }
 
 export interface RepositoryCiConfig {
@@ -3424,6 +3428,9 @@ export const pullRequests = pgTable(
     // IS the PR, so the forge's own fields live here. `body` = the PR text
     // (GitHub holds it elsewhere), `head_sha` = the head's commit when it
     // merged or closed, `merged_sha` = the squash commit on the base.
+    // #FEED-315 (pr-checks.json ROWS): on a GitHub repo `head_sha` = the
+    // PR's CURRENT head (pull_request opened/synchronize/reopened, a repair
+    // read of the head branch); a check write for another commit is dropped.
     body: text(),
     headSha: varchar(`head_sha`, { length: 64 }),
     mergedSha: varchar(`merged_sha`, { length: 64 }),
@@ -4035,14 +4042,19 @@ export const repositories = pgTable(
     // repository). NULL = none.
     description: text(),
     // #EXP-2171: moved out of `provider_config` (`mirrorUrl`/`mirrorEnabled`):
-    // `mode` none | mirror (Exponential is the source, pushed after each
-    // landing) | import (a one-time copy); `url` the other side;
+    // `mode` none | mirror (Exponential is the source, pushed on every ref
+    // change, #EXP-2176) | import (a one-time copy); `url` the other side;
     // `lastSyncedAt` / `lastError` its last outcome. Synced (the URL is a
     // remote, never a credential: tokens are minted per push).
     sync: jsonb()
       .$type<RepositorySync>()
       .notNull()
       .default({ mode: `none` }),
+    // #EXP-2176 (SERVER-ONLY, never in the shape): the sealed deploy token a
+    // non-GitHub mirror or import authenticates with (eMCP vault, slot
+    // `repositories.sync_token_ciphertext.<id>`; `user:token` or a token).
+    // NULL = none (GitHub gets the App's installation token per job).
+    syncTokenCiphertext: text(`sync_token_ciphertext`),
     // The git remote devices fetch and push (`repositories.credentials`
     // hands it out). NULL = the provider's default (GitHub:
     // `https://github.com/<full_name>.git`).
@@ -4596,6 +4608,15 @@ export const emailBounces = pgTable(`email_bounces`, {
   lastEventAt: timestamp(`last_event_at`, { withTimezone: true }).notNull(),
   suppressedAt: timestamp(`suppressed_at`, { withTimezone: true }),
   ...timestamps,
+})
+
+// VAPP-289 (round 9 §14.1): one row per one-shot stored-data migration: boot
+// runs it under an advisory lock and writes the row when the run finishes,
+// failures included (its report holds them). Server-only: no shape.
+export const dataMigrations = pgTable(`data_migrations`, {
+  name: text(`name`).primaryKey(),
+  finishedAt: timestamp(`finished_at`, { withTimezone: true }).notNull().defaultNow(),
+  report: jsonb(`report`).$type<unknown>().notNull(),
 })
 
 // First-party conversion-funnel event log (SERVER-ONLY, admin console;

@@ -164,8 +164,15 @@ pub fn too_many_watches_text() -> String {
     fill(text(&["tooManyWatches"]), &[("max", &rules().watch.max_per_session.to_string())])
 }
 
-pub fn watch_at_text(label: &str) -> String {
-    fill(text(&["watchAt"]), &[("label", label)])
+/// #FEED-320: a time watch's line; `late` = its host was offline when it came due.
+pub fn watch_at_text(label: &str, late: bool) -> String {
+    fill(text(&[if late { "watchAtLate" } else { "watchAt" }]), &[("label", label)])
+}
+
+/// #FEED-319: input waiting on an offline host, said with the device's label.
+pub fn offline_input_text(label: Option<&str>) -> String {
+    let device = label.map(str::trim).filter(|l| !l.is_empty()).unwrap_or_else(|| text(&["offlineDevice"]));
+    fill(text(&["offlineInput"]), &[("device", device)])
 }
 
 pub fn private_text(id: &str, lead: &str) -> String {

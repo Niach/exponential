@@ -403,8 +403,10 @@ class RepoPageViewModel @Inject constructor(
     fun setDefaultBranch(branch: String) =
         act("set", "the default branch") { api.setDefaultBranch(it, repositoryId, branch) }
 
-    fun setMirror(mirrorUrl: String?, enabled: Boolean) =
-        act("save", "the mirror") { api.setMirror(it, repositoryId, mirrorUrl, enabled) }
+    /** #EXP-2176 (repo-page.json SYNC): the mode, its URL and (null = keep
+     *  the stored one) the deploy token a non-GitHub remote needs. */
+    fun setSync(mode: String, url: String?, token: String? = null) =
+        act("save", "the sync") { api.setSync(it, repositoryId, mode, url, token) }
 
     fun restore(backupId: String) =
         act("restore", "the backup") { api.restore(it, repositoryId, backupId) }
