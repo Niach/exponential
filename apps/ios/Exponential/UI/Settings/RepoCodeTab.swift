@@ -172,6 +172,7 @@ struct RepoCodeView: View {
             tree: screen.tree,
             media: { mediaRequest($0) },
             mediaOptions: mediaOptions,
+            focus: Self.gotoField(phone: phone),
             onAction: handle
         )
         .accessibilityElement(children: .contain)
@@ -270,6 +271,13 @@ struct RepoCodeView: View {
             schemes: ["https"] + (url?.scheme == "http" ? ["http"] : []),
             allowPrivate: url?.host().map { [$0] }
         )
+    }
+
+    /// #EXP-2235: Go to file's field (the SearchList's `search` part: phones
+    /// name the list `code-find`, wide layouts `code-find.list`, code-view.json)
+    /// takes focus when it opens, so typing filters at once.
+    static func gotoField(phone: Bool) -> String {
+        phone ? "code-find.search" : "code-find.list.search"
     }
 
     static func iso(_ date: Date) -> String {
