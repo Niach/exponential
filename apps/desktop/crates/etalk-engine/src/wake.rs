@@ -661,12 +661,42 @@ impl WakeDetector for TranscriptMatcher {
 #[derive(Default)]
 pub struct SetDetector {
     pub models: Vec<(usize, etalk_wakeword::Detector)>,
+    /// #NEW-129: the listeners whose model is a GATE
+    /// (`etalk_wakeword::models::Model::verify`): its detection is only a
+    /// candidate, whose window (with [`VERIFY_TAIL_MS`] after it) goes through
+    /// the transcriber once and wakes only when [`verify_match`] hears the
+    /// phrase there.
+    pub verify: Vec<usize>,
+    /// #NEW-129: a candidate (listener, end frame) waiting for its tail.
+    pending: Option<(usize, usize)>,
+}
+
+/// #NEW-129: how much audio after a candidate its check waits for: the
+/// gate fires early in the phrase ("Hey Cla…"), the transcript needs all of it.
+pub const VERIFY_TAIL_MS: usize = 700;
+
+/// #NEW-129: a model's candidate is the phrase when its window's
+/// transcript holds it as [`slide_match`] does (within the first
+/// [`SLIDE_SKIP_WORDS`] + 1 words, [`slide_allowed`] edits).
+pub fn verify_match(phrase: &str, heard: &str) -> bool {
+    slide_match(phrase, heard).is_some()
 }
 
 impl SetDetector {
     /// Listener `index` is heard by `model`.
     pub fn model(index: usize, model: etalk_wakeword::Detector) -> Self {
-        SetDetector { models: vec![(index, model)] }
+        SetDetector { models: vec![(index, model)], verify: Vec::new(), pending: None }
+    }
+}
+
+impl SetDetector {
+    /// A model's check ending at frame `end`: from up to [`MODEL_HISTORY_MS`]
+    /// before it (never before its segment's padded start).
+    fn model_check(&self, scanner: &WakeScanner, end: usize) -> Check {
+        let end = end.min(scanner.frames());
+        let open = scanner.segmenter.open_start();
+        let start = end.saturating_sub(frames(MODEL_HISTORY_MS)).max(open.unwrap_or(0)).max(scanner.base);
+        Check { start, end, segment: open.unwrap_or(start), opening: Opening::Model }
     }
 }
 
@@ -682,6 +712,25 @@ impl WakeDetector for SetDetector {
     ) -> Result<Option<Woken>, String> {
         let modelled: Vec<usize> = self.models.iter().map(|(index, _)| *index).collect();
         let matched = hear_transcripts(scanner, probabilities, transcriber, listeners, &|index| !modelled.contains(&index), playing)?;
+        if matched.is_some() {
+            self.pending = None;
+        }
+        // #NEW-129: a candidate waiting for the rest of its phrase is checked
+        // once VERIFY_TAIL_MS of audio followed it.
+        if let Some((winner, end)) = self.pending {
+            if matched.is_none() && scanner.frames() >= end + frames(VERIFY_TAIL_MS) {
+                self.pending = None;
+                // The whole window, even across a pause ("Hey, … Claude"): Silero
+                // may have opened a new segment between the words.
+                let end = (end + frames(VERIFY_TAIL_MS)).min(scanner.frames());
+                let check = Check { start: end.saturating_sub(frames(MODEL_HISTORY_MS)).max(scanner.base), ..self.model_check(scanner, end) };
+                let listener = &listeners[winner];
+                let heard = transcriber.transcribe(scanner.pcm(check), wake_language(listener.language))?;
+                if verify_match(&listener.phrase, &heard) {
+                    return Ok(Some((check, Vec::new(), winner)));
+                }
+            }
+        }
         if scanner.quiet() {
             for (_, model) in &mut self.models {
                 model.rest(samples);
@@ -701,13 +750,17 @@ impl WakeDetector for SetDetector {
         }
         let Some((winner, end)) = detected else { return Ok(None) };
         let end = (end / FRAME).min(scanner.frames());
-        let open = scanner.segmenter.open_start();
-        let start = end.saturating_sub(frames(MODEL_HISTORY_MS)).max(open.unwrap_or(0)).max(scanner.base);
-        let segment = open.unwrap_or(start);
-        if playing || segment < scanner.played {
+        let check = self.model_check(scanner, end);
+        if playing || check.segment < scanner.played {
             return Ok(None);
         }
-        Ok(Some((Check { start, end, segment, opening: Opening::Model }, Vec::new(), winner)))
+        if self.verify.contains(&winner) {
+            if self.pending.is_none() {
+                self.pending = Some((winner, end));
+            }
+            return Ok(None);
+        }
+        Ok(Some((check, Vec::new(), winner)))
     }
 
     fn kind(&self) -> DetectorKind {
@@ -1010,6 +1063,7 @@ mod tests {
         assert_eq!(c["modelEditRatio"].as_f64().unwrap() as f32, MODEL_EDIT_RATIO);
         assert_eq!(c["gate"].as_f64().unwrap() as f32, MODEL_GATE);
         assert_eq!(c["gateHoldMs"], MODEL_GATE_HOLD_MS);
+        assert_eq!(c["verifyTailMs"], VERIFY_TAIL_MS);
         assert_eq!(MODEL_GATE_HOLD_MS, etalk_wakeword::CLASSIFIER_WINDOW * etalk_wakeword::FRAME_SAMPLES * 1000 / etalk_wakeword::RATE, "the classifier's window");
         for model in etalk_wakeword::models::MODELS {
             assert!(model.threshold > 0.0 && model.threshold < 1.0, "{}: its own measured threshold", model.id);
@@ -1064,6 +1118,16 @@ mod tests {
             assert_eq!(model_match(phrase, heard), expected, "{}", case["name"]);
             assert_eq!(strip(phrase, Opening::Model, heard), expected.unwrap_or(heard.to_string()), "{}", case["name"]);
         }
+    }
+
+    #[test]
+    fn verifies_follow_the_fixture() {
+        for case in detector()["verify"].as_array().unwrap() {
+            let (phrase, heard) = (case["phrase"].as_str().unwrap(), case["heard"].as_str().unwrap());
+            assert_eq!(verify_match(phrase, heard), case["wakes"].as_bool().unwrap(), "{}", case["name"]);
+        }
+        // Only the gates verify; Hey Claude is one.
+        assert!(etalk_wakeword::models::model_for("Hey Claude").is_some_and(|model| model.verify));
     }
 
     /// A VAD on loudness alone and a transcriber that hears one sentence:
