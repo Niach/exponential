@@ -2,7 +2,7 @@
 // reference every app host mirrors (fixtures/app-sources.json is the spec;
 // desktop `domain::app_sources`, iOS `AppSources.swift`, Android
 // `AppSources.kt` replay its cases): what `exp:issues`, `exp:boards`,
-// `exp:members`, `exp:sessions`, `exp:comments` and `exp:attachments` emit
+// `exp:members`, `exp:me`, `exp:team`, `exp:sessions`, `exp:comments` and `exp:attachments` emit
 // over the synced rows of a team.
 
 import fixture from "../fixtures/app-sources.json" with { type: "json" }
@@ -94,8 +94,17 @@ export interface SourceSessionIssue {
   issueId: string
 }
 
+/** #FEED-334: the team the host renders the app in (`exp:team`). */
+export interface SourceTeam {
+  id: string
+  slug: string
+  name: string
+}
+
 /** The synced rows of ONE team, as the host reads them. */
 export interface SourceStore {
+  /** #FEED-334: that team itself (absent = `exp:team` is null). */
+  team?: SourceTeam | null
   boards: readonly SourceBoard[]
   issues: readonly SourceIssue[]
   members: readonly SourceMember[]
@@ -287,6 +296,13 @@ export function meValue(store: SourceStore, ctx: SourceContext) {
   return { id: ctx.me, name: user?.name ?? ``, email: user?.email ?? null, avatar: user?.image ?? null, role: member?.role ?? null, access: ctx.access ?? `write` }
 }
 
+/** #FEED-334: the app's team, so a package reads its own team id
+ *  (`data.team.id`) instead of hardcoding one. */
+export function teamValue(store: SourceStore) {
+  const team = store.team
+  return team ? { id: team.id, slug: team.slug, name: team.name } : null
+}
+
 export function sessionsValue(store: SourceStore, params: Record<string, string>, ctx: SourceContext) {
   const rows = store.sessions
     .filter((s) => s.parentId === null && s.appId === null)
@@ -359,6 +375,8 @@ export function sourceValue(name: string, params: Record<string, string>, store:
       return membersValue(store, params, ctx)
     case `me`:
       return meValue(store, ctx)
+    case `team`:
+      return teamValue(store)
     case `sessions`:
       return sessionsValue(store, params, ctx)
     case `comments`:

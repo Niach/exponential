@@ -104,12 +104,14 @@ export class McpDataStore {
     })
   }
 
+  /** The team row (`teams get`), null when it cannot be read. */
+  team(): Promise<{ timeZone?: string | null; slug?: string; name?: string } | null> {
+    return this.once(`team`, async () => callJson<{ timeZone?: string | null; slug?: string; name?: string } | null>(this.call, `exponential_teams`, { op: `get`, id: this.teamId }).catch(() => null))
+  }
+
   /** The team zone (`teams get` → timeZone), null = the device's. */
-  zone(): Promise<string | null> {
-    return this.once(`zone`, async () => {
-      const team = await callJson<{ timeZone?: string | null } | null>(this.call, `exponential_teams`, { op: `get`, id: this.teamId }).catch(() => null)
-      return team?.timeZone ?? null
-    })
+  async zone(): Promise<string | null> {
+    return (await this.team())?.timeZone ?? null
   }
 
   /** One `exp:` table's rows (each read once, until a write). */
@@ -129,7 +131,10 @@ export class McpDataStore {
     const read = (t: SourceTable) => (tables.includes(t) ? this.table(t) : Promise.resolve([]))
     const [boards, issues, members, sessions] = await Promise.all([read(`boards`), read(`issues`), read(`members`), read(`sessions`)])
     const people = members as unknown as Array<{ id: string; name: string; email: string | null; image: string | null; role: string }>
+    // #FEED-334: `exp:team` = the app's team.
+    const team = name === `team` ? await this.team() : null
     return {
+      ...(name === `team` ? { team: { id: this.teamId, slug: team?.slug ?? ``, name: team?.name ?? `` } } : {}),
       boards: boards.map((b) => ({ deletedAt: null, sortOrder: 0, icon: null, color: null, ...b }) as unknown as SourceStore[`boards`][number]),
       issues: issues as unknown as SourceStore[`issues`],
       members: people.map((m) => ({ userId: m.id, role: m.role })),
