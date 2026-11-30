@@ -253,12 +253,22 @@ class SurfaceMeasurer(
                 "AudioPlayer" -> {
                     // Round 2 §7: the title line + xs + a controls row of `$control.row`.
                     val track = if (props.str("title").isEmpty()) 0f else ts.lineHeight + spacing("xs")
-                    val w = when {
-                        inner == null -> 300f
-                        inner <= 0f -> 160f
-                        else -> inner
+                    val controls = part("AudioPlayer", "controls", props).px("height") ?: control("row", 32f)
+                    if (props.str("size") == "compact") {
+                        // #FEED-324: the play control and the clock only, sized to
+                        // them: 2 + 28 + 8 + the clock's reserved text (12 px) + 10;
+                        // no title line (gpui `measure.rs` alike).
+                        val clock = at.exponential.ui.compose.audioClockReserve(props.num("durationMs")?.toLong())
+                        val w = 2f + 28f + 8f + kotlin.math.ceil(line(clock, ResolvedTextStyle(12f, 400, 16f, ts.fontFamily))) + 10f
+                        plain(if (inner != null && inner > 0f) minOf(w, inner) else w, controls)
+                    } else {
+                        val w = when {
+                            inner == null -> 300f
+                            inner <= 0f -> 160f
+                            else -> inner
+                        }
+                        plain(w, track + controls)
                     }
-                    plain(w, track + control("row", 32f))
                 }
                 "Spinner" -> plain(20f, 20f)
                 "Ring" -> plain(32f, 32f)

@@ -258,6 +258,15 @@ struct ImageLeaf: View {
 }
 
 /// `m:ss` / `h:mm:ss`.
+/// #FEED-324: a compact AudioPlayer's reserved clock text (web
+/// `audioClockReserve`, gpui `audio_compact_clock`): the given length
+/// twice, else `00:00 / 00:00`.
+func audioClockReserve(_ durationMs: Double?) -> String {
+    guard let d = durationMs, d > 0 else { return "00:00 / 00:00" }
+    let t = formatDuration(d)
+    return "\(t) / \(t)"
+}
+
 func formatDuration(_ ms: Double) -> String {
     let total = Int(max(0, ms / 1000).rounded())
     let (h, m, s) = (total / 3600, (total / 60) % 60, total % 60)
@@ -343,12 +352,14 @@ struct VideoFace: View {
 /// `AudioPlayer`: the title line over a controls bar. `src` plays through
 /// the policed media request: play / pause, the track fills with the
 /// position (a press seeks), `elapsed / length` (the item's, else
-/// `durationMs`). A denied src keeps the controls inert.
+/// `durationMs`). A denied src keeps the controls inert. #FEED-324 `size:
+/// compact` = the play control and the clock only, the capsule sized to
+/// them at the leading edge (a Row's trailing slot), the title its name.
 struct AudioLeaf: View {
     let cx: LeafContext
 
     var body: some View {
-        AudioFace(model: cx.model, title: cx.props.str("title"), src: cx.props.str("src"), durationMs: cx.props.num("durationMs").flatMap { $0 > 0 ? $0 : nil }, startMs: max(0, cx.props.num("startMs") ?? 0), peaks: (cx.props["peaks"]?.array ?? []).map(dataVizNumber), ink: cx.ink, font: cx.font, titleColor: cx.part("AudioPlayer", "track").color, size: cx.inner.size)
+        AudioFace(model: cx.model, title: cx.props.str("title"), src: cx.props.str("src"), durationMs: cx.props.num("durationMs").flatMap { $0 > 0 ? $0 : nil }, startMs: max(0, cx.props.num("startMs") ?? 0), peaks: (cx.props["peaks"]?.array ?? []).map(dataVizNumber), ink: cx.ink, font: cx.font, titleColor: cx.part("AudioPlayer", "track").color, size: cx.inner.size, rowHeight: cx.part("AudioPlayer", "controls", props: cx.props).px("height"), compact: cx.props.str("size") == "compact")
             .offset(x: cx.inner.minX, y: cx.inner.minY)
     }
 }
@@ -368,6 +379,10 @@ struct AudioFace: View {
     let font: Font
     var titleColor: Color? = nil
     let size: CGSize
+    /// The `AudioPlayer/controls` recipe height; nil = `$control.row`.
+    var rowHeight: CGFloat? = nil
+    /// #FEED-324 `size: compact`: no title line, no track.
+    var compact: Bool = false
     @State private var playback = MediaPlayback(kind: .audio)
 
     var body: some View {
@@ -380,7 +395,7 @@ struct AudioFace: View {
         let position = playback.player == nil && !playback.loading ? startMs / 1000 : playback.time
         let progress = length.map { $0 > 0 ? min(1, position / $0) : 0 } ?? 0
         VStack(alignment: .leading, spacing: model.spacing("xs")) {
-            if !title.isEmpty {
+            if !title.isEmpty && !compact {
                 Text(title).font(font).foregroundStyle(titleColor ?? ink).lineLimit(1)
             }
             HStack(spacing: 8) {
@@ -401,7 +416,9 @@ struct AudioFace: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(request == nil || playback.loading)
-                GeometryReader { geo in
+                // The web's aria-label; compact hides the title line, so the control carries it.
+                .accessibilityLabel(Text(model.builtinString(playback.playing ? "pause" : "play") + (compact && !title.isEmpty ? " \(title)" : "")))
+                if !compact { GeometryReader { geo in
                     Group {
                         if peaks.isEmpty {
                             ZStack(alignment: .leading) {
@@ -431,16 +448,23 @@ struct AudioFace: View {
                     }.onEnded { g in
                         playback.seek(fraction: DataViz.seekFraction(x: model.isRTL ? geo.size.width - g.location.x : g.location.x, width: geo.size.width), fallbackDuration: known)
                     })
-                }
+                } }
                 // #FEED-323: a failed source reads `mediaFailed` (a press retries), never silence.
                 if playback.failed {
                     Text(model.builtinString("mediaFailed")).font(.system(size: 12)).foregroundStyle(model.color("destructive") ?? mutedFg)
                 } else {
-                    Text("\(formatDuration(position * 1000)) / \(length.map { formatDuration($0 * 1000) } ?? "0:00")").font(.system(size: 12)).foregroundStyle(mutedFg)
+                    // #FEED-324: compact reserves its clock (web `data-reserve`), so the capsule keeps its width while the position ticks.
+                    ZStack(alignment: .leading) {
+                        if compact { Text(audioClockReserve(durationMs)).font(.system(size: 12)).hidden() }
+                        Text("\(formatDuration(position * 1000)) / \(length.map { formatDuration($0 * 1000) } ?? "0:00")").font(.system(size: 12)).foregroundStyle(mutedFg)
+                    }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: compact, vertical: false)
                 }
             }
-            .padding(.horizontal, 8)
-            .frame(height: model.control("row", SurfaceMeasurer.audioControlsHeight))
+            .padding(.leading, compact ? 2 : 8)
+            .padding(.trailing, compact ? 10 : 8)
+            .frame(height: rowHeight ?? model.control("row", SurfaceMeasurer.audioControlsHeight))
             .background(muted, in: Capsule())
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)

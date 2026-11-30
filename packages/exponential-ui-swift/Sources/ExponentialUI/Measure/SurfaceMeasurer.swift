@@ -368,14 +368,24 @@ final class SurfaceMeasurer: Measurer, @unchecked Sendable {
         case ("Motion", _), ("Canvas", _): content = MeasuredContent(Self.motionBox(props, wrap: inner))
         case ("AudioPlayer", _):
             let track: CGFloat = props.str("title").isEmpty ? 0 : ts.lineHeight + spacing("xs")
-            let w: CGFloat
-            switch inner {
-            case .none: w = 300
-            case .some(let x) where x <= 0: w = 160
-            case .some(let x): w = x
+            // Round 2 §7: the title line + xs + a controls row of `AudioPlayer/controls` height (`$control.row`).
+            let controls = part("AudioPlayer", "controls", props).px("height") ?? control("row", Self.audioControlsHeight)
+            if props.str("size") == "compact" {
+                // #FEED-324: the play control and the clock only, sized to
+                // them: 2 + 28 + 8 + the clock's reserved text (12 px) + 10;
+                // no title line (gpui `measure.rs` alike).
+                let clock = audioClockReserve(props.num("durationMs"))
+                let w = 2 + 28 + 8 + line(clock, TextStyle(fontSize: 12, fontWeight: 400, lineHeight: 16, fontFamily: ts.fontFamily)).rounded(.up) + 10
+                content = MeasuredContent(inner.map { $0 > 0 ? min(w, $0) : w } ?? w, controls)
+            } else {
+                let w: CGFloat
+                switch inner {
+                case .none: w = 300
+                case .some(let x) where x <= 0: w = 160
+                case .some(let x): w = x
+                }
+                content = MeasuredContent(w, track + controls)
             }
-            // Round 2 §7: the title line + xs + a controls row of `$control.row`.
-            content = MeasuredContent(w, track + control("row", Self.audioControlsHeight))
         case ("Spinner", _): content = MeasuredContent(20, 20)
         case ("Ring", _): content = MeasuredContent(32, 32)
         // #FEED-232: one line of the label (the core's `text`, tabular by its
