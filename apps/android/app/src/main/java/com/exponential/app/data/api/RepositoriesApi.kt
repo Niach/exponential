@@ -362,8 +362,18 @@ class RepositoriesApi @Inject constructor(private val trpc: TrpcClient) {
     private suspend fun <O> codeQuery(accountId: String, path: String, input: JsonObject, out: kotlinx.serialization.KSerializer<O>): O =
         trpc.query(accountId, path = path, input = input, inputSerializer = JsonObject.serializer(), outputSerializer = out)
 
-    suspend fun codeRefs(accountId: String, repositoryId: String): com.exponential.app.domain.CodeRefs =
-        codeQuery(accountId, "repositories.refs", buildJsonObject { put("repositoryId", repositoryId) }, com.exponential.app.domain.CodeRefs.serializer())
+    /** #EXP-2236: the FIRST page of refs with the repo's counts, or the
+     *  matches of [query] (the ref picker's server search). */
+    suspend fun codeRefs(accountId: String, repositoryId: String, query: String? = null): com.exponential.app.domain.CodeRefs =
+        codeQuery(
+            accountId,
+            "repositories.refs",
+            buildJsonObject {
+                put("repositoryId", repositoryId)
+                if (query != null) put("query", query)
+            },
+            com.exponential.app.domain.CodeRefs.serializer(),
+        )
 
     suspend fun codeTree(accountId: String, repositoryId: String, ref: String, path: String): com.exponential.app.domain.CodeTree? =
         codeQuery(accountId, "repositories.tree", codeAt(repositoryId, ref, path), com.exponential.app.domain.CodeTree.serializer().nullable)

@@ -15,9 +15,16 @@ import kotlinx.serialization.json.JsonPrimitive
 @Serializable
 data class CodeRef(val name: String, val kind: String, val sha: String)
 
-/** A repo's branches and tags (`repositories.refs`). */
+/** A repo's branches and tags (`repositories.refs`): #EXP-2236 ONE page
+ *  (the first, or a query's matches) with the repo's counts; an older
+ *  server without the counts = the page's own. */
 @Serializable
-data class CodeRefs(val defaultBranch: String? = null, val refs: List<CodeRef> = emptyList())
+data class CodeRefs(
+    val defaultBranch: String? = null,
+    val refs: List<CodeRef> = emptyList(),
+    val branchCount: Int = refs.count { it.kind == "branch" },
+    val tagCount: Int = refs.count { it.kind == "tag" },
+)
 
 /** One entry directly in a folder (`tree`): kind file | dir | symlink | submodule. */
 @Serializable
@@ -172,6 +179,10 @@ object CodeView {
         const val MORE = "code-more"
         /** Go to file's field (`query` in the payload): rank again. */
         const val GOTO_SEARCH = "code-goto-search"
+        /** #EXP-2236: the ref picker's field (`query` in the payload): the
+         *  host asks the server (`repositories.refs {query}`) and rebuilds
+         *  with `refMatches` (a blank query = null). */
+        const val REF_SEARCH = "code-ref-search"
     }
 
     /** Where the Code tab is: kind tree | blob | blame | find at [ref]. */
@@ -194,7 +205,11 @@ object CodeView {
         val route: Route,
         val phone: Boolean,
         val now: String,
+        /** The FIRST page of branches and tags with the repo's counts. */
         val refs: CodeRefs?,
+        /** #EXP-2236: the server's answer to the ref picker's query (null =
+         *  no query): the picker's options instead of [refs]. */
+        val refMatches: List<CodeRef>? = null,
         val folder: CodeTree?,
         val lastCommits: CodeLastCommits?,
         val readme: CodeBlob?,
@@ -219,6 +234,8 @@ object CodeView {
         val phone: Boolean,
         val utcOffsetMinutes: Int,
         val refs: CodeRefs?,
+        /** The ref picker's server matches (null = no query). */
+        val refMatches: List<CodeRef>? = null,
         val log: CodeLog?,
         val loadingMore: Boolean = false,
         val pending: List<String> = emptyList(),
@@ -265,6 +282,17 @@ object CodeView {
     fun parentPath(path: String): String {
         val at = path.lastIndexOf('/')
         return if (at < 0) "" else path.substring(0, at)
+    }
+
+    /** The most candidates a splat yields (its 16 shortest prefixes). */
+    const val CODE_SPLAT_MAX_CANDIDATES = 16
+
+    /** #EXP-2236: the ref names a URL splat may start with: every prefix
+     *  ending at a segment end, LONGEST first (`a/b/c` → `a/b/c`, `a/b`,
+     *  `a`), at most the 16 shortest. Empty segments drop. */
+    fun codeSplatCandidates(splat: String): List<String> {
+        val parts = splat.split('/').filter { it.isNotEmpty() }
+        return (minOf(parts.size, CODE_SPLAT_MAX_CANDIDATES) downTo 1).map { n -> parts.take(n).joinToString("/") }
     }
 
     /** `ref` + `path` out of a URL splat: the LONGEST known ref name that is
@@ -476,17 +504,34 @@ object CodeView {
 
     // ── nodes ─────────────────────────────────────────────────────────
 
-    /** The ref picker: branches, then tags; the current ref first when unknown (a sha). */
+    /** A full or abbreviated commit sha (7 to 64 hex digits). */
+    private val SHA_LIKE = Regex("^[0-9a-fA-F]{7,64}$")
+
+    /** The ref picker: the first page of branches, then tags, or the
+     *  server's matches while a query is typed ([Input.refMatches]); the
+     *  current ref first when not among them (its kind when known, a sha
+     *  short with `hash`, else a branch). Typing fires `code-ref-search`. */
     private fun refSelect(input: Input, variant: String): JsonObject {
-        val refs = input.refs?.refs.orEmpty()
-        val options = refs.map { obj("label" to it.name, "value" to it.name, "icon" to if (it.kind == "tag") "tag" else "git-branch") }.toMutableList()
-        if (refs.none { it.name == input.route.ref }) {
-            options.add(0, obj("label" to shortSha(input.route.ref), "value" to input.route.ref, "icon" to "hash"))
+        val known = input.refs?.refs.orEmpty()
+        val shown = input.refMatches ?: known
+        fun option(ref: CodeRef) = obj("label" to ref.name, "value" to ref.name, "icon" to if (ref.kind == "tag") "tag" else "git-branch")
+        val options = shown.map(::option).toMutableList()
+        val current = input.route.ref
+        if (shown.none { it.name == current }) {
+            val named = known.firstOrNull { it.name == current } ?: input.refMatches?.firstOrNull { it.name == current }
+            options.add(
+                0,
+                when {
+                    named != null -> option(named)
+                    SHA_LIKE.matches(current) -> obj("label" to shortSha(current), "value" to current, "icon" to "hash")
+                    else -> obj("label" to current, "value" to current, "icon" to "git-branch")
+                },
+            )
         }
         return node(
             "code-ref", "Select",
-            obj("name" to "ref", "options" to options, "value" to input.route.ref, "triggerVariant" to variant, "triggerIcon" to true, "searchable" to true),
-            on = on("change", Events.REF),
+            obj("name" to "ref", "options" to options, "value" to current, "triggerVariant" to variant, "triggerIcon" to true, "searchable" to true),
+            on = obj("change" to event(Events.REF), "search" to event(Events.REF_SEARCH)),
         )
     }
 
@@ -521,9 +566,9 @@ object CodeView {
                 ),
             )
         }
-        val refs = input.refs?.refs.orEmpty()
-        val branches = refs.count { it.kind == "branch" }
-        val tags = refs.size - branches
+        // #EXP-2236: the repo's counts, never the page's.
+        val branches = input.refs?.branchCount ?: 0
+        val tags = input.refs?.tagCount ?: 0
         fun count(id: String, n: Int, one: String, many: String, icon: String, kind: String) = node(
             id, "Button",
             obj("label" to "${groupThousands(n.toLong())} ${if (n == 1) one else many}", "icon" to icon, "variant" to "ghost", "size" to "sm"),
@@ -968,6 +1013,7 @@ object CodeView {
             phone = input.phone,
             now = "",
             refs = input.refs,
+            refMatches = input.refMatches,
             folder = null, lastCommits = null, readme = null, blob = null, blame = null, files = null,
         )
         val head = mutableListOf(refSelect(asView, if (input.phone) "pill" else "button"))

@@ -46,9 +46,13 @@ pub mod events {
     pub const MORE: &str = "code-more";
     /// Go to file's field (`query` in the payload): rank again.
     pub const GOTO_SEARCH: &str = "code-goto-search";
+    /// #EXP-2236: the ref picker's field (`query` in the payload): the host
+    /// asks the server (`repositories.refs {query}`) and rebuilds with
+    /// `ref_matches` (a blank query = `None`).
+    pub const REF_SEARCH: &str = "code-ref-search";
     /// Every event, for a host registering them.
-    pub const ALL: [&str; 15] =
-        [REF, OPEN, GOTO, CLONE, BRANCHES, HISTORY, MODE, FILE, COPY_PATH, SELECT, TREE_SELECT, TREE_TOGGLE, COMMIT, MORE, GOTO_SEARCH];
+    pub const ALL: [&str; 16] =
+        [REF, OPEN, GOTO, CLONE, BRANCHES, HISTORY, MODE, FILE, COPY_PATH, SELECT, TREE_SELECT, TREE_TOGGLE, COMMIT, MORE, GOTO_SEARCH, REF_SEARCH];
 }
 
 /// Where the Code tab is: a folder, a file (code or blame) or Go to file.
@@ -108,7 +112,11 @@ pub struct CodeViewInput {
     pub phone: bool,
     /// ISO now: blame ages.
     pub now: String,
+    /// #EXP-2236: ONE page of refs with the repo's `branchCount`/`tagCount`.
     pub refs: Option<Value>,
+    /// #EXP-2236: the server's answer to the ref picker's query (`None` = no
+    /// query): the picker's options instead of `refs`.
+    pub ref_matches: Option<Vec<Value>>,
     /// The folder shown (a `tree` route).
     pub folder: Option<Value>,
     /// The shown folder's last commits; a file's: its parent folder's.
@@ -210,6 +218,17 @@ pub fn base_name(path: &str) -> &str {
 /// The parent folder ('' for a top-level entry or the root).
 pub fn parent_path(path: &str) -> &str {
     path.rfind('/').map_or("", |at| &path[..at])
+}
+
+/// The most candidates a splat yields (its 16 shortest prefixes).
+pub const CODE_SPLAT_MAX_CANDIDATES: usize = 16;
+
+/// #EXP-2236: the ref names a URL splat may start with: every prefix ending
+/// at a segment end, LONGEST first, at most the 16 shortest. Empty segments
+/// drop (web `codeSplatCandidates`).
+pub fn code_splat_candidates(splat: &str) -> Vec<String> {
+    let parts: Vec<&str> = splat.split('/').filter(|part| !part.is_empty()).collect();
+    (1..=parts.len().min(CODE_SPLAT_MAX_CANDIDATES)).rev().map(|n| parts[..n].join("/")).collect()
 }
 
 /// `ref` + `path` out of a URL splat: the LONGEST known ref that is the splat
@@ -456,22 +475,35 @@ fn author_line(commit: &Value, author: &str) -> Value {
     json!({"@call": "fill", "args": {"template": "{author} · {age}", "params": {"author": author, "age": relative(str_of(commit, "authoredAt"))}}})
 }
 
-/// The ref picker: branches then tags (`refs` order), the current ref added
-/// first when it is a sha or unknown.
+/// A full or abbreviated commit sha (7 to 64 hex digits).
+fn sha_like(value: &str) -> bool {
+    (7..=64).contains(&value.len()) && value.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// The ref picker: the first page of branches then tags (`refs` order), or
+/// the server's matches while a query is typed (`ref_matches`); the current
+/// ref added first when not among them (its kind when known, a sha short
+/// with `hash`, else a branch). Typing fires `code-ref-search`.
 fn ref_select(input: &CodeViewInput, variant: &str) -> Value {
-    let refs = input.refs.as_ref().map(|refs| array(refs, "refs")).unwrap_or_default();
-    let mut options: Vec<Value> = refs
-        .iter()
-        .map(|r| json!({"label": str_of(r, "name"), "value": str_of(r, "name"), "icon": if str_of(r, "kind") == "tag" { "tag" } else { "git-branch" }}))
-        .collect();
-    if !refs.iter().any(|r| str_of(r, "name") == input.route.r#ref) {
-        options.insert(0, json!({"label": short_sha(&input.route.r#ref), "value": input.route.r#ref, "icon": "hash"}));
+    let known = input.refs.as_ref().map(|refs| array(refs, "refs")).unwrap_or_default();
+    let shown: Vec<Value> = input.ref_matches.clone().unwrap_or_else(|| known.to_vec());
+    let option = |r: &Value| json!({"label": str_of(r, "name"), "value": str_of(r, "name"), "icon": if str_of(r, "kind") == "tag" { "tag" } else { "git-branch" }});
+    let mut options: Vec<Value> = shown.iter().map(option).collect();
+    let current = &input.route.r#ref;
+    if !shown.iter().any(|r| str_of(r, "name") == current) {
+        let named = known.iter().find(|r| str_of(r, "name") == current).or_else(|| input.ref_matches.as_ref().and_then(|m| m.iter().find(|r| str_of(r, "name") == current)));
+        let first = match named {
+            Some(r) => option(r),
+            None if sha_like(current) => json!({"label": short_sha(current), "value": current, "icon": "hash"}),
+            None => json!({"label": current, "value": current, "icon": "git-branch"}),
+        };
+        options.insert(0, first);
     }
     json!({
         "id": "code-ref",
         "component": "Select",
-        "props": {"name": "ref", "options": options, "value": input.route.r#ref, "triggerVariant": variant, "triggerIcon": true, "searchable": true},
-        "on": {"change": event(events::REF, None)},
+        "props": {"name": "ref", "options": options, "value": current, "triggerVariant": variant, "triggerIcon": true, "searchable": true},
+        "on": {"change": event(events::REF, None), "search": event(events::REF_SEARCH, None)},
     })
 }
 
@@ -504,9 +536,9 @@ fn repo_toolbar(input: &CodeViewInput) -> Value {
             "slots": {"trailing": hstack("code-toolbar.end", vec![goto, clone_menu(input, true)], "xs")},
         });
     }
-    let refs = input.refs.as_ref().map(|refs| array(refs, "refs")).unwrap_or_default();
-    let branches = refs.iter().filter(|r| str_of(r, "kind") == "branch").count() as i64;
-    let tags = refs.len() as i64 - branches;
+    // #EXP-2236: the repo's counts (GraphQL `totalCount`), never the page's.
+    let branches = input.refs.as_ref().and_then(|refs| refs["branchCount"].as_i64()).unwrap_or(0);
+    let tags = input.refs.as_ref().and_then(|refs| refs["tagCount"].as_i64()).unwrap_or(0);
     let count = |id: &str, n: i64, one: &str, many: &str, icon: &str, kind: &str| {
         json!({
             "id": id,
@@ -1129,6 +1161,8 @@ pub struct CodeCommitsInput {
     pub phone: bool,
     pub utc_offset_minutes: i64,
     pub refs: Option<Value>,
+    /// The ref picker's server matches (`None` = no query).
+    pub ref_matches: Option<Vec<Value>>,
     pub log: Option<Value>,
     /// More pages are loading.
     pub loading_more: bool,
@@ -1143,6 +1177,7 @@ pub fn code_commits_tree(input: &CodeCommitsInput) -> Value {
         route: CodeRoute { kind: CodeRouteKind::Tree, r#ref: input.r#ref.clone(), path: input.path.clone(), selection: None, plain: false },
         phone: input.phone,
         refs: input.refs.clone(),
+        ref_matches: input.ref_matches.clone(),
         ..Default::default()
     };
     let mut head = vec![ref_select(&as_view, if input.phone { "pill" } else { "button" })];
@@ -1252,7 +1287,7 @@ mod tests {
         let mut world = fixture()["world"].clone();
         match name.as_str() {
             Some("empty") => {
-                world["refs"] = json!({"defaultBranch": null, "refs": []});
+                world["refs"] = json!({"defaultBranch": null, "refs": [], "branchCount": 0, "tagCount": 0});
                 world["commitCount"] = Value::Null;
                 world["folders"] = json!({});
                 world["lastCommits"] = json!({});
@@ -1293,6 +1328,7 @@ mod tests {
             phone: case["phone"].as_bool() == Some(true),
             now: str_of(&world, "now").to_string(),
             refs: at(&world, "refs"),
+            ref_matches: case["refMatches"].as_array().cloned(),
             last_commits: match route.kind {
                 CodeRouteKind::Tree => at(&world["lastCommits"], &route.path),
                 _ if file => at(&world["lastCommits"], parent_path(&route.path)),
@@ -1357,6 +1393,7 @@ mod tests {
                 phone: case["phone"].as_bool() == Some(true),
                 utc_offset_minutes: case["utcOffsetMinutes"].as_i64().unwrap_or(60),
                 refs: at(&world, "refs"),
+                ref_matches: case["refMatches"].as_array().cloned(),
                 log,
                 loading_more: false,
                 pending,
@@ -1370,6 +1407,13 @@ mod tests {
         for case in fixture()["splitCases"].as_array().unwrap() {
             let (r, path) = parse_code_splat(case["splat"].as_str().unwrap(), &strings(&case["refs"]));
             assert_eq!(json!({"ref": r, "path": path}), case["expected"], "{}", case["splat"]);
+        }
+    }
+
+    #[test]
+    fn code_view_candidate_cases() {
+        for case in fixture()["candidateCases"].as_array().unwrap() {
+            assert_eq!(json!(code_splat_candidates(case["splat"].as_str().unwrap())), case["expected"], "{}", case["splat"]);
         }
     }
 

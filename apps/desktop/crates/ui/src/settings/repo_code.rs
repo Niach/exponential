@@ -46,6 +46,9 @@ pub(crate) struct CodeState {
     pub route: CodeRoute,
     pub expanded: Vec<String>,
     pub query: String,
+    /// #EXP-2236: the ref picker's typed query (blank = none): the server
+    /// searches it (`repositories.refs {query}`), the picker shows the matches.
+    pub ref_query: String,
     /// Where Go to file opened (Esc returns).
     pub back: Option<CodeRoute>,
     /// The Commits tab: its ref (empty = the Code tab's) and path.
@@ -126,6 +129,21 @@ impl CodeState {
             .unwrap_or_else(|| repo_default.to_string())
     }
 
+    /// The ref picker's read for the typed query (`None` = no query).
+    fn ref_search(&self, repository_id: &str) -> Option<CodeRead> {
+        let query = self.ref_query.trim();
+        (!query.is_empty()).then(|| CodeRead { key: format!("refs?{query}"), procedure: "refs", input: json!({"repositoryId": repository_id, "query": query}) })
+    }
+
+    /// The server's matches for the typed query, once answered.
+    fn ref_matches(&self) -> Option<Vec<Value>> {
+        let query = self.ref_query.trim();
+        if query.is_empty() {
+            return None;
+        }
+        self.read(&format!("refs?{query}")).0.and_then(|refs| refs["refs"].as_array().cloned())
+    }
+
     fn commits_ref_or(&self, repo_default: &str) -> String {
         if self.commits_ref.is_empty() { self.code_ref(repo_default) } else { self.commits_ref.clone() }
     }
@@ -151,7 +169,7 @@ impl CodeState {
         if self.refs().as_ref().is_some_and(|refs| refs["refs"].as_array().is_some_and(Vec::is_empty)) {
             return Vec::new();
         }
-        let mut reads = Vec::new();
+        let mut reads: Vec<CodeRead> = self.ref_search(repository_id).into_iter().collect();
         if tab == "commits" {
             let r#ref = self.commits_ref_or(repo_default);
             reads.push(CodeRead {
@@ -286,6 +304,7 @@ impl CodeState {
             phone: false,
             now: now.to_string(),
             refs,
+            ref_matches: self.ref_matches(),
             folder,
             last_commits: last_commits.clone(),
             readme,
@@ -331,6 +350,7 @@ impl CodeState {
             phone: false,
             utc_offset_minutes,
             refs: self.refs(),
+            ref_matches: self.ref_matches(),
             log,
             loading_more: self.loading_more,
             pending,
@@ -423,6 +443,7 @@ impl CodeState {
                     self.route.r#ref = r#ref.to_string();
                     self.route.selection = None;
                 }
+                self.ref_query.clear();
                 CodeEffect::None
             }
             events::OPEN => {
@@ -505,6 +526,11 @@ impl CodeState {
                 self.route = CodeRoute { kind: CodeRouteKind::Tree, r#ref: sha.to_string(), path: String::new(), selection: None, plain: false };
                 self.back = None;
                 CodeEffect::Tab("code")
+            }
+            events::REF_SEARCH => {
+                // #EXP-2236: the page reads `refs?<query>` next (`reads`).
+                self.ref_query = str_of(context, "query").unwrap_or_default().to_string();
+                CodeEffect::None
             }
             events::GOTO_SEARCH => {
                 // The host ranks Go to file's paths (code-view.json rankGotoPaths).
@@ -694,7 +720,7 @@ mod tests {
     fn the_loaded_input_builds_the_fixture_screen() {
         let fixture = &domain::code_view::CODE_VIEW;
         for case in fixture["cases"].as_array().unwrap() {
-            if case["phone"].as_bool() == Some(true) || case["world"].is_string() || case["pending"].is_array() || case["expanded"].is_array() {
+            if case["phone"].as_bool() == Some(true) || case["world"].is_string() || case["pending"].is_array() || case["expanded"].is_array() || case["refMatches"].is_array() {
                 continue;
             }
             let mut state = CodeState { route: serde_json::from_value(case["route"].clone()).unwrap(), query: case["query"].as_str().unwrap_or_default().into(), ..Default::default() };
@@ -798,6 +824,30 @@ mod tests {
         assert_eq!(state.on_event(events::CLONE, &json!({}), "code", "main", "exp://acme/engine"), CodeEffect::Copy("exp://acme/engine".into(), "copiedClone"));
         assert_eq!(state.on_event(events::COMMIT, &json!({"sha": "abc"}), "commits", "main", "u"), CodeEffect::Tab("code"));
         assert_eq!((state.route.r#ref.as_str(), state.route.kind), ("abc", CodeRouteKind::Tree));
+    }
+
+    /// #EXP-2236: typing in the ref picker reads `refs {query}` from the
+    /// server and the picker shows the matches (the fixture's searching case).
+    #[test]
+    fn the_ref_picker_searches_the_server() {
+        let fixture = &domain::code_view::CODE_VIEW;
+        let case = fixture["cases"].as_array().unwrap().iter().find(|case| case["name"] == "wide, ref picker searching").unwrap();
+        let mut state = CodeState { route: serde_json::from_value(case["route"].clone()).unwrap(), ..Default::default() };
+        loaded(&mut state);
+        state.on_event(events::REF_SEARCH, &json!({"query": "phones-12"}), "code", "main", "u");
+        let reads = state.take_missing(state.reads("r1", "main", "code"));
+        let search = reads.iter().find(|read| read.key == "refs?phones-12").expect("the search read");
+        assert_eq!(search.input, json!({"repositoryId": "r1", "query": "phones-12"}));
+        state.answer(search.key.clone(), Ok(json!({"defaultBranch": "main", "refs": case["refMatches"].clone(), "branchCount": 2, "tagCount": 1})), "https://x.test");
+        let mut input = state.input(repo(), "main", world()["now"].as_str().unwrap());
+        input.commit_count = world()["commitCount"].as_i64();
+        assert_eq!(serde_json::to_value(domain::code_view::code_view_screen(&input)).unwrap(), case["screen"]);
+        // A blank query = the first page again; picking a ref clears it.
+        state.on_event(events::REF_SEARCH, &json!({"query": "  "}), "code", "main", "u");
+        assert!(state.input(repo(), "main", "").ref_matches.is_none());
+        state.on_event(events::REF_SEARCH, &json!({"query": "phones-12"}), "code", "main", "u");
+        state.on_event(events::REF, &json!({"value": "shepherd/phones-121"}), "code", "main", "u");
+        assert_eq!((state.route.r#ref.as_str(), state.ref_query.as_str()), ("shepherd/phones-121", ""));
     }
 
     /// Every code-view.json tree mounts on the eUI surface the page uses

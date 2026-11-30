@@ -25,12 +25,15 @@ import {
   type CodeFiles,
   type CodeLastCommits,
   type CodeLog,
+  type CodeRef,
   type CodeRefs,
+  type CodeSplat,
   type CodeTree,
   type ForgeBlob,
   type ObjectSha,
 } from "@/lib/ecode/code-types"
 import { forgeFor, ForgeError, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
+import { codeSplatCandidates, parseCodeSplat } from "@/lib/code-view"
 
 /** The repository row a code read needs. */
 export interface CodeRepoRow {
@@ -70,6 +73,8 @@ let limiter = new TokenBucketLimiter({ capacity: 600, refillPerHour: 3_600, maxE
 
 const refShas = new CodeCache<ObjectSha | null>({ maxBytes: 2 * 1024 * 1024, size: () => 120 })
 const refLists = new CodeCache<CodeRefs>({ maxBytes: 8 * 1024 * 1024, size: jsonBytes })
+/** #EXP-2236: a name as a branch or tag (null = neither), 30 s. */
+const refNames = new CodeCache<CodeRef | null>({ maxBytes: 2 * 1024 * 1024, size: () => 160 })
 const trees = new CodeCache<CodeTree | null>({ maxBytes: 64 * 1024 * 1024, size: (t) => (t ? jsonBytes(t) : 64) })
 const fileLists = new CodeCache<CodeFiles>({ maxBytes: 64 * 1024 * 1024, size: jsonBytes })
 const blobs = new CodeCache<ForgeBlob>({
@@ -89,7 +94,7 @@ export function setCodeReadsDepsForTests(next: Partial<Deps> | null): void {
 
 /** Tests: forget every cache and rate-limit bucket. */
 export function resetCodeReadsForTests(): void {
-  for (const cache of [refShas, refLists, trees, fileLists, blobs, lastCommitsByTree, blames, logs, commitCounts]) cache.clear()
+  for (const cache of [refShas, refNames, refLists, trees, fileLists, blobs, lastCommitsByTree, blames, logs, commitCounts]) cache.clear()
   limiter = new TokenBucketLimiter({ capacity: 600, refillPerHour: 3_600, maxEntries: 10_000 })
 }
 
@@ -185,14 +190,24 @@ async function commitOf(ctx: Ctx, ref: string): Promise<ObjectSha> {
   return sha
 }
 
+/** Folder reads in flight: the Code tab asks for the tree, its last
+ *  commits and the README at once (#EXP-2236: one forge call, not three). */
+const treesInFlight = new Map<string, Promise<CodeTree | null>>()
+
 async function treeAt(ctx: Ctx, commit: ObjectSha, path: string): Promise<CodeTree | null> {
   const key = `${ctx.row.id}|${commit}|${path}`
   const cached = trees.get(key)
   if (cached !== undefined) return cached
-  const { forge, repo } = await ctx.forge()
-  const tree = await forge.tree(repo, { commit, path })
-  trees.set(key, tree)
-  return tree
+  const flying = treesInFlight.get(key)
+  if (flying) return flying
+  const read = (async () => {
+    const { forge, repo } = await ctx.forge()
+    const tree = await forge.tree(repo, { commit, path })
+    trees.set(key, tree)
+    return tree
+  })().finally(() => treesInFlight.delete(key))
+  treesInFlight.set(key, read)
+  return read
 }
 
 function parentOf(path: string): { dir: string; name: string } {
@@ -244,15 +259,68 @@ async function viewOf(ctx: Ctx, commit: ObjectSha, path: string): Promise<CodeBl
 
 type At = { repositoryId: string; ref: string; path?: string }
 
-export function codeRefs(userId: string, input: { repositoryId: string }): Promise<CodeRefs> {
+/** #EXP-2236: ONE page of refs with the repo's counts (the first page, or
+ *  the matches of the ref picker's `query`), 30 s per repo and query. The
+ *  Code tab never waits for every ref. */
+export function codeRefs(userId: string, input: { repositoryId: string; query?: string | null }): Promise<CodeRefs> {
   return guarded(async () => {
     const ctx = await open(userId, input.repositoryId)
-    const cached = refLists.get(ctx.row.id)
+    const query = (input.query ?? ``).trim().slice(0, 100)
+    const key = `${ctx.row.id}|${query}`
+    const cached = refLists.get(key)
     if (cached) return cached
     const { forge, repo } = await ctx.forge()
-    const refs = await forge.refs(repo)
-    refLists.set(ctx.row.id, refs, REF_TTL_MS)
+    const refs = await forge.refs(repo, query ? { query } : undefined)
+    refLists.set(key, refs, REF_TTL_MS)
+    // The page's names are real: splat resolution and reads skip the forge.
+    for (const ref of refs.refs) {
+      refNames.set(`${ctx.row.id}|${ref.name}`, ref, REF_TTL_MS)
+      refShas.set(`${ctx.row.id}|${ref.name}`, ref.sha, REF_TTL_MS)
+    }
     return refs
+  })
+}
+
+/**
+ * #EXP-2236: a URL splat's ref and path without the full ref list: the
+ * LONGEST prefix of the splat that is a real branch or tag wins
+ * (`codeSplatCandidates`, `parseCodeSplat`; code-view.json `splitCases`),
+ * else the first segment (a sha or an unknown name). The candidates go to
+ * the forge in ONE call; each answer is cached 30 s, its commit too (the
+ * reads that follow hit the cache).
+ */
+export function codeResolveSplat(userId: string, input: { repositoryId: string; splat: string }): Promise<CodeSplat> {
+  return guarded(async () => {
+    const ctx = await open(userId, input.repositoryId)
+    const candidates = codeSplatCandidates(input.splat).filter((name) => name.length <= 255 && !SHA_RE.test(name))
+    const known = new Map<string, CodeRef | null>()
+    const missing: string[] = []
+    for (const name of candidates) {
+      const hit = refNames.get(`${ctx.row.id}|${name}`)
+      if (hit === undefined) missing.push(name)
+      else known.set(name, hit)
+    }
+    if (missing.length) {
+      const { forge, repo } = await ctx.forge()
+      const found = await forge.lookupRefs(repo, missing)
+      missing.forEach((name, i) => {
+        const ref = found[i] ?? null
+        known.set(name, ref)
+        refNames.set(`${ctx.row.id}|${name}`, ref, REF_TTL_MS)
+        if (ref) refShas.set(`${ctx.row.id}|${name}`, ref.sha, REF_TTL_MS)
+      })
+    }
+    const real = candidates.filter((name) => known.get(name))
+    const { ref, path } = parseCodeSplat(input.splat, real)
+    if (!ref) return { ref, path, commit: null }
+    const named = known.get(ref)
+    if (named) return { ref, path, commit: named.sha }
+    // The first segment, not a branch or tag: a sha or nothing.
+    const commit = await commitOf(ctx, ref).catch((err: unknown) => {
+      if (err instanceof TRPCError && err.code === `NOT_FOUND`) return null
+      throw err
+    })
+    return { ref, path, commit }
   })
 }
 

@@ -43,7 +43,7 @@ import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { PullRequestStatusPill } from "@/components/session-merge-button"
 import { checksDotColor, checksLabel } from "@/components/repo/checks-dot"
 import { RepoCiSection, RepoRunsTab } from "@/components/repo/repo-ci"
-import { RepoCodeTab, RepoCommitsTab, codeRouteOf, useCodeRefs } from "@/components/repo/repo-code"
+import { RepoCodeTab, RepoCommitsTab, codeRouteOf, useCodeRefs, useCodeSplat } from "@/components/repo/repo-code"
 import type { CodeRouteKind } from "@/lib/code-view"
 import { useSession } from "@/hooks/use-session"
 import { compactRelativeTime } from "@/lib/relative-time"
@@ -133,8 +133,10 @@ export function RepoPage({
   const hash = (location.hash ?? ``).replace(/^#/, ``)
   const [chrome, setChrome] = useState<{ title: string; tabs: boolean; back: (() => void) | null }>({ title: ``, tabs: true, back: null })
   const codeKind: CodeRouteKind = code && code.kind !== `commits` ? code.kind : `tree`
-  const codeRoute = repo ? codeRouteOf(codeKind, code && code.kind !== `commits` ? code.splat : null, refs, repo.defaultBranch, hash, code?.plain ?? false) : null
-  const commitsAt = repo ? codeRouteOf(`tree`, code?.kind === `commits` ? code.splat : null, refs, repo.defaultBranch, ``, false) : null
+  // #EXP-2236: the server resolves the splat's ref (no full ref list).
+  const splat = useCodeSplat(repo?.id ?? null, code?.splat ?? null)
+  const codeRoute = repo ? codeRouteOf(codeKind, code && code.kind !== `commits` ? splat : { ref: ``, path: `` }, refs, repo.defaultBranch, hash, code?.plain ?? false) : null
+  const commitsAt = repo ? codeRouteOf(`tree`, code?.kind === `commits` ? splat : { ref: ``, path: `` }, refs, repo.defaultBranch, ``, false) : null
   const pushed = phone && shown === `code` && !chrome.tabs
 
   const router = useRouter()

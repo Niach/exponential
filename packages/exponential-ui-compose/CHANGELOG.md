@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- A searchable Select fires `search {query}` while typing (#EXP-2236, 150 ms debounce like the web and the core's own picker): the platform popup only filtered locally, so a host that refills the options from its server (the Code tab's ref picker) never heard the query.
 - Code without ligatures (#EXP-2227, web `font-variant-ligatures: none`, iOS TextFonts): a mono family (`TextShaper.featuresFor`: the CodeBlock, LogLines, Markdown inline code and code blocks, any `ui-monospace` / `… Mono` / `… Code` face) shapes and paints with `liga`, `clig`, `dlig` and `calt` off, so JetBrains Mono's `!==` stays three glyphs; the measurer and the leaves agree.
 - Icon `color`: `IconLeaf` paints the glyph in `LeafContext.propColor` over `cx.tone(tone)`, else the ink; unreadable = ignored.
 

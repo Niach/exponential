@@ -4,12 +4,13 @@
 // rewrites the outputs after a deliberate change. The natives build the
 // same inputs the same way (the fixture's `$comment` spells it out).
 import fixture from "@exp/domain-contract/fixtures/code-view.json"
-import type { CodeBlame, CodeBlob, CodeFiles, CodeLastCommits, CodeLog, CodeRefs, CodeTree } from "@/lib/ecode/code-types"
+import type { CodeBlame, CodeBlob, CodeFiles, CodeLastCommits, CodeLog, CodeRef, CodeRefs, CodeTree } from "@/lib/ecode/code-types"
 import {
   blobInfo,
   codeCommitsTree,
   codeHref,
   codeLoc,
+  codeSplatCandidates,
   codeTreeItems,
   codeTreeOpen,
   codeViewScreen,
@@ -43,7 +44,7 @@ interface World {
 export function codeWorld(name: unknown): World {
   const base = fixture.world as unknown as World
   if (name === `empty`) {
-    return { ...base, refs: { defaultBranch: null, refs: [] }, commitCount: null, folders: {}, lastCommits: {}, blobs: {}, blame: {}, files: { commit: ``, paths: [], truncated: false }, log: { commits: [], next: null, count: null } }
+    return { ...base, refs: { defaultBranch: null, refs: [], branchCount: 0, tagCount: 0 }, commitCount: null, folders: {}, lastCommits: {}, blobs: {}, blame: {}, files: { commit: ``, paths: [], truncated: false }, log: { commits: [], next: null, count: null } }
   }
   if (name === `github`) return { ...base, repo: { fullName: `acme/engine`, cloneUrl: `https://github.com/acme/engine.git` }, commitCount: null }
   return base
@@ -63,6 +64,7 @@ export function codeCaseInput(c: Json): CodeViewInput {
     phone: c.phone === true,
     now: world.now,
     refs: world.refs,
+    refMatches: (c.refMatches as CodeRef[] | undefined) ?? null,
     folder,
     lastCommits: route.kind === `tree` ? (world.lastCommits[route.path] ?? null) : file ? (world.lastCommits[parentPath(route.path)] ?? null) : null,
     readme: readmeEntry ? (world.blobs[readmeEntry.path] ?? null) : null,
@@ -93,6 +95,7 @@ export function replayCommitsCase(c: Json): unknown {
     phone: c.phone === true,
     utcOffsetMinutes: (c.utcOffsetMinutes as number | undefined) ?? 60,
     refs: world.refs,
+    refMatches: (c.refMatches as CodeRef[] | undefined) ?? null,
     log,
     loadingMore: false,
     pending,
@@ -104,6 +107,7 @@ export function replayRules() {
   const world = codeWorld(`scenario`)
   return {
     splitCases: fixture.splitCases.map((c) => ({ splat: c.splat, refs: c.refs, expected: parseCodeSplat(c.splat, c.refs) })),
+    candidateCases: (fixture as unknown as { candidateCases: Array<{ splat: string }> }).candidateCases.map((c) => ({ splat: c.splat, expected: codeSplatCandidates(c.splat) })),
     hrefCases: fixture.hrefCases.map((c) => ({ ...c, expected: codeHref(c.kind as CodeRoute[`kind`], c.ref, c.path, c.selection) })),
     bytesCases: fixture.bytesCases.map((c) => {
       const bytes = typeof c === `number` ? c : (c as { bytes: number }).bytes

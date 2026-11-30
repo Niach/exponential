@@ -1055,9 +1055,17 @@ export const repositoriesRouter = router({
 
   // ── #EXP-2225 / #EXP-2226: the Code tab (member-readable, both forges;
   // lib/ecode/code-reads.ts gates, caches and rate-limits every read) ──
+  // #EXP-2236: ONE page + the repo's counts; `query` = the ref picker's
+  // server search.
   refs: authedProcedure
-    .input(z.object({ repositoryId: z.string().uuid() }))
+    .input(z.object({ repositoryId: z.string().uuid(), query: z.string().max(200).nullish() }))
     .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeRefs(ctx.session.user.id, input)),
+
+  // #EXP-2236: a URL splat (`shepherd/phones-121/src`) → {ref, path, commit}:
+  // the longest prefix that is a real ref wins, checked on the forge.
+  resolveSplat: authedProcedure
+    .input(z.object({ repositoryId: z.string().uuid(), splat: z.string().max(4096) }))
+    .query(async ({ ctx, input }) => (await import(`@/lib/ecode/code-reads`)).codeResolveSplat(ctx.session.user.id, input)),
 
   tree: authedProcedure
     .input(codeAt)

@@ -22,6 +22,7 @@ import {
   codeLog,
   codeReadme,
   codeRefs,
+  codeResolveSplat,
   codeTree,
   resetCodeReadsForTests,
   setCodeReadsDepsForTests,
@@ -44,6 +45,8 @@ interface Call {
 let calls: Call[] = []
 let files: Record<string, string | Uint8Array> = {}
 let truncated = false
+let branchNames: string[] = []
+const TAG_NAMES = [`v1`]
 
 const blobSha = (path: string) => (path.length.toString(16) + `d`.repeat(40)).slice(0, 40)
 
@@ -67,7 +70,15 @@ const commitNode = (i: number) => ({
   author: { name: `Ada`, email: `ada@example.com`, avatarUrl: null, user: { login: `ada` } },
 })
 
-function stubFetch(url: string, init: RequestInit): Promise<Response> {
+let latencyMs = 0
+
+/** GitHub with a round trip of `latencyMs` per call. */
+async function stubFetch(url: string, init: RequestInit): Promise<Response> {
+  if (latencyMs) await new Promise((resolve) => setTimeout(resolve, latencyMs))
+  return answer(url, init)
+}
+
+function answer(url: string, init: RequestInit): Promise<Response> {
   const headers = (init.headers ?? {}) as Record<string, string>
   const call: Call = {
     url,
@@ -82,21 +93,41 @@ function stubFetch(url: string, init: RequestInit): Promise<Response> {
     if (query.includes(`blame(`)) {
       return Promise.resolve(json({ data: { repository: { object: { blame: { ranges: [{ startingLine: 1, endingLine: 2, commit: commitNode(1) }] } } } } }))
     }
-    if (query.includes(`$first`)) {
-      return Promise.resolve(json({ data: { repository: { object: { history: { totalCount: 7, nodes: [commitNode(3)], pageInfo: { hasNextPage: true, endCursor: `cur1` } } } } } }))
+    const vars = call.body?.variables ?? {}
+    if (query.includes(`qualifiedName`)) {
+      // #EXP-2236: aliased branch / tag lookups (b0, t0, …).
+      const repository: Record<string, unknown> = {}
+      for (const [alias, value] of Object.entries(vars)) {
+        if (!/^[bt]\d+$/.test(alias)) continue
+        const full = String(value)
+        const branch = full.startsWith(`refs/heads/`)
+        const short = full.replace(/^refs\/(heads|tags)\//, ``)
+        const real = branch ? branchNames.includes(short) : TAG_NAMES.includes(short)
+        repository[alias] = real ? { name: short, target: branch ? { __typename: `Commit`, oid: COMMIT } : { __typename: `Tag`, oid: `e`.repeat(40), target: { oid: COMMIT } } } : null
+      }
+      return Promise.resolve(json({ data: { repository } }))
     }
     if (query.includes(`refs(`)) {
+      // One page per kind, by name, filtered by `q`, with the totals.
+      const q = typeof vars.q === `string` ? vars.q.toLowerCase() : null
+      const first = Number(vars.first)
+      const page = (names: string[]) => names.filter((n) => !q || n.toLowerCase().includes(q)).sort()
+      const branches = page(branchNames)
+      const tags = page(TAG_NAMES)
       return Promise.resolve(
         json({
           data: {
             repository: {
-              defaultBranchRef: { name: `main` },
-              branches: { nodes: [{ name: `zeta`, target: { oid: COMMIT } }, { name: `main`, target: { oid: COMMIT } }], pageInfo: { hasNextPage: false, endCursor: null } },
-              tags: { nodes: [{ name: `v1`, target: { __typename: `Tag`, oid: `e`.repeat(40), target: { oid: COMMIT } } }] },
+              defaultBranchRef: { name: `main`, target: { oid: COMMIT } },
+              branches: { totalCount: branches.length, nodes: branches.slice(0, first).map((name) => ({ name, target: { oid: COMMIT } })) },
+              tags: { totalCount: tags.length, nodes: tags.slice(0, first).map((name) => ({ name, target: { __typename: `Tag`, oid: `e`.repeat(40), target: { oid: COMMIT } } })) },
             },
           },
         })
       )
+    }
+    if (query.includes(`$first`)) {
+      return Promise.resolve(json({ data: { repository: { object: { history: { totalCount: 7, nodes: [commitNode(3)], pageInfo: { hasNextPage: true, endCursor: `cur1` } } } } } }))
     }
     // last commits: answer every alias; another commit = another history
     const shift = call.body?.variables?.oid === COMMIT ? 0 : 50
@@ -140,6 +171,8 @@ beforeEach(() => {
   calls = []
   files = {}
   truncated = false
+  branchNames = [`zeta`, `main`]
+  latencyMs = 0
   h.session = { user: { id: `u1` } }
   member.mockReset()
   member.mockImplementation(async () => {})
@@ -297,6 +330,7 @@ describe(`code reads on GitHub (#EXP-2225)`, () => {
     expect(refs.defaultBranch).toBe(`main`)
     expect(refs.refs.map((r) => `${r.kind}:${r.name}`)).toEqual([`branch:main`, `branch:zeta`, `tag:v1`])
     expect(refs.refs.find((r) => r.name === `v1`)?.sha).toBe(COMMIT)
+    expect([refs.branchCount, refs.tagCount]).toEqual([2, 1])
     expect((await codeFiles(`u1`, { repositoryId: REPO_ID, ref: `main` })).paths).toEqual([`b.ts`, `src/a.ts`])
     const blame = await codeBlame(`u1`, at(`src/a.ts`))
     expect(blame?.ranges[0]).toMatchObject({ startLine: 1, endLine: 2, commit: { message: `change 1`, authorLogin: `ada` } })
@@ -306,6 +340,73 @@ describe(`code reads on GitHub (#EXP-2225)`, () => {
     await codeBlame(`u1`, at(`src/a.ts`))
     await codeLog(`u1`, { ...at(`src/a.ts`), limit: 1 })
     expect(graphqlCalls()).toHaveLength(blameCalls)
+  })
+})
+
+describe(`a big repo: refs never all at once (#EXP-2236)`, () => {
+  // Niach/exponential's shape: 1,823 branches, the slash branch far past
+  // the first page.
+  beforeEach(() => {
+    branchNames = [`main`, `shepherd/phones-121`, ...Array.from({ length: 1821 }, (_, i) => `feature/x-${String(i).padStart(4, `0`)}`)]
+  })
+
+  it(`ONE call: the first page with the default branch on top and the real counts`, async () => {
+    const refs = await codeRefs(`u1`, { repositoryId: REPO_ID })
+    expect(graphqlCalls()).toHaveLength(1)
+    expect(refs.refs[0]).toMatchObject({ name: `main`, kind: `branch` })
+    expect(refs.refs.filter((r) => r.kind === `branch`)).toHaveLength(101)
+    expect(refs.refs.some((r) => r.name === `shepherd/phones-121`)).toBe(false)
+    expect([refs.branchCount, refs.tagCount]).toEqual([1823, 1])
+    await codeRefs(`u1`, { repositoryId: REPO_ID })
+    expect(graphqlCalls()).toHaveLength(1)
+  })
+
+  it(`the picker searches the server: a slash branch past the first page`, async () => {
+    const found = await codeRefs(`u1`, { repositoryId: REPO_ID, query: `phones-12` })
+    expect(found.refs.map((r) => r.name)).toEqual([`shepherd/phones-121`])
+    expect(found.branchCount).toBe(1)
+    expect(graphqlCalls()[0]?.body?.variables).toMatchObject({ q: `phones-12`, first: 30 })
+  })
+
+  it(`a slash branch past the first page resolves (longest real prefix), in ONE call, and its reads hit the cache`, async () => {
+    files[`src/pack/a.ts`] = `a`
+    const splat = await codeResolveSplat(`u1`, { repositoryId: REPO_ID, splat: `shepherd/phones-121/src/pack` })
+    expect(splat).toEqual({ ref: `shepherd/phones-121`, path: `src/pack`, commit: COMMIT })
+    expect(graphqlCalls()).toHaveLength(1)
+    expect(Object.keys(graphqlCalls()[0]!.body!.variables!).filter((k) => /^b\d+$/.test(k))).toHaveLength(4)
+    await codeTree(`u1`, at(`src`, `shepherd/phones-121`))
+    expect(calls.filter((c) => c.url.includes(`/commits/`))).toHaveLength(0)
+    // Cached per candidate: again = no call.
+    await codeResolveSplat(`u1`, { repositoryId: REPO_ID, splat: `shepherd/phones-121/src/pack` })
+    expect(graphqlCalls()).toHaveLength(1)
+  })
+
+  it(`a cold Code tab on the slash branch at 600 ms per GitHub call (a refs page's measured cost) loads under 2 s (was ~10 s)`, async () => {
+    latencyMs = 600
+    files[`src/pack/a.ts`] = `a`
+    files[`README.md`] = `# hi`
+    const started = Date.now()
+    // The web page's plan (repo-code.tsx): the refs page beside the splat;
+    // the folder, its last commits and the README once the ref is known.
+    const [, splat] = await Promise.all([
+      codeRefs(`u1`, { repositoryId: REPO_ID }),
+      codeResolveSplat(`u1`, { repositoryId: REPO_ID, splat: `shepherd/phones-121` }),
+    ])
+    const ref = { repositoryId: REPO_ID, ref: splat.ref, path: splat.path }
+    await Promise.all([codeTree(`u1`, ref), codeLastCommits(`u1`, ref), codeReadme(`u1`, ref)])
+    const took = Date.now() - started
+    expect(took).toBeLessThan(2_000)
+    // Three round trips: refs ∥ splat, then the tree, then last commits ∥ the README.
+    expect(took).toBeGreaterThanOrEqual(3 * 600 - 50)
+    // The tree was read ONCE for the three reads.
+    expect(calls.filter((c) => c.url.includes(`/git/trees/`))).toHaveLength(1)
+  })
+
+  it(`the bare slash branch, a plain branch, a sha and an unknown name`, async () => {
+    expect(await codeResolveSplat(`u1`, { repositoryId: REPO_ID, splat: `shepherd/phones-121` })).toEqual({ ref: `shepherd/phones-121`, path: ``, commit: COMMIT })
+    expect(await codeResolveSplat(`u1`, { repositoryId: REPO_ID, splat: `main/src/a.ts` })).toEqual({ ref: `main`, path: `src/a.ts`, commit: COMMIT })
+    expect(await codeResolveSplat(`u1`, { repositoryId: REPO_ID, splat: `${COMMIT}/src` })).toEqual({ ref: COMMIT, path: `src`, commit: COMMIT })
+    expect(await codeResolveSplat(`u1`, { repositoryId: REPO_ID, splat: `nope/x` })).toEqual({ ref: `nope`, path: `x`, commit: null })
   })
 })
 

@@ -1,5 +1,6 @@
 package com.exponential.app.domain
 
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -67,7 +68,7 @@ class CodeViewTest {
 
     private fun world(name: String?): World = when (name) {
         "empty" -> World(
-            base.now, base.repo, CodeRefs(null, emptyList()), null, emptyMap(), emptyMap(), emptyMap(), emptyMap(),
+            base.now, base.repo, CodeRefs(null, emptyList(), 0, 0), null, emptyMap(), emptyMap(), emptyMap(), emptyMap(),
             CodeFiles("", emptyList(), false), CodeLog(emptyList(), null),
         )
         "github" -> World(
@@ -78,6 +79,10 @@ class CodeViewTest {
     }
 
     private fun strings(e: JsonElement?): List<String> = (e as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList()
+
+    /** A case's own `refMatches` (absent = null). */
+    private fun refMatches(c: JsonObject): List<CodeRef>? =
+        (c["refMatches"] as? JsonArray)?.let { json.decodeFromJsonElement(ListSerializer(CodeRef.serializer()), it) }
 
     private fun route(o: JsonObject) = CodeView.Route(
         kind = o.str("kind")!!,
@@ -101,6 +106,7 @@ class CodeViewTest {
             phone = (c["phone"] as? JsonPrimitive)?.booleanOrNull == true,
             now = w.now,
             refs = unless("refs", w.refs),
+            refMatches = refMatches(c),
             folder = unless("folder", folder),
             lastCommits = unless(
                 "lastCommits",
@@ -158,6 +164,7 @@ class CodeViewTest {
                     phone = (c["phone"] as? JsonPrimitive)?.booleanOrNull == true,
                     utcOffsetMinutes = (c["utcOffsetMinutes"] as? JsonPrimitive)?.intOrNull ?: 60,
                     refs = w.refs,
+                    refMatches = refMatches(c),
                     log = log,
                     loadingMore = false,
                     pending = pending,
@@ -175,6 +182,20 @@ class CodeViewTest {
             val (ref, path) = CodeView.parseCodeSplat(c.str("splat")!!, strings(c["refs"]))
             assertEquals(c.str("splat"), c.getValue("expected"), buildJsonObject { put("ref", ref); put("path", path) })
         }
+    }
+
+    @Test
+    fun `candidate cases`() {
+        val all = cases("candidateCases")
+        assertTrue(all.isNotEmpty())
+        for (c in all) assertEquals(c.str("splat"), strings(c["expected"]), CodeView.codeSplatCandidates(c.str("splat")!!))
+    }
+
+    @Test
+    fun `old servers without counts count the page`() {
+        val refs = json.decodeFromString(CodeRefs.serializer(), """{"defaultBranch":"main","refs":[{"name":"main","kind":"branch","sha":"a"},{"name":"v1","kind":"tag","sha":"b"},{"name":"dev","kind":"branch","sha":"c"}]}""")
+        assertEquals(2, refs.branchCount)
+        assertEquals(1, refs.tagCount)
     }
 
     @Test

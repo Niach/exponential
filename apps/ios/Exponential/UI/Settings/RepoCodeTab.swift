@@ -53,13 +53,43 @@ enum RepoCodeRefs {
             if !(error is CancellationError) {
                 toaster.error(FeedbackStates.Errors.title(verb: "load", thing: "the branches"), description: error.trpcUserMessage)
             }
-            return CodeRefs(defaultBranch: nil, refs: [])
+            return CodeRefs(defaultBranch: nil, refs: [], branchCount: 0, tagCount: 0)
         }
     }
 
     /// The Code tab's root at the default branch.
     static func rootRoute(_ refs: CodeRefs?, fallback: String) -> CodeView.Route {
         CodeView.Route(kind: .tree, ref: refs?.defaultBranch ?? refs?.refs.first?.name ?? fallback)
+    }
+}
+
+/// #EXP-2236: the ref picker's server search (`code-ref-search`): a blank
+/// query = nil (the refs page), else the server's matches; only the latest
+/// answer lands.
+@MainActor
+@Observable
+final class RepoRefSearch {
+    private(set) var matches: [CodeRef]?
+    private var latest = 0
+
+    func search(_ query: String, deps: AppDependencies, accountId: String, repositoryId: String, toaster: Toaster) {
+        latest += 1
+        let asked = latest
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            matches = nil
+            return
+        }
+        Task {
+            do {
+                let answer = try await deps.repositoriesApi.codeRefs(accountId: accountId, repositoryId: repositoryId, query: trimmed)
+                if asked == latest { matches = answer.refs }
+            } catch {
+                if asked == latest, !(error is CancellationError) {
+                    toaster.error(FeedbackStates.Errors.title(verb: "search", thing: "the branches"), description: error.trpcUserMessage)
+                }
+            }
+        }
     }
 }
 
@@ -87,6 +117,7 @@ struct RepoCodeView: View {
     @State private var inflight: Set<String> = []
     @State private var preview: URL?
     @State private var now = Date()
+    @State private var refSearch = RepoRefSearch()
 
     /// What the route reads, each keyed by ref and path (nil = not read).
     private struct Keys: Hashable {
@@ -101,7 +132,9 @@ struct RepoCodeView: View {
     private var at: String { "\(repo.id)@\(route.ref)" }
     private var isFile: Bool { route.kind == .blob || route.kind == .blame }
     private var folderPath: String { route.kind == .tree ? route.path : isFile ? CodeView.parentPath(route.path) : "" }
-    private var refsReady: Bool { refs.map { !$0.refs.isEmpty } ?? false }
+    /// #EXP-2236: the reads start once the ref is known, beside the refs
+    /// page (not after it); an empty repo (no refs) reads nothing.
+    private var refsReady: Bool { !route.ref.isEmpty && (refs.map { !$0.refs.isEmpty } ?? true) }
 
     private var readmePath: String? {
         guard let key = keys(readme: nil).folder, case let tree?? = trees[key] else { return nil }
@@ -132,7 +165,7 @@ struct RepoCodeView: View {
     var screen: CodeView.Screen {
         let keys = currentKeys
         var pending: [String] = []
-        if refs == nil { pending.append("refs") }
+        if refs == nil || route.ref.isEmpty { pending.append("refs") }
         let folder = loaded(trees, keys.folder)
         let last = loaded(lasts, keys.lastCommits)
         let readme = loaded(blobs, keys.readme)
@@ -151,6 +184,7 @@ struct RepoCodeView: View {
             phone: phone,
             now: Self.iso(now),
             refs: refs,
+            refMatches: refSearch.matches,
             folder: folder ?? nil,
             lastCommits: last ?? nil,
             readme: readme ?? nil,
@@ -318,6 +352,10 @@ struct RepoCodeView: View {
             expanded = open ? Array(Set(expanded + [id])) : expanded.filter { $0 != id && !$0.hasPrefix("\(id)/") }
         case events.gotoSearch:
             if let q = string("query", payload) { query = q }
+        case events.refSearch:
+            if let q = string("query", payload) {
+                refSearch.search(q, deps: deps, accountId: accountId, repositoryId: repo.id, toaster: toaster)
+            }
         case events.goto:
             query = ""
             if route.kind != .find { onNav(.open(CodeView.Route(kind: .find, ref: route.ref), replace: false)) }
@@ -426,6 +464,7 @@ struct RepoCommitsView: View {
     @Environment(\.toaster) private var toaster
     @State private var pages: (key: String, log: CodeLog)?
     @State private var loadingMore = false
+    @State private var refSearch = RepoRefSearch()
 
     private var key: String { "\(repo.id)@\(ref):\(path)" }
     private var log: CodeLog? { pages.flatMap { $0.key == key ? $0.log : nil } }
@@ -438,6 +477,7 @@ struct RepoCommitsView: View {
             phone: phone,
             utcOffsetMinutes: TimeZone.current.secondsFromGMT() / 60,
             refs: refs,
+            refMatches: refSearch.matches,
             log: log,
             loadingMore: loadingMore,
             pending: (refs == nil ? ["refs"] : []) + (log == nil ? ["log"] : [])
@@ -448,6 +488,10 @@ struct RepoCommitsView: View {
                 if case let .string(value)? = payload?["value"], value != ref { onRef(value) }
             case CodeView.Events.commit:
                 if case let .string(sha)? = context?["sha"] { onCommit(sha) }
+            case CodeView.Events.refSearch:
+                if case let .string(query)? = payload?["query"] {
+                    refSearch.search(query, deps: deps, accountId: accountId, repositoryId: repo.id, toaster: toaster)
+                }
             case CodeView.Events.more:
                 more()
             default:
@@ -456,8 +500,8 @@ struct RepoCommitsView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("repo-commits")
-        .task(id: refs == nil ? nil : key) {
-            guard refs != nil, !ref.isEmpty, log == nil else { return }
+        .task(id: ref.isEmpty ? nil : key) {
+            guard !ref.isEmpty, log == nil else { return }
             let key = key
             do {
                 let next = try await deps.repositoriesApi.codeLog(accountId: accountId, repositoryId: repo.id, ref: ref, path: path)

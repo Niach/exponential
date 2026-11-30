@@ -23,6 +23,7 @@ import com.exponential.app.domain.CodeBlob
 import com.exponential.app.domain.CodeFiles
 import com.exponential.app.domain.CodeLastCommits
 import com.exponential.app.domain.CodeLog
+import com.exponential.app.domain.CodeRef
 import com.exponential.app.domain.CodeRefs
 import com.exponential.app.domain.CodeTree
 import com.exponential.app.domain.CodeView
@@ -78,6 +79,8 @@ data class RepoCodeState(
     val expanded: List<String> = emptyList(),
     /** Go to file's query: the host ranks the paths (code-goto-search). */
     val query: String = "",
+    /** #EXP-2236: the Code ref picker's server matches (null = no query). */
+    val refMatches: List<CodeRef>? = null,
     val commits: RepoCommitsState = RepoCommitsState(),
 )
 
@@ -87,6 +90,8 @@ data class RepoCommitsState(
     val path: String = "",
     val log: CodeLog? = null,
     val loadingMore: Boolean = false,
+    /** #EXP-2236: the Commits ref picker's server matches (null = no query). */
+    val refMatches: List<CodeRef>? = null,
 )
 
 /** What an event asks of the screen (the clipboard, a toast, another tab, a file hand-off). */
@@ -122,6 +127,9 @@ class RepoCodeController(
     private val inFlight = HashSet<String>()
     private var fallbackBranch = "main"
     private var started = false
+    /** #EXP-2236: the latest ref search per picker; an older answer is dropped. */
+    private var codeRefAsk = 0
+    private var commitsRefAsk = 0
 
     private fun update(change: (RepoCodeState) -> RepoCodeState) {
         _state.value = change(_state.value)
@@ -153,6 +161,30 @@ class RepoCodeController(
                 s.copy(refsLoaded = true, refs = refs, stack = s.stack.ifEmpty { listOf(root) })
             }
             ensure(route())
+        }
+    }
+
+    /** #EXP-2236: the ref picker's `code-ref-search` {query}: blank = no
+     *  matches; else the server's matches (`repositories.refs {query}`),
+     *  only the latest answer kept. [commits] = the Commits tab's picker. */
+    private fun searchRefs(query: String, commits: Boolean) {
+        val asked = if (commits) ++commitsRefAsk else ++codeRefAsk
+        fun latest() = asked == (if (commits) commitsRefAsk else codeRefAsk)
+        fun store(matches: List<CodeRef>?) = update { s ->
+            if (commits) s.copy(commits = s.commits.copy(refMatches = matches)) else s.copy(refMatches = matches)
+        }
+        val q = query.trim()
+        if (q.isEmpty()) return store(null)
+        val account = accountId() ?: return
+        scope.launch {
+            val matches = try {
+                api.codeRefs(account, repositoryId, q).refs
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (latest()) fail(FailedAction("search", "the branches", trpcErrorMessage(t, "")))
+                return@launch
+            }
+            if (latest()) store(matches)
         }
     }
 
@@ -238,6 +270,7 @@ class RepoCodeController(
             phone = phone,
             now = now,
             refs = s.refs,
+            refMatches = s.refMatches,
             folder = if (tree) pick("folder", s.trees, key) else null,
             lastCommits = lastCommits,
             readme = if (tree) pick("readme", s.readmes, key) else null,
@@ -298,6 +331,7 @@ class RepoCodeController(
 
     /** The Commits tab at [ref] on [path] ('' = the whole ref), first page. */
     fun openCommits(ref: String, path: String) {
+        commitsRefAsk++
         update { it.copy(commits = RepoCommitsState(ref = ref, path = path)) }
         loadLog(ref, path, null)
     }
@@ -345,6 +379,7 @@ class RepoCodeController(
             phone = phone,
             utcOffsetMinutes = utcOffsetMinutes,
             refs = s.refs,
+            refMatches = c.refMatches,
             log = c.log,
             loadingMore = c.loadingMore,
             pending = pending,
@@ -369,6 +404,7 @@ class RepoCodeController(
                 update { it.copy(query = "") }
                 push(CodeView.Route("find", route.ref))
             }
+            CodeView.Events.REF_SEARCH -> searchRefs(payload.str("query") ?: context.str("query") ?: return null, commits = false)
             CodeView.Events.GOTO_SEARCH -> {
                 val query = payload.str("query") ?: context.str("query") ?: return null
                 update { it.copy(query = query) }
@@ -423,6 +459,7 @@ class RepoCodeController(
         val c = _state.value.commits
         when (name) {
             CodeView.Events.REF -> (payload.str("value") ?: context.str("value"))?.let { openCommits(it, c.path) }
+            CodeView.Events.REF_SEARCH -> searchRefs(payload.str("query") ?: context.str("query") ?: return null, commits = true)
             CodeView.Events.COMMIT -> {
                 val sha = context.str("sha") ?: return null
                 go(listOf(CodeView.Route("tree", sha)))
