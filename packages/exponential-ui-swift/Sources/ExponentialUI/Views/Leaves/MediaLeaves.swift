@@ -27,7 +27,9 @@ struct IconLeaf: View {
 
     var body: some View {
         let name = cx.props.str("name").isEmpty ? "ui-icon-placeholder" : cx.props.str("name")
-        let color = cx.props.str("tone").isEmpty ? cx.ink : (cx.tone(cx.props.str("tone")) ?? cx.ink)
+        // `color` (a `$color.<name>` token or the host's bound hex) wins over `tone`; unreadable = ignored.
+        let toned = cx.props.str("tone").isEmpty ? cx.ink : (cx.tone(cx.props.str("tone")) ?? cx.ink)
+        let color = cx.propColor(cx.props.str("color")) ?? toned
         ConceptIcon(name: name, size: max(1, min(cx.inner.width, cx.inner.height)), color: color, model: cx.model)
             .frame(width: cx.size.width, height: cx.size.height)
     }

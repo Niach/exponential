@@ -2820,6 +2820,11 @@
           "bindable": true,
           "description": "Colour tone instead of the current text colour."
         },
+        "color": {
+          "type": "color",
+          "bindable": true,
+          "description": "A literal colour (#rrggbb, e.g. a team's status colour) for the glyph; wins over tone."
+        },
         "label": {
           "type": "string",
           "description": "Accessibility label when the icon stands alone."

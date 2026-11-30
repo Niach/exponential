@@ -5,6 +5,8 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Icon `color`: the glyph paints in `LeafCx::prop_color` (a `$color.<name>` token of the theme, else the host's hex) over the tone's ink and a mark's own fill; unreadable = ignored.
+
 ## 0.22.0 (2026-11-29)
 
 - Markdown: a word wider than its box wraps instead of being clipped (#EXP-1962): prose breaks anywhere, like web's `overflow-wrap: anywhere`, so a long unbroken token (a base64 payload, a URL) no longer widens the leaf past its container; a block's min-content width is one em at most.

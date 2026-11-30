@@ -5,6 +5,8 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Icon `color`: `IconLeaf` paints the glyph in `LeafContext.propColor` over `cx.tone`, else the ink; unreadable = ignored.
+
 ## 0.22.0 (2026-11-29)
 
 - The A2UI 1.0 flag day (#VAPP-289), the `@` envelope keys (`@checks`, #AXC-19) and the vertical default of a ScrollArea without `direction` (#EXP-1939) come through the core.

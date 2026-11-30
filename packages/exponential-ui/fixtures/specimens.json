@@ -4358,6 +4358,63 @@
                 ]
               }
             ]
+          },
+          {
+            "id": "specimen_icon_case_9",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "start"
+            },
+            "children": [
+              {
+                "id": "specimen_icon_case_9_label",
+                "component": "Text",
+                "props": {
+                  "text": "color · over tone",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c9_status_glyphs",
+                "component": "Stack",
+                "props": {
+                  "direction": "horizontal",
+                  "gap": "md"
+                },
+                "children": [
+                  {
+                    "id": "c9_glyph_color",
+                    "component": "Icon",
+                    "props": {
+                      "name": "status-in-review",
+                      "color": "$color.info",
+                      "size": "lg"
+                    }
+                  },
+                  {
+                    "id": "c9_glyph_over_tone",
+                    "component": "Icon",
+                    "props": {
+                      "name": "status-in-review",
+                      "color": "$color.info",
+                      "tone": "danger",
+                      "size": "lg"
+                    }
+                  },
+                  {
+                    "id": "c9_glyph_tone",
+                    "component": "Icon",
+                    "props": {
+                      "name": "status-in-review",
+                      "tone": "danger",
+                      "size": "lg"
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ]
       }
