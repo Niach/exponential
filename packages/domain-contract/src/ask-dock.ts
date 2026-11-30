@@ -211,8 +211,10 @@ export function anchorSessionCards(
     failed?: boolean
     cardId?: string | null
   }[],
-  cards: readonly { id: string; kind: SessionCardKind; waiting?: boolean }[]
-): { anchors: Map<number, string[]>; unanchored: string[]; tail: string[] } {
+  cards: readonly { id: string; kind: SessionCardKind; waiting?: boolean }[],
+  /** #FEED-327: older transcript can still load above the feed. */
+  options: { older?: boolean } = {}
+): { anchors: Map<number, string[]>; unanchored: string[]; tail: string[]; held: string[] } {
   const calls = new Map<string, number[]>()
   const named = new Map<string, number>()
   for (const item of feed) {
@@ -229,6 +231,7 @@ export function anchorSessionCards(
   const anchors = new Map<number, string[]>()
   const unanchored: string[] = []
   const tail: string[] = []
+  const held: string[] = []
   const take = (row: string): number | undefined => {
     const skip = used.get(row) ?? 0
     const ids = calls.get(row) ?? []
@@ -239,8 +242,8 @@ export function anchorSessionCards(
   for (let i = cards.length - 1; i >= 0; i--) {
     const card = cards[i]!
     const call = named.get(card.id) ?? take(SESSION_CARD_CALLS[card.kind]) ?? take(SHOW_CARD_CALL)
-    if (call === undefined) (card.waiting === true ? tail : unanchored).unshift(card.id)
+    if (call === undefined) (card.waiting === true ? tail : options.older === true ? held : unanchored).unshift(card.id)
     else anchors.set(call, [card.id, ...(anchors.get(call) ?? [])])
   }
-  return { anchors, unanchored, tail }
+  return { anchors, unanchored, tail, held }
 }

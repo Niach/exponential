@@ -69,12 +69,18 @@ public enum SteerReplayStaging {
     /// The timer fallback for a replay that ends without a marker: commit once
     /// the stream has been quiet for `quiet`, and unconditionally at `max` so a
     /// stalled republish commits what it has (then appends) instead of holding
-    /// the buffer forever.
+    /// the buffer forever. #FEED-327: the replay answering this viewer's
+    /// `join` always ends with its marker, so neither timer commits it (a
+    /// partial commit swapped the painted tail for the replay's oldest rows).
     public static func shouldCommit(
         now: Date, lastFrameAt: Date, startedAt: Date,
-        quiet: TimeInterval, max: TimeInterval
+        quiet: TimeInterval, max: TimeInterval,
+        replay: SteerEnet.Replay = .republish
     ) -> Bool {
-        if now.timeIntervalSince(startedAt) >= max { return true }
-        return now.timeIntervalSince(lastFrameAt) >= quiet
+        if now.timeIntervalSince(startedAt) >= max {
+            return SteerEnet.replayCommits(replay: replay, trigger: .cap)
+        }
+        guard now.timeIntervalSince(lastFrameAt) >= quiet else { return false }
+        return SteerEnet.replayCommits(replay: replay, trigger: .quiet)
     }
 }

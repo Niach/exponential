@@ -87,4 +87,85 @@ final class SteerReplayStagingTests: XCTestCase {
             startedAt: t0, quiet: quiet, max: max
         ))
     }
+
+    // MARK: - #FEED-327 join replay commit
+
+    /// A viewer's visible feed driven by the staging rules over a frame and
+    /// clock script: `.frame(seq)` stages a replay row, `.wait(s)` advances
+    /// the clock (the watcher asks `shouldCommit` each 50 ms), `.marker` is
+    /// `activity_synced`. Returns the visible feed after every step.
+    private enum Step { case frame(Int), wait(TimeInterval), marker }
+
+    private func play(
+        painted: [Int], replay: SteerEnet.Replay, script: [Step]
+    ) -> [[Int]] {
+        var visible = painted
+        var staged: [Int]? = []
+        var now = t0
+        let started = t0
+        var lastFrame = t0
+        var seen: [[Int]] = []
+        func commit() {
+            if let rows = staged { visible = rows }
+            staged = nil
+        }
+        for step in script {
+            switch step {
+            case let .frame(seq):
+                if SteerReplayStaging.decide(staging: staged != nil, frame: .activity) == .stage {
+                    staged?.append(seq)
+                } else {
+                    visible.append(seq)
+                }
+                lastFrame = now
+            case let .wait(seconds):
+                let end = now.addingTimeInterval(seconds)
+                while now < end, staged != nil {
+                    now = now.addingTimeInterval(0.05)
+                    if SteerReplayStaging.shouldCommit(
+                        now: now, lastFrameAt: lastFrame, startedAt: started,
+                        quiet: quiet, max: max, replay: replay
+                    ) { commit() }
+                }
+                now = end
+            case .marker:
+                if SteerReplayStaging.decide(staging: staged != nil, frame: .activitySynced) == .commit { commit() }
+            }
+            seen.append(visible)
+        }
+        return seen
+    }
+
+    /// A 500-event replay (seq 1…500) over a painted stored tail (the newest
+    /// 200, seq 301…500), arriving in seq order with a slow link's pauses.
+    private var slowReplay: [Step] {
+        [.frame(1), .frame(2), .wait(0.6), .frame(3), .wait(3.2)]
+            + (4...500).map { .frame($0) } + [.marker]
+    }
+
+    func testAJoinReplayPausingPastQuietAndCapKeepsThePaintedTailUntilTheMarker() {
+        let painted = Array(301...500)
+        let seen = play(painted: painted, replay: .join, script: slowReplay)
+        for visible in seen.dropLast() { XCTAssertEqual(visible, painted) }
+        XCTAssertEqual(seen.last, Array(1...500))
+    }
+
+    // Before #FEED-327 every replay was a republish: the same slow join
+    // committed its OLDEST rows over the painted tail at the quiet gap (the
+    // jump to old plan cards), then appended the rest.
+    func testARepublishStillCommitsAtTheQuietGap() {
+        let seen = play(painted: Array(301...500), replay: .republish, script: slowReplay)
+        XCTAssertEqual(seen[2], [1, 2])
+        XCTAssertEqual(seen.last, Array(1...500))
+    }
+
+    func testAJoinReplayNeverCommitsOnTheTimersAlone() {
+        let late = t0.addingTimeInterval(10)
+        XCTAssertFalse(SteerReplayStaging.shouldCommit(
+            now: late, lastFrameAt: t0, startedAt: t0, quiet: quiet, max: max, replay: .join
+        ))
+        XCTAssertTrue(SteerReplayStaging.shouldCommit(
+            now: late, lastFrameAt: t0, startedAt: t0, quiet: quiet, max: max, replay: .republish
+        ))
+    }
 }
