@@ -24,9 +24,15 @@
 //!   froze the rest of the transcript. It lives in a SIDECAR
 //!   (`<sessionId>.diff.json`, overwritten in place, never appended); the
 //!   `.jsonl` keeps a marker line so the wire sequence stays the line index.
-//! - A file stops growing at [`JOURNAL_FILE_CAP`] (one visible notice on the
-//!   run, then silence): a runaway run must never fill the disk, and the head
-//!   of a transcript is the part worth keeping.
+//! - A file never grows past [`JOURNAL_FILE_CAP`]: a runaway run must never
+//!   fill the disk. #FEED-335: reaching it TRIMS the file ([`trim_journal`]):
+//!   the oldest lines go blank (each keeps its line, so the wire sequence
+//!   stays the line index), the newest [`JOURNAL_TRIM_KEEP`] bytes and the
+//!   latest of each state slot stay. It used to STOP the file instead, and a
+//!   persistent session (an agent's conversation, alive for weeks) replayed
+//!   to every viewer of its idle row frozen at the day the cap hit. Only a
+//!   file a trim cannot shrink (or a failed trim) stops, with one visible
+//!   notice on the run.
 //! - Files are kept FOREVER by default (EXP-886). The per-device "Keep
 //!   session history" setting (`coding::session_retention`) is the only
 //!   thing that removes them: [`prune_session_history`] applies it at
@@ -47,6 +53,14 @@ use crate::frames::{ActivityEvent, ClientFrame};
 /// journal's own budget is 4 MiB) and small enough that a thousand of them
 /// cannot surprise a laptop.
 pub const JOURNAL_FILE_CAP: u64 = 16 * 1024 * 1024;
+
+/// #FEED-335: what a trim at [`JOURNAL_FILE_CAP`] keeps of the newest lines.
+pub const JOURNAL_TRIM_KEEP: u64 = JOURNAL_FILE_CAP / 2;
+
+/// #FEED-335: a trimmed file still this large (blank lines alone: millions
+/// of events) gained too little; the file stops instead of trimming on every
+/// append.
+const JOURNAL_TRIM_FLOOR: u64 = JOURNAL_FILE_CAP / 4 * 3;
 
 /// EXP-906: the row the publisher puts on the wire (and in its in-memory
 /// journal) the moment the file stops recording — a person reading the run
@@ -159,7 +173,7 @@ impl JournalWriter {
         // stopped at, which is this file's line count. Counting newlines over
         // a capped-at-16 MiB file is a millisecond, once per publisher start.
         let lines = if written == 0 { 0 } else { count_lines(&path) };
-        Some(Self {
+        let mut writer = Self {
             path,
             sidecar,
             file: BufWriter::new(file),
@@ -168,7 +182,13 @@ impl JournalWriter {
             workflow_writes: Vec::new(),
             stopped: false,
             cap_notice: false,
-        })
+        };
+        // #FEED-335: a file an older build stopped at the cap is trimmed
+        // now, so the run records again (and a viewer reads its newest turns).
+        if writer.written >= JOURNAL_FILE_CAP {
+            writer.trim();
+        }
+        Some(writer)
     }
 
     /// Append one already-redacted event. Best-effort by design: a full disk
@@ -194,7 +214,9 @@ impl JournalWriter {
         if !self.record_workflow(event, now) {
             return;
         }
-        if self.written >= JOURNAL_FILE_CAP {
+        // #FEED-335: the cap trims the oldest lines; only a file the trim
+        // cannot shrink stops.
+        if self.written >= JOURNAL_FILE_CAP && !self.trim() {
             log::warn!(
                 "steer history: {} reached {JOURNAL_FILE_CAP} bytes — no longer recording",
                 self.path.display()
@@ -225,6 +247,44 @@ impl JournalWriter {
         }
         self.written += line.len() as u64;
         self.lines += 1;
+    }
+
+    /// #FEED-335: rewrite the file through [`trim_journal`] (beside, then
+    /// renamed over it) and append to the trimmed one. `false` = it could
+    /// not be trimmed, or not enough: the caller stops the file.
+    fn trim(&mut self) -> bool {
+        if self.file.flush().is_err() {
+            return false;
+        }
+        let Ok(bytes) = fs::read(&self.path) else {
+            return false;
+        };
+        let trimmed = trim_journal(&bytes, JOURNAL_TRIM_KEEP);
+        if trimmed.len() as u64 >= JOURNAL_TRIM_FLOOR {
+            return false;
+        }
+        let tmp = self.path.with_extension("jsonl.tmp");
+        let reopened = fs::write(&tmp, &trimmed)
+            .and_then(|()| fs::rename(&tmp, &self.path))
+            .and_then(|()| OpenOptions::new().append(true).open(&self.path));
+        match reopened {
+            Ok(file) => {
+                log::info!(
+                    "steer history: {} trimmed from {} to {} bytes",
+                    self.path.display(),
+                    bytes.len(),
+                    trimmed.len()
+                );
+                self.file = BufWriter::new(file);
+                self.written = trimmed.len() as u64;
+                true
+            }
+            Err(err) => {
+                log::warn!("steer history: trimming {} failed: {err}", self.path.display());
+                let _ = fs::remove_file(&tmp);
+                false
+            }
+        }
     }
 
     /// EXP-906: overwrite the sidecar with this snapshot, atomically (write
@@ -294,6 +354,37 @@ impl JournalWriter {
     pub fn lines(&self) -> u64 {
         self.lines
     }
+}
+
+/// #FEED-335: a journal file's bytes with its OLDEST lines blanked: every
+/// line keeps its place (an empty line, which every reader skips), so a
+/// line's index stays its wire seq; the newest lines that fit in `keep`
+/// bytes stay whole, and so does the latest line of each latest-wins state
+/// slot among the blanked ones (a viewer's config, usage and turn slots
+/// must not go with them).
+pub fn trim_journal(bytes: &[u8], keep: u64) -> Vec<u8> {
+    let lines: Vec<&[u8]> = bytes.split_inclusive(|byte| *byte == b'\n').collect();
+    let mut kept = 0u64;
+    let mut cut = lines.len();
+    while cut > 0 && kept + lines[cut - 1].len() as u64 <= keep {
+        cut -= 1;
+        kept += lines[cut].len() as u64;
+    }
+    let mut slots: [Option<usize>; SLOT_COUNT] = [None; SLOT_COUNT];
+    for (index, line) in lines[..cut].iter().enumerate() {
+        if let Some(slot) = serde_json::from_slice::<ActivityEvent>(line).ok().as_ref().and_then(slot_of) {
+            slots[slot] = Some(index);
+        }
+    }
+    let mut out = Vec::with_capacity(kept as usize + cut);
+    for (index, line) in lines.iter().enumerate() {
+        if index >= cut || slots.contains(&Some(index)) {
+            out.extend_from_slice(line);
+        } else {
+            out.push(b'\n');
+        }
+    }
+    out
 }
 
 /// Newlines in `path`, or 0 when it cannot be read.
@@ -1653,6 +1744,64 @@ mod tests {
 
         let events = read_journal(&dir, "sess-1").unwrap();
         assert_eq!(events, vec![ActivityEvent::diff("after the cap")]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// #FEED-335: the trim blanks the OLDEST lines in place (each keeps its
+    /// line, so every kept event keeps its seq), keeps the newest that fit
+    /// and the latest line of a state slot that sat among the blanked ones.
+    #[test]
+    fn a_trim_blanks_the_oldest_lines_and_keeps_seqs_and_slots() {
+        let line = |event: &ActivityEvent| format!("{}\n", serde_json::to_string(event).unwrap());
+        let turn = ActivityEvent::turn(crate::frames::TurnState::Started);
+        let mut bytes = line(&turn);
+        for i in 0..10 {
+            bytes.push_str(&line(&ActivityEvent::narration(&format!("row {i}"))));
+        }
+        let keep = (line(&ActivityEvent::narration("row 9")).len() * 3) as u64;
+        let trimmed = trim_journal(bytes.as_bytes(), keep);
+        assert_eq!(trimmed.iter().filter(|b| **b == b'\n').count(), 11, "every line keeps its place");
+
+        let dir = temp_dir("trim");
+        let path = journal_path(&dir, "sess-1").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, &trimmed).unwrap();
+        let events = read_journal_seq(&dir, "sess-1").unwrap();
+        assert_eq!(
+            events,
+            vec![
+                (8, ActivityEvent::narration("row 7")),
+                (9, ActivityEvent::narration("row 8")),
+                (10, ActivityEvent::narration("row 9")),
+                (0, turn),
+            ]
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// #FEED-335: Bro's conversation ran for a month; its file hit the cap
+    /// on day two and every viewer of the idle row replayed day two. A file
+    /// at the cap (an older build's, stopped) is trimmed on open and records
+    /// again, its newest turns readable, the seq still the line index.
+    #[test]
+    fn a_capped_file_is_trimmed_and_records_its_newest_turns() {
+        let dir = temp_dir("trim-open");
+        let path = journal_path(&dir, "sess-1").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let row = format!("{}\n", serde_json::to_string(&ActivityEvent::narration(&"x".repeat(1000))).unwrap());
+        let count = JOURNAL_FILE_CAP as usize / row.len() + 1;
+        fs::write(&path, row.repeat(count)).unwrap();
+
+        let mut writer = JournalWriter::open(&dir, "sess-1").unwrap();
+        // The newest half, plus one byte per blanked line.
+        assert!(writer.bytes() <= JOURNAL_TRIM_KEEP + count as u64, "trimmed on open: {} bytes", writer.bytes());
+        assert_eq!(writer.lines(), count as u64, "the line count (the next seq) is unchanged");
+        writer.append(&ActivityEvent::narration("today"));
+        assert!(!writer.take_cap_notice(), "a trim is no stop");
+        drop(writer);
+
+        let events = read_journal_seq(&dir, "sess-1").unwrap();
+        assert_eq!(events.last(), Some(&(count as u64, ActivityEvent::narration("today"))));
         let _ = fs::remove_dir_all(&dir);
     }
 
