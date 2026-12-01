@@ -434,8 +434,9 @@ fun IssueFace(
     // Probed image sizes for the description + comment images (REV2-79).
     val attachmentDims by viewModel.attachmentDims.collectAsStateWithLifecycle()
 
-    // #EXP-1674: THE opener for a body's links (`~/x`, in-app routes).
-    val appLinkHandler = rememberAppLinkHandler()
+    // #EXP-1674: THE opener for a body's links (`~/x`, in-app routes);
+    // #EXP-2271: `~/x` = the issue's own team (app-link.json).
+    val appLinkHandler = rememberAppLinkHandler(teamId = state.board?.teamId)
     // #VAPP-258: a press on a body's picture opens THE picture viewer.
     var markdownPicture by remember { mutableStateOf<String?>(null) }
     markdownPicture?.let { src ->

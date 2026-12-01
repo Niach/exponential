@@ -636,10 +636,10 @@ private final class TextMeasurer {
 
 // MARK: - Link taps (EXP-1188)
 
-/// A read-only render's link-tap override: given the tapped `.link` URL,
-/// return what to run INSTEAD of UIKit's default open, or nil to keep the
-/// default. `LinkOpener.surfaceHandler`, set by `MainNavigator` for every
-/// read-only render and by `AgentMarkdownText` with its surface's team; nil
+/// A render's link-tap override: given the tapped `.link` URL, return what
+/// to run INSTEAD of UIKit's default open, or nil to keep the default.
+/// `LinkOpener.surfaceHandler`, set by `MainNavigator` for every render, by
+/// the issue page and `AgentMarkdownText` with their surface's team; nil
 /// outside the app shell.
 typealias MarkdownLinkHandler = (URL) -> (() -> Void)?
 
@@ -777,7 +777,9 @@ struct BlockTextEditor: UIViewRepresentable {
         coord.flattensPastedNewlines = flattensPastedNewlines
         coord.onReturn = onReturn
         coord.onDeleteTable = onDeleteTable
-        coord.onLinkTap = isReadOnly ? context.environment.markdownLinkHandler : nil
+        // #EXP-2271: an editable body (a description) opens its links the
+        // same way as a read-only one, never Safari.
+        coord.onLinkTap = context.environment.markdownLinkHandler
         coord.appliedRevision = revision
 
         tv.onDeleteBackwardAtStart = { [weak coord] in coord?.handleDeleteBackwardAtStart() }
@@ -855,7 +857,7 @@ struct BlockTextEditor: UIViewRepresentable {
         coord.flattensPastedNewlines = flattensPastedNewlines
         coord.onReturn = onReturn
         coord.onDeleteTable = onDeleteTable
-        coord.onLinkTap = isReadOnly ? context.environment.markdownLinkHandler : nil
+        coord.onLinkTap = context.environment.markdownLinkHandler
         tv.onDeleteBackwardAtStart = { [weak coord] in coord?.handleDeleteBackwardAtStart() }
         tv.onPasteImage = { [weak coord] image in coord?.onPasteImage?(image) }
         tv.onIssueRefTap = onIssueRefTap
@@ -1045,15 +1047,16 @@ struct BlockTextEditor: UIViewRepresentable {
 
         // MARK: UITextViewDelegate
 
-        /// EXP-1188 — a read-only render's link tap asks the host first: a
-        /// link into this instance opens in-app, a placeholder link does
-        /// nothing, anything else keeps UIKit's own open.
+        /// EXP-1188 — a link tap asks the host first: a link into this
+        /// instance opens in-app, a placeholder link does nothing, anything
+        /// else keeps UIKit's own open. #EXP-2271: editable bodies too (UIKit
+        /// opens a link in a text view that is not being edited).
         func textView(
             _ textView: UITextView,
             primaryActionFor textItem: UITextItem,
             defaultAction: UIAction
         ) -> UIAction? {
-            guard !textView.isEditable, let onLinkTap,
+            guard let onLinkTap,
                   case let .link(url) = textItem.content,
                   let replacement = onLinkTap(url) else { return defaultAction }
             return UIAction(title: defaultAction.title, image: defaultAction.image) { _ in

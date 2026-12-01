@@ -50,9 +50,9 @@ class AppLinkHandler(
 )
 
 /**
- * Provided by the agent surfaces only (the session screen, the chat screen);
- * null (the default) keeps every markdown link a plain browser link, as issue
- * descriptions and comments have always rendered.
+ * Provided by every surface with markdown bodies (the issue page, the session
+ * and chat screens); null (the default) keeps every markdown link a plain
+ * browser link. #EXP-2271: the issue page's editable description reads it too.
  */
 val LocalAppLinks = compositionLocalOf<AppLinkHandler?> { null }
 
