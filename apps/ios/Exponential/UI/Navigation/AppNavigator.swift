@@ -68,7 +68,10 @@ enum AppRoute: Hashable {
         boardId: String?,
         statusId: String? = nil,
         parentId: String? = nil,
-        chatId: String? = nil
+        chatId: String? = nil,
+        /// #EXP-2275: `boardId` is THE resolver's default (not the board on
+        /// screen): a fresh draft's live cues may move it.
+        resolved: Bool = false
     )
     /// EXP-1291: ONE session's raw work (`AgentSessionScreen` → today's
     /// steer view) — a session card's tap, a blocked-session push. A pushed
@@ -1127,10 +1130,10 @@ struct MainNavigator: View {
     /// page's scope pill moves it. #EXP-2267: no default at all = boardId
     /// nil, the page opens on "Choose board" with Create disabled (never the
     /// first board); nil = the viewer has no board.
-    private var composeTarget: (accountId: String, boardId: String?)? {
+    private var composeTarget: (accountId: String, boardId: String?, resolved: Bool)? {
         guard let accountId = deps.auth.activeAccountId else { return nil }
-        if case let .board(boardAccount, id)? = path.last { return (boardAccount, id) }
-        if isSplit, case let .board(id) = sidebar { return (accountId, id) }
+        if case let .board(boardAccount, id)? = path.last { return (boardAccount, id, false) }
+        if isSplit, case let .board(id) = sidebar { return (accountId, id, false) }
         let boards = teamState.boards
         let recents = ScopeRecents.read(accountId: accountId, surface: .issue) { id in
             boards.first { $0.id == id }?.teamId
@@ -1141,7 +1144,7 @@ struct MainNavigator: View {
         }) ?? [:]
         let world = ScopeWorld.world(teams: teamState.teams, boards: boards, activity: activity)
         guard teamState.firstBoard != nil else { return nil }
-        return (accountId, ScopePicker.resolveDefault(world: world, mode: .teamBoard, recents: recents).boardId)
+        return (accountId, ScopePicker.resolveDefault(world: world, mode: .teamBoard, recents: recents).boardId, true)
     }
 
     /// EXP-1212: every navigator-level path change runs through here. A New
@@ -1151,10 +1154,10 @@ struct MainNavigator: View {
     /// link left pending on the bus is cleared). The page's OWN exits
     /// (`onCreated`, `onClose`) never come through here.
     private func navigate(_ change: @escaping () -> Void, dropped: @escaping () -> Void = {}) {
-        if case let .issueDraft(_, draftId, _, _, _, _)? = path.last {
+        if case let .issueDraft(_, draftId, _, _, _, _, _)? = path.last {
             let held = IssueDraftLeaveGuard.Held(
                 proceed: {
-                    if case let .issueDraft(_, top, _, _, _, _)? = path.last, top == draftId {
+                    if case let .issueDraft(_, top, _, _, _, _, _)? = path.last, top == draftId {
                         path.removeLast()
                     }
                     change()
@@ -1373,7 +1376,8 @@ extension MainNavigator {
                 path.append(.issueDraft(
                     accountId: target.accountId,
                     draftId: UUID().uuidString.lowercased(),
-                    boardId: target.boardId
+                    boardId: target.boardId,
+                    resolved: target.resolved
                 ))
             }
         }
@@ -1529,13 +1533,14 @@ extension MainNavigator {
             IssueScreen(issueId: id, focusCommentId: commentId)
                 .id(id)
                 .environment(\.accountId, accountId)
-        case let .issueDraft(accountId, draftId, boardId, statusId, parentId, chatId):
+        case let .issueDraft(accountId, draftId, boardId, statusId, parentId, chatId, resolved):
             IssueDraftPageView(
                 draftId: draftId,
                 boardId: boardId,
                 statusId: statusId,
                 parentId: parentId,
                 chatId: chatId,
+                resolved: resolved,
                 onCreated: { createdId in
                     if let chatId {
                         // EXP-1284 (T11/T-N7): filed INTO a chat = back on
@@ -1547,7 +1552,7 @@ extension MainNavigator {
                 },
                 onClose: {
                     // Only THIS page: a link may have pushed over it.
-                    if case let .issueDraft(_, top, _, _, _, _)? = path.last, top == draftId {
+                    if case let .issueDraft(_, top, _, _, _, _, _)? = path.last, top == draftId {
                         path.removeLast()
                     }
                 }
@@ -1793,7 +1798,8 @@ extension MainNavigator {
             launch(.issueDraft(
                 accountId: board.accountId,
                 draftId: UUID().uuidString.lowercased(),
-                boardId: board.boardId
+                boardId: board.boardId,
+                resolved: board.resolved
             ))
         case .shortcut(.newChat):
             bus.pendingComposerFocus = true

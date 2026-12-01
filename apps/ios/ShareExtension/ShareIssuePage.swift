@@ -14,7 +14,9 @@ import UIKit
 /// (cues: the shared link, an #IDENT in the text; else the account's share
 /// recents); none = `Choose board` and the submit stays disabled. The
 /// extension links no ExpUI picker: the sheet is its own Form list in the
-/// picker's shape (search, Suggested, a section per team).
+/// picker's shape (search, Suggested, a section per team). #EXP-2275 (LIVE
+/// CUES): the title and description are read again on every change; a cue
+/// moves the board until a hand pick, and the Create in values flash.
 struct ShareComposeView: View {
     let scope: ShareScope
     let payload: SharedPayload
@@ -32,6 +34,10 @@ struct ShareComposeView: View {
     @State private var pickerOpen = false
     @State private var submitting = false
     @State private var error: String?
+    /// What shows while the cues change, and whether the viewer picked.
+    @State private var live: ScopePicker.LiveScope
+    @State private var handPicked = false
+    @State private var flashing = false
 
     private let resolved: ScopePicker.Default
 
@@ -57,6 +63,7 @@ struct ShareComposeView: View {
             recents: scope.recents
         )
         self.resolved = resolved
+        _live = State(initialValue: ScopePicker.LiveScope(scope: resolved))
         _value = State(initialValue: ScopePicker.Value(teamId: resolved.teamId, boardId: resolved.boardId))
         _title = State(initialValue: payload.title)
         _descriptionText = State(initialValue: payload.descriptionText)
@@ -66,8 +73,36 @@ struct ShareComposeView: View {
 
     /// The reason shows while the pick is still the default.
     private var hint: String? {
-        guard let reason = resolved.reason, resolved.boardId == value.boardId else { return nil }
+        guard !handPicked, let shown = live.scope, let reason = shown.reason, shown.boardId == value.boardId else { return nil }
         return ScopePicker.reasonHints[reason] ?? nil
+    }
+
+    private var cueText: String { "\(title)\n\(descriptionText)\n\(payload.url ?? "")" }
+
+    private var cueKey: String {
+        let cues = ScopePicker.textCues(cueText)
+        return "\(cues.issueRefs)|\(cues.url ?? "")"
+    }
+
+    private func pickByHand(_ picked: ScopePicker.Value) {
+        handPicked = true
+        value = picked
+    }
+
+    /// The cues of right now resolve again (`follow`).
+    private func followCues() async {
+        let cues = ScopePicker.textCues(cueText)
+        let fresh = cues.issueRefs.isEmpty && cues.url == nil ? resolved : ScopePicker.resolveDefault(
+            world: scope.world,
+            mode: .teamBoard,
+            cues: ScopePicker.Cues(issueRefs: cues.issueRefs, url: cues.url),
+            recents: scope.recents
+        )
+        let held = handPicked || submitting
+        live.update(opened: resolved, fresh: fresh, picked: held)
+        if !held, let shown = live.scope, shown.boardId != value.boardId, shown.boardId != nil {
+            value = ScopePicker.Value(teamId: shown.teamId, boardId: shown.boardId)
+        }
     }
 
     var body: some View {
@@ -75,12 +110,19 @@ struct ShareComposeView: View {
             .navigationTitle(ShareTargets.Copy.newIssue)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $pickerOpen) {
-                ShareScopeSheet(scope: scope, resolved: resolved, value: value, hint: hint) { picked in
-                    value = picked
+                ShareScopeSheet(scope: scope, resolved: live.scope ?? resolved, value: value, hint: hint) { picked in
+                    pickByHand(picked)
                     pickerOpen = false
                 }
                 .presentationDetents([.medium, .large])
                 .preferredColorScheme(.dark)
+            }
+            .task(id: cueKey) { await followCues() }
+            .task(id: live.flash) {
+                guard live.flash > 0 else { return }
+                withAnimation(.easeOut(duration: 0.2)) { flashing = true }
+                try? await Task.sleep(for: .milliseconds(ScopePicker.flashMs))
+                withAnimation(.easeOut(duration: 0.4)) { flashing = false }
             }
             .task {
                 guard openPicker else { return }
@@ -170,7 +212,11 @@ struct ShareComposeView: View {
                 Text(label).foregroundStyle(.white)
                 Spacer(minLength: 8)
                 Text(value)
-                    .foregroundStyle(.white.opacity(board == nil ? TextOpacity.tertiary : TextOpacity.secondary))
+                    // #EXP-2275: a cue moved the pick: the values flash.
+                    .foregroundStyle(
+                        flashing ? DesignTokens.Palette.primary
+                            : .white.opacity(board == nil ? TextOpacity.tertiary : TextOpacity.secondary)
+                    )
                     .lineLimit(1)
                 AppIcon(AppIcons.uiChevronRight, size: 12)
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
@@ -185,7 +231,7 @@ struct ShareComposeView: View {
     /// The share surface's Suggested section (scope-picker.json): the cue's
     /// destination and the recents, at most `recentChips`.
     private var recentChips: [ScopePicker.Option] {
-        let suggested = ScopePicker.options(world: scope.world, mode: .teamBoard, recents: scope.recents, resolved: resolved)
+        let suggested = ScopePicker.options(world: scope.world, mode: .teamBoard, recents: scope.recents, resolved: live.scope ?? resolved)
             .first { $0.id == "suggested" }?.options ?? []
         return Array(suggested.prefix(ShareTargets.IssuePage.recentChips))
     }
@@ -193,7 +239,7 @@ struct ShareComposeView: View {
     private func chip(_ option: ScopePicker.Option) -> some View {
         let selected = option.board == value.boardId
         return Button {
-            value = ScopePicker.Value(teamId: option.team, boardId: option.board)
+            pickByHand(ScopePicker.Value(teamId: option.team, boardId: option.board))
         } label: {
             HStack(spacing: 6) {
                 if let board = option.board.flatMap({ id in scope.boards.first { $0.id == id } }) {

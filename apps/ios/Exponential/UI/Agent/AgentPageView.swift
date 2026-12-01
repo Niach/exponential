@@ -42,6 +42,11 @@ struct AgentPageView: View {
     /// #EXP-2263: the chat surface's recents and resolved default.
     @State private var chatRecents: [ScopePicker.Entry] = []
     @State private var scopeDefault: ScopePicker.Default?
+    /// #EXP-2275 (scope-picker.json LIVE CUES): what the pill shows while
+    /// the draft's cues (an #IDENT or issue link, a GitHub link, the picked
+    /// device's or repository's repo) change; nil = `scopeDefault`.
+    @State private var liveScope = ScopePicker.LiveScope()
+    @State private var scopeFlashUntil: Date?
     /// EXP-1196: the not-ready row's Sign in pill → the remote sign-in.
     @State private var loginTarget: AgentLoginTarget?
     /// EXP-1196: the not-ready row's Update while `agent_update` is out.
@@ -63,8 +68,68 @@ struct AgentPageView: View {
     private var plainTeamIds: [String] {
         let ids = teamState.orderedTeams.map(\.id)
         if let picked = ids.first(where: { plainPick?.contains($0) == true }) { return [picked] }
-        if let teamId = scopeDefault?.teamId, ids.contains(teamId) { return [teamId] }
+        if let teamId = (liveScope.scope ?? scopeDefault)?.teamId, ids.contains(teamId) { return [teamId] }
         return []
+    }
+
+    /// A hand pick, a picked subject or a send in flight holds the pick.
+    private var scopeHeld: Bool {
+        guard let composer else { return true }
+        return plainPick != nil || !composer.checked.isEmpty || composer.promptId != nil || composer.isStartInFlight
+    }
+
+    /// What the cues read: the draft's, the hand-picked device and repo.
+    private var chatCueKey: String {
+        // Only a plain chat's: an agent picked on the agent row has no cues.
+        guard crossTeam, let composer, composer.agentId == nil else { return "" }
+        let cues = ScopePicker.textCues(composer.draftText)
+        return [
+            cues.issueRefs.joined(separator: ","), cues.url ?? "", composer.repoPick ?? "", composer.deviceId ?? "",
+            "\(scopeHeld)", scopeDefault.map { "\($0.teamId ?? ""):\($0.reason ?? "")" } ?? "",
+        ].joined(separator: "|")
+    }
+
+    /// #EXP-2275: resolve again over the cues of right now; `follow` says
+    /// what the pill shows and whether it flashes.
+    private func followChatCues() async {
+        guard crossTeam, let composer else { return }
+        let opened = scopeDefault
+        let cues = ScopePicker.textCues(composer.draftText)
+        let repoPick = composer.repoPick
+        let deviceId = composer.deviceId
+        var fresh = opened
+        if composer.agentId == nil, !cues.issueRefs.isEmpty || cues.url != nil || repoPick != nil || deviceId != nil {
+            let me = deps.auth.userId
+            let read = try? await deps.db.pool(forAccountId: accountId).read { db in
+                (
+                    try ScopeWorld.activity(db, userId: me),
+                    try RepositoryEntity.fetchAll(db),
+                    try ScopeWorld.issues(db, identifiers: cues.issueRefs),
+                    try deviceId.map { try ScopeWorld.deviceRepositories(db, deviceId: $0) } ?? []
+                )
+            }
+            if let (activity, repositories, issues, deviceRepositories) = read {
+                let world = ScopeWorld.world(
+                    teams: teamState.teams, boards: teamState.boards, repositories: repositories,
+                    activity: activity, issues: issues
+                )
+                let repository = ScopePicker.repositoryCue(
+                    picked: repoPick, deviceRepositories: deviceRepositories, repositories: world.repositories
+                )
+                fresh = ScopePicker.resolveDefault(
+                    world: world, mode: .team,
+                    cues: ScopePicker.Cues(issueRefs: cues.issueRefs, repositoryId: repository, url: cues.url),
+                    recents: chatRecents
+                )
+            }
+        }
+        guard !Task.isCancelled else { return }
+        if liveScope.update(opened: opened, fresh: fresh, picked: scopeHeld) {
+            scopeFlashUntil = Date().addingTimeInterval(Double(ScopePicker.flashMs) / 1000)
+        }
+        self.composer?.scopeDefault = liveScope.scope ?? opened
+        self.composer?.scopeFlash = liveScope.flash
+        self.composer?.scopeFlashUntil = scopeFlashUntil
     }
 
     /// The chat surface's recents and the default resolved from them, the
@@ -232,6 +297,7 @@ struct AgentPageView: View {
         .task(id: "\(accountId)/\(teamState.teams.map(\.id))") {
             if crossTeam { await resolveScope() }
         }
+        .task(id: chatCueKey) { await followChatCues() }
         .onChange(of: composerTeamId) { _, teamId in
             devicesModel?.teamId = teamId
             rebindComposer(to: teamId)
@@ -405,12 +471,22 @@ struct AgentPageView: View {
         guard let devicesModel, let composer, composer.teamId != teamId,
               !composer.isStartInFlight else { return }
         composer.release()
-        if composer.isPristine {
+        // #EXP-2275: a cue moved the team: the device and repo picks that
+        // may have said so stay with the draft (and its caret).
+        let cue = plainPick == nil && liveScope.scope?.reason?.hasPrefix("cue:") == true
+        if composer.isPristine && !cue {
             self.composer = makeComposer(devicesModel: devicesModel, seed: seed)
         } else {
             let next = makeComposer(devicesModel: devicesModel, seed: .empty)
-            next.carryDraft(from: composer)
+            next.carryDraft(from: composer, keepPicks: cue)
             self.composer = next
+            // The new field takes over the keyboard the old one had.
+            if cue, composer.draftEditor.isEditing {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(150))
+                    next.draftEditor.focusEnd()
+                }
+            }
         }
     }
 
@@ -428,7 +504,9 @@ struct AgentPageView: View {
         model.crossTeam = crossTeam
         model.plainPicked = plainTeamIds
         model.chatRecents = chatRecents
-        model.scopeDefault = scopeDefault
+        model.scopeDefault = liveScope.scope ?? scopeDefault
+        model.scopeFlash = liveScope.flash
+        model.scopeFlashUntil = scopeFlashUntil
         model.onPlainPick = { plainPick = $0 }
         model.reconcileDevice()
         Task { await model.load() }
