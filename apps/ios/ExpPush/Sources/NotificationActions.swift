@@ -31,6 +31,7 @@ public enum NotificationActions {
         public static let custom = "custom"
         public static let planQuestions = "planQuestions"
         public static let sealed = "sealed"
+        public static let questionId = "questionId"
     }
 
     public static let maxOptionButtons = 3
@@ -115,6 +116,12 @@ public enum NotificationActions {
                 let questions = opened.map { $0.contains(planQuestionsMark) }
                     ?? ((Double(data[DataKeys.planQuestions] ?? "0") ?? 0) > 0)
                 let changes = Action(id: requestChanges, kind: .text, title: Copy.requestChanges)
+                // #EXP-2292: one single-pick question: its options answer and approve.
+                let options = opened == nil && !(data[DataKeys.questionId] ?? "").isEmpty
+                    ? parseOptions(data[DataKeys.options]) : []
+                if !options.isEmpty && options.count <= maxOptionButtons - 1 {
+                    return options.enumerated().map { Action(id: "\(optionPrefix)\($0.offset)", kind: .button, title: $0.element) } + [changes]
+                }
                 return questions ? [changes, openAction] : [Action(id: approve, kind: .button, title: Copy.approve), changes, openAction]
             }
             let ask = opened.map(askTextOptions)
@@ -126,7 +133,8 @@ public enum NotificationActions {
             let actions = ask.custom ? buttons + [Action(id: answer, kind: .text, title: Copy.answer)] : buttons
             return actions.isEmpty ? [openAction] : actions
         }
-        if let sessionId = data["sessionId"], !sessionId.isEmpty {
+        // #EXP-2292: only needs-you pushes answer; a blocked session takes a reply.
+        if data["type"] == "session_blocked", let sessionId = data["sessionId"], !sessionId.isEmpty {
             return sealed && !keyHeld ? [] : [Action(id: reply, kind: .text, title: Copy.reply)]
         }
         return []

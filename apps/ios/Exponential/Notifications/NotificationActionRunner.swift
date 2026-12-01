@@ -127,9 +127,18 @@ final class NotificationActionRunner: Sendable {
         default:
             guard tap.actionId.hasPrefix(NotificationActions.optionPrefix),
                   let label = tap.optionLabels[tap.actionId] ?? optionLabel(tap) else { return false }
-            try await sessionsApi.answer(
-                accountId: accountId, messageId: messageId, answer: label, answers: .question([label]), sealedOnly: sealed
-            )
+            if tap.data[NotificationActions.DataKeys.cardKind] == "plan",
+               let questionId = tap.data[NotificationActions.DataKeys.questionId], !questionId.isEmpty {
+                // #EXP-2292: a paged plan's one question: the option answers and approves.
+                try await sessionsApi.answer(
+                    accountId: accountId, messageId: messageId, decision: .approved,
+                    answers: .plan([questionId: [label]]), sealedOnly: sealed
+                )
+            } else {
+                try await sessionsApi.answer(
+                    accountId: accountId, messageId: messageId, answer: label, answers: .question([label]), sealedOnly: sealed
+                )
+            }
         }
         return true
     }

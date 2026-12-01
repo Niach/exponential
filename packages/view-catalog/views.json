@@ -9428,7 +9428,7 @@
       "id": "os-notification-actions",
       "group": "coding",
       "title": "Notification actions",
-      "blurb": "Answer from the notification (#EXP-1641, notification-actions.json): a question, a plan and a chat push with their actions in the fixture's order and copy. Android adds the chat's Reply open as RemoteInput. OS-drawn, not an Exponential UI primitive.",
+      "blurb": "Answer from the notification (#EXP-1641, notification-actions.json): a question, a plan and a blocked session's push (#EXP-2292: needs-you pushes only) with their actions in the fixture's order and copy. Android adds the blocked session's Reply open as RemoteInput. OS-drawn, not an Exponential UI primitive.",
       "order": 86,
       "ios": {
         "shot": "sg_os-notification-actions",

@@ -66,6 +66,11 @@ export function notificationActions(input: {
     if (kind === `plan`) {
       const questions = opened !== null ? opened.includes(PLAN_QUESTIONS) : Number(data[keys.planQuestions] ?? `0`) > 0
       const changes = text(`request-changes`, fixture.copy.requestChanges)
+      // #EXP-2292: one single-pick question: its options answer and approve.
+      const options = opened === null && data[keys.questionId] ? parseOptions(data[keys.options]) : []
+      if (options.length > 0 && options.length <= fixture.maxOptionButtons - 1) {
+        return [...options.map((option, i) => button(`option:${i}`, option)), changes]
+      }
       return questions ? [changes, open] : [button(`approve`, fixture.copy.approve), changes, open]
     }
     const { options, custom } =
@@ -77,6 +82,9 @@ export function notificationActions(input: {
     const actions = custom ? [...buttons, text(`answer`, fixture.copy.answer)] : buttons
     return actions.length ? actions : [open]
   }
-  if (data.sessionId) return sealed && !input.keyHeld ? [] : [text(`reply`, fixture.copy.reply)]
+  // #EXP-2292: only needs-you pushes answer; a blocked session takes a reply.
+  if (data.type === `session_blocked` && data.sessionId) {
+    return sealed && !input.keyHeld ? [] : [text(`reply`, fixture.copy.reply)]
+  }
   return []
 }

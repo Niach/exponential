@@ -4,7 +4,9 @@ import fixture from "../fixtures/plan-card.json" with { type: "json" }
 import {
   answerIssue,
   answerText,
+  legacyPlan,
   optionRows,
+  planPages,
   pictureFor,
   resolveUpload,
   stepLabel,
@@ -26,6 +28,20 @@ describe(`plan-card.json`, () => {
 
   test.each(fixture.resolveUploadCases)(`resolveUpload: $name`, (c) => {
     expect(resolveUpload(c.card as AskCardLike, c.upload)).toEqual(c.expected)
+  })
+
+  test.each(fixture.planPagesCases)(`planPages: $name`, (c) => {
+    expect(planPages(c.card as AskCardLike)).toEqual(c.expected as never)
+  })
+
+  test.each(fixture.legacyPlanCases)(`legacyPlan: $name`, (c) => {
+    expect(legacyPlan(c.title, c.pages as never)).toEqual(c.expected as never)
+  })
+
+  test(`legacyPlan round-trips through planPages for text pages`, () => {
+    const pages = fixture.planPagesCases[1]!.expected as never
+    const { plan } = legacyPlan(null, pages)
+    expect(planPages({ kind: `plan`, plan })).toEqual(pages)
   })
 
   test.each(fixture.pictureForCases)(`pictureFor: $name`, (c) => {

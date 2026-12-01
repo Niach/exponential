@@ -1307,6 +1307,7 @@ pub const PLAN_CARD_PROMPT_MAX: usize = 500;
 pub const PLAN_CARD_LABEL_MAX: usize = 500;
 pub const PLAN_CARD_LABEL_KEY_MAX: usize = 64;
 pub const PLAN_CARD_QUESTIONS_MAX: usize = 10;
+pub const PLAN_CARD_PAGES_MAX: usize = 20;
 pub const PLAN_CARD_OPTIONS_MAX: usize = 12;
 pub const QUESTION_CARD_OPTIONS_MAX: usize = 50;
 pub const MESSAGE_BODY_MAX: usize = 65536;
@@ -1347,12 +1348,64 @@ pub struct AskInput {
     pub options: Vec<OptionInput>,
     pub multi: Option<bool>,
     pub custom: Option<bool>,
+    /// #EXP-2294: GFM above the question + its picture labels.
+    pub text: Option<String>,
+    pub pictures: Vec<String>,
 }
 
+/// #EXP-2294: one page of a paged plan (plan-card.json `pages`).
+#[derive(Debug, Clone, Default)]
+pub struct PageInput {
+    pub title: Option<String>,
+    pub text: Option<String>,
+    pub pictures: Vec<String>,
+    pub question: Option<QuestionInput>,
+}
+
+/// Legacy `text` (+ `questions`) or `title` + `pages`.
 #[derive(Debug, Clone, Default)]
 pub struct PlanInput {
-    pub text: String,
+    pub text: Option<String>,
     pub questions: Option<Vec<QuestionInput>>,
+    pub title: Option<String>,
+    pub pages: Option<Vec<PageInput>>,
+}
+
+/// A `.trim().max(max)` string: empty = `None`.
+fn trimmed_optional(value: Option<String>, path: &str, max: usize) -> Result<Option<String>, String> {
+    let Some(value) = value.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) else { return Ok(None) };
+    if value.chars().count() > max {
+        return Err(format!("{path}: at most {max} characters"));
+    }
+    Ok(Some(value))
+}
+
+fn parse_labels(value: Option<&Value>, path: &str) -> Result<Vec<String>, String> {
+    let Some(value) = value.filter(|v| !v.is_null()) else { return Ok(Vec::new()) };
+    let items = value.as_array().ok_or_else(|| format!("{path}: expected an array"))?;
+    if items.len() > PLAN_CARD_PICTURES_MAX {
+        return Err(format!("{path}: at most {PLAN_CARD_PICTURES_MAX} pictures"));
+    }
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let label = item.as_str().ok_or_else(|| format!("{path}[{i}]: expected a string"))?;
+            picture_label(label, &format!("{path}[{i}]"))?;
+            Ok(label.to_string())
+        })
+        .collect()
+}
+
+fn parse_question(item: &Value, at: &str) -> Result<QuestionInput, String> {
+    let q = strict(item, at, &["id", "prompt", "multi", "custom", "options"])?;
+    Ok(QuestionInput {
+        id: required(trimmed(opt_str(q, "id", at)?, &format!("{at}.id"), PLAN_CARD_LABEL_KEY_MAX)?, &format!("{at}.id"))?,
+        prompt: required(trimmed(opt_str(q, "prompt", at)?, &format!("{at}.prompt"), PLAN_CARD_PROMPT_MAX)?, &format!("{at}.prompt"))?,
+        multi: opt_bool(q, "multi", at)?,
+        custom: opt_bool(q, "custom", at)?,
+        options: parse_options(q.get("options"), &format!("{at}.options"), PLAN_CARD_OPTIONS_MAX)?,
+    })
 }
 
 /// `exponential_show`'s arguments, checked like the tool's strict zod
@@ -1465,19 +1518,21 @@ impl ShowInput {
         let ask = match obj.get("ask") {
             None | Some(Value::Null) => None,
             Some(ask) => {
-                let a = strict(ask, "ask", &["question", "options", "multi", "custom"])?;
+                let a = strict(ask, "ask", &["question", "options", "multi", "custom", "text", "pictures"])?;
                 Some(AskInput {
                     question: required(trimmed(opt_str(a, "question", "ask")?, "ask.question", PLAN_CARD_PROMPT_MAX)?, "ask.question")?,
                     options: parse_options(a.get("options"), "ask.options", QUESTION_CARD_OPTIONS_MAX)?,
                     multi: opt_bool(a, "multi", "ask")?,
                     custom: opt_bool(a, "custom", "ask")?,
+                    text: trimmed_optional(opt_str(a, "text", "ask")?, "ask.text", MESSAGE_BODY_MAX)?,
+                    pictures: parse_labels(a.get("pictures"), "ask.pictures")?,
                 })
             }
         };
         let plan = match obj.get("plan") {
             None | Some(Value::Null) => None,
             Some(plan) => {
-                let p = strict(plan, "plan", &["text", "questions"])?;
+                let p = strict(plan, "plan", &["text", "questions", "title", "pages"])?;
                 let questions = match p.get("questions") {
                     None | Some(Value::Null) => None,
                     Some(questions) => {
@@ -1485,21 +1540,32 @@ impl ShowInput {
                         if items.len() > PLAN_CARD_QUESTIONS_MAX {
                             return Err(format!("plan.questions: at most {PLAN_CARD_QUESTIONS_MAX} questions"));
                         }
-                        let parsed: Result<Vec<QuestionInput>, String> = items
+                        let parsed: Result<Vec<QuestionInput>, String> =
+                            items.iter().enumerate().map(|(i, item)| parse_question(item, &format!("plan.questions[{i}]"))).collect();
+                        Some(parsed?)
+                    }
+                };
+                let pages = match p.get("pages") {
+                    None | Some(Value::Null) => None,
+                    Some(pages) => {
+                        let items = pages.as_array().ok_or("plan.pages: expected an array")?;
+                        if items.len() > PLAN_CARD_PAGES_MAX {
+                            return Err(format!("plan.pages: at most {PLAN_CARD_PAGES_MAX} pages"));
+                        }
+                        let parsed: Result<Vec<PageInput>, String> = items
                             .iter()
                             .enumerate()
                             .map(|(i, item)| {
-                                let at = format!("plan.questions[{i}]");
-                                let q = strict(item, &at, &["id", "prompt", "multi", "custom", "options"])?;
-                                Ok(QuestionInput {
-                                    id: required(trimmed(opt_str(q, "id", &at)?, &format!("{at}.id"), PLAN_CARD_LABEL_KEY_MAX)?, &format!("{at}.id"))?,
-                                    prompt: required(
-                                        trimmed(opt_str(q, "prompt", &at)?, &format!("{at}.prompt"), PLAN_CARD_PROMPT_MAX)?,
-                                        &format!("{at}.prompt"),
-                                    )?,
-                                    multi: opt_bool(q, "multi", &at)?,
-                                    custom: opt_bool(q, "custom", &at)?,
-                                    options: parse_options(q.get("options"), &format!("{at}.options"), PLAN_CARD_OPTIONS_MAX)?,
+                                let at = format!("plan.pages[{i}]");
+                                let page = strict(item, &at, &["title", "text", "pictures", "question"])?;
+                                Ok(PageInput {
+                                    title: trimmed_optional(opt_str(page, "title", &at)?, &format!("{at}.title"), PLAN_CARD_PROMPT_MAX)?,
+                                    text: trimmed_optional(opt_str(page, "text", &at)?, &format!("{at}.text"), MESSAGE_BODY_MAX)?,
+                                    pictures: parse_labels(page.get("pictures"), &format!("{at}.pictures"))?,
+                                    question: match page.get("question") {
+                                        None | Some(Value::Null) => None,
+                                        Some(question) => Some(parse_question(question, &format!("{at}.question"))?),
+                                    },
                                 })
                             })
                             .collect();
@@ -1507,8 +1573,10 @@ impl ShowInput {
                     }
                 };
                 Some(PlanInput {
-                    text: required(trimmed(opt_str(p, "text", "plan")?, "plan.text", MESSAGE_BODY_MAX)?, "plan.text")?,
+                    text: trimmed(opt_str(p, "text", "plan")?, "plan.text", MESSAGE_BODY_MAX)?,
                     questions,
+                    title: trimmed_optional(opt_str(p, "title", "plan")?, "plan.title", PLAN_CARD_PROMPT_MAX)?,
+                    pages,
                 })
             }
         };
@@ -1657,45 +1725,108 @@ fn option_json(options: &[OptionInput]) -> Vec<Value> {
         .collect()
 }
 
-/// `buildPlanCard`.
-pub fn build_plan_card(plan: &str, questions: Option<&[QuestionInput]>, pictures: Option<&[PictureInput]>, surface: Option<&Value>) -> Result<Value, String> {
-    let plan = plan.trim();
-    if plan.is_empty() {
-        return Err("plan is required: the plan as markdown".into());
-    }
+fn question_json(question: &QuestionInput, declared: &HashSet<String>, place: &str) -> Result<Value, String> {
+    let custom = question.custom != Some(false);
+    check_options(&question.options, custom, declared, place)?;
+    Ok(json!({
+        "id": question.id.trim(),
+        "prompt": question.prompt.trim(),
+        "multi": question.multi == Some(true),
+        "custom": custom,
+        "options": option_json(&question.options),
+    }))
+}
+
+/// `buildPlanCard`: legacy `text` (+ `questions`), or #EXP-2294 `pages`
+/// stored AND joined into the legacy `plan` + `questions` (`legacy_plan`).
+pub fn build_plan_card(input: &PlanInput, pictures: Option<&[PictureInput]>, surface: Option<&Value>) -> Result<Value, String> {
     let pictures = card_pictures(pictures)?;
     let declared: HashSet<String> = pictures.iter().filter_map(|p| p["label"].as_str().map(str::to_string)).collect();
-    for label in upload_embeds(plan) {
-        assert_declared(&declared, &label, &format!("plan's ![…](upload:{label})"))?;
-    }
-    let questions = questions.unwrap_or_default();
-    if let Some(twice) = duplicate(questions.iter().map(|q| q.id.trim())) {
+    let title = input.title.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    let mut stored_pages = None;
+    let (plan, questions) = if let Some(pages) = &input.pages {
+        if input.text.is_some() || input.questions.is_some() {
+            return Err("plan: pass text (+ questions) or pages, not both".into());
+        }
+        if pages.is_empty() {
+            return Err("plan.pages: at least one page".into());
+        }
+        let mut built: Vec<domain::plan_card::PlanPage> = Vec::new();
+        for (index, page) in pages.iter().enumerate() {
+            let place = format!("plan.pages[{index}]");
+            let text = page.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
+            if text.is_none() && page.pictures.is_empty() && page.question.is_none() {
+                return Err(format!("{place} is empty: give it text, pictures or a question"));
+            }
+            for label in text.map(upload_embeds).unwrap_or_default() {
+                assert_declared(&declared, &label, &format!("{place}.text's ![…](upload:{label})"))?;
+            }
+            if let Some(twice) = duplicate(page.pictures.iter().map(String::as_str)) {
+                return Err(format!("{place}.pictures: \"{twice}\" is listed twice"));
+            }
+            for label in &page.pictures {
+                assert_declared(&declared, label, &format!("{place}.pictures"))?;
+            }
+            let question = match &page.question {
+                Some(question) => Some(
+                    serde_json::from_value(question_json(question, &declared, &format!("{place}.question"))?).map_err(|e| e.to_string())?,
+                ),
+                None => None,
+            };
+            built.push(domain::plan_card::PlanPage {
+                title: page.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string),
+                text: text.map(str::to_string),
+                pictures: page.pictures.clone(),
+                question,
+            });
+        }
+        let (plan, questions) = domain::plan_card::legacy_plan(title, &built);
+        if questions.len() > PLAN_CARD_QUESTIONS_MAX {
+            return Err(format!("plan.pages: at most {PLAN_CARD_QUESTIONS_MAX} questions over all pages"));
+        }
+        if plan.chars().count() > MESSAGE_BODY_MAX {
+            return Err("plan.pages: the text of all pages together is too long".into());
+        }
+        stored_pages = Some(serde_json::to_value(&built).map_err(|e| e.to_string())?);
+        (plan, questions.into_iter().map(|q| serde_json::to_value(q).unwrap_or(Value::Null)).collect::<Vec<_>>())
+    } else {
+        let plan = input.text.as_deref().unwrap_or_default().trim();
+        if plan.is_empty() {
+            return Err("plan is required: the plan as markdown".into());
+        }
+        for label in upload_embeds(plan) {
+            assert_declared(&declared, &label, &format!("plan's ![…](upload:{label})"))?;
+        }
+        let questions = input.questions.as_deref().unwrap_or_default();
+        if let Some(twice) = duplicate(questions.iter().map(|q| q.id.trim())) {
+            return Err(format!("questions: the id \"{twice}\" is used twice"));
+        }
+        let built: Result<Vec<Value>, String> =
+            questions.iter().enumerate().map(|(index, question)| question_json(question, &declared, &format!("questions[{index}]"))).collect();
+        (plan.to_string(), built?)
+    };
+    if let Some(twice) = duplicate(questions.iter().filter_map(|q| q["id"].as_str())) {
         return Err(format!("questions: the id \"{twice}\" is used twice"));
     }
-    let mut built = Vec::new();
-    for (index, question) in questions.iter().enumerate() {
-        let custom = question.custom != Some(false);
-        check_options(&question.options, custom, &declared, &format!("questions[{index}]"))?;
-        built.push(json!({
-            "id": question.id.trim(),
-            "prompt": question.prompt.trim(),
-            "multi": question.multi == Some(true),
-            "custom": custom,
-            "options": option_json(&question.options),
-        }));
-    }
-    Ok(json!({
+    let mut card = json!({
         "kind": "plan",
         "plan": plan,
         "pictures": pictures,
-        "questions": built,
+        "questions": questions,
         "surface": validate_card_surface(surface)?,
         "decision": null,
         "fresh": null,
         "feedback": null,
         "answers": null,
         "surfaceData": null,
-    }))
+    });
+    if let Some(title) = title {
+        card["title"] = json!(title);
+    }
+    if let Some(pages) = stored_pages {
+        card["pages"] = pages;
+    }
+    Ok(card)
 }
 
 /// `buildQuestionCard`: the sidecars ride only when some option carries a
@@ -1709,12 +1840,29 @@ pub fn build_question_card(ask: &AskInput, pictures: Option<&[PictureInput]>, su
     let declared: HashSet<String> = pictures.iter().filter_map(|p| p["label"].as_str().map(str::to_string)).collect();
     let custom = ask.custom != Some(false);
     check_options(&ask.options, custom, &declared, "options")?;
+    // #EXP-2294: the text above the question and its pictures.
+    let text = ask.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    for label in text.map(upload_embeds).unwrap_or_default() {
+        assert_declared(&declared, &label, &format!("ask.text's ![…](upload:{label})"))?;
+    }
+    if let Some(twice) = duplicate(ask.pictures.iter().map(String::as_str)) {
+        return Err(format!("ask.pictures: \"{twice}\" is listed twice"));
+    }
+    for label in &ask.pictures {
+        assert_declared(&declared, label, "ask.pictures")?;
+    }
     let descriptions: Vec<Value> =
         ask.options.iter().map(|o| o.description.as_deref().map(str::trim).filter(|d| !d.is_empty()).map_or(Value::Null, |d| json!(d))).collect();
     let option_pictures: Vec<Value> = ask.options.iter().map(|o| o.picture.as_ref().map_or(Value::Null, |p| json!(p))).collect();
     let mut card = Map::new();
     card.insert("kind".into(), json!("question"));
     card.insert("question".into(), json!(question));
+    if let Some(text) = text {
+        card.insert("text".into(), json!(text));
+    }
+    if !ask.pictures.is_empty() {
+        card.insert("textPictures".into(), json!(ask.pictures));
+    }
     card.insert("options".into(), json!(ask.options.iter().map(|o| o.label.trim()).collect::<Vec<_>>()));
     if descriptions.iter().any(|d| !d.is_null()) {
         card.insert("optionDescriptions".into(), json!(descriptions));
@@ -1828,7 +1976,7 @@ pub fn build_show_card(input: &ShowInput) -> Result<Value, String> {
     }
     let pictures = input.pictures.as_deref();
     let mut card = if let Some(plan) = &input.plan {
-        build_plan_card(&plan.text, plan.questions.as_deref(), pictures, input.surface.as_ref())?
+        build_plan_card(plan, pictures, input.surface.as_ref())?
     } else if let Some(ask) = &input.ask {
         build_question_card(ask, pictures, input.surface.as_ref())?
     } else {
@@ -2719,6 +2867,45 @@ mod tests {
         ] } }))
         .unwrap();
         assert_eq!(build_show_card(&twice).unwrap_err(), "questions: the id \"a\" is used twice");
+    }
+
+    #[test]
+    fn a_paged_plan_stores_pages_and_the_legacy_join() {
+        let input = ShowInput::parse(&json!({
+            "plan": { "title": " Paged ", "pages": [
+                { "title": "Layout", "text": " The card. ", "pictures": ["web-a"] },
+                { "question": { "id": "q", "prompt": "Pick?", "options": [{ "label": "A" }] } },
+            ] },
+            "pictures": [{ "label": "web-a" }],
+        }))
+        .unwrap();
+        let card = build_show_card(&input).unwrap();
+        let question = json!({ "id": "q", "prompt": "Pick?", "multi": false, "custom": true, "options": [{ "label": "A", "description": null, "picture": null }] });
+        assert_eq!(card["title"], json!("Paged"));
+        assert_eq!(card["plan"], json!("## Layout\n\nThe card.\n\n![web-a](upload:web-a)"));
+        assert_eq!(card["questions"], json!([question]));
+        assert_eq!(
+            card["pages"],
+            json!([
+                { "title": "Layout", "text": "The card.", "pictures": ["web-a"], "question": null },
+                { "title": null, "text": null, "pictures": [], "question": question },
+            ])
+        );
+        assert_eq!(domain::plan_card::plan_pages(&card).len(), 2);
+        let both = ShowInput::parse(&json!({ "plan": { "text": "p", "pages": [{ "text": "x" }] } })).unwrap();
+        assert_eq!(build_show_card(&both).unwrap_err(), "plan: pass text (+ questions) or pages, not both");
+        let empty = ShowInput::parse(&json!({ "plan": { "pages": [{ "title": "Only a title" }] } })).unwrap();
+        assert_eq!(build_show_card(&empty).unwrap_err(), "plan.pages[0] is empty: give it text, pictures or a question");
+        let undeclared = ShowInput::parse(&json!({ "plan": { "pages": [{ "pictures": ["web-b"] }] } })).unwrap();
+        assert!(build_show_card(&undeclared).unwrap_err().contains("\"web-b\""));
+        let ask = ShowInput::parse(&json!({
+            "ask": { "question": "Which?", "options": [{ "label": "A" }], "text": " Two drafts. ", "pictures": ["web-a"] },
+            "pictures": [{ "label": "web-a" }],
+        }))
+        .unwrap();
+        let card = build_show_card(&ask).unwrap();
+        assert_eq!(card["text"], json!("Two drafts."));
+        assert_eq!(card["textPictures"], json!(["web-a"]));
     }
 
     #[test]
