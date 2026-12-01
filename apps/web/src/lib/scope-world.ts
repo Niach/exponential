@@ -1,5 +1,6 @@
 import {
   resolveScopeDefault,
+  scopeTextCues,
   type ScopeDefault,
   type ScopeEntry,
   type ScopeResolveInput,
@@ -95,12 +96,7 @@ export function newIssueNavigation(input: {
   return host ? newDraftNavigation({ teamSlug: host.slug, resolve: true, from: input.from }) : null
 }
 
-/** The `#IDENT`s of a text (cue:issue). */
-export function scopeIssueRefs(text: string): string[] {
-  return [...text.matchAll(/#([A-Za-z][A-Za-z0-9]*-\d+)/g)].map((match) => match[1]!)
-}
-
 /** A share's link (cue:url): its url, else the text's first GitHub one. */
 export function scopeShareUrl(share: { url: string; text: string }): string | null {
-  return share.url.trim() || (share.text.match(/https?:\/\/(?:www\.)?github\.com\/\S+/i)?.[0] ?? null)
+  return share.url.trim() || scopeTextCues(share.text).url
 }

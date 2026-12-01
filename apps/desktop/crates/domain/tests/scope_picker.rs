@@ -60,9 +60,41 @@ fn record_cases() {
 }
 
 #[test]
+fn text_cue_cases() {
+    let f = fixture();
+    for case in cases(&f, "textCueCases") {
+        assert_eq!(json!(scope_text_cues(case["input"].as_str().unwrap())), case["expected"], "{}", case["name"]);
+    }
+    assert_eq!(scope_text_cues("ä#EXP-1 ü/issues/EXP-2ö").issue_refs, ["EXP-1", "EXP-2"], "never splits a character");
+}
+
+#[test]
+fn repository_cue_cases() {
+    let f = fixture();
+    let repositories: Vec<ScopeRepository> = serde_json::from_value(f["world"]["repositories"].clone()).unwrap();
+    for case in cases(&f, "repositoryCueCases") {
+        let device: Vec<String> = serde_json::from_value(case["input"]["deviceRepositories"].clone()).unwrap();
+        let got = scope_repository_cue(case["input"]["picked"].as_str(), &device, &repositories);
+        assert_eq!(json!(got), case["expected"], "{}", case["name"]);
+    }
+}
+
+#[test]
+fn follow_cases() {
+    let f = fixture();
+    for case in cases(&f, "followCases") {
+        let scope = |key: &str| -> ScopeDefault { serde_json::from_value(case["input"][key].clone()).unwrap() };
+        let (next, flash) = scope_follow(&scope("opened"), &scope("held"), &scope("fresh"), case["input"]["picked"].as_bool().unwrap());
+        assert_eq!(json!({ "scope": next, "flash": flash }), case["expected"], "{}", case["name"]);
+    }
+}
+
+#[test]
 fn constants() {
     let f = fixture();
     assert_eq!(scope_recent_key("acc1", "share"), "scope-recent:v1:acc1:share");
+    assert_eq!(SCOPE_PICKER.shortcut.desktop, "secondary-shift-e");
+    assert_eq!(SCOPE_PICKER.flash.duration_ms, f["flash"]["durationMs"].as_u64().unwrap());
     assert_eq!(SCOPE_PICKER.recent_max as u64, f["recentMax"].as_u64().unwrap());
     assert_eq!(SCOPE_PICKER.reason_hints["cue:repo"].as_deref(), f["reasonHints"]["cue:repo"].as_str());
 }

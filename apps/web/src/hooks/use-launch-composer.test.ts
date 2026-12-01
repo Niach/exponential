@@ -18,6 +18,7 @@ const mockState = vi.hoisted(() => ({
   send: vi.fn(),
   navigate: vi.fn(),
   awaitTxId: vi.fn(),
+  scopeBoards: [] as unknown[],
   toastError: vi.fn(),
 }))
 
@@ -49,11 +50,13 @@ vi.mock(`@/lib/collections`, () => ({
   teamCollection: {},
   promptCollection: {},
   skillCollection: {},
+  deviceWorktreeCollection: {},
   issueCollection: {},
   sessionCollection: { utils: { awaitTxId: mockState.awaitTxId } },
 }))
 vi.mock(`@/hooks/use-team-data`, () => ({
   useTeamBoards: () => mockState.boards,
+  useBoardsForTeams: () => ({ boards: mockState.scopeBoards, boardsReady: true }),
   useTeamById: () => ({ id: `t1`, slug: `acme` }),
   useTeamMemberships: () => ({ memberships: [], myTeams: [] }),
 }))
@@ -69,7 +72,12 @@ vi.mock(`@/lib/storage/issue-image-upload`, () => ({
   uploadTeamSessionImageFile: mockState.upload,
 }))
 vi.mock(`@/lib/trpc-client`, () => ({
-  trpc: { sessions: { send: { mutate: mockState.send } } },
+  trpc: {
+    sessions: { send: { mutate: mockState.send } },
+    repositories: {
+      list: { query: async ({ teamId }: { teamId: string }) => (teamId === `t1` ? [{ id: `r1`, fullName: `acme/beta` }] : []) },
+    },
+  },
 }))
 vi.mock(`@/components/agent-login-dialog`, () => ({ requestAgentLogin: vi.fn() }))
 vi.mock(`sonner`, async (importOriginal) => ({
@@ -639,6 +647,34 @@ describe(`#EXP-2027 Home: the composer over every member team`, () => {
     expect(result.current.blocked).toBe(true)
     act(() => result.current.teams!.onChange([`t1`]))
     expect(result.current.blocked).toBe(false)
+  })
+
+  it(`#EXP-2273: what is written moves the team until it is picked by hand`, async () => {
+    mockState.scopeBoards = [{ id: `b1`, teamId: `t1`, name: `Beta`, prefix: `BETA`, sortOrder: 1, repositoryId: `r1` }]
+    const { result } = mountHome()
+    act(() => result.current.pickRecipient(TEMPORARY_PICK))
+    const single = () => result.current.teams?.single
+    expect([result.current.teamId, single()?.reason, single()?.flash]).toEqual([`t2`, `recent`, 0])
+    act(() => result.current.setText(`look at #beta-12`))
+    expect([result.current.teamId, single()?.reason, single()?.flash]).toEqual([`t1`, `cue:issue`, 1])
+    expect(result.current.text).toBe(`look at #beta-12`)
+    act(() => result.current.setText(`look at`))
+    expect([result.current.teamId, single()?.reason, single()?.flash]).toEqual([`t2`, `recent`, 1])
+    act(() => result.current.setText(`https://github.com/acme/beta/pull/4`))
+    await vi.waitFor(() => expect(single()?.reason).toBe(`cue:url`))
+    expect([result.current.teamId, single()?.flash]).toEqual([`t1`, 2])
+    act(() => result.current.setText(``))
+    act(() => result.current.launch.setDeviceId(`dev-1`))
+    expect(result.current.teamId).toBe(`t2`)
+    mockState.rows.scopeWorktrees = [{ repoFullName: `acme/beta` }]
+    act(() => result.current.setText(`hi`))
+    await vi.waitFor(() => expect(single()?.reason).toBe(`cue:repo`))
+    expect(result.current.teamId).toBe(`t1`)
+    act(() => result.current.teams!.onChange([`t2`]))
+    act(() => result.current.setText(`#BETA-1`))
+    expect([result.current.teamId, single()?.reason]).toEqual([`t2`, null])
+    mockState.scopeBoards = []
+    mockState.rows.scopeWorktrees = []
   })
 
   it(`#EXP-2249: a started chat leads the chat recents; the default says why`, async () => {

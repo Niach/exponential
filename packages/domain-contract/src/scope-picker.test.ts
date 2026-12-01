@@ -4,9 +4,12 @@ import fixture from "../fixtures/scope-picker.json" with { type: "json" }
 import {
   recordScopeUse,
   resolveScopeDefault,
+  scopeFollow,
   scopeOptions,
   scopePillLabel,
   scopeRecentKey,
+  scopeRepositoryCue,
+  scopeTextCues,
   type ScopeOptionsInput,
   type ScopePillInput,
   type ScopeResolveInput,
@@ -35,6 +38,25 @@ describe(`scopePillLabel`, () => {
 describe(`recordScopeUse`, () => {
   for (const entry of fixture.recordCases) {
     test(entry.name, () => expect(recordScopeUse(entry.input.recents, entry.input.entry)).toEqual(entry.expected))
+  }
+})
+
+describe(`scopeTextCues`, () => {
+  for (const entry of fixture.textCueCases) {
+    test(entry.name, () => expect(scopeTextCues(entry.input)).toEqual(entry.expected))
+  }
+})
+
+describe(`scopeRepositoryCue`, () => {
+  for (const entry of fixture.repositoryCueCases) {
+    const input = { ...entry.input, repositories: fixture.world.repositories }
+    test(entry.name, () => expect(scopeRepositoryCue(input)).toBe(entry.expected as never))
+  }
+})
+
+describe(`scopeFollow`, () => {
+  for (const entry of fixture.followCases) {
+    test(entry.name, () => expect(scopeFollow(entry.input as never)).toEqual(entry.expected as never))
   }
 })
 

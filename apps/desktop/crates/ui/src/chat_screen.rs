@@ -395,7 +395,16 @@ pub(crate) struct ChatScreenView {
     /// #EXP-2249: the resolved default team, and what it was resolved for
     /// (the screen's team, the repo seed, how many teams, all synced).
     scope: Option<domain::scope_picker::ScopeDefault>,
-    scope_key: Option<(Option<String>, Option<String>, usize, bool)>,
+    scope_key: Option<(Option<String>, usize, bool)>,
+    /// #EXP-2273 (LIVE CUES): the default the chat opened with, the cues
+    /// `scope` was last resolved for, how many moved it, whether the next
+    /// team change keeps what is written.
+    scope_opened: Option<domain::scope_picker::ScopeDefault>,
+    scope_cues: Option<(domain::scope_picker::ScopeCues, bool)>,
+    scope_flash: u32,
+    scope_carry: bool,
+    /// The repository picked by hand (a preselected one is no cue).
+    repo_picked: Option<String>,
     /// Stale-probe guard (old results must not land after a subject swap).
     probe_generation: u64,
     /// The team's saved prompts — live off the synced `prompts` shape;
@@ -603,6 +612,11 @@ impl ChatScreenView {
             team_override: None,
             scope: None,
             scope_key: None,
+            scope_opened: None,
+            scope_cues: None,
+            scope_flash: 0,
+            scope_carry: false,
+            repo_picked: None,
             probe_generation: 0,
             actions: Vec::new(),
             actions_ready: false,
@@ -839,6 +853,7 @@ impl ChatScreenView {
         // default; with none the lists still read a team, the send waits
         // ([`Self::scope_open`]).
         self.settle_scope(cx);
+        let carry = std::mem::take(&mut self.scope_carry);
         let team_id = self
             .team_override
             .clone()
@@ -847,13 +862,27 @@ impl ChatScreenView {
         if team_id == self.team_id {
             return;
         }
+        // #EXP-2249: a pick (#EXP-2273: a cue) moves the destination alone: the
+        // text with its caret, the agent row and the device stay (a team's own
+        // draft never replaces what is being typed).
+        let written = self.input.read(cx).value().to_string();
+        let before = self.draft.clone();
+        let device = self.device.device_id.clone();
+        let agent_pick = self.agent_pick.clone();
         self.team_id = team_id.clone();
         // #FEED-219: each team keeps its own New chat draft.
         let target = team_id
             .clone()
             .map(|id| domain::composer_draft::Target::new(domain::composer_draft::Kind::NewChat, id));
         if self.draft.retarget(target, team_id.clone(), cx) {
-            crate::composer_drafts::apply_follow(&self.draft, &self.input, window, cx);
+            if carry && !written.trim().is_empty() {
+                if let (Some(key), Some(team)) = (before.key(), before.team_id()) {
+                    crate::composer_drafts::write_now(key, team, "", cx);
+                }
+                self.draft.edited(&written, cx);
+            } else {
+                crate::composer_drafts::apply_follow(&self.draft, &self.input, window, cx);
+            }
         }
         self.subject = Subject::None;
         // EXP-1551 (DEV-ONLY, `EXP_DEV_COMPOSER_MENU=temporary`): the page
@@ -883,6 +912,13 @@ impl ChatScreenView {
             // The new team's `enabled_by_default` servers seed afresh once
             // its list lands; the old team's ticks mean nothing here.
             launch.reset_mcp_seed();
+        }
+        if carry {
+            self.agent_pick = agent_pick;
+            if let Some(device) = device.filter(|device| self.device.devices.iter().any(|row| row.device_id == *device)) {
+                self.device.requested = Some(device);
+                self.settle_device(window, cx);
+            }
         }
     }
 
@@ -1310,10 +1346,15 @@ impl ChatScreenView {
     /// Session, the team of what the window shows, the subject's.
     fn scope_context(&self, cx: &App) -> crate::scope_pill::Open {
         let screen = navigation::shown_team_id(&self.nav, cx);
-        let mut open = crate::scope_pill::Open::team(screen.or_else(navigation::dev_team));
-        open.cues.issue_refs = crate::scope_pill::issue_refs(&self.input.read(cx).value());
-        open.cues.repository_id = self.repo_seed.clone();
-        open
+        crate::scope_pill::Open::team(screen.or_else(navigation::dev_team))
+    }
+
+    /// #EXP-2273: what the composer says about its team right now.
+    fn scope_cues(&self, cx: &App) -> domain::scope_picker::ScopeCues {
+        let mut cues = crate::scope_pill::text_cues(&self.input.read(cx).value());
+        let device = self.device.picked.as_deref().and_then(|id| self.device.devices.iter().find(|row| row.device_id == id));
+        cues.repository_id = crate::scope_pill::repository_cue(self.repo_picked.as_deref(), device.map(|row| row.row_id.as_str()), cx);
+        cues
     }
 
     /// #EXP-2249: the new chat's default team, resolved once per context (a
@@ -1324,13 +1365,49 @@ impl ChatScreenView {
         let settled = collections.issues.read(cx).is_ready() && collections.sessions.read(cx).is_ready();
         let context = navigation::shown_team_id(&self.nav, cx);
         let teams = collections.teams.read(cx).iter().count();
-        let key = (context, self.repo_seed.clone(), teams, settled);
-        if self.scope.is_some() && self.scope_key.as_ref() == Some(&key) {
+        let key = (context, teams, settled);
+        if self.scope_opened.is_none() || self.scope_key.as_ref() != Some(&key) {
+            // Rows that sync later re-open the same default quietly.
+            let moved = self.scope_key.as_ref().map(|key| &key.0) != Some(&key.0);
+            self.scope_key = Some(key);
+            let open = self.scope_context(cx);
+            let opened = crate::scope_pill::resolve(crate::scope_pill::Surface::Chat, &open, cx);
+            if moved || self.scope.is_none() {
+                self.scope = Some(opened.clone());
+            }
+            self.scope_opened = Some(opened);
+            self.scope_cues = None;
+        }
+        self.follow_scope(cx);
+    }
+
+    /// #EXP-2273 (`scopeFollow`): the cues are read again on every change,
+    /// until the viewer picks by hand.
+    fn follow_scope(&mut self, cx: &mut gpui::Context<Self>) {
+        let (Some(opened), Some(held)) = (self.scope_opened.clone(), self.scope.clone()) else { return };
+        let picked = self.team_override.is_some()
+            || !matches!(self.subject, Subject::None)
+            || self.sending
+            || self.starting.is_some()
+            || self.to_agent(cx);
+        let cues = self.scope_cues(cx);
+        if self.scope_cues.as_ref() == Some(&(cues.clone(), picked)) {
             return;
         }
-        self.scope_key = Some(key);
-        let open = self.scope_context(cx);
-        self.scope = Some(crate::scope_pill::resolve(crate::scope_pill::Surface::Chat, &open, cx));
+        let fresh = match cues == Default::default() {
+            true => opened.clone(),
+            false => {
+                let open = crate::scope_pill::Open { cues: cues.clone(), ..self.scope_context(cx) };
+                crate::scope_pill::resolve(crate::scope_pill::Surface::Chat, &open, cx)
+            }
+        };
+        let (next, flash) = domain::scope_picker::scope_follow(&opened, &held, &fresh, picked);
+        self.scope_cues = Some((cues, picked));
+        self.scope_carry = next.team_id != held.team_id;
+        self.scope = Some(next);
+        if flash {
+            self.scope_flash += 1;
+        }
     }
 
     /// #EXP-2249: nothing named the team and the viewer has not either: a
@@ -1342,24 +1419,12 @@ impl ChatScreenView {
     /// #EXP-2249: the pill's pick of a plain chat's team. The text moves
     /// along (a team's own draft never replaces what is being typed).
     fn pick_scope(&mut self, team: String, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        let text = self.input.read(cx).value().to_string();
-        let before = self.draft.clone();
-        let device = self.device.device_id.clone();
         self.team_override = Some(team);
-        self.sync_team(window, cx);
         // The pill is a plain chat's: the agent row stays on it.
         self.agent_pick = Some("temporary".to_string());
-        if !text.trim().is_empty() && self.draft.key() != before.key() {
-            if let (Some(key), Some(team)) = (before.key(), before.team_id()) {
-                crate::composer_drafts::write_now(key, team, "", cx);
-            }
-            self.input.update(cx, |input, cx| input.set_value(text.clone(), window, cx));
-            self.draft.edited(&text, cx);
-        }
-        if let Some(device) = device.filter(|device| self.device.devices.iter().any(|row| row.device_id == *device)) {
-            self.device.requested = Some(device);
-            self.settle_device(window, cx);
-        }
+        self.follow_scope(cx);
+        self.scope_carry = true;
+        self.sync_team(window, cx);
         cx.notify();
     }
 
@@ -1378,6 +1443,7 @@ impl ChatScreenView {
                 }
             });
             let pill = crate::teams_pick::multi_pill("chat", self.teams_picked.clone(), self.sending, on_change, cx)?;
+            let pill = crate::scope_pill::ScopePill { host: Some(self.focus_handle.clone()), ..pill };
             return Some(pill.render(cx));
         }
         if self.to_agent(cx) || !crate::teams_pick::several_teams(cx) {
@@ -1394,6 +1460,8 @@ impl ChatScreenView {
             resolved: self.scope.clone().filter(|_| self.team_override.is_none()),
             only: None,
             disabled: self.sending,
+            flash: self.scope_flash,
+            host: Some(self.focus_handle.clone()),
             on_pick: Rc::new(move |team, window, cx| {
                 if let Some(view) = view.upgrade() {
                     view.update(cx, |this, cx| this.pick_scope(team, window, cx));
@@ -1441,6 +1509,7 @@ impl ChatScreenView {
         }
         self.team_repos = Vec::new();
         self.chat_repo = None;
+        self.repo_picked = None;
         // NEW-39: the marker lands only once the fetch can run, so a team
         // that syncs before the auth context retries on the next render.
         let (Some(team), Some(trpc)) = (self.team_id.clone(), queries::trpc_client(cx)) else {
@@ -3711,6 +3780,7 @@ pub(crate) fn plus_menu(
                                 let repo = repo.clone();
                                 if let Some(view) = view.upgrade() {
                                     view.update(cx, |this, cx| {
+                                        this.repo_picked = Some(repo.id.clone());
                                         this.chat_repo = Some(repo);
                                         cx.notify();
                                     });

@@ -348,3 +348,58 @@ export function recordScopeUse(recents: ScopeEntry[], entry: ScopeEntry): ScopeE
     SCOPE_RECENT_MAX
   )
 }
+
+// ── Live cues (#EXP-2273) ───────────────────────────────────────────────────
+
+/** The chord that opens the focused surface's picker; none on a phone layout. */
+export const SCOPE_SHORTCUT = fixture.shortcut
+/** How long the pill flashes when a cue moved it. */
+export const SCOPE_FLASH_MS = fixture.flash.durationMs
+
+export interface ScopeTextCues {
+  issueRefs: string[]
+  url: string | null
+}
+
+/** What a text says about where it goes. */
+export function scopeTextCues(text: string): ScopeTextCues {
+  const issueRefs: string[] = []
+  const refs = /(?:(?<![A-Za-z0-9_#])#|\/issues\/)([A-Za-z][A-Za-z0-9]*-[0-9]+)(?![A-Za-z0-9_-])/g
+  for (const match of text.matchAll(refs)) {
+    const ref = match[1]!
+    if (!issueRefs.some((seen) => seen.toUpperCase() === ref.toUpperCase())) issueRefs.push(ref)
+  }
+  const link = text.match(/https?:\/\/(?:www\.)?github\.com\/[^\s<>()[\]"'`]*/i)?.[0]
+  return { issueRefs, url: link ? link.replace(/[.,;:!?]+$/, ``) : null }
+}
+
+/** A new chat's `cues.repositoryId`. */
+export function scopeRepositoryCue(input: {
+  /** The repository picked by hand. */
+  picked?: string | null
+  /** The `owner/repo` of every worktree on the device picked by hand. */
+  deviceRepositories: readonly string[]
+  repositories: readonly ScopeRepository[]
+}): string | null {
+  if (input.picked) return input.picked
+  const names = new Set(input.deviceRepositories.map((name) => name.toLowerCase()))
+  if (names.size !== 1) return null
+  return input.repositories.find((repo) => names.has(repo.fullName.toLowerCase()))?.id ?? null
+}
+
+/** What the pill shows after a fresh resolve. */
+export function scopeFollow(input: {
+  /** What the surface opened with. */
+  opened: ScopeDefault
+  /** What is on show. */
+  held: ScopeDefault
+  fresh: ScopeDefault
+  /** A hand pick, a picked subject or a send in flight. */
+  picked: boolean
+}): { scope: ScopeDefault; flash: boolean } {
+  const { opened, held, fresh, picked } = input
+  if (picked) return { scope: held, flash: false }
+  if (fresh.reason?.startsWith(`cue:`))
+    return { scope: fresh, flash: fresh.teamId !== held.teamId || fresh.boardId !== held.boardId }
+  return { scope: opened.teamId === null ? held : opened, flash: false }
+}

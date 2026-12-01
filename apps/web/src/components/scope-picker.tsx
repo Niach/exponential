@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
+  SCOPE_FLASH_MS,
   SCOPE_PICKER_COPY,
   SCOPE_PICKER_TEST_IDS,
   SCOPE_REASON_HINTS,
@@ -21,10 +22,16 @@ import {
   PickerItemBody,
   PickerList,
   PickerTrigger,
+  PILL_PRIMARY_PAINT,
   TeamAvatar,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
   useIsMobile,
   type PickerItem,
 } from "@exp/ui"
+import { registerScopeShortcut } from "@/lib/scope-shortcut"
 import { scopeWorld, type ScopeBoardRow, type ScopeTeamRow } from "@/lib/scope-world"
 
 // #EXP-2249 (scope-picker.json): THE ScopePicker, every place a team or a
@@ -45,6 +52,8 @@ export interface ScopePickerProps {
   recents?: readonly ScopeEntry[]
   /** Why the value is what it is; null = picked by hand. */
   reason?: ScopeReason | null
+  /** Counts the cues that moved the pick: each makes the pill flash. */
+  flash?: number
   onPick?: (option: ScopeOption) => void
   /** `multi`: a changed set of checked team ids. */
   onToggle?: (teamIds: string[]) => void
@@ -199,6 +208,7 @@ export function ScopePicker({
   resolved = null,
   recents = [],
   reason = null,
+  flash = 0,
   onPick,
   onToggle,
   trigger,
@@ -230,6 +240,35 @@ export function ScopePicker({
     onPicked: () => changeOpen(false),
   })
 
+  // #EXP-2273: a cue moved the pick: the pill flashes and says why.
+  const [flashing, setFlashing] = useState(false)
+  const flashed = useRef(flash)
+  useEffect(() => {
+    if (flashed.current === flash) return
+    flashed.current = flash
+    setFlashing(true)
+    const timer = setTimeout(() => setFlashing(false), SCOPE_FLASH_MS)
+    return () => clearTimeout(timer)
+  }, [flash])
+
+  // #EXP-2273: the chord opens the focused surface's pill, Escape gives the
+  // focus back to where it came from.
+  const pillRef = useRef<HTMLSpanElement>(null)
+  const returnFocus = useRef<HTMLElement | null>(null)
+  const openRef = useRef(changeOpen)
+  openRef.current = changeOpen
+  const shortcut = !trigger && !hideTrigger && !disabled && !isMobile
+  useEffect(() => {
+    if (!shortcut) return
+    return registerScopeShortcut({
+      element: () => pillRef.current,
+      open: (from) => {
+        returnFocus.current = from
+        openRef.current(true)
+      },
+    })
+  }, [shortcut])
+
   const label = scopePillLabel({ ...world, mode, multi, value })
   const hint = scopeReasonHint(reason)
   const shared = {
@@ -254,11 +293,23 @@ export function ScopePicker({
         disabled={disabled}
         title={hint ?? label}
         data-testid={SCOPE_PICKER_TEST_IDS.pill}
-        className={cn(`min-w-0 shrink`, className)}
+        data-flash={flashing || undefined}
+        // The popover hands the focus to its trigger as it closes.
+        onFocus={() => {
+          const target = returnFocus.current
+          if (!target || open) return
+          returnFocus.current = null
+          if (target.isConnected) target.focus()
+        }}
+        className={cn(
+          `min-w-0 shrink transition-colors duration-slow motion-reduce:transition-none`,
+          flashing && PILL_PRIMARY_PAINT,
+          className
+        )}
       />
     ),
   }
-  return multi ? (
+  const picker = multi ? (
     <Picker
       {...shared}
       mode="multi"
@@ -271,5 +322,18 @@ export function ScopePicker({
     />
   ) : (
     <Picker {...shared} mode="single" value={null} onChange={pick} />
+  )
+  if (trigger || hideTrigger) return picker
+  return (
+    <TooltipProvider>
+      <Tooltip open={flashing && hint !== null && !open && !isMobile}>
+        <TooltipTrigger asChild>
+          <span ref={pillRef} className="inline-flex min-w-0 shrink">
+            {picker}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent data-testid="scope-flash">{hint}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   )
 }

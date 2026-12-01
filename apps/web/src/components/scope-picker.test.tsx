@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { act, fireEvent, render, screen } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScopePicker } from "@/components/scope-picker"
 
 vi.mock(`@/lib/collections`, () => ({ issueCollection: {}, sessionCollection: {} }))
@@ -70,5 +70,58 @@ describe(`ScopePicker`, () => {
     fireEvent.click(screen.getByTestId(`scope-option-t1`).querySelector(`span`)!)
     expect(onToggle).toHaveBeenCalledExactlyOnceWith([`t2`])
     expect(ids()).toHaveLength(2)
+  })
+
+  // #EXP-2273 (scope-picker.json LIVE CUES, `shortcut`).
+  afterEach(() => vi.useRealTimers())
+  const pill = (props: { flash?: number; reason?: `cue:issue`; disabled?: boolean; title?: string }) => (
+    <ScopePicker mode="team" teams={teams} value={{ teamId: `t1`, boardId: null, teamIds: null }} {...props} />
+  )
+
+  it(`a cue's move flashes the pill with its reason, once`, () => {
+    vi.useFakeTimers()
+    const { rerender } = render(pill({ flash: 1 }))
+    expect(screen.getByTestId(`scope-pill`).dataset.flash).toBeUndefined()
+    rerender(pill({ flash: 2, reason: `cue:issue` }))
+    expect(screen.getByTestId(`scope-pill`).dataset.flash).toBe(`true`)
+    expect(screen.getByTestId(`scope-flash`).textContent).toContain(`Mentioned issue`)
+    act(() => void vi.advanceTimersByTime(2_400))
+    expect(screen.getByTestId(`scope-pill`).dataset.flash).toBeUndefined()
+    expect(screen.queryByTestId(`scope-flash`)).toBeNull()
+  })
+
+  it(`⌘⇧E opens the picker of the surface that has the focus`, () => {
+    render(
+      <>
+        <div>
+          <textarea aria-label="one" />
+          {pill({})}
+        </div>
+        <div>
+          <textarea aria-label="two" />
+          {pill({})}
+        </div>
+      </>
+    )
+    screen.getByLabelText(`one`).focus()
+    expect(fireEvent.keyDown(document.activeElement!, { key: `E`, ctrlKey: true, shiftKey: true })).toBe(false)
+    const [first, second] = screen.getAllByTestId(`scope-pill`, {}).map((node) => node.getAttribute(`aria-expanded`))
+    expect([first, second]).toEqual([`true`, `false`])
+  })
+
+  it(`a disabled pill and a modal's focus answer no chord`, () => {
+    render(
+      <>
+        {pill({ disabled: true })}
+        <div role="dialog">
+          <textarea aria-label="modal" />
+        </div>
+      </>
+    )
+    expect(fireEvent.keyDown(window, { key: `e`, metaKey: true, shiftKey: true })).toBe(true)
+    render(pill({}))
+    screen.getByLabelText(`modal`).focus()
+    expect(fireEvent.keyDown(document.activeElement!, { key: `e`, metaKey: true, shiftKey: true })).toBe(true)
+    expect(ids).toThrow()
   })
 })
