@@ -25,6 +25,7 @@ import {
   type IssueSearchServerHit,
 } from "@/hooks/use-issue-search-results"
 import type { IssueSearchRow } from "@/lib/issue-search"
+import type { StatusRowOption } from "@/lib/team-statuses"
 
 // UI cleanup batch — ONE issue picker host for every searchable issue list:
 // the relation linker and the duplicate picker (`IssuePickerDialog`), the
@@ -89,6 +90,14 @@ interface IssuePickerBodyBase<R extends IssuePickerRow> {
   /** #NEW-133 (search-list.json SUGGESTION): the global search's top row
    *  `Search: <query>` for a recognised sentence; a pick rewrites the field. */
   suggestion?: { query: string; label: string } | null
+  /** #EXP-2278 (issue-ref-menu.json): reorders and cuts the engine's rows
+   *  (the `#` menu: exact hits, the home team, the other teams). */
+  arrange?: (results: R[], query: string) => R[]
+  /** #EXP-2278: a row's trailing muted hint (another team's name). */
+  hintOf?: (row: R) => string | null
+  /** #EXP-2278: a row's own status row (a row of another team resolves
+   *  against ITS team's statuses, not the surface's). */
+  statusOf?: (row: R) => StatusRowOption
 }
 
 // search-list.json `suggestion.icon`.
@@ -152,6 +161,9 @@ export function IssuePickerBody<R extends IssuePickerRow>(
     className,
     chats,
     suggestion,
+    arrange,
+    hintOf,
+    statusOf,
   } = props
   // The suggestion row: an action row (icon + name) above everything.
   const leadItems = useMemo<PickerItem<string>[] | undefined>(
@@ -182,7 +194,8 @@ export function IssuePickerBody<R extends IssuePickerRow>(
     server,
     emptyQuery,
   })
-  const ordered = useMemo(() => [...checked, ...results], [checked, results])
+  const arranged = useMemo(() => (arrange ? arrange(results, query) : results), [arrange, results, query])
+  const ordered = useMemo(() => [...checked, ...arranged], [checked, arranged])
   const byId = useMemo(() => new Map(ordered.map((row) => [row.id, row])), [ordered])
   // The search list's issue rows: the issue's own status row (resolved
   // against the team's synced statuses exactly as every list row resolves
@@ -191,7 +204,7 @@ export function IssuePickerBody<R extends IssuePickerRow>(
     () =>
       issueSearchItems(
         ordered.map((row) => {
-          const status = toStatusPickerStatus(resolve(row as never))
+          const status = toStatusPickerStatus(statusOf ? statusOf(row) : resolve(row as never))
           return {
             id: row.id,
             identifier: row.identifier,
@@ -200,8 +213,11 @@ export function IssuePickerBody<R extends IssuePickerRow>(
             color: status.colorHex ?? undefined,
           }
         })
-      ),
-    [ordered, resolve]
+      ).map((item, at) => {
+        const hint = hintOf?.(ordered[at]!)
+        return hint ? { ...item, hint } : item
+      }),
+    [ordered, resolve, statusOf, hintOf]
   )
   // #EDE-99: Issues then Chats as titled sections (globalSections).
   const isPhone = (density ?? `pointer`) === `phone`

@@ -193,6 +193,8 @@ pub mod issue_rail;
 pub mod issue_trash;
 /// Row timestamps as UTC milliseconds (both spellings the shapes deliver).
 pub mod instant;
+// #EXP-2278: the `#` issue ref menu over every member team, fixture-locked ×4.
+pub mod issue_ref_menu;
 pub mod issue_search;
 pub mod issue_search_phrase;
 // #NEW-136: the model fallback's pure half (wants, prompt, sanitizer).

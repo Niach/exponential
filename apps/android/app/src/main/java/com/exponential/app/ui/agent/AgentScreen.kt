@@ -370,16 +370,20 @@ fun AgentScreen(
         )
     }
     val currentOnOpenIssue by rememberUpdatedState(onOpenIssue)
-    val issueRefHandler = remember(issueRefCandidates) {
+    val issueRefMenu by viewModel.issueRefMenu.collectAsStateWithLifecycle()
+    val issueRefHandler = remember(issueRefCandidates, issueRefMenu) {
         IssueRefHandler(
             issueRefCandidates,
             searchServer = viewModel::searchIssueRefs,
+            // #EXP-2278: the `#` sheet lists every member team's issues.
+            menu = issueRefMenu,
+            searchMenuServer = viewModel::searchIssueRefMenu,
         ) { target -> currentOnOpenIssue(target.issueId) }
     }
     val triggers = autocompleteTriggersAt(
         beforeCaret = composerField.text.take(composerField.selection.start),
         mentionsEnabled = mentionMembers.isNotEmpty(),
-        refsEnabled = issueRefCandidates.isNotEmpty(),
+        refsEnabled = issueRefCandidates.isNotEmpty() || issueRefMenu.targets.isNotEmpty(),
     )
     val mentionCandidates = mentionCandidatesFor(mentionMembers, triggers.mentionQuery)
     // SLOP-28 (EXP-1259 D4): `#` opens THE search list in a bottom sheet
@@ -438,7 +442,7 @@ fun AgentScreen(
     val composerFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     IssueTypeaheadSheetHost(
-        handler = issueRefHandler.takeIf { issueRefCandidates.isNotEmpty() },
+        handler = issueRefHandler.takeIf { issueRefCandidates.isNotEmpty() || issueRefMenu.targets.isNotEmpty() },
         field = composerField,
         armed = composerArmed && triggers.issueRef != null,
         onDisarm = { composerArmed = false },

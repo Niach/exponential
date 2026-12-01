@@ -23,8 +23,10 @@
 //!
 //! Results for issues are the ONE engine (`domain::issue_search`): the local
 //! rank at the DEFAULT limit with the server's full-text hits spliced in
-//! behind ([`local_issue_hits`], [`splice_server_hits`]). The editors' old
-//! 6/8 typeahead caps are gone.
+//! behind ([`local_issue_hits`], [`splice_server_hits_teams`]). The `#`
+//! typeahead ranks every member team's issues instead and arranges them
+//! (#EXP-2278, [`issue_ref_hits`]). The editors' old 6/8 typeahead caps are
+//! gone.
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -609,18 +611,6 @@ pub(crate) fn local_issue_hits(team_id: &str, query: &str, cx: &App) -> Vec<Issu
         .collect()
 }
 
-/// The server's full-text hits spliced in behind the local ones (deduped by
-/// id, capped across both halves at the DEFAULT limit). The synced row wins
-/// for rendering; a hit not synced yet renders from its own fields.
-pub(crate) fn splice_server_hits(
-    team_id: &str,
-    local: Vec<IssueHit>,
-    hits: &[api::issues::IssueSearchHit],
-    cx: &App,
-) -> Vec<IssueHit> {
-    splice_server_hits_teams(&[team_id.to_string()], local, hits, cx) // `team_statuses` reads a chat teams key
-}
-
 /// #EXP-2027: the search sheet's issues across every member team.
 pub(crate) fn local_issue_hits_teams(teams: &[String], query: &str, cx: &App) -> Vec<IssueHit> {
     let mut hits: Vec<IssueHit> = teams.iter().flat_map(|team| local_issue_hits(team, query, cx)).collect();
@@ -628,7 +618,10 @@ pub(crate) fn local_issue_hits_teams(teams: &[String], query: &str, cx: &App) ->
     hits
 }
 
-/// [`splice_server_hits`] over several teams (their status rows together).
+/// The server's full-text hits spliced in behind the local ones over
+/// `teams` (deduped by id, capped across both halves at the DEFAULT limit).
+/// The synced row wins for rendering; a hit not synced yet renders from its
+/// own fields.
 pub(crate) fn splice_server_hits_teams(
     teams: &[String],
     local: Vec<IssueHit>,
@@ -668,23 +661,10 @@ pub(crate) fn splice_server_hits_teams(
     )
 }
 
-/// The debounced server pass for `query`, handed to `apply` on the entity
-/// that asked (only while `query` is still its current one — the caller
-/// checks). Dropping the task cancels it; replacing it per keystroke IS the
-/// debounce.
-pub(crate) fn server_issue_search<V: 'static>(
-    team_id: String,
-    query: String,
-    window: &mut Window,
-    cx: &mut Context<V>,
-    apply: impl FnOnce(&mut V, &str, Vec<api::issues::IssueSearchHit>, &mut Context<V>) + 'static,
-) -> Task<()> {
-    // #EXP-2079: a chat teams key searches each of its teams.
-    let teams = domain::agent_settings::chat_teams_of(&team_id).map(str::to_string).collect();
-    server_issue_search_teams(teams, query, window, cx, apply)
-}
-
-/// #EXP-2027: [`server_issue_search`] over several teams (`teamIds`).
+/// The debounced server pass for `query` over `teams` (`teamIds`), handed
+/// to `apply` on the entity that asked (only while `query` is still its
+/// current one: the caller checks). Dropping the task cancels it; replacing
+/// it per keystroke IS the debounce.
 pub(crate) fn server_issue_search_teams<V: 'static>(
     teams: Vec<String>,
     query: String,
@@ -717,6 +697,170 @@ pub(crate) fn server_issue_search_teams<V: 'static>(
             Err(error) => log::warn!("[ui] search list: issues.search failed: {error}"),
         }
     })
+}
+
+// ---------------------------------------------------------------------------
+// #EXP-2278: the `#` menu's pool = every member team (issue-ref-menu.json)
+// ---------------------------------------------------------------------------
+
+/// The viewer's teams in sidebar order (`teams_sorted`): `(id, name)`.
+pub(crate) fn issue_ref_teams(cx: &App) -> Vec<(String, String)> {
+    Store::try_global(cx)
+        .map(|store| store.collections().teams_sorted(cx).into_iter().map(|team| (team.id, team.name)).collect())
+        .unwrap_or_default()
+}
+
+/// The pool's team order as a chat teams key: `home`'s teams first (a
+/// surface's team, or a multi-team chat's key in its order), then every
+/// other member team in sidebar order. What the `#` menu ranks over and
+/// what `#IDENT` pills resolve against (an identifier two teams share is the
+/// home team's, then the sidebar's first).
+pub(crate) fn issue_ref_pool_key(home: &str, cx: &App) -> String {
+    let mut ids: Vec<String> = domain::agent_settings::chat_teams_of(home).map(str::to_string).collect();
+    for (id, _) in issue_ref_teams(cx) {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    domain::agent_settings::chat_teams_key(&ids).unwrap_or_default()
+}
+
+/// One `#` menu row: the issue and its team's name as the row's
+/// trailing muted hint when it is not the home team's.
+#[derive(Clone)]
+pub(crate) struct IssueRefHit {
+    pub(crate) hit: IssueHit,
+    pub(crate) badge: Option<SharedString>,
+}
+
+struct RefRanked {
+    hit: IssueHit,
+    team_id: String,
+}
+
+impl domain::issue_ref_menu::IssueRefMenuRow for RefRanked {
+    fn identifier(&self) -> &str {
+        &self.hit.identifier
+    }
+    fn team_id(&self) -> &str {
+        &self.team_id
+    }
+}
+
+/// THE `#` menu for `query` on a surface of `home` (a team id or a chat
+/// teams key; its first team is the home): every member team's synced
+/// issues ranked by THE engine without a limit, the server's full-text
+/// `hits` (over every member team) spliced in behind, then
+/// [`domain::issue_ref_menu::arrange_issue_ref_menu`] at the engine's
+/// default limit. A row's status resolves against its OWN team's rows.
+pub(crate) fn issue_ref_hits(
+    home: &str,
+    query: &str,
+    hits: &[api::issues::IssueSearchHit],
+    cx: &App,
+) -> Vec<IssueRefHit> {
+    let Some(store) = Store::try_global(cx) else {
+        return Vec::new();
+    };
+    let collections = store.collections();
+    let teams = issue_ref_teams(cx);
+    let pool_key = issue_ref_pool_key(home, cx);
+    let boards = collections.boards.read(cx);
+    let board_team = |board_id: &str| boards.get(board_id).map(|board| board.team_id.clone());
+    let statuses: std::collections::HashMap<&str, Vec<domain::rows::IssueStatusRow>> = teams
+        .iter()
+        .map(|(id, _)| (id.as_str(), crate::queries::team_statuses(cx, id)))
+        .collect();
+    let no_statuses: Vec<domain::rows::IssueStatusRow> = Vec::new();
+    let statuses_of = |team_id: &str| statuses.get(team_id).unwrap_or(&no_statuses);
+
+    let issues = collections.issue_refs_in_team(&pool_key, cx);
+    let issue_teams: Vec<String> = issues
+        .iter()
+        .map(|issue| board_team(&issue.board_id).unwrap_or_default())
+        .collect();
+    let rows: Vec<domain::issue_search::SearchRow<'_>> = issues
+        .iter()
+        .zip(&issue_teams)
+        .map(|(issue, team_id)| {
+            let status_name = issue
+                .status_id
+                .as_deref()
+                .and_then(|id| statuses_of(team_id).iter().find(|status| status.id == id))
+                .map(|status| status.name.as_str());
+            issue_search_row(issue, cx).with_status_name(status_name)
+        })
+        .collect();
+    let local: Vec<RefRanked> = domain::issue_search::rank(&rows, query, usize::MAX, &HashSet::new())
+        .into_iter()
+        .map(|ix| {
+            let (issue, team_id) = (issues[ix], &issue_teams[ix]);
+            RefRanked {
+                hit: IssueHit {
+                    issue_id: issue.id.clone(),
+                    identifier: issue.identifier.clone(),
+                    title: issue.title.clone(),
+                    status: domain::statuses::resolve_status_sorted(issue, statuses_of(team_id)),
+                },
+                team_id: team_id.clone(),
+            }
+        })
+        .collect();
+    let synced = collections.issues.read(cx);
+    let ranked = domain::issue_search::merge_server_hits(
+        local,
+        hits,
+        usize::MAX,
+        &HashSet::new(),
+        |row: &RefRanked| row.hit.issue_id.as_str(),
+        |hit: &api::issues::IssueSearchHit| hit.id.as_str(),
+        |hit: &api::issues::IssueSearchHit| {
+            // A hit whose board has not synced has no known team: dropped.
+            let team_id = board_team(&hit.board_id)?;
+            let status = match synced.get(&hit.id) {
+                Some(issue) => domain::statuses::resolve_status_sorted(issue, statuses_of(&team_id)),
+                None => crate::queries::resolve_status_ref(hit.status_id.as_deref(), hit.status, statuses_of(&team_id)),
+            };
+            Some(RefRanked {
+                hit: IssueHit {
+                    issue_id: hit.id.clone(),
+                    identifier: synced.get(&hit.id).map_or_else(|| hit.identifier.clone(), |issue| issue.identifier.clone()),
+                    title: synced.get(&hit.id).map_or_else(|| hit.title.clone(), |issue| issue.title.clone()),
+                    status,
+                },
+                team_id,
+            })
+        },
+    );
+    let menu_teams: Vec<domain::issue_ref_menu::IssueRefMenuTeam<'_>> = teams
+        .iter()
+        .map(|(id, name)| domain::issue_ref_menu::IssueRefMenuTeam { id, name })
+        .collect();
+    let home_team = domain::agent_settings::chat_teams_of(home).next();
+    domain::issue_ref_menu::arrange_issue_ref_menu(
+        ranked,
+        query,
+        home_team,
+        &menu_teams,
+        domain::issue_search::DEFAULT_LIMIT,
+    )
+    .into_iter()
+    .map(|entry| IssueRefHit {
+        hit: entry.row.hit,
+        badge: entry.badge.map(SharedString::from),
+    })
+    .collect()
+}
+
+/// A row's trailing muted hint (the ScopePicker's Suggested-row hint, the
+/// Implement list's state note): the `#` menu's other-team name.
+pub(crate) fn row_hint(hint: impl Into<SharedString>, cx: &App) -> AnyElement {
+    div()
+        .flex_shrink_0()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(hint.into())
+        .into_any_element()
 }
 
 // ---------------------------------------------------------------------------
@@ -755,7 +899,8 @@ pub(crate) struct IssueTypeahead {
     /// The token in the editor's text this list was opened on.
     pub(crate) prefill: TypeaheadPrefill,
     list: SearchListState,
-    hits: Vec<IssueHit>,
+    /// #EXP-2278: every member team's issues, arranged (issue-ref-menu.json).
+    hits: Vec<IssueRefHit>,
     /// The query `hits` answer.
     searched: String,
     server: Option<Task<()>>,
@@ -802,30 +947,25 @@ impl IssueTypeahead {
     fn search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.list.query(cx);
         self.list.sync_query(&query);
-        self.hits = local_issue_hits(&self.team_id, &query, cx);
+        // #EXP-2278: the pool is every member team, the server pass too.
+        self.hits = issue_ref_hits(&self.team_id, &query, &[], cx);
         self.searched = query.clone();
         self.server = (!query.is_empty()).then(|| {
-            server_issue_search(
-                self.team_id.clone(),
-                query,
-                window,
-                cx,
-                |this: &mut Self, query, hits, cx| {
-                    if this.searched != query {
-                        return;
-                    }
-                    let local = std::mem::take(&mut this.hits);
-                    this.hits = splice_server_hits(&this.team_id, local, &hits, cx);
-                    cx.notify();
-                },
-            )
+            let teams = issue_ref_teams(cx).into_iter().map(|(id, _)| id).collect();
+            server_issue_search_teams(teams, query, window, cx, |this: &mut Self, query, hits, cx| {
+                if this.searched != query {
+                    return;
+                }
+                this.hits = issue_ref_hits(&this.team_id, query, &hits, cx);
+                cx.notify();
+            })
         });
         cx.notify();
     }
 
     fn pick(&mut self, position: usize, cx: &mut Context<Self>) {
-        if let Some(hit) = self.hits.get(position) {
-            cx.emit(IssueTypeaheadEvent::Pick(hit.identifier.clone()));
+        if let Some(row) = self.hits.get(position) {
+            cx.emit(IssueTypeaheadEvent::Pick(row.hit.identifier.clone()));
         }
     }
 
@@ -867,7 +1007,7 @@ pub(crate) fn typeahead_popover(
     let rows: Vec<AnyElement> = hits
         .iter()
         .enumerate()
-        .map(|(position, hit)| {
+        .map(|(position, IssueRefHit { hit, badge, .. })| {
             let hover_target = typeahead.clone();
             let pick_target = typeahead.clone();
             row(("issue-typeahead-row", position), selected == Some(position), cx)
@@ -892,7 +1032,7 @@ pub(crate) fn typeahead_popover(
                     ),
                     hit.identifier.clone(),
                     hit.title.clone(),
-                    None,
+                    badge.clone().map(|badge| row_hint(badge, cx)),
                     cx,
                 ))
                 .into_any_element()

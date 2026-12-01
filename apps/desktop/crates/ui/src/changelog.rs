@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-issue-refs-every-team",
+    date: "2026-12-01",
+    title: "Type # to find issues of all your teams",
+    summary: "The # issue search in every editor and composer now lists the issues of all your teams, your current team first.",
+    body: r#"- **Every team**: type # in a comment, a description or a chat and the list shows the issues of all your teams. Your current team's come first, then the others, each with its team's name.
+- **Type the identifier**: typing another team's full identifier, like LAB-1, puts that issue on top.
+- **Pills everywhere**: a #LAB-1 of another team now shows as a pill and opens its issue."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_409: ChangelogEntry = ChangelogEntry {
     id: "2026-12-01-team-picker-and-move",
     date: "2026-12-01",
     title: "One team picker, and issues move between teams",

@@ -292,10 +292,18 @@ fun IssueDraftScreen(
         if (shareMode && sharePrefill != null) onSharePrefillConsumed()
     }
 
-    val issueRefHandler = remember(issueRefCandidates) {
+    val issueRefMenu by viewModel.issueRefMenu.collectAsStateWithLifecycle()
+    val issueRefHandler = remember(issueRefCandidates, issueRefMenu) {
         // Nowhere to navigate from an unsent issue: a chip tap falls through
         // to the caret (EXP-423).
-        IssueRefHandler(issueRefCandidates, canOpen = false, searchServer = viewModel::searchIssueRefs) { }
+        IssueRefHandler(
+            issueRefCandidates,
+            canOpen = false,
+            searchServer = viewModel::searchIssueRefs,
+            // #EXP-2278: the `#` sheet lists every member team's issues.
+            menu = issueRefMenu,
+            searchMenuServer = viewModel::searchIssueRefMenu,
+        ) { }
     }
     val mentionMembers = remember(teamUsers) { com.exponential.app.ui.markdown.mentionMembers(teamUsers) }
     val mentionResolver = remember(mentionMembers) { MentionResolver(mentionMembers) }

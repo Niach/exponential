@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-01-issue-refs-every-team`,
+    date: `2026-12-01`,
+    title: `Type # to find issues of all your teams`,
+    summary: `The # issue search in every editor and composer now lists the issues of all your teams, your current team first.`,
+    body: `- **Every team**: type # in a comment, a description or a chat and the list shows the issues of all your teams. Your current team's come first, then the others, each with its team's name.
+- **Type the identifier**: typing another team's full identifier, like LAB-1, puts that issue on top.
+- **Pills everywhere**: a #LAB-1 of another team now shows as a pill and opens its issue.`,
+  },
+  {
     id: `2026-12-01-team-picker-and-move`,
     date: `2026-12-01`,
     title: `One team picker, and issues move between teams`,

@@ -109,11 +109,14 @@ data class IssueGetResult(
 
 @Serializable
 data class SearchIssuesInput(
-    @SerialName("teamId") val teamId: String,
+    // Exactly one of [teamId] and [teamIds] (#EXP-2278: the `#` menu's pass
+    // over every member team); the null one is omitted on the wire.
+    @SerialName("teamId") val teamId: String? = null,
     val query: String,
     // Server default 20, max 50. Null omits the field (shared Json has
     // explicitNulls=false) so the server default applies.
     val limit: Int? = null,
+    @SerialName("teamIds") val teamIds: List<String>? = null,
 )
 
 /** One relevance-ordered hit from the server-side full-text `issues.search`. */
@@ -252,6 +255,25 @@ class IssuesApi @Inject constructor(private val trpc: TrpcClient) {
             accountId,
             path = "issues.search",
             input = SearchIssuesInput(teamId = teamId, query = query, limit = limit),
+            inputSerializer = SearchIssuesInput.serializer(),
+            outputSerializer = ListSerializer(SearchIssueHit.serializer()),
+        )
+
+    /**
+     * #EXP-2278 (issue-ref-menu.json): [search] over several teams at once
+     * (`teamIds`, 1..50, each a membership) — the `#` menu's server pass over
+     * every member team, one relevance-ordered list.
+     */
+    suspend fun searchTeams(
+        accountId: String,
+        teamIds: List<String>,
+        query: String,
+        limit: Int? = null,
+    ): List<SearchIssueHit> =
+        trpc.query(
+            accountId,
+            path = "issues.search",
+            input = SearchIssuesInput(teamIds = teamIds.distinct().take(50), query = query, limit = limit),
             inputSerializer = SearchIssuesInput.serializer(),
             outputSerializer = ListSerializer(SearchIssueHit.serializer()),
         )

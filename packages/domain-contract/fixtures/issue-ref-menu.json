@@ -1,0 +1,170 @@
+{
+  "$comment": "#EXP-2278 (owner 2026-12-01): THE `#` issue reference menu ×4 lists EVERY team the viewer is a member of, not only the surface's team (web components/issue-ref-search.tsx over issue-ref-provider.tsx, desktop picker/search_list.rs's issue ref list, iOS IssueRefSearchSheet.swift, Android ui/markdown/IssueSearchSheet.kt). TS reference src/issue-ref-menu.ts (`arrangeIssueRefMenu`); iOS ExpCore `IssueRefMenu.swift`, Android `domain/IssueRefMenu.kt`, desktop `domain::issue_ref_menu` replay `cases`. THE POOL = every synced issue of every member team (sidebar order) and the server's full-text pass over all of them (`issues.search` with `teamIds`), ranked by THE engine (issue-search.json) WITHOUT a limit; `arrangeIssueRefMenu` then orders the ranked rows and cuts them: (1) EXACT identifier hits first, from any team (a query token, normalized like the engine: trimmed, one leading `#` dropped, lowercased, split on whitespace, each token shorn of one leading `#`, equals the row's WHOLE identifier case-insensitively; a bare number is no exact hit here, so `#12` keeps the home team first): typing `ER-1` in an EXP surface lists ER-1 on top; (2) the surface's team (`teamId`, the home: the route's / chat root's team; the Assistant's multi-team chat = its first team); (3) every other team. Inside each group the engine's order stands. A row whose team is not in `teams` (left, unknown) is dropped. Then at most `limit` rows (the engine's default, 30). A row of the home team has no badge (`badge` null); any other row carries its TEAM'S NAME as the row's trailing muted hint (the search list's existing `hint`, the ScopePicker's Suggested-row hint: no new UI); `teamId` null = every row badged. A pick inserts `#IDENT` exactly as before. Pills (`#IDENT` rendering, issue-refs.json) resolve against the same pool, an identifier two teams share resolving to the home team first, then sidebar order. The empty-query list is the same arrangement over the engine's recent-work order (home team's recent work first).",
+  "teams": [
+    { "id": "t-exp", "name": "Exponential" },
+    { "id": "t-er", "name": "Eregion" },
+    { "id": "t-ops", "name": "Ops" }
+  ],
+  "cases": [
+    {
+      "name": "home team first, other teams after with their team name",
+      "query": "",
+      "teamId": "t-exp",
+      "limit": 30,
+      "ranked": [
+        { "id": "er1", "identifier": "ER-1", "teamId": "t-er" },
+        { "id": "exp2", "identifier": "EXP-2", "teamId": "t-exp" },
+        { "id": "ops1", "identifier": "OPS-1", "teamId": "t-ops" },
+        { "id": "exp1", "identifier": "EXP-1", "teamId": "t-exp" }
+      ],
+      "expected": [
+        { "id": "exp2", "badge": null },
+        { "id": "exp1", "badge": null },
+        { "id": "er1", "badge": "Eregion" },
+        { "id": "ops1", "badge": "Ops" }
+      ]
+    },
+    {
+      "name": "other teams keep the engine's order among themselves",
+      "query": "login",
+      "teamId": "t-ops",
+      "limit": 30,
+      "ranked": [
+        { "id": "exp5", "identifier": "EXP-5", "teamId": "t-exp" },
+        { "id": "er3", "identifier": "ER-3", "teamId": "t-er" },
+        { "id": "exp4", "identifier": "EXP-4", "teamId": "t-exp" },
+        { "id": "ops2", "identifier": "OPS-2", "teamId": "t-ops" }
+      ],
+      "expected": [
+        { "id": "ops2", "badge": null },
+        { "id": "exp5", "badge": "Exponential" },
+        { "id": "er3", "badge": "Eregion" },
+        { "id": "exp4", "badge": "Exponential" }
+      ]
+    },
+    {
+      "name": "a full identifier from another team matches directly, on top",
+      "query": "ER-1",
+      "teamId": "t-exp",
+      "limit": 30,
+      "ranked": [
+        { "id": "exp7", "identifier": "EXP-7", "teamId": "t-exp" },
+        { "id": "er1", "identifier": "ER-1", "teamId": "t-er" },
+        { "id": "er12", "identifier": "ER-12", "teamId": "t-er" }
+      ],
+      "expected": [
+        { "id": "er1", "badge": "Eregion" },
+        { "id": "exp7", "badge": null },
+        { "id": "er12", "badge": "Eregion" }
+      ]
+    },
+    {
+      "name": "the identifier match ignores case and one leading #",
+      "query": "  #er-1 ",
+      "teamId": "t-exp",
+      "limit": 30,
+      "ranked": [
+        { "id": "exp7", "identifier": "EXP-7", "teamId": "t-exp" },
+        { "id": "er1", "identifier": "ER-1", "teamId": "t-er" }
+      ],
+      "expected": [
+        { "id": "er1", "badge": "Eregion" },
+        { "id": "exp7", "badge": null }
+      ]
+    },
+    {
+      "name": "an exact identifier of another team beats the home team",
+      "query": "EXP-12",
+      "teamId": "t-er",
+      "limit": 30,
+      "ranked": [
+        { "id": "er12", "identifier": "ER-12", "teamId": "t-er" },
+        { "id": "exp12", "identifier": "EXP-12", "teamId": "t-exp" },
+        { "id": "exp120", "identifier": "EXP-120", "teamId": "t-exp" }
+      ],
+      "expected": [
+        { "id": "exp12", "badge": "Exponential" },
+        { "id": "er12", "badge": null },
+        { "id": "exp120", "badge": "Exponential" }
+      ]
+    },
+    {
+      "name": "a bare number is no exact hit: the home team stays first",
+      "query": "#12",
+      "teamId": "t-exp",
+      "limit": 30,
+      "ranked": [
+        { "id": "er12", "identifier": "ER-12", "teamId": "t-er" },
+        { "id": "exp12", "identifier": "EXP-12", "teamId": "t-exp" }
+      ],
+      "expected": [
+        { "id": "exp12", "badge": null },
+        { "id": "er12", "badge": "Eregion" }
+      ]
+    },
+    {
+      "name": "an exact token inside a longer query still lifts its row",
+      "query": "fix #ops-1",
+      "teamId": "t-exp",
+      "limit": 30,
+      "ranked": [
+        { "id": "exp3", "identifier": "EXP-3", "teamId": "t-exp" },
+        { "id": "ops1", "identifier": "OPS-1", "teamId": "t-ops" }
+      ],
+      "expected": [
+        { "id": "ops1", "badge": "Ops" },
+        { "id": "exp3", "badge": null }
+      ]
+    },
+    {
+      "name": "a team the viewer is not in is dropped",
+      "query": "",
+      "teamId": "t-exp",
+      "limit": 30,
+      "ranked": [
+        { "id": "gone1", "identifier": "GONE-1", "teamId": "t-gone" },
+        { "id": "exp1", "identifier": "EXP-1", "teamId": "t-exp" }
+      ],
+      "expected": [
+        { "id": "exp1", "badge": null }
+      ]
+    },
+    {
+      "name": "the limit cuts after arranging, so the home team survives",
+      "query": "",
+      "teamId": "t-exp",
+      "limit": 2,
+      "ranked": [
+        { "id": "er1", "identifier": "ER-1", "teamId": "t-er" },
+        { "id": "er2", "identifier": "ER-2", "teamId": "t-er" },
+        { "id": "exp1", "identifier": "EXP-1", "teamId": "t-exp" }
+      ],
+      "expected": [
+        { "id": "exp1", "badge": null },
+        { "id": "er1", "badge": "Eregion" }
+      ]
+    },
+    {
+      "name": "no home team: the engine's order, every row badged",
+      "query": "",
+      "teamId": null,
+      "limit": 30,
+      "ranked": [
+        { "id": "er1", "identifier": "ER-1", "teamId": "t-er" },
+        { "id": "exp1", "identifier": "EXP-1", "teamId": "t-exp" }
+      ],
+      "expected": [
+        { "id": "er1", "badge": "Eregion" },
+        { "id": "exp1", "badge": "Exponential" }
+      ]
+    },
+    {
+      "name": "nothing ranked, nothing listed",
+      "query": "zzz",
+      "teamId": "t-exp",
+      "limit": 30,
+      "ranked": [],
+      "expected": []
+    }
+  ]
+}

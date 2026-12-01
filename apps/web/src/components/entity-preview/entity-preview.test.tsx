@@ -92,6 +92,7 @@ const issue: ResolvedIssueRef = {
   createdAt: null,
   updatedAt: null,
   boardId: `b-1`,
+  teamId: `t-1`,
   status: `in_progress`,
   statusId: null,
   statusIcon: `circle-dot`,

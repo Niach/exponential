@@ -413,12 +413,16 @@ fun IssueFace(
     // (description, comment composer, comment edit).
     val issueRefCandidates by viewModel.issueRefCandidates.collectAsStateWithLifecycle()
     val currentOnOpenIssue by rememberUpdatedState(onOpenIssue)
-    val issueRefHandler = remember(issueRefCandidates) {
+    val issueRefMenu by viewModel.issueRefMenu.collectAsStateWithLifecycle()
+    val issueRefHandler = remember(issueRefCandidates, issueRefMenu) {
         IssueRefHandler(
             issueRefCandidates,
             // EXP-892: the `#` menu also asks the server's full-text search
             // (comment bodies included) behind the locally ranked rows.
             searchServer = viewModel::searchIssueRefs,
+            // #EXP-2278: the `#` sheet lists every member team's issues.
+            menu = issueRefMenu,
+            searchMenuServer = viewModel::searchIssueRefMenu,
         ) { target -> currentOnOpenIssue(target.issueId) }
     }
 
