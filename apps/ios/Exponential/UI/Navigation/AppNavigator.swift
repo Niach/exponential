@@ -24,7 +24,7 @@ enum AppRoute: Hashable {
     /// definition's id; the conversation is resolved — or, none yet, opened
     /// by the first message — on the page). #FEED-239: `settings` = the
     /// agent's settings opened over it (an agent row's `…` › settings).
-    case agentChannel(accountId: String, agentId: String, settings: Bool = false)
+    case agentChannel(accountId: String, agentId: String, settings: Bool = false, details: Bool = false)
     /// VAPP-110: one app's editor (`appId` = its row id). VAPP-242: only
     /// from a `…` › Edit app, New app and an import.
     case app(accountId: String, appId: String, screen: Apps.ScreenRequest? = nil)
@@ -1052,7 +1052,7 @@ struct MainNavigator: View {
     private func assistantLanding(_ route: AppRoute) -> AssistantLanding? {
         guard let assistant = sessionLists.assistant else { return nil }
         switch route {
-        case let .agentChannel(_, agentId, settings) where agentId == assistant.agentId && !settings:
+        case let .agentChannel(_, agentId, settings, details) where agentId == assistant.agentId && !settings && !details:
             return AssistantLanding(agentId: agentId, page: nil)
         case let .chat(_, chatId, child) where chatId == sessionLists.agentConversations[assistant.agentId]:
             return AssistantLanding(agentId: assistant.agentId, page: child)
@@ -1489,8 +1489,8 @@ extension MainNavigator {
         case let .skill(accountId, _, id):
             SkillSettingsPage(skillId: id)
                 .environment(\.accountId, accountId)
-        case let .agentChannel(accountId, agentId, settings):
-            AgentChatRoute(agentId: agentId, settings: settings)
+        case let .agentChannel(accountId, agentId, settings, details):
+            AgentChatRoute(agentId: agentId, settings: settings, details: details)
                 .id(agentId)
                 .environment(\.accountId, accountId)
         case let .app(accountId, appId, screen):

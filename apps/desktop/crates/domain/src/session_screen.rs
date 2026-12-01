@@ -2,8 +2,9 @@
 //! twin, iOS ExpCore `SessionScreen.swift`, Android `domain/SessionScreen.kt`):
 //! ONE screen for a chat, a team agent's conversation, the Assistant's and an
 //! app's editor session: the header tabs per kind (with their muted counts),
-//! THE `…` menu (#FEED-239: no gear), the opened item, the wide-screen
-//! `beside` rule and its collapse. Byte-locked
+//! THE `…` menu (#FEED-239: no gear), the opened item (#EXP-2295: a pushed
+//! page at every width; only an app's Preview keeps the chat beside) and THE
+//! session details rows. Byte-locked
 //! by `fixtures/session-screen.json` (its `$comment` is the spec); pure.
 
 use std::collections::HashMap;
@@ -91,6 +92,8 @@ pub enum SessionScreenOpen {
     Session,
     Plan,
     Settings,
+    /// #EXP-2295: THE session details page.
+    Details,
 }
 
 impl SessionScreenOpen {
@@ -100,6 +103,7 @@ impl SessionScreenOpen {
             "session" => Some(SessionScreenOpen::Session),
             "plan" => Some(SessionScreenOpen::Plan),
             "settings" => Some(SessionScreenOpen::Settings),
+            "details" => Some(SessionScreenOpen::Details),
             _ => None,
         }
     }
@@ -110,6 +114,7 @@ impl SessionScreenOpen {
             SessionScreenOpen::Session => "session",
             SessionScreenOpen::Plan => "plan",
             SessionScreenOpen::Settings => "settings",
+            SessionScreenOpen::Details => "details",
         }
     }
 }
@@ -160,10 +165,11 @@ pub struct SessionScreen {
     pub active: SessionScreenTab,
     /// The kind has a settings item (the `…`'s settings entry opens it).
     pub settings: bool,
+    /// #EXP-2295: the kind has THE session details page (`open: details`).
+    pub details: bool,
     pub open: Option<SessionScreenOpen>,
+    /// #EXP-2295: `Beside` = an app's Preview on wide only.
     pub layout: SessionScreenLayout,
-    /// #FEED-239: wide, the right pane leads with THE collapse button.
-    pub collapse: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -172,13 +178,29 @@ pub struct SessionScreenCopy {
     pub tabs: HashMap<String, String>,
     pub settings: String,
     pub back: String,
-    pub collapse: String,
     pub separator: String,
     pub link_issue: String,
     pub status: SessionScreenStatusCopy,
     pub menu: SessionScreenMenuCopy,
     /// #NEW-49: an idle tree whose root waits (`waiting on {labels}`).
     pub waiting: String,
+    /// #EXP-2295: THE session details page.
+    pub details: SessionDetailsCopy,
+}
+
+/// `copy.details`: THE session details page's words.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionDetailsCopy {
+    pub title: String,
+    pub section: String,
+    pub device: String,
+    pub model: String,
+    pub account: String,
+    pub branch: String,
+    pub pull_request: String,
+    pub issues: String,
+    pub no_device: String,
 }
 
 /// `copy.menu`: THE `…`'s labels (settings and delete by kind).
@@ -189,6 +211,7 @@ pub struct SessionScreenMenuCopy {
     pub publish: String,
     pub compact: String,
     pub new_conversation: String,
+    pub details: String,
     pub settings: HashMap<String, String>,
     pub export: String,
     pub delete: HashMap<String, String>,
@@ -202,6 +225,7 @@ pub struct SessionScreenMenuIcons {
     pub publish: String,
     pub compact: String,
     pub new_conversation: String,
+    pub details: String,
     pub settings: String,
     pub export: String,
     pub delete: String,
@@ -233,8 +257,8 @@ pub struct SessionScreenTestIds {
     pub pane: String,
     pub issues: String,
     pub sessions: String,
-    pub collapse: String,
     pub menu: String,
+    pub details: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -242,12 +266,15 @@ pub struct SessionScreenTestIds {
 pub struct SessionScreenKindSpec {
     pub tabs: Vec<String>,
     pub settings: bool,
+    pub details: bool,
     pub wide_chat_tab: bool,
     pub wide_default: String,
+    /// #EXP-2295: the one tab the chat stays beside on wide (an app's Preview).
+    pub beside_tab: Option<String>,
 }
 
-/// The wide rule: the chat pane `chat` fr (≥ `chat_min_width` px) : the
-/// tab pane `pane` fr; web switches at `breakpoint` px.
+/// #EXP-2295: an app's Preview on wide: the chat `chat` fr (≥
+/// `chat_min_width` px) : the preview `pane` fr; web switches at `breakpoint` px.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionScreenBeside {
@@ -315,6 +342,11 @@ pub fn session_screen_has_settings(kind: &str) -> bool {
     kind_spec(kind).settings
 }
 
+/// #EXP-2295: whether the kind has THE session details page.
+pub fn session_screen_has_details(kind: &str) -> bool {
+    kind_spec(kind).details
+}
+
 /// THE algorithm (`sessionScreen`).
 pub fn session_screen(
     kind: &str,
@@ -355,6 +387,9 @@ pub fn session_screen(
     if open == Some(SessionScreenOpen::Settings) && !spec.settings {
         open = None;
     }
+    if open == Some(SessionScreenOpen::Details) && !spec.details {
+        open = None;
+    }
     // ACTIVE FOLLOWS THE OPENED ITEM: a session = Sessions, an issue = Issues.
     let follows = match open {
         Some(SessionScreenOpen::Session) => Some("sessions"),
@@ -368,16 +403,13 @@ pub fn session_screen(
         _ => "chat",
     };
     let active = SessionScreenTab::parse(active_id).unwrap_or(SessionScreenTab::Chat);
-    let layout = if wide {
-        if active != SessionScreenTab::Chat || open.is_some() {
-            SessionScreenLayout::Beside
-        } else {
-            SessionScreenLayout::Chat
-        }
-    } else if open.is_some() {
+    // #EXP-2295: ONE pane at every width; an app's Preview on wide is the one beside.
+    let layout = if open.is_some() {
         SessionScreenLayout::Item
     } else if active == SessionScreenTab::Chat {
         SessionScreenLayout::Chat
+    } else if wide && spec.beside_tab.as_deref() == Some(active.as_str()) {
+        SessionScreenLayout::Beside
     } else {
         SessionScreenLayout::Tab
     };
@@ -385,10 +417,62 @@ pub fn session_screen(
         tabs,
         active,
         settings: spec.settings,
+        details: spec.details,
         open,
         layout,
-        collapse: layout == SessionScreenLayout::Beside,
     }
+}
+
+/// #EXP-2295 (`detailsCases`): one row of THE session details page's
+/// Session band.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SessionDetailsRow {
+    /// `device` | `model` | `account` | `branch` | `pullRequest`.
+    pub id: &'static str,
+    pub label: String,
+    pub value: String,
+}
+
+/// `sessionDetailsRows`'s input (`None`/blank = not set).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SessionDetailsInput<'a> {
+    pub device: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub effort: Option<&'a str>,
+    pub account: Option<&'a str>,
+    pub branch: Option<&'a str>,
+    /// THE guide pull request: its number and state word.
+    pub pull_request: Option<(u64, Option<&'a str>)>,
+}
+
+/// #EXP-2295: device always, then model (· effort), account, branch and
+/// the pull request when set.
+pub fn session_details_rows(input: SessionDetailsInput<'_>) -> Vec<SessionDetailsRow> {
+    let copy = &SESSION_SCREEN.copy.details;
+    let sep = SESSION_SCREEN.copy.separator.as_str();
+    let trim = |value: Option<&str>| value.unwrap_or("").trim().to_string();
+    let row = |id: &'static str, label: &str, value: String| SessionDetailsRow { id, label: label.to_string(), value };
+    let device = trim(input.device);
+    let mut rows = vec![row("device", &copy.device, if device.is_empty() { copy.no_device.clone() } else { device })];
+    let model = trim(input.model);
+    if !model.is_empty() {
+        let effort = trim(input.effort);
+        rows.push(row("model", &copy.model, if effort.is_empty() { model } else { format!("{model}{sep}{effort}") }));
+    }
+    let account = trim(input.account);
+    if !account.is_empty() {
+        rows.push(row("account", &copy.account, account));
+    }
+    let branch = trim(input.branch);
+    if !branch.is_empty() {
+        rows.push(row("branch", &copy.branch, branch));
+    }
+    if let Some((number, state)) = input.pull_request {
+        let state = trim(state);
+        let value = if state.is_empty() { format!("#{number}") } else { format!("#{number}{sep}{state}") };
+        rows.push(row("pullRequest", &copy.pull_request, value));
+    }
+    rows
 }
 
 /// One entry of THE `…` (`sessionScreenMenu`).
@@ -399,6 +483,8 @@ pub enum SessionScreenMenuEntry {
     Publish,
     Compact,
     NewConversation,
+    /// #EXP-2295: THE session details page.
+    Details,
     Settings,
     Export,
     Delete,
@@ -427,7 +513,7 @@ pub struct SessionScreenMenuInput<'a> {
 
 /// #FEED-239: THE `…` of every kind (`menuCases`): groups in order, a
 /// `Separator` between non-empty ones: link an issue (not an app) · publish (an app on a phone) ·
-/// compact + new conversation (not a chat) · settings · export + delete.
+/// compact + new conversation (not a chat) · details (#EXP-2295) + settings · export + delete.
 pub fn session_screen_menu(input: SessionScreenMenuInput<'_>) -> Vec<SessionScreenMenuEntry> {
     use SessionScreenMenuEntry as E;
     let spec = kind_spec(input.kind);
@@ -445,7 +531,11 @@ pub fn session_screen_menu(input: SessionScreenMenuInput<'_>) -> Vec<SessionScre
         if links && input.link_issue { vec![E::LinkIssue] } else { vec![] },
         if app && input.phone && input.publish { vec![E::Publish] } else { vec![] },
         if conversation && input.member { vec![E::Compact, E::NewConversation] } else { vec![] },
-        if spec.settings && input.settings { vec![E::Settings] } else { vec![] },
+        spec.details
+            .then_some(E::Details)
+            .into_iter()
+            .chain((spec.settings && input.settings).then_some(E::Settings))
+            .collect(),
         tail,
     ];
     let mut out = Vec::new();
@@ -461,6 +551,25 @@ pub fn session_screen_menu(input: SessionScreenMenuInput<'_>) -> Vec<SessionScre
     out
 }
 
+/// #EXP-2295: `entries` without `entry`, the separators tidied (none
+/// leading, trailing or doubled): an agent with no conversation yet has no
+/// session to detail.
+pub fn without_entry(entries: &[SessionScreenMenuEntry], entry: SessionScreenMenuEntry) -> Vec<SessionScreenMenuEntry> {
+    let mut out: Vec<SessionScreenMenuEntry> = Vec::new();
+    for item in entries.iter().copied().filter(|item| *item != entry) {
+        if item == SessionScreenMenuEntry::Separator
+            && out.last().is_none_or(|last| *last == SessionScreenMenuEntry::Separator)
+        {
+            continue;
+        }
+        out.push(item);
+    }
+    if out.last() == Some(&SessionScreenMenuEntry::Separator) {
+        out.pop();
+    }
+    out
+}
+
 /// A menu entry's label for the kind (settings and delete read by kind).
 pub fn session_screen_menu_label(kind: &str, entry: SessionScreenMenuEntry) -> String {
     use SessionScreenMenuEntry as E;
@@ -470,6 +579,7 @@ pub fn session_screen_menu_label(kind: &str, entry: SessionScreenMenuEntry) -> S
         E::Publish => copy.publish.clone(),
         E::Compact => copy.compact.clone(),
         E::NewConversation => copy.new_conversation.clone(),
+        E::Details => copy.details.clone(),
         E::Settings => copy.settings.get(kind).or_else(|| copy.settings.get("agent")).cloned().unwrap_or_default(),
         E::Export => copy.export.clone(),
         E::Delete => copy.delete.get(kind).or_else(|| copy.delete.get("session")).cloned().unwrap_or_default(),
@@ -498,6 +608,7 @@ pub fn session_screen_menu_icon(entry: SessionScreenMenuEntry) -> &'static str {
         E::Publish => icons.publish.as_str(),
         E::Compact => icons.compact.as_str(),
         E::NewConversation => icons.new_conversation.as_str(),
+        E::Details => icons.details.as_str(),
         E::Settings => icons.settings.as_str(),
         E::Export => icons.export.as_str(),
         E::Delete => icons.delete.as_str(),
@@ -694,7 +805,10 @@ mod tests {
 
     #[test]
     fn the_spec_parses() {
-        assert_eq!(SESSION_SCREEN.test_ids.collapse, "session-collapse");
+        assert_eq!(SESSION_SCREEN.test_ids.details, "session-details");
+        assert_eq!(session_screen_menu_icon(SessionScreenMenuEntry::Details), "ui-info");
+        assert!(session_screen_has_details("agent"));
+        assert!(!session_screen_has_details("app"));
         assert_eq!(SESSION_SCREEN.test_ids.menu, "session-menu");
         assert_eq!(SESSION_SCREEN.copy.settings, "Settings");
         assert_eq!(SESSION_SCREEN.menu_sends.compact, "/compact");
@@ -726,6 +840,35 @@ mod tests {
                 input["open"].as_str(),
                 counts,
             );
+            assert_eq!(serde_json::to_value(&actual).unwrap(), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn without_entry_tidies_the_separators() {
+        use SessionScreenMenuEntry as E;
+        assert_eq!(
+            without_entry(&[E::LinkIssue, E::Separator, E::Details, E::Separator, E::Delete], E::Details),
+            [E::LinkIssue, E::Separator, E::Delete]
+        );
+        assert_eq!(without_entry(&[E::Compact, E::Separator, E::Details], E::Details), [E::Compact]);
+    }
+
+    #[test]
+    fn details_cases_match_the_fixture() {
+        let cases = fixture()["detailsCases"].as_array().unwrap().clone();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let input = &case["input"];
+            let pr = &input["pullRequest"];
+            let actual = session_details_rows(SessionDetailsInput {
+                device: input["device"].as_str(),
+                model: input["model"].as_str(),
+                effort: input["effort"].as_str(),
+                account: input["account"].as_str(),
+                branch: input["branch"].as_str(),
+                pull_request: pr["number"].as_u64().map(|number| (number, pr["state"].as_str())),
+            });
             assert_eq!(serde_json::to_value(&actual).unwrap(), case["expected"], "{}", case["name"]);
         }
     }

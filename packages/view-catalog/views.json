@@ -2714,7 +2714,7 @@
       "id": "app-settings",
       "group": "coding",
       "title": "App editor · Settings",
-      "blurb": "VAPP-177 (fixtures/apps.json THE SETTINGS TAB): the editor's Settings tab: icon, colour and name in one row, the description card, the records line, the Tools group (grant switches, an owner only), Export and Delete app. The old Settings → Apps → app page redirects here; phones open it as the … menu's Settings sheet, grants included.",
+      "blurb": "VAPP-177 (fixtures/apps.json THE SETTINGS TAB): the editor's Settings (#EXP-2295: a pushed settings-style page with Back, the app's name over App settings): icon, colour and name in one row, the description card, the records line, the Tools group (grant switches, an owner only), Export and Delete app. The old Settings → Apps → app page redirects here; phones open it as the … menu's Settings sheet, grants included.",
       "order": 56,
       "web": {
         "route": "/t/$teamSlug/app-editor/$appSlug?tab=settings",
@@ -2936,7 +2936,7 @@
       "id": "app",
       "group": "coding",
       "title": "App editor",
-      "blurb": "VAPP-110 + VAPP-122 + VAPP-177: one app's editor (fixtures/apps.json): the member's editor session (the chat: channel rows + the composer) docked beside the TAB pane, the header ending in the Preview | Versions | Settings segmented control; the Preview tab = the head package rendered live by the genUI renderer through the app host, its records (fixtures/app-records.json) live. Phones show Chat | Preview with a … menu (Versions, Settings, Export, Delete app) and the shot opens Preview.",
+      "blurb": "VAPP-110 + VAPP-122 + VAPP-177: one app's editor (fixtures/apps.json): the member's editor session (the chat: channel rows + the composer) docked beside the PREVIEW (#EXP-2295: the one beside left; Data, Events, Versions and Settings are whole pages), the header ending in the Preview | Versions | Settings segmented control; the Preview tab = the head package rendered live by the genUI renderer through the app host, its records (fixtures/app-records.json) live. Phones show Chat | Preview with a … menu (Versions, Settings, Export, Delete app) and the shot opens Preview.",
       "order": 31,
       "web": {
         "route": "/t/$teamSlug/app-editor/$appSlug",
@@ -8007,7 +8007,7 @@
       "id": "plan-page",
       "group": "coding",
       "title": "Plan page",
-      "blurb": "THE plan page ×4 (#EXP-2293, plan-page.json): the plan's pages one step at a time. Wide: the outline of the steps beside the page, the quiet Stepper over it, the footer (Back · dots · Next / Request changes · Approve). Phones: the collapsed Stepper, swipe between steps.",
+      "blurb": "THE plan page ×4 (#EXP-2293, plan-page.json; #EXP-2295: a pushed page with Back at every width, never a pane): the plan's pages one step at a time. Wide: the outline of the steps beside the page, the quiet Stepper over it, the footer (Back · dots · Next / Request changes · Approve). Phones: the collapsed Stepper, swipe between steps.",
       "order": 6,
       "web": {
         "route": "/home?dev=plan-page",
@@ -9155,7 +9155,7 @@
       "id": "chat-results",
       "group": "coding",
       "title": "Chat · Results",
-      "blurb": "A chat on its Results tab (results-tab.json): the Stack band + THE StackRail and ONE Changes row over its pull request, then every result the chat posted INLINE: title + age, description, then a row of thumbnails or the surface card.",
+      "blurb": "A chat on its Results tab (results-tab.json; #EXP-2295: the whole content, no chat beside it): the Stack band + THE StackRail and ONE Changes row over its pull request, then every result the chat posted INLINE: title + age, description, then a row of thumbnails or the surface card.",
       "order": 52,
       "web": {
         "route": "/t/$teamSlug/sessions/$diffChatId?tab=results",
@@ -9189,6 +9189,46 @@
         "android": "See ios.",
         "desktop": "APP-14's chat opened on its last strip tab: `chat:$diffChat` + `EXP_DEV_CHAT_CHILD=results`.",
         "web-mobile": "Inherits web: the phone pager's last page (the icon-only Results tab)."
+      }
+    },
+    {
+      "id": "session-details",
+      "group": "coding",
+      "title": "Session details",
+      "blurb": "#EXP-2295 (session-screen.json DETAILS): THE session details page a chat's … › Session details opens: a pushed settings-style page (Back + the chat's title over Session details) with the Session band (Device, Model · effort, Account, Branch, Pull request) and the chat's issue rows under Issues.",
+      "order": 107,
+      "web": {
+        "route": "/t/$teamSlug/sessions/$diffChatId?open=details",
+        "anchor": {
+          "testId": "session-details",
+          "timeoutMs": 30000
+        },
+        "settleMs": 1200
+      },
+      "webMobile": "inherit",
+      "ios": {
+        "shot": "sg_session-details",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_session-details",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat:$diffChat"
+        },
+        "env": {
+          "EXP_DEV_CHAT_OPEN": "details"
+        }
+      },
+      "notes": {
+        "web": "`$diffChatId` = DEMO_DIFF_CHAT_ID (APP-14's chat: a device, a branch, its PR and issues); `?open=details` opens the page.",
+        "ios": "The LIVE walk: APP-14's chat from Chats, then … › Session details.",
+        "android": "See ios.",
+        "desktop": "`chat:$diffChat` + `EXP_DEV_CHAT_OPEN=details`.",
+        "web-mobile": "Inherits web: the pushed page at the phone's width."
       }
     },
     {

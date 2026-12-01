@@ -412,6 +412,8 @@ fun AgentConversationScreen(
     onOpenConversation: (sessionId: String) -> Unit,
     /** #FEED-239: open on the settings item (a row's `…` › Agent settings). */
     openSettings: Boolean = false,
+    /** #EXP-2295: open on the session details page (a row's `…` › Session details). */
+    openDetails: Boolean = false,
     /** #EXP-1849: the agent is an app's: open the app (the editor) in place. */
     onOpenApp: (appId: String) -> Unit = {},
     viewModel: AgentConversationViewModel = hiltViewModel(),
@@ -468,7 +470,15 @@ fun AgentConversationScreen(
     // with nothing under it yet: no counts, the Chat tab by default.
     var requestedTab by rememberSaveable { mutableStateOf<String?>(null) }
     // #FEED-239: the opened item = the agent's settings (`open: settings`).
-    var openKind by rememberSaveable { mutableStateOf(if (openSettings) SessionScreen.Open.Settings.wire else null) }
+    var openKind by rememberSaveable {
+        mutableStateOf(
+            when {
+                openSettings -> SessionScreen.Open.Settings.wire
+                openDetails -> SessionScreen.Open.Details.wire
+                else -> null
+            },
+        )
+    }
     val kind = SessionScreen.kind(agentId = viewModel.agentId, appId = null, assistant = row?.isAssistant == true)
     val screen = SessionScreen.screen(
         kind = kind,
@@ -481,12 +491,33 @@ fun AgentConversationScreen(
         AgentSettingsItem(agentId = viewModel.agentId, onClose = { openKind = null }, onDeleted = onBack ?: {})
         return
     }
-    // #FEED-239: THE `…`: its settings only until the conversation exists
+    if (screen.open == SessionScreen.Open.Details && row != null) {
+        // #EXP-2295: THE session details page; no conversation yet = no
+        // device, nothing else set, no issues.
+        SessionDetailsPage(
+            title = name,
+            rows = SessionScreen.detailsRows(SessionScreen.DetailsInput(null, null, null, null, null, null)),
+            issues = emptyList(),
+            issueStatus = { null },
+            issueTitle = { null },
+            onPullRequest = null,
+            onIssue = {},
+            onClose = { openKind = null },
+        )
+        return
+    }
+    // #FEED-239: THE `…`: its details and settings only until the conversation exists
     // (Compact / New conversation need one to steer).
     val menu = sessionScreenMenuGroups(
         kind,
         SessionScreen.menu(kind, phone = true, member = false, settings = row != null && maySettings, publish = false, export = false, delete = false),
-    ) { entry -> if (entry == SessionScreen.MenuEntry.Settings) openKind = SessionScreen.Open.Settings.wire }
+    ) { entry ->
+        when (entry) {
+            SessionScreen.MenuEntry.Settings -> openKind = SessionScreen.Open.Settings.wire
+            SessionScreen.MenuEntry.Details -> openKind = SessionScreen.Open.Details.wire
+            else -> Unit
+        }
+    }
     val trigger = remember(row?.triggers) {
         com.exponential.app.domain.parseAgentTriggers(row?.triggers)
             .firstOrNull { it.enabled }

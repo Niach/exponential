@@ -3,10 +3,11 @@ package com.exponential.app.domain
 /**
  * #EXP-1732: THE session screen ×4 (a chat, an agent's or the Assistant's
  * conversation, an app's editor session): the header tabs per kind, the
- * `…` menu (#FEED-239: no gear), and the wide-screen beside rule.
- * `fixtures/session-screen.json` (its `$comment` is the spec;
- * `SessionScreenTest` replays `cases`, `menuCases`, `kindCases` and
- * `subtitleCases` whole); mirrors: TS `src/session-screen.ts`, desktop
+ * `…` menu (#FEED-239: no gear), the layout (#EXP-2295: no right sidebar,
+ * only an app's Preview keeps the chat beside it) and the session details
+ * page's rows. `fixtures/session-screen.json` (its `$comment` is the spec;
+ * `SessionScreenTest` replays `cases`, `menuCases`, `detailsCases`,
+ * `kindCases` and `subtitleCases` whole); mirrors: TS `src/session-screen.ts`, desktop
  * `domain::session_screen`, iOS ExpCore `SessionScreen.swift`.
  *
  * Phones are always NARROW: the layout is `chat`, `tab` (the tab's body
@@ -28,7 +29,6 @@ object SessionScreen {
         )
         const val SETTINGS = "Settings"
         const val BACK = "Back"
-        const val COLLAPSE = "Collapse"
         const val SEPARATOR = " · "
         const val LINK_ISSUE = "Link or file an issue"
 
@@ -38,6 +38,7 @@ object SessionScreen {
             const val PUBLISH = "Publish"
             const val COMPACT = "Compact conversation"
             const val NEW_CONVERSATION = "New conversation"
+            const val DETAILS = "Session details"
             val SETTINGS: Map<String, String> = linkedMapOf(
                 "agent" to "Agent settings",
                 "assistant" to "Agent settings",
@@ -48,6 +49,19 @@ object SessionScreen {
                 "session" to "Delete",
                 "app" to "Delete app",
             )
+        }
+
+        /** #EXP-2295 `copy.details`: THE session details page. */
+        object Details {
+            const val TITLE = "Session details"
+            const val SECTION = "Session"
+            const val DEVICE = "Device"
+            const val MODEL = "Model"
+            const val ACCOUNT = "Account"
+            const val BRANCH = "Branch"
+            const val PULL_REQUEST = "Pull request"
+            const val ISSUES = "Issues"
+            const val NO_DEVICE = "No device"
         }
 
         /** `copy.status`: THE tree's lowercase status words. */
@@ -69,14 +83,14 @@ object SessionScreen {
         const val PANE = "session-pane"
         const val ISSUES = "session-issues"
         const val SESSIONS = "session-sessions"
-        const val COLLAPSE = "session-collapse"
         const val MENU = "session-menu"
+        const val DETAILS = "session-details"
 
         /** One segment of [TABS] (the Android capture walks address them). */
         fun tab(tab: Tab): String = "session-tab-${tab.wire}"
     }
 
-    /** `beside`: the wide split (never on a phone; replayed for parity). */
+    /** `beside`: an app's Preview split on wide (never on a phone; replayed for parity). */
     object Beside {
         const val BREAKPOINT = 768
         const val CHAT = 5
@@ -121,6 +135,7 @@ object SessionScreen {
         Session("session"),
         Plan("plan"),
         Settings("settings"),
+        Details("details"),
         ;
 
         companion object {
@@ -131,13 +146,22 @@ object SessionScreen {
     enum class Layout(val wire: String) { Chat("chat"), Beside("beside"), Tab("tab"), Item("item") }
 
     /** `kinds[kind]`. */
-    data class KindSpec(val tabs: List<Tab>, val settings: Boolean, val wideChatTab: Boolean, val wideDefault: Tab)
+    data class KindSpec(
+        val tabs: List<Tab>,
+        val settings: Boolean,
+        val wideChatTab: Boolean,
+        val wideDefault: Tab,
+        /** #EXP-2295: the kind has the session details page. */
+        val details: Boolean,
+        /** #EXP-2295: the tab the chat sits beside on wide (an app's Preview). */
+        val besideTab: Tab?,
+    )
 
     val KINDS: Map<Kind, KindSpec> = linkedMapOf(
-        Kind.Session to KindSpec(listOf(Tab.Chat, Tab.Issues, Tab.Sessions, Tab.Results), settings = false, wideChatTab = true, wideDefault = Tab.Chat),
+        Kind.Session to KindSpec(listOf(Tab.Chat, Tab.Issues, Tab.Sessions, Tab.Results), settings = false, wideChatTab = true, wideDefault = Tab.Chat, details = true, besideTab = null),
         // #FEED-271: an agent's and the Assistant's chat is the only view.
-        Kind.Agent to KindSpec(listOf(Tab.Chat), settings = true, wideChatTab = true, wideDefault = Tab.Chat),
-        Kind.Assistant to KindSpec(listOf(Tab.Chat), settings = true, wideChatTab = true, wideDefault = Tab.Chat),
+        Kind.Agent to KindSpec(listOf(Tab.Chat), settings = true, wideChatTab = true, wideDefault = Tab.Chat, details = true, besideTab = null),
+        Kind.Assistant to KindSpec(listOf(Tab.Chat), settings = true, wideChatTab = true, wideDefault = Tab.Chat, details = true, besideTab = null),
         // #FEED-239: an app has no Sessions or Results tab; on wide its chat
         // is the pinned left pane, so the strip has no Chat segment.
         Kind.App to KindSpec(
@@ -145,6 +169,8 @@ object SessionScreen {
             settings = true,
             wideChatTab = false,
             wideDefault = Tab.Preview,
+            details = false,
+            besideTab = Tab.Preview,
         ),
     )
 
@@ -177,10 +203,11 @@ object SessionScreen {
         val active: Tab,
         /** The kind has a settings item (the `…`'s settings entry opens it). */
         val settings: Boolean,
+        /** #EXP-2295: the kind has the session details page (`open: details`). */
+        val details: Boolean,
         val open: Open?,
+        /** #EXP-2295: `beside` = an app's Preview on wide only. */
         val layout: Layout,
-        /** #FEED-239: wide, the right pane leads with THE collapse button. */
-        val collapse: Boolean,
     )
 
     /** The screen's kind from its ROOT session (an app wins over its agent). */
@@ -202,6 +229,9 @@ object SessionScreen {
 
     /** Whether the kind has a settings item (`open: settings`). */
     fun hasSettings(kind: Kind): Boolean = KINDS.getValue(kind).settings
+
+    /** #EXP-2295: whether the kind has the session details page. */
+    fun hasDetails(kind: Kind): Boolean = KINDS.getValue(kind).details
 
     /** The ×4 ALGORITHM (`$comment`); [kind] / [requested] / [open] are wire
      *  values (anything unknown falls back as the fixture says). */
@@ -232,6 +262,7 @@ object SessionScreen {
         var opened = Open.of(open)
         if (opened == null && req == Open.Settings.wire) opened = Open.Settings
         if (opened == Open.Settings && !spec.settings) opened = null
+        if (opened == Open.Details && !spec.details) opened = null
         // ACTIVE FOLLOWS THE OPENED ITEM: a session → Sessions, an issue →
         // Issues, when the kind has that tab (a plan and settings keep it).
         val follows = when (opened) {
@@ -241,13 +272,60 @@ object SessionScreen {
         }?.takeIf { it in spec.tabs }
         val asked = Tab.of(req)?.takeIf { it in spec.tabs && !empty(it) }
         val active = follows ?: asked ?: if (wide) spec.wideDefault else Tab.Chat
+        // #EXP-2295: ONE pane at every width; an app's Preview on wide is the one beside.
         val layout = when {
-            wide -> if (active != Tab.Chat || opened != null) Layout.Beside else Layout.Chat
             opened != null -> Layout.Item
             active == Tab.Chat -> Layout.Chat
+            wide && active == spec.besideTab -> Layout.Beside
             else -> Layout.Tab
         }
-        return Screen(tabs, active, spec.settings, opened, layout, collapse = layout == Layout.Beside)
+        return Screen(tabs, active, spec.settings, spec.details, opened, layout)
+    }
+
+    /** #EXP-2295: the root's newest pull request (`state` = its state word, null = none). */
+    data class DetailsPullRequest(val number: Int, val state: String? = null)
+
+    data class DetailsInput(
+        val device: String?,
+        val model: String?,
+        val effort: String?,
+        val account: String?,
+        val branch: String?,
+        val pullRequest: DetailsPullRequest?,
+    )
+
+    enum class DetailsRowId(val wire: String) {
+        Device("device"),
+        Model("model"),
+        Account("account"),
+        Branch("branch"),
+        PullRequest("pullRequest"),
+    }
+
+    data class DetailsRow(val id: DetailsRowId, val label: String, val value: String)
+
+    /** #EXP-2295 (`detailsCases`): THE session details page's Session band:
+     *  device always, then model (· effort), account, branch and the pull
+     *  request when set. */
+    fun detailsRows(input: DetailsInput): List<DetailsRow> {
+        fun trim(value: String?) = (value ?: "").trim()
+        val rows = mutableListOf(DetailsRow(DetailsRowId.Device, Copy.Details.DEVICE, trim(input.device).ifEmpty { Copy.Details.NO_DEVICE }))
+        val model = trim(input.model)
+        if (model.isNotEmpty()) {
+            val effort = trim(input.effort)
+            rows += DetailsRow(DetailsRowId.Model, Copy.Details.MODEL, if (effort.isNotEmpty()) "$model${Copy.SEPARATOR}$effort" else model)
+        }
+        trim(input.account).takeIf { it.isNotEmpty() }?.let { rows += DetailsRow(DetailsRowId.Account, Copy.Details.ACCOUNT, it) }
+        trim(input.branch).takeIf { it.isNotEmpty() }?.let { rows += DetailsRow(DetailsRowId.Branch, Copy.Details.BRANCH, it) }
+        input.pullRequest?.let { pr ->
+            val state = trim(pr.state)
+            rows += DetailsRow(
+                DetailsRowId.PullRequest,
+                Copy.Details.PULL_REQUEST,
+                if (state.isNotEmpty()) "#${pr.number}${Copy.SEPARATOR}$state" else "#${pr.number}",
+            )
+        }
+        return rows
     }
 
     /** One entry of THE `…` (`separator` = the hairline between groups). */
@@ -256,6 +334,7 @@ object SessionScreen {
         Publish("publish"),
         Compact("compact"),
         NewConversation("newConversation"),
+        Details("details"),
         Settings("settings"),
         Export("export"),
         Delete("delete"),
@@ -277,6 +356,7 @@ object SessionScreen {
         "publish" to "ui-submit",
         "compact" to "coding-compact",
         "newConversation" to "ui-clean",
+        "details" to "ui-info",
         "settings" to "nav-settings",
         "export" to "ui-share",
         "delete" to "ui-delete",
@@ -290,7 +370,8 @@ object SessionScreen {
 
     /** #FEED-239: THE `…` of every kind (`menuCases`): groups in order, a
      *  separator between non-empty ones: link an issue (not an app) · publish (an app on a phone) ·
-     *  compact + new conversation (not a chat, for a member) · settings ·
+     *  compact + new conversation (not a chat, for a member) · details
+     *  (#EXP-2295, every viewer) + settings ·
      *  export + delete. */
     fun menu(
         kind: String?,
@@ -311,7 +392,7 @@ object SessionScreen {
             if (links && linkIssue) listOf(MenuEntry.LinkIssue) else emptyList(),
             if (app && phone && publish) listOf(MenuEntry.Publish) else emptyList(),
             if (conversation && member) listOf(MenuEntry.Compact, MenuEntry.NewConversation) else emptyList(),
-            if (spec.settings && settings) listOf(MenuEntry.Settings) else emptyList(),
+            listOfNotNull(MenuEntry.Details.takeIf { spec.details }, MenuEntry.Settings.takeIf { spec.settings && settings }),
             listOfNotNull(MenuEntry.Export.takeIf { app && export }, MenuEntry.Delete.takeIf { delete }),
         )
         val out = mutableListOf<MenuEntry>()
@@ -347,6 +428,7 @@ object SessionScreen {
         MenuEntry.Publish -> Copy.Menu.PUBLISH
         MenuEntry.Compact -> Copy.Menu.COMPACT
         MenuEntry.NewConversation -> Copy.Menu.NEW_CONVERSATION
+        MenuEntry.Details -> Copy.Menu.DETAILS
         MenuEntry.Settings -> Copy.Menu.SETTINGS[kind.wire] ?: Copy.Menu.SETTINGS.getValue("agent")
         MenuEntry.Export -> Copy.Menu.EXPORT
         MenuEntry.Delete -> Copy.Menu.DELETE[kind.wire] ?: Copy.Menu.DELETE.getValue("session")

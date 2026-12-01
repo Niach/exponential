@@ -14,7 +14,7 @@ use domain::plan_page::PLAN_PAGE;
 use domain::rows::MessageRow;
 use domain::session_tree::SessionChatRow;
 use gpui::{div, px, App, Div, ParentElement as _, Styled as _, Window};
-use gpui_component::{v_flex, ActiveTheme as _};
+use gpui_component::v_flex;
 
 use crate::markdown::ImageCache;
 use crate::plan_page::PlanPageState;
@@ -54,20 +54,9 @@ pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
         .clone();
     let state = window.use_keyed_state("sg-plan-page-state", cx, |_, _| PlanPageState::default()).read(cx).clone();
     let row = row();
-    let screen = domain::session_screen::session_screen("session", true, None, Some("plan"), Default::default());
-    let tabs = crate::session_chat::screen_tabs(&screen.tabs, screen.active, std::rc::Rc::new(|_, _, _| {}), cx);
-    // #FEED-239: the opened plan's pane leads with THE collapse (no back).
-    let collapse = crate::session_chat::collapse_row(std::rc::Rc::new(|_, _| {}), cx);
-    let header = v_flex()
-        .flex_shrink_0()
-        .w_full()
-        .px_10()
-        .pt_6()
-        .gap_4()
-        .child(crate::session_chat::title_row(&PLAN_PAGE.specimen.chat_name, &[], cx))
-        .children(tabs)
-        .child(div().w_full().h(px(1.)).bg(cx.theme().border))
-        .child(collapse);
+    // #EXP-2295: the plan is its own pushed page: ‹ + its title replace the
+    // chat's header and tabs.
+    let header = crate::session_chat::item_header(&PLAN_PAGE.copy.title, None, std::rc::Rc::new(|_, _| {}), cx);
     let page = crate::plan_page::plan_page(
         crate::plan_page::PlanPageProps {
             row: &row,

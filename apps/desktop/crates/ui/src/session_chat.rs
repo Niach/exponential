@@ -12,15 +12,16 @@
 //!   (`session_screen_subtitle`: state · device · trigger), then the merge
 //!   status pill while the chat's PR is open, an agent's telephone and THE
 //!   `…` (#FEED-239 `sessionScreenMenu`, no gear: an agent's settings entry
-//!   opens the agent's settings page in the pane).
-//! * #FEED-239: the right pane leads with THE collapse ([`collapse_row`]);
-//!   no Back row over an opened item.
+//!   and #EXP-2295's Session details open their settings-style pages).
+//! * #EXP-2295 NO RIGHT SIDEBAR: an opened item is a PUSHED PAGE: its own
+//!   header ([`item_header`], ‹ + its title) replaces the screen header and
+//!   the tabs.
 //! * ON THE TITLE ROW (#EXP-1762), THE Segmented ([`screen_tabs`], the app
 //!   editor's): Chat · Issues · Sessions · Results, each with its muted count.
-//! * THE BODY (the IDE is WIDE: the beside rule, [`screen_beside`]): the
-//!   Chat tab alone = the chat full width; any other tab, or an opened item,
-//!   = the chat pane (5fr, min 360px) beside the tab pane (7fr), a hairline
-//!   between. The chat = the root's messages plus its children's question /
+//! * THE BODY (#EXP-2295): the Chat tab = the chat full width; any other
+//!   tab = its body as the whole content; an opened item = its pushed page
+//!   (only an app editor's Preview keeps the chat beside, [`screen_beside`]).
+//!   The chat = the root's messages plus its children's question /
 //!   plan cards on THE transcript (#EXP-1736's MessageBubble rows), THE Dock
 //!   and THE session composer ([`crate::composer::session_composer_card`],
 //!   `sessions.send({sessionId: root})`). The Chat tab ALWAYS shows the
@@ -83,6 +84,8 @@ pub(crate) const MISSING_GRACE: Duration = Duration::from_secs(5);
 
 /// The conversation's reading column: THE chat column (#EXP-1547), the Dock's.
 pub(crate) const CONVERSATION_W: f32 = crate::work_header::CHAT_COLUMN_W;
+/// #EXP-2295: the session details page's column (web `max-w-3xl`).
+const DETAILS_MAX_W: f32 = 768.;
 /// The header + strip's side inset.
 const HEADER_INSET: f32 = 44.;
 /// The issue chip's lead (a live root's mark) and its state badge.
@@ -99,6 +102,8 @@ pub(crate) enum ChatOpened {
     Plan(String),
     /// The settings (agents, the Assistant; THE `…`'s settings entry).
     Settings,
+    /// #EXP-2295: THE session details page (THE `…`'s details entry).
+    Details,
 }
 
 impl ChatOpened {
@@ -108,6 +113,7 @@ impl ChatOpened {
             Self::Issue(_) => SessionScreenOpen::Issue.as_str(),
             Self::Plan(_) => SessionScreenOpen::Plan.as_str(),
             Self::Settings => SessionScreenOpen::Settings.as_str(),
+            Self::Details => SessionScreenOpen::Details.as_str(),
         }
     }
 }
@@ -809,7 +815,7 @@ fn chat_member(model: &ChatModel, cx: &App) -> bool {
 ///
 /// #FEED-239: the same `…` leads with THE session screen menu's entries
 /// (kind `session`: Delete), the Guide PR's rows after a rule.
-fn guide_menu(model: &ChatModel, link: ChatMenuTarget, cx: &App) -> Option<AnyElement> {
+fn guide_menu(model: &ChatModel, link: ChatMenuTarget, on_details: OnPress, cx: &App) -> Option<AnyElement> {
     use domain::merge_train::{merge_menu_entries, pr_merge_state, MergeMenuEntry, MERGE_TRAIN};
     let root_id = model.root.id.clone();
     let member = chat_member(model, cx);
@@ -838,8 +844,9 @@ fn guide_menu(model: &ChatModel, link: ChatMenuTarget, cx: &App) -> Option<AnyEl
         true,
         move |mut menu, window, cx| {
                 let id = root_id.clone();
+                let on_details = on_details.clone();
                 let on_entry: crate::chat_actions::OnMenuEntry = Rc::new(move |entry, window, cx| {
-                    crate::chat_actions::run_chat_screen_entry(entry, &id, window, cx)
+                    crate::chat_actions::run_chat_screen_entry(entry, &id, &*on_details, window, cx)
                 });
                 menu = link_then_menu_items(
                     menu,
@@ -2715,27 +2722,50 @@ pub(crate) fn screen_header(header: ScreenHeader, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// #FEED-239 THE collapse (session-screen.json `collapse`): the slim
-/// right-aligned row leading the right pane, THE existing ghost icon button
-/// (concept `ui-pane-collapse`, label `copy.collapse`); its press closes the
-/// right pane (tab Chat, no opened item: the chat full width).
-pub(crate) fn collapse_row(on_collapse: OnPress, cx: &App) -> AnyElement {
-    let button = crate::controls::ghost_icon_button(
-        SharedString::from(SESSION_SCREEN.test_ids.collapse.clone()),
-        Icon::new(registry::UI_PANE_COLLAPSE),
-        cx,
-    )
-    .tooltip(SESSION_SCREEN.copy.collapse.clone())
-    .accessibility_label(SESSION_SCREEN.copy.collapse.clone())
-    .on_click(move |_, window, cx| on_collapse(window, cx));
-    h_flex()
+/// #EXP-2295 (session-screen.json OPENED ITEM): a pushed page's header:
+/// THE round back, the item's title over its muted second line (`Agent
+/// settings`, `Session details`), the hairline; it replaces the screen
+/// header and the tabs.
+pub(crate) fn item_header(title: &str, subtitle: Option<&str>, on_back: OnPress, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let back = crate::session_screen::back_link_row("session-item-back", String::new(), move |window, cx| on_back(window, cx), cx);
+    let subtitle = subtitle.filter(|line| !line.is_empty()).map(|line| {
+        div().min_w_0().truncate().text_sm().text_color(theme.muted_foreground).child(SharedString::from(line.to_string()))
+    });
+    v_flex()
         .w_full()
         .flex_shrink_0()
-        .justify_end()
-        .px_2()
-        .pt_1()
-        .debug_selector(|| SESSION_SCREEN.test_ids.collapse.clone())
-        .child(button)
+        .debug_selector(|| "session-item-header".to_string())
+        .child(
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .px(px(HEADER_INSET))
+                .py_3()
+                .gap_3()
+                .items_center()
+                .child(back)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(title_row(title, &[], cx).id("session-item-title"))
+                        .children(subtitle),
+                ),
+        )
+        .child(div().w_full().h(px(1.)).bg(theme.border))
+        .into_any_element()
+}
+
+/// #EXP-2295: a tab's body as the WHOLE content (no chat beside it).
+pub(crate) fn screen_page(pane: AnyElement) -> AnyElement {
+    v_flex()
+        .id(SharedString::from(SESSION_SCREEN.test_ids.pane.clone()))
+        .debug_selector(|| SESSION_SCREEN.test_ids.pane.clone())
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .child(div().flex_1().min_h_0().w_full().flex().flex_col().child(pane))
         .into_any_element()
 }
 
@@ -2802,11 +2832,11 @@ pub(crate) fn screen_tabs(
         .into()
 }
 
-/// The beside rule (wide = the IDE, always): the chat pane (`beside.chat`
-/// fr, min `beside.chatMinWidth` px, THE chat body with its composer) : the
-/// tab pane (`beside.pane` fr), a hairline between. #FEED-239: the tab pane
-/// leads with THE collapse ([`collapse_row`]).
-pub(crate) fn screen_beside(chat: AnyElement, pane: AnyElement, on_collapse: OnPress, cx: &App) -> AnyElement {
+/// #EXP-2295: the ONE beside left, an app editor's Preview (the IDE is
+/// wide): the chat (`beside.chat` fr, min `beside.chatMinWidth` px, THE chat
+/// body with its composer) : the live preview (`beside.pane` fr), a hairline
+/// between.
+pub(crate) fn screen_beside(chat: AnyElement, pane: AnyElement, cx: &App) -> AnyElement {
     let beside = &SESSION_SCREEN.beside;
     let share = beside.chat / (beside.chat + beside.pane);
     h_flex()
@@ -2835,7 +2865,6 @@ pub(crate) fn screen_beside(chat: AnyElement, pane: AnyElement, on_collapse: OnP
                 .min_h_0()
                 .min_w_0()
                 .flex_1()
-                .child(collapse_row(on_collapse, cx))
                 .child(div().flex_1().min_h_0().w_full().flex().flex_col().child(pane)),
         )
         .into_any_element()
@@ -3634,6 +3663,10 @@ impl SessionChatScreenView {
         if std::env::var("EXP_DEV_CHAT_CHILD").ok().as_deref() == Some("results") {
             this.tab = SessionScreenTab::Results;
         }
+        // #EXP-2295: a capture can open a chat on its session details page.
+        if std::env::var("EXP_DEV_CHAT_OPEN").ok().as_deref() == Some("details") {
+            this.opened = Some(ChatOpened::Details);
+        }
         this
     }
 
@@ -3756,8 +3789,7 @@ impl SessionChatScreenView {
         }
     }
 
-    /// #EXP-1732: open `item` over the tab pane (the beside rule shows it
-    /// next to the chat).
+    /// #EXP-1732: open `item` over the tab (#EXP-2295: its pushed page).
     pub(crate) fn open_item(&mut self, item: ChatOpened, window: &mut Window, cx: &mut gpui::Context<Self>) {
         if self.focus.is_none() && self.opened.as_ref() == Some(&item) {
             return;
@@ -4032,6 +4064,11 @@ impl SessionChatScreenView {
         let on_settings: OnPress = Rc::new(move |window, cx| {
             let _ = this.update(cx, |this, cx| this.open_item(ChatOpened::Settings, window, cx));
         });
+        // #EXP-2295: THE `…`'s Session details opens its page.
+        let this = cx.entity().downgrade();
+        let on_details: OnPress = Rc::new(move |window, cx| {
+            let _ = this.update(cx, |this, cx| this.open_item(ChatOpened::Details, window, cx));
+        });
         let cards = crate::waiting_cards::chat_waiting_cards(&model.view.rows);
         // #FEED-257: the status word reads `needsInput` only through what
         // waits: the cards, else a flagged session.
@@ -4051,7 +4088,7 @@ impl SessionChatScreenView {
                 let panel = self.call_panel.read(cx).focus_handle(cx);
                 let call = agent.as_ref().map(|agent| crate::agent_screen::agent_header_call(&agent.id, &name, panel, cx));
                 let link = chat_member(model, cx).then(|| self.menu_target(None, cx));
-                let menu = crate::agent_screen::agent_header_menu(agent_id, on_settings, link, cx);
+                let menu = crate::agent_screen::agent_header_menu(agent_id, on_settings, Some(on_details), link, cx);
                 let avatar = crate::agent_screen::agent_header_disc(agent.as_ref(), cx);
                 let marks = domain::chats::chat_marks(model.root.shared, model.root.seal_epoch);
                 let title = title_row(&name, &marks, cx).children(sandbox_chip).id("chat-title").into_any_element();
@@ -4061,7 +4098,7 @@ impl SessionChatScreenView {
             None => {
                 let marks = domain::chats::chat_marks(model.root.shared, model.root.seal_epoch);
                 let title = title_row(&model.view.title, &marks, cx).children(sandbox_chip).id("chat-title").into_any_element();
-                (chat_header_lead(model, waiting_item.is_some(), cx), title, merge.into_iter().collect::<Vec<_>>(), guide_menu(model, self.menu_target(None, cx), cx), None)
+                (chat_header_lead(model, waiting_item.is_some(), cx), title, merge.into_iter().collect::<Vec<_>>(), guide_menu(model, self.menu_target(None, cx), on_details, cx), None)
             }
         };
         drop(lead_span);
@@ -4451,6 +4488,161 @@ impl SessionChatScreenView {
         .into_any_element()
     }
 
+    /// #EXP-2295: the opened item's pushed-page header: its title and the
+    /// muted second line.
+    fn item_title(&self, model: &ChatModel, cx: &App) -> (String, Option<String>) {
+        let agent = conversation_agent(model)
+            .and_then(|agent_id| crate::session_data::agent_def(agent_id, cx));
+        let chat_title = agent
+            .as_ref()
+            .map(crate::agent_screen::agent_def_name)
+            .unwrap_or_else(|| model.view.title.clone());
+        if let Some(focus) = self.focus_id() {
+            return (crate::session_data::session_title_of(focus, cx).unwrap_or_default(), None);
+        }
+        match &self.opened {
+            Some(ChatOpened::Issue(issue_id)) => {
+                let issue = model.issues.get(issue_id);
+                (issue.map(|issue| issue.identifier.clone()).unwrap_or_default(), issue.map(|issue| issue.title.clone()))
+            }
+            Some(ChatOpened::Plan(_)) => (domain::plan_page::PLAN_PAGE.copy.title.clone(), None),
+            Some(ChatOpened::Settings) => {
+                let kind = if agent.as_ref().is_some_and(|agent| agent.is_assistant()) { "assistant" } else { "agent" };
+                (
+                    chat_title,
+                    Some(domain::session_screen::session_screen_menu_label(
+                        kind,
+                        domain::session_screen::SessionScreenMenuEntry::Settings,
+                    )),
+                )
+            }
+            Some(ChatOpened::Details) => (chat_title, Some(SESSION_SCREEN.copy.details.title.clone())),
+            None => (chat_title, None),
+        }
+    }
+
+    /// #EXP-2295 (session-screen.json DETAILS): THE session details page,
+    /// settings-style: the Session band (`session_details_rows`: device,
+    /// model · effort, account, branch, the pull request) and the Issues
+    /// band (THE issue rows of the Issues tab). Read-only.
+    fn render_details(&mut self, model: &ChatModel, window: &mut Window, cx: &mut gpui::Context<Self>) -> AnyElement {
+        use domain::session_screen::{session_details_rows, SessionDetailsInput};
+        let root = &model.root;
+        let device = root
+            .device_id
+            .as_deref()
+            .and_then(|id| crate::entity_preview::find_device(id, cx))
+            .and_then(|device| device.label);
+        let pull = model.pull();
+        let rows = session_details_rows(SessionDetailsInput {
+            device: device.as_deref(),
+            model: root.model.as_deref(),
+            effort: root.effort.as_deref(),
+            account: root.account.as_deref(),
+            branch: root.branch.as_deref(),
+            pull_request: pull.and_then(|pull| pull.number.map(|number| (number as u64, pull.state.as_deref()))),
+        });
+        let copy = &SESSION_SCREEN.copy.details;
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let this = cx.entity().downgrade();
+        let rows: Vec<gpui::Div> = rows
+            .into_iter()
+            .map(|row| {
+                let pressable = row.id == "pullRequest";
+                let line = h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .px_4()
+                    .py_3()
+                    .gap_3()
+                    .items_center()
+                    .text_sm()
+                    .debug_selector(move || format!("session-details-{}", row.id))
+                    .child(div().flex_shrink_0().text_color(muted).child(SharedString::from(row.label)))
+                    .child({
+                        let value = div().flex_1().min_w_0().truncate().text_right();
+                        // Web: the branch in mono (`font-mono text-xs`).
+                        let value = if row.id == "branch" {
+                            value.font_family(theme::terminal::FONT_FAMILY).text_xs()
+                        } else {
+                            value
+                        };
+                        value.child(SharedString::from(row.value))
+                    });
+                if !pressable {
+                    return line;
+                }
+                let this = this.clone();
+                line.child(Icon::new(registry::UI_CHEVRON_RIGHT).xsmall().text_color(muted))
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .id("session-details-pull-request")
+                            .absolute()
+                            .inset_0()
+                            .on_click(move |_: &ClickEvent, window, cx| {
+                                let _ = this.update(cx, |this, cx| {
+                                    this.set_tab(SessionScreenTab::Results, window, cx);
+                                    this.open_review(true, cx);
+                                });
+                            }),
+                    )
+                    .relative()
+            })
+            .collect();
+        let items = screen_issue_items(model, cx);
+        let issue_count = items.len();
+        let this = cx.entity().downgrade();
+        let on_pick: OnTreePick = Rc::new(move |item, window, cx| {
+            if let TreeItem::Issue { issue_id, .. } = item {
+                let issue_id = issue_id.clone();
+                let _ = this.update(cx, |this, cx| this.open_item(ChatOpened::Issue(issue_id), window, cx));
+            }
+        });
+        let issue_rows = tree_rows(&SESSION_SCREEN.test_ids.issues, &items, None, on_pick, None, cx);
+        let count = div()
+            .text_xs()
+            .text_color(theme.foreground.opacity(0.5))
+            .child(SharedString::from(issue_count.to_string()))
+            .into_any_element();
+        let issues = (issue_count > 0).then(|| {
+            v_flex()
+                .w_full()
+                .gap_0p5()
+                .child(crate::surface::glass_section_band(None, copy.issues.clone(), Some(count), cx))
+                .children(issue_rows)
+        });
+        div()
+            .id(SharedString::from(SESSION_SCREEN.test_ids.details.clone()))
+            .debug_selector(|| SESSION_SCREEN.test_ids.details.clone())
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_y_scroll()
+            .child(
+                v_flex()
+                    .w_full()
+                    // Web `max-w-3xl mx-auto`: a settings-style column.
+                    .max_w(px(DETAILS_MAX_W))
+                    .mx_auto()
+                    .px_4()
+                    .pt_4()
+                    .pb_10()
+                    .gap_6()
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .gap_0p5()
+                            .child(crate::surface::glass_section_band(None, copy.section.clone(), None, cx))
+                            .child(crate::surface::glass_group_rows(rows)),
+                    )
+                    .children(issues)
+                    .child(crate::assistant_fab::page_end(window, cx)),
+            )
+            .into_any_element()
+    }
+
     /// The Issues tab: the `+` (members), then THE issue rows of the tree; a
     /// row opens that issue in place.
     fn render_issues(&self, model: &ChatModel, window: &Window, cx: &mut gpui::Context<Self>) -> AnyElement {
@@ -4489,9 +4681,9 @@ impl SessionChatScreenView {
         tab_list(&SESSION_SCREEN.test_ids.sessions, None, rows, window, cx)
     }
 
-    /// The tab pane: an opened item (the session in place, an issue, a
-    /// plan, the settings), else the active tab's body (#FEED-239: no back
-    /// row; THE collapse leads the pane, [`screen_beside`]).
+    /// The pane: an opened item (the session in place, an issue, a plan,
+    /// the settings, the details), else the active tab's body (#EXP-2295:
+    /// the whole content either way).
     fn render_pane(
         &mut self,
         model: &ChatModel,
@@ -4516,6 +4708,7 @@ impl SessionChatScreenView {
                 None => div().flex_1().into_any_element(),
             },
             Some(ChatOpened::Settings) => self.render_settings(model, window, cx),
+            Some(ChatOpened::Details) => self.render_details(model, window, cx),
             None => match screen.active {
                 SessionScreenTab::Issues => self.render_issues(model, window, cx),
                 SessionScreenTab::Sessions => self.render_sessions(model, window, cx),
@@ -4525,8 +4718,7 @@ impl SessionChatScreenView {
         }
     }
 
-    /// #EXP-1732: this screen's `session_screen` (the IDE is WIDE: the
-    /// beside rule always). An app's editor session opened as a chat reads
+    /// #EXP-1732: this screen's `session_screen` (the IDE is WIDE). An app's editor session opened as a chat reads
     /// as a chat here (the app editor is its own screen).
     fn screen_of(&self, model: &ChatModel, cx: &mut gpui::Context<Self>) -> SessionScreen {
         let agent_id = conversation_agent(model);
@@ -4705,19 +4897,25 @@ impl Render for SessionChatScreenView {
             }
             None => chat,
         };
-        // #EXP-1732 (session-screen.json LAYOUT): wide = the beside rule.
-        let body = match screen.layout {
-            _ if self.widget => chat,
-            SessionScreenLayout::Chat => chat,
-            SessionScreenLayout::Beside | SessionScreenLayout::Tab | SessionScreenLayout::Item => {
+        // #EXP-2295 (session-screen.json LAYOUT): no right sidebar: the
+        // chat, a tab's body or the opened item's pushed page, whole.
+        let (header, body) = match screen.layout {
+            _ if self.widget => (header, chat),
+            SessionScreenLayout::Chat => (header, chat),
+            SessionScreenLayout::Item => {
                 let pane = self.render_pane(&model, &screen, window, cx);
-                // #FEED-239: THE collapse = tab Chat, no opened item.
+                let (title, subtitle) = self.item_title(&model, cx);
                 let this = cx.entity().downgrade();
-                let on_collapse: OnPress = Rc::new(move |window, cx| {
-                    let _ = this.update(cx, |this, cx| this.set_tab(SessionScreenTab::Chat, window, cx));
+                let on_back: OnPress = Rc::new(move |window, cx| {
+                    let _ = this.update(cx, |this, cx| this.close_item(window, cx));
                 });
-                screen_beside(chat, pane, on_collapse, cx)
+                (Some(item_header(&title, subtitle.as_deref(), on_back, cx)), screen_page(pane))
             }
+            SessionScreenLayout::Beside => {
+                let pane = self.render_pane(&model, &screen, window, cx);
+                (header, screen_beside(chat, pane, cx))
+            }
+            SessionScreenLayout::Tab => (header, screen_page(self.render_pane(&model, &screen, window, cx))),
         };
         v_flex()
             .track_focus(&self.focus_handle)
@@ -4769,11 +4967,11 @@ mod tests {
 
     /// #EXP-1732 (session-screen.json), an agent's chat the whole path: THE
     /// tabs and the gear in its header, the chat full width on Chat; a way in
-    /// opens the plan BESIDE the chat, across frames and a decision; its `‹`
-    /// closes it; any other tab opens the pane beside the chat too.
+    /// opens the plan as its own page (#EXP-2295), across frames and a
+    /// decision; its `‹` closes it; nothing ever opens beside the chat.
     #[gpui::test]
     #[cfg_attr(not(debug_assertions), ignore = "debug_bounds reads gpui debug selectors (debug_assertions only)")]
-    fn an_agent_chats_plan_opens_beside_the_chat(cx: &mut gpui::TestAppContext) {
+    fn an_agent_chats_plan_opens_as_its_own_page(cx: &mut gpui::TestAppContext) {
         use sync::ShapeRow as _;
         fn seed_plan(decision: Option<&str>, cx: &mut App) {
             let message: MessageRow = serde_json::from_value(serde_json::json!({
@@ -4848,7 +5046,9 @@ mod tests {
         cx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
         draw(cx);
         view.read_with(cx, |view, _| assert_eq!(view.opened, Some(ChatOpened::Plan("m1".into()))));
-        assert!(cx.debug_bounds(beside).is_some());
+        // #EXP-2295: its own pushed page, nothing beside the chat.
+        assert!(cx.debug_bounds("session-item-header").is_some());
+        assert!(cx.debug_bounds(beside).is_none());
 
         // Answering keeps it open.
         cx.update(|_, cx| seed_plan(Some("approved"), cx));
@@ -4859,7 +5059,7 @@ mod tests {
         cx.update(|window, cx| view.update(cx, |view, cx| view.close_item(window, cx)));
         draw(cx);
         view.read_with(cx, |view, _| assert_eq!(view.opened, None));
-        assert!(cx.debug_bounds(beside).is_none());
+        assert!(cx.debug_bounds("session-item-header").is_none());
 
         // An agent has no Results tab: asked for, it never opens beside
         // the chat (the chat stays full width).
@@ -5664,13 +5864,14 @@ mod tests {
         draw(cx);
         cx.update(|window, cx| view.update(cx, |view, cx| view.open_item(ChatOpened::Plan("m1".into()), window, cx)));
         draw(cx);
-        assert!(cx.debug_bounds(SESSION_SCREEN.test_ids.beside.as_str()).is_some(), "the plan opens beside");
-        // #FEED-239: no back row over it; THE collapse leads the pane.
-        assert!(cx.debug_bounds(SESSION_SCREEN.test_ids.collapse.as_str()).is_some(), "the pane's collapse");
-        assert!(cx.debug_bounds(BACK).is_some());
+        // #EXP-2295: the plan is a pushed page: its own header (‹ + Plan)
+        // replaces the chat's, nothing beside it.
+        assert!(cx.debug_bounds(SESSION_SCREEN.test_ids.beside.as_str()).is_none(), "no beside");
+        assert!(cx.debug_bounds("session-item-header").is_some(), "the plan's own header");
+        assert!(cx.debug_bounds(BACK).is_none(), "the item header replaces the chat header");
         cx.update(|window, cx| view.update(cx, |view, cx| view.close_item(window, cx)));
         draw(cx);
-        assert!(cx.debug_bounds(SESSION_SCREEN.test_ids.collapse.as_str()).is_none());
+        assert!(cx.debug_bounds("session-item-header").is_none());
         assert!(cx.debug_bounds(BACK).is_some());
     }
 

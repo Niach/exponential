@@ -103,12 +103,20 @@ pub(crate) fn header_disc(glyph: AnyElement, cx: &App) -> AnyElement {
 pub(crate) fn agent_header_menu(
     agent_id: &str,
     on_settings: crate::session_chat::OnPress,
+    on_details: Option<crate::session_chat::OnPress>,
     link: Option<crate::session_chat::ChatMenuTarget>,
     cx: &App,
 ) -> Option<AnyElement> {
     let (kind, entries) = crate::chat_actions::agent_screen_entries(agent_id, link.is_some(), cx);
+    // #EXP-2295: no conversation yet = no session to detail.
+    let entries: Vec<_> = if on_details.is_some() {
+        entries
+    } else {
+        domain::session_screen::without_entry(&entries, domain::session_screen::SessionScreenMenuEntry::Details)
+    };
     // #EXP-2239: New conversation stays in the `…` (no + any more).
     let entries = domain::session_screen::header_session_menu(&entries);
+    let on_details: crate::session_chat::OnPress = on_details.unwrap_or_else(|| Rc::new(|_, _| {}));
     let agent_id = agent_id.to_string();
     // #EDE-129: Search in chat makes the menu (whatever else it lists).
     crate::chat_actions::screen_menu_button(
@@ -116,8 +124,9 @@ pub(crate) fn agent_header_menu(
         move |menu, window, cx| {
             let id = agent_id.clone();
             let on_settings = on_settings.clone();
+            let on_details = on_details.clone();
             let on_entry: crate::chat_actions::OnMenuEntry = Rc::new(move |entry, window, cx| {
-                crate::chat_actions::run_agent_screen_entry(entry, &id, &*on_settings, window, cx)
+                crate::chat_actions::run_agent_screen_entry(entry, &id, &*on_settings, &*on_details, window, cx)
             });
             crate::session_chat::link_then_menu_items(menu, kind.as_str(), &entries, on_entry, link.as_ref(), None, window, cx)
         },
@@ -125,24 +134,38 @@ pub(crate) fn agent_header_menu(
     )
 }
 
-/// #FEED-239: the agent whose chat opens next with its settings open (a
-/// rail / chat-list row's `…` › settings), consumed by that agent's screen.
+/// #FEED-239: the agent whose chat opens next with its settings (#EXP-2295:
+/// or its session details) open (a rail / chat-list row's `…`), consumed by
+/// that agent's screen.
 #[derive(Default)]
-struct AgentSettingsRequest(Option<String>);
+struct AgentSettingsRequest(Option<(String, crate::session_chat::ChatOpened)>);
 
 impl gpui::Global for AgentSettingsRequest {}
 
 /// #FEED-239: open `agent_id`'s chat with its settings open (`open:
 /// settings`), never the Settings screen.
 pub(crate) fn open_agent_settings(window: &mut Window, cx: &mut App, agent_id: String) {
-    cx.set_global(AgentSettingsRequest(Some(agent_id.clone())));
+    open_agent_item(window, cx, agent_id, crate::session_chat::ChatOpened::Settings);
+}
+
+/// #EXP-2295: open `agent_id`'s chat on its session details page.
+pub(crate) fn open_agent_details(window: &mut Window, cx: &mut App, agent_id: String) {
+    open_agent_item(window, cx, agent_id, crate::session_chat::ChatOpened::Details);
+}
+
+fn open_agent_item(window: &mut Window, cx: &mut App, agent_id: String, item: crate::session_chat::ChatOpened) {
+    cx.set_global(AgentSettingsRequest(Some((agent_id.clone(), item))));
     crate::navigation::navigate(window, cx, crate::navigation::Screen::Agent { agent_id });
 }
 
-/// The pending settings request for `agent_id`, consumed.
-fn take_settings_request(agent_id: &str, cx: &mut App) -> bool {
-    let asked = cx.try_global::<AgentSettingsRequest>().and_then(|request| request.0.as_deref()) == Some(agent_id);
-    if asked {
+/// The pending settings / details request for `agent_id`, consumed.
+fn take_settings_request(agent_id: &str, cx: &mut App) -> Option<crate::session_chat::ChatOpened> {
+    let asked = cx
+        .try_global::<AgentSettingsRequest>()
+        .and_then(|request| request.0.clone())
+        .filter(|(id, _)| id == agent_id)
+        .map(|(_, item)| item);
+    if asked.is_some() {
         cx.set_global(AgentSettingsRequest(None));
     }
     asked
@@ -1395,7 +1418,7 @@ impl AgentScreenView {
                 cx.notify();
             });
         });
-        let menu = agent.and_then(|agent| agent_header_menu(&agent.id, on_settings, None, cx));
+        let menu = agent.and_then(|agent| agent_header_menu(&agent.id, on_settings, None, None, cx));
         let this = cx.entity().downgrade();
         let on_tab: OnTabPick = Rc::new(move |tab, _window, cx| {
             let _ = this.update(cx, |this, cx| {
@@ -1481,7 +1504,7 @@ impl Render for AgentScreenView {
                 .agent
                 .as_ref()
                 .map(|agent| agent.id.clone())
-                .is_some_and(|agent_id| take_settings_request(&agent_id, cx));
+                .and_then(|agent_id| take_settings_request(&agent_id, cx));
             if let Some(root_id) = self.conversation.as_ref().map(|row| row.id.clone()) {
                 if self.chat.as_ref().map(|(id, _)| id.as_str()) != Some(root_id.as_str()) {
                     let id = root_id.clone();
@@ -1494,16 +1517,14 @@ impl Render for AgentScreenView {
                     self.chat = Some((root_id, view));
                 }
                 if let Some((_, chat)) = self.chat.as_ref() {
-                    if asked {
-                        chat.update(cx, |chat, cx| {
-                            chat.open_item(crate::session_chat::ChatOpened::Settings, window, cx)
-                        });
+                    if let Some(item) = asked {
+                        chat.update(cx, |chat, cx| chat.open_item(item, window, cx));
                     }
                     return v_flex().track_focus(&self.focus_handle).size_full().min_h_0().child(chat.clone());
                 }
             } else {
                 self.chat = None;
-                if asked {
+                if asked == Some(crate::session_chat::ChatOpened::Settings) {
                     self.settings_open = true;
                 }
             }
@@ -1614,21 +1635,31 @@ impl Render for AgentScreenView {
         }
         // #EXP-1732: THE session screen's chrome over the empty chat.
         let screen = self.screen();
-        let header = self.render_header(&screen, window, cx);
-        let body = match screen.layout {
-            SessionScreenLayout::Chat => chat,
-            _ => {
+        // #EXP-2295: settings = a pushed settings-style page (‹ + the
+        // agent's name over `Agent settings`), never beside the chat.
+        let (header, body) = match screen.layout {
+            SessionScreenLayout::Item => {
                 let pane = self.render_pane(&screen, window, cx);
-                // #FEED-239: THE collapse closes the right pane.
+                let agent = self.agent.as_ref();
+                let name = agent.map(agent_def_name).unwrap_or_default();
+                let kind = if agent.is_some_and(AgentDefRow::is_assistant) { "assistant" } else { "agent" };
+                let label = domain::session_screen::session_screen_menu_label(
+                    kind,
+                    domain::session_screen::SessionScreenMenuEntry::Settings,
+                );
                 let this = cx.entity().downgrade();
-                let on_collapse: crate::session_chat::OnPress = Rc::new(move |_window, cx| {
+                let on_back: crate::session_chat::OnPress = Rc::new(move |_window, cx| {
                     let _ = this.update(cx, |this, cx| {
                         this.settings_open = false;
-                        this.tab = SessionScreenTab::Chat;
                         cx.notify();
                     });
                 });
-                crate::session_chat::screen_beside(chat, pane, on_collapse, cx)
+                (crate::session_chat::item_header(&name, Some(&label), on_back, cx), crate::session_chat::screen_page(pane))
+            }
+            SessionScreenLayout::Chat => (self.render_header(&screen, window, cx), chat),
+            _ => {
+                let pane = self.render_pane(&screen, window, cx);
+                (self.render_header(&screen, window, cx), crate::session_chat::screen_page(pane))
             }
         };
         v_flex()

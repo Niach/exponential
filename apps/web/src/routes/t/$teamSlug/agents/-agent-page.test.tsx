@@ -230,11 +230,12 @@ describe(`the agent chat with no conversation yet`, () => {
     )
     mocks.search.current = { open: `settings` }
     render(<Page />)
-    const pane = screen.getByTestId(`session-pane`)
-    expect(pane.querySelector(`[data-testid="agent-settings-body"]`)?.getAttribute(`data-agent`)).toBe(`agent-1`)
-    // #FEED-239: wide = THE collapse button leads the pane, no Back.
-    expect(screen.queryByTestId(`session-item-back`)).toBeNull()
-    expect(screen.getByTestId(`session-collapse`)).toBeTruthy()
+    const page = screen.getByTestId(`session-item`)
+    expect(page.querySelector(`[data-testid="agent-settings-body"]`)?.getAttribute(`data-agent`)).toBe(`agent-1`)
+    // #EXP-2295: wide = a pushed settings page with Back, no collapse.
+    expect(screen.getByTestId(`session-item-back`)).toBeTruthy()
+    expect(screen.queryByTestId(`session-collapse`)).toBeNull()
+    expect(screen.getByTestId(`session-item-title`).textContent).toBe(`Triage`)
   })
 
   it(`phone: the opening composer floats in THE capsule`, () => {
