@@ -326,7 +326,7 @@ pub fn decision_pages(card: &serde_json::Value) -> Vec<DecisionPage> {
 
 /// An untitled FIRST page whose text opens with a `# ` h1 line takes that
 /// h1 as its title and drops the line (decision-card.json); an h1 with
-/// nothing under it is no page.
+/// nothing under it stays a titled page (web, iOS and Android alike).
 pub fn titled_pages(mut pages: Vec<DecisionPage>) -> Vec<DecisionPage> {
     let Some(first) = pages.first_mut() else { return pages };
     if first.title.as_deref().is_some_and(|title| !title.trim().is_empty()) {
@@ -341,11 +341,6 @@ pub fn titled_pages(mut pages: Vec<DecisionPage>) -> Vec<DecisionPage> {
             first.title = Some(h1.to_string());
             let rest = rest.trim();
             first.text = (!rest.is_empty()).then(|| rest.to_string());
-            // The h1 alone (it names the card): no empty page (web
-            // `decisionPagesOf`).
-            if first.text.is_none() && first.pictures.is_empty() && first.question.is_none() && pages.len() > 1 {
-                pages.remove(0);
-            }
         }
     }
     pages
@@ -471,8 +466,9 @@ mod tests {
         assert_eq!(pages[0].title.as_deref(), Some("Lazy-load it"));
         assert_eq!(pages[0].text.as_deref(), Some("Intro."));
         let alone = decision_pages(&serde_json::json!({"kind": "plan", "plan": "# Only\n\n## Next\nMore."}));
-        assert_eq!(alone.len(), 1, "the h1 alone is no page");
-        assert_eq!(alone[0].title.as_deref(), Some("Next"));
+        assert_eq!(alone.len(), 2, "the h1 alone stays a titled page");
+        assert_eq!(alone[0].title.as_deref(), Some("Only"));
+        assert_eq!(alone[0].text, None);
     }
 
     #[test]

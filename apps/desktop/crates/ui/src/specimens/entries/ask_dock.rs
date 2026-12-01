@@ -106,7 +106,7 @@ pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
     let (page_row, review_row, question_row, folded) =
         (plan("specimen-plan-page"), plan("specimen-plan-review"), question(), plan("specimen-plan-folded"));
     crate::plan_card::seed_draft("specimen-plan-page", 1, &[("q-lazy", &["Yes, in this PR"])], cx);
-    crate::plan_card::seed_draft("specimen-plan-review", 4, &[("q-lazy", &["Yes, in this PR"]), ("q-devices", &["Pixel 6a", "Galaxy A54"])], cx);
+    crate::plan_card::seed_draft("specimen-plan-review", 5, &[("q-lazy", &["Yes, in this PR"]), ("q-devices", &["Pixel 6a", "Galaxy A54"])], cx);
     crate::plan_card::seed_draft("specimen-question", 0, &[(crate::plan_card::QUESTION_KEY, &["Open the PR with what we have"])], cx);
     let card = |row: &SessionChatRow, window: &mut Window, cx: &mut App| {
         crate::dock::sheet_host(|| crate::decision_card::decision_card(row, None, &text, true, &images, window, cx))
@@ -125,7 +125,7 @@ pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
     v_flex()
         .w(px(672.))
         .gap_6()
-        .child(case("A waiting plan over the composer: page 2 of 4", page, cx))
+        .child(case("A waiting plan over the composer: its second page", page, cx))
         .child(case("Review: the answers, notes, Request changes or Approve", review, cx))
         .child(case("A question", asked, cx))
         .child(case(
@@ -139,17 +139,17 @@ pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
 mod tests {
     use super::*;
 
-    /// The web specimen's plan: four pages (the h1 names the card), then
-    /// Review; folded, its meta is the counts line.
+    /// The web specimen's plan: five pages (the h1 alone is the first),
+    /// then Review; folded, its meta is the counts line.
     #[gpui::test]
-    fn the_specimen_plan_has_four_pages(cx: &mut gpui::TestAppContext) {
+    fn the_specimen_plan_has_five_pages(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| {
             let model = crate::decision_card::model_of(&plan("p"), cx);
-            assert_eq!(model.pages.len(), 4);
+            assert_eq!(model.pages.len(), 5);
             assert_eq!(crate::decision_card::card_title(&plan("p"), &model.pages), "Lazy-load the markdown editor");
             let mut rows = dock_rows(&[DockSource::Plan { id: "p".into(), text: PLAN_TEXT.into(), session_name: None, questions: 2, created_at: 1 }]);
             crate::decision_card::fold_row(&mut rows[0], &plan("p"), None, cx);
-            assert_eq!(rows[0].meta.as_deref(), Some("4 pages · 2 questions"));
+            assert_eq!(rows[0].meta.as_deref(), Some("5 pages · 2 questions"));
             assert_eq!(rows[0].label, "Needs you · Plan");
         });
     }
