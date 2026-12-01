@@ -591,7 +591,7 @@ export function ComposerNative({ node, props, rootProps, emit, slots, scope, dom
       onDragLeave={(e) => {
         if (!drag) return
         depth.current = Math.max(0, depth.current - 1)
-        if (depth.current === 0 || !(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) {
+        if (depth.current === 0 || (e.relatedTarget instanceof Node && !(e.currentTarget as HTMLElement).contains(e.relatedTarget))) {
           depth.current = 0
           setDrag(false)
         }

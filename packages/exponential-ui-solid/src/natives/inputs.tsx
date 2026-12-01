@@ -878,7 +878,7 @@ export function ComposerNative(props: NativeProps): JSX.Element {
       onDragLeave={(e) => {
         if (!drag()) return
         depth = Math.max(0, depth - 1)
-        if (depth === 0 || !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+        if (depth === 0 || (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget))) {
           depth = 0
           setDrag(false)
         }
