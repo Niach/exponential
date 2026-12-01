@@ -798,7 +798,12 @@ fn composer_card(
                     })),
             )
             .tool(emoji_button(id("emoji"), scope, emoji_picker, emoji_open, cx).into_any_element())
-            .submit(submit),
+            .submit(submit)
+            // #EXP-2253: files dropped on the card stage like the attach
+            // pick (its cap and refusals), with the drop look while they hover.
+            .on_files(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
+                this.stage_attachments(scope, paths.paths().to_vec(), cx);
+            })),
     )
 }
 

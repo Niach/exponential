@@ -846,6 +846,34 @@ impl SurfaceView {
                     this.files_dropped(&drop_id, paths.paths().to_vec(), cx);
                 }));
         }
+        // #EXP-2253 (composerDrop): a Composer with `attachments` takes OS
+        // file drops on its card: its root reports `dragover` while a drag
+        // carrying files hovers it; a drop attaches every file.
+        if n.component == "Composer" && n.part.is_none() && n.props.get("attachments").and_then(Value::as_bool) == Some(true) {
+            let (drop_id, move_id) = (id.clone(), id.clone());
+            el = el
+                .on_drag_move::<ExternalPaths>(cx.listener(move |this, ev: &gpui::DragMoveEvent<ExternalPaths>, _, cx| {
+                    let inside = ev.bounds.contains(&ev.event.position) && !ev.drag(cx).paths().is_empty();
+                    if this.set_interaction(&move_id, |s| s.dragover = inside) {
+                        cx.notify();
+                    }
+                }))
+                .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
+                    this.composer_drop(&drop_id, paths.paths().to_vec(), cx);
+                    cx.notify();
+                }));
+            // The drag left the window (or ended elsewhere): no move says so.
+            if !cx.has_active_drag() && self.interaction.get(&id).is_some_and(|s| s.dragover) {
+                let (view, stale) = (cx.entity().downgrade(), id.clone());
+                cx.defer(move |cx| {
+                    let _ = view.update(cx, |this, cx| {
+                        if this.set_interaction(&stale, |s| s.dragover = false) {
+                            cx.notify();
+                        }
+                    });
+                });
+            }
+        }
         // A trigger that opens on hover (Tooltip, a hover Popover): its hover
         // state is set after the platform delay; the core opens it.
         if let Some(target) = n.trigger_for.clone().filter(|t| self.opens_on_hover(t)) {
