@@ -1,0 +1,83 @@
+{
+  "$comment": "#EXP-2255 (#EXP-2249 phase 4a): MOVING AN ISSUE to another board, within its team or ACROSS TEAMS. ONE pure plan (TS reference packages/domain-contract/src/issue-move.ts `issueMovePlan`; the server applies it in `issues.move` and answers it through `issues.movePreview`, the move dialog's source ×4 later; elocal's executor replays the same-team cases, a Local desktop being one team). WHO: a member of BOTH teams (write on the issue's team, create_issue on the target's); an MCP token needs grants on both boards. REFUSALS, in this order (`refusals`): the target is the issue's board (`sameBoard`); a CROSS-TEAM move while a live session (not ended) or a live PR (open or draft) links the issue (`liveSession`, then `openPr`; a same-team move never checks them). The plan is computed in full even when refused, so the dialog shows what would change beside why it cannot. EVERY move renumbers the issue on the target board (`<prefix>-<nextNumber>`, the board's monotonic counter) and records `board_moved` {fromBoardId, toBoardId, fromIdentifier, toIdentifier, fromTeamId, toTeamId}; the retired identifier keeps resolving for every member of the issue's CURRENT team (issue refs, MCP ids) and in pr-sync's branch match for the teams that registered the repo, the OLD team included (the event's fromTeamId). A SAME-TEAM move keeps everything: status, labels, assignee, subscribers, relations, links (`statusMapped` kept, nothing dropped). A CROSS-TEAM move: STATUS = the target's builtin row for the issue's anchor (`status`): a builtin source status maps by its key (`statusMapped` builtin), a custom one falls back to its anchor (`anchor`); no such row = statusId null (clients render the anchor). LABELS map by name, case-insensitively (`labelsKept` {fromId, toId}); a label the target lacks is created there with the source's name and colour (`labelsCreated`, in the issue's label order). ASSIGNEE: a person stays when a member of the target team, else cleared; an agent stays only when it is one of the target team's agents (`assignee` / `agent`: kept, cleared, none). SUBSCRIBERS who are not members of the target are dropped (`droppedSubscriberIds`, input order). RELATIONS, EVERY row on either side (parent/sub-issue, blocks, related, duplicate) are dropped (`droppedRelationIds`), the issue's own duplicate_of is cleared (`clearsDuplicateOf`) and every issue marked a duplicate of it loses that mark (`clearedDuplicateIds`). The rows that stay (comments, attachments, issue_events, issue_subscribers, issue_labels, session_issues, pull_request_issues, notifications) get the target's team_id and board_id written EXPLICITLY (the populate triggers derive team_id on INSERT only); a notification of a person not in the target team is dropped. Electric moves the rows out of the old team's shapes and into the new team's.",
+  "refusals": {
+    "sameBoard": "Issue is already in this board",
+    "liveSession": "Stop the sessions working on this issue before moving it to another team",
+    "openPr": "Close or merge this issue's open pull requests before moving it to another team",
+    "notMember": "You need to be a member of both teams to move this issue"
+  },
+  "cases": [
+    {
+      "name": "same team: renumbered, everything kept, live work does not block",
+      "input": {
+        "issue": { "boardId": "b1", "teamId": "t1", "status": "in_progress", "statusId": "s-custom", "statusBuiltin": false, "assigneeId": "u2", "assigneeAgentId": null, "duplicateOfId": "i9", "labels": [{ "id": "l1", "name": "Bug", "color": "#ff0000" }], "subscriberIds": ["u1", "u2"], "relationIds": ["r1"], "duplicateIds": ["i8"], "liveSessions": 1, "openPrs": 1 },
+        "target": { "boardId": "b2", "teamId": "t1", "prefix": "WEB", "nextNumber": 7, "statuses": [], "labels": [], "memberIds": [], "agentIds": [] }
+      },
+      "expected": { "refusal": null, "crossTeam": false, "identifier": "WEB-7", "statusId": "s-custom", "statusMapped": "kept", "labelsKept": [{ "fromId": "l1", "toId": "l1" }], "labelsCreated": [], "assignee": "kept", "agent": "none", "droppedSubscriberIds": [], "droppedRelationIds": [], "clearsDuplicateOf": false, "clearedDuplicateIds": [] }
+    },
+    {
+      "name": "same board: refused",
+      "input": {
+        "issue": { "boardId": "b1", "teamId": "t1", "status": "backlog", "statusId": "s1", "statusBuiltin": true, "assigneeId": null, "assigneeAgentId": null, "duplicateOfId": null, "labels": [], "subscriberIds": [], "relationIds": [], "duplicateIds": [], "liveSessions": 0, "openPrs": 0 },
+        "target": { "boardId": "b1", "teamId": "t1", "prefix": "EXP", "nextNumber": 12, "statuses": [], "labels": [], "memberIds": [], "agentIds": [] }
+      },
+      "expected": { "refusal": "sameBoard", "crossTeam": false, "identifier": "EXP-12", "statusId": "s1", "statusMapped": "kept", "labelsKept": [], "labelsCreated": [], "assignee": "none", "agent": "none", "droppedSubscriberIds": [], "droppedRelationIds": [], "clearsDuplicateOf": false, "clearedDuplicateIds": [] }
+    },
+    {
+      "name": "cross team: builtin status by key, labels by name (case-insensitive) or created, member assignee kept, non-members and relations dropped",
+      "input": {
+        "issue": { "boardId": "b1", "teamId": "t1", "status": "in_review", "statusId": "s1-review", "statusBuiltin": true, "assigneeId": "u2", "assigneeAgentId": null, "duplicateOfId": "i9", "labels": [{ "id": "l1", "name": "Bug", "color": "#ff0000" }, { "id": "l2", "name": "Design", "color": "#00ff00" }], "subscriberIds": ["u1", "u2", "u3"], "relationIds": ["r1", "r2"], "duplicateIds": ["i8"], "liveSessions": 0, "openPrs": 0 },
+        "target": { "boardId": "b5", "teamId": "t2", "prefix": "OPS", "nextNumber": 3, "statuses": [{ "id": "s2-backlog", "builtinKey": "backlog" }, { "id": "s2-review", "builtinKey": "in_review" }, { "id": "s2-custom", "builtinKey": null }], "labels": [{ "id": "l9", "name": "bug" }], "memberIds": ["u1", "u2"], "agentIds": [] }
+      },
+      "expected": { "refusal": null, "crossTeam": true, "identifier": "OPS-3", "statusId": "s2-review", "statusMapped": "builtin", "labelsKept": [{ "fromId": "l1", "toId": "l9" }], "labelsCreated": [{ "name": "Design", "color": "#00ff00" }], "assignee": "kept", "agent": "none", "droppedSubscriberIds": ["u3"], "droppedRelationIds": ["r1", "r2"], "clearsDuplicateOf": true, "clearedDuplicateIds": ["i8"] }
+    },
+    {
+      "name": "cross team: a custom status falls back to its anchor",
+      "input": {
+        "issue": { "boardId": "b1", "teamId": "t1", "status": "in_progress", "statusId": "s1-qa", "statusBuiltin": false, "assigneeId": null, "assigneeAgentId": null, "duplicateOfId": null, "labels": [], "subscriberIds": [], "relationIds": [], "duplicateIds": [], "liveSessions": 0, "openPrs": 0 },
+        "target": { "boardId": "b5", "teamId": "t2", "prefix": "OPS", "nextNumber": 1, "statuses": [{ "id": "s2-progress", "builtinKey": "in_progress" }], "labels": [], "memberIds": [], "agentIds": [] }
+      },
+      "expected": { "refusal": null, "crossTeam": true, "identifier": "OPS-1", "statusId": "s2-progress", "statusMapped": "anchor", "labelsKept": [], "labelsCreated": [], "assignee": "none", "agent": "none", "droppedSubscriberIds": [], "droppedRelationIds": [], "clearsDuplicateOf": false, "clearedDuplicateIds": [] }
+    },
+    {
+      "name": "cross team: a non-member assignee is cleared",
+      "input": {
+        "issue": { "boardId": "b1", "teamId": "t1", "status": "backlog", "statusId": "s1", "statusBuiltin": true, "assigneeId": "u3", "assigneeAgentId": null, "duplicateOfId": null, "labels": [], "subscriberIds": ["u3"], "relationIds": [], "duplicateIds": [], "liveSessions": 0, "openPrs": 0 },
+        "target": { "boardId": "b5", "teamId": "t2", "prefix": "OPS", "nextNumber": 4, "statuses": [{ "id": "s2-backlog", "builtinKey": "backlog" }], "labels": [], "memberIds": ["u1"], "agentIds": [] }
+      },
+      "expected": { "refusal": null, "crossTeam": true, "identifier": "OPS-4", "statusId": "s2-backlog", "statusMapped": "builtin", "labelsKept": [], "labelsCreated": [], "assignee": "cleared", "agent": "none", "droppedSubscriberIds": ["u3"], "droppedRelationIds": [], "clearsDuplicateOf": false, "clearedDuplicateIds": [] }
+    },
+    {
+      "name": "cross team: an agent of the old team is cleared",
+      "input": {
+        "issue": { "boardId": "b1", "teamId": "t1", "status": "backlog", "statusId": "s1", "statusBuiltin": true, "assigneeId": null, "assigneeAgentId": "a1", "duplicateOfId": null, "labels": [], "subscriberIds": [], "relationIds": [], "duplicateIds": [], "liveSessions": 0, "openPrs": 0 },
+        "target": { "boardId": "b5", "teamId": "t2", "prefix": "OPS", "nextNumber": 5, "statuses": [{ "id": "s2-backlog", "builtinKey": "backlog" }], "labels": [], "memberIds": ["u1"], "agentIds": ["a2"] }
+      },
+      "expected": { "refusal": null, "crossTeam": true, "identifier": "OPS-5", "statusId": "s2-backlog", "statusMapped": "builtin", "labelsKept": [], "labelsCreated": [], "assignee": "none", "agent": "cleared", "droppedSubscriberIds": [], "droppedRelationIds": [], "clearsDuplicateOf": false, "clearedDuplicateIds": [] }
+    },
+    {
+      "name": "cross team: no builtin row for the anchor leaves statusId null",
+      "input": {
+        "issue": { "boardId": "b1", "teamId": "t1", "status": "done", "statusId": "s1-done", "statusBuiltin": true, "assigneeId": null, "assigneeAgentId": null, "duplicateOfId": null, "labels": [], "subscriberIds": [], "relationIds": [], "duplicateIds": [], "liveSessions": 0, "openPrs": 0 },
+        "target": { "boardId": "b5", "teamId": "t2", "prefix": "OPS", "nextNumber": 9, "statuses": [{ "id": "s2-backlog", "builtinKey": "backlog" }], "labels": [], "memberIds": [], "agentIds": [] }
+      },
+      "expected": { "refusal": null, "crossTeam": true, "identifier": "OPS-9", "statusId": null, "statusMapped": "builtin", "labelsKept": [], "labelsCreated": [], "assignee": "none", "agent": "none", "droppedSubscriberIds": [], "droppedRelationIds": [], "clearsDuplicateOf": false, "clearedDuplicateIds": [] }
+    },
+    {
+      "name": "cross team: a live session refuses (before an open PR)",
+      "input": {
+        "issue": { "boardId": "b1", "teamId": "t1", "status": "in_progress", "statusId": "s1", "statusBuiltin": true, "assigneeId": null, "assigneeAgentId": null, "duplicateOfId": null, "labels": [], "subscriberIds": [], "relationIds": [], "duplicateIds": [], "liveSessions": 2, "openPrs": 1 },
+        "target": { "boardId": "b5", "teamId": "t2", "prefix": "OPS", "nextNumber": 2, "statuses": [{ "id": "s2-progress", "builtinKey": "in_progress" }], "labels": [], "memberIds": [], "agentIds": [] }
+      },
+      "expected": { "refusal": "liveSession", "crossTeam": true, "identifier": "OPS-2", "statusId": "s2-progress", "statusMapped": "builtin", "labelsKept": [], "labelsCreated": [], "assignee": "none", "agent": "none", "droppedSubscriberIds": [], "droppedRelationIds": [], "clearsDuplicateOf": false, "clearedDuplicateIds": [] }
+    },
+    {
+      "name": "cross team: an open PR refuses",
+      "input": {
+        "issue": { "boardId": "b1", "teamId": "t1", "status": "in_review", "statusId": "s1", "statusBuiltin": true, "assigneeId": null, "assigneeAgentId": null, "duplicateOfId": null, "labels": [], "subscriberIds": [], "relationIds": [], "duplicateIds": [], "liveSessions": 0, "openPrs": 1 },
+        "target": { "boardId": "b5", "teamId": "t2", "prefix": "OPS", "nextNumber": 2, "statuses": [{ "id": "s2-review", "builtinKey": "in_review" }], "labels": [], "memberIds": [], "agentIds": [] }
+      },
+      "expected": { "refusal": "openPr", "crossTeam": true, "identifier": "OPS-2", "statusId": "s2-review", "statusMapped": "builtin", "labelsKept": [], "labelsCreated": [], "assignee": "none", "agent": "none", "droppedSubscriberIds": [], "droppedRelationIds": [], "clearsDuplicateOf": false, "clearedDuplicateIds": [] }
+    }
+  ]
+}

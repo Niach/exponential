@@ -370,10 +370,12 @@ pub fn issues_purge(trpc: &TrpcClient, id: &str) -> Result<IssueTrashOutput, Api
     trpc.mutation("issues.purge", &Input { id })
 }
 
-/// `issues.move` — same-team board move (EXP-57). The server
-/// renumbers the issue in the target board (EXP-42 → ABC-17), re-points
-/// the denormalized child rows and records a `board_moved` timeline event;
-/// moving to the current board or across teams is a BAD_REQUEST.
+/// `issues.move` — board move (EXP-57), within the team or across teams
+/// (#EXP-2255, fixtures/issue-move.json). The server renumbers the issue in
+/// the target board (EXP-42 → ABC-17), re-points the denormalized child rows
+/// and records a `board_moved` timeline event; moving to the current board
+/// is a BAD_REQUEST, a cross-team move with a live session or open PR a
+/// CONFLICT.
 /// Blocking; background executor only (§3.5).
 pub fn issues_move(
     trpc: &TrpcClient,
