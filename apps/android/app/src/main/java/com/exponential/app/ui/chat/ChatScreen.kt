@@ -186,10 +186,19 @@ fun ChatScreen(
     // values map through `legacyTabs`) and the opened item (`open` + its id;
     // `?plan=` opens that plan).
     var requestedTab by rememberSaveable { mutableStateOf(viewModel.initialTab) }
+    // #EXP-2295: `?tab=details` (an agent row's `…` › Session details) opens
+    // THE session details page.
+    val initialDetails = viewModel.initialPlan == null && viewModel.initialTab == SessionScreen.Open.Details.wire
     var openKind by rememberSaveable {
-        mutableStateOf(if (viewModel.initialPlan != null) SessionScreen.Open.Plan.wire else null)
+        mutableStateOf(
+            when {
+                viewModel.initialPlan != null -> SessionScreen.Open.Plan.wire
+                initialDetails -> SessionScreen.Open.Details.wire
+                else -> null
+            },
+        )
     }
-    var openId by rememberSaveable { mutableStateOf(viewModel.initialPlan) }
+    var openId by rememberSaveable { mutableStateOf(viewModel.initialPlan ?: viewModel.rootId.takeIf { initialDetails }) }
     val openItem: (SessionScreen.Open, String) -> Unit = { kind, id ->
         openKind = kind.wire
         openId = id
@@ -198,7 +207,7 @@ fun ChatScreen(
         openKind = null
         openId = null
         // A requested `settings` (`?tab=settings`) is an opened item too.
-        if (requestedTab == SessionScreen.Open.Settings.wire) requestedTab = null
+        if (requestedTab == SessionScreen.Open.Settings.wire || requestedTab == SessionScreen.Open.Details.wire) requestedTab = null
     }
     var menuFor by remember { mutableStateOf<ChatTabMenuTarget?>(null) }
     var linkPickerOpen by remember { mutableStateOf(false) }
@@ -470,6 +479,8 @@ fun ChatScreen(
         when (entry) {
             SessionScreen.MenuEntry.Compact, SessionScreen.MenuEntry.NewConversation -> entry.send?.let { viewModel.send(it) }
             SessionScreen.MenuEntry.Settings -> agentSettingsId?.let { openItem(SessionScreen.Open.Settings, it) }
+            // #EXP-2295: THE session details page, pushed.
+            SessionScreen.MenuEntry.Details -> openItem(SessionScreen.Open.Details, viewModel.rootId)
             SessionScreen.MenuEntry.Delete -> deleteConfirm = true
             // #EXP-1834: THE link menu (Link an issue, New issue) as the next sheet.
             SessionScreen.MenuEntry.LinkIssue -> menuFor = ChatTabMenuTarget(null)
@@ -718,6 +729,36 @@ fun ChatScreen(
                 // #FEED-239: the `…`'s Agent settings = the settings item IN the chat.
                 settingsPage = agentSettingsId?.let { id ->
                     { onClose -> AgentSettingsItem(agentId = id, onClose = onClose, onDeleted = leave) }
+                },
+                // #EXP-2295 (session-screen.json DETAILS): THE session details page.
+                detailsPage = { onClose ->
+                    SessionDetailsPage(
+                        title = agent?.name ?: view?.title ?: rootRow?.title.orEmpty(),
+                        rows = SessionScreen.detailsRows(
+                            SessionScreen.DetailsInput(
+                                device = deviceLabel,
+                                model = rootRow?.model,
+                                effort = rootRow?.effort,
+                                account = rootRow?.account,
+                                branch = rootRow?.branch,
+                                pullRequest = guidePr?.number?.let { SessionScreen.DetailsPullRequest(it, guidePr.state) },
+                            ),
+                        ),
+                        issues = items.issues,
+                        issueStatus = { statusById[it] },
+                        issueTitle = { id -> issueTitles[id] },
+                        // The pull request's review = the Results tab (its complete diff).
+                        onPullRequest = if (guidePr?.number != null) {
+                            {
+                                requestedTab = SessionScreen.Tab.Results.wire
+                                closeItem()
+                            }
+                        } else {
+                            null
+                        },
+                        onIssue = { id -> openItem(SessionScreen.Open.Issue, id) },
+                        onClose = onClose,
+                    )
                 },
                 initialCard = viewModel.initialCard,
                 // #EXP-1732: every kind has Results (an agent's tree too).
@@ -996,6 +1037,8 @@ fun ChatContent(
     /** #FEED-239: the kind's settings item (`open: settings`), its own
      *  pushed page; null = none (a chat). */
     settingsPage: (@Composable (onClose: () -> Unit) -> Unit)? = null,
+    /** #EXP-2295: THE session details page (`open: details`); null = none. */
+    detailsPage: (@Composable (onClose: () -> Unit) -> Unit)? = null,
     /** S-3: an inter-session link pushes that session (null = inert). */
     onOpenXref: ((sessionId: String) -> Unit)? = null,
     /** results-tab.json: the Results tab's body (null = an empty tab). */
@@ -1097,6 +1140,11 @@ fun ChatContent(
         if (settingsPage != null) settingsPage(onCloseItem) else LaunchedEffect(Unit) { onCloseItem() }
         return
     }
+    if (screen.layout == SessionScreen.Layout.Item && screen.open == SessionScreen.Open.Details) {
+        // #EXP-2295: THE session details page pushed (its own `‹` header).
+        if (detailsPage != null) detailsPage(onCloseItem) else LaunchedEffect(Unit) { onCloseItem() }
+        return
+    }
     if (screen.layout == SessionScreen.Layout.Item) {
         // THE pushed page: `‹` + the item's name; system Back pops it.
         BackHandler(onBack = onCloseItem)
@@ -1105,6 +1153,7 @@ fun ChatContent(
             SessionScreen.Open.Session -> openId?.let { items.session(it)?.name }.orEmpty()
             SessionScreen.Open.Plan -> PlanPage.Copy.TITLE
             SessionScreen.Open.Settings -> SessionScreen.Copy.SETTINGS
+            SessionScreen.Open.Details -> SessionScreen.Copy.Details.TITLE
             null -> ""
         }
         Scaffold(

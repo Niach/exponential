@@ -108,6 +108,8 @@ fun ChatsScreen(
     /** #FEED-239: an agent row's `…` › Agent settings = that agent's chat
      *  ([rootSessionId], null = its empty DM) with its settings open. */
     onOpenAgentSettings: (agentId: String, rootSessionId: String?) -> Unit = { _, _ -> },
+    /** #EXP-2295: an agent row's `…` › Session details. */
+    onOpenAgentDetails: (agentId: String, rootSessionId: String?) -> Unit = { _, _ -> },
     /** The inbox circle's dot: any notification unread. */
     inboxUnread: Int = 0,
     /** #EXP-1388: the list, or the pushed Archived page. */
@@ -274,6 +276,7 @@ fun ChatsScreen(
                         SessionScreen.MenuEntry.Compact, SessionScreen.MenuEntry.NewConversation ->
                             entry.send?.let { viewModel.sendToAgent(agent.agentId, it) }
                         SessionScreen.MenuEntry.Settings -> onOpenAgentSettings(agent.agentId, agentMenuSession)
+                        SessionScreen.MenuEntry.Details -> onOpenAgentDetails(agent.agentId, agentMenuSession)
                         else -> Unit
                     }
                 }
