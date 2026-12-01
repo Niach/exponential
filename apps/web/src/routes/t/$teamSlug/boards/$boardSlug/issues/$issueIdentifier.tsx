@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { and, eq, useLiveQuery } from "@tanstack/react-db"
 import { issueCollection } from "@/lib/collections"
@@ -7,6 +8,7 @@ import { useTeamPermissions } from "@/hooks/use-team-permissions"
 import type { Issue } from "@/db/schema"
 import { BoardNotFound } from "@/components/board-not-found"
 import { IssueDetailView } from "@/components/issue-detail-view"
+import { MovedIssueRedirect } from "@/components/moved-issue-redirect"
 import { pageTitle, usePageTitle } from "@/lib/page-title"
 
 type IssueSearch = { from?: string; comment?: string }
@@ -80,16 +82,22 @@ function IssueDetailPage() {
 
   const permissions = useTeamPermissions(team)
 
+  // #EXP-2270: a moved issue's old link opens it where it is now.
+  const orMoved = (fallback: ReactNode) => (
+    <MovedIssueRedirect
+      teamSlug={teamSlug}
+      boardSlug={boardSlug}
+      identifier={issueIdentifier}
+      search={search}
+      fallback={fallback}
+    />
+  )
+
   if (!team || !board) {
     // Ready-and-empty boards means the slug is dead (trashed board, rename,
     // stale bookmark) — same recovery the board route offers (REV2-59).
     if (boardReady) {
-      return (
-        <BoardNotFound
-          boardSlug={boardSlug}
-          teamSlug={teamSlug}
-        />
-      )
+      return orMoved(<BoardNotFound boardSlug={boardSlug} teamSlug={teamSlug} />)
     }
     return <IssueDetailPlaceholder />
   }
@@ -99,7 +107,7 @@ function IssueDetailPage() {
     if (!issueReady) {
       return <IssueDetailPlaceholder />
     }
-    return (
+    return orMoved(
       <div className="flex flex-col items-start gap-3 p-6 text-sm">
         <div className="text-muted-foreground">
           Issue <span className="font-mono">{issueIdentifier}</span> not found

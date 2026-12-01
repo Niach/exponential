@@ -186,6 +186,7 @@ pub mod notification_delivery;
 pub mod issue_draft;
 pub mod issue_estimate;
 pub mod issue_graph;
+pub mod issue_move;
 pub mod issue_nesting;
 pub mod issue_rail;
 // #EXP-1797: the team's issue trash (caption, pills, sweep rule), fixture-locked ×4.

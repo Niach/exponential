@@ -381,7 +381,7 @@ export async function applyCrossTeamMove(
   await tx
     .update(issueEvents)
     .set({
-      payload: sql`coalesce(${issueEvents.payload}, '{}'::jsonb) || jsonb_build_object('fromTeamId', ${issueEvents.teamId}::text)`,
+      payload: sql`coalesce(${issueEvents.payload}, '{}'::jsonb) || jsonb_build_object('fromTeamId', ${issueEvents.teamId}::text, 'fromTeamSlug', (select slug from teams where id = ${issueEvents.teamId}))`,
     })
     .where(
       and(
@@ -390,6 +390,33 @@ export async function applyCrossTeamMove(
         sql`NOT (coalesce(${issueEvents.payload}, '{}'::jsonb) ? 'fromTeamId')`
       )
     )
+}
+
+/** #EXP-2270 (issue-move.json PEOPLE): {userId: name} of everyone the issue's
+ *  timeline names who is not a member of the target; null = nobody. Read it
+ *  before the move writes anything (the creator and the events stay put). */
+export async function movedPeopleSnapshot(
+  tx: Tx,
+  issueId: string,
+  targetMemberIds: string[]
+): Promise<Record<string, string> | null> {
+  const rows = await tx
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(
+      and(
+        sql`${users.id} IN (
+          SELECT creator_id FROM issues WHERE id = ${issueId}
+          UNION SELECT actor_user_id FROM issue_events WHERE issue_id = ${issueId}
+          UNION SELECT payload ->> 'to' FROM issue_events WHERE issue_id = ${issueId} AND type = 'assignee_changed'
+          UNION SELECT payload ->> 'from' FROM issue_events WHERE issue_id = ${issueId} AND type = 'assignee_changed'
+          UNION SELECT author_id FROM comments WHERE issue_id = ${issueId}
+        )`,
+        sql`btrim(${users.name}) <> ''`,
+        targetMemberIds.length > 0 ? notInArray(users.id, targetMemberIds) : undefined
+      )
+    )
+  return rows.length > 0 ? Object.fromEntries(rows.map((row) => [row.id, row.name])) : null
 }
 
 /** Re-point every remaining issue-child row at the target board — and, on a

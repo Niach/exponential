@@ -2,7 +2,8 @@ import { and, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm"
 import { TRPCError } from "@trpc/server"
 import { UUID_RE } from "@exp/db-schema/domain"
 import { db } from "@/db/connection"
-import { issueEvents, issues } from "@/db/schema"
+import { movedIssueId, type IssueMoveRow } from "@exp/domain-contract/issue-move"
+import { boards, issueEvents, issues, teams } from "@/db/schema"
 import { getUserTeamIds } from "@/lib/team-membership"
 
 // EXP-707: the ONE issue-reference resolver — a UUID passes through, a human
@@ -104,4 +105,84 @@ export async function retiredIdentifiers(issueId: string): Promise<string[]> {
     retired.push(identifier)
   }
   return retired
+}
+
+export interface ResolvedIssueLink {
+  issueId: string
+  identifier: string
+  teamSlug: string
+  boardSlug: string
+}
+
+// #EXP-2270 (issue-move.json OLD LINKS): where a link
+// `/t/<teamSlug>/…/issues/<identifier>` leads this user TODAY: the team's own
+// issue of that identifier, else the issue a move retired it for, in whatever
+// team it is now. Only rows of the caller's teams ever answer (null = nothing
+// they may see); the link's team itself need not be one of them.
+export async function resolveIssueLink(
+  userId: string,
+  link: { teamSlug: string; identifier: string }
+): Promise<ResolvedIssueLink | null> {
+  const teamIds = await getUserTeamIds(userId)
+  if (teamIds.length === 0) return null
+  const identifier = link.identifier.toUpperCase()
+  const scope: SQL[] = [
+    inArray(issues.teamId, teamIds),
+    isNull(issues.boardDeletedAt),
+    isNull(issues.boardArchivedAt),
+    isNull(issues.deletedAt),
+  ]
+  const answer = async (where: SQL) => {
+    const [row] = await db
+      .select({
+        issueId: issues.id,
+        identifier: issues.identifier,
+        teamSlug: teams.slug,
+        boardSlug: boards.slug,
+      })
+      .from(issues)
+      .innerJoin(boards, eq(boards.id, issues.boardId))
+      .innerJoin(teams, eq(teams.id, boards.teamId))
+      .where(and(...scope, where))
+      .orderBy(desc(issues.createdAt))
+      .limit(1)
+    return row ?? null
+  }
+
+  const [team] = await db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(eq(teams.slug, link.teamSlug))
+    .limit(1)
+  if (team) {
+    const live = await answer(and(eq(issues.teamId, team.id), eq(issues.identifier, identifier))!)
+    if (live) return live
+  }
+
+  const rows = await db
+    .select({
+      issueId: issueEvents.issueId,
+      teamId: issueEvents.teamId,
+      createdAt: issueEvents.createdAt,
+      payload: issueEvents.payload,
+    })
+    .from(issueEvents)
+    .innerJoin(issues, eq(issues.id, issueEvents.issueId))
+    .where(
+      and(
+        ...scope,
+        eq(issueEvents.type, `board_moved`),
+        sql`${issueEvents.payload} ->> 'fromIdentifier' = ${identifier}`
+      )
+    )
+  const moves = rows.map(
+    (row): IssueMoveRow => ({
+      issueId: row.issueId,
+      teamId: row.teamId,
+      createdAt: row.createdAt.toISOString(),
+      payload: row.payload as Record<string, unknown> | null,
+    })
+  )
+  const issueId = movedIssueId({ teamSlug: link.teamSlug, teamId: team?.id ?? null, identifier, moves })
+  return issueId ? answer(eq(issues.id, issueId)) : null
 }

@@ -129,3 +129,63 @@ export const ISSUE_MOVE_CASES = fixture.cases as {
   input: IssueMoveInput
   expected: IssueMovePlan
 }[]
+
+/** One `board_moved` event of an issue the viewer sees. */
+export interface IssueMoveRow {
+  issueId: string
+  teamId: string
+  createdAt: string
+  payload: Record<string, unknown> | null
+}
+
+const sameText = (a: unknown, b: string): boolean =>
+  typeof a === `string` && a.toLowerCase() === b.toLowerCase()
+
+/** #EXP-2270 (issue-move.json OLD LINKS): the issue an old link still names.
+ *  `teamId` = the id of the link's team, null when the viewer can't know it. */
+export function movedIssueId(input: {
+  teamSlug: string
+  teamId: string | null
+  identifier: string
+  moves: readonly IssueMoveRow[]
+}): string | null {
+  let newest: IssueMoveRow | null = null
+  for (const move of input.moves) {
+    const payload = move.payload ?? {}
+    if (!sameText(payload.fromIdentifier, input.identifier)) continue
+    const here = input.teamId
+      ? (payload.fromTeamId ?? move.teamId) === input.teamId
+      : sameText(payload.fromTeamSlug, input.teamSlug)
+    if (here && (!newest || move.createdAt > newest.createdAt)) newest = move
+  }
+  return newest?.issueId ?? null
+}
+
+/** #EXP-2270 (issue-move.json PEOPLE): the names an issue's moves snapshot. */
+export function movedPeople(
+  events: readonly { type: string; createdAt: string; payload: unknown }[]
+): Record<string, string> {
+  const names: Record<string, string> = {}
+  const moves = events
+    .filter((event) => event.type === `board_moved`)
+    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))
+  for (const move of moves) {
+    const people = (move.payload as { people?: unknown } | null)?.people
+    if (!people || typeof people !== `object`) continue
+    for (const [userId, name] of Object.entries(people)) {
+      if (typeof name === `string` && name.trim()) names[userId] = name
+    }
+  }
+  return names
+}
+
+export const ISSUE_MOVE_LINK_CASES = fixture.links as (Parameters<typeof movedIssueId>[0] & {
+  name: string
+  expected: string | null
+})[]
+
+export const ISSUE_MOVE_PEOPLE_CASES = fixture.people as unknown as {
+  name: string
+  events: { type: string; createdAt: string; payload: unknown }[]
+  expected: Record<string, string>
+}[]

@@ -14,6 +14,14 @@ function teamIsSynced(slug: string): boolean {
   return false
 }
 
+function safeDecode(segment: string): string {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return segment
+  }
+}
+
 export const Route = createFileRoute(`/t/$teamSlug`)({
   beforeLoad: async ({ params, location }) => {
     const slug = params.teamSlug
@@ -93,6 +101,20 @@ export const Route = createFileRoute(`/t/$teamSlug`)({
         throw redirect({
           to: `/auth/login`,
           search: { redirect: location.href },
+        })
+      }
+      // #EXP-2270: an issue that moved here from a team this person is not in
+      // opens where it is now (issue-move.json OLD LINKS).
+      const ref = /^\/t\/[^/]+\/(?:boards\/[^/]+\/)?issues\/([^/]+)\/?$/.exec(location.pathname)
+      const moved = ref
+        ? await trpc.issues.resolveLink
+            .query({ teamSlug: slug, identifier: safeDecode(ref[1]) })
+            .catch(() => null)
+        : null
+      if (moved) {
+        throw redirect({
+          href: `/t/${moved.teamSlug}/boards/${moved.boardSlug}/issues/${moved.identifier}${location.searchStr}`,
+          replace: true,
         })
       }
       // Signed in but not a member (e.g. a link from another account,
