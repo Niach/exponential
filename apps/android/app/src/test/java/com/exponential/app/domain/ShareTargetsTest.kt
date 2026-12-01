@@ -34,6 +34,18 @@ class ShareTargetsTest {
     private fun strings(element: JsonElement): List<String> = element.jsonArray.map { it.jsonPrimitive.content }
 
     @Test
+    fun `the New issue page's copy is the fixture's (EXP-2249)`() {
+        val page = fixture.getValue("issuePage").jsonObject
+        val copy = page.getValue("copy").jsonObject
+        assertEquals(copy.str("createIn"), ShareTargets.CREATE_IN)
+        assertEquals(copy.str("team"), ShareTargets.ISSUE_TEAM)
+        assertEquals(copy.str("board"), ShareTargets.ISSUE_BOARD)
+        assertEquals(copy.str("submit")!!.replace("{prefix}", "FEED"), ShareTargets.issueSubmit("FEED"))
+        assertEquals(page.getValue("recentChips").jsonPrimitive.int, ShareTargets.RECENT_CHIPS)
+        assertEquals(page.str("surface"), ShareTargets.ISSUE_SURFACE)
+    }
+
+    @Test
     fun `copy, ids and limits are the fixture's`() {
         val copy = fixture.getValue("copy").jsonObject
         assertEquals(copy.str("title"), ShareTargets.TITLE)

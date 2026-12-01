@@ -6887,6 +6887,7 @@ internal fun SteerComposer(
 /** EXP-931: the expanded composer's own menus, as the keys of its open set. */
 private const val COMPOSER_MENU_PLUS = "plus"
 private const val COMPOSER_MENU_ATTACH = "attach"
+private const val COMPOSER_MENU_SCOPE = "scope"
 
 /**
  * EXP-1334: what THE session composer's "+" offers in a running session —
@@ -7064,6 +7065,13 @@ private fun ExpandedSteerComposer(
                     onMenuOpenChange(COMPOSER_MENU_ATTACH, false)
                 }
             }
+            // #EXP-2249: the scope pill, right of the "+".
+            com.exponential.app.ui.agent.ComposerScopePill(
+                menu.teams,
+                enabled = !sending,
+                modifier = Modifier.widthIn(max = 128.dp),
+                onOpenChange = { onMenuOpenChange(COMPOSER_MENU_SCOPE, it) },
+            )
         },
         // S-3 (composer-menu.json): the "+" is the card's ONLY tool; the
         // model is its Model › row, the device never moves here.
@@ -7135,8 +7143,6 @@ private fun ExpandedSteerComposer(
                     account = menu.account != null,
                     model = model != null && (modelPickable || modelSwitches),
                     prompts = menu.prompts.isNotEmpty(),
-                    assistant = menu.teams != null,
-                    teams = (menu.teams?.teams?.size ?: 0) > 1,
                     mcp = menu.mcpServers.isNotEmpty(),
                     mcpPick = menu.onToggleMcp != null,
                 ),
@@ -7185,9 +7191,8 @@ private fun ExpandedSteerComposer(
                     account.options.firstOrNull { it.key == account.value }?.email
                 },
                 ComposerMenuRowId.Model to model?.let(::modelLabel),
-                ComposerMenuRowId.Teams to menu.teams?.value,
             ),
-            pages = com.exponential.app.ui.agent.teamsPagePlus(menu.teams, mapOf(
+            pages = mapOf(
                 // #EXP-1434: the `/` menu's pick, from the "+".
                 ComposerMenuRowId.Prompts to { close ->
                     com.exponential.app.ui.agent.ComposerPromptsPage(
@@ -7230,7 +7235,7 @@ private fun ExpandedSteerComposer(
                         onOpenChange = { open -> if (!open) close() },
                     )
                 },
-            )),
+            ),
         )
     }
     val toggleMcp = menu.onToggleMcp

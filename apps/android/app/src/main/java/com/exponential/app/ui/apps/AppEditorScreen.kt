@@ -121,7 +121,6 @@ import com.exponential.app.ui.components.userDisplayName
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.session.AgentSessionViewModel
 import com.exponential.app.ui.agent.ComposerPlusMenuSheet
-import com.exponential.app.ui.agent.teamsPagePlus
 import com.exponential.app.ui.components.picker.DevicePicker
 import com.exponential.app.ui.session.SessionComposer
 import com.exponential.app.ui.session.SessionComposerDevice
@@ -1179,7 +1178,7 @@ private fun AppChatPane(
                 ComposerMenuRowId.Account to runner.account?.email,
                 ComposerMenuRowId.Model to runner.model.takeIf { it.isNotEmpty() }?.let(::modelLabel),
             ),
-            pages = teamsPagePlus(null, mapOf(
+            pages = mapOf(
                 ComposerMenuRowId.Device to { close ->
                     DevicePicker(
                         devices = menu.devices,
@@ -1208,7 +1207,7 @@ private fun AppChatPane(
                         onOpenChange = { open -> if (!open) close() },
                     )
                 },
-            )),
+            ),
         )
     }
 }
