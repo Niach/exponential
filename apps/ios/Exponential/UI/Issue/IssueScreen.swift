@@ -179,7 +179,7 @@ struct IssueScreen: View {
             .background {
                 if let vm = issueVM, let issue = vm.issue {
                     MoveBoardPicker(
-                        boards: vm.moveTargetBoards,
+                        boards: vm.boards,
                         selectedId: issue.boardId,
                         open: $showMoveBoard,
                         onDismiss: promoteMoveTarget,
@@ -196,6 +196,7 @@ struct IssueScreen: View {
                     .moveBoardConfirm(
                         target: $moveTarget,
                         identifier: issue?.identifier,
+                        vm: issueVM,
                         onConfirm: { target in Task { await issueVM?.moveToBoard(target.id) } }
                     )
             }

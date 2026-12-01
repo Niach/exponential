@@ -34,6 +34,8 @@ public struct ScopePickerControl: View {
     public let disabled: Bool
     public let open: Binding<Bool>?
     public let hideTrigger: Bool
+    /// The sheet finished closing (a host-driven picker promotes its pick).
+    public let onDismiss: (() -> Void)?
     /// Single: the picked {teamId, boardId}; multi: `teamIds` in sidebar
     /// order (every team = nil).
     public let onPick: (ScopePicker.Value) -> Void
@@ -54,6 +56,7 @@ public struct ScopePickerControl: View {
         disabled: Bool = false,
         open: Binding<Bool>? = nil,
         hideTrigger: Bool = false,
+        onDismiss: (() -> Void)? = nil,
         onPick: @escaping (ScopePicker.Value) -> Void
     ) {
         self.world = world
@@ -69,6 +72,7 @@ public struct ScopePickerControl: View {
         self.disabled = disabled
         self.open = open
         self.hideTrigger = hideTrigger
+        self.onDismiss = onDismiss
         self.onPick = onPick
     }
 
@@ -131,7 +135,10 @@ public struct ScopePickerControl: View {
             query: $query,
             open: open,
             hideTrigger: hideTrigger,
-            onDismiss: { query = "" },
+            onDismiss: {
+                query = ""
+                onDismiss?()
+            },
             renderMark: { item in
                 guard mode == .team else { return nil }
                 let id = Self.optionId(item.value)

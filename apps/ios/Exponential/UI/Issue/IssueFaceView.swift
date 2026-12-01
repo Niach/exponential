@@ -434,6 +434,7 @@ struct IssueFaceView: View {
         .moveBoardConfirm(
             target: $moveTarget,
             identifier: issue.identifier,
+            vm: vm,
             onConfirm: { target in Task { await vm.moveToBoard(target.id) } }
         )
         // Each presentation lives on its OWN node (EXP-240): a second `.sheet`
@@ -550,6 +551,7 @@ struct IssueFaceView: View {
             .moveBoardConfirm(
                 target: $propertyMoveTarget,
                 identifier: issue.identifier,
+                vm: vm,
                 onConfirm: { target in Task { await vm.moveToBoard(target.id) } }
             )
         }
