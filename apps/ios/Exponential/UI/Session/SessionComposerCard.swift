@@ -303,6 +303,8 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
                     Task { await draft.ingestFiles(urls) }
                 }
         }
+        // #EXP-2253: files dropped on the card attach like a Files pick.
+        .composerFileDrop { urls in await draft.ingestFiles(urls) }
     }
 
     /// THE "+" sheet (composer-menu.json, surface session | agent).
