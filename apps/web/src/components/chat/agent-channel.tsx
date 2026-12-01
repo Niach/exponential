@@ -166,13 +166,14 @@ export function AgentChannel({
         }
       />
     ),
-    menu: (className: string, onSettings: () => void, link?: ChatScreenLinkMenu, onFind?: () => void) => (
+    menu: (className: string, onSettings: () => void, link?: ChatScreenLinkMenu, onFind?: () => void, onDetails?: () => void) => (
       <AgentHeaderMenu
         team={team}
         onFind={onFind}
         agentId={agent.id}
         title={name}
         onSettings={onSettings}
+        onDetails={onDetails}
         linkIssue={link?.rows}
         closeRef={link?.closeRef}
         className={className}

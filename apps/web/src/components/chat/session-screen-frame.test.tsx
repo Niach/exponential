@@ -1,7 +1,7 @@
 // #EXP-1732 (session-screen.json): THE session screen's frame: the header
 // tabs (THE SegmentedControl, the muted counts; #FEED-239: no gear), the
-// layout `sessionScreen()` decides (wide: the beside rule led by THE
-// collapse button; phones: one pane).
+// layout `sessionScreen()` decides (#EXP-2295: one pane at every width,
+// an opened item a pushed page; only an app's Preview keeps the chat beside).
 import type { ReactNode } from "react"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -126,7 +126,7 @@ describe(`the header`, () => {
   })
 })
 
-describe(`the beside rule (wide)`, () => {
+describe(`wide: no right sidebar (#EXP-2295)`, () => {
   it(`Chat alone = the chat full width`, () => {
     renderFrame({ kind: `session`, requested: `chat` })
     expect(screen.queryByTestId(`session-beside`)).toBeNull()
@@ -134,47 +134,41 @@ describe(`the beside rule (wide)`, () => {
     expect(screen.queryByTestId(`tab-body`)).toBeNull()
   })
 
-  it(`another tab = the chat pane beside the tab pane (5fr : 7fr, min 360px)`, () => {
+  it(`another tab = the whole content, no chat beside it`, () => {
     renderFrame({ kind: `session`, requested: `issues` })
-    const beside = screen.getByTestId(`session-beside`)
-    expect(beside.style.gridTemplateColumns).toBe(`minmax(360px, 5fr) 7fr`)
-    expect(beside.querySelector(`[data-testid="chat-body"]`)).toBeTruthy()
+    expect(screen.queryByTestId(`session-beside`)).toBeNull()
+    expect(screen.getByTestId(`chat-page`).getAttribute(`data-layout`)).toBe(`tab`)
+    expect(screen.queryByTestId(`chat-body`)).toBeNull()
     expect(screen.getByTestId(`session-pane`).querySelector(`[data-testid="tab-body"]`)).toBeTruthy()
   })
 
-  it(`an app opens on Preview beside the chat`, () => {
+  it(`an app's Preview keeps the chat beside it (5fr : 7fr, min 360px); Data is a whole page`, () => {
     renderFrame({ kind: `app` })
-    expect(screen.getByTestId(`session-beside`)).toBeTruthy()
-    expect(screen.getByTestId(`chat-page`).getAttribute(`data-layout`)).toBe(`beside`)
-  })
-
-  it(`an opened item covers the pane, led by THE collapse button (no Back)`, () => {
-    const onTab = vi.fn()
-    renderFrame({ kind: `agent`, requested: `chat`, open: `settings` }, { onTab })
-    const pane = screen.getByTestId(`session-pane`)
-    expect(pane.querySelector(`[data-testid="item-body"]`)).toBeTruthy()
-    expect(pane.querySelector(`[data-testid="tab-body"]`)).toBeNull()
-    expect(screen.queryByTestId(`session-item-back`)).toBeNull()
-    const collapse = screen.getByTestId(`session-collapse`)
-    expect(collapse.getAttribute(`aria-label`)).toBe(`Collapse`)
-    fireEvent.click(collapse)
-    expect(onTab).toHaveBeenCalledWith(`chat`)
-  })
-
-  it(`a tab's pane leads with THE collapse button; Chat alone has none`, () => {
-    renderFrame({ kind: `session`, requested: `issues` })
-    expect(screen.getByTestId(`session-pane`).querySelector(`[data-testid="session-collapse"]`)).toBeTruthy()
+    const beside = screen.getByTestId(`session-beside`)
+    expect(beside.style.gridTemplateColumns).toBe(`minmax(360px, 5fr) 7fr`)
+    expect(beside.querySelector(`[data-testid="chat-body"]`)).toBeTruthy()
     cleanup()
-    renderFrame({ kind: `session`, requested: `chat` })
-    expect(screen.queryByTestId(`session-collapse`)).toBeNull()
+    renderFrame({ kind: `app`, requested: `data` })
+    expect(screen.queryByTestId(`session-beside`)).toBeNull()
+    expect(screen.queryByTestId(`chat-body`)).toBeNull()
   })
 
-  it(`pressing the ACTIVE tab closes the opened item`, () => {
-    const onTab = vi.fn()
-    renderFrame({ kind: `session`, requested: `sessions`, open: `session` }, { onTab })
-    const active = screen.getByTestId(`session-tabs`).querySelector(`[data-tab="sessions"]`)!.closest(`button`)!
-    fireEvent.click(active)
-    expect(onTab).toHaveBeenCalledWith(`sessions`)
+  it(`an opened item is a pushed page: Back + its title replace the header and the tabs`, () => {
+    const onCloseItem = vi.fn()
+    renderFrame({ kind: `agent`, requested: `chat`, open: `settings` }, { onCloseItem })
+    expect(screen.getByTestId(`chat-page`).getAttribute(`data-layout`)).toBe(`item`)
+    expect(screen.getByTestId(`session-item`).querySelector(`[data-testid="item-body"]`)).toBeTruthy()
+    expect(screen.queryByTestId(`chat-body`)).toBeNull()
+    expect(screen.queryByTestId(`chat-title`)).toBeNull()
+    expect(screen.queryByTestId(`session-collapse`)).toBeNull()
+    fireEvent.click(screen.getByTestId(`session-item-back`))
+    expect(onCloseItem).toHaveBeenCalled()
+  })
+
+  it(`an opened session hides the tab strip`, () => {
+    renderFrame({ kind: `session`, requested: `sessions`, open: `session` })
+    expect(screen.queryByTestId(`session-tabs`)).toBeNull()
+    expect(screen.getByTestId(`session-item-title`).textContent).toBe(`Settings`)
   })
 })
 

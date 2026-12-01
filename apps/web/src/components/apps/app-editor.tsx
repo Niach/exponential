@@ -57,7 +57,7 @@ import type { ScreenRequest } from "@/lib/app-screens"
 import { SessionComposer } from "@/components/session-composer"
 import { requestDeviceMove } from "@/components/session-device-move"
 import {
-  SESSION_SCREEN_COPY,
+  sessionScreenMenuLabel,
   sessionScreen,
   sessionScreenMenu,
   sessionScreenStatus,
@@ -104,9 +104,10 @@ import type { ConversationDigest } from "@exp/domain-contract/chats"
 // THE session screen menu: Compact · New conversation (sent into the
 // editor session), App settings (the opened item), Export, Delete app;
 // #FEED-239: no gear) and THE SegmentedControl Chat · Preview · Data ·
-// Versions (wide drops Chat: the chat IS the left pane); wide = the chat
-// (the member's editor session: THE chat conversation rows + THE session
-// composer) beside the tab's pane (default Preview), phones = one pane. A
+// Versions (wide drops Chat: the chat sits beside Preview); #EXP-2295: wide
+// = the chat (the member's editor session: THE chat conversation rows + THE
+// session composer) beside the PREVIEW only; Data, Events, Versions and the
+// settings page are whole pages; phones = one pane. A
 // version's Preview shows it read-only on the Preview tab with a Restore
 // banner; Restore = a new head.
 
@@ -777,7 +778,7 @@ export function AppEditor({
     setOpened(null)
     setTab(next)
   }
-  /** Phones: the opened item's `‹`: back to the tab (a requested `settings` too). */
+  /** The opened item's `‹`: back to the tab (a requested `settings` too). */
   const closeItem = () => {
     setOpened(null)
     setTab(screen.active)
@@ -904,13 +905,9 @@ export function AppEditor({
         pane={pane}
         item={item}
         onCloseItem={closeItem}
-        itemTitle={
-          screen.open === `settings`
-            ? SESSION_SCREEN_COPY.settings
-            : openSessionRow
-              ? (titles.get(openSessionRow.id) ?? ``)
-              : ``
-        }
+        itemTitle={screen.open === `settings` ? app.name : openSessionRow ? (titles.get(openSessionRow.id) ?? ``) : ``}
+        // #EXP-2295: settings are a settings-style page: the app over `App settings`.
+        itemSubtitle={screen.open === `settings` ? sessionScreenMenuLabel(`app`, `settings`) : null}
       />
       {exportDialog}
       {deletePrompt}

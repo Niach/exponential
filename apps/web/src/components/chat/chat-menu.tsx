@@ -151,7 +151,9 @@ export function useChatScreenMenuRows(
   root: Pick<SessionRow, `id` | `teamId` | `status` | `shared` | `userId`> | null,
   actions: Pick<ReturnType<typeof useChatActions>, `requestDelete`>,
   /** #EXP-1834: THE link menu's rows (a member), absent = no Link entry. */
-  linkIssue?: readonly MenuEntry[]
+  linkIssue?: readonly MenuEntry[],
+  /** #EXP-2295: Session details opens the details page here. */
+  onDetails?: () => void
 ): MenuEntry[] {
   const canDelete = useCanDeleteChat(root)
   if (!root) return []
@@ -170,6 +172,7 @@ export function useChatScreenMenuRows(
     entries,
     (entry) => {
       if (entry === `delete`) actions.requestDelete(root.id)
+      else if (entry === `details`) onDetails?.()
     },
     linkIssue
   )
@@ -305,12 +308,15 @@ export function useAgentMenuRows({
   team,
   agentId,
   onSettings,
+  onDetails,
   linkIssue,
 }: {
   team: Team | null | undefined
   agentId: string | null
   /** On the agent's own screen: open the settings item there. */
   onSettings?: () => void
+  /** #EXP-2295: on the agent's own screen: open the session details there. */
+  onDetails?: () => void
   /** #EXP-1834: on the agent's own screen, THE link menu's rows. */
   linkIssue?: readonly MenuEntry[]
 }): MenuEntry[] {
@@ -341,13 +347,14 @@ export function useAgentMenuRows({
       void sendAgentLine({ teamId: team.id, agentId, conversationId: conversation?.id ?? null, text: line })
       return
     }
-    if (entry !== `settings`) return
-    if (onSettings) onSettings()
+    if (entry !== `settings` && entry !== `details`) return
+    const here = entry === `settings` ? onSettings : onDetails
+    if (here) here()
     else
       void navigate({
         to: `/t/$teamSlug/agents/$agentId`,
         params: { teamSlug: team.slug, agentId },
-        search: { open: `settings` },
+        search: { open: entry },
       })
   }, linkIssue)
 }
@@ -404,6 +411,7 @@ export function AgentHeaderMenu({
   agentId,
   title,
   onSettings,
+  onDetails,
   linkIssue,
   closeRef,
   className,
@@ -415,6 +423,8 @@ export function AgentHeaderMenu({
   /** #EDE-129: Search in chat (first, its own group). */
   onFind?: () => void
   onSettings: () => void
+  /** #EXP-2295: opens the session details page. */
+  onDetails?: () => void
   linkIssue?: readonly MenuEntry[]
   closeRef?: { current: () => void }
   className?: string
@@ -422,7 +432,7 @@ export function AgentHeaderMenu({
   const isMobile = useIsMobile()
   // header-actions.json `headerMenu` (#EXP-2239: New conversation stays, after Compact; no +).
   const rows = tidyMenuEntries(
-    useAgentMenuRows({ team, agentId, onSettings, linkIssue }).filter((row) => !HEADER_MENU_DROPS.includes(row.id ?? ``))
+    useAgentMenuRows({ team, agentId, onSettings, onDetails, linkIssue }).filter((row) => !HEADER_MENU_DROPS.includes(row.id ?? ``))
   )
   const entries = findInChatMenuEntries(rows, onFind, isMobile)
   return <SessionScreenMenuButton entries={entries} title={title} className={className} closeRef={closeRef} />
