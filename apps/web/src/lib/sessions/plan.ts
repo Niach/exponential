@@ -5,13 +5,15 @@ import { A2UI_VERSION } from "@exponential_app/eui"
 import {
   MESSAGE_BODY_MAX,
   PLAN_CARD_DESCRIPTION_MAX,
+  PLAN_CARD_PAGES_MAX,
+  PLAN_CARD_QUESTIONS_MAX,
   PLAN_CARD_UPLOAD_SCHEME,
   type MessageCard,
   type PlanCardPicture,
   type PlanCardQuestion,
   sealedBodyMax,
 } from "@exp/db-schema/domain"
-import { PLAN_CARD_COPY, resolveUpload, type AskCardLike } from "@exp/domain-contract/plan-card"
+import { PLAN_CARD_COPY, legacyPlan, resolveUpload, type AskCardLike, type PlanPage, type PlanPageQuestion } from "@exp/domain-contract/plan-card"
 import { isPrPictureCard } from "@exp/domain-contract/results-tab"
 import { parseSealedValue } from "@exp/domain-contract/sealed-content"
 import { db } from "@/db/connection"
@@ -64,8 +66,20 @@ export interface PlanQuestionInput {
   options: CardOptionInput[]
 }
 
+/** #EXP-2294: one page of a paged plan (plan-card.json `pages`). */
+export interface PlanPageInput {
+  title?: string
+  text?: string
+  /** Labels in `pictures`. */
+  pictures?: string[]
+  question?: PlanQuestionInput
+}
+
+/** `plan` (the markdown, + `questions`) OR `pages` (+ `title`). */
 export interface PlanProposeInput {
-  plan: string
+  plan?: string
+  title?: string
+  pages?: PlanPageInput[]
   pictures?: CardPictureInput[]
   questions?: PlanQuestionInput[]
   surface?: CardSurfaceInput
@@ -76,6 +90,9 @@ export interface SessionsAskInput {
   options: CardOptionInput[]
   multi?: boolean
   custom?: boolean
+  /** #EXP-2294: GFM above the question + its picture labels (in `pictures`). */
+  text?: string
+  textPictures?: string[]
   pictures?: CardPictureInput[]
   surface?: CardSurfaceInput
 }
@@ -257,32 +274,56 @@ export function uploadEmbeds(markdown: string): string[] {
 
 /** `exponential_plan_propose`'s card (pure; BAD_REQUEST names the fix). */
 export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { kind: `plan` }> {
-  const plan = input.plan.trim()
-  if (!plan) throw bad(`plan is required: the plan as markdown`)
   const pictures = cardPictures(input.pictures)
   const declared = new Set(pictures.map((picture) => picture.label))
-  for (const label of uploadEmbeds(plan)) assertDeclared(declared, label, `plan's ![…](upload:${label})`)
-  const questionsInput = input.questions ?? []
-  const twice = duplicate(questionsInput.map((question) => question.id.trim()))
+  const paged = input.pages !== undefined
+  if (paged && (input.plan !== undefined || input.questions !== undefined)) {
+    throw bad(`plan: pass text (+ questions) or pages, not both`)
+  }
+  const title = input.title?.trim() || null
+  let pages: PlanPage[] | null = null
+  let plan: string
+  let questions: PlanCardQuestion[]
+  if (paged) {
+    // #EXP-2294 (plan-card.json `pages`): stored as pages AND as the legacy
+    // join, so an old client renders the markdown + every question.
+    const list = input.pages ?? []
+    if (list.length === 0) throw bad(`plan.pages: at least one page`)
+    if (list.length > PLAN_CARD_PAGES_MAX) throw bad(`plan.pages: at most ${PLAN_CARD_PAGES_MAX} pages`)
+    pages = list.map((page, index) => {
+      const where = `plan.pages[${index}]`
+      const text = page.text?.trim() || null
+      const labels = page.pictures ?? []
+      if (!text && labels.length === 0 && !page.question) throw bad(`${where} is empty: give it text, pictures or a question`)
+      if (text) for (const label of uploadEmbeds(text)) assertDeclared(declared, label, `${where}.text's ![…](upload:${label})`)
+      const twice = duplicate(labels)
+      if (twice) throw bad(`${where}.pictures: "${twice}" is listed twice`)
+      for (const label of labels) assertDeclared(declared, label, `${where}.pictures`)
+      return {
+        title: page.title?.trim() || null,
+        text,
+        pictures: labels,
+        question: page.question ? planQuestion(page.question, declared, `${where}.question`) : null,
+      }
+    })
+    const legacy = legacyPlan(title, pages)
+    plan = legacy.plan
+    questions = legacy.questions
+    if (questions.length > PLAN_CARD_QUESTIONS_MAX) throw bad(`plan.pages: at most ${PLAN_CARD_QUESTIONS_MAX} questions over all pages`)
+    if (plan.length > MESSAGE_BODY_MAX) throw bad(`plan.pages: the text of all pages together is too long`)
+  } else {
+    plan = input.plan?.trim() ?? ``
+    if (!plan) throw bad(`plan is required: the plan as markdown`)
+    for (const label of uploadEmbeds(plan)) assertDeclared(declared, label, `plan's ![…](upload:${label})`)
+    questions = (input.questions ?? []).map((question, index) => planQuestion(question, declared, `questions[${index}]`))
+  }
+  const twice = duplicate(questions.map((question) => question.id))
   if (twice) throw bad(`questions: the id "${twice}" is used twice`)
-  const questions: PlanCardQuestion[] = questionsInput.map((question, index) => {
-    const custom = question.custom !== false
-    checkOptions(question.options, custom, declared, `questions[${index}]`)
-    return {
-      id: question.id.trim(),
-      prompt: question.prompt.trim(),
-      multi: question.multi === true,
-      custom,
-      options: question.options.map((option) => ({
-        label: option.label.trim(),
-        description: option.description?.trim() || null,
-        picture: option.picture ?? null,
-      })),
-    }
-  })
   return {
     kind: `plan`,
     plan,
+    ...(title ? { title } : {}),
+    ...(pages ? { pages } : {}),
     pictures,
     questions,
     surface: validateCardSurface(input.surface),
@@ -291,6 +332,26 @@ export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { k
     feedback: null,
     answers: null,
     surfaceData: null,
+  }
+}
+
+function planQuestion(
+  question: PlanQuestionInput,
+  declared: ReadonlySet<string>,
+  where: string
+): PlanPageQuestion {
+  const custom = question.custom !== false
+  checkOptions(question.options, custom, declared, where)
+  return {
+    id: question.id.trim(),
+    prompt: question.prompt.trim(),
+    multi: question.multi === true,
+    custom,
+    options: question.options.map((option) => ({
+      label: option.label.trim(),
+      description: option.description?.trim() || null,
+      picture: option.picture ?? null,
+    })),
   }
 }
 
@@ -303,11 +364,20 @@ export function buildQuestionCard(input: SessionsAskInput): Extract<MessageCard,
   const declared = new Set(pictures.map((picture) => picture.label))
   const custom = input.custom !== false
   checkOptions(input.options, custom, declared, `options`)
+  // #EXP-2294: the text above the question and its pictures.
+  const text = input.text?.trim() || null
+  if (text) for (const label of uploadEmbeds(text)) assertDeclared(declared, label, `ask.text's ![…](upload:${label})`)
+  const textPictures = input.textPictures ?? []
+  const twicePictured = duplicate(textPictures)
+  if (twicePictured) throw bad(`ask.pictures: "${twicePictured}" is listed twice`)
+  for (const label of textPictures) assertDeclared(declared, label, `ask.pictures`)
   const descriptions = input.options.map((option) => option.description?.trim() || null)
   const optionPictures = input.options.map((option) => option.picture ?? null)
   return {
     kind: `question`,
     question,
+    ...(text ? { text } : {}),
+    ...(textPictures.length > 0 ? { textPictures } : {}),
     options: input.options.map((option) => option.label.trim()),
     ...(descriptions.some(Boolean) ? { optionDescriptions: descriptions } : {}),
     ...(optionPictures.some(Boolean) ? { optionPictures } : {}),

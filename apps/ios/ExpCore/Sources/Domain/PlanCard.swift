@@ -288,6 +288,105 @@ public enum PlanCard {
     }
 }
 
+/// #EXP-2294 (plan-card.json `pages`): one page of a plan as `PlanCard.pages`
+/// reads it; `pictures` = labels in the card's `pictures` (`pictureFor`).
+public struct PlanPage: Equatable, Sendable {
+    public let title: String?
+    public let text: String?
+    public let pictures: [String]
+    public let question: ChatPlanQuestion?
+
+    public init(title: String? = nil, text: String? = nil, pictures: [String] = [], question: ChatPlanQuestion? = nil) {
+        self.title = title
+        self.text = text
+        self.pictures = pictures
+        self.question = question
+    }
+}
+
+extension PlanCard {
+    /// `pages.questionId`: the id of a question card's one page question.
+    public static let pageQuestionId = "question"
+
+    private static func trimmedOrNil(_ value: Any?) -> String? {
+        guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
+    }
+
+    private static func labels(_ value: Any?) -> [String] {
+        ((value as? [Any]) ?? []).compactMap { $0 as? String }
+    }
+
+    private static func isFence(_ line: String) -> Bool {
+        let rest = line.drop(while: { $0 == " " })
+        return line.count - rest.count <= 3 && (rest.hasPrefix("```") || rest.hasPrefix("~~~"))
+    }
+
+    /// The card as pages (web `planPages`): stored `pages`, else the legacy
+    /// `plan` split at its `## ` headings then one page per question; a
+    /// question card = one page with its text, pictures and the question.
+    public static func pages(_ card: [String: Any]) -> [PlanPage] {
+        let pictures = PlanCardPicture.list(card["pictures"])
+        if card["kind"] as? String == "question" {
+            let descriptions = (card["optionDescriptions"] as? [Any]) ?? []
+            let optionPictures = (card["optionPictures"] as? [Any]) ?? []
+            let options = ((card["options"] as? [Any]) ?? []).enumerated().compactMap { index, raw -> TreeQuestionOption? in
+                guard let label = raw as? String else { return nil }
+                let description = index < descriptions.count ? (descriptions[index] as? String).flatMap { $0.isEmpty ? nil : $0 } : nil
+                let picture = index < optionPictures.count ? optionPictures[index] as? String : nil
+                return TreeQuestionOption(label: label, description: description, attachmentId: pictureFor(pictures, label: picture))
+            }
+            let question = ChatPlanQuestion(
+                id: pageQuestionId,
+                prompt: (card["question"] as? String) ?? "",
+                multi: CardJSON.isTrue(card["multi"]),
+                custom: !CardJSON.isFalse(card["custom"]),
+                options: options
+            )
+            return [PlanPage(text: trimmedOrNil(card["text"]), pictures: labels(card["textPictures"]), question: question)]
+        }
+        if let stored = card["pages"] as? [Any], !stored.isEmpty {
+            return stored.compactMap { raw -> PlanPage? in
+                guard let page = raw as? [String: Any] else { return nil }
+                let question = page["question"].flatMap { ChatPlanQuestion.list([$0], pictures: pictures).first }
+                let built = PlanPage(
+                    title: trimmedOrNil(page["title"]),
+                    text: trimmedOrNil(page["text"]),
+                    pictures: labels(page["pictures"]),
+                    question: question
+                )
+                let empty = built.title == nil && built.text == nil && built.pictures.isEmpty && built.question == nil
+                return empty ? nil : built
+            }
+        }
+        var pages: [PlanPage] = []
+        var title: String?
+        var lines: [String] = []
+        var headed = false
+        var fenced = false
+        func flush() {
+            let text = trimmedOrNil(lines.joined(separator: "\n"))
+            if headed || text != nil { pages.append(PlanPage(title: title, text: text)) }
+        }
+        for line in ((card["plan"] as? String) ?? "").components(separatedBy: "\n") {
+            if isFence(line) { fenced.toggle() }
+            if !fenced && line.hasPrefix("## ") {
+                flush()
+                title = trimmedOrNil(String(line.dropFirst(3)))
+                lines = []
+                headed = true
+                continue
+            }
+            lines.append(line)
+        }
+        flush()
+        for question in ChatPlanQuestion.list(card["questions"], pictures: pictures) {
+            pages.append(PlanPage(question: question))
+        }
+        return pages
+    }
+}
+
 /// One `pictures` entry (the card's upload namespace).
 public struct PlanCardPicture: Equatable, Sendable {
     public let label: String
