@@ -45,13 +45,13 @@ struct CiRunSpecimens: View {
     }
 }
 
-/// #EXP-2172 (`sg_ci`): ci-page.json `scenario`, #EXP-2214 the Merge queue
-/// tab (or `tab`), as a phone draws it under the route's own pushed header
+/// #EXP-2172 (`sg_ci`): ci-page.json `scenario`, #EXP-2247 the Overview tab
+/// (or `tab`: `ci-queue` = the Merge queue), as a phone draws it under the route's own pushed header
 /// (#EXP-2169: Devices' header); the tabs and filters work.
 struct CiPageSpecimens: View {
     @State private var state: CiPageView.State
 
-    init(tab: CiPage.Tab = .train) {
+    init(tab: CiPage.Tab = .overview) {
         _state = State(initialValue: CiPageView.State(tab: tab, phone: true))
     }
 
@@ -106,11 +106,11 @@ struct RunnerSettingsSpecimens: View {
     }
 }
 
-/// #EXP-2169 (`sg_repo-runs`, ci-page-view.json "repo page: Merge queue of
-/// acme/engine, phone"): acme/engine's page on its Runs tab over ci-page.json
-/// `scenario`: #EXP-2214 the Merge queue · Pull requests · Releases switch.
+/// #EXP-2169 (`sg_repo-runs`): acme/engine's page on its Runs tab over
+/// ci-page.json `scenario`: #EXP-2247 the Overview · Merge queue switch,
+/// Overview first.
 struct RepoRunsSpecimens: View {
-    @State private var tab: CiPage.Tab = .train
+    @State private var tab: CiPage.Tab = .overview
 
     var body: some View {
         PushedSpecimen {

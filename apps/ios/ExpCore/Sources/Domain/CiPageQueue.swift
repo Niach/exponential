@@ -1,152 +1,12 @@
 import Foundation
 
-/// #EXP-2214 (fixtures/ci-page.json `prGroupsCases`, `queueCases`,
-/// `etaCases`, `typicalTrainMs`, `runContextCases`; TS reference
-/// `src/ci-page.ts`): the Pull requests tab, the Merge queue tab and the run
-/// page's context. Pure, replayed by `CiPageTests`.
+/// #EXP-2214 / #EXP-2247 (fixtures/ci-page.json `needsCases`,
+/// `runningCases`, `badgeCases`, `queueCases`, `etaCases`, `typicalTrainMs`,
+/// `runContextCases`; TS reference `src/ci-page.ts`): the overview's Needs
+/// you and Running now, the Merge queue tab and the run page's context.
+/// Pure, replayed by `CiPageTests`.
 extension CiPage {
-    // MARK: - Pull requests tab
-
-    public struct Pill: Equatable, Sendable {
-        public let text: String
-        /// neutral | info | success | danger.
-        public let tone: String
-    }
-
-    /// One subject of the Pull requests tab: a pull request (its runs), or a
-    /// branch without one (`Branches`).
-    public struct SubjectRow: Equatable, Sendable {
-        /// The PR's id, else `branch.<repositoryId>.<ref>`.
-        public let id: String
-        public let pullRequestId: String?
-        /// `#214`; nil for a branch.
-        public let identifier: String?
-        public let title: String
-        public let status: CiRun.Status
-        public let glyph: PrChecks.Glyph
-        public let tone: String
-        /// Wide: `repo · ref · name #n` of the run that decides the status.
-        public let subtitle: String
-        /// Phones: `repo · name #n`.
-        public let phoneSubtitle: String
-        /// That run's duration, else copy.queued.
-        public let meta: String
-        /// The PR's merge queue state (wide only); nil for a branch.
-        public let pill: Pill?
-        /// The run a press opens (the deciding one).
-        public let runId: String
-        /// Its runs, newest first, at most `Limits.subjectRuns` (folded).
-        public let runs: [RunListRow]
-    }
-
-    public enum SubjectGroupId: String, Sendable, Equatable { case open, branches, closed }
-
-    public struct SubjectGroup: Equatable, Sendable {
-        public let id: SubjectGroupId
-        public let title: String
-        public let count: Int
-        /// Merged or closed starts folded.
-        public let open: Bool
-        public let rows: [SubjectRow]
-    }
-
     static let statusRank: [CiRun.Status] = [.failed, .running, .queued, .passed, .cancelled]
-
-    /// A PR's merge queue state as a pill (merge-train.json copy.pill).
-    public static func mergePill(_ pr: Pr) -> Pill? {
-        let pill = MergeTrain.Copy.Pill.self
-        switch pr.mergeState {
-        case "testing": return Pill(text: pill.testing, tone: "info")
-        case "queued":
-            let position = pr.mergePosition.flatMap { $0 != 0 ? $0 : nil }
-            return Pill(text: position.map { pill.queuedAt.replacingOccurrences(of: "{position}", with: MergeTrain.ordinal($0)) } ?? pill.queued, tone: "neutral")
-        case "merged": return Pill(text: pill.merged, tone: "success")
-        case "conflict": return Pill(text: pill.conflict, tone: "danger")
-        case "failing": return Pill(text: pill.failing, tone: "danger")
-        case "held": return Pill(text: pill.onHold, tone: "neutral")
-        case "draft": return Pill(text: pill.draft, tone: "neutral")
-        case "checks":
-            let wait = present(pr.mergeWait)
-            return Pill(
-                text: wait.flatMap { Copy.Queue.waits[$0] } ?? pill.checksRunning,
-                tone: pr.mergeWait == "failing" ? "danger" : (pr.mergeWait ?? "checks") == "checks" ? "info" : "neutral"
-            )
-        default: return nil
-        }
-    }
-
-    /// THE PULL REQUESTS TAB: pull request runs grouped by PR, branch runs by
-    /// (repository, ref). A subject's status rolls up the NEWEST run of each
-    /// pipeline name (failed, running, queued, passed, cancelled: the first
-    /// present wins; the newest run with it decides the row's subtitle, meta
-    /// and press). Sections: Open, Branches, Merged or closed (folded); each
-    /// newest first, at most `Limits.subjects`; an empty one is left out.
-    public static func prGroups(_ input: Input, filter: RunFilter) -> [SubjectGroup] {
-        var order: [String] = []
-        var subjects: [String: (pr: Pr?, ref: String?, runs: [Run])] = [:]
-        for run in newestFirst(input.runs) {
-            let kind = runKind(run, repos: input.repos)
-            guard kind == .pullRequest || kind == .branch else { continue }
-            if let repo = present(filter.repositoryId), run.repositoryId != repo { continue }
-            let key = run.pullRequestId ?? "branch.\(run.repositoryId).\(run.ref ?? "")"
-            if subjects[key] == nil {
-                let pr = run.pullRequestId.flatMap { id in input.pullRequests.first { $0.id == id } }
-                subjects[key] = (pr, run.ref, [])
-                order.append(key)
-            }
-            subjects[key]!.runs.append(run)
-        }
-        var groups: [SubjectGroupId: [SubjectRow]] = [.open: [], .branches: [], .closed: []]
-        for key in order {
-            let subject = subjects[key]!
-            var names: [String] = []
-            var newestPerName: [String: Run] = [:]
-            for run in subject.runs where newestPerName[run.name] == nil {
-                newestPerName[run.name] = run
-                names.append(run.name)
-            }
-            let latest = names.map { name -> (run: Run, status: CiRun.Status) in
-                let run = newestPerName[name]!
-                return (run, statusOf(run, input.jobs))
-            }
-            let status = statusRank.first { s in latest.contains { $0.status == s } } ?? .queued
-            let deciding = latest.first { $0.status == status }!.run
-            if filter.status == .running, status != .running, status != .queued { continue }
-            if filter.status == .failed, status != .failed { continue }
-            if filter.status == .mine,
-               !subject.runs.contains(where: { isMine($0, viewerId: input.viewerId, pullRequests: input.pullRequests, sessions: input.sessions) }) { continue }
-            let row = runRow(deciding, input)
-            let prId = subject.runs[0].pullRequestId
-            let branch = prId == nil
-            let group: SubjectGroupId = branch
-                ? .branches
-                : subject.pr.map { $0.state == "merged" || $0.state == "closed" } == true ? .closed : .open
-            if groups[group]!.count >= Limits.subjects { continue }
-            let (glyph, tone) = statusTone(status)
-            groups[group]!.append(SubjectRow(
-                id: key,
-                pullRequestId: subject.pr?.id ?? prId,
-                identifier: subject.pr.map { "#\($0.number)" },
-                title: subject.pr?.title ?? (branch ? (subject.ref ?? RepoCi.Copy.Runs.noRef) : row.title),
-                status: status,
-                glyph: glyph,
-                tone: tone,
-                subtitle: [row.repo, row.ref, row.workflow].joined(separator: " · "),
-                phoneSubtitle: [row.repo, row.workflow].joined(separator: " · "),
-                meta: row.phoneMeta,
-                pill: subject.pr.flatMap(mergePill),
-                runId: deciding.id,
-                runs: subject.runs.prefix(Limits.subjectRuns).map { runRow($0, input) }
-            ))
-        }
-        let sections: [(SubjectGroupId, String, Bool)] = [
-            (.open, Copy.Prs.open, true), (.branches, Copy.Prs.branches, true), (.closed, Copy.Prs.closed, false),
-        ]
-        return sections.compactMap { id, title, open in
-            let rows = groups[id]!
-            return rows.isEmpty ? nil : SubjectGroup(id: id, title: title, count: rows.count, open: open, rows: rows)
-        }
-    }
 
     // MARK: - Merge queue tab
 
@@ -185,12 +45,11 @@ extension CiPage {
         public let pullRequestId: String
         public let identifier: String
         public let title: String
-        public let subtitle: String?
+        /// #EXP-2247: `#n · what` (the wait of a Not ready yet row; no pills).
+        public let subtitle: String
         public let glyph: String
-        /// neutral | success | danger | warning.
+        /// neutral | info | success | danger | warning.
         public let tone: String
-        /// A pill (Not ready yet).
-        public let badge: Pill?
         /// History rows: when it happened (drawn relative).
         public let at: String?
         public let action: QueueAction?
@@ -201,8 +60,8 @@ extension CiPage {
         public let menu: Bool
 
         init(
-            id: String, pullRequestId: String, identifier: String, title: String, subtitle: String?, glyph: String,
-            tone: String, badge: Pill? = nil, at: String? = nil, action: QueueAction? = nil, runId: String? = nil,
+            id: String, pullRequestId: String, identifier: String, title: String, subtitle: String, glyph: String,
+            tone: String, at: String? = nil, action: QueueAction? = nil, runId: String? = nil,
             jobId: String? = nil, url: String? = nil, menu: Bool = false
         ) {
             self.id = id
@@ -212,7 +71,6 @@ extension CiPage {
             self.subtitle = subtitle
             self.glyph = glyph
             self.tone = tone
-            self.badge = badge
             self.at = at
             self.action = action
             self.runId = runId
@@ -222,20 +80,21 @@ extension CiPage {
         }
     }
 
-    public struct QueueStats: Equatable, Sendable {
-        public let inQueue: Int
-        public let landedToday: Int
-        public let sentBackToday: Int
-        /// The typical (median) merge queue run; nil without enough history.
-        public let typicalRun: String?
-    }
-
     public struct QueueRepo: Equatable, Sendable {
         public let repositoryId: String
         public let title: String
-        /// copy.queue.into over the base (`into main`).
+        /// #EXP-2247: `into main · 2 landed today · typical run 7m 0s` (the
+        /// last two only when there are any).
         public let caption: String
-        public let stats: QueueStats
+        /// Phones: `main · 2 landed today`.
+        public let phoneCaption: String
+        /// The PRs testing + up next (the tab's count).
+        public let inQueue: Int
+        /// Nothing testing, up next, not ready or sent back: folded into
+        /// Quiet as one row.
+        public let quiet: Bool
+        /// `Nothing queued` (+ ` · {n} landed today`).
+        public let quietCaption: String
         public let testing: [QueueNow]
         public let upNext: [QueueRow]
         public let waiting: [QueueRow]
@@ -309,18 +168,19 @@ extension CiPage {
         return Copy.Queue.base.replacingOccurrences(of: "{base}", with: train.base).replacingOccurrences(of: "{sha}", with: String(sha.prefix(7)))
     }
 
-    private static func fileName(_ path: String) -> String {
+    static func fileName(_ path: String) -> String {
         path.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? path
     }
 
     /// THE MERGE QUEUE TAB (fixture `queueCases`; the TS `ciQueue` doc
     /// comment is the rule), per repository by name: Testing now, Up next,
-    /// Not ready yet, Sent back, Landed and the stats.
+    /// Not ready yet, Sent back, Landed and the captions (#EXP-2247: every
+    /// row's subtitle starts with its `#n`; no pills).
     public static func queue(_ input: Input) -> [QueueRepo] {
         let copy = Copy.Queue.self
         let now = msOf(input.now) ?? 0
         let since = now - Limits.historyHours * 3_600_000
-        let today = localDay(now, input.utcOffsetMinutes)
+        let todayKey = localDay(now, input.utcOffsetMinutes)
         let prOf = { (id: String) in input.pullRequests.first { $0.id == id } }
         var repoIds: [String] = []
         func add(_ id: String) { if !repoIds.contains(id) { repoIds.append(id) } }
@@ -375,7 +235,9 @@ extension CiPage {
                 let position = pr.mergePosition.flatMap { $0 != 0 ? $0 : nil }
                 return QueueRow(
                     id: pr.id, pullRequestId: pr.id, identifier: "#\(pr.number)", title: pr.title,
-                    subtitle: pr.mergeNow ? copy.mergeNow : position.map { copy.position.replacingOccurrences(of: "{ordinal}", with: MergeTrain.ordinal($0)) },
+                    subtitle: (["#\(pr.number)"] + (pr.mergeNow
+                        ? [copy.mergeNow]
+                        : position.map { [copy.position.replacingOccurrences(of: "{ordinal}", with: MergeTrain.ordinal($0))] } ?? [])).joined(separator: " · "),
                     glyph: pr.mergeNow ? "zap" : "ci-queued",
                     tone: pr.mergeNow ? "warning" : "neutral",
                     menu: true
@@ -392,10 +254,9 @@ extension CiPage {
                     ? "danger"
                     : state == "checks" && (pr.mergeWait ?? "checks") == "checks" ? "info" : "neutral"
                 return QueueRow(
-                    id: pr.id, pullRequestId: pr.id, identifier: "#\(pr.number)", title: pr.title, subtitle: nil,
-                    glyph: held ? "ci-skipped" : tone == "danger" ? "ci-failed" : "ci-queued",
-                    tone: tone == "info" ? "neutral" : tone,
-                    badge: Pill(text: text, tone: tone),
+                    id: pr.id, pullRequestId: pr.id, identifier: "#\(pr.number)", title: pr.title, subtitle: "#\(pr.number) · \(text)",
+                    glyph: held ? "pr-hold" : tone == "danger" ? "ci-failed" : tone == "info" ? "ci-running" : "ci-queued",
+                    tone: held ? "warning" : tone,
                     action: held && pr.mergeHold != nil && pr.mergeHold != "person" ? .resume : nil
                 )
             }
@@ -407,8 +268,8 @@ extension CiPage {
                 guard let pr = prOf(e.pullRequestId) else { return nil }
                 let job = present(e.ciJobId).flatMap { id in input.jobs.first { $0.id == id } }
                 let subtitle = e.kind == "failing"
-                    ? "\(copy.failedIn.replacingOccurrences(of: "{checks}", with: listOf(e.checks, 2))) · \(tries(e.attempt))"
-                    : "\(copy.conflictIn.replacingOccurrences(of: "{files}", with: listOf(e.files.map(fileName), 2))) · \(tries(e.attempt))"
+                    ? "#\(pr.number) · \(copy.failedIn.replacingOccurrences(of: "{checks}", with: listOf(e.checks, 2))) · \(tries(e.attempt))"
+                    : "#\(pr.number) · \(copy.conflictIn.replacingOccurrences(of: "{files}", with: listOf(e.files.map(fileName), 2))) · \(tries(e.attempt))"
                 let action: QueueAction? = e.kind == "failing" && (job != nil || present(e.jobUrl) != nil) ? .openLog : nil
                 return QueueRow(
                     id: e.id, pullRequestId: pr.id, identifier: "#\(pr.number)", title: pr.title, subtitle: subtitle,
@@ -435,27 +296,29 @@ extension CiPage {
                     .compactMap { prOf($0.pullRequestId)?.number }
                     .sorted()
                 let untested = train?.untested == true
-                var parts = untested ? [copy.mergedNow] : others.isEmpty ? [] : [copy.landedWith.replacingOccurrences(of: "{numbers}", with: numbers(others))]
+                var parts = ["#\(pr.number)"]
+                    + (untested ? [copy.mergedNow] : others.isEmpty ? [] : [copy.landedWith.replacingOccurrences(of: "{numbers}", with: numbers(others))])
                 if let sha { parts.append(sha) }
                 return QueueRow(
                     id: e.id, pullRequestId: pr.id, identifier: "#\(pr.number)", title: pr.title,
-                    subtitle: parts.isEmpty ? nil : parts.joined(separator: " · "),
+                    subtitle: parts.joined(separator: " · "),
                     glyph: untested ? "zap" : "ci-passed", tone: untested ? "warning" : "success", at: e.createdAt
                 )
             }
-            let isToday = { (e: TrainEvent) in localDay(msOf(e.createdAt) ?? 0, input.utcOffsetMinutes) == today }
+            let isToday = { (e: TrainEvent) in localDay(msOf(e.createdAt) ?? 0, input.utcOffsetMinutes) == todayKey }
             let base = testing.first.flatMap { now in input.trains.first { $0.id == now.trainId }?.base }
                 ?? open.first { $0.mergeState == "queued" }?.base ?? events.first?.base ?? open.first?.base ?? "main"
+            let landedToday = landedEvents.filter(isToday).count
+            let today = landedToday > 0 ? copy.landedToday.replacingOccurrences(of: "{n}", with: String(landedToday)) : nil
+            let typicalRun = typical.map { copy.typicalRun.replacingOccurrences(of: "{duration}", with: PrChecks.formatDuration(ms: $0)) }
             out.append(QueueRepo(
                 repositoryId: repositoryId,
                 title: repoName(input.repos, repositoryId),
-                caption: copy.into.replacingOccurrences(of: "{base}", with: base),
-                stats: QueueStats(
-                    inQueue: testing.reduce(0) { $0 + $1.members.count } + upNext.count,
-                    landedToday: landedEvents.filter(isToday).count,
-                    sentBackToday: events.filter { ($0.kind == "failing" || $0.kind == "conflict") && isToday($0) }.count,
-                    typicalRun: typical.map { PrChecks.formatDuration(ms: $0) }
-                ),
+                caption: [copy.into.replacingOccurrences(of: "{base}", with: base), today, typicalRun].compactMap { $0 }.joined(separator: " · "),
+                phoneCaption: [base, today].compactMap { $0 }.joined(separator: " · "),
+                inQueue: testing.reduce(0) { $0 + $1.members.count } + upNext.count,
+                quiet: testing.isEmpty && upNext.isEmpty && notReady.isEmpty && sentBack.isEmpty,
+                quietCaption: [copy.quiet, today].compactMap { $0 }.joined(separator: " · "),
                 testing: testing,
                 upNext: upNext,
                 waiting: notReady,
