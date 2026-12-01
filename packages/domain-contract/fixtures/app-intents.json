@@ -1,8 +1,9 @@
 {
-  "$comment": "#EXP-1640 (owner 2026-11-06): SIRI, SHORTCUTS, THE ACTION BUTTON AND THE ASSISTANTS ×2 (iOS App Intents + an `AppShortcutsProvider`, so the intents also reach Spotlight, the Shortcuts app, the Action button and Apple Intelligence; Android App Actions: `shortcuts.xml` `<capability>`s for Gemini / Assistant; web and desktop have none). Model = pure `intentIssueTitle` + `intentBoard` + `matchIntentAgent` (src/app-intents.ts; iOS ExpCore `AppIntentsModel.swift`, Android `domain/AppIntents.kt`), every mirror replays the `*Cases`. TWO INTENTS on the ACTIVE account. `create-issue` (iOS `CreateIssueIntent`, parameters title + an optional board entity listing the account's boards; Android `actions.intent.CREATE_THING`, `thing.name` = the title): the title goes through `intentIssueTitle` (an empty one asks for it again: `copy.askTitle`), the board is `intentBoard` (the picked one, else the board this account opened last in the app, else the first board in sidebar order, else `copy.noBoard`), then the app creates the issue through THE issues.create path the New issue page uses (no other field, status = the board default) and answers `copy.created` with its identifier, WITHOUT opening the app; tapping the answer opens THE issue page. `ask-agent` (iOS `AskAgentIntent`, parameters an agent entity listing agent-settings.json `orderedAgents` + the text; Android `actions.intent.CREATE_MESSAGE`, `message.recipient.name` = the spoken agent name, `message.text` = the text): the agent is `matchIntentAgent` (none spoken = the first of `orderedAgents`, the member's Assistant; no match = `copy.noAgent`), the text is sent as the member's message to THAT agent's conversation through THE composer's send path (sessions.send; an encrypted conversation is sealed ON THE PHONE with the tree key exactly like the composer, the text never leaves in clear), and the app opens that conversation. Signed out: `copy.signedOut`, nothing runs. App Shortcut phrases (`phrases`) are each platform's spoken entry points; every iOS phrase names the app. No new component.",
+  "$comment": "#EXP-1640 (owner 2026-11-06): SIRI, SHORTCUTS, THE ACTION BUTTON AND THE ASSISTANTS ×2 (iOS App Intents + an `AppShortcutsProvider`, so the intents also reach Spotlight, the Shortcuts app, the Action button and Apple Intelligence; Android App Actions: `shortcuts.xml` `<capability>`s for Gemini / Assistant; web and desktop have none). Model = pure `intentIssueTitle` + `intentBoard` + `matchIntentAgent` (src/app-intents.ts; iOS ExpCore `AppIntentsModel.swift`, Android `domain/AppIntents.kt`), every mirror replays the `*Cases`. TWO INTENTS on the ACTIVE account. `create-issue` (iOS `CreateIssueIntent`, parameters title + an optional board entity listing the account's boards; Android `actions.intent.CREATE_THING`, `thing.name` = the title): the title goes through `intentIssueTitle` (an empty one asks for it again: `copy.askTitle`), the board is `intentBoard` (#EXP-2279: the picked one, else THE ScopePicker default of the `issue` surface (scope-picker.json `resolveScopeDefault`, mode teamBoard, no context or cues: the issue recents, the viewer's most active team, the only team), else, when the account has boards, it ASKS `copy.askBoard`, NEVER the first board: iOS requests the board parameter (App Intents `requestValue`, its list = the account's boards labelled scope-picker.json `copy.pair` \"Team › Board\", sidebar order) and goes on with the answer; Android App Actions cannot ask, so the app opens THE New issue page unboarded (its pill `copy.chooseBoard`, the spoken title filled in, Create disabled until the pick) with `copy.askBoard` as its toast; no boards = `copy.noBoard`), then the app creates the issue through THE issues.create path the New issue page uses (no other field, status = the board default) and answers `copy.created` with its identifier, WITHOUT opening the app; tapping the answer opens THE issue page. `ask-agent` (iOS `AskAgentIntent`, parameters an agent entity listing agent-settings.json `orderedAgents` + the text; Android `actions.intent.CREATE_MESSAGE`, `message.recipient.name` = the spoken agent name, `message.text` = the text): the agent is `matchIntentAgent` (none spoken = the first of `orderedAgents`, the member's Assistant; no match = `copy.noAgent`), the text is sent as the member's message to THAT agent's conversation through THE composer's send path (sessions.send; an encrypted conversation is sealed ON THE PHONE with the tree key exactly like the composer, the text never leaves in clear), and the app opens that conversation. Signed out: `copy.signedOut`, nothing runs. App Shortcut phrases (`phrases`) are each platform's spoken entry points; every iOS phrase names the app. No new component.",
   "copy": {
     "created": "Created {identifier}",
     "askTitle": "What's the issue?",
+    "askBoard": "Which board?",
     "noBoard": "Open Exponential and create a board first",
     "noAgent": "No agent called {name}",
     "sent": "Sent to {agent}",
@@ -48,63 +49,104 @@
       "input": {
         "boards": [
           {
-            "id": "b1",
-            "sortOrder": 1
+            "id": "b1"
           },
           {
-            "id": "b2",
-            "sortOrder": 2
+            "id": "b2"
           }
         ],
-        "lastBoardId": "b1",
+        "defaultBoardId": "b1",
         "pickedId": "b2"
       },
-      "expected": "b2"
+      "expected": {
+        "boardId": "b2",
+        "ask": false
+      }
     },
     {
-      "name": "else the board opened last",
+      "name": "else the scope picker default",
       "input": {
         "boards": [
           {
-            "id": "b1",
-            "sortOrder": 1
+            "id": "b1"
           },
           {
-            "id": "b2",
-            "sortOrder": 2
+            "id": "b2"
           }
         ],
-        "lastBoardId": "b2",
+        "defaultBoardId": "b2",
         "pickedId": null
       },
-      "expected": "b2"
+      "expected": {
+        "boardId": "b2",
+        "ask": false
+      }
     },
     {
-      "name": "a last board that is gone: the first in sidebar order",
+      "name": "a picked board that is gone: the default",
       "input": {
         "boards": [
           {
-            "id": "b2",
-            "sortOrder": 2
+            "id": "b1"
           },
           {
-            "id": "b1",
-            "sortOrder": 1
+            "id": "b2"
           }
         ],
-        "lastBoardId": "gone",
+        "defaultBoardId": "b2",
+        "pickedId": "gone"
+      },
+      "expected": {
+        "boardId": "b2",
+        "ask": false
+      }
+    },
+    {
+      "name": "no default: ask, never the first board",
+      "input": {
+        "boards": [
+          {
+            "id": "b1"
+          },
+          {
+            "id": "b2"
+          }
+        ],
+        "defaultBoardId": null,
         "pickedId": null
       },
-      "expected": "b1"
+      "expected": {
+        "boardId": null,
+        "ask": true
+      }
+    },
+    {
+      "name": "a default that is gone: ask",
+      "input": {
+        "boards": [
+          {
+            "id": "b1"
+          }
+        ],
+        "defaultBoardId": "gone",
+        "pickedId": null
+      },
+      "expected": {
+        "boardId": null,
+        "ask": true
+      }
     },
     {
       "name": "no boards",
       "input": {
         "boards": [],
-        "lastBoardId": null,
+        "defaultBoardId": null,
         "pickedId": null
       },
-      "expected": null
+      "expected": {
+        "boardId": null,
+        "ask": false
+      }
     }
   ],
   "agentCases": [

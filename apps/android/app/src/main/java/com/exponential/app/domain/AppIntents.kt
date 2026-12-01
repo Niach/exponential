@@ -10,6 +10,7 @@ package com.exponential.app.domain
 object AppIntents {
     const val CREATED = "Created {identifier}"
     const val ASK_TITLE = "What's the issue?"
+    const val ASK_BOARD = "Which board?"
     const val NO_BOARD = "Open Exponential and create a board first"
     const val NO_AGENT = "No agent called {name}"
     const val SENT = "Sent to {agent}"
@@ -22,7 +23,8 @@ object AppIntents {
 
     const val TITLE_MAX = 256
 
-    data class Board(val id: String, val sortOrder: Double)
+    /** [intentBoard]'s answer: a board, or [ask] (#EXP-2279: never the first board); neither = no board. */
+    data class BoardPick(val boardId: String?, val ask: Boolean)
 
     data class Agent(val id: String, val name: String, val sortOrder: Int, val role: String?, val ownerId: String?)
 
@@ -36,12 +38,15 @@ object AppIntents {
         return if (count <= TITLE_MAX) title else title.substring(0, title.offsetByCodePoints(0, TITLE_MAX))
     }
 
-    /** The board a new issue lands on, null = no board. */
-    fun intentBoard(boards: List<Board>, lastBoardId: String?, pickedId: String?): String? {
-        val ids = boards.map { it.id }.toSet()
-        if (pickedId != null && pickedId in ids) return pickedId
-        if (lastBoardId != null && lastBoardId in ids) return lastBoardId
-        return boards.minWithOrNull(compareBy({ it.sortOrder }, { it.id }))?.id
+    /**
+     * The board a new issue lands on: the picked one, else THE ScopePicker
+     * default (`issue` surface), else ask when the account has boards.
+     */
+    fun intentBoard(boardIds: List<String>, defaultBoardId: String?, pickedId: String?): BoardPick {
+        val ids = boardIds.toSet()
+        if (pickedId != null && pickedId in ids) return BoardPick(pickedId, ask = false)
+        if (defaultBoardId != null && defaultBoardId in ids) return BoardPick(defaultBoardId, ask = false)
+        return BoardPick(null, ask = ids.isNotEmpty())
     }
 
     /** The agent a spoken name means: exact, then prefix, in agent order. */

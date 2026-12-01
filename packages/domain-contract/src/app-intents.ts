@@ -15,16 +15,20 @@ export function intentIssueTitle(text: string): string | null {
   return Array.from(title).slice(0, fixture.titleMax).join(``)
 }
 
-/** The board a new issue lands on, null = no board. */
+/**
+ * The board a new issue lands on: the picked one, else THE ScopePicker
+ * default (`issue` surface), else `ask` when the account has boards
+ * (#EXP-2279: never the first board); `{boardId: null, ask: false}` = no board.
+ */
 export function intentBoard(input: {
-  boards: { id: string; sortOrder: number }[]
-  lastBoardId: string | null
+  boards: { id: string }[]
+  defaultBoardId: string | null
   pickedId: string | null
-}): string | null {
+}): { boardId: string | null; ask: boolean } {
   const ids = new Set(input.boards.map((board) => board.id))
-  if (input.pickedId && ids.has(input.pickedId)) return input.pickedId
-  if (input.lastBoardId && ids.has(input.lastBoardId)) return input.lastBoardId
-  return [...input.boards].sort((a, b) => a.sortOrder - b.sortOrder)[0]?.id ?? null
+  if (input.pickedId && ids.has(input.pickedId)) return { boardId: input.pickedId, ask: false }
+  if (input.defaultBoardId && ids.has(input.defaultBoardId)) return { boardId: input.defaultBoardId, ask: false }
+  return { boardId: null, ask: ids.size > 0 }
 }
 
 /** The agent a spoken name means: exact, then prefix, in agent order. */

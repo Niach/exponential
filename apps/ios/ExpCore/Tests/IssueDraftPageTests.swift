@@ -203,16 +203,6 @@ final class IssueDraftPageTests: XCTestCase {
         }
     }
 
-    /// A default board: ties by id, never the order the boards arrived in.
-    func testDefaultBoardTie() {
-        XCTAssertEqual(
-            AppIntentsModel.board(
-                boards: [.init(id: "b-2", sortOrder: 0), .init(id: "b-1", sortOrder: 0)], lastBoardId: nil, pickedId: nil
-            ),
-            "b-1"
-        )
-    }
-
     func testInboxDotTable() throws {
         let cases = try fixture().inboxDot
         XCTAssertFalse(cases.isEmpty)
