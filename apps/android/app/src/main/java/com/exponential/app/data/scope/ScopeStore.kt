@@ -135,15 +135,4 @@ class ScopeStore @Inject constructor(private val secureStore: SecureStore) {
             world, mode, context = context, cues = cues, recents = recents(accountId, surface, world),
         )
     }
-
-    companion object {
-        private val ISSUE_REF = Regex("(?<![\\w&/])#([A-Za-z][A-Za-z0-9]*-\\d+)")
-        private val GITHUB_URL = Regex("https?://(?:www\\.)?github\\.com/\\S+", RegexOption.IGNORE_CASE)
-
-        /** A text's cues: its `#IDENT`s and its first GitHub link. */
-        fun cuesOf(text: String): ScopePicker.Cues = ScopePicker.Cues(
-            issueRefs = ISSUE_REF.findAll(text).map { it.groupValues[1] }.toList(),
-            url = GITHUB_URL.find(text)?.value,
-        )
-    }
 }

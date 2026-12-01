@@ -1324,6 +1324,10 @@ interface DeviceDao {
 
 @Dao
 interface DeviceWorktreeDao {
+    /** The repositories of a device's worktrees ([deviceId] = the steer id). */
+    @Query("SELECT DISTINCT w.repo_full_name FROM device_worktrees w JOIN devices d ON d.id = w.device_row_id WHERE d.device_id = :deviceId")
+    fun observeRepositories(deviceId: String): Flow<List<String>>
+
     @Query("SELECT * FROM device_worktrees ORDER BY repo_full_name, branch")
     fun observeAll(): Flow<List<DeviceWorktreeEntity>>
 

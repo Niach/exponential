@@ -42,6 +42,8 @@ data class TeamsPickBinding(
     /** #EXP-2249: the surface's recents and the default it opened on (Home). */
     val recents: List<ScopePicker.Entry> = emptyList(),
     val resolved: ScopePicker.Default? = null,
+    /** Counts the cues that moved it (#EXP-2275). */
+    val flash: Int = 0,
 ) {
     val ids: List<String> get() = teams.map { it.id }
 
@@ -89,7 +91,7 @@ internal fun ComposerScopePill(
         open = next
         onOpenChange(next)
     }
-    ScopePill(binding.label(), onClick = { set(true) }, enabled = enabled, modifier = modifier)
+    ScopePill(binding.label(), onClick = { set(true) }, enabled = enabled, modifier = modifier, flash = binding.flash)
     if (open) binding.Sheet(onDismiss = { set(false) })
 }
 

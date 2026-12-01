@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -126,6 +127,9 @@ fun GlassPill(
     /** EXP-1551: the label ellipsizes under a width cap and [trailing] keeps
      *  its room (PillView `shrinkLabel`); bounded parents only. */
     shrinkLabel: Boolean = false,
+    /** #EXP-2275: 0..1 of the way from the rest paint to [primary]'s (the
+     *  scope pill's flash). */
+    flash: Float = 0f,
 ) {
     // A DISABLED select pill is never lit: the active fill plus a quaternary
     // label rendered as a bright capsule with near-invisible text in it.
@@ -138,7 +142,7 @@ fun GlassPill(
     // A tone only paints on a live, non-emphatic capsule: a disabled or
     // primary pill already has one answer for its content colour.
     val toned = tint?.takeIf { enabled && !emphatic }
-    val fg = contentColor ?: when {
+    val restFg = contentColor ?: when {
         emphatic -> DesignTokens.Palette.PrimaryForeground
         toned != null -> toned
         else -> MaterialTheme.colorScheme.onSurface.copy(
@@ -149,6 +153,7 @@ fun GlassPill(
             },
         )
     }
+    val fg = if (flash > 0f) lerp(restFg, DesignTokens.Palette.PrimaryForeground, flash) else restFg
     val tap = if (enabled && mode != PillMode.Readonly) onClick else null
     // An icon-only capsule insets by whatever centres its glyph, so it comes
     // out a CIRCLE. The label padding would have made it a stubby 28x24 oval.
@@ -182,7 +187,16 @@ fun GlassPill(
             pressed = pressed,
             tint = toned,
             fontFamily = fontFamily,
-        ),
+        ).let { style ->
+            if (flash <= 0f) {
+                style
+            } else {
+                style.copy(
+                    fill = lerp(style.fill, DesignTokens.Palette.Primary, flash),
+                    stroke = style.stroke?.let { it.copy(alpha = it.alpha * (1f - flash)) },
+                )
+            }
+        },
         dot = dot,
         maxLines = maxLines,
         // An icon-only capsule insets by whatever centres its glyph, so it

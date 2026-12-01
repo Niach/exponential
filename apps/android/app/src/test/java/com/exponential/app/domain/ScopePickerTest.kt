@@ -12,6 +12,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -93,6 +94,7 @@ class ScopePickerTest {
         val storage = fixture.getValue("storage").jsonObject
         assertEquals(storage.str("key"), ScopePicker.STORAGE_KEY)
         assertEquals(storage.getValue("legacy").jsonObject.str("android"), ScopePicker.LEGACY_KEY)
+        assertEquals(fixture.getValue("flash").jsonObject.getValue("durationMs").jsonPrimitive.long, ScopePicker.FLASH_MS)
         val hints = fixture.getValue("reasonHints").jsonObject
         assertEquals(hints.keys, ScopePicker.REASON_HINTS.keys)
         for ((reason, hint) in ScopePicker.REASON_HINTS) assertEquals(reason, hints.str(reason), hint)
@@ -167,6 +169,47 @@ class ScopePickerTest {
             val entry = input.getValue("entry").jsonObject
             val got = ScopePicker.recordUse(entries(input["recents"]), ScopePicker.Entry(entry.str("teamId")!!, entry.str("boardId")))
             assertEquals(case.str("name"), case.getValue("expected"), JsonArray(got.map { json(it) }))
+        }
+    }
+
+    @Test
+    fun `textCueCases match the fixture`() {
+        for (case in cases("textCueCases")) {
+            val got = ScopePicker.textCues(case.str("input")!!)
+            assertEquals(
+                case.str("name"),
+                case.getValue("expected"),
+                JsonObject(mapOf("issueRefs" to json(got.issueRefs), "url" to json(got.url))),
+            )
+        }
+    }
+
+    @Test
+    fun `repositoryCueCases match the fixture`() {
+        val repositories = world(fixture.getValue("world").jsonObject).repositories
+        for (case in cases("repositoryCueCases")) {
+            val input = case.getValue("input").jsonObject
+            val got = ScopePicker.repositoryCue(input.str("picked"), input.strings("deviceRepositories").orEmpty(), repositories)
+            assertEquals(case.str("name"), case.str("expected"), got)
+        }
+    }
+
+    @Test
+    fun `followCases match the fixture`() {
+        fun default(o: JsonObject) = ScopePicker.Default(o.str("teamId"), o.str("boardId"), o.strings("teamIds"), o.str("reason"))
+        for (case in cases("followCases")) {
+            val input = case.getValue("input").jsonObject
+            val got = ScopePicker.follow(
+                default(input.getValue("opened").jsonObject),
+                default(input.getValue("held").jsonObject),
+                default(input.getValue("fresh").jsonObject),
+                input.getValue("picked").jsonPrimitive.boolean,
+            )
+            assertEquals(
+                case.str("name"),
+                case.getValue("expected"),
+                JsonObject(mapOf("scope" to json(got.scope), "flash" to JsonPrimitive(got.flash))),
+            )
         }
     }
 }

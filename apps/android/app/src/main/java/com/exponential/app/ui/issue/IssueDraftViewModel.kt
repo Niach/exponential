@@ -23,6 +23,7 @@ import com.exponential.app.data.scope.ScopeSurface
 import com.exponential.app.domain.ScopePicker
 import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.DatabaseHolder
+import com.exponential.app.data.db.ExponentialDatabase
 import com.exponential.app.data.db.IssueEntity
 import com.exponential.app.data.db.IssueLabelEntity
 import com.exponential.app.data.db.LabelEntity
@@ -237,17 +238,54 @@ class IssueDraftViewModel @Inject constructor(
     ) { account, source, _ -> scopes.recents(account, surface, source.world) }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** The default the page opened on and why ([ScopePicker.REASON_HINTS]). */
+    /** The default on show and why ([ScopePicker.REASON_HINTS]): the one the
+     *  page opened on, else what a cue moved it to. */
     private val _scopeDefault = MutableStateFlow<ScopePicker.Default?>(null)
     val scopeDefault: StateFlow<ScopePicker.Default?> = _scopeDefault
 
+    private val _scopeFlash = MutableStateFlow(0)
+    /** Counts the cues that moved [scopeDefault] (the pill flashes on each). */
+    val scopeFlash: StateFlow<Int> = _scopeFlash
+
+    // The default the page opened on (null = not resolved yet).
+    private val scopeOpened = MutableStateFlow<ScopePicker.Default?>(null)
+
     // A hand pick is final for the draft.
-    private var scopePicked = false
+    @Volatile private var scopePicked = false
 
     /** The viewer's own team › board pick. */
     fun pickBoard(boardId: String) {
         scopePicked = true
         setBoard(boardId)
+    }
+
+    private suspend fun resolveScope(db: ExponentialDatabase, cues: ScopePicker.Cues): ScopePicker.Default? {
+        val account = auth.activeAccountId.value ?: return null
+        return scopes.resolve(db, account, auth.userId.value, ScopePicker.Mode.TEAM_BOARD, surface, cues = cues)
+    }
+
+    /** #EXP-2275 (scope-picker.json LIVE CUES): what is written moves the board
+     *  of a FRESH issue until the viewer picks one. */
+    private suspend fun followScope() {
+        val cues = _state.map { ScopePicker.textCues("${it.title}\n${it.description}") }.distinctUntilChanged()
+        val live = _state.map { it.seeded && !it.reopened && !it.creating && it.chatId == null }.distinctUntilChanged()
+        // The world rides along: its rows may sync after the cue was typed.
+        val world = dbFlow.flatMapLatest { db -> if (db == null) flowOf(ScopeSource()) else ScopeSource.flow(db) }
+            .distinctUntilChanged()
+        combine(dbFlow.filterNotNull(), scopeOpened.filterNotNull(), cues, live, world) { db, opened, cue, on, _ ->
+            (if (on) db else null) to (opened to cue)
+        }.collectLatest { (db, state) ->
+            if (db == null || scopePicked) return@collectLatest
+            val (opened, cue) = state
+            val fresh = if (cue == ScopePicker.Cues()) opened else resolveScope(db, cue) ?: return@collectLatest
+            if (scopePicked || _state.value.creating || sealed) return@collectLatest
+            val held = _scopeDefault.value ?: opened
+            val next = ScopePicker.follow(opened, held, fresh, picked = false)
+            if (next.scope == held) return@collectLatest
+            _scopeDefault.value = next.scope
+            if (next.flash) _scopeFlash.value += 1
+            if (next.scope.boardId != held.boardId) next.scope.boardId?.let(::setBoard)
+        }
     }
 
     /** The next identifier on the board ("FEED-307"): the highest synced
@@ -406,28 +444,34 @@ class IssueDraftViewModel @Inject constructor(
     init {
         val reason = savedStateHandle.get<String>("reason")?.takeIf { it.isNotBlank() }
         val opened = _state.value.boardId
-        if (reason != null && opened != null) {
+        if (opened != null) {
             viewModelScope.launch {
                 val team = allBoards.map { rows -> rows.firstOrNull { it.id == opened }?.teamId }.filterNotNull().first()
-                _scopeDefault.value = ScopePicker.Default(teamId = team, boardId = opened, reason = reason)
+                val default = ScopePicker.Default(teamId = team, boardId = opened, reason = reason ?: "context")
+                if (reason != null) _scopeDefault.value = default
+                scopeOpened.value = default
             }
+        } else if (!shareMode) {
+            scopeOpened.value = ScopePicker.Default()
         }
         if (shareMode) {
-            // The share's destination (surface `share`), until the viewer picks.
+            // The share's destination (surface `share`), until the viewer picks;
+            // a board found is the one it opened on.
             viewModelScope.launch {
                 combine(dbFlow.filterNotNull(), shareText.filterNotNull(), allBoards) { db, text, _ -> db to text }
                     .collectLatest { (db, text) ->
-                        val account = auth.activeAccountId.value ?: return@collectLatest
+                        if (scopeOpened.value?.boardId != null) return@collectLatest
+                        val default = resolveScope(db, ScopePicker.textCues(text)) ?: return@collectLatest
                         if (scopePicked || _state.value.creating) return@collectLatest
-                        val default = scopes.resolve(
-                            db, account, auth.userId.value, ScopePicker.Mode.TEAM_BOARD, ScopeSurface.Share,
-                            cues = ScopeStore.cuesOf(text),
-                        )
-                        if (scopePicked) return@collectLatest
                         _scopeDefault.value = default
                         default.boardId?.let(::setBoard)
+                        scopeOpened.value = default
                     }
             }
+        }
+        // A context (a board's own New issue, a chat's, a sub-issue) has no cues.
+        if (chatArg == null && parentId == null && (shareMode || opened == null || (reason != null && reason != "context"))) {
+            viewModelScope.launch { followScope() }
         }
         if (!deferUploads) {
             viewModelScope.launch {
@@ -640,8 +684,12 @@ class IssueDraftViewModel @Inject constructor(
         onChipChange { it.copy(status = status) }
     }
 
+    // A move to another team's board in flight: the next pick replaces it.
+    private var boardMove: Job? = null
+
     /** Re-point the page at another board (the board chip / share mode). */
     fun setBoard(boardId: String) {
+        boardMove?.cancel()
         val from = _state.value.boardId
         if (boardId == from) return
         val team = teamOf(boardId)
@@ -651,7 +699,7 @@ class IssueDraftViewModel @Inject constructor(
             return
         }
         // #EXP-2125 (`picks`): another team's board moves the draft there.
-        viewModelScope.launch {
+        boardMove = viewModelScope.launch {
             val sole = dbFlow.first()?.teamMemberDao()?.observeByTeam(team)?.first()?.singleOrNull()?.userId
             pendingStatusId = null
             onChipChange { s ->

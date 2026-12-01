@@ -136,6 +136,7 @@ fun IssueDraftScreen(
     val scopeSource by viewModel.scopeSource.collectAsStateWithLifecycle()
     val scopeRecents by viewModel.scopeRecents.collectAsStateWithLifecycle()
     val scopeDefault by viewModel.scopeDefault.collectAsStateWithLifecycle()
+    val scopeFlash by viewModel.scopeFlash.collectAsStateWithLifecycle()
     val nextIdentifier by viewModel.nextIdentifier.collectAsStateWithLifecycle()
     val parentIssue by viewModel.parentIssue.collectAsStateWithLifecycle()
     val busyIds by viewModel.busyIds.collectAsStateWithLifecycle()
@@ -426,6 +427,7 @@ fun IssueDraftScreen(
                                     onClick = { sheet = DraftSheet.Board },
                                     leading = board?.let { b -> { BoardIcon(b, size = GlassPillDefaults.SmGlyphSize) } },
                                     modifier = Modifier.weight(1f, fill = false),
+                                    flash = scopeFlash,
                                 )
                                 nextIdentifier?.let { next ->
                                     Text(
