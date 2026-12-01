@@ -46,6 +46,19 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-free-for-everyone",
+    date: "2026-12-01",
+    title: "Exponential is free, with 1 GB per team",
+    summary: "There is no paid plan any more: every team on the cloud gets unlimited members and widgets, 25,000 app records and 1 GB of storage.",
+    body: r#"- **No seats**: invite as many people as you like. The Team plan and its seat billing are gone.
+- **1 GB per team**: attachments, session results, hosted repositories and CI logs share it. Settings → Storage shows the use and lets owners delete files.
+- **Over 1 GB**: nothing is deleted. Everything stays readable; new uploads wait until the team is under 1 GB again.
+- **Self-hosted**: unchanged, free and without limits."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_405: ChangelogEntry = ChangelogEntry {
     id: "2026-12-01-device-page-account-limits",
     date: "2026-12-01",
     title: "Device page: every account shows its Fable limit and reset",

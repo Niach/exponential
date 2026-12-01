@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-01-free-for-everyone`,
+    date: `2026-12-01`,
+    title: `Exponential is free, with 1 GB per team`,
+    summary: `There is no paid plan any more: every team on the cloud gets unlimited members and widgets, 25,000 app records and 1 GB of storage.`,
+    body: `- **No seats**: invite as many people as you like. The Team plan and its seat billing are gone.
+- **1 GB per team**: attachments, session results, hosted repositories and CI logs share it. Settings → Storage shows the use and lets owners delete files.
+- **Over 1 GB**: nothing is deleted. Everything stays readable; new uploads wait until the team is under 1 GB again.
+- **Self-hosted**: unchanged, free and without limits.`,
+  },
+  {
     id: `2026-12-01-device-page-account-limits`,
     date: `2026-12-01`,
     title: `Device page: every account shows its Fable limit and reset`,

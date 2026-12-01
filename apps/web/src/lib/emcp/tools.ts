@@ -4033,11 +4033,11 @@ export function registerExponentialTools(
 
   // FEED-108: the by-hand placeholder member — what the Linear import does
   // for the people it finds, for ONE person: on the roster at once, assignable,
-  // no mail, no seat. Owner-only (teamMembers.addPlaceholder).
+  // no mail. Owner-only (teamMembers.addPlaceholder).
   server.registerTool(
     `exponential_members_add`,
     {
-      description: `Add a person to a team WITHOUT inviting them: a placeholder member (no account) to assign issues to; id is the assigneeId. No mail, no seat; Send invite brings them in later. Owner only. Fails for an address that has an account: use exponential_invites_create then.`,
+      description: `Add a person to a team WITHOUT inviting them: a placeholder member (no account) to assign issues to; id is the assigneeId. No mail; Send invite brings them in later. Owner only. Fails for an address that has an account: use exponential_invites_create then.`,
       inputSchema: strictInput({
         teamId: uuidString,
         email: z.string().email().max(255),
