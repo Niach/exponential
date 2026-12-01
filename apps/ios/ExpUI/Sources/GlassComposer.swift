@@ -157,6 +157,8 @@ public struct GlassComposer<
     let field: Field
     let tools: Tools
     let submit: Submit
+    /// #EXP-2253 (composer-attachments.json DROP STATE): files hover the card.
+    @Environment(\.composerDropTargeted) private var dropTargeted
 
     /// Slots are declared in the order they RENDER.
     public init(
@@ -204,13 +206,21 @@ public struct GlassComposer<
         }
         // N-12: ONE gray ×4 — the card composite under the card hairline,
         // floating or not (`isOpaque` keeps its API; the look is one).
-        .background(GlassTokens.opaqueCardFill)
+        // #EXP-2253: while files hover it, the drop state: the hairline in
+        // `ring` over the `accent` fill (genUI Composer `dragover`).
+        .background(dropTargeted ? DesignTokens.Palette.accent : GlassTokens.opaqueCardFill)
         .clipShape(RoundedRectangle(cornerRadius: GlassComposerTokens.cornerRadius))
         .overlay(
             RoundedRectangle(cornerRadius: GlassComposerTokens.cornerRadius)
-                .stroke(GlassTokens.strokeCard, lineWidth: GlassTokens.hairline)
+                .stroke(dropTargeted ? DesignTokens.Palette.ring : GlassTokens.strokeCard, lineWidth: GlassTokens.hairline)
         )
     }
+}
+
+extension EnvironmentValues {
+    /// #EXP-2253: a drag carrying files hovers the composer card
+    /// (`composerFileDrop` sets it; `GlassComposer` paints the drop state).
+    @Entry public var composerDropTargeted: Bool = false
 }
 
 // MARK: - Slot-omitting inits

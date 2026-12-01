@@ -186,6 +186,8 @@ struct AgentComposerCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("agent-composer")
+        // #EXP-2253: files dropped on the card attach like a Files pick.
+        .composerFileDrop { urls in await model.ingestFiles(urls) }
         .pendingDelay(model.starting != nil, shown: $startingShown)
         // EXP-792: the team's MCP servers, and the pick they seed.
         .task(id: model.teamId) { await loadMcpServers() }
