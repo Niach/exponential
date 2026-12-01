@@ -108,6 +108,25 @@ final class AppLinkTests: XCTestCase {
         }
     }
 
+    // #EXP-2282: the landing team of a session link, `sessionTeamCases`.
+    func testEverySessionTeamCaseLandsTheSame() throws {
+        let root = try fixture()
+        let cases = try XCTUnwrap(root["sessionTeamCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for object in cases {
+            let name = try XCTUnwrap(object["name"] as? String)
+            let row = object["row"] as? [String: Any]
+            let team = AppLink.sessionLinkTeam(
+                linkTeam: try XCTUnwrap(object["linkTeam"] as? String),
+                rowFound: row != nil,
+                rowTeam: row?["team"] as? String,
+                mine: row?["mine"] as? Bool ?? false,
+                synced: try XCTUnwrap(object["synced"] as? [String])
+            )
+            XCTAssertEqual(team, object["team"] as? String, name)
+        }
+    }
+
     // #EXP-1674: the opening rule, `openCases`.
     func testEveryOpenCaseHasTheSameOutcome() throws {
         let root = try fixture()

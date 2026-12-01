@@ -192,6 +192,20 @@ export function linkOpenOutcome(input: { member: boolean; activeTeam: boolean; f
   return input.activeTeam ? `open` : `switchTeam`
 }
 
+/** #EXP-2282 (app-link.json `sessionTeamCases`): the team a `session` or
+ *  `plan` link lands in. A session id is global; the link's team is only the
+ *  surface's guess (`~/` = an Assistant chat's first team). Null = not found. */
+export function sessionLinkTeam(
+  linkTeam: string,
+  row: { team: string | null; mine: boolean } | null,
+  synced: readonly string[]
+): string | null {
+  if (!row) return null
+  if (row.team === linkTeam) return linkTeam
+  if (row.team && synced.includes(row.team)) return row.team
+  return row.mine ? linkTeam : null
+}
+
 /** #EXP-1674: markdown leaving the app (a PR body): every `](~/x)` link target
  *  made absolute. Code spans and fences stay as written, like any code. */
 export function expandTeamLinksInMarkdown(markdown: string, team: string, origin: string): string {

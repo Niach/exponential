@@ -13,6 +13,7 @@ use crate::{Client, ClientError};
 use serde_json::{json, Value};
 
 use crate::codemode::catalog::Catalog;
+use crate::codemode::local::{self, LocalScope, LOCAL_SERVER};
 use crate::codemode::runtime::{self, CallHost, ExecError, ExecOutcome, Limits};
 use crate::codemode::Upstream;
 
@@ -53,6 +54,9 @@ pub(crate) struct Run {
     /// upstream answered).
     catalog: Mutex<Option<(Arc<Catalog>, Option<Instant>)>>,
     clients: Mutex<HashMap<String, Client>>,
+    /// #EXP-2285: the built-ins' worktree and shell (`tools.local.*`);
+    /// `None` = the run's scripts reach MCP tools only.
+    local: Mutex<Option<LocalScope>>,
     /// Set by a revoke: a script in flight ends at its next tick.
     cancelled: Arc<AtomicBool>,
 }
@@ -66,6 +70,7 @@ impl Run {
             direct_only,
             catalog: Mutex::new(None),
             clients: Mutex::new(HashMap::new()),
+            local: Mutex::new(None),
             cancelled: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -79,7 +84,17 @@ impl Run {
                 return catalog;
             }
         }
-        let loaded = Arc::new(Catalog::load(&self.upstreams, self.direct_only.clone()));
+        let local = self.local.lock().unwrap().is_some();
+        // #EXP-2285: with the built-ins, `local` is theirs: an upstream of
+        // that name is not reachable from a script.
+        let upstreams: Vec<Upstream> =
+            self.upstreams.iter().filter(|upstream| !(local && upstream.name == LOCAL_SERVER)).cloned().collect();
+        let mut loaded = Catalog::load(&upstreams, self.direct_only.clone());
+        if local {
+            loaded.tools.extend(local::specs());
+            loaded.tools.sort_by(|a, b| (&a.server, &a.name).cmp(&(&b.server, &b.name)));
+        }
+        let loaded = Arc::new(loaded);
         let expires = if loaded.unreachable.is_empty() {
             None
         } else {
@@ -116,6 +131,16 @@ impl Run {
 
 impl CallHost for Run {
     fn call(&self, server: &str, tool: &str, args: Value) -> Result<Value, String> {
+        self.call_by(server, tool, args, Instant::now() + CALL_TIMEOUT)
+    }
+
+    fn call_by(&self, server: &str, tool: &str, args: Value, deadline: Instant) -> Result<Value, String> {
+        if server == LOCAL_SERVER {
+            let scope = self.local.lock().unwrap().clone();
+            if let Some(scope) = scope {
+                return local::call(&scope, tool, &args, deadline, &self.cancelled);
+            }
+        }
         if self.direct_only.iter().any(|name| name == server) {
             return Err(format!("{server} is a stdio server: call its tools directly, not from a script"));
         }
@@ -158,6 +183,14 @@ impl Hub {
 
     fn run(&self, session_id: &str) -> Option<Arc<Run>> {
         self.runs.lock().unwrap().get(session_id).cloned()
+    }
+
+    /// #EXP-2285: the run's built-ins; its catalog is reloaded with them.
+    pub fn set_local(&self, session_id: &str, scope: LocalScope) -> bool {
+        let Some(run) = self.run(session_id) else { return false };
+        *run.local.lock().unwrap() = Some(scope);
+        *run.catalog.lock().unwrap() = None;
+        true
     }
 }
 
@@ -260,6 +293,12 @@ pub(crate) fn outcome_result(outcome: &ExecOutcome) -> Value {
         "elapsedMs": outcome.elapsed.as_millis() as u64,
         "truncated": outcome.truncated,
     });
+    // #EXP-2285: the files the script wrote or edited, so the agent re-reads
+    // them before its own Edit (its file state did not see the change).
+    let mut structured = structured;
+    if !outcome.calls.changed.is_empty() {
+        structured["changed"] = json!(outcome.calls.changed);
+    }
     let calls: Vec<Value> = outcome
         .calls
         .log
@@ -330,8 +369,9 @@ fn tool_definitions() -> Value {
 const INSTRUCTIONS: &str = "Code mode. `exec` runs JavaScript that calls this session's OTHER MCP tools as \
 `await tools.<server>.<tool>(args)` (or `tools.mcp__<server>__<tool>`), in parallel with `Promise.all`; \
 only the script's console output and return value come back, so a hundred intermediate results stay out \
-of your context. `describe` lists the tools with their input schemas. Use a script when one step is many \
-calls or several windows at once; a single call stays a direct tool call.";
+of your context. When `ALL_TOOLS` lists them, `tools.local.sh/read/write/edit/glob/grep` do shell and file \
+work in this session's worktree from the same script. `describe` lists the tools with their input schemas. \
+Use a script when one step is many calls or several windows at once; a single call stays a direct tool call.";
 
 const EXEC_DESCRIPTION: &str = "Run JavaScript that calls this session's MCP tools in bulk and in parallel; only \
 the script's console output and return value come back (intermediate results stay out of your context). \
@@ -342,8 +382,13 @@ structuredContent, else its text parsed as JSON, else the text; a tool refusal (
 text (Promise.allSettled tolerates it); `tools.<s>.<t>.raw(args)` returns the whole MCP result instead, \
 images replaced by `[image omitted; N bytes]`. The script is the body of an async function: top-level \
 `await` and `return` work. Back comes: console lines + the returned value as JSON (64 KB cap). \
-`ALL_TOOLS` is the name list with one-line summaries; `describe` has the schemas. No fs, network, imports \
-or timers besides sleep. The script runs in its own process: timeout_ms ends it (a loop that never awaits \
+`ALL_TOOLS` is the name list with one-line summaries; `describe` has the schemas. \
+Built-ins (when listed): `tools.local.sh({command, description?, cwd?, timeout_ms?})` resolves \
+{exitCode, stdout, stderr} whatever the exit code; `read({path, offset?, limit?})`, `write({path, content})`, \
+`edit({path, old, new, all?})` (old must match exactly once), `glob({pattern})`, `grep({pattern, glob?})`; \
+paths stay inside the worktree. The result's `changed` lists files the script wrote or edited: Read them \
+again before editing them yourself. The script itself has no fs, network, imports or timers besides sleep. \
+The script runs in its own process: timeout_ms ends it (a loop that never awaits \
 included) and so does holding more than 768 MB of memory, so keep loops short and summarize as you go. \
 One call = a direct tool call, not a script.";
 
@@ -530,6 +575,62 @@ mod tests {
         assert_eq!(fixture["metaElapsedKey"], json!(META_ELAPSED_KEY));
         assert_eq!(fixture["logCap"], json!(crate::codemode::LOG_CAP));
         assert_eq!(fixture["toolNameSuffix"], json!(format!("{SERVER_NAME}__exec")));
+    }
+
+    /// #EXP-2285: with the built-ins, a script does shell and file work in
+    /// the run's worktree; the calls land in the log like upstream calls
+    /// (subjects never a command line) and the result names the changed files.
+    #[cfg(unix)]
+    #[test]
+    fn local_built_ins_work_in_the_worktree_and_are_logged_like_calls() {
+        let dir = std::env::temp_dir().join(format!("exp-2285-exec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let shadow = Upstream { name: LOCAL_SERVER.into(), url: "http://127.0.0.1:1/mcp".into(), headers: Vec::new() };
+        let hub = Hub::new();
+        hub.admit("s1", "EXP-1", vec![shadow], Vec::new());
+        let before = call(&hub, "s1", "exec", json!({ "script": "return typeof tools.local;" }));
+        assert_eq!(before["result"]["structuredContent"]["result"], json!("undefined"), "no built-ins before set_local");
+        let scope = LocalScope::new(&dir, Arc::new(local::PlainShell::default())).unwrap();
+        assert!(hub.set_local("s1", scope));
+        assert!(!hub.set_local("ghost", LocalScope::new(&dir, Arc::new(local::PlainShell::default())).unwrap()));
+        let script = r#"
+            await tools.local.write({ path: "notes/a.txt", content: "one\ntwo\n" });
+            await tools.local.edit({ path: "notes/a.txt", old: "two", new: "three" });
+            const out = await tools.local.sh({ command: "cat notes/a.txt | wc -l" });
+            const outside = await tools.local.read({ path: "/etc/hostname" }).catch((e) => String(e));
+            const [found] = await Promise.all([tools.local.glob({ pattern: "*.txt" })]);
+            return { lines: out.stdout.trim(), exit: out.exitCode, outside, files: found.files };
+        "#;
+        let reply = call(&hub, "s1", "exec", json!({ "script": script }));
+        let result = &reply["result"]["structuredContent"];
+        assert_eq!(result["ok"], json!(true), "{reply}");
+        assert_eq!(result["result"]["lines"], json!("2"));
+        assert_eq!(result["result"]["exit"], json!(0));
+        assert_eq!(result["result"]["files"], json!(["notes/a.txt"]));
+        assert!(result["result"]["outside"].as_str().unwrap().contains("outside"), "{result}");
+        assert_eq!(result["changed"], json!(["notes/a.txt"]));
+        assert_eq!(std::fs::read_to_string(dir.join("notes/a.txt")).unwrap(), "one\nthree\n");
+        let calls = reply["result"]["_meta"][META_CALLS_KEY].as_array().unwrap().clone();
+        let logged: Vec<(String, Value, bool)> = calls
+            .iter()
+            .map(|call| (call["tool"].as_str().unwrap().to_string(), call["subject"].clone(), call["ok"].as_bool().unwrap()))
+            .collect();
+        assert_eq!(
+            logged,
+            vec![
+                ("local.write".to_string(), json!("notes/a.txt"), true),
+                ("local.edit".to_string(), json!("notes/a.txt"), true),
+                ("local.sh".to_string(), json!("cat"), true),
+                ("local.read".to_string(), json!("/etc/hostname"), false),
+                ("local.glob".to_string(), json!("*.txt"), true),
+            ]
+        );
+        let described = call(&hub, "s1", "describe", json!({ "names": ["local.edit"] }));
+        assert_eq!(described["result"]["structuredContent"]["tools"][0]["inputSchema"]["required"], json!(["path", "old", "new"]));
+        let listed = call(&hub, "s1", "describe", json!({}))["result"]["structuredContent"].to_string();
+        assert!(!listed.contains("unreachable\":[{"), "the shadowing upstream is not loaded: {listed}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -72,6 +72,29 @@ const PREVIOUS_411: ChangelogEntry = ChangelogEntry {
 
 /// An earlier head entry, kept so the mirror's history reads in place.
 #[allow(dead_code)]
+const PREVIOUS_411_A: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-card-links-open-chats",
+    date: "2026-12-01",
+    title: "Links in agent cards open where they point",
+    summary: "A row, link or button in an agent's card that points at a chat of another of your teams now opens that chat.",
+    body: r#"- **Cards that link**: an agent's card (like the Assistant's Needs you list) opens the chat a row, link or button points at, also when that chat is in another of your teams.
+- **Everywhere**: the same on the web, the desktop app, iPhone and Android."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_411_B: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-code-mode-built-ins",
+    date: "2026-12-01",
+    title: "Agents' scripts run commands and edit files",
+    summary: "Code mode scripts in Claude and Codex sessions can now run shell commands and read, edit and search files in the session's worktree, not only call tools.",
+    body: r#"- **Shell and files in one script**: an agent can batch shell commands, reads, edits, writes and searches in one script instead of one call each.
+- **Same limits**: everything stays inside the session's worktree, with the session's own permissions, sandbox and time limits.
+- **In the script card**: commands and file edits show as their own rows, like Ran command or Edited file."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
 const PREVIOUS_410: ChangelogEntry = ChangelogEntry {
     id: "2026-12-01-issue-refs-every-team",
     date: "2026-12-01",

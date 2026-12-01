@@ -55,6 +55,8 @@ pub mod claude_oauth;
 pub mod claude_token;
 pub use eagent::claude_trust;
 pub mod clone_manager;
+/// #EXP-2285: the built-ins (`tools.local.*`) of a run's code-mode scripts.
+pub mod codemode_local;
 pub use eagent::codex_app_server;
 pub use eagent::codex_sessions;
 pub use eagent::codex_trust;
