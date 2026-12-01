@@ -1,5 +1,5 @@
 import ExpUI
-import ExponentialUIPrimitives
+internal import ExponentialUIPrimitives
 import SwiftUI
 
 // #EXP-2253 (composer-attachments.json DROP STATE): files dragged onto a

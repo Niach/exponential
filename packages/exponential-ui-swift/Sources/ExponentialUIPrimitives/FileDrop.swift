@@ -40,7 +40,9 @@ public enum FileDrop {
     }
 
     /// The drag's files as local copies (a fresh temp directory per drop),
-    /// in drop order; an item that cannot be read is left out.
+    /// in drop order; an item that cannot be read is left out. On the main
+    /// actor, where the drop session hands its items out.
+    @MainActor
     public static func load(_ providers: [NSItemProvider]) async -> [URL] {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("file-drop-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -51,15 +53,17 @@ public enum FileDrop {
         return out
     }
 
+    @MainActor
     private static func copy(_ provider: NSItemProvider, into dir: URL) async -> URL? {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let type = fileType(provider)
+        let suggested = provider.suggestedName
         if let type {
             return await withCheckedContinuation { (done: CheckedContinuation<URL?, Never>) in
                 _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
                     // The provider's file lives only for this callback: copy it out.
                     guard let url else { return done.resume(returning: nil) }
-                    let name = fileName(suggested: provider.suggestedName ?? url.deletingPathExtension().lastPathComponent, type: UTType(filenameExtension: url.pathExtension) ?? type)
+                    let name = fileName(suggested: suggested ?? url.deletingPathExtension().lastPathComponent, type: UTType(filenameExtension: url.pathExtension) ?? type)
                     let dest = dir.appendingPathComponent(name)
                     done.resume(returning: (try? FileManager.default.copyItem(at: url, to: dest)) != nil ? dest : nil)
                 }
