@@ -349,6 +349,8 @@ struct SessionDetailsBody: View {
         }
         .scrollContentBackground(.hidden)
         .listSectionSpacing(8)
+        // The first band clears the header's edge fade.
+        .contentMargins(.top, 16, for: .scrollContent)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SessionScreen.TestIds.details)
     }

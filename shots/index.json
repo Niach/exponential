@@ -7367,6 +7367,15 @@
         "sha256": "e93dbdcafab4096f19de7fefaa0c442302b0dbd83f06b626dce9ebbfcc2dd648"
       }
     },
+    "session-details": {
+      "ios": {
+        "file": "shots/session-details/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 22052,
+        "sha256": "fc7d8b5feeaa28fbb00d2396c773bb4981a0df0400c7e902fd8c32c273726146"
+      }
+    },
     "session-row": {
       "android": {
         "file": "shots/session-row/android.webp",
