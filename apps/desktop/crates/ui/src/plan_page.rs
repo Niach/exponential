@@ -519,7 +519,9 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         }
         Some(DecisionStepKind::Page) => {
             let page = &pages[step];
-            if let Some(title) = page.title.as_deref() {
+            // Omitted when it IS the plan's title (the header's).
+            let card_title = crate::decision_card::card_title(row, &pages);
+            if let Some(title) = page.title.as_deref().filter(|title| title.trim() != card_title.trim()) {
                 content = content.child(
                     div()
                         .w_full()
