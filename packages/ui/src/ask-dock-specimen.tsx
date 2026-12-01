@@ -119,7 +119,7 @@ export function AskDockSpecimen() {
   ]).map((row) => (row.id === folded.id ? foldedDecisionRow(row, folded) : row))
   return (
     <div data-testid="ask-dock-specimen" className="flex max-w-2xl flex-col gap-6 text-sm">
-      <Case label="A waiting plan over the composer: page 2 of 4">
+      <Case label="A waiting plan over the composer: its second page">
         <DecisionCard
           row={plan(`specimen-plan-page`)}
           renderText={text}
@@ -138,7 +138,7 @@ export function AskDockSpecimen() {
           onDecide={noop}
           onOpenFull={noop}
           onFold={noop}
-          initialDraft={{ step: 4, picks: { "q-lazy": [`Yes, in this PR`], "q-devices": [`Pixel 6a`, `Galaxy A54`] } }}
+          initialDraft={{ step: 99, picks: { "q-lazy": [`Yes, in this PR`], "q-devices": [`Pixel 6a`, `Galaxy A54`] } }}
         />
       </Case>
       <Case label="A question">

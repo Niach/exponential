@@ -83,7 +83,8 @@ describe(`ChatDock decision card (#EXP-2293)`, () => {
     expect(card.textContent).toContain(`Fold the composer`)
     expect(within(card).getByTestId(`decision-card-counter`).textContent).toBe(`1 / 4`)
     fireEvent.click(within(card).getByTestId(`decision-card-fold`))
-    expect(screen.getByTestId(`decision-card`).dataset.cardId).toBe(`q1`)
+    // Folded, it leaves the band open for the composer: every ask is a row.
+    expect(screen.queryByTestId(`decision-card`)).toBeNull()
     expect(screen.getAllByTestId(`dock-card`).find((row) => row.dataset.id === `p1`)!.textContent).toContain(`3 pages`)
   })
 
