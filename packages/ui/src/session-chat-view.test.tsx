@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { resetDecisionDrafts } from "./decision-card"
 import fixture from "@exp/domain-contract/fixtures/session-chat.json"
 import { buildSessionChat, type SessionChatRow } from "@exp/domain-contract/session-tree"
 import {
@@ -83,18 +84,15 @@ const ROWS: SessionChatRow[] = [
   { type: `event`, id: `e1`, event: `issue_linked`, text: `Linked APP-5`, sessionId: null },
 ]
 
-/** N-12: the plan sheet's footer: the Yes button (its menu holds the fresh
- *  context), the reject button, the reject's send. */
-const decideButton = (scope: ParentNode) =>
-  scope.querySelector<HTMLButtonElement>(`[data-slot="plan-card-decide"][data-decision="approved"]`)!
-const rejectButton = (scope: ParentNode) => scope.querySelector<HTMLButtonElement>(`[data-slot="plan-card-reject"]`)!
-const rejectSend = (scope: ParentNode) =>
-  scope.querySelector<HTMLButtonElement>(`[data-slot="plan-card-decide"][data-decision="rejected"]`)!
+/** #EXP-2293: THE decision card's footer: Approve (its menu holds the fresh
+ *  context), Request changes. */
+const decideButton = (scope: ParentNode) => scope.querySelector<HTMLButtonElement>(`[data-testid="decision-card-approve"] button`)!
+const rejectButton = (scope: ParentNode) => scope.querySelector<HTMLButtonElement>(`[data-testid="decision-card-request-changes"]`)!
 /** A Radix trigger opens on pointer down (never on click). */
 function pressOpen(trigger: HTMLElement) {
   fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: `mouse` })
 }
-/** THE Dock with one card's sheet open (the pending plan or question). */
+/** THE Dock with the waiting card open over the composer (#EXP-2293). */
 function renderSheet(rows: SessionChatRow[], openId: string, over: Record<string, unknown> = {}) {
   const onAnswer = vi.fn()
   const onDecide = vi.fn()
@@ -109,13 +107,24 @@ function renderSheet(rows: SessionChatRow[], openId: string, over: Record<string
         onAnswer={onAnswer}
         onDecide={onDecide}
         asks
-        initialOpenId={openId}
+        frontRequest={{ id: openId, nonce: 1 }}
         {...over}
       />
     </TooltipProvider>
   )
-  return { onAnswer, onDecide, renderText, sheet: screen.getByTestId(`dock-sheet`) }
+  return { onAnswer, onDecide, renderText, sheet: screen.getByTestId(`decision-card`) }
 }
+/** The card's last step (Review). */
+function toReview(sheet: HTMLElement) {
+  const dots = within(sheet).getAllByRole(`tab`)
+  fireEvent.click(dots.at(-1)!)
+}
+/** Next until the step holding that question. */
+function toQuestion(sheet: HTMLElement, id: string) {
+  for (let i = 0; i < 12 && !sheet.querySelector(`[data-question="${id}"]`); i++) fireEvent.click(within(sheet).getByTestId(`decision-card-next`))
+  return sheet.querySelector<HTMLElement>(`[data-question="${id}"]`)!
+}
+afterEach(() => resetDecisionDrafts())
 
 describe(`ChatConversation`, () => {
   function renderRows(rows: SessionChatRow[] = ROWS, over: Record<string, unknown> = {}) {
@@ -334,9 +343,10 @@ describe(`ChatConversation`, () => {
     expect(card.querySelector(`[data-testid="transcript-marker"]`)!.textContent).toContain(`This view could not be drawn`)
   })
 
-  it(`N-12: the plan's sheet approves from its footer`, () => {
+  it(`#EXP-2293: the band's plan approves from Review`, () => {
     const { onDecide, sheet } = renderSheet(ROWS, `p1`)
     expect(sheet.textContent).toContain(`Step 1`)
+    toReview(sheet)
     fireEvent.click(decideButton(sheet))
     expect(onDecide).toHaveBeenCalledWith(`p1`, { decision: `approved` })
   })
@@ -360,24 +370,21 @@ describe(`ChatConversation`, () => {
     expect(onAnswer).toHaveBeenCalledWith(`q1`, { answer: `Neither, use C`, answers: [`Neither, use C`] })
   })
 
-  it(`offers THE plan options in the sheet's footer: Yes, its menu's fresh context, No, keep planning`, () => {
+  it(`Review offers Approve, its menu's fresh context, and Request changes`, () => {
     const { onDecide, sheet } = renderSheet(ROWS, `p1`)
-    const footer = within(sheet).getByTestId(`dock-sheet-footer`)
-    expect(footer.querySelectorAll(`[data-testid="plan-card-option"]`)).toHaveLength(0)
-    expect(rejectButton(footer).textContent).toBe(`No, keep planning`)
-    expect(decideButton(footer).textContent).toBe(`Yes`)
-    pressOpen(within(footer).getByRole(`button`, { name: `Yes, and start with a fresh context` }))
-    fireEvent.click(screen.getByRole(`menuitem`, { name: `Yes, and start with a fresh context` }))
+    toReview(sheet)
+    expect(decideButton(sheet).textContent).toBe(`Approve`)
+    expect(rejectButton(sheet).textContent).toBe(`Request changes`)
+    pressOpen(within(sheet).getByRole(`button`, { name: `Approve with a fresh context` }))
+    fireEvent.click(screen.getByRole(`menuitem`, { name: `Approve with a fresh context` }))
     expect(onDecide).toHaveBeenCalledWith(`p1`, { decision: `approved`, fresh: true })
   })
 
-  it(`the feedback field appears only once the reject button is picked`, () => {
+  it(`Request changes sends the notes as the feedback`, () => {
     const { onDecide, sheet } = renderSheet(ROWS, `p1`)
-    expect(within(sheet).queryByTestId(`plan-card-feedback`)).toBeNull()
+    toReview(sheet)
+    fireEvent.change(within(sheet).getByTestId(`decision-card-notes`), { target: { value: `Smaller steps` } })
     fireEvent.click(rejectButton(sheet))
-    fireEvent.change(within(sheet).getByTestId(`plan-card-feedback`), { target: { value: `Smaller steps` } })
-    expect(rejectSend(sheet).textContent).toBe(`No, keep planning`)
-    fireEvent.click(rejectSend(sheet))
     expect(onDecide).toHaveBeenCalledWith(`p1`, { decision: `rejected`, feedback: `Smaller steps` })
   })
 
@@ -705,70 +712,46 @@ describe(`ChatConversation EXP-1280 rich cards`, () => {
     return { onAnswer, onDecide, renderText }
   }
 
-  it(`paints the markdown without a pending upload, the surface frame, then pages through the questions`, () => {
-    const { renderText } = renderSheet(rows.filter((row) => row.id === `n1`), `n1`)
-    expect(renderText.mock.calls[0]![0]).not.toContain(`upload:`)
-    expect(renderText.mock.calls[0]![0]).toContain(`/api/attachments/att-1`)
+  it(`paints the markdown without a pending upload, the surface under the first step, then pages through the questions`, () => {
+    const { renderText, sheet } = renderSheet(rows.filter((row) => row.id === `n1`), `n1`)
+    const painted = renderText.mock.calls.map((call) => call[0]).join(`\n`)
+    expect(painted).not.toContain(`upload:`)
     const surface = screen.getByTestId(`plan-card-surface`)
     expect(surface.textContent).toContain(`Preview`)
     expect(surface.dataset.disabled).toBeUndefined()
-    // N-12: page 0 = the plan; two questions = one page each, the step in
-    // the sheet's header, Back/Next in its footer.
-    expect(screen.queryByTestId(`plan-card-step`)).toBeNull()
-    expect(screen.queryByTestId(`plan-card-step-back`)).toBeNull()
-    expect(screen.queryByTestId(`plan-card-decision`)).toBeNull()
-    fireEvent.click(screen.getByTestId(`plan-card-step-next`))
-    expect(screen.getByTestId(`plan-card-step`).textContent).toBe(`Question 1 of 2`)
-    expect(screen.getByTestId(`plan-card-step-back`)).toBeTruthy()
-    expect(screen.queryByTestId(`plan-card-decision`)).toBeNull()
-    let questions = screen.getAllByTestId(`plan-card-question`)
-    expect(questions.map((q) => q.dataset.question)).toEqual([`layout`])
-    expect(questions[0]!.textContent).toContain(`Choose one`)
-    // Any picture = tiles for every option of that question (a missing one
-    // keeps the frame); `custom: false` = no free-text row.
-    const tiles = within(questions[0]!).getByTestId(`plan-card-tile`)
-    expect(within(tiles).getAllByRole(`radio`)).toHaveLength(3)
-    expect(tiles.querySelector(`img`)?.getAttribute(`src`)).toBe(`/files/att-2`)
-    expect(within(questions[0]!).queryByTestId(`plan-card-custom`)).toBeNull()
-    fireEvent.click(screen.getByTestId(`plan-card-step-next`))
-    expect(screen.getByTestId(`plan-card-step`).textContent).toBe(`Question 2 of 2`)
-    expect(screen.queryByTestId(`plan-card-step-next`)).toBeNull()
-    expect(screen.getByTestId(`plan-card-step-back`)).toBeTruthy()
-    questions = screen.getAllByTestId(`plan-card-question`)
-    expect(questions.map((q) => q.dataset.question)).toEqual([`platforms`])
-    expect(questions[0]!.textContent).toContain(`Choose any`)
-    // Text only = THE option rows; the default = a free-text row.
-    expect(within(questions[0]!).getAllByTestId(`plan-card-option`)).toHaveLength(2)
-    expect(within(questions[0]!).getByTestId(`plan-card-custom`)).toBeTruthy()
-    // The LAST page carries the decision in the footer; Back returns.
-    expect(screen.getByTestId(`plan-card-decision`)).toBeTruthy()
-    fireEvent.click(screen.getByTestId(`plan-card-step-back`))
-    expect(screen.getByTestId(`plan-card-step`).textContent).toBe(`Question 1 of 2`)
+    expect(within(sheet).queryByTestId(`decision-card-back`)).toBeNull()
+    const layout = toQuestion(sheet, `layout`)
+    expect(within(sheet).getByTestId(`decision-card-back`)).toBeTruthy()
+    // Any picture = tiles for every option of that question.
+    expect(within(layout).getAllByRole(`radio`)).toHaveLength(3)
+    expect(layout.querySelector(`img`)?.getAttribute(`src`)).toBe(`/files/att-2`)
+    const platforms = toQuestion(sheet, `platforms`)
+    expect(within(platforms).getAllByTestId(`decision-card-option`)).toHaveLength(2)
+    expect(within(platforms).getAllByRole(`textbox`)).toHaveLength(1)
   })
 
-  it(`approving waits on every question, rejecting never does`, () => {
+  it(`approving waits on every question, requesting changes never does`, () => {
     const { onDecide, sheet } = renderSheet(rows.filter((row) => row.id === `n1`), `n1`)
-    fireEvent.click(screen.getByTestId(`plan-card-step-next`))
-    fireEvent.click(screen.getByTestId(`plan-card-step-next`))
+    toReview(sheet)
     expect(decideButton(sheet).disabled).toBe(true)
-    expect(screen.getByTestId(`plan-card-issue`).textContent).toBe(`Answer every question to approve`)
+    expect(within(sheet).getAllByTestId(`decision-card-review-row`).map((row) => row.textContent)).toEqual([
+      expect.stringContaining(`Not answered`),
+      expect.stringContaining(`Not answered`),
+    ])
     fireEvent.click(rejectButton(sheet))
-    expect(screen.queryByTestId(`plan-card-issue`)).toBeNull()
-    fireEvent.click(rejectSend(sheet))
     expect(onDecide).toHaveBeenCalledWith(`n1`, { decision: `rejected`, surfaceData: { accent: `blue` } })
   })
 
   it(`multi picks and a tile pick approve with the answers and the surface data`, () => {
     const { onDecide, sheet } = renderSheet(rows.filter((row) => row.id === `n1`), `n1`)
-    fireEvent.click(screen.getByTestId(`plan-card-step-next`))
+    toQuestion(sheet, `layout`)
     fireEvent.click(screen.getByRole(`radio`, { name: `Two columns` }))
-    fireEvent.click(screen.getByTestId(`plan-card-step-next`))
-    const question = screen.getByTestId(`plan-card-question`)
-    const list = within(question).getAllByTestId(`plan-card-option`)
+    const platforms = toQuestion(sheet, `platforms`)
+    const list = within(platforms).getAllByTestId(`decision-card-option`)
     fireEvent.click(list[1]!)
     fireEvent.click(list[0]!)
-    expect(list[0]!.getAttribute(`aria-pressed`)).toBe(`true`)
-    expect(screen.queryByTestId(`plan-card-issue`)).toBeNull()
+    expect(list[0]!.getAttribute(`aria-checked`)).toBe(`true`)
+    toReview(sheet)
     expect(decideButton(sheet).disabled).toBe(false)
     fireEvent.click(decideButton(sheet))
     expect(onDecide).toHaveBeenCalledWith(`n1`, {

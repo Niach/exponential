@@ -16,7 +16,6 @@ import {
 import { FAB_FOOT_INSET_VAR } from "./fab-chrome"
 import { ImagePreviewDialog } from "./image-preview-dialog"
 import { Mosaic, PictureCarousel } from "./picture-group"
-import { PlanCardSurface } from "./plan-card"
 import type { ChatPlanDecision } from "./session-chat-view"
 
 // #EXP-1493 → #EXP-2293: THE plan page ×web (fixtures/plan-page.json +
@@ -203,9 +202,6 @@ export function PlanPage({
               attachmentSrc={attachmentSrc}
               size="page"
             />
-            {row.surface && current?.kind === `review` && (
-              <PlanCardSurface surface={row.surface} data={row.surfaceData} disabled testKey={`page-${row.id}`} dataRef={{ current: null }} />
-            )}
           </div>
         </div>
         <div

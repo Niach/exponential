@@ -21,7 +21,7 @@ import { cn } from "./cn"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu"
 import { conceptIcon } from "./icons.generated"
 import { Input } from "./input"
-import { questionAnswer, stripPendingUploads, togglePick } from "./plan-card"
+import { PlanCardSurface, questionAnswer, stripPendingUploads, togglePick, useSurfaceDataRef } from "./plan-card"
 import { Textarea } from "./textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 import type { ChatPlanDecision, ChatQuestionAnswer } from "./session-chat-view"
@@ -113,6 +113,11 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener)
   return () => void listeners.delete(listener)
 }
+/** Tests: forget every draft. */
+export function resetDecisionDrafts() {
+  drafts.clear()
+  for (const listener of listeners) listener()
+}
 export function useDecisionDraft(id: string) {
   const read = () => drafts.get(id) ?? EMPTY_DRAFT
   const draft = useSyncExternalStore(subscribe, read, read)
@@ -128,6 +133,7 @@ export function useDecision(row: DecisionRow, busy: boolean, handlers: DecisionH
     [row.type, pages]
   )
   const [draft, update] = useDecisionDraft(row.id)
+  const surfaceData = useSurfaceDataRef()
   const decided = row.type === `plan` ? row.decision !== null : row.answered
   const interactive = !decided && !busy && (row.type === `plan` ? !!handlers.onDecide : !!handlers.onAnswer)
   const step = Math.max(0, Math.min(draft.step, steps.length - 1))
@@ -162,14 +168,19 @@ export function useDecision(row: DecisionRow, busy: boolean, handlers: DecisionH
       ...(decision === `approved` && fresh ? { fresh: true } : {}),
       ...(note ? { feedback: note } : {}),
       ...(Object.keys(answers).length > 0 ? { answers } : {}),
+      ...(row.surface && surfaceData.current ? { surfaceData: surfaceData.current } : {}),
     })
   }
   const answer = () => {
     if (!interactive || row.type !== `question` || approveIssue) return
     const labels = answers.question ?? []
-    handlers.onAnswer?.({ answer: joinAnswers(labels), answers: labels })
+    handlers.onAnswer?.({
+      answer: joinAnswers(labels),
+      answers: labels,
+      ...(row.surface && surfaceData.current ? { surfaceData: surfaceData.current } : {}),
+    })
   }
-  return { pages, steps, step, setStep, draft, update, decided, interactive, answers, approveIssue, decide, answer }
+  return { pages, steps, step, setStep, draft, update, decided, interactive, answers, approveIssue, decide, answer, surfaceData }
 }
 
 export interface DecisionHandlers {
@@ -326,7 +337,7 @@ export function DecisionStepBody({
   hideTitle?: string
   size?: `card` | `page`
 }) {
-  const { steps, step, pages, draft, update, interactive, answers, decided, setStep } = decision
+  const { steps, step, pages, draft, update, interactive, answers, decided, setStep, surfaceData } = decision
   const current = steps[step]
   if (!current) return null
   if (current.kind === `review`) {
@@ -395,8 +406,18 @@ export function DecisionStepBody({
           {page.text && <div className={cn(`text-sm`, size === `card` && `text-muted-foreground`)}>{renderText(page.text)}</div>}
         </div>
       )}
+      {/* The card's inline surface sits under its first page. */}
+      {step === 0 && row.surface && (
+        <PlanCardSurface
+          surface={row.surface}
+          data={decided ? row.surfaceData : null}
+          disabled={!interactive}
+          dataRef={surfaceData}
+          testKey={row.id}
+        />
+      )}
       {question && (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5" data-question={question.id}>
           {row.type === `plan` && <div className="text-xs font-semibold">{question.prompt}</div>}
           <DecisionOptions
             options={question.options}
@@ -665,7 +686,7 @@ export function DecisionStepper({
     const current = steps[step]
     return (
       <div className="text-xs text-muted-foreground" data-slot="decision-stepper">
-        {`Step ${step + 1} of ${steps.length}${current ? ` · ${current.label}` : ``}`}
+        {DECISION_CARD_COPY.stepCompact.replace(`{n}`, String(step + 1)).replace(`{m}`, String(steps.length)).replace(`{label}`, () => current?.label ?? ``)}
       </div>
     )
   }
