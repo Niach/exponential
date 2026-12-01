@@ -406,3 +406,63 @@ public enum ScopePicker {
         Array(([entry] + recents.filter { $0 != entry }).prefix(recentMax))
     }
 }
+
+// ── Live cues (#EXP-2273, iOS #EXP-2275) ─────────────────────────────────────
+
+extension ScopePicker {
+    /// Fixture `flash.durationMs`: how long the pill flashes when a cue moved it.
+    public static let flashMs = 2400
+
+    public struct TextCues: Equatable, Sendable {
+        public let issueRefs: [String]
+        public let url: String?
+        public init(issueRefs: [String] = [], url: String? = nil) {
+            self.issueRefs = issueRefs
+            self.url = url
+        }
+    }
+
+    private static let refPattern = try! NSRegularExpression(
+        pattern: "(?:(?<![A-Za-z0-9_#])#|/issues/)([A-Za-z][A-Za-z0-9]*-[0-9]+)(?![A-Za-z0-9_-])"
+    )
+    private static let linkPattern = try! NSRegularExpression(
+        pattern: "https?://(?:www\\.)?github\\.com/[^\\s<>()\\[\\]\"'`]*", options: [.caseInsensitive]
+    )
+
+    /// What a text says about where it goes (`textCueCases`).
+    public static func textCues(_ text: String) -> TextCues {
+        let ns = text as NSString
+        let range = NSRange(location: 0, length: ns.length)
+        var refs: [String] = []
+        for match in refPattern.matches(in: text, range: range) {
+            let ref = ns.substring(with: match.range(at: 1))
+            if !refs.contains(where: { $0.uppercased() == ref.uppercased() }) { refs.append(ref) }
+        }
+        var url: String?
+        if let match = linkPattern.firstMatch(in: text, range: range) {
+            var link = ns.substring(with: match.range)
+            while let last = link.last, ".,;:!?".contains(last) { link.removeLast() }
+            url = link
+        }
+        return TextCues(issueRefs: refs, url: url)
+    }
+
+    /// A new chat's `cues.repositoryId` (`repositoryCueCases`): the
+    /// repository picked by hand, else the one repository every worktree of
+    /// the device picked by hand belongs to.
+    public static func repositoryCue(picked: String?, deviceRepositories: [String], repositories: [Repository]) -> String? {
+        if let picked, !picked.isEmpty { return picked }
+        let names = Set(deviceRepositories.map { $0.lowercased() })
+        guard names.count == 1 else { return nil }
+        return repositories.first { names.contains($0.fullName.lowercased()) }?.id
+    }
+
+    /// What the pill shows after a fresh resolve (`followCases`).
+    public static func follow(opened: Default, held: Default, fresh: Default, picked: Bool) -> (scope: Default, flash: Bool) {
+        if picked { return (held, false) }
+        if fresh.reason?.hasPrefix("cue:") == true {
+            return (fresh, fresh.teamId != held.teamId || fresh.boardId != held.boardId)
+        }
+        return (opened.teamId == nil ? held : opened, false)
+    }
+}
