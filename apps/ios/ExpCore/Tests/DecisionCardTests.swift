@@ -143,8 +143,8 @@ final class DecisionCardTests: XCTestCase {
     func testLegacyPagesSplitAtSectionHeadings() {
         let question = ChatPlanQuestion(id: "q1", prompt: "Ship it?", options: [])
         let pages = DecisionCard.pages(plan: "# Plan\n\nIntro.\n\n## One\nA.\n\n## Two\nB.", questions: [question])
-        XCTAssertEqual(pages.map(\.title), [nil, "One", "Two", nil])
-        XCTAssertEqual(pages.map(\.text), ["# Plan\n\nIntro.", "A.", "B.", nil])
+        XCTAssertEqual(pages.map(\.title), ["Plan", "One", "Two", nil])
+        XCTAssertEqual(pages.map(\.text), ["Intro.", "A.", "B.", nil])
         XCTAssertEqual(pages.last?.question?.id, "q1")
     }
 }

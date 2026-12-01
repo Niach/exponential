@@ -132,7 +132,8 @@ public enum DecisionCard {
 
     /// THE one place the card's pages come from. Until planPages (#EXP-2294)
     /// lands this is the legacy rule: the plan text split at `## ` headings
-    /// (each section a page, its heading = title), then one page per question.
+    /// (each section a page, its heading = title; an intro's leading `# `
+    /// heading = its title), then one page per question.
     public static func pages(plan: String, questions: [ChatPlanQuestion]) -> [Page] {
         legacyPages(plan: plan, questions: questions)
     }
@@ -149,7 +150,13 @@ public enum DecisionCard {
         var lines: [String] = []
         var fenced = false
         func flush() {
-            let text = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            var text = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            // The intro's leading `# ` heading is its title (the plan's).
+            if title == nil, pages.isEmpty, text.hasPrefix("# ") {
+                let head = text.prefix { $0 != "\n" }
+                title = String(head.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                text = String(text.dropFirst(head.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
             if title != nil || !text.isEmpty {
                 pages.append(Page(title: title, text: text.isEmpty ? nil : text, question: nil))
             }
