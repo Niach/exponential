@@ -611,6 +611,12 @@ fun DeviceSettingsSheet(
                 // ── CI runner (#EXP-1617 / #EXP-1804, runner-settings.json) ─
                 Spacer(Modifier.height(16.dp))
                 com.exponential.app.ui.ci.RunnerSettingsSection(device = device, modifier = Modifier.padding(horizontal = 16.dp))
+                // ── Models (#EXP-2248, device-models.json) ───────────────
+                // Nothing while the device never reported its models.
+                if (device.models != null) {
+                    Spacer(Modifier.height(16.dp))
+                    DeviceModelsSection(device = device, modifier = Modifier.padding(horizontal = 16.dp))
+                }
                 // Whatever follows (Update, else Remove) opens with its own
                 // 8dp gap — the section needs no second one.
 

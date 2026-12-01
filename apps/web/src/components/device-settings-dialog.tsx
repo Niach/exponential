@@ -78,6 +78,7 @@ import {
 import { requestAgentLogin } from "@/components/agent-login-dialog"
 import { MemberSpaceMembers, MemberSpaceOptInRow } from "@/components/devices/member-spaces"
 import { RunnerSection } from "@/components/ci/runner-section"
+import { DeviceModelsSection } from "@/components/devices/device-models-section"
 import {
   DeviceSandboxSection,
   SandboxShareConfirm,
@@ -1024,6 +1025,16 @@ export function DeviceSettingsBody({
               <RunnerSection
                 device={{ id: row.id, deviceId: row.deviceId, kind: row.kind ?? null, platform: row.platform ?? null, caps: row.caps ?? null, runner: row.runner ?? null }}
                 owner
+              />
+            )}
+            {/* ── Models (#EXP-2248, device-models.json): what the machine's
+                models report says; actions queue device commands. Nothing
+                while it never reported. */}
+            {row && (
+              <DeviceModelsSection
+                device={{ deviceId: row.deviceId, label, caps: row.caps ?? null, models: row.models ?? null }}
+                owner
+                online={online}
               />
             )}
             {/* ── Update: the daemon row (server devices only — desktop apps
