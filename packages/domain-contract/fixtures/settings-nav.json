@@ -313,7 +313,8 @@
           "tools",
           "coding-clis",
           "worktrees",
-          "sessions"
+          "sessions",
+          "models"
         ]
       },
       {
@@ -380,6 +381,14 @@
       "sessions": {
         "label": "Sessions",
         "icon": "settings-sessions",
+        "visible": "all",
+        "platforms": [
+          "desktop"
+        ]
+      },
+      "models": {
+        "label": "Models",
+        "icon": "settings-models",
         "visible": "all",
         "platforms": [
           "desktop"
@@ -495,7 +504,8 @@
             "tools",
             "coding-clis",
             "worktrees",
-            "sessions"
+            "sessions",
+            "models"
           ],
           "personal": [
             "account",
@@ -540,7 +550,8 @@
             "tools",
             "coding-clis",
             "worktrees",
-            "sessions"
+            "sessions",
+            "models"
           ],
           "personal": [
             "account",
@@ -629,7 +640,8 @@
         "tools",
         "coding-clis",
         "worktrees",
-        "sessions"
+        "sessions",
+        "models"
       ]
     },
     "desktopNavCases": [
@@ -688,7 +700,8 @@
             "tools",
             "coding-clis",
             "worktrees",
-            "sessions"
+            "sessions",
+            "models"
           ]
         }
       },
@@ -721,7 +734,8 @@
             "tools",
             "coding-clis",
             "worktrees",
-            "sessions"
+            "sessions",
+            "models"
           ]
         }
       }

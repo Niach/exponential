@@ -1499,6 +1499,71 @@ export interface CiJobSpec {
   }>
 }
 
+// #EXP-2248: the device's local models (`devices.models`), domain-contract
+// fixtures/device-models.json. Bundled pins only: the build knows every model
+// it can hold; this is what it holds. Vocabulary lenient (clients skip an
+// unknown kind, draw an unknown state as Unknown); strings length-capped.
+export interface DeviceModelItem {
+  id: string
+  kind: `voice` | `ui` | `llm` | `runtime` | (string & {})
+  role: string
+  name: string
+  version?: string
+  quant?: string
+  bytes: number
+  state: `installed` | `bundled` | `downloading` | `queued` | `failed` | `absent` | `unsupported` | (string & {})
+  received?: number
+  error?: string
+  active?: boolean
+  needs?: { vramMb?: number; ramMb?: number }
+}
+export interface DeviceModels {
+  dir: string
+  freeBytes?: number
+  hardware?: { gpu?: string; vramMb?: number; ramMb?: number }
+  items: DeviceModelItem[]
+}
+export const MAX_DEVICE_MODEL_ITEMS = 32
+const modelCut = (max: number) => z.string().max(4096).transform((v) => v.slice(0, max))
+const modelOptCut = (max: number) =>
+  z
+    .string()
+    .max(4096)
+    .nullish()
+    .transform((v) => (v == null || v.length === 0 ? undefined : v.slice(0, max)))
+const modelOptCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullish().transform((v) => v ?? undefined)
+export const deviceModelItemSchema = z.object({
+  id: z.string().min(1).max(64),
+  kind: z.string().min(1).max(32),
+  role: z.string().min(1).max(32),
+  name: modelCut(80),
+  version: modelOptCut(32),
+  quant: modelOptCut(32),
+  bytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  state: z.string().min(1).max(32),
+  received: modelOptCount,
+  // Truncated, never refused: the device's own sentence.
+  error: modelOptCut(200),
+  active: z.boolean().nullish().transform((v) => v ?? undefined),
+  needs: z
+    .object({ vramMb: modelOptCount, ramMb: modelOptCount })
+    .nullish()
+    .transform((v) => (v && (v.vramMb !== undefined || v.ramMb !== undefined) ? v : undefined)),
+})
+export const deviceModelsSchema = z.object({
+  dir: modelCut(512),
+  freeBytes: modelOptCount,
+  hardware: z
+    .object({ gpu: modelOptCut(80), vramMb: modelOptCount, ramMb: modelOptCount })
+    .nullish()
+    .transform((v) => v ?? undefined),
+  // Extra items are dropped, not refused.
+  items: z
+    .array(deviceModelItemSchema)
+    .max(128)
+    .transform((items) => items.slice(0, MAX_DEVICE_MODEL_ITEMS)),
+})
+
 export interface DeviceDoctor {
   checkedAt: string
   items: DeviceDoctorItem[]
@@ -1736,6 +1801,10 @@ export const devices = pgTable(
     // on register + heartbeat. NULL = not reported yet: clients render
     // no readiness block.
     doctor: jsonb().$type<DeviceDoctor>(),
+    // #EXP-2248: the device's local models (DeviceModels above), sent on
+    // register and on a heartbeat whose report changed. NULL = never
+    // reported: no Models block anywhere (device-models.json).
+    models: jsonb().$type<DeviceModels>(),
     // FEED-154: the machine's ed25519 public key (64 hex chars) the LAST
     // register PROVED it holds (a fresh signature over user + device id).
     // Server-only, outside the shape allowlist. A share needs it to equal
@@ -5606,6 +5675,15 @@ export const selectDeviceSchema = createSelectSchema(devices, {
   // vocabulary they cannot name.
   doctor: z
     .custom<DeviceDoctor>(
+      (value) =>
+        typeof value === `object` &&
+        value !== null &&
+        Array.isArray((value as { items?: unknown }).items)
+    )
+    .nullable(),
+  // #EXP-2248: taken as-is like `doctor`.
+  models: z
+    .custom<DeviceModels>(
       (value) =>
         typeof value === `object` &&
         value !== null &&
