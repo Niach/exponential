@@ -3,11 +3,10 @@ import ExpUI
 import SwiftUI
 
 /// #EXP-1715 (composer-menu.json `teamsPick`): the viewer's Assistant's (and
-/// #EXP-2122 a plain chat's) Teams pick, which teams a turn may touch. The "+" › Teams page = THE
-/// multi picker rows over the viewer's teams (the team switcher's order:
-/// the team's mark + name, the check trailing); nothing picked = every team
-/// (nil). While the pick is a subset, the picked teams ride as the
-/// composer's removable chips (`TeamsPickChips`). Web: `team-pick.tsx`.
+/// #EXP-2122 a plain chat's) Teams pick, which teams a turn may touch,
+/// made in THE scope pill (#EXP-2263, `ComposerScopePill`); nothing picked =
+/// every team (nil). While the pick is a subset of more than one team, the
+/// picked teams ride as the composer's removable chips (`TeamsPickChips`).
 struct ComposerTeamsBinding {
     /// The viewer's teams, in `ComposerMenu.pickTeams` order.
     let teams: [ComposerMenu.PickTeam]

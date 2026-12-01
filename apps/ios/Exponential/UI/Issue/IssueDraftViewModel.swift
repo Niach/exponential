@@ -124,8 +124,10 @@ final class IssueDraftViewModel {
     private(set) var teams: [TeamEntity] = []
     /// #EXP-2263 (scope-picker.json): the issue surface's recents.
     private(set) var issueRecents: [ScopePicker.Entry] = []
-    /// #EXP-2263: the picked board's next identifier (`FEED-307`).
-    private(set) var nextIdentifier: String?
+    /// #EXP-2263: the picked board's next identifier (`FEED-307`), read per
+    /// board (a cross-team pick moves `boardId` only once its team loaded).
+    private var nextIdentifiers: [String: String] = [:]
+    var nextIdentifier: String? { nextIdentifiers[boardId] }
     private(set) var teamId: String?
     private(set) var singleMemberTeam = false
     /// #EXP-1383: the team's agents in the assignee picker's order.
@@ -561,19 +563,19 @@ final class IssueDraftViewModel {
 
     /// #EXP-2263: the picked board's next identifier: its highest synced
     /// issue number + 1.
-    private func loadNextIdentifier() async {
-        guard let deps, let board = boards.first(where: { $0.id == boardId }) else { return }
+    private func loadNextIdentifier(_ id: String? = nil) async {
+        let id = id ?? boardId
+        guard let deps, let board = boards.first(where: { $0.id == id }) else { return }
         let next = try? await deps.db.pool(forAccountId: accountId).read { db in
             try ScopeWorld.nextIdentifier(db, board: board)
         }
-        if board.id == boardId { nextIdentifier = next }
+        nextIdentifiers[id] = next
     }
 
     func setBoard(_ id: String) {
         guard id != boardId, let board = boards.first(where: { $0.id == id }) else { return }
         boardPicks += 1
-        nextIdentifier = nil
-        Task { await loadNextIdentifier() }
+        Task { await loadNextIdentifier(id) }
         guard board.teamId != teamId else {
             boardId = id
             noteChipChange()

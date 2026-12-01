@@ -142,6 +142,8 @@ public struct ScopePickerControl: View {
             trigger: { pill }
         )
         .pickerCheckMarks()
+        // The fixture's test id on the trigger (over the picker's own).
+        .accessibilityIdentifier(ScopePicker.TestIds.pill)
     }
 
     private func pick(_ next: Set<String>) {
@@ -184,9 +186,10 @@ public struct ScopePickerControl: View {
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
             }
         )
+        // A readonly pill takes no hits: the trigger's tap lands on this.
+        .background { Color.clear.contentShape(Capsule()) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(hint.map { "\(label), \($0)" } ?? label)
-        .accessibilityIdentifier(ScopePicker.TestIds.pill)
     }
 
     @ViewBuilder
