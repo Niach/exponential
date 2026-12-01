@@ -238,7 +238,7 @@ fun OsLiveActivityChipSpecimenScreen() {
 
 private class Push(val title: String, val body: String, val data: Map<String, String>)
 
-/** notification-actions.json's three kinds of push, as iOS's specimen shows them. */
+/** notification-actions.json's needs-you pushes, as iOS's specimen shows them. */
 private val pushes = listOf(
     Push(
         "Reduce cold start",
@@ -251,6 +251,15 @@ private val pushes = listOf(
         mapOf("sessionId" to "s", "messageId" to "m", "cardKind" to "plan", "planQuestions" to "0"),
     ),
     Push("Release notes hit a rate limit", "Resets in 2h", mapOf("type" to "session_blocked", "sessionId" to "s")),
+    // #EXP-2292: a paged plan with one question: its options answer and approve.
+    Push(
+        "Reduce cold start",
+        "Plan: Cache the parsed config · Which store?",
+        mapOf(
+            "sessionId" to "s", "messageId" to "m", "cardKind" to "plan", "planQuestions" to "1",
+            "questionId" to "store", "options" to "[\"Postgres\",\"SQLite\"]",
+        ),
+    ),
 )
 
 @Composable
@@ -304,6 +313,8 @@ fun OsNotificationActionsSpecimenScreen() {
         Notification(pushes[0])
         Caption("Plan")
         Notification(pushes[1])
+        Caption("Plan with one question")
+        Notification(pushes[3])
         Caption("Blocked")
         Notification(pushes[2])
         Caption("Reply")

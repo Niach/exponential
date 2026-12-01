@@ -67,6 +67,7 @@ import { questionPushBody } from "@exp/domain-contract/question-push"
 import {
   deliverableRecipients,
   notifyDeviceShareRemoved,
+  notificationActionData,
   notifySessionAsk,
   notifySessionBlocked,
   notifySessionLeftover,
@@ -538,5 +539,34 @@ describe(`deliverToTeam — the source switches mute push, keep the row`, () => 
       source: `agent:a2`,
       sourceName: `Triage`,
     })
+  })
+})
+
+// #EXP-2292 (notification-actions.json PAGED PLANS): a plan with exactly one
+// single-pick question carries its options + id; anything else only counts.
+describe(`notificationActionData`, () => {
+  const page = (id: string, multi = false) => ({
+    text: `Why`,
+    question: { id, prompt: `Which?`, multi, options: [{ label: `Postgres` }, { label: `SQLite` }] },
+  })
+  it(`a paged plan with one question: its options and id`, () => {
+    const card = { kind: `plan`, plan: `x`, title: `T`, pages: [{ text: `Intro` }, page(`db`)] } as never
+    expect(notificationActionData(`m`, card, false)).toEqual({
+      messageId: `m`,
+      cardKind: `plan`,
+      planQuestions: `1`,
+      questionId: `db`,
+      options: `["Postgres","SQLite"]`,
+    })
+  })
+  it(`two questions or a multi-pick one: the count alone`, () => {
+    const two = { kind: `plan`, plan: `x`, pages: [page(`a`), page(`b`)] } as never
+    expect(notificationActionData(`m`, two, false)).toEqual({ messageId: `m`, cardKind: `plan`, planQuestions: `2` })
+    const multi = { kind: `plan`, plan: `x`, pages: [page(`a`, true)] } as never
+    expect(notificationActionData(`m`, multi, false)).toEqual({ messageId: `m`, cardKind: `plan`, planQuestions: `1` })
+  })
+  it(`a legacy plan without questions: zero`, () => {
+    const card = { kind: `plan`, plan: `## Do\n1. it` } as never
+    expect(notificationActionData(`m`, card, false)).toEqual({ messageId: `m`, cardKind: `plan`, planQuestions: `0` })
   })
 })

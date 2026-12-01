@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-1641 (owner 2026-11-06, drafts approved as drawn): ANSWER FROM THE NOTIFICATION ×2 (iOS `UNNotificationCategory` actions + `UNTextInputNotificationAction`, the category set per push by the Notification Service Extension; Android `NotificationCompat.Action`s + `RemoteInput`; web and desktop have none). Model = pure `notificationActions` + `askTextOptions` (src/notification-actions.ts; iOS ExpPush `NotificationActions.swift`, so the extension links it, Android `data/push/NotificationActions.kt`), every mirror replays the `*Cases`. WHICH PUSHES: a question/plan push (question-push.json) carries `dataKeys.messageId` + `dataKeys.cardKind`; a PLAINTEXT card also `dataKeys.options` (the question's option labels, a JSON array string), `dataKeys.custom` (`1` = free text allowed, `0` not) and `dataKeys.planQuestions` (a plan's question count). A SEALED card carries neither, but `dataKeys.sealed` = `1`: its options come from the ask text the phone opens with the tree key (`askTextOptions` over question-push.json's sealed text); no tree key held = `[open]`, the phone never answers what it cannot read or re-seal. #EXP-2292 (owner 2026-12-01: 'quick answers ONLY for needs-you type notifications'): actions ride NEEDS-YOU pushes alone, the ones waiting on the member (needs-you.json): a question or plan card push (above) and a blocked session's push (`type` = `session_blocked`, its `sessionId`), which gets `[reply]` (a word to the walled session, e.g. to go on once the window resets), unless the tree key is not held while it is sealed (`dataKeys.sealed` = `1`: `[]`, a reply to an encrypted chat is never sent in clear). EVERY OTHER push gets NO actions, a session's included (a mention in a chat, a leftover session, an issue, a share): a tap opens it (inbox-route.json), nothing more. THE ACTIONS, in order. A plan: `approve` (button), `request-changes` (text), `open` (button); a plan WITH questions has no `approve` (its picks need the page). A question: one `option:<i>` button per option when there are at most `maxOptionButtons` minus one (free text) or `maxOptionButtons` (no free text) options, then `answer` (text) when free text is allowed; nothing at all = `[open]`. WHAT THEY DO, in the app's own process without opening it (iOS: no `.foreground`; Android: a BroadcastReceiver), every mutating one behind the device unlock (iOS `.authenticationRequired`, Android `setAuthenticationRequired(true)`): `approve` = sessions.answer `{messageId, decision: approved}`; `request-changes` = `{messageId, decision: rejected, feedback: <text>}`; `option:<i>` = `{messageId, answers: [<label>]}`; `answer` = `{messageId, answer: <text>}`; `reply` = sessions.send `{sessionId, text}` as the member's message, THE composer's send path. ALL go through the app's existing answer/send code, so a SEALED card or an ENCRYPTED chat is re-sealed / sealed ON THE PHONE with the tree key (SessionSealer) exactly like the session page: the text never leaves in clear. `open` opens the session like a tap (inbox-route.json). Success removes the notification; a failure (offline, already answered elsewhere: CONFLICT) replaces it with a local one titled `copy.failed` that opens the session. Copy below; no new component, the OS draws them. #EXP-2292 CLEARS (owner 2026-12-01): a card push is stale once its card stops waiting. When a question or plan card is answered, approved, rejected, dismissed, superseded or expired, from ANYWHERE (an app, web, desktop, MCP, the notification's own action), the server marks every notification row of that card read in the same write (the row carries the card's message id, server-only column `notifications.message_id`, written by question-push.json's push) and, once that write committed, sends THE dismiss push of notification-delivery.json CLEARING for the rows it turned read (`{type: dismissType, ids}`): iOS removes the delivered notification, Android cancels it by tag and id, desktop drops its OS notification on the synced `read_at`, every inbox shows it read. Already-read rows send nothing.",
+  "$comment": "#EXP-1641 (owner 2026-11-06, drafts approved as drawn): ANSWER FROM THE NOTIFICATION ×2 (iOS `UNNotificationCategory` actions + `UNTextInputNotificationAction`, the category set per push by the Notification Service Extension; Android `NotificationCompat.Action`s + `RemoteInput`; web and desktop have none). Model = pure `notificationActions` + `askTextOptions` (src/notification-actions.ts; iOS ExpPush `NotificationActions.swift`, so the extension links it, Android `data/push/NotificationActions.kt`), every mirror replays the `*Cases`. WHICH PUSHES: a question/plan push (question-push.json) carries `dataKeys.messageId` + `dataKeys.cardKind`; a PLAINTEXT card also `dataKeys.options` (the question's option labels, a JSON array string), `dataKeys.custom` (`1` = free text allowed, `0` not) and `dataKeys.planQuestions` (a plan's question count). A SEALED card carries neither, but `dataKeys.sealed` = `1`: its options come from the ask text the phone opens with the tree key (`askTextOptions` over question-push.json's sealed text); no tree key held = `[open]`, the phone never answers what it cannot read or re-seal. #EXP-2292 (owner 2026-12-01: 'quick answers ONLY for needs-you type notifications'): actions ride NEEDS-YOU pushes alone, the ones waiting on the member (needs-you.json): a question or plan card push (above) and a blocked session's push (`type` = `session_blocked`, its `sessionId`), which gets `[reply]` (a word to the walled session, e.g. to go on once the window resets), unless the tree key is not held while it is sealed (`dataKeys.sealed` = `1`: `[]`, a reply to an encrypted chat is never sent in clear). EVERY OTHER push gets NO actions, a session's included (a mention in a chat, a leftover session, an issue, a share): a tap opens it (inbox-route.json), nothing more. THE ACTIONS, in order. A plan: `approve` (button), `request-changes` (text), `open` (button); a plan WITH questions has no `approve` (its picks need the page). #EXP-2292 PAGED PLANS (plan-card.json pages, #EXP-2294): a plaintext plan whose pages hold EXACTLY ONE question, single-pick (`multi` false), also carries that question's `dataKeys.options` and its id as `dataKeys.questionId` (`planQuestions` counts the questions of `planPages`, a legacy card's `questions` included); when its options fit `maxOptionButtons` minus one (the room `request-changes` keeps), the push offers one `option:<i>` button per option, then `request-changes`: a tap answers AND approves in one go. More options, a multi-pick question or two and more questions = `[request-changes, open]` as before (free text and several picks need the page); a sealed plan keeps the ask text's rule. A question card is one page (`planPages`' question page): its text and pictures never change its buttons. A question: one `option:<i>` button per option when there are at most `maxOptionButtons` minus one (free text) or `maxOptionButtons` (no free text) options, then `answer` (text) when free text is allowed; nothing at all = `[open]`. WHAT THEY DO, in the app's own process without opening it (iOS: no `.foreground`; Android: a BroadcastReceiver), every mutating one behind the device unlock (iOS `.authenticationRequired`, Android `setAuthenticationRequired(true)`): `approve` = sessions.answer `{messageId, decision: approved}`; `request-changes` = `{messageId, decision: rejected, feedback: <text>}`; `option:<i>` = `{messageId, answers: [<label>]}` on a question, `{messageId, decision: approved, answers: {<questionId>: [<label>]}}` on a plan; `answer` = `{messageId, answer: <text>}`; `reply` = sessions.send `{sessionId, text}` as the member's message, THE composer's send path. ALL go through the app's existing answer/send code, so a SEALED card or an ENCRYPTED chat is re-sealed / sealed ON THE PHONE with the tree key (SessionSealer) exactly like the session page: the text never leaves in clear. `open` opens the session like a tap (inbox-route.json). Success removes the notification; a failure (offline, already answered elsewhere: CONFLICT) replaces it with a local one titled `copy.failed` that opens the session. Copy below; no new component, the OS draws them. #EXP-2292 CLEARS (owner 2026-12-01): a card push is stale once its card stops waiting. When a question or plan card is answered, approved, rejected, dismissed, superseded or expired, from ANYWHERE (an app, web, desktop, MCP, the notification's own action), the server marks every notification row of that card read in the same write (the row carries the card's message id, server-only column `notifications.message_id`, written by question-push.json's push) and, once that write committed, sends THE dismiss push of notification-delivery.json CLEARING for the rows it turned read (`{type: dismissType, ids}`): iOS removes the delivered notification, Android cancels it by tag and id, desktop drops its OS notification on the synced `read_at`, every inbox shows it read. Already-read rows send nothing.",
   "copy": {
     "approve": "Approve",
     "requestChanges": "Request changes…",
@@ -18,7 +18,8 @@
     "options": "options",
     "custom": "custom",
     "planQuestions": "planQuestions",
-    "sealed": "sealed"
+    "sealed": "sealed",
+    "questionId": "questionId"
   },
   "maxOptionButtons": 3,
   "actionCases": [
@@ -78,7 +79,122 @@
       ]
     },
     {
+      "name": "a paged plan with one question: its options answer and approve, then request changes",
+      "input": {
+        "data": {
+          "sessionId": "s",
+          "messageId": "m",
+          "cardKind": "plan",
+          "planQuestions": "1",
+          "options": "[\"Postgres\",\"SQLite\"]",
+          "questionId": "db"
+        },
+        "keyHeld": false,
+        "openedAskText": null
+      },
+      "expected": [
+        {
+          "id": "option:0",
+          "kind": "button",
+          "title": "Postgres"
+        },
+        {
+          "id": "option:1",
+          "kind": "button",
+          "title": "SQLite"
+        },
+        {
+          "id": "request-changes",
+          "kind": "text",
+          "title": "Request changes…"
+        }
+      ]
+    },
+    {
+      "name": "a paged plan with one question of three options: too many buttons",
+      "input": {
+        "data": {
+          "sessionId": "s",
+          "messageId": "m",
+          "cardKind": "plan",
+          "planQuestions": "1",
+          "options": "[\"A\",\"B\",\"C\"]",
+          "questionId": "db"
+        },
+        "keyHeld": false,
+        "openedAskText": null
+      },
+      "expected": [
+        {
+          "id": "request-changes",
+          "kind": "text",
+          "title": "Request changes…"
+        },
+        {
+          "id": "open",
+          "kind": "button",
+          "title": "Open"
+        }
+      ]
+    },
+    {
+      "name": "a plan with one multi-pick question (no options sent): the page",
+      "input": {
+        "data": {
+          "sessionId": "s",
+          "messageId": "m",
+          "cardKind": "plan",
+          "planQuestions": "1"
+        },
+        "keyHeld": false,
+        "openedAskText": null
+      },
+      "expected": [
+        {
+          "id": "request-changes",
+          "kind": "text",
+          "title": "Request changes…"
+        },
+        {
+          "id": "open",
+          "kind": "button",
+          "title": "Open"
+        }
+      ]
+    },
+    {
       "name": "a question with two options and free text",
+      "input": {
+        "data": {
+          "sessionId": "s",
+          "messageId": "m",
+          "cardKind": "question",
+          "options": "[\"Postgres\",\"SQLite\"]",
+          "custom": "1"
+        },
+        "keyHeld": false,
+        "openedAskText": null
+      },
+      "expected": [
+        {
+          "id": "option:0",
+          "kind": "button",
+          "title": "Postgres"
+        },
+        {
+          "id": "option:1",
+          "kind": "button",
+          "title": "SQLite"
+        },
+        {
+          "id": "answer",
+          "kind": "text",
+          "title": "Answer…"
+        }
+      ]
+    },
+    {
+      "name": "a question with text and pictures keeps its buttons",
       "input": {
         "data": {
           "sessionId": "s",

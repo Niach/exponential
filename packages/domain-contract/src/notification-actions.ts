@@ -66,6 +66,11 @@ export function notificationActions(input: {
     if (kind === `plan`) {
       const questions = opened !== null ? opened.includes(PLAN_QUESTIONS) : Number(data[keys.planQuestions] ?? `0`) > 0
       const changes = text(`request-changes`, fixture.copy.requestChanges)
+      // #EXP-2292: one single-pick question: its options answer and approve.
+      const options = opened === null && data[keys.questionId] ? parseOptions(data[keys.options]) : []
+      if (options.length > 0 && options.length <= fixture.maxOptionButtons - 1) {
+        return [...options.map((option, i) => button(`option:${i}`, option)), changes]
+      }
       return questions ? [changes, open] : [button(`approve`, fixture.copy.approve), changes, open]
     }
     const { options, custom } =

@@ -44,6 +44,7 @@ class NotificationActionsTest {
         assertEquals(keys.str("custom"), NotificationActions.KEY_CUSTOM)
         assertEquals(keys.str("planQuestions"), NotificationActions.KEY_PLAN_QUESTIONS)
         assertEquals(keys.str("sealed"), NotificationActions.KEY_SEALED)
+        assertEquals(keys.str("questionId"), NotificationActions.KEY_QUESTION_ID)
         assertEquals(fixture.getValue("maxOptionButtons").jsonPrimitive.int, NotificationActions.MAX_OPTION_BUTTONS)
     }
 
