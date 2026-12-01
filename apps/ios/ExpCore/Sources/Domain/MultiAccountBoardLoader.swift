@@ -120,7 +120,6 @@ public final class MultiAccountBoardLoader: @unchecked Sendable {
         // the observations have delivered their first values.
         if pruned {
             writeMirror()
-            SharedBoardMirror.pruneLastUsed(signedInAccountIds: desired)
         }
     }
 
@@ -172,20 +171,23 @@ public final class MultiAccountBoardLoader: @unchecked Sendable {
         let signedIn = auth.accounts.filter { $0.token != nil }
         var out: [MirroredBoard] = []
         for account in signedIn {
-            let teamsById = Dictionary(
-                uniqueKeysWithValues: (teamsByAccount[account.id] ?? []).map { ($0.id, $0) }
-            )
-            for board in (boardsByAccount[account.id] ?? []) {
-                guard let team = teamsById[board.teamId] else { continue }
-                out.append(MirroredBoard(
-                    accountId: account.id,
-                    accountName: account.displayName,
-                    teamId: team.id,
-                    teamName: team.name,
-                    boardId: board.id,
-                    boardName: board.name,
-                    prefix: board.prefix
-                ))
+            // #EXP-2263: in sidebar order (teams, then each team's boards):
+            // the share extension's ScopePicker reads the order off the list.
+            let boards = boardsByAccount[account.id] ?? []
+            for team in TeamGroups.ordered(teamsByAccount[account.id] ?? []) {
+                for board in BoardOrder.sorted(boards.filter { $0.teamId == team.id }) {
+                    out.append(MirroredBoard(
+                        accountId: account.id,
+                        accountName: account.displayName,
+                        teamId: team.id,
+                        teamName: team.name,
+                        boardId: board.id,
+                        boardName: board.name,
+                        prefix: board.prefix,
+                        icon: board.icon,
+                        color: board.color
+                    ))
+                }
             }
         }
         SharedBoardMirror.write(boards: out)

@@ -148,6 +148,10 @@ final class AgentComposerModel {
     var crossTeam = false
     var plainPicked: [String] = []
     var onPlainPick: ([String]) -> Void = { _ in }
+    /// #EXP-2263 (scope-picker.json): the chat surface's recents and Home's
+    /// resolved default (the scope pill's Suggested and its reason).
+    var chatRecents: [ScopePicker.Entry] = []
+    var scopeDefault: ScopePicker.Default?
     private var pullRequestRows: [StartPullRequestOption.Candidate] = []
     @ObservationIgnored private var openPulls: [PullRequestEntity] = []
     @ObservationIgnored private var pullLinks: [PullRequestIssueEntity] = []
@@ -463,11 +467,8 @@ final class AgentComposerModel {
                 owner: .home,
                 teams: ComposerTeamsBinding.teams(teamRows),
                 picked: plainPicked,
-                onChange: { [weak self] next in
-                    guard let self else { return }
-                    // Every team checked (nil) = every team, still a list.
-                    self.onPlainPick(next ?? TeamGroups.ordered(self.teamRows).map(\.id))
-                }
+                // #EXP-2263: Home's pick is ONE primary team (the scope pill).
+                onChange: { [weak self] next in self?.onPlainPick(next ?? []) }
             )
         }
         guard let agentId, let agent = agentRows.first(where: { $0.id == agentId }),
@@ -865,6 +866,10 @@ final class AgentComposerModel {
                     sendInput(teamId: teamId, deviceId: device.deviceId, text: text, attachmentIds: attachmentIds)
                 )
                 settleDraft(sent: sent)
+                // #EXP-2263: a chat sent = the chat surface's recent pick.
+                chatRecents = ScopeRecents.record(
+                    ScopePicker.Entry(teamId: teamId), accountId: accountId, surface: .chat
+                )
                 landedRootId = result.sessionId
             } catch {
                 failed(verb: "start", thing: "the session", error)

@@ -164,7 +164,8 @@ struct CreateIssueIntent: AppIntent {
             throw $issueTitle.needsValueError(dialog(AppIntentsModel.Copy.askTitle))
         }
         let boards = await IntentBoard.all(context)
-        let last = SharedBoardMirror.readLastUsed().flatMap { $0.accountId == context.accountId ? $0.boardId : nil }
+        // #EXP-2263: the issue surface's last pick (scope-picker.json recents).
+        let last = ScopeRecents.read(accountId: context.accountId, surface: .issue).first?.boardId
         guard let boardId = AppIntentsModel.board(
             boards: boards.map { AppIntentsModel.Board(id: $0.id, sortOrder: $0.sortOrder) },
             lastBoardId: last,

@@ -1120,15 +1120,27 @@ struct MainNavigator: View {
         }
     }
 
-    /// New issue's board: the board on screen, else the last used board, else
-    /// the first board of the first team; nil = the viewer has no board.
+    /// New issue's board: the board on screen, else THE ScopePicker default
+    /// (scope-picker.json `resolveScopeDefault`, surface `issue`: the issue
+    /// recents, the viewer's most active team, the only team); the draft
+    /// page's scope pill moves it. A draft needs a board to exist, so with no
+    /// default at all it opens on the first board, its pill showing it;
+    /// nil = the viewer has no board.
     private var composeTarget: (accountId: String, boardId: String)? {
         guard let accountId = deps.auth.activeAccountId else { return nil }
         if case let .board(boardAccount, id)? = path.last { return (boardAccount, id) }
         if isSplit, case let .board(id) = sidebar { return (accountId, id) }
-        if let last = SharedBoardMirror.readLastUsed(), last.accountId == accountId,
-           teamState.boards.contains(where: { $0.id == last.boardId }) {
-            return (accountId, last.boardId)
+        let boards = teamState.boards
+        let recents = ScopeRecents.read(accountId: accountId, surface: .issue) { id in
+            boards.first { $0.id == id }?.teamId
+        }
+        let userId = deps.auth.userId
+        let activity = (try? deps.db.pool(forAccountId: accountId).read { db in
+            try ScopeWorld.activity(db, userId: userId)
+        }) ?? [:]
+        let world = ScopeWorld.world(teams: teamState.teams, boards: boards, activity: activity)
+        if let boardId = ScopePicker.resolveDefault(world: world, mode: .teamBoard, recents: recents).boardId {
+            return (accountId, boardId)
         }
         return teamState.firstBoard.map { (accountId, $0.id) }
     }
