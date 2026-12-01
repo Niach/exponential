@@ -202,6 +202,17 @@ asked gpui for a frame on every tick, idle or not: a still eUI surface used
 - **Test:** `frame_demand_tests` (`window.rs`), in the gate's vendored patch
   test step.
 
+## X11 drag position in logical pixels (#EXP-2253)
+
+Marked `Exponential patch (#EXP-2253)` in the source.
+
+- **`src/linux/x11/client.rs`:** `XdndPosition` divides the pointer's window
+  position (`query_pointer`, device pixels) by the client's `scale_factor`,
+  as every pointer event in that file does. Upstream kept device pixels, so
+  at a scale of 2 a file dragged over the window hovered and dropped on the
+  element at HALF the pointer's position (the composer card under the
+  cursor showed no drop state and got no drop).
+
 ## Packaging
 
 `Cargo.toml` stays the crates.io-normalised manifest. Dropped from the
