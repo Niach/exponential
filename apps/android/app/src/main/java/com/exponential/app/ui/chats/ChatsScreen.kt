@@ -135,6 +135,14 @@ fun ChatsScreen(
     val rowTeams by viewModel.rowTeams.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
+    if (view == Chats.ChatListView.List) {
+        com.exponential.app.navigation.TabProbeMark(com.exponential.app.navigation.MainTabs.CHATS, com.exponential.app.navigation.TabSwitchProbe.FRAME)
+        com.exponential.app.navigation.TabProbeMark(
+            com.exponential.app.navigation.MainTabs.CHATS,
+            com.exponential.app.navigation.TabSwitchProbe.CONTENT,
+            list.rows.isNotEmpty() || agentRows.isNotEmpty(),
+        )
+    }
     FailedActionToast(failure, onShown = viewModel::clearFailure)
     val toaster = LocalToaster.current
     LaunchedEffect(notice) {

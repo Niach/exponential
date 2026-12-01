@@ -115,6 +115,8 @@ fun SettingsScreen(
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val activeId by viewModel.activeAccountId.collectAsStateWithLifecycle()
     val viewer by viewModel.viewer.collectAsStateWithLifecycle()
+    com.exponential.app.navigation.TabProbeMark(com.exponential.app.navigation.MainTabs.SETTINGS, com.exponential.app.navigation.TabSwitchProbe.FRAME)
+    com.exponential.app.navigation.TabProbeMark(com.exponential.app.navigation.MainTabs.SETTINGS, com.exponential.app.navigation.TabSwitchProbe.CONTENT, accounts.isNotEmpty())
     // EXP-1270: the phones' Getting started ENTRY (web + IDE: the sidebar
     // entry) — the same block in a bottom sheet, gone once complete.
     val gettingStarted by gettingStartedViewModel.state.collectAsStateWithLifecycle()

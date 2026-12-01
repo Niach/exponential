@@ -1098,6 +1098,11 @@ private fun RunFaceContent(
         } == SteerNoFeedState.Waiting
     // The placeholder states (no feed yet) centre in the space between the
     // bands; the feed itself scrolls under both.
+    com.exponential.app.navigation.TabProbeMark(
+        com.exponential.app.navigation.LocalTabProbe.current,
+        com.exponential.app.navigation.TabSwitchProbe.CONTENT,
+        feed.isNotEmpty(),
+    )
     val feedPlaceholder = noFeedAway || feed.isEmpty() && (
         history != null ||
             phase == AgentPhase.Connecting || phase == AgentPhase.Starting ||

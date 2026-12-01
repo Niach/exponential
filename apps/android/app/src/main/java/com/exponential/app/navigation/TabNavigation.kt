@@ -114,6 +114,7 @@ fun NavHostController.selectTab(
         if (from?.destination?.route != route) popBackStack(route, inclusive = false)
         return
     }
+    TabSwitchProbe.start(route)
     navigate(route) {
         popUpTo(MainTabs.CHATS) { saveState = true }
         launchSingleTop = true

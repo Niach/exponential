@@ -64,6 +64,9 @@ import kotlinx.coroutines.launch
  * value, so returning shows the last list at once while it recomputes; the
  * nav badge ([SessionTree.chatsNavBadge]) is the only derivation that runs
  * under an open chat.
+ * #EXP-2244: kept at 0, measured: a tab switch back to Chats draws the kept
+ * list in its first frame (no wait a grace period could remove), and the
+ * tab roots share ONE model, so Teams and the dock keep it subscribed.
  */
 private val LIST_SHARING = SharingStarted.WhileSubscribed(stopTimeoutMillis = 0)
 

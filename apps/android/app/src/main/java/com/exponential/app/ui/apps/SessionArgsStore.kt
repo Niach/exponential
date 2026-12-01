@@ -37,14 +37,26 @@ fun SessionArgsStore(sessionId: String, content: @Composable () -> Unit) =
  * `settings/agent/{agentId}`). Cleared when it leaves composition.
  */
 @Composable
-fun ArgsStore(key: String, value: String, content: @Composable () -> Unit) = ArgsStore(mapOf(key to value), content)
+fun ArgsStore(key: String, value: String, content: @Composable () -> Unit) = ArgsStore(mapOf(key to value), content = content)
 
-/** [ArgsStore] over several arguments; a null one is dropped. */
+/**
+ * [ArgsStore] over several arguments; a null one is dropped.
+ *
+ * #EXP-2244: with [retained] the view models outlive [content] leaving
+ * composition: they live in [retained] (whose owner clears it) until
+ * [retainKey] or [values] change. The Assistant tab's chat keeps its loaded
+ * transcript across tab switches this way.
+ */
 @Composable
-fun ArgsStore(values: Map<String, String?>, content: @Composable () -> Unit) {
+fun ArgsStore(
+    values: Map<String, String?>,
+    retained: RetainedArgsStore? = null,
+    retainKey: Any? = null,
+    content: @Composable () -> Unit,
+) {
     val parent = checkNotNull(LocalViewModelStoreOwner.current) { "ArgsStore needs a ViewModelStoreOwner" }
     val context = LocalContext.current
-    val owner = remember(parent, values) {
+    val owner = remember(parent, values, retained, retainKey) {
         val factory: ViewModelProvider.Factory = when (parent) {
             is NavBackStackEntry -> HiltViewModelFactory(context, parent.defaultViewModelProviderFactory)
             is HasDefaultViewModelProviderFactory -> parent.defaultViewModelProviderFactory
@@ -56,7 +68,8 @@ fun ArgsStore(values: Map<String, String?>, content: @Composable () -> Unit) {
             values.forEach { (key, value) -> if (value == null) args.remove(key) else args.putString(key, value) }
             set(DEFAULT_ARGS_KEY, args)
         }
-        ArgsOwner(factory, extras).also { owner ->
+        val store = retained?.storeFor(retainKey to values) ?: ViewModelStore()
+        ArgsOwner(factory, extras, store).also { owner ->
             // Release train 2026-10-23 (VAPP-110): `createSavedStateHandle`
             // caches each view model's handle in the VIEW_MODEL_STORE_OWNER's
             // store under the view model's key; left on the editor screen's
@@ -65,7 +78,8 @@ fun ArgsStore(values: Map<String, String?>, content: @Composable () -> Unit) {
         }
     }
     DisposableEffect(owner) {
-        onDispose { owner.viewModelStore.clear() }
+        // A retained store outlives the composition; its owner clears it.
+        onDispose { if (retained == null) owner.viewModelStore.clear() }
     }
     CompositionLocalProvider(LocalViewModelStoreOwner provides owner, content = content)
 }
@@ -73,6 +87,31 @@ fun ArgsStore(values: Map<String, String?>, content: @Composable () -> Unit) {
 private class ArgsOwner(
     override val defaultViewModelProviderFactory: ViewModelProvider.Factory,
     override val defaultViewModelCreationExtras: CreationExtras,
-) : ViewModelStoreOwner, HasDefaultViewModelProviderFactory {
-    override val viewModelStore = ViewModelStore()
+    override val viewModelStore: ViewModelStore,
+) : ViewModelStoreOwner, HasDefaultViewModelProviderFactory
+
+/**
+ * #EXP-2244: the ONE view model store a retaining [ArgsStore] keeps while its
+ * content is out of composition. Only the store is held (never the owner: its
+ * factory names an Activity). Another key clears the previous store; whoever
+ * owns this clears the last one ([clear]: the signed-in shell, when it leaves
+ * or the account changes).
+ */
+class RetainedArgsStore {
+    private var key: Any? = null
+    private var store: ViewModelStore? = null
+
+    fun storeFor(key: Any): ViewModelStore {
+        val kept = store
+        if (kept != null && this.key == key) return kept
+        kept?.clear()
+        this.key = key
+        return ViewModelStore().also { store = it }
+    }
+
+    fun clear() {
+        store?.clear()
+        store = null
+        key = null
+    }
 }
