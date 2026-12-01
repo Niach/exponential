@@ -1200,10 +1200,7 @@ private fun MembersSection(
                 }
             }
         }
-        // EXP-725: minting an invite link is owner-only server-side, and the
-        // card REMOVES itself once the team is at its seat cap — it never
-        // degrades into a disabled control or an explanation (store billing
-        // policy, EXP-216).
+        // EXP-725: minting an invite link is owner-only server-side.
         // Web `InviteControls`: a hairline, the Invite members band over THE
         // invite-by-email form (Send invite · Add without inviting), then the
         // outline Generate invite link.
@@ -1290,14 +1287,13 @@ private fun MembersSection(
 /**
  * EXP-630 / FEED-108 (web `InviteMemberForm`, Members settings): Name, the
  * address, the primary Send invite (the placeholder member + the mail) and
- * the outline Add without inviting (the placeholder, no mail, no seat). A
+ * the outline Add without inviting (the placeholder, no mail). A
  * refused address stays under its field; a mail that could not go out shows
- * the link to share. At the seat cap the form is gone (EXP-725).
+ * the link to share.
  */
 @Composable
 private fun InviteMemberForm(viewModel: TeamSettingsViewModel) {
     val form by viewModel.inviteForm.collectAsStateWithLifecycle()
-    if (form.capped) return
     val toaster = LocalToaster.current
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }

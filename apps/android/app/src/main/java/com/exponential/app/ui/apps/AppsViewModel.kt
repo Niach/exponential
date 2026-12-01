@@ -920,7 +920,7 @@ class AppEditorViewModel @Inject constructor(
                 result.eventId?.let { _undo.tryEmit(RecordUndo(if (result.created) "create" else "update", listOf(it), "editor")) }
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
-                if (!isOfflineError(t) && t is TrpcException && t.code == "BAD_REQUEST" && !t.isPlanLimit) {
+                if (!isOfflineError(t) && t is TrpcException && t.code == "BAD_REQUEST") {
                     _recordError.value = trpcErrorMessage(t, "")
                 } else {
                     _failure.value = FailedAction("save", "the record", trpcErrorMessage(t, ""))
@@ -972,7 +972,7 @@ class AppEditorViewModel @Inject constructor(
                 )
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
-                if (!isOfflineError(t) && t is TrpcException && t.code == "BAD_REQUEST" && !t.isPlanLimit) {
+                if (!isOfflineError(t) && t is TrpcException && t.code == "BAD_REQUEST") {
                     _csvError.value = trpcErrorMessage(t, "the rows are invalid")
                 } else {
                     _failure.value = FailedAction("import", "the records", trpcErrorMessage(t, ""))

@@ -397,7 +397,7 @@
       "id": "onboarding-invite",
       "group": "auth",
       "title": "Onboarding · Invite teammates",
-      "blurb": "Step 3 of the first-run wizard, right after the first board: mint an invite link to share, or skip. The phones show the control only while the team has free seats.",
+      "blurb": "Step 3 of the first-run wizard, right after the first board: mint an invite link to share, or skip.",
       "order": 5,
       "web": {
         "route": "/onboarding",

@@ -150,12 +150,11 @@ class AttachmentsApi @Inject constructor(
         }
         val text = response.bodyAsText()
         if (!response.status.isSuccess()) {
-            // 412 = the server's storage cap. Its body carries billing copy
-            // ("Upgrade to upload more.") the app must not render (EXP-216) —
-            // log it for diagnostics, surface neutral copy.
+            // 412 = the server's storage cap: log its body, surface the one
+            // sentence.
             if (response.status == HttpStatusCode.PreconditionFailed) {
                 Log.w("AttachmentsApi", "Storage-cap upload rejection: $text")
-                throw TrpcException("Team storage is full.", response.status)
+                throw TrpcException(STORAGE_FULL_MESSAGE, response.status)
             }
             throw TrpcException(
                 trpcUserMessageFromBody(text)

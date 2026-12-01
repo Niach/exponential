@@ -35,44 +35,23 @@ class TrpcException(
     /** The server's tRPC error code (`error.data.code`), when the body carried one. */
     val code: String? = null,
     /**
-     * EXP-725: this failure IS the server's plan cap, decided on the RAW body
-     * (code + message prefix) before the message was neutralised — the only
-     * honest way to tell a cap apart from an ordinary refusal, since the
-     * rendered text deliberately no longer says so.
+     * This failure IS a server cap (team storage, owned teams), decided on the
+     * RAW body (code + message prefix) before the message was replaced.
      */
     val isPlanLimit: Boolean = false,
 ) : RuntimeException(message)
 
 /**
- * Prefix every plan-limit throw in the server's lib/billing.ts uses — kept in
- * sync with the web's `PLAN_LIMIT_MESSAGE_PREFIX` (apps/web/src/lib/plan-limit-error.ts).
+ * Prefix every cap throw in the server's lib/billing.ts uses: kept in sync
+ * with the web's `PLAN_LIMIT_MESSAGE_PREFIX` (apps/web/src/lib/plan-limit-error.ts).
  */
 const val PLAN_LIMIT_MESSAGE_PREFIX = "Your plan allows"
 
-/**
- * Neutral plan-cap copy shown instead of the server's message, which carries
- * purchase language ("Add seats or upgrade…") the native apps must not render
- * (store billing policy — EXP-216).
- */
-const val PLAN_LIMIT_NEUTRAL_MESSAGE = "This team has reached its plan limit."
+/** A full team storage, on every path that can meet it (tRPC and uploads). */
+const val STORAGE_FULL_MESSAGE = "Team storage is full."
 
-/**
- * Leading clause of the server's team-delete billing gate (REV2-55):
- * `teams.delete` / `admin.deleteTeam` refuse a team whose subscription is
- * still live. Kept in sync with `TEAM_DELETE_ACTIVE_SUBSCRIPTION_MESSAGE`
- * (apps/web/src/lib/billing/billing-handover.ts) — matched on this stable
- * clause only, because the server's trailing pointer names a web-only screen.
- */
-const val TEAM_DELETE_SUBSCRIPTION_MESSAGE_PREFIX = "This team has an active subscription"
-
-/**
- * Native copy for that gate. The server's wording sends the owner to "team
- * settings → Billing", which exists on the web ONLY (this app ships no
- * billing UI — EXP-216 / store policy), so the refusal names the web instead
- * of a screen the user cannot reach here.
- */
-const val TEAM_DELETE_SUBSCRIPTION_MESSAGE =
-    "This team has an active subscription. Cancel the subscription on the web before deleting the team."
+/** Any other cap (the owned teams): the app names no plan. */
+const val LIMIT_NEUTRAL_MESSAGE = "You've reached the limit."
 
 /**
  * EXP-533: the ONE sentence every client shows when a request never reached
@@ -123,7 +102,7 @@ fun isOfflineError(error: Throwable?): Boolean {
 /**
  * The tRPC failure's user-presentable message, or [fallback] for anything
  * that isn't a [TrpcException]. Sanitization (server `message` extraction +
- * EXP-216 plan-cap neutralization) happens at the throw site in TrpcClient
+ * the caps' neutral copy) happens at the throw site in TrpcClient
  * (EXP-219), so the exception message is already safe to render.
  *
  * A transport failure answers [OFFLINE_MESSAGE] before anything else: its
@@ -137,16 +116,14 @@ fun trpcErrorMessage(error: Throwable, fallback: String): String {
 /**
  * Extract the user-presentable `message` from a tRPC error body
  * (`{"error":{"message":…}}`, tolerating the nested `error.json` payload).
- * Plan-cap messages are replaced with neutral copy and the team-delete
- * billing gate with its native twin — the server's wording is written for the
- * web, where billing lives. Null when nothing extractable.
+ * Cap messages are replaced with neutral copy. Null when nothing extractable.
  */
 fun trpcUserMessageFromBody(body: String): String? = trpcErrorInfoFromBody(body).message
 
 /**
  * What a tRPC error body says, BEFORE and AFTER sanitization: the presentable
  * [message] (see [trpcUserMessageFromBody]), the server's `error.data.code`,
- * and whether this was the plan cap.
+ * and whether this was a cap.
  */
 data class TrpcErrorInfo(
     val message: String?,
@@ -157,13 +134,11 @@ data class TrpcErrorInfo(
 /**
  * Parse a tRPC error body (`{"error":{"message":…,"data":{"code":…}}}`,
  * tolerating the nested `error.json` payload) into its presentable message,
- * its code, and the plan-cap flag.
+ * its code, and the cap flag.
  *
- * The flag is the ONLY thing that survives the EXP-216 neutralization: the
- * rendered copy must not hint at billing, but a caller still has to know a
- * refusal was a cap (the invite creator REMOVES itself, rather than printing
- * anything). It is decided on the raw pair — the server throws every cap as
- * PRECONDITION_FAILED with the shared prefix — never on the rewritten text.
+ * The flag tells a caller a refusal was a cap (a team create shows it under
+ * its field). It is decided on the raw pair (PRECONDITION_FAILED + the shared
+ * prefix), never on the rewritten text.
  */
 fun trpcErrorInfoFromBody(body: String): TrpcErrorInfo {
     val payload = runCatching {
@@ -177,8 +152,8 @@ fun trpcErrorInfoFromBody(body: String): TrpcErrorInfo {
     }.getOrNull()
     if (raw.isNullOrBlank()) return TrpcErrorInfo(message = null, code = code, isPlanLimit = false)
     val message = when {
-        raw.startsWith(PLAN_LIMIT_MESSAGE_PREFIX) -> PLAN_LIMIT_NEUTRAL_MESSAGE
-        raw.startsWith(TEAM_DELETE_SUBSCRIPTION_MESSAGE_PREFIX) -> TEAM_DELETE_SUBSCRIPTION_MESSAGE
+        raw.startsWith(PLAN_LIMIT_MESSAGE_PREFIX) ->
+            if (raw.contains("storage")) STORAGE_FULL_MESSAGE else LIMIT_NEUTRAL_MESSAGE
         else -> raw
     }
     return TrpcErrorInfo(
@@ -189,11 +164,8 @@ fun trpcErrorInfoFromBody(body: String): TrpcErrorInfo {
 }
 
 /**
- * Whether [error] is the server's plan cap. Classified at the throw site off
- * the raw body (see [trpcErrorInfoFromBody]) — never by sniffing the rendered
- * message for "limit"/"plan"/"upgrade", which matched ordinary refusals too
- * (a board create's "No repository linked to this plan-… " style text) and
- * missed caps whose neutral copy no longer carries the words.
+ * Whether [error] is a server cap. Classified at the throw site off the raw
+ * body (see [trpcErrorInfoFromBody]), never by sniffing the rendered message.
  */
 fun isPlanLimitError(error: Throwable?): Boolean = (error as? TrpcException)?.isPlanLimit == true
 
