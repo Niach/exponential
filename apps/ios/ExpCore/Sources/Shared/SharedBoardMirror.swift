@@ -11,6 +11,9 @@ public struct MirroredBoard: Codable, Sendable, Identifiable {
     public let boardId: String
     public let boardName: String
     public let prefix: String
+    /// #EXP-2263: the board's glyph and hex colour (nil in an older mirror).
+    public let icon: String?
+    public let color: String?
 
     public var id: String { accountId + ":" + boardId }
 
@@ -21,7 +24,9 @@ public struct MirroredBoard: Codable, Sendable, Identifiable {
         teamName: String,
         boardId: String,
         boardName: String,
-        prefix: String
+        prefix: String,
+        icon: String? = nil,
+        color: String? = nil
     ) {
         self.accountId = accountId
         self.accountName = accountName
@@ -30,17 +35,8 @@ public struct MirroredBoard: Codable, Sendable, Identifiable {
         self.boardId = boardId
         self.boardName = boardName
         self.prefix = prefix
-    }
-}
-
-/// The most recently opened/created board, used as the picker's default.
-public struct LastUsedBoard: Codable, Sendable {
-    public let accountId: String
-    public let boardId: String
-
-    public init(accountId: String, boardId: String) {
-        self.accountId = accountId
-        self.boardId = boardId
+        self.icon = icon
+        self.color = color
     }
 }
 
@@ -49,7 +45,6 @@ public struct LastUsedBoard: Codable, Sendable {
 /// reads. All keys live under [SharedAppGroup.suiteName].
 public enum SharedBoardMirror {
     private static let boardsKey = "picker_boards_v1"
-    private static let lastUsedKey = "picker_last_used_board_v1"
 
     // MARK: - App writes
 
@@ -58,14 +53,6 @@ public enum SharedBoardMirror {
               let data = try? JSONEncoder().encode(boards)
         else { return }
         defaults.set(data, forKey: boardsKey)
-    }
-
-    public static func writeLastUsed(accountId: String, boardId: String) {
-        guard !accountId.isEmpty, !boardId.isEmpty,
-              let defaults = SharedAppGroup.defaults,
-              let data = try? JSONEncoder().encode(LastUsedBoard(accountId: accountId, boardId: boardId))
-        else { return }
-        defaults.set(data, forKey: lastUsedKey)
     }
 
     // MARK: - Teardown
@@ -84,19 +71,10 @@ public enum SharedBoardMirror {
         } else if let data = try? JSONEncoder().encode(kept) {
             defaults.set(data, forKey: boardsKey)
         }
-        if readLastUsed()?.accountId == accountId {
-            defaults.removeObject(forKey: lastUsedKey)
-        }
+        // #EXP-2263: the ScopePicker's recents (they replaced the
+        // account-less last-used board).
+        ScopeRecents.remove(accountId: accountId, defaults: defaults)
         SharedShareMirror.remove(accountId: accountId)
-    }
-
-    /// Forget the picker default once its account is no longer signed in.
-    public static func pruneLastUsed(signedInAccountIds: Set<String>) {
-        guard let defaults = SharedAppGroup.defaults,
-              let last = readLastUsed(),
-              !signedInAccountIds.contains(last.accountId)
-        else { return }
-        defaults.removeObject(forKey: lastUsedKey)
     }
 
     // MARK: - Extension reads
@@ -107,13 +85,5 @@ public enum SharedBoardMirror {
               let list = try? JSONDecoder().decode([MirroredBoard].self, from: data)
         else { return [] }
         return list
-    }
-
-    public static func readLastUsed() -> LastUsedBoard? {
-        guard let defaults = SharedAppGroup.defaults,
-              let data = defaults.data(forKey: lastUsedKey),
-              let value = try? JSONDecoder().decode(LastUsedBoard.self, from: data)
-        else { return nil }
-        return value
     }
 }

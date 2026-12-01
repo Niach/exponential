@@ -140,6 +140,13 @@ struct EditorAutocompleteMenu: View {
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                             Spacer(minLength: 0)
+                            // #EXP-2278: another team's row names its team.
+                            if let hint = candidate.hint {
+                                Text(hint)
+                                    .font(.expCaption)
+                                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                                    .lineLimit(1)
+                            }
                         }
                     }
                 } else {

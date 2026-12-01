@@ -60,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 import com.exponential.app.domain.AgentSettings
+import com.exponential.app.domain.IssueMove
 import com.exponential.app.ui.components.actorRow
 import kotlinx.coroutines.flow.flowOn
 
@@ -68,6 +69,9 @@ data class IssueCommentsState(
     val comments: List<CommentEntity> = emptyList(),
     val events: List<IssueEventEntity> = emptyList(),
     val usersById: Map<String, UserEntity> = emptyMap(),
+    /** [usersById] plus the people the issue's moves name (#EXP-2270,
+     *  issue-move.json PEOPLE): for the rows, never a picker or mention. */
+    val peopleById: Map<String, UserEntity> = emptyMap(),
     val labelsById: Map<String, LabelEntity> = emptyMap(),
     val currentUserId: String? = null,
     /** The issue's team statuses in render order (EXP-595) — the status-change
@@ -86,6 +90,11 @@ data class IssueCommentsState(
      *  `via_app_id` resolves against it ("via <app>"). */
     val appNames: Map<String, String> = emptyMap(),
 )
+
+internal fun timelinePeople(users: List<UserEntity>, events: List<IssueEventEntity>): Map<String, UserEntity> =
+    IssueMove.movedPeople(events).mapValues { (id, name) ->
+        UserEntity(id = id, name = name, email = "", createdAt = "", updatedAt = "")
+    } + users.associateBy { it.id }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -183,6 +192,7 @@ class IssueCommentsViewModel @Inject constructor(
             comments = comments,
             events = events,
             usersById = users.associateBy { it.id },
+            peopleById = timelinePeople(users, events),
             labelsById = labels.associateBy { it.id },
             currentUserId = userId,
             statuses = IssueStatusResolver.teamStatuses(statusRows),
@@ -416,8 +426,7 @@ class IssueCommentsViewModel @Inject constructor(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (t: Throwable) {
-                // The 412 body's billing copy never reaches the UI — the API
-                // already replaced it (EXP-216).
+                // A 412 already reads "Team storage is full." (the API's copy).
                 _commentFailure.value = FailedAction("upload", "the attachment", trpcErrorMessage(t, ""))
                 return null
             }

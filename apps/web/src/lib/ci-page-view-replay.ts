@@ -3,25 +3,37 @@
 // the fixture; `scripts/bless-ci-page-view.ts` rewrites the trees after a
 // deliberate change.
 import pageFixture from "@exp/domain-contract/fixtures/ci-page.json"
-import type { CiPageInput, CiRunFilter, CiTab } from "@exp/domain-contract/ci-page"
+import type { CiKindFilter, CiPageInput, CiRunFilter, CiTab } from "@exp/domain-contract/ci-page"
 import type { CiRepoTab } from "@/lib/ci-page-view"
 import { ciPageTree, ciRepoRunsTree } from "@/lib/ci-page-view"
 
 type Json = Record<string, unknown>
 
-/** A case's world: ci-page.json's `scenario`, or `empty` (no rows at all). */
+/** A case's world: ci-page.json's `scenario`, `empty` (no rows at all) or
+ *  `quiet` (#EXP-2247). */
 export function ciPageWorld(world: string): CiPageInput {
   const scenario = pageFixture.scenario as unknown as CiPageInput
   if (world === `empty`) return { ...scenario, runs: [], jobs: [], pullRequests: [], runners: [], trains: [], trainEvents: [] }
+  // #EXP-2247: `quiet` = nothing live in the merge queue: the finished
+  // trains, the PRs without a queue state, the landed events only.
+  if (world === `quiet`) {
+    return {
+      ...scenario,
+      trains: scenario.trains.filter((t) => t.finishedAt !== null),
+      pullRequests: scenario.pullRequests.map((pr) => (pr.state === `open` ? { ...pr, mergeState: null, mergeWait: null, mergeHold: null } : pr)),
+      trainEvents: scenario.trainEvents.filter((e) => e.kind === `landed`),
+    }
+  }
   return scenario
 }
 
 export function replayCiPage(c: Json): unknown {
   // A `repositoryId` case is the repo page's Runs tab (#EXP-2169).
-  if (typeof c.repositoryId === `string`) return ciRepoRunsTree(ciPageWorld(c.world as string), c.repositoryId, (c.tab as CiRepoTab | undefined) ?? `train`, c.phone === true)
+  if (typeof c.repositoryId === `string`) return ciRepoRunsTree(ciPageWorld(c.world as string), c.repositoryId, (c.tab as CiRepoTab | undefined) ?? `overview`, c.phone === true)
   return ciPageTree(ciPageWorld(c.world as string), {
     tab: c.tab as CiTab,
     filter: c.filter as CiRunFilter,
+    kind: (c.kind as CiKindFilter | undefined) ?? `all`,
     phone: c.phone === true,
   })
 }

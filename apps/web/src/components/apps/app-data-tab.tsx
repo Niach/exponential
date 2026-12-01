@@ -121,8 +121,7 @@ export function AppDataTab({
   isMobile: boolean
 }) {
   const { data: synced } = useLiveQuery(
-    (query) => query.from({ r: appRecordCollection }).where(({ r }) => eq(r.appId, appId)),
-    [appId]
+    (query) => query.from({ r: appRecordCollection }).where(({ r }) => eq(r.appId, appId))
   )
   const records = useMemo<DataRecord[]>(
     () =>

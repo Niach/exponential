@@ -29,8 +29,6 @@ final class CreateBoardDraft {
     /// FEED-79: INPUT refusals only (a name/prefix already taken, BAD_REQUEST),
     /// inline under the name; any other failed create is a toast.
     var errorText: String?
-    /// Plan-cap failures render as a softer nudge than hard errors.
-    var limitText: String?
 
     /// A repository is optional on every board — creation only needs a name
     /// and prefix.
@@ -87,7 +85,6 @@ final class CreateBoardDraft {
         guard canCreate else { return nil }
         saving = true
         errorText = nil
-        limitText = nil
         do {
             // The repo is optional on every board; send whatever's selected
             // and let coding affordances gate on its presence later.
@@ -104,9 +101,7 @@ final class CreateBoardDraft {
                 )
             )
         } catch {
-            if error.isPlanLimitError {
-                limitText = error.trpcUserMessage
-            } else if error.trpcErrorCode == "BAD_REQUEST" {
+            if error.trpcErrorCode == "BAD_REQUEST" {
                 errorText = error.trpcUserMessage
             } else {
                 Toaster.shared.error(
@@ -202,20 +197,6 @@ struct CreateBoardForm: View {
                 branch: draft.defaultBranch,
                 onBranchChange: { draft.defaultBranch = $0 }
             )
-
-            if let limitText = draft.limitText {
-                HStack(alignment: .top, spacing: 8) {
-                    AppIcon(AppIcons.navGettingStarted, size: AppIcon.Size.small)
-                        .foregroundStyle(DesignTokens.Semantic.blue)
-                    Text(limitText)
-                        .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .glassRow()
-            }
 
             if showsSubmit {
                 GlassSubmitButton(draft.submitLabel, enabled: draft.canCreate) {

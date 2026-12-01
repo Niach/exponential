@@ -204,10 +204,14 @@ export const teams = pgTable(`teams`, {
   name: varchar({ length: 255 }).notNull(),
   slug: varchar({ length: 255 }).notNull().unique(),
   iconUrl: text(`icon_url`),
-  // Admin-granted complimentary tier ('pro' | 'business' | 'unlimited').
-  // SERVER-ONLY — must stay behind the teams shape columns allowlist.
-  // Honored by getTeamPlan as a floor over the Creem-derived tier.
+  // Admin override: 'unlimited' lifts every limit (#EXP-2251; a paid-era
+  // 'team' value reads as none). SERVER-ONLY — must stay behind the teams
+  // shape columns allowlist. Honored by getTeamPlan.
   compTier: text(`comp_tier`),
+  // #EXP-2251: extra free storage an admin grants on top of the cloud's
+  // 500 MB, in whole GB (the admin team page's slider). SERVER-ONLY like
+  // comp_tier. Future paid storage adds to the same budget in getTeamPlan.
+  storageBonusGb: integer(`storage_bonus_gb`).notNull().default(0),
   // EXP-319 — per-team PR automation targets. NULL status_id = the builtin
   // default (In Review on open, Done on merge) — deliberately NOT "do
   // nothing", so the FK's SET NULL (target status deleted) falls back to the

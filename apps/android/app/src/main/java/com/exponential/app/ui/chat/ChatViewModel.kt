@@ -31,6 +31,9 @@ import com.exponential.app.domain.DomainContract
 import com.exponential.app.ui.steer.steerDeviceFlow
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.auth.AuthRepository
+import com.exponential.app.data.scope.ScopeStore
+import com.exponential.app.data.scope.ScopeSurface
+import com.exponential.app.domain.ScopePicker
 import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.IssueEntity
@@ -55,6 +58,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import com.exponential.app.domain.Chats
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -130,6 +134,7 @@ class ChatViewModel @Inject constructor(
     private val imagesApi: IssueImagesApi,
     private val pullRequestsApi: PullRequestsApi,
     private val steerStore: SteerConnectionStore,
+    private val scopes: ScopeStore,
 ) : ViewModel() {
 
     /** The ROOT session id (`chat/{sessionId}`). */
@@ -927,12 +932,22 @@ class ChatViewModel @Inject constructor(
         com.exponential.app.ui.markdown.chatTeamIssueRefsFlow(dbFlow, chatTeamIds, allIssues)
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** Where the "+"'s New issue files: the first linked issue's board, else
-     *  the team's first board (#EXP-2079: the first chat team with a board);
-     *  null = nowhere (the row disables). */
-    val newIssueBoardId: StateFlow<String?> = combine(issues, teamBoards) { linked, boards ->
-        linked.firstOrNull()?.boardId ?: boards.firstOrNull()?.id
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    /** The "+"'s New issue has a board to file on (the row's enabled state). */
+    val canFileIssue: StateFlow<Boolean> = combine(issues, teamBoards) { linked, boards ->
+        linked.isNotEmpty() || boards.isNotEmpty()
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** #EXP-2249: the board New issue opens on: the first linked issue's, else
+     *  the resolver's (a one-team chat is its context); null = the page asks. */
+    suspend fun newIssueBoardId(): String? {
+        issues.value.firstOrNull()?.boardId?.let { return it }
+        val db = dbFlow.first() ?: return null
+        val account = auth.activeAccountId.value ?: return null
+        val context = ScopePicker.Context(teamId = chatTeamIds.value.singleOrNull())
+        return scopes.resolve(
+            db, account, auth.userId.value, ScopePicker.Mode.TEAM_BOARD, ScopeSurface.Issue, context = context,
+        ).boardId
+    }
 
     /** EXP-892: `issues.search` over the chat teams behind the local rows. */
     suspend fun searchIssues(query: String): List<IssueRefTarget> {
@@ -946,6 +961,18 @@ class ChatViewModel @Inject constructor(
             emptyList()
         }
     }
+
+    /**
+     * #EXP-2278 (issue-ref-menu.json): the `#` sheet's pool, every member
+     * team's issues (home = the first chat team), and its server pass over all of them.
+     */
+    val issueRefMenu: StateFlow<com.exponential.app.ui.markdown.IssueRefMenuPool> =
+        com.exponential.app.ui.markdown.issueRefMenuFlow(dbFlow, chatTeamIds.map { it.firstOrNull() }, allIssues)
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.exponential.app.ui.markdown.IssueRefMenuPool.EMPTY)
+
+    suspend fun searchIssueRefMenu(query: String): List<IssueRefTarget> =
+        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, auth.activeAccountId.value, issueRefMenu.value, query)
 
     private fun run(
         verb: String,

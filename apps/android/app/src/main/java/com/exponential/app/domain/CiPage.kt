@@ -3,9 +3,12 @@ package com.exponential.app.domain
 /**
  * #EXP-2172 (fixtures/ci-page.json): THE CI page (one root destination across
  * every member team) and its badge: our runs and GitHub Actions runs in one
- * list, the merge queue, the runner slots. #EXP-2214: four tabs, Merge queue
- * · Pull requests · Releases · Runners. Mirrors the TS reference
- * `packages/domain-contract/src/ci-page.ts`; `CiPageTest` replays the fixture.
+ * list, the merge queue, the runner slots. #EXP-2247 (supersedes #EXP-2214's
+ * four tabs): THREE tabs, Overview (Needs you, Running now, the finished runs
+ * under one filter bar with a Kind picker) · Merge queue (one caption per
+ * repository, the quiet ones folded) · Runners; the badge = the Needs you
+ * rows. Mirrors the TS reference `packages/domain-contract/src/ci-page.ts`;
+ * `CiPageTest` replays the fixture.
  */
 object CiPage {
 
@@ -13,18 +16,14 @@ object CiPage {
     object Copy {
         const val TITLE = "CI"
         /** copy.tabs / copy.phoneTabs, in [TAB_ORDER]. */
-        val TABS: Map<String, String> = linkedMapOf("train" to "Merge queue", "prs" to "Pull requests", "releases" to "Releases", "runners" to "Runners")
-        val PHONE_TABS: Map<String, String> = linkedMapOf("train" to "Queue", "prs" to "PRs", "releases" to "Releases", "runners" to "Runners")
-        val FILTERS: Map<String, String> = linkedMapOf("all" to "All runs", "running" to "Running", "failed" to "Failed", "mine" to "Mine")
-        /** copy.filterLabels (#EXP-2169). */
-        val FILTER_LABELS: Map<String, String> = linkedMapOf("status" to "Status", "repository" to "Repository", "source" to "Source")
+        val TABS: Map<String, String> = linkedMapOf("overview" to "Overview", "train" to "Merge queue", "runners" to "Runners")
+        val PHONE_TABS: Map<String, String> = linkedMapOf("overview" to "Overview", "train" to "Queue", "runners" to "Runners")
+        val FILTERS: Map<String, String> = linkedMapOf("all" to "Any status", "running" to "Running", "failed" to "Failed", "mine" to "Mine")
+        /** copy.filterLabels (#EXP-2169; #EXP-2247: + kind, no source). */
+        val FILTER_LABELS: Map<String, String> = linkedMapOf("kind" to "Kind", "status" to "Status", "repository" to "Repository")
         const val REPOSITORIES_ALL = "All repositories"
         const val SOURCES_ALL = "Every source"
         val SOURCES: Map<String, String> = linkedMapOf("exponential" to "Exponential", "github" to "GitHub Actions")
-        val COLUMNS: Map<String, String> = linkedMapOf(
-            "status" to "Status", "run" to "Run", "repository" to "Repository", "source" to "Source",
-            "ref" to "Branch", "trigger" to "Trigger", "duration" to "Duration", "started" to "Started",
-        )
         const val PULL_REQUEST = "Pull request #{number}"
         val TRIGGERS: Map<String, String> = linkedMapOf(
             "push" to "Push",
@@ -42,10 +41,7 @@ object CiPage {
         const val EMPTY_RUNS = "No runs yet"
         const val EMPTY_FILTERED = "No runs match"
         const val EMPTY_TRAIN = "Nothing in the merge queue"
-        const val EMPTY_PRS = "No pull request runs yet"
-        const val EMPTY_RELEASES = "No release runs yet"
         const val EMPTY_RUNNERS = "No runners"
-        const val IN_PROGRESS = "In progress"
         const val TODAY = "Today"
         const val YESTERDAY = "Yesterday"
         val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -54,14 +50,21 @@ object CiPage {
         const val BATCH_ONE = "Testing {number}"
         const val RUNNER_CHIP = "{online} of {total} runners"
         const val WAITING_FOR_RUNNER = "waiting for a runner"
-        /** copy.prs: the Pull requests tab's sections. */
-        val PRS: Map<String, String> = linkedMapOf("open" to "Open", "branches" to "Branches", "closed" to "Merged or closed")
         /** copy.kinds: what a run is for (the run page's Badge). */
         val KINDS: Map<String, String> = linkedMapOf("train" to "Merge queue", "pull_request" to "Pull request", "release" to "Release", "branch" to "Branch")
+        /** copy.kindFilters (#EXP-2247): the overview's Kind picker, in [KIND_FILTERS]. */
+        val KIND_FILTERS: Map<String, String> = linkedMapOf(
+            "all" to "All kinds", "pull_request" to "Pull requests", "train" to "Merge queue", "release" to "Releases", "branch" to "Branches",
+        )
+        /** copy.kindWords (#EXP-2247): a run row's kind in its subtitle (a branch run's own ref). */
+        val KIND_WORDS: Map<String, String> = linkedMapOf("train" to "merge queue", "pull_request" to "pull request", "release" to "release")
+        const val NEEDS_YOU = "Needs you"
+        const val RUNNING_NOW = "Running now"
+        /** A finished merge queue run's title (#EXP-2247). */
+        const val QUEUE_RUN = "Merge queue: {numbers}"
 
         /** copy.queue: the Merge queue tab and the run page's What happened. */
         object Queue {
-            const val TESTING = "Testing now"
             const val BASE = "{base} @ {sha}"
             const val RERUN = "re-run"
             const val SPLIT = "split: {count} more to test"
@@ -69,7 +72,6 @@ object CiPage {
             const val RUNNING_FOR = "Running for {duration}"
             const val LEFT = "about {n} min left"
             const val ALMOST_DONE = "almost done"
-            const val BATCH = "In this batch"
             const val OPEN_RUN = "Open run"
             const val UP_NEXT = "Up next"
             const val POSITION = "{ordinal} in line"
@@ -81,16 +83,17 @@ object CiPage {
             const val TRIES = "{n} of {max} tries"
             const val LANDED = "Landed"
             const val LANDED_WITH = "with {numbers}"
-            const val MERGED_NOW = "Merge now · untested"
+            const val MERGED_NOW = "Merged untested"
             const val OPEN_LOG = "Open log"
             const val RESUME = "Resume"
             const val MORE = "More"
             const val INTO = "into {base}"
             const val WHAT_HAPPENED = "What happened"
+            const val LANDED_TODAY = "{n} landed today"
+            const val TYPICAL_RUN = "typical run {duration}"
+            const val QUIET = "Nothing queued"
+            const val QUIET_TITLE = "Quiet"
             val MENU: Map<String, String> = linkedMapOf("mergeNow" to "Merge now", "hold" to "Hold")
-            val STATS: Map<String, String> = linkedMapOf(
-                "inQueue" to "In the queue", "landedToday" to "Landed today", "sentBackToday" to "Sent back today", "typicalRun" to "Typical run",
-            )
             val WAITS: Map<String, String> = linkedMapOf(
                 "checks" to "Checks running", "session" to "Session working", "approval" to "Needs approval", "stack" to "Waiting for its base",
                 "draft" to "Draft", "failing" to "Checks failing", "conflict" to "Conflict",
@@ -107,8 +110,11 @@ object CiPage {
         }
     }
 
-    /** The tab order (#EXP-2214: the merge queue opens first). */
-    val TAB_ORDER = listOf("train", "prs", "releases", "runners")
+    /** The tab order (#EXP-2247: the overview opens first). */
+    val TAB_ORDER = listOf("overview", "train", "runners")
+
+    /** #EXP-2247: the overview's Kind picker (`all` = every kind). */
+    val KIND_FILTERS = listOf("all", "pull_request", "train", "release", "branch")
 
     /** ci-page.json `testIds`. */
     object TestIds {
@@ -117,7 +123,6 @@ object CiPage {
         const val FILTERS = "ci-filters"
         const val STATUS_FILTER = "ci-filter-status"
         const val REPO_FILTER = "ci-filter-repo"
-        const val SOURCE_FILTER = "ci-filter-source"
         const val RUNS = "ci-runs"
         const val RUN_ROW = "ci-run-row"
         const val RUNNERS = "ci-runners"
@@ -125,12 +130,15 @@ object CiPage {
         const val RUNNER_CHIP = "ci-runner-chip"
         const val QUEUE = "ci-queue"
         const val QUEUE_REPO = "ci-queue-repo"
-        const val QUEUE_STATS = "ci-queue-stats"
         const val QUEUE_NOW = "ci-queue-now"
         const val QUEUE_ROW = "ci-queue-row"
-        const val PRS = "ci-prs"
-        const val PR_ROW = "ci-pr-row"
-        const val RELEASES = "ci-releases"
+        const val OVERVIEW = "ci-overview"
+        const val NEEDS = "ci-needs"
+        const val NEEDS_ROW = "ci-needs-row"
+        const val RUNNING = "ci-running"
+        const val LIVE_ROW = "ci-live-row"
+        const val KIND_FILTER = "ci-filter-kind"
+        const val QUEUE_QUIET = "ci-queue-quiet"
     }
 
     /** ci-page.json `statusTones`: THE status table (running = the only
@@ -146,8 +154,6 @@ object CiPage {
     /** ci-page.json `limits`. */
     const val LIMIT_RUNS = 100
     const val RUNNER_ONLINE_MS = 120_000L
-    const val LIMIT_SUBJECTS = 50
-    const val LIMIT_SUBJECT_RUNS = 10
     const val LIMIT_HISTORY = 10
     const val HISTORY_HOURS = 48
     const val ETA_SAMPLES = 3
@@ -287,7 +293,8 @@ object CiPage {
         val statusLabel: String,
         val glyph: PrChecks.Glyph,
         val tone: String,
-        /** A tag run's tag, else the commit / PR line, else the merge queue batch, else the pipeline. */
+        /** A tag run's tag, else the commit / PR line, else the merge queue
+         *  batch (#EXP-2247: finished, `Merge queue: #a, #b`), else the pipeline. */
         val title: String,
         /** `name #n`. */
         val workflow: String,
@@ -304,12 +311,18 @@ object CiPage {
         /** When it started, else when it was queued. */
         val at: String,
         val author: User?,
+        /** #EXP-2247: what it is for ([runKind]). */
+        val kind: String,
+        /** Its pull request's `#n`, else null. */
+        val identifier: String?,
+        /** Wide: `#n · repo · kind · workflow`. */
         val subtitle: String,
+        /** Phones: `#n · repo · duration` (else copy.waitingForRunner); no trailing text. */
         val phoneSubtitle: String,
-        val phoneMeta: String,
     )
 
-    data class RunGroup(val id: String, val title: String, val count: Int?, val rows: List<RunListRow>)
+    /** [id] = the local day `yyyy-mm-dd`. */
+    data class RunGroup(val id: String, val title: String, val rows: List<RunListRow>)
 
     data class RunnerChip(val label: String, val online: Boolean)
 
@@ -325,33 +338,48 @@ object CiPage {
         val offlineSince: String?,
     )
 
-    /** A pill: text + tone (`neutral` | `info` | `success` | `danger`). */
-    data class Pill(val text: String, val tone: String)
-
-    /** One subject of the Pull requests tab: a PR (its runs) or a branch. */
-    data class SubjectRow(
-        /** The PR's id, else `branch.<repositoryId>.<ref>`. */
+    /** #EXP-2247: one Needs you row, a thing waiting on the viewer with its one action. */
+    data class NeedsRow(
+        /** `pr.<id>` | `run.<id>`. */
         val id: String,
         val pullRequestId: String?,
-        val identifier: String?,
+        /** The run a press opens; null = the press opens the PR. */
+        val runId: String?,
         val title: String,
-        val status: CiRun.RunStatus,
-        val glyph: PrChecks.Glyph,
-        val tone: String,
+        /** Wide: `#n · repo · what happened`. */
         val subtitle: String,
+        /** Phones: `#n · what happened`. */
         val phoneSubtitle: String,
-        val meta: String,
-        val pill: Pill?,
-        val runId: String,
-        val runs: List<RunListRow>,
+        val glyph: String,
+        /** neutral | info | success | danger | warning. */
+        val tone: String,
+        /** `open-log` | `resume` | null. */
+        val action: String?,
+        val jobId: String?,
+        val url: String?,
+        /** When it happened (the order). */
+        val at: String,
     )
 
-    /** [id] = open | branches | closed. */
-    data class SubjectGroup(val id: String, val title: String, val open: Boolean, val count: Int, val rows: List<SubjectRow>)
+    /** #EXP-2247: one Running now row: a live merge queue run, or a live run of any other kind. */
+    data class LiveRow(
+        /** `train.<id>` | `run.<id>`. */
+        val id: String,
+        val title: String,
+        val subtitle: String,
+        val phoneSubtitle: String,
+        val glyph: PrChecks.Glyph,
+        val tone: String,
+        /** Wide trailing: the ETA, else the elapsed time (a train), the duration, else copy.waitingForRunner. */
+        val meta: String,
+        /** 0–99 against the typical run (a train with history), else null. */
+        val progress: Int?,
+        val runId: String?,
+    )
 
     data class QueueMember(val pullRequestId: String, val identifier: String, val title: String, val author: User?)
 
-    /** The run testing now (one Card). */
+    /** The run testing now. */
     data class QueueNow(
         val trainId: String,
         val title: String,
@@ -369,12 +397,12 @@ object CiPage {
         val pullRequestId: String,
         val identifier: String,
         val title: String,
-        val subtitle: String?,
+        /** #EXP-2247: `#n · what` (no pills). */
+        val subtitle: String,
         /** An icon name (`ci-queued`, `zap`, `pr-conflict` …). */
         val glyph: String,
-        /** neutral | success | danger | warning. */
+        /** neutral | info | success | danger | warning. */
         val tone: String,
-        val badge: Pill?,
         val at: String?,
         /** `open-log` | `resume` | null. */
         val action: String?,
@@ -385,13 +413,18 @@ object CiPage {
         val menu: Boolean,
     )
 
-    data class QueueStats(val inQueue: Int, val landedToday: Int, val sentBackToday: Int, val typicalRun: String?)
-
     data class QueueRepo(
         val repositoryId: String,
         val title: String,
+        /** #EXP-2247: `into main · 2 landed today · typical run 7m 0s`. */
         val caption: String,
-        val stats: QueueStats,
+        /** Phones: `main · 2 landed today`. */
+        val phoneCaption: String,
+        /** The PRs testing + up next (the tab's count). */
+        val inQueue: Int,
+        /** Nothing testing, up next, not ready or sent back: folded into Quiet. */
+        val quiet: Boolean,
+        val quietCaption: String,
         val testing: List<QueueNow>,
         val upNext: List<QueueRow>,
         val waiting: List<QueueRow>,
@@ -401,11 +434,11 @@ object CiPage {
 
     data class Eta(val eta: String, val progress: Int)
 
-    data class TabCounts(val train: Int, val prs: Int, val releases: Int, val runners: Int) {
+    /** #EXP-2247 tab counts: the Needs you rows, the queue's PRs, the runners. */
+    data class TabCounts(val overview: Int, val train: Int, val runners: Int) {
         fun of(tab: String): Int = when (tab) {
+            "overview" -> overview
             "train" -> train
-            "prs" -> prs
-            "releases" -> releases
             else -> runners
         }
     }
@@ -497,6 +530,16 @@ object CiPage {
         return Copy.BATCH_TITLE.replace("{numbers}", numbered(members))
     }
 
+    /** #EXP-2247: a finished merge queue run's title, `Merge queue: #a, #b`
+     *  over its train's PRs; null for an unknown train. */
+    private fun queueRunTitle(run: Run, pullRequests: List<Pr>, trains: List<Train>): String? {
+        val train = run.mergeTrainId?.let { id -> trains.firstOrNull { it.id == id } } ?: return null
+        val numbers = train.units.flatten().mapNotNull { id -> pullRequests.firstOrNull { it.id == id }?.number }
+        return if (numbers.isNotEmpty()) Copy.QUEUE_RUN.replace("{numbers}", numbered(numbers)) else null
+    }
+
+    private fun isLive(status: CiRun.RunStatus) = status == CiRun.RunStatus.Running || status == CiRun.RunStatus.Queued
+
     /** One row of the list (both form factors' strings). */
     fun runRow(run: Run, input: Input): RunListRow {
         val at = msOf(input.now) ?: 0L
@@ -512,15 +555,22 @@ object CiPage {
         val pr = run.pullRequestId?.let { id -> input.pullRequests.firstOrNull { it.id == id } }
         val duration = started?.let { PrChecks.formatDuration((msOf(run.completedAt) ?: at) - it) }
         val (glyph, tone) = STATUS_TONES.getValue(status)
+        val kind = runKind(run, input.repos)
+        val live = isLive(status)
+        val identifier = pr?.let { "#${it.number}" }
+        val kindWord = if (kind == "branch") ref else Copy.KIND_WORDS.getValue(kind)
         return RunListRow(
             id = run.id,
             status = status,
             statusLabel = CiRun.Copy.STATUS.getValue(status),
             glyph = glyph,
             tone = tone,
-            // #EXP-2214: a tag run reads as its tag.
+            // #EXP-2214: a tag run reads as its tag; #EXP-2247: a FINISHED
+            // merge queue run reads `Merge queue: #a, #b`.
             title = (if (run.trigger == "tag" && !run.ref.isNullOrEmpty()) run.ref else null)
-                ?: run.title ?: batchTitle(run, input.pullRequests, input.trains) ?: pr?.title ?: run.name,
+                ?: run.title
+                ?: (if (live) batchTitle(run, input.pullRequests, input.trains) else queueRunTitle(run, input.pullRequests, input.trains))
+                ?: pr?.title ?: run.name,
             workflow = workflow,
             repositoryId = run.repositoryId,
             repository = repository,
@@ -534,9 +584,10 @@ object CiPage {
             duration = duration,
             at = run.startedAt ?: run.createdAt,
             author = run.createdByUserId?.let { id -> input.users.firstOrNull { it.id == id } },
-            subtitle = listOf(workflow, repo, ref, sha, trigger).joinToString(" · "),
-            phoneSubtitle = listOf(repo, ref, workflow).joinToString(" · "),
-            phoneMeta = duration ?: Copy.QUEUED,
+            kind = kind,
+            identifier = identifier,
+            subtitle = listOfNotNull(identifier, repo, kindWord, workflow).joinToString(" · "),
+            phoneSubtitle = listOfNotNull(identifier, repo, duration ?: Copy.WAITING_FOR_RUNNER).joinToString(" · "),
         )
     }
 
@@ -549,7 +600,7 @@ object CiPage {
             val source = source(run.provider)
             if (filter.repositoryId != null && run.repositoryId != filter.repositoryId) continue
             if (filter.source != null && source != filter.source) continue
-            if (filter.status == "running" && status != CiRun.RunStatus.Running && status != CiRun.RunStatus.Queued) continue
+            if (filter.status == "running" && !isLive(status)) continue
             if (filter.status == "failed" && status != CiRun.RunStatus.Failed) continue
             if (filter.status == "mine" && !isMine(run, input.viewerId, input.pullRequests, input.sessions)) continue
             rows += runRow(run, input)
@@ -574,23 +625,18 @@ object CiPage {
         return if (y == today.take(4)) label else "$label $y"
     }
 
-    private fun live(row: RunListRow) = row.status == CiRun.RunStatus.Running || row.status == CiRun.RunStatus.Queued
-
-    /** Run sections: In progress (with a count), then one per local day,
-     *  newest first (#EXP-2214: the Releases tab = [kinds] `release`). */
+    /** #EXP-2247: the overview's history: the FINISHED runs of the filter
+     *  (the live ones are Running now), one section per local day, newest first. */
     fun runGroups(input: Input, filter: RunFilter, kinds: List<String>? = null): List<RunGroup> {
-        val rows = runList(input, filter, kinds)
-        val liveRows = rows.filter(::live)
         val groups = ArrayList<RunGroup>()
-        if (liveRows.isNotEmpty()) groups += RunGroup("in-progress", Copy.IN_PROGRESS, liveRows.size, liveRows)
-        for (row in rows) {
-            if (live(row)) continue
+        for (row in runList(input, filter, kinds)) {
+            if (isLive(row.status)) continue
             val day = localDay(msOf(row.at) ?: 0L, input.utcOffsetMinutes)
             val last = groups.lastOrNull()
             if (last != null && last.id == day) {
                 groups[groups.size - 1] = last.copy(rows = last.rows + row)
             } else {
-                groups += RunGroup(day, dayTitle(day, input.now, input.utcOffsetMinutes), null, listOf(row))
+                groups += RunGroup(day, dayTitle(day, input.now, input.utcOffsetMinutes), listOf(row))
             }
         }
         return groups
@@ -619,117 +665,159 @@ object CiPage {
         )
     }
 
-    /** nav-badges.json destination `ci`: the viewer's newest run per
-     *  (repository, pipeline, ref): failed = attention, else live = muted. */
-    fun badge(input: Input): NavBadges.Badge {
-        val seen = HashSet<String>()
-        var failed = 0
-        var live = 0
-        for (run in newestFirst(input.runs)) {
-            if (!isMine(run, input.viewerId, input.pullRequests, input.sessions)) continue
-            if (!seen.add("${run.repositoryId}\u0000${run.name}\u0000${run.ref.orEmpty()}")) continue
-            when (statusOf(run, input.jobs)) {
-                CiRun.RunStatus.Failed -> failed++
-                CiRun.RunStatus.Running, CiRun.RunStatus.Queued -> live++
-                else -> Unit
-            }
-        }
-        return if (failed > 0) NavBadges.Badge(failed, NavBadges.Tone.Attention) else NavBadges.Badge(live, NavBadges.Tone.Muted)
-    }
-
-    // ── #EXP-2214 PULL REQUESTS TAB ─────────────────────────────────────
+    // ── #EXP-2247 OVERVIEW: NEEDS YOU + RUNNING NOW ─────────────────────
 
     private val STATUS_RANK = listOf(
         CiRun.RunStatus.Failed, CiRun.RunStatus.Running, CiRun.RunStatus.Queued, CiRun.RunStatus.Passed, CiRun.RunStatus.Cancelled,
     )
 
-    /** A PR's merge queue state as a pill (merge-train.json copy.pill). */
-    fun mergePill(pr: Pr): Pill? {
-        val pill = MergeTrain.Copy.Pill
-        val waits = Copy.Queue.WAITS
-        return when (pr.mergeState) {
-            "testing" -> Pill(pill.TESTING, "info")
-            "queued" -> {
-                val position = pr.mergePosition
-                Pill(if (position != null && position != 0) pill.QUEUED_AT.replace("{position}", MergeTrain.ordinal(position)) else pill.QUEUED, "neutral")
+    private val FAILING_CONCLUSIONS = DomainContract.prChecksFailingConclusions.toSet()
+
+    /** A run's red checks (its failing jobs, in job order). */
+    private fun failedJobs(run: Run, jobs: List<Job>): List<Job> = jobs.filter {
+        it.runId == run.id && it.status == DomainContract.prCheckStatusCompleted && it.conclusion != null && it.conclusion in FAILING_CONCLUSIONS
+    }
+
+    private fun line(parts: List<String?>) = parts.filter { !it.isNullOrEmpty() }.joinToString(" · ")
+
+    /** NEEDS YOU (`needsCases`): what waits on the viewer, newest first (ties
+     *  by id): per OPEN (or draft) PR of the viewer's, not in the queue, the
+     *  first that applies: a conflict, held by the limits (Resume), failing
+     *  in the queue (its latest failing event) else its checks red; then per
+     *  RELEASE pipeline whose newest run failed (the TS reference's
+     *  `ciNeedsYou` doc comment is the rule). */
+    fun needsYou(input: Input): List<NeedsRow> {
+        val copy = Copy.Queue
+        val rows = ArrayList<NeedsRow>()
+        fun short(id: String) = repoName(input.repos, id).substringAfterLast('/')
+        fun failedIn(checks: List<String>) = copy.FAILED_IN.replace("{checks}", shortList(checks, 2))
+        val runs = newestFirst(input.runs)
+        for (pr in input.pullRequests) {
+            if (pr.state != "open" && pr.state != "draft") continue
+            if (pr.mergeState == "queued" || pr.mergeState == "testing") continue
+            val root = pr.rootSessionId
+            val mine = root != null && input.sessions.any { it.id == root && it.userId == input.viewerId }
+            if (!mine) continue
+            val ident = "#${pr.number}"
+            val repo = short(pr.repositoryId)
+            val events = input.trainEvents
+                .filter { it.pullRequestId == pr.id }
+                .sortedWith { a, b ->
+                    val d = eventMs(b).compareTo(eventMs(a))
+                    if (d != 0) d else if (a.id < b.id) -1 else 1
+                }
+            fun push(what: String, runId: String?, glyph: String, tone: String, action: String?, jobId: String?, url: String?, at: String) {
+                rows += NeedsRow(
+                    id = "pr.${pr.id}", pullRequestId = pr.id, runId = runId, title = pr.title,
+                    subtitle = line(listOf(ident, repo, what)), phoneSubtitle = line(listOf(ident, what)),
+                    glyph = glyph, tone = tone, action = action, jobId = jobId, url = url, at = at,
+                )
             }
-            "merged" -> Pill(pill.MERGED, "success")
-            "conflict" -> Pill(pill.CONFLICT, "danger")
-            "failing" -> Pill(pill.FAILING, "danger")
-            "held" -> Pill(pill.ON_HOLD, "neutral")
-            "draft" -> Pill(pill.DRAFT, "neutral")
-            "checks" -> Pill(
-                pr.mergeWait?.let { waits[it] } ?: pill.CHECKS_RUNNING,
-                when {
-                    pr.mergeWait == "failing" -> "danger"
-                    (pr.mergeWait ?: "checks") == "checks" -> "info"
-                    else -> "neutral"
-                },
+            if (pr.mergeState == "conflict") {
+                val event = events.firstOrNull { it.kind == "conflict" }
+                val what = if (event != null && event.files.isNotEmpty()) copy.CONFLICT_IN.replace("{files}", shortList(event.files.map(::fileName), 2)) else copy.WAITS.getValue("conflict")
+                push(what, null, "pr-conflict", "danger", null, null, null, event?.createdAt ?: "")
+                continue
+            }
+            if (pr.mergeState == "held" && pr.mergeHold != null && pr.mergeHold != "person") {
+                val event = events.firstOrNull { it.kind == "held" }
+                push(copy.HOLDS[pr.mergeHold] ?: copy.HOLDS.getValue("person"), null, "pr-hold", "warning", "resume", null, null, event?.createdAt ?: "")
+                continue
+            }
+            if (pr.mergeState == "failing") {
+                val event = events.firstOrNull { it.kind == "failing" }
+                if (event != null) {
+                    val job = event.ciJobId?.let { id -> input.jobs.firstOrNull { it.id == id } }
+                    val log = if (job != null || !event.jobUrl.isNullOrEmpty()) "open-log" else null
+                    push(
+                        if (event.checks.isNotEmpty()) failedIn(event.checks) else copy.WAITS.getValue("failing"),
+                        job?.runId, "ci-failed", "danger", log, job?.id, if (log != null && job == null) event.jobUrl else null, event.createdAt,
+                    )
+                    continue
+                }
+            }
+            val newestPerName = LinkedHashMap<String, Run>()
+            for (run in runs) if (run.pullRequestId == pr.id) newestPerName.putIfAbsent(run.name, run)
+            val red = newestPerName.values.firstOrNull { statusOf(it, input.jobs) == CiRun.RunStatus.Failed } ?: continue
+            val jobs = failedJobs(red, input.jobs)
+            push(
+                if (jobs.isNotEmpty()) failedIn(jobs.map { it.check }) else CiRun.Copy.STATUS.getValue(CiRun.RunStatus.Failed),
+                red.id, "ci-failed", "danger", if (jobs.isNotEmpty()) "open-log" else null, jobs.firstOrNull()?.id, null,
+                red.completedAt ?: red.startedAt ?: red.createdAt,
             )
-            else -> null
+        }
+        val seen = HashSet<String>()
+        for (run in runs) {
+            if (runKind(run, input.repos) != "release") continue
+            if (!seen.add("${run.repositoryId}\u0000${run.name}")) continue
+            if (statusOf(run, input.jobs) != CiRun.RunStatus.Failed) continue
+            val jobs = failedJobs(run, input.jobs)
+            val what = if (jobs.isNotEmpty()) failedIn(jobs.map { it.check }) else CiRun.Copy.STATUS.getValue(CiRun.RunStatus.Failed)
+            val repo = short(run.repositoryId)
+            rows += NeedsRow(
+                id = "run.${run.id}",
+                pullRequestId = null,
+                runId = run.id,
+                title = (if (run.trigger == "tag" && !run.ref.isNullOrEmpty()) run.ref else null) ?: run.title ?: run.name,
+                subtitle = line(listOf(repo, Copy.KIND_WORDS.getValue("release"), what)),
+                phoneSubtitle = line(listOf(repo, what)),
+                glyph = "ci-failed",
+                tone = "danger",
+                action = if (jobs.isNotEmpty()) "open-log" else null,
+                jobId = jobs.firstOrNull()?.id,
+                url = null,
+                at = run.completedAt ?: run.startedAt ?: run.createdAt,
+            )
+        }
+        return rows.sortedWith { a, b ->
+            val d = (msOf(b.at) ?: 0L).compareTo(msOf(a.at) ?: 0L)
+            if (d != 0) d else a.id.compareTo(b.id)
         }
     }
 
-    private class Subject(val pr: Pr?, val ref: String?, val repositoryId: String, val runs: MutableList<Run> = ArrayList())
+    /** nav-badges.json destination `ci` (#EXP-2247): the Needs you rows,
+     *  `attention`; none = no badge (live runs never badge). */
+    fun badge(input: Input): NavBadges.Badge = NavBadges.Badge(needsYou(input).size, NavBadges.Tone.Attention)
 
-    /** THE PULL REQUESTS TAB (`prGroupsCases`): pull request runs grouped by
-     *  PR, branch runs by (repository, ref); a subject's status rolls up the
-     *  newest run of each pipeline name (failed, running, queued, passed,
-     *  cancelled: the first present wins; the newest run with it decides the
-     *  row). Open, Branches, Merged or closed (folded); each at most
-     *  [LIMIT_SUBJECTS]; empty sections are left out. The filter applies to
-     *  the SUBJECT. */
-    fun prGroups(input: Input, filter: RunFilter): List<SubjectGroup> {
-        val subjects = LinkedHashMap<String, Subject>()
-        for (run in newestFirst(input.runs)) {
-            val kind = runKind(run, input.repos)
-            if (kind != "pull_request" && kind != "branch") continue
-            if (filter.repositoryId != null && run.repositoryId != filter.repositoryId) continue
-            val pr = run.pullRequestId?.let { id -> input.pullRequests.firstOrNull { it.id == id } }
-            val key = run.pullRequestId ?: "branch.${run.repositoryId}.${run.ref.orEmpty()}"
-            subjects.getOrPut(key) { Subject(pr, run.ref, run.repositoryId) }.runs += run
-        }
-        val groups = linkedMapOf<String, MutableList<SubjectRow>>("open" to ArrayList(), "branches" to ArrayList(), "closed" to ArrayList())
-        for ((key, subject) in subjects) {
-            val newestPerName = LinkedHashMap<String, Run>()
-            for (run in subject.runs) newestPerName.putIfAbsent(run.name, run)
-            val latest = newestPerName.values.map { it to statusOf(it, input.jobs) }
-            val status = STATUS_RANK.firstOrNull { s -> latest.any { it.second == s } } ?: CiRun.RunStatus.Queued
-            val deciding = latest.first { it.second == status }.first
-            if (filter.status == "running" && status != CiRun.RunStatus.Running && status != CiRun.RunStatus.Queued) continue
-            if (filter.status == "failed" && status != CiRun.RunStatus.Failed) continue
-            if (filter.status == "mine" && subject.runs.none { isMine(it, input.viewerId, input.pullRequests, input.sessions) }) continue
-            val row = runRow(deciding, input)
-            val prId = subject.runs.first().pullRequestId
-            val branch = prId == null
-            val group = when {
-                branch -> "branches"
-                subject.pr != null && (subject.pr.state == "merged" || subject.pr.state == "closed") -> "closed"
-                else -> "open"
+    /** RUNNING NOW (`runningCases`): the live merge queue runs ([queue]'s
+     *  Testing, per repository by name, oldest first), then the running and
+     *  queued runs that are not the queue's, newest first. [repositoryId]
+     *  limits both. */
+    fun runningNow(input: Input, repositoryId: String? = null): List<LiveRow> {
+        val rows = ArrayList<LiveRow>()
+        for (repo in queue(input)) {
+            if (repositoryId != null && repo.repositoryId != repositoryId) continue
+            val name = repo.title.substringAfterLast('/')
+            for (now in repo.testing) {
+                val (glyph, tone) = STATUS_TONES.getValue(now.status)
+                rows += LiveRow(
+                    id = "train.${now.trainId}",
+                    title = now.title,
+                    subtitle = listOf(name, Copy.KIND_WORDS.getValue("train"), now.subtitle).joinToString(" · "),
+                    phoneSubtitle = listOf(name, now.eta ?: now.elapsed).joinToString(" · "),
+                    glyph = glyph,
+                    tone = tone,
+                    meta = now.eta ?: now.elapsed,
+                    progress = now.progress,
+                    runId = now.runId,
+                )
             }
-            val rows = groups.getValue(group)
-            if (rows.size >= LIMIT_SUBJECTS) continue
-            val (glyph, tone) = STATUS_TONES.getValue(status)
-            rows += SubjectRow(
-                id = key,
-                pullRequestId = subject.pr?.id ?: prId,
-                identifier = subject.pr?.let { "#${it.number}" },
-                title = subject.pr?.title ?: if (branch) subject.ref ?: RepoCi.Copy.Runs.NO_REF else row.title,
-                status = status,
-                glyph = glyph,
-                tone = tone,
-                subtitle = listOf(row.repo, row.ref, row.workflow).joinToString(" · "),
-                phoneSubtitle = listOf(row.repo, row.workflow).joinToString(" · "),
-                meta = row.phoneMeta,
-                pill = subject.pr?.let(::mergePill),
-                runId = deciding.id,
-                runs = subject.runs.take(LIMIT_SUBJECT_RUNS).map { runRow(it, input) },
+        }
+        val live = RunFilter("running", repositoryId, null)
+        for (row in runList(input, live, listOf("pull_request", "release", "branch"))) {
+            rows += LiveRow(
+                id = "run.${row.id}",
+                title = row.title,
+                subtitle = row.subtitle,
+                phoneSubtitle = row.phoneSubtitle,
+                glyph = row.glyph,
+                tone = row.tone,
+                meta = row.duration ?: Copy.WAITING_FOR_RUNNER,
+                progress = null,
+                runId = row.id,
             )
         }
-        return listOf("open" to true, "branches" to true, "closed" to false).mapNotNull { (id, open) ->
-            val rows = groups.getValue(id)
-            if (rows.isEmpty()) null else SubjectGroup(id, Copy.PRS.getValue(id), open, rows.size, rows)
-        }
+        return rows
     }
 
     // ── #EXP-2214 MERGE QUEUE TAB ───────────────────────────────────────
@@ -793,14 +881,14 @@ object CiPage {
 
     private fun eventMs(e: TrainEvent) = msOf(e.createdAt) ?: 0L
 
-    /** THE MERGE QUEUE TAB (`queueCases`), per repository by name: Testing
-     *  now, Up next, Not ready yet, Sent back, Landed and the stats (the TS
-     *  reference's `ciQueue` doc comment is the rule). */
+    /** THE MERGE QUEUE TAB (`queueCases`), per repository by name: Testing,
+     *  Up next, Not ready yet, Sent back, Landed, the caption and the quiet
+     *  fold (the TS reference's `ciQueue` doc comment is the rule). */
     fun queue(input: Input): List<QueueRepo> {
         val copy = Copy.Queue
         val now = msOf(input.now) ?: 0L
         val since = now - HISTORY_HOURS * 3_600_000L
-        val today = localDay(now, input.utcOffsetMinutes)
+        val todayKey = localDay(now, input.utcOffsetMinutes)
         fun prOf(id: String) = input.pullRequests.firstOrNull { it.id == id }
         val repoIds = LinkedHashSet<String>()
         for (t in input.trains) if (t.state in LIVE_TRAIN && t.finishedAt.isNullOrEmpty()) repoIds += t.repositoryId
@@ -848,19 +936,20 @@ object CiPage {
                 .sortedWith(compareBy<Pr> { it.mergePosition ?: Int.MAX_VALUE }.thenBy { it.number })
                 .map { pr ->
                     val position = pr.mergePosition
+                    val what = when {
+                        pr.mergeNow -> copy.MERGE_NOW
+                        position != null && position != 0 -> copy.POSITION.replace("{ordinal}", MergeTrain.ordinal(position))
+                        else -> null
+                    }
                     QueueRow(
                         id = pr.id,
                         pullRequestId = pr.id,
                         identifier = "#${pr.number}",
                         title = pr.title,
-                        subtitle = when {
-                            pr.mergeNow -> copy.MERGE_NOW
-                            position != null && position != 0 -> copy.POSITION.replace("{ordinal}", MergeTrain.ordinal(position))
-                            else -> null
-                        },
+                        subtitle = listOfNotNull("#${pr.number}", what).joinToString(" · "),
                         glyph = if (pr.mergeNow) "zap" else "ci-queued",
                         tone = if (pr.mergeNow) "warning" else "neutral",
-                        badge = null, at = null, action = null, runId = null, jobId = null, url = null,
+                        at = null, action = null, runId = null, jobId = null, url = null,
                         menu = true,
                     )
                 }
@@ -883,10 +972,14 @@ object CiPage {
                         pullRequestId = pr.id,
                         identifier = "#${pr.number}",
                         title = pr.title,
-                        subtitle = null,
-                        glyph = if (held) "ci-skipped" else if (tone == "danger") "ci-failed" else "ci-queued",
-                        tone = if (tone == "info") "neutral" else tone,
-                        badge = Pill(text, tone),
+                        subtitle = "#${pr.number} · $text",
+                        glyph = when {
+                            held -> "pr-hold"
+                            tone == "danger" -> "ci-failed"
+                            tone == "info" -> "ci-running"
+                            else -> "ci-queued"
+                        },
+                        tone = if (held) "warning" else tone,
                         at = null,
                         action = if (held && pr.mergeHold != null && pr.mergeHold != "person") "resume" else null,
                         runId = null, jobId = null, url = null,
@@ -903,9 +996,9 @@ object CiPage {
                 val pr = prOf(e.pullRequestId) ?: return@mapNotNull null
                 val job = e.ciJobId?.let { id -> input.jobs.firstOrNull { it.id == id } }
                 val subtitle = if (e.kind == "failing") {
-                    "${copy.FAILED_IN.replace("{checks}", shortList(e.checks, 2))} · ${tries(e.attempt)}"
+                    "#${pr.number} · ${copy.FAILED_IN.replace("{checks}", shortList(e.checks, 2))} · ${tries(e.attempt)}"
                 } else {
-                    "${copy.CONFLICT_IN.replace("{files}", shortList(e.files.map(::fileName), 2))} · ${tries(e.attempt)}"
+                    "#${pr.number} · ${copy.CONFLICT_IN.replace("{files}", shortList(e.files.map(::fileName), 2))} · ${tries(e.attempt)}"
                 }
                 val action = if (e.kind == "failing" && (job != null || !e.jobUrl.isNullOrEmpty())) "open-log" else null
                 QueueRow(
@@ -916,7 +1009,6 @@ object CiPage {
                     subtitle = subtitle,
                     glyph = if (e.kind == "conflict") "pr-conflict" else "ci-failed",
                     tone = "danger",
-                    badge = null,
                     at = e.createdAt,
                     action = action,
                     runId = if (action == "open-log") job?.runId else null,
@@ -941,7 +1033,7 @@ object CiPage {
                     .mapNotNull { o -> prOf(o.pullRequestId)?.number }
                     .sorted()
                 val untested = train?.untested == true
-                val parts = ArrayList<String>()
+                val parts = arrayListOf("#${pr.number}")
                 if (untested) parts += copy.MERGED_NOW else if (others.isNotEmpty()) parts += copy.LANDED_WITH.replace("{numbers}", numbered(others))
                 if (sha != null) parts += sha
                 QueueRow(
@@ -949,29 +1041,30 @@ object CiPage {
                     pullRequestId = pr.id,
                     identifier = "#${pr.number}",
                     title = pr.title,
-                    subtitle = if (parts.isNotEmpty()) parts.joinToString(" · ") else null,
+                    subtitle = parts.joinToString(" · "),
                     glyph = if (untested) "zap" else "ci-passed",
                     tone = if (untested) "warning" else "success",
-                    badge = null, at = e.createdAt, action = null, runId = null, jobId = null, url = null,
+                    at = e.createdAt, action = null, runId = null, jobId = null, url = null,
                     menu = false,
                 )
             }
-            fun isToday(e: TrainEvent) = localDay(eventMs(e), input.utcOffsetMinutes) == today
+            fun isToday(e: TrainEvent) = localDay(eventMs(e), input.utcOffsetMinutes) == todayKey
             val base = if (testing.isNotEmpty()) {
                 liveTrains.first().base
             } else {
                 open.firstOrNull { it.mergeState == "queued" }?.base ?: events.firstOrNull()?.base ?: open.firstOrNull()?.base ?: "main"
             }
+            val landedToday = landedEvents.count(::isToday)
+            val today = if (landedToday > 0) copy.LANDED_TODAY.replace("{n}", landedToday.toString()) else null
+            val typicalRun = typical?.let { copy.TYPICAL_RUN.replace("{duration}", PrChecks.formatDuration(it)) }
             out += QueueRepo(
                 repositoryId = repositoryId,
                 title = repoName(input.repos, repositoryId),
-                caption = copy.INTO.replace("{base}", base),
-                stats = QueueStats(
-                    inQueue = testing.sumOf { it.members.size } + upNext.size,
-                    landedToday = landedEvents.count(::isToday),
-                    sentBackToday = events.count { (it.kind == "failing" || it.kind == "conflict") && isToday(it) },
-                    typicalRun = typical?.let(PrChecks::formatDuration),
-                ),
+                caption = listOfNotNull(copy.INTO.replace("{base}", base), today, typicalRun).joinToString(" · "),
+                phoneCaption = listOfNotNull(base, today).joinToString(" · "),
+                inQueue = testing.sumOf { it.members.size } + upNext.size,
+                quiet = testing.isEmpty() && upNext.isEmpty() && notReady.isEmpty() && sentBack.isEmpty(),
+                quietCaption = listOfNotNull(copy.QUIET, today).joinToString(" · "),
                 testing = testing,
                 upNext = upNext,
                 waiting = notReady,
@@ -1019,18 +1112,13 @@ object CiPage {
             }
         }
     }
-
-    /** #EXP-2214 tab counts (0 = none): the merge queue's PRs (testing + up
-     *  next), the Open pull requests, the release runs in progress, the runners. */
-    fun tabCounts(input: Input): TabCounts {
-        val all = RunFilter()
-        return TabCounts(
-            train = queue(input).sumOf { it.stats.inQueue },
-            prs = prGroups(input, all).firstOrNull { it.id == "open" }?.count ?: 0,
-            releases = runGroups(input, all, listOf("release")).firstOrNull { it.id == "in-progress" }?.count ?: 0,
-            runners = input.runners.size,
-        )
-    }
+    /** #EXP-2247 tab counts (0 = none): the Needs you rows, the merge
+     *  queue's PRs (testing + up next), the runners. */
+    fun tabCounts(input: Input): TabCounts = TabCounts(
+        overview = needsYou(input).size,
+        train = queue(input).sumOf { it.inQueue },
+        runners = input.runners.size,
+    )
 
     // ── #EXP-2214 THE RUN PAGE'S CONTEXT ────────────────────────────────
 

@@ -34,6 +34,11 @@ fn logged() -> Vec<(log::Level, String)> {
     std::mem::take(&mut *LOGGED.lock().unwrap())
 }
 
+fn start() -> u64 {
+    static START: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *START.get_or_init(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs())
+}
+
 #[derive(Clone)]
 struct FakeClock(Rc<Cell<u64>>);
 
@@ -42,8 +47,10 @@ impl Clock for FakeClock {
         Duration::from_secs(self.0.get())
     }
     fn unix(&self) -> u64 {
-        // 2026-11-16 17:45:16 UTC at 0.
-        1_794_851_116 + self.0.get()
+        // Now at 0: a stall event older than `crash_monitor::MAX_AGE`
+        // (14 days) is dropped unsent, so a fixed date fails the test two
+        // weeks after it (2026-11-30).
+        start() + self.0.get()
     }
 }
 
@@ -100,13 +107,12 @@ fn a_stall_is_a_file_and_an_event_without_the_logger_and_the_next_start_reports_
 
     // The next start: one log line naming the file, once.
     assert_eq!(observability::report_stalls(&crashes), 1);
-    assert_eq!(
-        logged(),
-        vec![(
-            log::Level::Warn,
-            format!("exponential-desktop@0.14.177 stalled at 2026-11-16 17:47:16 UTC (main thread 120 s): its thread stacks are in {}", file.display())
-        )]
-    );
+    let lines = logged();
+    assert_eq!(lines.len(), 1);
+    let (level, line) = &lines[0];
+    assert_eq!(*level, log::Level::Warn);
+    assert!(line.starts_with("exponential-desktop@0.14.177 stalled at "), "{line}");
+    assert!(line.ends_with(&format!(" UTC (main thread 120 s): its thread stacks are in {}", file.display())), "{line}");
     assert_eq!(observability::report_stalls(&crashes), 0);
     assert_eq!(logged(), vec![]);
 

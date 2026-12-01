@@ -35,10 +35,16 @@ export function sharedLiveQuery(key: string, query: QueryFn): SharedCollection {
   return collection
 }
 
+/** The shared live query for `key` if one is in use (never builds one). */
+export function peekSharedLiveQuery(key: string): SharedCollection | undefined {
+  const hit = shared.get(key)
+  return hit && hit.status !== `cleaned-up` ? hit : undefined
+}
+
 /** #EXP-2241: drop every shared live query (a sign-out, before its source
  *  collections are dropped: the next account builds its own). */
 export async function dropSharedLiveQueries(): Promise<void> {
   const all = [...shared.values()]
   shared.clear()
-  await Promise.allSettled(all.map((collection) => collection.cleanup()))
+  await Promise.allSettled(all.map((collection) => collection.cleanup({ dependents: true })))
 }

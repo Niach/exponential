@@ -231,14 +231,12 @@ export function DeviceSettingsBody({
     (query) =>
       open && rowId
         ? query.from({ d: deviceCollection }).where(({ d }) => eq(d.id, rowId))
-        : undefined,
-    [open, rowId]
+        : undefined
   )
   const row = (liveRows?.[0] as Device | undefined) ?? null
 
   const { data: teamRows } = useLiveQuery(
-    (query) => (open ? query.from({ t: teamCollection }) : undefined),
-    [open]
+    (query) => (open ? query.from({ t: teamCollection }) : undefined)
   )
   const teams = useMemo(
     () =>

@@ -6,6 +6,7 @@ import com.exponential.app.domain.AppLink
 import com.exponential.app.domain.ChatRowAction
 import com.exponential.app.domain.Chats
 import com.exponential.app.domain.InboxRoute
+import com.exponential.app.domain.IssueMove
 import com.exponential.app.domain.PlanPage
 import com.exponential.app.domain.SessionTree
 import com.exponential.app.domain.SettingsNav
@@ -98,7 +99,13 @@ class WebLinkResolver @Inject constructor(
                 val db = runCatching { dbHolder.database(account.id) }.getOrNull() ?: continue
                 val teams = runCatching { db.teamDao().observeAll().first() }.getOrNull().orEmpty()
                 if (teams.isNotEmpty()) teamsSynced = true
-                val team = teams.firstOrNull { it.slug == slug } ?: continue
+                val team = teams.firstOrNull { it.slug == slug }
+                if (team == null) {
+                    movedIssue(db, link, null)?.let { (issueId, teamId) ->
+                        return LinkResolution(true, found = true, webOnly = false, accountId = account.id, teamId = teamId, destination = LinkDestination.Issue(issueId))
+                    }
+                    continue
+                }
                 if (memberTeamId == null) {
                     memberAccountId = account.id
                     memberTeamId = team.id
@@ -106,7 +113,12 @@ class WebLinkResolver @Inject constructor(
                 if (isWebOnly(link)) {
                     return LinkResolution(true, found = true, webOnly = true, accountId = account.id, teamId = team.id)
                 }
+                // #EXP-2282: a session or plan link lands in the session's own synced team.
+                runCatching { sessionLinkTarget(db, team.id, link, account.userId) }.getOrNull()?.let { (teamId, destination) ->
+                    return LinkResolution(true, found = true, webOnly = false, accountId = account.id, teamId = teamId, destination = destination)
+                }
                 val destination = runCatching { linkDestination(db, team.id, link, account.userId) }.getOrNull()
+                    ?: movedIssue(db, link, team.id)?.let { (issueId, _) -> LinkDestination.Issue(issueId) }
                 if (destination != null) {
                     return LinkResolution(true, found = true, webOnly = false, accountId = account.id, teamId = team.id, destination = destination)
                 }
@@ -122,6 +134,24 @@ class WebLinkResolver @Inject constructor(
         }
         return LinkResolution(true, found = false, webOnly = false, accountId = memberAccountId, teamId = memberTeamId, destination = notFoundScreen)
     }
+
+    /** #EXP-2270 (issue-move.json OLD LINKS): the synced issue a move retired
+     *  the link's identifier for, with its team today. [teamId] = the link's
+     *  team, null when this account is not in it. */
+    private suspend fun movedIssue(
+        db: com.exponential.app.data.db.ExponentialDatabase,
+        link: AppLink,
+        teamId: String?,
+    ): Pair<String, String?>? = runCatching {
+        val (slug, identifier) = when (link) {
+            is AppLink.Issue -> link.teamSlug to link.identifier
+            is AppLink.IssueRef -> link.teamSlug to link.identifier
+            else -> return@runCatching null
+        }
+        val moves = db.issueEventDao().boardMoves()
+        val id = IssueMove.movedIssueId(slug, teamId, identifier, moves) ?: return@runCatching null
+        id to moves.firstOrNull { it.issueId == id }?.teamId
+    }.getOrNull()
 
     /** A page this client has no screen for: any `app` path but the apps list,
      *  a settings section with no phone page. */
@@ -181,6 +211,30 @@ class WebLinkResolver @Inject constructor(
             else -> db.ciRunDao().getById(ci.second)?.takeIf { it.teamId == teamId }?.let { LinkDestination.CiRun(it.id) }
         }
         is AppLink.External, AppLink.Ignore -> null
+    }
+
+    /** #EXP-2282 (app-link.json `sessionTeamCases`): a session or plan link's
+     *  landing team + screen; null = not a session link, or not found. */
+    private suspend fun sessionLinkTarget(
+        db: com.exponential.app.data.db.ExponentialDatabase,
+        linkTeamId: String,
+        link: AppLink,
+        userId: String?,
+    ): Pair<String, LinkDestination>? {
+        val sessionId = when (link) {
+            is AppLink.Session -> link.sessionId
+            is AppLink.Plan -> link.sessionId
+            else -> return null
+        }
+        val row = db.sessionDao().getById(sessionId) ?: return null
+        val synced = db.teamDao().observeAll().first().map { it.id }
+        val mine = !userId.isNullOrEmpty() && row.userId == userId
+        val teamId = com.exponential.app.domain.sessionLinkTeam(linkTeamId, com.exponential.app.domain.SessionLinkRow(row.teamId.ifEmpty { null }, mine), synced) ?: return null
+        val destination = when (link) {
+            is AppLink.Plan -> LinkDestination.Plan(row.rootId.ifEmpty { row.id }, link.messageId)
+            else -> LinkDestination.Conversation(row.id, row.isRoot, true)
+        }
+        return teamId to destination
     }
 
     private suspend fun conversation(

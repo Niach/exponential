@@ -168,8 +168,7 @@ function BoardCard({ board }: { board: Board }) {
     (query) =>
       query
         .from({ issues: issueCollection })
-        .where(({ issues }) => eq(issues.boardId, board.id)),
-    [board.id]
+        .where(({ issues }) => eq(issues.boardId, board.id))
   )
   const open = useMemo(
     () =>
@@ -231,8 +230,7 @@ function CommentCard({ comment }: { comment: Comment }) {
     (query) =>
       authorId
         ? query.from({ users: userCollection }).where(({ users }) => eq(users.id, authorId))
-        : undefined,
-    [authorId]
+        : undefined
   )
   const author = (userRows?.[0] ?? null) as User | null
   const name = displayUserName(author ?? undefined, authorId ?? undefined)
@@ -384,8 +382,7 @@ function MemberCard({ user }: { user: User }) {
             .where(({ members }) =>
               and(eq(members.teamId, teamId), eq(members.userId, user.id))
             )
-        : undefined,
-    [teamId, user.id]
+        : undefined
   )
   const member = (memberRows?.[0] ?? null) as TeamMember | null
   const name = displayUserName(user, user.id)

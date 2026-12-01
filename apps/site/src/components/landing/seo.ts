@@ -4,7 +4,6 @@
    og:type and the page's JSON-LD (StarlightPage `head`). */
 import type { StarlightPageProps } from "@astrojs/starlight/props"
 import { LINKS } from "./links.ts"
-import { PLANS } from "./plans.ts"
 
 export const SITE_ORIGIN = `https://exponential.at`
 export const SITE_NAME = `Exponential`
@@ -56,22 +55,21 @@ export const SOFTWARE_APPLICATION: JsonLd = {
   offers: { "@type": `Offer`, url: `${SITE_ORIGIN}/pricing/`, price: `0`, priceCurrency: `EUR`, availability: `https://schema.org/InStock` },
 }
 
-/* Offers derive from the plans; only plans with a numeric price qualify. */
+/* One free Offer: the cloud costs nothing. */
 export const PRICING_PRODUCT: JsonLd = {
   "@context": `https://schema.org`,
   "@type": `Product`,
-  name: `${SITE_NAME} plans`,
-  description: `Per-seat pricing for Exponential cloud. Free for teams of three; local AI agents on every tier.`,
+  name: `${SITE_NAME} Cloud`,
+  description: `Exponential cloud is free: unlimited members, 500 MB of storage per team, and coding agents on your own machines.`,
   url: `${SITE_ORIGIN}/pricing/`,
   image: [`${SITE_ORIGIN}/og/og-pricing.png`, `${SITE_ORIGIN}/icon-512.png`],
   brand: { "@type": `Brand`, name: SITE_NAME },
-  offers: PLANS.filter((plan) => plan.priceNumber !== undefined).map((plan) => ({
+  offers: {
     "@type": `Offer`,
-    name: plan.name,
-    price: String(plan.priceNumber),
+    name: `Free`,
+    price: `0`,
     priceCurrency: `EUR`,
     availability: `https://schema.org/InStock`,
     url: `${SITE_ORIGIN}/pricing/`,
-    ...(plan.priceDescription ? { description: plan.priceDescription } : {}),
-  })),
+  },
 }

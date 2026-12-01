@@ -254,9 +254,15 @@ fun AgentScreen(
     val chatTeamPrompts by viewModel.chatTeamPrompts.collectAsStateWithLifecycle()
     // #EXP-2109: a plain chat carries THE same pick, at least one team.
     val plainTeams by viewModel.plainTeamIds.collectAsStateWithLifecycle()
+    val scopeDefault by viewModel.scopeDefault.collectAsStateWithLifecycle()
+    val scopeFlash by viewModel.scopeFlash.collectAsStateWithLifecycle()
+    val chatRecents by viewModel.chatRecents.collectAsStateWithLifecycle()
     val teamsPick = when {
         toMyAssistant -> TeamsPickBinding(pickTeamRows, teamsPicked, viewModel::setTeamsPick)
-        recipientId == null -> TeamsPickBinding(pickTeamRows, plainTeams, viewModel::setPlainTeams, TeamsPick.Owner.Home)
+        recipientId == null -> TeamsPickBinding(
+            pickTeamRows, plainTeams, viewModel::setPlainTeams, TeamsPick.Owner.Home,
+            recents = chatRecents, resolved = scopeDefault, flash = scopeFlash,
+        )
         else -> null
     }
     // NEW-2: the picked saved prompt's synced row (its chip).
@@ -364,16 +370,20 @@ fun AgentScreen(
         )
     }
     val currentOnOpenIssue by rememberUpdatedState(onOpenIssue)
-    val issueRefHandler = remember(issueRefCandidates) {
+    val issueRefMenu by viewModel.issueRefMenu.collectAsStateWithLifecycle()
+    val issueRefHandler = remember(issueRefCandidates, issueRefMenu) {
         IssueRefHandler(
             issueRefCandidates,
             searchServer = viewModel::searchIssueRefs,
+            // #EXP-2278: the `#` sheet lists every member team's issues.
+            menu = issueRefMenu,
+            searchMenuServer = viewModel::searchIssueRefMenu,
         ) { target -> currentOnOpenIssue(target.issueId) }
     }
     val triggers = autocompleteTriggersAt(
         beforeCaret = composerField.text.take(composerField.selection.start),
         mentionsEnabled = mentionMembers.isNotEmpty(),
-        refsEnabled = issueRefCandidates.isNotEmpty(),
+        refsEnabled = issueRefCandidates.isNotEmpty() || issueRefMenu.targets.isNotEmpty(),
     )
     val mentionCandidates = mentionCandidatesFor(mentionMembers, triggers.mentionQuery)
     // SLOP-28 (EXP-1259 D4): `#` opens THE search list in a bottom sheet
@@ -432,7 +442,7 @@ fun AgentScreen(
     val composerFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     IssueTypeaheadSheetHost(
-        handler = issueRefHandler.takeIf { issueRefCandidates.isNotEmpty() },
+        handler = issueRefHandler.takeIf { issueRefCandidates.isNotEmpty() || issueRefMenu.targets.isNotEmpty() },
         field = composerField,
         armed = composerArmed && triggers.issueRef != null,
         onDisarm = { composerArmed = false },
@@ -532,7 +542,7 @@ fun AgentScreen(
                     agentPick = pick
                     viewModel.applyRowPick(pick)
                 }
-                waiting.teamId?.let { viewModel.setPlainTeams(listOf(it)) }
+                waiting.teamId?.let { viewModel.setPlainTeams(listOf(it)) } ?: viewModel.resolveScopeFrom(listOfNotNull(waiting.share.subject, waiting.share.text).joinToString(" "))
                 com.exponential.app.ui.share.deliverChatShare(
                     context = context,
                     share = waiting.share,
@@ -715,6 +725,7 @@ fun AgentScreen(
                             canSubmit = canSubmit,
                             onSubmit = { viewModel.submit(resumeCandidate != null) },
                             teams = teamsPick,
+                            onDrop = attach::drop,
                         )
                       }
                     }
@@ -820,8 +831,6 @@ fun AgentScreen(
                     skills = skills.isNotEmpty(),
                     computerUse = device?.canToggleComputerUse == true,
                     prompts = teamPrompts.isNotEmpty(),
-                    assistant = teamsPick != null,
-                    teams = (teamsPick?.teams?.size ?: 0) > 1,
                 ),
             ),
             codex = launch.agent == "codex",
@@ -873,14 +882,13 @@ fun AgentScreen(
             },
             values = mapOf(
                 ComposerMenuRowId.Skills to skillsMenuValue(skillIds.size),
-                ComposerMenuRowId.Teams to teamsPick?.value,
                 ComposerMenuRowId.Device to device?.let(::deviceOptionLabel),
                 ComposerMenuRowId.Account to account?.toPickerAccount()?.email,
                 ComposerMenuRowId.Model to modelLabel(launch.model),
                 ComposerMenuRowId.Repository to teamRepos.firstOrNull { it.id == chatRepoId }?.fullName,
             ),
             // S-3: THE existing pickers' rows, inline in the pushed page.
-            pages = teamsPagePlus(teamsPick, mapOf(
+            pages = mapOf(
                 // #EXP-1434: the `/` menu's pick: the prompt becomes the
                 // new session's subject.
                 ComposerMenuRowId.Prompts to { close ->
@@ -938,7 +946,7 @@ fun AgentScreen(
                         onOpenChange = { open -> if (!open) close() },
                     )
                 },
-            )),
+            ),
         )
     }
     if (effortPickerOpen) {

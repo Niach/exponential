@@ -63,9 +63,6 @@ struct BoardPageView: View {
         .background { BoardMenuHost(board: board, isPresented: $menuOpen) }
         .onAppear {
             gettingStartedContext.onCreateBoard = { createBoardOpen = true }
-            // The New issue page, the share sheet and the intents default to
-            // the last board shown.
-            SharedBoardMirror.writeLastUsed(accountId: accountId, boardId: boardId)
             if myIssues == nil {
                 myIssues = MyIssuesViewModel(accountId: accountId, db: deps.db, auth: deps.auth)
             }

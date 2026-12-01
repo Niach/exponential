@@ -1261,7 +1261,7 @@ const TRANSPORT_OPTIONS: PickerItem[] = [
 function useRunsOnDevices(current: McpServerRow[`device`] | null): DevicePickerDevice[] {
   const { data: session } = useSession()
   const me = session?.user?.id
-  const { data: rows } = useLiveQuery((query) => (me ? query.from({ d: deviceCollection }) : undefined), [me])
+  const { data: rows } = useLiveQuery((query) => (me ? query.from({ d: deviceCollection }) : undefined))
   return useMemo(() => {
     const own = listedDevices((rows ?? []) as Device[])
       .filter((device) => device.userId === me && (device.kind === `desktop` || device.kind === `server`))

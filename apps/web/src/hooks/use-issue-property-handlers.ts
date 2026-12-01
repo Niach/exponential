@@ -1,12 +1,12 @@
 import type { ReactNode } from "react"
-import { useNavigate } from "@tanstack/react-router"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import type { Issue, IssueLabel } from "@/db/schema"
-import { issueCollection, issueLabelCollection } from "@/lib/collections"
+import { issueLabelCollection } from "@/lib/collections"
 import { trpc } from "@/lib/trpc-client"
 import { assigneeWrite, type IssueAssignee } from "@/lib/issue-assignee"
 import { type IssuePriority } from "@/lib/domain"
 import { statusUpdatePayload, type StatusRowOption } from "@/lib/team-statuses"
+import { useMoveIssue } from "@/hooks/use-move-issue"
 import { useDuplicateInterception } from "@/hooks/use-duplicate-interception"
 
 // EXP-698 r5 / EXP-877: ONE definition per property mutation — the header
@@ -28,8 +28,8 @@ export interface IssuePropertyHandlers {
   handleDueDateSelect: (date: string | null) => Promise<void>
   /** EXP-630: story points, or null to clear. */
   handleEstimateChange: (estimate: number | null) => Promise<void>
-  /** EXP-57: the server renumbers the issue in the target board, so both the
-   *  board slug AND the identifier change — awaits the issues txId, then hops
+  /** EXP-57: the server renumbers the issue in the target board, so the team
+   *  (#EXP-2269), the board slug AND the identifier change — awaits the issues txId, then hops
    *  to the issue's new canonical URL. */
   handleBoardChange: (boardId: string) => Promise<void>
   handleUnmarkDuplicate: () => void
@@ -37,16 +37,14 @@ export interface IssuePropertyHandlers {
 
 export function useIssuePropertyHandlers({
   issue,
-  teamSlug,
   readOnly,
 }: {
   /** `null` keeps the hook unconditional in a component that may have no
    *  issue yet (the session route); every handler is then a no-op. */
   issue: Pick<Issue, `id`> | null
-  teamSlug: string
   readOnly: boolean
 }): IssuePropertyHandlers {
-  const navigate = useNavigate()
+  const moveIssue = useMoveIssue()
   const issueId = issue?.id ?? null
 
   const { data: issueLabels } = useLiveQuery(
@@ -55,8 +53,7 @@ export function useIssuePropertyHandlers({
         ? query
             .from({ issueLabels: issueLabelCollection })
             .where(({ issueLabels }) => eq(issueLabels.issueId, issueId))
-        : undefined,
-    [issueId]
+        : undefined
   )
   const issueLabelIds = ((issueLabels ?? []) as IssueLabel[]).map(
     (row) => row.labelId
@@ -75,20 +72,7 @@ export function useIssuePropertyHandlers({
 
   const handleBoardChange = async (boardId: string) => {
     if (readOnly || !issueId) return
-    const {
-      txId,
-      issue: moved,
-      boardSlug,
-    } = await trpc.issues.move.mutate({ id: issueId, boardId })
-    await issueCollection.utils.awaitTxId(txId)
-    void navigate({
-      to: `/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier`,
-      params: {
-        teamSlug,
-        boardSlug,
-        issueIdentifier: moved.identifier,
-      },
-    })
+    await moveIssue(issueId, boardId)
   }
 
   const handlePriorityChange = async (priority: IssuePriority) => {

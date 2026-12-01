@@ -1,5 +1,7 @@
 import XCTest
 import ExponentialUICore
+import ExponentialUIPrimitives
+import UniformTypeIdentifiers
 @testable import ExponentialUI
 
 /// A host that records everything the round-1 model hands out.
@@ -1014,6 +1016,50 @@ final class Round1ModelTests: XCTestCase {
             XCTAssertTrue(host.uploads.allSatisfy { $0.componentId == "c" && $0.name == "c" }, "\(name): the upload names the Composer")
             XCTAssertEqual(m.data["draft"] ?? .null, c["draft"] ?? .null, "\(name): /draft")
         }
+    }
+
+    /// Every composerDrop case (#EXP-2253) through the MODEL: a drag carrying
+    /// files enters (`composerDragover`, what `FileDropDelegate` reports; a
+    /// text drag is never targeted), the root's `dragover` while it hovers,
+    /// then `leave` or `composerDrop` with every file; `dragover` gone after.
+    func testComposerDropCasesAttachEveryFileThroughTheModel() throws {
+        let f = try XCTUnwrap(Fixtures.json("interactions-round1.json")["composerDrop"])
+        let cases = f["cases"]?.array ?? []
+        XCTAssertEqual(cases.count, 5)
+        for c in cases {
+            let name = c["name"]?.string ?? "?"
+            guard case .object(var composer) = f["surface"]!, case .object(var props) = composer["props"] ?? .object([:]) else { return XCTFail("\(name): surface") }
+            for (k, v) in c["props"]?.object ?? [:] { props[k] = v }
+            composer["props"] = .object(props)
+            let host = Round1Host()
+            let m = try model(.object(composer), host: host)
+            for (path, value) in c["data"]?.object ?? [:] { m.setData(path: "/\(path)", value: value) }
+            let index = try XCTUnwrap(m.index(of: "c"), "\(name): no composer")
+            let files = (c["files"]?.array ?? []).map { SurfaceUploadFile(name: $0["name"]?.string ?? "", size: Int($0["size"]?.number ?? 0), type: $0["type"]?.string ?? "", data: Data(count: Int($0["size"]?.number ?? 0))) }
+            if !files.isEmpty { m.composerDragover(index, true) }
+            XCTAssertEqual(m.states(of: "c").contains("dragover"), c["dragover"]?.bool == true, "\(name): dragover while hovering")
+            if c["leave"]?.bool == true {
+                m.composerDragover(index, false)
+            } else {
+                m.composerDrop(index, files: files)
+            }
+            XCTAssertFalse(m.states(of: "c").contains("dragover"), "\(name): dragover gone")
+            let want = c["events"]?.array ?? []
+            XCTAssertEqual(host.actions.map(\.name), want.compactMap { $0["name"]?.string }, "\(name): names")
+            XCTAssertEqual(host.actions.map(\.context), want.map { $0["context"] ?? .object([:]) }, "\(name): contexts")
+            XCTAssertEqual(host.uploads.flatMap { $0.files.map(\.name) }, (c["uploads"]?.array ?? []).compactMap(\.string), "\(name): uploads")
+            XCTAssertTrue(host.uploads.allSatisfy { $0.componentId == "c" && $0.name == "c" }, "\(name): the upload names the Composer")
+            XCTAssertEqual(m.data["draft"] ?? .null, c["draft"] ?? .null, "\(name): /draft")
+        }
+    }
+
+    /// The drop reader's file names keep their type's extension (the hosts
+    /// classify by it).
+    func testDroppedFilesKeepTheirExtension() {
+        XCTAssertEqual(FileDrop.fileName(suggested: "shot", type: .png), "shot.png")
+        XCTAssertEqual(FileDrop.fileName(suggested: "spec.pdf", type: .pdf), "spec.pdf")
+        XCTAssertEqual(FileDrop.fileName(suggested: nil, type: .jpeg), "image.jpeg")
+        XCTAssertEqual(FileDrop.fileName(suggested: " ", type: nil), "file")
     }
 
     // MARK: - interactions-round1.json foldRow (#VAPP-284)

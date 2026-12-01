@@ -20,16 +20,13 @@ export function useUnreadNotificationCount(teamId?: string | null): number {
     query.from({ n: notificationCollection })
   )
   const { data: issues } = useLiveQuery((query) =>
-    teamId ? query.from({ i: issueCollection }).select(({ i }) => ({ id: i.id, boardId: i.boardId })) : undefined,
-    [teamId]
+    teamId ? query.from({ i: issueCollection }).select(({ i }) => ({ id: i.id, boardId: i.boardId })) : undefined
   )
   const { data: boards } = useLiveQuery((query) =>
-    teamId ? query.from({ b: boardCollection }).select(({ b }) => ({ id: b.id, teamId: b.teamId })) : undefined,
-    [teamId]
+    teamId ? query.from({ b: boardCollection }).select(({ b }) => ({ id: b.id, teamId: b.teamId })) : undefined
   )
   const { data: teams } = useLiveQuery(
-    (query) => (teamId ? query.from({ t: teamCollection }).select(({ t }) => ({ id: t.id })) : undefined),
-    [teamId]
+    (query) => (teamId ? query.from({ t: teamCollection }).select(({ t }) => ({ id: t.id })) : undefined)
   )
   return useMemo(() => {
     const unread = (notifs ?? []).filter((n) => !n.readAt)

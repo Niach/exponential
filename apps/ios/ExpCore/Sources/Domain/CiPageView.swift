@@ -4,16 +4,20 @@ import Foundation
 /// THE CI page as ONE genUI tree, painted by `ExponentialSurface` like web's
 /// `<ExponentialSurface>`. A line-for-line port of web
 /// `apps/web/src/lib/ci-page-view.ts`: the same node ids, props and child
-/// order (`CiPageTests` replays the fixture). #EXP-2214: four tabs, one
-/// meaning each: Merge queue, Pull requests, Releases, Runners. Every rule
-/// comes from `CiPage`; this only lays the page out. The platform adds its
-/// own chrome and the tab switcher.
+/// order (`CiPageTests` replays the fixture). #EXP-2247: three tabs:
+/// OVERVIEW (Needs you, Running now, one filter bar, the finished runs by
+/// day), MERGE QUEUE (a Section per busy repository, the quiet ones folded),
+/// RUNNERS. Every rule comes from `CiPage`; this only lays the page out. The
+/// platform adds its own chrome and the tab switcher.
 public enum CiPageView {
     /// Events the page's tree fires. Context keys: `run`, `job`, `pr`,
     /// `device`, `url`; the pickers, tabs and menus carry the control's own
     /// `value`.
     public enum Events {
         public static let tab = "ci-tab"
+        /// #EXP-2247: the Kind picker (`value` = all | pull_request | train |
+        /// release | branch).
+        public static let kind = "ci-filter-kind"
         public static let status = "ci-filter-status"
         public static let repository = "ci-filter-repo"
         public static let source = "ci-filter-source"
@@ -31,25 +35,21 @@ public enum CiPageView {
     public struct State: Equatable, Sendable {
         public var tab: CiPage.Tab
         public var filter: CiPage.RunFilter
+        /// #EXP-2247: the overview's Kind picker.
+        public var kind: CiPage.KindFilter
         public var phone: Bool
 
-        public init(tab: CiPage.Tab = .train, filter: CiPage.RunFilter = .all, phone: Bool) {
+        public init(tab: CiPage.Tab = .overview, filter: CiPage.RunFilter = .all, kind: CiPage.KindFilter = .all, phone: Bool) {
             self.tab = tab
             self.filter = filter
+            self.kind = kind
             self.phone = phone
         }
     }
 
-    /// The repo page's Runs tab's own switch: the CI page's first three tabs.
-    public static let repoTabs: [CiPage.Tab] = [.train, .prs, .releases]
-
-    private static let dot: [String: String] = [
-        "neutral": "$color.mutedForeground",
-        "info": "$color.info",
-        "success": "$color.success",
-        "danger": "$color.destructive",
-        "warning": "$color.warning",
-    ]
+    /// The repo page's Runs tab's own switch (#EXP-2247): Overview · Merge
+    /// queue.
+    public static let repoTabs: [CiPage.Tab] = [.overview, .train]
 
     private typealias On = (event: String, name: String, context: [String: CardJSON]?)
 
@@ -107,8 +107,9 @@ public enum CiPageView {
     private static func openPr(_ pr: String) -> On { ("press", Events.openPr, ["pr": .string(pr)]) }
 
     /// The filter bar (#EXP-2169 "one look"): ONE Toolbar of `Select{button}`
-    /// pickers, status and repository (#EXP-2214: the source picker is
-    /// gone); wide adds the runner Chip at its end.
+    /// pickers. #EXP-2247: Kind (copy.kindFilters), status (Any status,
+    /// Failed, Mine: the live runs are Running now) and, wide, repository;
+    /// wide adds the runner Chip at its end.
     private static func filters(_ input: CiPage.Input, _ state: State) -> CardJSON {
         let ids = CiPage.TestIds.self
         let copy = CiPage.Copy.self
@@ -121,9 +122,13 @@ public enum CiPageView {
                 "options": .array(options),
             ], on: ("change", event, nil))
         }
+        let kind = picker(
+            ids.kindFilter, copy.filterLabels["kind"] ?? "", state.kind.rawValue,
+            CiPage.KindFilter.allCases.map { option(copy.kindFilters[$0.rawValue] ?? $0.rawValue, $0.rawValue) }, Events.kind
+        )
         let status = picker(
             ids.statusFilter, copy.filterLabels["status"] ?? "", state.filter.status.rawValue,
-            CiPage.Filter.allCases.map { option(copy.filters[$0.rawValue] ?? $0.rawValue, $0.rawValue) }, Events.status
+            [CiPage.Filter.all, .failed, .mine].map { option(copy.filters[$0.rawValue] ?? $0.rawValue, $0.rawValue) }, Events.status
         )
         let repository = picker(
             ids.repoFilter, copy.filterLabels["repository"] ?? "", state.filter.repositoryId ?? "all",
@@ -137,159 +142,184 @@ public enum CiPageView {
                 "pressable": .bool(true),
             ], on: ("press", Events.runners, nil))
         }
-        return node(ids.filters, "Toolbar", children: [status, repository], slots: runners.map { ["trailing": $0] })
+        return node(ids.filters, "Toolbar", children: state.phone ? [kind, status] : [kind, status, repository], slots: runners.map { ["trailing": $0] })
     }
 
-    /// One run's row. Wide: title, subtitle, trailing duration · age, the
-    /// source mark (tooltip) and the author; phones: meta = duration | queued.
+    /// #EXP-2247: one finished run's row: title, `#n · repo · kind ·
+    /// workflow` and, wide, `duration · age` trailing; phones fold the
+    /// duration into the subtitle and draw no trailing text.
     private static func runRow(_ row: CiPage.RunListRow, phone: Bool) -> CardJSON {
         let id = "\(CiPage.TestIds.runRow).\(row.id)"
         let leading = glyph("\(id).glyph", row.glyph.rawValue, row.tone)
         if phone {
             return node(id, "Row", props: [
-                "title": .string(row.title), "subtitle": .string(row.phoneSubtitle), "meta": .string(row.phoneMeta), "pressable": .bool(true),
+                "title": .string(row.title), "subtitle": .string(row.phoneSubtitle), "pressable": .bool(true),
             ], slots: ["leading": leading], on: openRun(row.id))
         }
         let age = relative(row.at)
         let meta = row.duration.map {
             call("fill", ["template": .string("{duration} · {age}"), "params": .object(["duration": .string($0), "age": age])])
         } ?? call("fill", ["template": .string("{queued} · {age}"), "params": .object(["queued": .string(CiPage.Copy.waitingForRunner), "age": age])])
-        var trailing: [CardJSON] = [
-            node("\(id).meta", "Text", props: ["text": meta, "variant": .string("muted")]),
-            node("\(id).source", "Tooltip", props: ["content": .string(row.sourceLabel)], children: [
-                node("\(id).source.icon", "Icon", props: [
-                    "name": .string(row.sourceIcon), "size": .string("sm"), "tone": .string("neutral"), "label": .string(row.sourceLabel),
-                ]),
-            ]),
-        ]
-        if let author = row.author { trailing.append(avatar("\(id).author", author)) }
         return node(id, "Row", props: [
             "title": .string(row.title), "subtitle": .string(row.subtitle), "pressable": .bool(true),
         ], slots: [
             "leading": leading,
-            "trailing": hstack("\(id).trailing", trailing),
+            "trailing": node("\(id).meta", "Text", props: ["text": meta, "variant": .string("muted")]),
         ], on: openRun(row.id))
     }
 
-    /// Runs as day Sections (In progress first), or the EmptyState.
+    /// The finished runs as day Sections, or the EmptyState.
     private static func runSections(
-        _ id: String, _ input: CiPage.Input, filter: CiPage.RunFilter, kinds: [CiPage.RunKind], phone: Bool, empty: String
+        _ id: String, _ input: CiPage.Input, filter: CiPage.RunFilter, kind: CiPage.KindFilter, phone: Bool, empty: String
     ) -> CardJSON {
-        let groups = CiPage.runGroups(input, filter: filter, kinds: kinds)
+        let groups = CiPage.runGroups(input, filter: filter, kinds: kind.kinds)
         if groups.isEmpty {
             return node(id, "EmptyState", props: ["icon": .string("nav-ci"), "title": .string(empty), "size": .string("list")])
         }
         return vstack(id, groups.map { group in
-            var props: [String: CardJSON] = ["title": .string(group.title)]
-            if let count = group.count { props["count"] = .number(Double(count)) }
-            return node("\(id).\(group.id)", "Section", props: props, children: group.rows.map { runRow($0, phone: phone) })
+            node("\(id).\(group.id)", "Section", props: [
+                "title": .string(group.title), "count": .number(Double(group.rows.count)),
+            ], children: group.rows.map { runRow($0, phone: phone) })
         })
     }
 
-    private static func filtered(_ filter: CiPage.RunFilter) -> Bool {
-        filter.status != .all || filter.repositoryId != nil
+    private static func filtered(_ state: State) -> Bool {
+        state.filter.status != .all || state.filter.repositoryId != nil || state.kind != .all
     }
 
-    // MARK: - Pull requests
-
-    /// One PR (or branch): its rolled-up status, the deciding run's line
-    /// and, wide, the merge queue pill; a press opens that run, and its runs
-    /// fold under it as compact rows (#EXP-2216).
-    private static func subjectRow(_ row: CiPage.SubjectRow, phone: Bool) -> CardJSON {
-        let id = "\(CiPage.TestIds.prRow).\(row.id)"
-        var props: [String: CardJSON] = [
-            "title": .string(row.title),
-            "subtitle": .string(phone ? row.phoneSubtitle : row.subtitle),
-            "pressable": .bool(true),
-            "open": .bool(false),
-        ]
-        if let identifier = row.identifier { props["identifier"] = .string(identifier) }
-        if phone { props["meta"] = .string(row.meta) }
-        let runs = row.runs.map { run in
-            node(
-                "\(id).run.\(run.id)", "Row",
-                props: ["title": .string(run.workflow), "meta": .string(run.phoneMeta), "density": .string("compact"), "pressable": .bool(true)],
-                slots: ["leading": glyph("\(id).run.\(run.id).glyph", run.glyph.rawValue, run.tone)],
-                on: openRun(run.id)
-            )
+    /// A row's action button: Open log (our job, else the forge's page) or
+    /// Resume; phones draw Open log as its icon alone.
+    private static func actionButton(
+        _ id: String, _ action: CiPage.QueueAction?, runId: String?, jobId: String?, url: String?, pullRequestId: String?, phone: Bool
+    ) -> CardJSON? {
+        let copy = CiPage.Copy.Queue.self
+        switch action {
+        case .openLog:
+            let press: On = jobId.map { job in
+                ("press", Events.openJob, ["run": runId.map(CardJSON.string) ?? .null, "job": .string(job)])
+            } ?? ("press", Events.openUrl, ["url": url.map(CardJSON.string) ?? .null])
+            return node("\(id).log", "Button", props: [
+                "label": .string(copy.openLog), "icon": .string("file-text"), "variant": .string("outline"),
+                "size": .string(phone ? "icon-xs" : "sm"),
+            ], on: press)
+        case .resume:
+            return node("\(id).resume", "Button", props: [
+                "label": .string(copy.resume), "variant": .string("outline"), "size": .string("sm"),
+            ], on: ("press", Events.resume, ["pr": pullRequestId.map(CardJSON.string) ?? .null]))
+        case nil:
+            return nil
         }
+    }
+
+    // MARK: - Overview
+
+    /// A Needs you row: glyph, title, `#n · repo · what`, its one action; a
+    /// press opens the run, else the PR.
+    private static func needsRow(_ row: CiPage.NeedsRow, phone: Bool) -> CardJSON {
+        let id = "\(CiPage.TestIds.needsRow).\(row.id)"
+        var slots: [String: CardJSON] = ["leading": glyph("\(id).glyph", row.glyph, row.tone)]
+        if let action = actionButton(id, row.action, runId: row.runId, jobId: row.jobId, url: row.url, pullRequestId: row.pullRequestId, phone: phone) {
+            slots["trailing"] = action
+        }
+        return node(id, "Row", props: [
+            "title": .string(row.title), "subtitle": .string(phone ? row.phoneSubtitle : row.subtitle), "pressable": .bool(true),
+        ], slots: slots, on: row.runId.map(openRun) ?? openPr(row.pullRequestId ?? ""))
+    }
+
+    private static func ring(_ id: String, _ progress: Int?) -> CardJSON? {
+        progress.map { node(id, "Ring", props: ["value": .number(Double($0) / 100), "size": .string("sm"), "tone": .string("info")]) }
+    }
+
+    /// A Running now row: a merge queue batch (wide: its progress Ring and
+    /// the ETA) or a live run (wide: its duration).
+    private static func liveRow(_ row: CiPage.LiveRow, phone: Bool) -> CardJSON {
+        let id = "\(CiPage.TestIds.liveRow).\(row.id)"
+        let ring = ring("\(id).ring", row.progress)
+        let text = node("\(id).meta", "Text", props: ["text": .string(row.meta), "variant": .string("muted")])
+        let trailing: CardJSON? = phone ? ring : ring.map { hstack("\(id).trailing", [$0, text]) } ?? text
         var slots: [String: CardJSON] = ["leading": glyph("\(id).glyph", row.glyph.rawValue, row.tone)]
-        if !phone {
-            var trailing = [node("\(id).meta", "Text", props: ["text": .string(row.meta), "variant": .string("muted")])]
-            if let pill = row.pill {
-                trailing.append(node("\(id).pill", "Chip", props: ["label": .string(pill.text), "dot": .string(dot[pill.tone] ?? "")]))
-            }
-            slots["trailing"] = hstack("\(id).trailing", trailing)
-        }
-        return node(id, "Row", props: props, children: runs, slots: slots, on: openRun(row.runId))
+        if let trailing { slots["trailing"] = trailing }
+        return node(id, "Row", props: [
+            "title": .string(row.title), "subtitle": .string(phone ? row.phoneSubtitle : row.subtitle), "pressable": .bool(true),
+        ], slots: slots, on: row.runId.map(openRun))
     }
 
-    private static func subjectSections(_ id: String, _ groups: [CiPage.SubjectGroup], phone: Bool, empty: String) -> CardJSON {
-        if groups.isEmpty {
-            return node(id, "EmptyState", props: ["icon": .string("git-pull-request"), "title": .string(empty), "size": .string("list")])
+    /// The repository a Needs you row belongs to (its PR's, else its run's).
+    private static func needsRepo(_ input: CiPage.Input, _ row: CiPage.NeedsRow) -> String? {
+        if let pr = row.pullRequestId { return input.pullRequests.first { $0.id == pr }?.repositoryId }
+        return input.runs.first { $0.id == row.runId }?.repositoryId
+    }
+
+    /// Needs you (danger tint) and Running now, each only when it has rows.
+    private static func nowSections(_ input: CiPage.Input, repositoryId: String?, phone: Bool) -> [CardJSON] {
+        let ids = CiPage.TestIds.self
+        let needs = CiPage.needsYou(input).filter { repositoryId == nil || needsRepo(input, $0) == repositoryId }
+        let live = CiPage.runningNow(input, repositoryId: repositoryId)
+        var out: [CardJSON] = []
+        if !needs.isEmpty {
+            out.append(node(ids.needs, "Section", props: [
+                "title": .string(CiPage.Copy.needsYou), "count": .number(Double(needs.count)), "tint": .string("danger"),
+            ], children: needs.map { needsRow($0, phone: phone) }))
         }
-        return vstack(id, groups.map { group in
-            var props: [String: CardJSON] = ["title": .string(group.title), "count": .number(Double(group.count))]
-            if !group.open {
-                props["collapsible"] = .bool(true)
-                props["open"] = .bool(false)
-            }
-            return node("\(id).\(group.id.rawValue)", "Section", props: props, children: group.rows.map { subjectRow($0, phone: phone) })
-        })
+        if !live.isEmpty {
+            out.append(node(ids.running, "Section", props: [
+                "title": .string(CiPage.Copy.runningNow), "count": .number(Double(live.count)),
+            ], children: live.map { liveRow($0, phone: phone) }))
+        }
+        return out
+    }
+
+    /// THE OVERVIEW: Needs you, Running now, the filter bar, the finished
+    /// runs by day (the filters apply to these only).
+    private static func overviewPanel(_ input: CiPage.Input, _ state: State) -> CardJSON {
+        let copy = CiPage.Copy.self
+        return vstack(CiPage.TestIds.overview, nowSections(input, repositoryId: nil, phone: state.phone) + [
+            filters(input, state),
+            runSections(
+                CiPage.TestIds.runs, input, filter: state.filter, kind: state.kind, phone: state.phone,
+                empty: filtered(state) ? copy.Empty.filtered : copy.Empty.runs
+            ),
+        ], gap: "lg")
     }
 
     // MARK: - Merge queue
 
-    private static func nowCard(_ now: CiPage.QueueNow, _ id: String) -> CardJSON {
+    /// #EXP-2247: the batch testing now, ONE foldable Row (no Card): glyph,
+    /// title, `base @ sha …` (phones: the ETA, else the elapsed time), wide
+    /// trailing the progress Ring, the ETA (else elapsed) and Open run; its
+    /// PRs fold under it (compact rows, a press opens the PR).
+    private static func nowRow(_ now: CiPage.QueueNow, _ id: String, phone: Bool) -> CardJSON {
         let copy = CiPage.Copy.Queue.self
-        var children: [CardJSON] = [
-            now.progress.map { progress in
-                var props: [String: CardJSON] = [
-                    "value": .number(Double(progress)), "max": .number(100), "label": .string(now.elapsed), "tone": .string("info"),
-                ]
-                props["valueText"] = now.eta.map(CardJSON.string) ?? .null
-                return node("\(id).progress", "Progress", props: props)
-            } ?? node("\(id).elapsed", "Text", props: ["text": .string(now.elapsed), "variant": .string("muted")]),
-            node("\(id).members", "Section", props: [
-                "title": .string(copy.batch), "count": .number(Double(now.members.count)),
-            ], children: now.members.map { m in
-                node(
-                    "\(id).member.\(m.pullRequestId)", "Row",
-                    props: ["identifier": .string(m.identifier), "title": .string(m.title), "pressable": .bool(true)],
-                    slots: m.author.map { ["trailing": avatar("\(id).member.\(m.pullRequestId).author", $0)] },
-                    on: openPr(m.pullRequestId)
-                )
-            }),
-        ]
-        if let runId = now.runId {
-            children.append(hstack("\(id).actions", [
-                node("\(id).open", "Button", props: [
-                    "label": .string(copy.openRun), "icon": .string("external-link"), "variant": .string("outline"), "size": .string("sm"),
-                ], on: openRun(runId)),
-            ]))
+        let glyphName = now.status == .failed ? "ci-failed" : now.status == .queued ? "ci-queued" : "ci-running"
+        let tone = now.status == .failed ? "danger" : now.status == .queued ? "neutral" : "info"
+        var trailing: [CardJSON] = []
+        if let ring = ring("\(id).ring", now.progress) { trailing.append(ring) }
+        if !phone {
+            trailing.append(node("\(id).meta", "Text", props: ["text": .string(now.eta ?? now.elapsed), "variant": .string("muted")]))
+            if let runId = now.runId {
+                trailing.append(node("\(id).open", "Button", props: [
+                    "label": .string(copy.openRun), "icon": .string("external-link"), "variant": .string("ghost"), "size": .string("sm"),
+                ], on: openRun(runId)))
+            }
         }
-        return node(id, "Card", props: ["title": .string(copy.testing), "description": .string(now.subtitle)], children: [vstack("\(id).body", children)])
+        var slots: [String: CardJSON] = ["leading": glyph("\(id).glyph", glyphName, tone)]
+        if !trailing.isEmpty { slots["trailing"] = trailing.count == 1 ? trailing[0] : hstack("\(id).trailing", trailing) }
+        return node(id, "Row", props: [
+            "title": .string(now.title), "subtitle": .string(phone ? (now.eta ?? now.elapsed) : now.subtitle),
+            "pressable": .bool(true), "open": .bool(false),
+        ], children: now.members.map { m in
+            node("\(id).member.\(m.pullRequestId)", "Row", props: [
+                "title": .string(m.title), "subtitle": .string(m.identifier), "density": .string("compact"), "pressable": .bool(true),
+            ], on: openPr(m.pullRequestId))
+        }, slots: slots, on: now.runId.map(openRun))
     }
 
     private static func queueRow(_ row: CiPage.QueueRow, _ id: String, phone: Bool) -> CardJSON {
         let copy = CiPage.Copy.Queue.self
         var trailing: [CardJSON] = []
         if let at = row.at, !phone { trailing.append(node("\(id).at", "Text", props: ["text": relative(at), "variant": .string("muted")])) }
-        if let badge = row.badge {
-            trailing.append(node("\(id).badge", "Chip", props: ["label": .string(badge.text), "dot": .string(dot[badge.tone] ?? "")]))
-        }
-        if row.action == .openLog {
-            let press: On = row.jobId.map { job in
-                ("press", Events.openJob, ["run": row.runId.map(CardJSON.string) ?? .null, "job": .string(job)])
-            } ?? ("press", Events.openUrl, ["url": row.url.map(CardJSON.string) ?? .null])
-            trailing.append(node("\(id).log", "Button", props: [
-                "label": .string(copy.openLog), "icon": .string("file-text"), "variant": .string("outline"), "size": .string("sm"),
-            ], on: press))
-        }
-        if row.action == .resume {
-            trailing.append(node("\(id).resume", "Button", props: [
-                "label": .string(copy.resume), "variant": .string("outline"), "size": .string("sm"),
-            ], on: ("press", Events.resume, ["pr": .string(row.pullRequestId)])))
+        if let action = actionButton(id, row.action, runId: row.runId, jobId: row.jobId, url: row.url, pullRequestId: row.pullRequestId, phone: phone) {
+            trailing.append(action)
         }
         if row.menu {
             trailing.append(node("\(id).menu", "Menu", props: [
@@ -301,67 +331,63 @@ public enum CiPageView {
                 ]),
             ], on: ("select", Events.queueMenu, ["pr": .string(row.pullRequestId)])))
         }
-        var props: [String: CardJSON] = ["identifier": .string(row.identifier), "title": .string(row.title), "pressable": .bool(true)]
-        if let subtitle = row.subtitle, !subtitle.isEmpty { props["subtitle"] = .string(subtitle) }
-        if let at = row.at, phone, row.action == nil { props["meta"] = relative(at) }
         var slots: [String: CardJSON] = ["leading": glyph("\(id).glyph", row.glyph, row.tone)]
         if !trailing.isEmpty { slots["trailing"] = trailing.count == 1 ? trailing[0] : hstack("\(id).trailing", trailing) }
-        return node(id, "Row", props: props, slots: slots, on: openPr(row.pullRequestId))
+        return node(id, "Row", props: [
+            "title": .string(row.title), "subtitle": .string(row.subtitle), "pressable": .bool(true),
+        ], slots: slots, on: openPr(row.pullRequestId))
     }
 
-    private static func queueSection(_ id: String, _ title: String, _ rows: [CiPage.QueueRow], phone: Bool, fold: Bool = false) -> CardJSON? {
+    private enum Fold { case no, open, closed }
+
+    private static func queueSection(_ id: String, _ title: String, _ rows: [CiPage.QueueRow], phone: Bool, fold: Fold = .no) -> CardJSON? {
         guard !rows.isEmpty else { return nil }
         var props: [String: CardJSON] = ["title": .string(title), "count": .number(Double(rows.count))]
-        if fold {
+        if fold != .no {
             props["collapsible"] = .bool(true)
-            props["open"] = .bool(rows.count <= 5)
+            props["open"] = .bool(fold == .open && rows.count <= 5)
         }
         return node(id, "Section", props: props, children: rows.map { queueRow($0, "\(CiPage.TestIds.queueRow).\($0.id)", phone: phone) })
     }
 
+    /// One busy repository: its Section (title = the repository, caption)
+    /// over the batch testing now and Up next; then Not ready yet (folded
+    /// past 5), Sent back and Landed (folded). The repo page draws no
+    /// repository Section title.
     private static func queueRepo(_ repo: CiPage.QueueRepo, phone: Bool, header: Bool) -> CardJSON {
         let copy = CiPage.Copy.Queue.self
         let ids = CiPage.TestIds.self
         let id = "\(ids.queueRepo).\(repo.repositoryId)"
+        let head = repo.testing.map { nowRow($0, "\(ids.queueNow).\($0.trainId)", phone: phone) }
+            + repo.upNext.map { queueRow($0, "\(ids.queueRow).\($0.id)", phone: phone) }
         var children: [CardJSON] = []
-        if header {
-            children.append(hstack("\(id).head", [
-                node("\(id).title", "Heading", props: ["text": .string(repo.title), "level": .string("h3")]),
-                node("\(id).caption", "Text", props: ["text": .string(repo.caption), "variant": .string("muted")]),
-            ]))
+        if header || !head.isEmpty {
+            children.append(node("\(id).head", "Section", props: [
+                "title": .string(header ? repo.title : copy.upNext), "caption": .string(phone ? repo.phoneCaption : repo.caption),
+            ], children: head))
         }
-        if !phone {
-            func stat(_ key: String, _ value: String) -> CardJSON {
-                node("\(id).stat.\(key)", "StatTile", props: ["label": .string(copy.stats[key] ?? key), "value": .string(value)])
-            }
-            children.append(node("\(ids.queueStats).\(repo.repositoryId)", "Grid", props: [
-                "columns": .object(["base": .number(2), "md": .number(4)]), "gap": .string("sm"),
-            ], children: [
-                stat("inQueue", String(repo.stats.inQueue)),
-                stat("landedToday", String(repo.stats.landedToday)),
-                stat("sentBackToday", String(repo.stats.sentBackToday)),
-                stat("typicalRun", repo.stats.typicalRun ?? "—"),
-            ]))
-        }
-        for now in repo.testing { children.append(nowCard(now, "\(ids.queueNow).\(now.trainId)")) }
-        let upNext = queueSection("\(id).next", copy.upNext, repo.upNext, phone: phone)
-        let waiting = queueSection("\(id).waiting", copy.notReady, repo.waiting, phone: phone, fold: true)
-        let sentBack = queueSection("\(id).sent", copy.sentBack, repo.sentBack, phone: phone)
-        let landed = queueSection("\(id).landed", copy.landed, repo.landed, phone: phone)
-        if phone {
-            children.append(contentsOf: [upNext, sentBack, waiting, landed].compactMap { $0 })
-        } else {
-            let left = [upNext, waiting].compactMap { $0 }
-            let right = [sentBack, landed].compactMap { $0 }
-            if !left.isEmpty, !right.isEmpty {
-                children.append(node("\(id).columns", "Grid", props: [
-                    "columns": .object(["base": .number(1), "lg": .number(2)]), "gap": .string("lg"),
-                ], children: [vstack("\(id).left", left, gap: "lg"), vstack("\(id).right", right, gap: "lg")]))
-            } else {
-                children.append(contentsOf: left + right)
-            }
-        }
-        return vstack(id, children, gap: "lg")
+        children += [
+            queueSection("\(id).waiting", copy.notReady, repo.waiting, phone: phone, fold: .open),
+            queueSection("\(id).sent", copy.sentBack, repo.sentBack, phone: phone),
+            queueSection("\(id).landed", copy.landed, repo.landed, phone: phone, fold: .closed),
+        ].compactMap { $0 }
+        return vstack(id, children, gap: "md")
+    }
+
+    /// The quiet repositories (nothing testing, up next, not ready or sent
+    /// back): ONE Section, a foldable Row each (`Nothing queued · n landed
+    /// today`), its Landed rows under it.
+    private static func quietSection(_ repos: [CiPage.QueueRepo], phone: Bool) -> CardJSON? {
+        guard !repos.isEmpty else { return nil }
+        let ids = CiPage.TestIds.self
+        return node(ids.queueQuiet, "Section", props: [
+            "title": .string(CiPage.Copy.Queue.quietTitle), "count": .number(Double(repos.count)),
+        ], children: repos.map { repo in
+            let id = "\(ids.queueQuiet).\(repo.repositoryId)"
+            var props: [String: CardJSON] = ["title": .string(repo.title), "subtitle": .string(repo.quietCaption)]
+            if !repo.landed.isEmpty { props["open"] = .bool(false) }
+            return node(id, "Row", props: props, children: repo.landed.isEmpty ? nil : repo.landed.map { queueRow($0, "\(id).\($0.id)", phone: phone) })
+        })
     }
 
     private static func queuePanel(_ input: CiPage.Input, phone: Bool, repositoryId: String?) -> CardJSON {
@@ -372,7 +398,9 @@ public enum CiPageView {
                 "icon": .string("pr-batch"), "title": .string(CiPage.Copy.Empty.train), "size": .string("list"),
             ])
         }
-        return vstack(ids.queue, repos.map { queueRepo($0, phone: phone, header: repositoryId == nil) }, gap: "xl")
+        if repositoryId != nil { return vstack(ids.queue, repos.map { queueRepo($0, phone: phone, header: false) }, gap: "xl") }
+        let quiet = quietSection(repos.filter(\.quiet), phone: phone)
+        return vstack(ids.queue, repos.filter { !$0.quiet }.map { queueRepo($0, phone: phone, header: true) } + [quiet].compactMap { $0 }, gap: "xl")
     }
 
     // MARK: - Runners
@@ -409,49 +437,31 @@ public enum CiPageView {
     /// copy.tabs, phones copy.phoneTabs; counts from `CiPage.tabCounts`),
     /// drawn by the host above this tree.
     public static func ciPageTree(_ input: CiPage.Input, state: State) -> CardJSON {
-        let ids = CiPage.TestIds.self
-        let copy = CiPage.Copy.self
         switch state.tab {
-        case .train:
-            return queuePanel(input, phone: state.phone, repositoryId: nil)
-        case .prs:
-            return vstack("\(ids.page).prs", [
-                filters(input, state),
-                subjectSections(
-                    ids.prs, CiPage.prGroups(input, filter: state.filter), phone: state.phone,
-                    empty: filtered(state.filter) ? copy.Empty.filtered : copy.Empty.prs
-                ),
-            ])
-        case .releases:
-            return vstack("\(ids.page).releases", [
-                filters(input, state),
-                runSections(
-                    ids.releases, input, filter: state.filter, kinds: [.release], phone: state.phone,
-                    empty: filtered(state.filter) ? copy.Empty.filtered : copy.Empty.releases
-                ),
-            ])
-        case .runners:
-            return runnersPanel(input)
+        case .overview: overviewPanel(input, state)
+        case .train: queuePanel(input, phone: state.phone, repositoryId: nil)
+        case .runners: runnersPanel(input)
         }
     }
 
-    /// THE REPO PAGE'S RUNS TAB (#EXP-2214): a `Segmented` of Merge queue ·
-    /// Pull requests · Releases (copy.tabs, phones copy.phoneTabs; `ci-tab`
-    /// carries the value), then that panel for ONE repository: no
-    /// repository header, no filter bar.
+    /// THE REPO PAGE'S RUNS TAB (#EXP-2247): a `Segmented` of Overview ·
+    /// Merge queue (copy.tabs, phones copy.phoneTabs; `ci-tab` carries the
+    /// value), then that panel for ONE repository: its Needs you, Running now
+    /// and finished runs (no filter bar), or its merge queue (no repository
+    /// title).
     public static func ciRepoRunsTree(_ input: CiPage.Input, repositoryId: String, tab: CiPage.Tab, phone: Bool) -> CardJSON {
         let ids = CiPage.TestIds.self
         let copy = CiPage.Copy.self
         let labels = phone ? copy.phoneTabs : copy.tabs
         let filter = CiPage.RunFilter(status: .all, repositoryId: repositoryId, source: nil)
-        let panel: CardJSON = switch tab {
-        case .train: queuePanel(input, phone: phone, repositoryId: repositoryId)
-        case .prs: subjectSections(ids.prs, CiPage.prGroups(input, filter: filter), phone: phone, empty: copy.Empty.prs)
-        default: runSections(ids.releases, input, filter: filter, kinds: [.release], phone: phone, empty: copy.Empty.releases)
-        }
+        let panel: CardJSON = tab == .train
+            ? queuePanel(input, phone: phone, repositoryId: repositoryId)
+            : vstack(ids.overview, nowSections(input, repositoryId: repositoryId, phone: phone) + [
+                runSections("\(ids.runs).history", input, filter: filter, kind: .all, phone: phone, empty: copy.Empty.runs),
+            ], gap: "lg")
         return vstack(ids.runs, [
             node(ids.tabs, "Segmented", props: [
-                "value": .string(tab.rawValue),
+                "value": .string(tab == .train ? "train" : "overview"),
                 "size": .string("sm"),
                 "items": .array(repoTabs.map { option(labels[$0.rawValue] ?? $0.rawValue, $0.rawValue) }),
             ], on: ("change", Events.tab, nil)),
@@ -474,6 +484,9 @@ public enum CiPageView {
         case Events.tab:
             guard let tab = CiPage.Tab(rawValue: value) else { return nil }
             next.tab = tab
+        case Events.kind:
+            guard let kind = CiPage.KindFilter(rawValue: value) else { return nil }
+            next.kind = kind
         case Events.status:
             guard let status = CiPage.Filter(rawValue: value) else { return nil }
             next.filter.status = status

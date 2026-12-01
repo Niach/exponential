@@ -24,6 +24,10 @@ import com.exponential.app.data.api.SessionsSendInput
 import com.exponential.app.data.api.SteerDevice
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.auth.AuthRepository
+import com.exponential.app.data.scope.ScopeSource
+import com.exponential.app.data.scope.ScopeStore
+import com.exponential.app.data.scope.ScopeSurface
+import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.CodingReadiness
 import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.DatabaseHolder
@@ -222,6 +226,7 @@ class AgentComposerViewModel @Inject constructor(
     private val agentsApi: com.exponential.app.data.api.AgentsApi,
     // #FEED-219: the composer's synced draft.
     composerDrafts: com.exponential.app.data.composer.ComposerDrafts,
+    private val scopes: ScopeStore,
 ) : ViewModel() {
 
     /** S-3: the viewer (the agent row's `me`). */
@@ -260,11 +265,62 @@ class AgentComposerViewModel @Inject constructor(
         routeTeamIdFlow(dbFlow, savedStateHandle, firstTeamIdFlow(dbFlow))
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** #EXP-2109 (sidebar-tree.json HOME): a plain chat's Teams pick, at least
-     *  one team (null = untouched: [homeTeamId]). */
+    // ── #EXP-2249 (scope-picker.json, mode `team`, surface `chat`): the team a
+    // new plain chat opens on, resolved when the page opens (and again when
+    // the viewer's teams change); never silently the first team.
+    private val _scopeDefault = MutableStateFlow<ScopePicker.Default?>(null)
+    /** What the pill shows: the default the page opened on, else what a cue
+     *  in the writing moved it to (`ScopePicker.follow`). */
+    val scopeDefault: StateFlow<ScopePicker.Default?> = _scopeDefault
+    private val _scopeFlash = MutableStateFlow(0)
+    /** Counts the cues that moved [scopeDefault] (the pill flashes on each). */
+    val scopeFlash: StateFlow<Int> = _scopeFlash
+    private val scopeCues = MutableStateFlow(ScopePicker.Cues(repositoryId = seed.repositoryId))
+
+    /** A shared text's cues (its `#IDENT`s, its GitHub link) pick the team. */
+    fun resolveScopeFrom(text: String) {
+        scopeCues.value = ScopePicker.textCues(text).copy(repositoryId = seed.repositoryId)
+    }
+
+    val chatRecents: StateFlow<List<ScopePicker.Entry>> = combine(auth.activeAccountId, memberTeams, scopes.version) { account, _, _ ->
+        scopes.recents(account, ScopeSurface.Chat, ScopePicker.World(emptyList(), emptyList()))
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val scopeOpened = MutableStateFlow<ScopePicker.Default?>(null)
+    private val scopeRoute = routeTeamIdFlow(dbFlow, savedStateHandle, flowOf(null))
+
+    private suspend fun resolveScope(cues: ScopePicker.Cues): ScopePicker.Default? {
+        val db = dbFlow.first() ?: return null
+        val account = auth.activeAccountId.value ?: return null
+        val route = scopeRoute.first()
+        return scopes.resolve(
+            db, account, auth.userId.value, ScopePicker.Mode.TEAM, ScopeSurface.Chat,
+            context = ScopePicker.Context(teamId = route),
+            cues = cues,
+        ).let { if (it.teamId == null && route != null) it.copy(teamId = route, reason = "context") else it }
+    }
+
+    init {
+        viewModelScope.launch {
+            combine(
+                dbFlow,
+                auth.activeAccountId,
+                memberTeams.map { rows -> rows.map { it.id } }.distinctUntilChanged(),
+                scopeRoute,
+                scopeCues,
+            ) { _, _, teams, _, cues -> teams to cues }.collectLatest { (teams, cues) ->
+                val opened = if (teams.isEmpty()) null else resolveScope(cues)
+                _scopeDefault.value = opened
+                scopeOpened.value = opened
+            }
+        }
+    }
+
+    /** #EXP-2109 (sidebar-tree.json HOME): a plain chat's team pick (null =
+     *  untouched: [scopeDefault]); empty = no team yet. */
     private val _plainPick = MutableStateFlow<List<String>?>(null)
-    val plainTeamIds: StateFlow<List<String>> = combine(memberTeams, homeTeamId, _plainPick) { teams, home, pick ->
-        teams.map { it.id }.filter { pick != null && it in pick }.ifEmpty { listOfNotNull(home) }
+    val plainTeamIds: StateFlow<List<String>> = combine(memberTeams, _scopeDefault, _plainPick) { teams, default, pick ->
+        teams.map { it.id }.filter { pick != null && it in pick }.ifEmpty { listOfNotNull(default?.teamId) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** The pick's change; null = every team checked, still a list. */
@@ -493,8 +549,12 @@ class AgentComposerViewModel @Inject constructor(
     /** S-3: the + menu's Repository › (a team with more than one). */
     val chatRepoId: StateFlow<String> = _chatRepoId
 
+    // #EXP-2275: the repository picked BY HAND (a preselected one is no cue).
+    private val pickedRepoId = MutableStateFlow<String?>(null)
+
     fun setChatRepo(repoId: String) {
         _chatRepoId.value = repoId
+        pickedRepoId.value = repoId.takeIf { it.isNotEmpty() }
     }
 
     /** EXP-481: "Resume previous session" — ON whenever it is offerable; a
@@ -664,6 +724,18 @@ class AgentComposerViewModel @Inject constructor(
             emptyList()
         }
     }
+
+    /**
+     * #EXP-2278 (issue-ref-menu.json): the `#` sheet's pool, every member
+     * team's issues (home = the first chat team), and its server pass over all of them.
+     */
+    val issueRefMenu: StateFlow<com.exponential.app.ui.markdown.IssueRefMenuPool> =
+        com.exponential.app.ui.markdown.issueRefMenuFlow(dbFlow, chatTeamIds.map { it.firstOrNull() }, allIssues)
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.exponential.app.ui.markdown.IssueRefMenuPool.EMPTY)
+
+    suspend fun searchIssueRefMenu(query: String): List<IssueRefTarget> =
+        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, auth.activeAccountId.value, issueRefMenu.value, query)
 
     /** The team's members — the `@` vocabulary (stored as the plain `@email`). */
     val mentionMembers: StateFlow<List<MentionMember>> = chatTeamIds
@@ -968,6 +1040,36 @@ class AgentComposerViewModel @Inject constructor(
         _computerUsePick.value = value
     }
 
+    // ── #EXP-2275 (scope-picker.json LIVE CUES) ─────────────────────────────
+    // What is written (and the repository and device picked by hand) moves the
+    // chat's team until the viewer picks one.
+    init {
+        val pickedDevice = _launch.map { it.pickedDeviceId }.distinctUntilChanged()
+        val deviceRepositories = combine(dbFlow, pickedDevice, ::Pair).flatMapLatest { (db, device) ->
+            if (db == null || device == null) flowOf(emptyList()) else db.deviceWorktreeDao().observeRepositories(device)
+        }
+        val world = dbFlow.flatMapLatest { db -> if (db == null) flowOf(ScopeSource()) else ScopeSource.flow(db) }
+        val cues = combine(_draft, pickedRepoId, deviceRepositories, world) { text, repo, device, source ->
+            // The world rides along: its rows may sync after the cue was typed.
+            ScopePicker.textCues(text)
+                .copy(repositoryId = ScopePicker.repositoryCue(repo, device, source.world.repositories)) to source
+        }.distinctUntilChanged()
+        val picked = combine(_plainPick, _subject, _recipient, _sending, _starting) { pick, subject, agent, sending, starting ->
+            pick != null || subject != null || agent != null || sending || starting != null
+        }.distinctUntilChanged()
+        viewModelScope.launch {
+            combine(scopeOpened, cues, picked) { opened, (cue, _), held -> Triple(opened, cue, held) }
+                .flowOn(Dispatchers.Default)
+                .collectLatest { (opened, cue, held) ->
+                    if (opened == null || held) return@collectLatest
+                    val fresh = if (cue == ScopePicker.Cues()) opened else resolveScope(cue) ?: return@collectLatest
+                    val next = ScopePicker.follow(opened, _scopeDefault.value ?: opened, fresh, picked = false)
+                    _scopeDefault.value = next.scope
+                    if (next.flash) _scopeFlash.value += 1
+                }
+        }
+    }
+
     init {
         // The pick reseeds per team; a refetch keeps what is still ready.
         viewModelScope.launch {
@@ -976,6 +1078,7 @@ class AgentComposerViewModel @Inject constructor(
                 _mcpServerIds.value = emptyList()
                 _skillPick.value = null
                 _chatRepoId.value = ""
+                pickedRepoId.value = null
                 val accountId = auth.activeAccountId.value
                 if (team == null || accountId == null) return@collectLatest
                 val servers = runCatching { mcpServersApi.list(accountId, team) }
@@ -1108,6 +1211,8 @@ class AgentComposerViewModel @Inject constructor(
                     subject = subject,
                 )
                 accepted = steerLaunch.send(input, label) != null
+                // #EXP-2249: a sent new chat is the surface's last use.
+                if (accepted) scopes.record(accountId, ScopeSurface.Chat, ScopePicker.Entry(teamId))
                 if (accepted) settleSentDraft(draftText, sent, subject, sentDraft)
             } finally {
                 _sending.value = false

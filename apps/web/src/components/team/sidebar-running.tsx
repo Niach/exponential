@@ -274,8 +274,7 @@ function usePlacedSessions(): ReadonlySet<string> {
     (query) =>
       query
         .from({ s: sidebarLayoutCollection })
-        .where(({ s }) => and(eq(s.section, `team`), eq(s.kind, `item`))),
-    []
+        .where(({ s }) => and(eq(s.section, `team`), eq(s.kind, `item`)))
   )
   return useMemo(
     () => new Set(((data ?? []) as { targetId: string | null }[]).flatMap((row) => (row.targetId ? [row.targetId] : []))),

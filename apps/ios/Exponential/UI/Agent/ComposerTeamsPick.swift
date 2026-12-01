@@ -3,11 +3,10 @@ import ExpUI
 import SwiftUI
 
 /// #EXP-1715 (composer-menu.json `teamsPick`): the viewer's Assistant's (and
-/// #EXP-2122 a plain chat's) Teams pick, which teams a turn may touch. The "+" › Teams page = THE
-/// multi picker rows over the viewer's teams (the team switcher's order:
-/// the team's mark + name, the check trailing); nothing picked = every team
-/// (nil). While the pick is a subset, the picked teams ride as the
-/// composer's removable chips (`TeamsPickChips`). Web: `team-pick.tsx`.
+/// #EXP-2122 a plain chat's) Teams pick, which teams a turn may touch,
+/// made in THE scope pill (#EXP-2263, `ComposerScopePill`); nothing picked =
+/// every team (nil). While the pick is a subset of more than one team, the
+/// picked teams ride as the composer's removable chips (`TeamsPickChips`).
 struct ComposerTeamsBinding {
     /// The viewer's teams, in `ComposerMenu.pickTeams` order.
     let teams: [ComposerMenu.PickTeam]
@@ -53,43 +52,78 @@ struct ComposerTeamsBinding {
         onChange = { next in onPick((next ?? teams.map(\.id)).filter { $0 != own }) }
     }
 
-    /// The "+" Teams row's value (`teamsPickValue`).
-    var value: String { ComposerMenu.teamsPickValue(picked, teams: teams) }
-
     /// The viewer's synced teams as pick rows.
     static func teams(_ rows: [TeamEntity]) -> [ComposerMenu.PickTeam] {
         ComposerMenu.pickTeams(rows.map { ComposerMenu.PickTeam(id: $0.id, name: $0.name, iconUrl: $0.iconUrl) })
     }
 }
 
-/// The "+" › Teams page: the multi picker's rows; the last checked team
-/// cannot be unchecked (a turn always touches one); every team = nil.
-struct TeamsPickPage: View {
+/// #EXP-2263 (composer-menu.json `teamsPick.scopePill`): THE scope pill in
+/// the composer's controls row, right of the "+", opening THE ScopePicker
+/// (scope-picker.json, mode `team`, surface `chat`). Home's plain chat = a
+/// SINGLE pick (its primary team); an existing plain root = checkboxes with
+/// its own team always checked; the Assistant = checkboxes, nil = every
+/// team. Only with more than one team.
+struct ComposerScopePill: View {
     let binding: ComposerTeamsBinding
+    /// The chat surface's recents (Home's Suggested).
+    var recents: [ScopePicker.Entry] = []
+    /// The resolved default (Home), whose reason captions the sheet.
+    var resolved: ScopePicker.Default?
+    /// #EXP-2275: counts the live cues that moved the pick (Home).
+    var flash = 0
+    var flashUntil: Date?
+    var disabled = false
+
+    private var single: Bool { binding.owner == .home }
+
+    /// A plain root's own team always stays checked.
+    private var lockedTeamId: String? {
+        if case let .root(own) = binding.owner { return own }
+        return nil
+    }
+
+    private var world: ScopePicker.World {
+        ScopePicker.World(teams: binding.teams.map { ScopePicker.Team(id: $0.id, name: $0.name) }, boards: [])
+    }
+
+    private var value: ScopePicker.Value {
+        if single { return ScopePicker.Value(teamId: binding.picked?.first) }
+        return ScopePicker.Value(teamIds: binding.picked)
+    }
+
+    /// The reason shows while the pick is still the default.
+    private var hint: String? {
+        guard single, let resolved, let reason = resolved.reason, resolved.teamId == value.teamId else { return nil }
+        return ScopePicker.reasonHints[reason] ?? nil
+    }
 
     var body: some View {
-        let teams = binding.teams
-        let byId = Dictionary(teams.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        GlassPickerContent(
-            items: teams.map { team in
-                PickerItem(value: team.id, label: team.name, keywords: [team.name])
-            },
-            mode: .multi,
-            value: Set(ComposerMenu.pickedTeamIds(binding.picked, teams: teams)),
-            onChange: { picked in
-                let next = teams.map(\.id).filter { picked.contains($0) }
-                guard !next.isEmpty else { return }
-                binding.onChange(ComposerMenu.nextTeamsPick(next, teams: teams))
-            },
-            // The typed pickers' rule: more than six rows get the search field.
-            search: teams.count > 6,
-            searchPlaceholder: "Search teams…",
-            renderMark: { item in
-                AnyView(TeamAvatar(iconUrl: byId[item.value]?.iconUrl, size: 20).foregroundStyle(.white))
+        if binding.teams.count > 1 {
+            ScopePickerControl(
+                world: world,
+                mode: .team,
+                multi: !single,
+                value: value,
+                recents: single ? recents : [],
+                resolved: single ? resolved : nil,
+                hint: hint,
+                teamIcons: Dictionary(
+                    binding.teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
+                    uniquingKeysWith: { first, _ in first }
+                ),
+                lockedTeamId: lockedTeamId,
+                disabled: disabled,
+                flash: single ? flash : 0,
+                flashUntil: single ? flashUntil : nil
+            ) { picked in
+                if single {
+                    if let teamId = picked.teamId { binding.onChange([teamId]) }
+                } else {
+                    binding.onChange(picked.teamIds)
+                }
             }
-        )
-        .pickerCheckMarks()
-        .accessibilityIdentifier("agent-composer-teams-picker")
+        }
     }
 }
 
@@ -100,7 +134,9 @@ struct TeamsPickChips: View {
     var disabled = false
 
     var body: some View {
-        let chips = ComposerMenu.teamsPickChips(binding.picked, teams: binding.teams)
+        // #EXP-2263: one picked team = the scope pill's own label, no chip.
+        let picked = ComposerMenu.teamsPickChips(binding.picked, teams: binding.teams)
+        let chips = picked.count > 1 ? picked : []
         let removable = ComposerMenu.removableTeamChips(owner: binding.owner, chips: chips.map(\.id))
         if !chips.isEmpty {
             FlowLayout(spacing: 8, lineSpacing: 6) {

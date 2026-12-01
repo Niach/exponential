@@ -41,6 +41,18 @@ export interface LicenceOverride {
 export const LICENCE_OVERRIDES: LicenceOverride[] = [
   {
     scope: `web`,
+    name: `@journeyapps/wa-sqlite`,
+    declared: `MIT`,
+    licenses: [`MIT`],
+    reason:
+      `Checked 2026-12-01 (#EXP-2245, version 1.7.2): package.json carries no ` +
+      `\`license\` field, but the package ships a LICENSE file whose body is ` +
+      `the MIT licence, "Copyright (c) 2023 Roy T. Hashimoto". The shipped ` +
+      `file is reproduced; this override only supplies the id the manifest ` +
+      `omits. Its WebAssembly build of SQLite itself is public domain.`,
+  },
+  {
+    scope: `web`,
     name: `@better-fetch/fetch`,
     declared: `MIT`,
     licenses: [`MIT`],

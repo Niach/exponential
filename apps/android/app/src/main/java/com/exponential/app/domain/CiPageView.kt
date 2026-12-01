@@ -12,7 +12,9 @@ import kotlinx.serialization.json.putJsonObject
  * #EXP-2172 (fixtures/ci-page.json, pinned by fixtures/ci-page-view.json):
  * THE CI page as ONE genUI tree, a node-for-node port of web
  * `apps/web/src/lib/ci-page-view.ts` (`CiPageViewTest` replays every case).
- * #EXP-2214: four tabs, Merge queue · Pull requests · Releases · Runners.
+ * #EXP-2247: three tabs, Overview (Needs you, Running now, one filter bar,
+ * the finished runs by day) · Merge queue (a Section per busy repository,
+ * the quiet ones folded) · Runners.
  * Every rule is [CiPage]'s; this file only lays the page out. The screen
  * adds its own chrome (title, back) and the tab switcher around the tree.
  */
@@ -22,6 +24,8 @@ object CiPageView {
      *  `url`; the pickers, tabs and menus carry the control's own `value`. */
     object Events {
         const val TAB = "ci-tab"
+        /** #EXP-2247: the Kind picker (`value` = all | pull_request | train | release | branch). */
+        const val KIND = "ci-filter-kind"
         const val STATUS = "ci-filter-status"
         const val REPOSITORY = "ci-filter-repo"
         const val SOURCE = "ci-filter-source"
@@ -36,17 +40,15 @@ object CiPageView {
         const val RESUME = "ci-resume"
     }
 
-    data class State(val tab: String = "train", val filter: CiPage.RunFilter = CiPage.RunFilter(), val phone: Boolean = true)
+    /** [kind] (#EXP-2247): the overview's Kind picker. */
+    data class State(
+        val tab: String = "overview",
+        val filter: CiPage.RunFilter = CiPage.RunFilter(),
+        val kind: String = "all",
+        val phone: Boolean = true,
+    )
 
     private val ids = CiPage.TestIds
-
-    private val DOT = mapOf(
-        "neutral" to "\$color.mutedForeground",
-        "info" to "\$color.info",
-        "success" to "\$color.success",
-        "danger" to "\$color.destructive",
-        "warning" to "\$color.warning",
-    )
 
     private fun node(
         id: String,
@@ -89,16 +91,9 @@ object CiPageView {
 
     private fun icon(id: String, name: String, tone: String) = node(id, "Icon", { put("name", name); put("tone", tone); put("size", "sm") })
 
-    private fun avatar(id: String, user: CiPage.User) = node(id, "Avatar", {
-        put("name", user.name)
-        user.image?.let { put("src", it) }
-        put("seed", user.id)
-        put("size", "sm")
-    })
-
     /** The filter bar (#EXP-2169 "one look"): ONE Toolbar of `Select{button}`
-     *  pickers, status and repository (#EXP-2214: the source picker is
-     *  gone); wide adds the runner Chip at its end. */
+     *  pickers. #EXP-2247: Kind, status (Any status, Failed, Mine: the live
+     *  runs are Running now) and, wide, repository; wide adds the runner Chip. */
     private fun filters(input: CiPage.Input, state: State): JsonObject {
         fun picker(id: String, label: String, value: String, options: List<JsonObject>, event: String) = node(id, "Select", {
             put("name", id)
@@ -108,9 +103,13 @@ object CiPageView {
             put("options", JsonArray(options))
         }) { on("change", event) }
         val labels = CiPage.Copy.FILTER_LABELS
+        val kind = picker(
+            ids.KIND_FILTER, labels.getValue("kind"), state.kind,
+            CiPage.KIND_FILTERS.map { option(CiPage.Copy.KIND_FILTERS.getValue(it), it) }, Events.KIND,
+        )
         val status = picker(
             ids.STATUS_FILTER, labels.getValue("status"), state.filter.status,
-            CiPage.Copy.FILTERS.map { (value, label) -> option(label, value) }, Events.STATUS,
+            listOf("all", "failed", "mine").map { option(CiPage.Copy.FILTERS.getValue(it), it) }, Events.STATUS,
         )
         val repository = picker(
             ids.REPO_FILTER, labels.getValue("repository"), state.filter.repositoryId ?: "all",
@@ -124,7 +123,7 @@ object CiPageView {
                 put("pressable", true)
             }) { on("press", Events.RUNNERS) }
         }
-        return node(ids.FILTERS, "Toolbar", children = listOf(status, repository)) {
+        return node(ids.FILTERS, "Toolbar", children = if (state.phone) listOf(kind, status) else listOf(kind, status, repository)) {
             if (runners != null) putJsonObject("slots") { put("trailing", runners) }
         }
     }
@@ -140,18 +139,20 @@ object CiPageView {
         }
     }
 
-    /** One run's row. Wide: title, subtitle, trailing duration · age, the
-     *  source mark and the author; phones: meta = duration | queued. */
+    private fun trailing(id: String, nodes: List<JsonObject>): JsonObject? = when (nodes.size) {
+        0 -> null
+        1 -> nodes[0]
+        else -> hstack("$id.trailing", nodes)
+    }
+
+    /** #EXP-2247: one finished run's row: title, `#n · repo · kind ·
+     *  workflow` and, wide, `duration · age` trailing; phones fold the
+     *  duration into the subtitle and draw no trailing text. */
     private fun runRow(row: CiPage.RunListRow, phone: Boolean): JsonObject {
         val id = "${ids.RUN_ROW}.${row.id}"
         val leading = icon("$id.glyph", row.glyph.wire, row.tone)
         if (phone) {
-            return node(id, "Row", {
-                put("title", row.title)
-                put("subtitle", row.phoneSubtitle)
-                put("meta", row.phoneMeta)
-                put("pressable", true)
-            }) {
+            return node(id, "Row", { put("title", row.title); put("subtitle", row.phoneSubtitle); put("pressable", true) }) {
                 putJsonObject("slots") { put("leading", leading) }
                 openRun(row.id)
             }
@@ -162,159 +163,187 @@ object CiPageView {
         } else {
             fill("{queued} · {age}") { put("queued", CiPage.Copy.WAITING_FOR_RUNNER); put("age", relative(row.at)) }
         }
-        val trailing = mutableListOf<JsonElement>(
-            node("$id.meta", "Text", { put("text", meta); put("variant", "muted") }),
-            node(
-                "$id.source", "Tooltip", { put("content", row.sourceLabel) },
-                listOf(node("$id.source.icon", "Icon", { put("name", row.sourceIcon); put("size", "sm"); put("tone", "neutral"); put("label", row.sourceLabel) })),
-            ),
-        )
-        row.author?.let { trailing += avatar("$id.author", it) }
         return node(id, "Row", { put("title", row.title); put("subtitle", row.subtitle); put("pressable", true) }) {
             putJsonObject("slots") {
                 put("leading", leading)
-                put("trailing", hstack("$id.trailing", trailing))
+                put("trailing", node("$id.meta", "Text", { put("text", meta); put("variant", "muted") }))
             }
             openRun(row.id)
         }
     }
 
-    /** Runs as day Sections (In progress first), or the EmptyState. */
-    private fun runSections(id: String, input: CiPage.Input, filter: CiPage.RunFilter, kinds: List<String>, phone: Boolean, empty: String): JsonObject {
-        val groups = CiPage.runGroups(input, filter, kinds)
+    /** The finished runs as day Sections, or the EmptyState. */
+    private fun runSections(id: String, input: CiPage.Input, filter: CiPage.RunFilter, kind: String, phone: Boolean, empty: String): JsonObject {
+        val groups = CiPage.runGroups(input, filter, if (kind == "all") null else listOf(kind))
         if (groups.isEmpty()) return node(id, "EmptyState", { put("icon", "nav-ci"); put("title", empty); put("size", "list") })
         return vstack(
             id,
             groups.map { group ->
-                node("$id.${group.id}", "Section", { put("title", group.title); group.count?.let { put("count", it) } }, group.rows.map { runRow(it, phone) })
+                node("$id.${group.id}", "Section", { put("title", group.title); put("count", group.rows.size) }, group.rows.map { runRow(it, phone) })
             },
         )
     }
 
-    private fun filtered(filter: CiPage.RunFilter) = filter.status != "all" || filter.repositoryId != null
+    private fun filtered(state: State) = state.filter.status != "all" || state.filter.repositoryId != null || state.kind != "all"
 
-    // ── Pull requests ─────────────────────────────────────────────────
-
-    /** One PR (or branch): its rolled-up status, the deciding run's line
-     *  and, wide, the merge queue pill; a press opens that run, and its runs
-     *  fold under it as compact rows (#EXP-2216). */
-    private fun subjectRow(row: CiPage.SubjectRow, phone: Boolean): JsonObject {
-        val id = "${ids.PR_ROW}.${row.id}"
-        val trailing = if (phone) {
-            null
-        } else {
-            hstack(
-                "$id.trailing",
-                listOfNotNull(
-                    node("$id.meta", "Text", { put("text", row.meta); put("variant", "muted") }),
-                    row.pill?.let { pill -> node("$id.pill", "Chip", { put("label", pill.text); put("dot", DOT.getValue(pill.tone)) }) },
-                ),
-            )
-        }
-        return node(id, "Row", {
-            row.identifier?.let { put("identifier", it) }
-            put("title", row.title)
-            put("subtitle", if (phone) row.phoneSubtitle else row.subtitle)
-            if (phone) put("meta", row.meta)
-            put("pressable", true)
-            put("open", false)
-        }, children = row.runs.map { run ->
-            node("$id.run.${run.id}", "Row", {
-                put("title", run.workflow)
-                put("meta", run.phoneMeta)
-                put("density", "compact")
-                put("pressable", true)
-            }) {
-                putJsonObject("slots") { put("leading", icon("$id.run.${run.id}.glyph", run.glyph.wire, run.tone)) }
-                openRun(run.id)
+    /** A row's action button: Open log (our job, else the forge's page) or
+     *  Resume; phones draw Open log as its icon alone. */
+    private fun actionButton(id: String, action: String?, runId: String?, jobId: String?, url: String?, pullRequestId: String?, phone: Boolean): JsonObject? {
+        val copy = CiPage.Copy.Queue
+        return when (action) {
+            "open-log" -> {
+                val press = if (jobId != null) {
+                    event(Events.OPEN_JOB) { put("run", runId); put("job", jobId) }
+                } else {
+                    event(Events.OPEN_URL) { put("url", url) }
+                }
+                node("$id.log", "Button", {
+                    put("label", copy.OPEN_LOG)
+                    put("icon", "file-text")
+                    put("variant", "outline")
+                    put("size", if (phone) "icon-xs" else "sm")
+                }) { putJsonObject("on") { put("press", press) } }
             }
-        }) {
+            "resume" -> node("$id.resume", "Button", { put("label", copy.RESUME); put("variant", "outline"); put("size", "sm") }) {
+                on("press", Events.RESUME) { put("pr", pullRequestId) }
+            }
+            else -> null
+        }
+    }
+
+    // ── Overview ──────────────────────────────────────────────────────
+
+    /** A Needs you row: glyph, title, `#n · repo · what`, its one action; a
+     *  press opens the run, else the PR. */
+    private fun needsRow(row: CiPage.NeedsRow, phone: Boolean): JsonObject {
+        val id = "${ids.NEEDS_ROW}.${row.id}"
+        val action = actionButton(id, row.action, row.runId, row.jobId, row.url, row.pullRequestId, phone)
+        return node(id, "Row", { put("title", row.title); put("subtitle", if (phone) row.phoneSubtitle else row.subtitle); put("pressable", true) }) {
+            putJsonObject("slots") {
+                put("leading", icon("$id.glyph", row.glyph, row.tone))
+                if (action != null) put("trailing", action)
+            }
+            val runId = row.runId
+            if (runId != null) openRun(runId) else openPr(row.pullRequestId ?: "")
+        }
+    }
+
+    private fun ring(id: String, progress: Int?) =
+        progress?.let { node("$id.ring", "Ring", { put("value", it / 100.0); put("size", "sm"); put("tone", "info") }) }
+
+    /** A Running now row: a merge queue batch (wide: its progress Ring and
+     *  the ETA; phones the Ring only) or a live run (wide: its duration). */
+    private fun liveRow(row: CiPage.LiveRow, phone: Boolean): JsonObject {
+        val id = "${ids.LIVE_ROW}.${row.id}"
+        val ring = ring(id, row.progress)
+        val text = node("$id.meta", "Text", { put("text", row.meta); put("variant", "muted") })
+        val trailing = if (phone) ring else if (ring != null) hstack("$id.trailing", listOf(ring, text)) else text
+        return node(id, "Row", { put("title", row.title); put("subtitle", if (phone) row.phoneSubtitle else row.subtitle); put("pressable", true) }) {
             putJsonObject("slots") {
                 put("leading", icon("$id.glyph", row.glyph.wire, row.tone))
                 if (trailing != null) put("trailing", trailing)
             }
-            openRun(row.runId)
+            row.runId?.let { openRun(it) }
         }
     }
 
-    private fun subjectSections(id: String, groups: List<CiPage.SubjectGroup>, phone: Boolean, empty: String): JsonObject {
-        if (groups.isEmpty()) return node(id, "EmptyState", { put("icon", "git-pull-request"); put("title", empty); put("size", "list") })
-        return vstack(
-            id,
-            groups.map { group ->
-                node("$id.${group.id}", "Section", {
-                    put("title", group.title)
-                    put("count", group.count)
-                    if (!group.open) { put("collapsible", true); put("open", false) }
-                }, group.rows.map { subjectRow(it, phone) })
-            },
-        )
+    /** The repository a Needs you row belongs to (its PR's, else its run's). */
+    private fun needsRepo(input: CiPage.Input, row: CiPage.NeedsRow): String? {
+        val pr = row.pullRequestId
+        if (pr != null) return input.pullRequests.firstOrNull { it.id == pr }?.repositoryId
+        return input.runs.firstOrNull { it.id == row.runId }?.repositoryId
     }
+
+    /** Needs you (danger tint) and Running now, each only when it has rows. */
+    private fun nowSections(input: CiPage.Input, repositoryId: String?, phone: Boolean): List<JsonObject> {
+        val needs = CiPage.needsYou(input).filter { repositoryId == null || needsRepo(input, it) == repositoryId }
+        val live = CiPage.runningNow(input, repositoryId)
+        val out = ArrayList<JsonObject>()
+        if (needs.isNotEmpty()) {
+            out += node(ids.NEEDS, "Section", {
+                put("title", CiPage.Copy.NEEDS_YOU)
+                put("count", needs.size)
+                put("tint", "danger")
+            }, needs.map { needsRow(it, phone) })
+        }
+        if (live.isNotEmpty()) {
+            out += node(ids.RUNNING, "Section", { put("title", CiPage.Copy.RUNNING_NOW); put("count", live.size) }, live.map { liveRow(it, phone) })
+        }
+        return out
+    }
+
+    /** THE OVERVIEW: Needs you, Running now, the filter bar, the finished
+     *  runs by day (the filters apply to these only). */
+    private fun overviewPanel(input: CiPage.Input, state: State): JsonObject = vstack(
+        ids.OVERVIEW,
+        nowSections(input, null, state.phone) + listOf(
+            filters(input, state),
+            runSections(ids.RUNS, input, state.filter, state.kind, state.phone, if (filtered(state)) CiPage.Copy.EMPTY_FILTERED else CiPage.Copy.EMPTY_RUNS),
+        ),
+        "lg",
+    )
 
     // ── Merge queue ───────────────────────────────────────────────────
 
-    private fun nowCard(now: CiPage.QueueNow, id: String): JsonObject {
+    /** #EXP-2247: the batch testing now, ONE foldable Row (no Card): wide
+     *  trailing the Ring, the ETA (else elapsed) and Open run; its PRs fold
+     *  under it as compact rows. */
+    private fun nowRow(now: CiPage.QueueNow, id: String, phone: Boolean): JsonObject {
         val copy = CiPage.Copy.Queue
-        val progress = now.progress
-        val children = mutableListOf<JsonElement>(
-            if (progress == null) {
-                node("$id.elapsed", "Text", { put("text", now.elapsed); put("variant", "muted") })
-            } else {
-                node("$id.progress", "Progress", {
-                    put("value", progress)
-                    put("max", 100)
-                    put("label", now.elapsed)
-                    put("valueText", now.eta)
-                    put("tone", "info")
-                })
-            },
-            node("$id.members", "Section", { put("title", copy.BATCH); put("count", now.members.size) }, now.members.map { m ->
-                node("$id.member.${m.pullRequestId}", "Row", { put("identifier", m.identifier); put("title", m.title); put("pressable", true) }) {
-                    m.author?.let { author -> putJsonObject("slots") { put("trailing", avatar("$id.member.${m.pullRequestId}.author", author)) } }
-                    openPr(m.pullRequestId)
-                }
-            }),
-        )
-        now.runId?.let { runId ->
-            children += hstack("$id.actions", listOf(
-                node("$id.open", "Button", {
+        val glyph = when (now.status) {
+            CiRun.RunStatus.Failed -> "ci-failed"
+            CiRun.RunStatus.Queued -> "ci-queued"
+            else -> "ci-running"
+        }
+        val tone = when (now.status) {
+            CiRun.RunStatus.Failed -> "danger"
+            CiRun.RunStatus.Queued -> "neutral"
+            else -> "info"
+        }
+        val nodes = ArrayList<JsonObject>()
+        ring(id, now.progress)?.let { nodes += it }
+        val runId = now.runId
+        if (!phone) {
+            nodes += node("$id.meta", "Text", { put("text", now.eta ?: now.elapsed); put("variant", "muted") })
+            if (runId != null) {
+                nodes += node("$id.open", "Button", {
                     put("label", copy.OPEN_RUN)
                     put("icon", "external-link")
-                    put("variant", "outline")
+                    put("variant", "ghost")
                     put("size", "sm")
-                }) { openRun(runId) },
-            ))
+                }) { openRun(runId) }
+            }
         }
-        return node(id, "Card", { put("title", copy.TESTING); put("description", now.subtitle) }, listOf(vstack("$id.body", children)))
+        val trailing = trailing(id, nodes)
+        return node(id, "Row", {
+            put("title", now.title)
+            put("subtitle", if (phone) now.eta ?: now.elapsed else now.subtitle)
+            put("pressable", true)
+            put("open", false)
+        }, children = now.members.map { m ->
+            node("$id.member.${m.pullRequestId}", "Row", {
+                put("title", m.title)
+                put("subtitle", m.identifier)
+                put("density", "compact")
+                put("pressable", true)
+            }) { openPr(m.pullRequestId) }
+        }) {
+            putJsonObject("slots") {
+                put("leading", icon("$id.glyph", glyph, tone))
+                if (trailing != null) put("trailing", trailing)
+            }
+            if (runId != null) openRun(runId)
+        }
     }
 
     private fun queueRow(row: CiPage.QueueRow, id: String, phone: Boolean): JsonObject {
         val copy = CiPage.Copy.Queue
-        val trailing = mutableListOf<JsonObject>()
+        val nodes = ArrayList<JsonObject>()
         val at = row.at
-        if (at != null && !phone) trailing += node("$id.at", "Text", { put("text", relative(at)); put("variant", "muted") })
-        row.badge?.let { badge -> trailing += node("$id.badge", "Chip", { put("label", badge.text); put("dot", DOT.getValue(badge.tone)) }) }
-        if (row.action == "open-log") {
-            val jobId = row.jobId
-            val press = if (jobId != null) {
-                event(Events.OPEN_JOB) { put("run", row.runId); put("job", jobId) }
-            } else {
-                event(Events.OPEN_URL) { put("url", row.url) }
-            }
-            trailing += node("$id.log", "Button", {
-                put("label", copy.OPEN_LOG)
-                put("icon", "file-text")
-                put("variant", "outline")
-                put("size", "sm")
-            }) { putJsonObject("on") { put("press", press) } }
-        }
-        if (row.action == "resume") {
-            trailing += node("$id.resume", "Button", { put("label", copy.RESUME); put("variant", "outline"); put("size", "sm") }) {
-                on("press", Events.RESUME) { put("pr", row.pullRequestId) }
-            }
-        }
+        if (at != null && !phone) nodes += node("$id.at", "Text", { put("text", relative(at)); put("variant", "muted") })
+        actionButton(id, row.action, row.runId, row.jobId, row.url, row.pullRequestId, phone)?.let { nodes += it }
         if (row.menu) {
-            trailing += node(
+            nodes += node(
                 "$id.menu", "Menu",
                 {
                     put("label", copy.MORE)
@@ -323,72 +352,62 @@ object CiPageView {
                 listOf(node("$id.menu.button", "Button", { put("icon", "ellipsis"); put("variant", "ghost"); put("size", "icon-xs"); put("label", copy.MORE) })),
             ) { on("select", Events.QUEUE_MENU) { put("pr", row.pullRequestId) } }
         }
-        return node(id, "Row", {
-            put("identifier", row.identifier)
-            put("title", row.title)
-            row.subtitle?.takeIf { it.isNotEmpty() }?.let { put("subtitle", it) }
-            if (at != null && phone && row.action == null) put("meta", relative(at))
-            put("pressable", true)
-        }) {
+        val trailing = trailing(id, nodes)
+        return node(id, "Row", { put("title", row.title); put("subtitle", row.subtitle); put("pressable", true) }) {
             putJsonObject("slots") {
                 put("leading", icon("$id.glyph", row.glyph, row.tone))
-                if (trailing.isNotEmpty()) put("trailing", if (trailing.size == 1) trailing[0] else hstack("$id.trailing", trailing))
+                if (trailing != null) put("trailing", trailing)
             }
             openPr(row.pullRequestId)
         }
     }
 
-    private fun queueSection(id: String, title: String, rows: List<CiPage.QueueRow>, phone: Boolean, fold: Boolean = false): JsonObject? {
+    /** [fold] = no | open (folded past 5) | closed. */
+    private fun queueSection(id: String, title: String, rows: List<CiPage.QueueRow>, phone: Boolean, fold: String = "no"): JsonObject? {
         if (rows.isEmpty()) return null
         return node(id, "Section", {
             put("title", title)
             put("count", rows.size)
-            if (fold) { put("collapsible", true); put("open", rows.size <= 5) }
+            if (fold != "no") { put("collapsible", true); put("open", fold == "open" && rows.size <= 5) }
         }, rows.map { queueRow(it, "${ids.QUEUE_ROW}.${it.id}", phone) })
     }
 
+    /** One busy repository: its Section (title = the repository, the
+     *  caption) over the batch testing now and Up next (an idle one: the
+     *  header band alone); then Not ready yet (folded past 5), Sent back and
+     *  Landed (folded). The repo page draws Up next instead of the title. */
     private fun queueRepo(repo: CiPage.QueueRepo, phone: Boolean, header: Boolean): JsonObject {
         val copy = CiPage.Copy.Queue
         val id = "${ids.QUEUE_REPO}.${repo.repositoryId}"
-        val children = mutableListOf<JsonElement>()
-        if (header) {
-            children += hstack("$id.head", listOf(
-                node("$id.title", "Heading", { put("text", repo.title); put("level", "h3") }),
-                node("$id.caption", "Text", { put("text", repo.caption); put("variant", "muted") }),
-            ))
+        val head = repo.testing.map { nowRow(it, "${ids.QUEUE_NOW}.${it.trainId}", phone) } +
+            repo.upNext.map { queueRow(it, "${ids.QUEUE_ROW}.${it.id}", phone) }
+        val children = ArrayList<JsonElement>()
+        if (header || head.isNotEmpty()) {
+            children += node("$id.head", "Section", {
+                put("title", if (header) repo.title else copy.UP_NEXT)
+                put("caption", if (phone) repo.phoneCaption else repo.caption)
+            }, head)
         }
-        if (!phone) {
-            fun stat(key: String, value: String) = node("$id.stat.$key", "StatTile", { put("label", copy.STATS.getValue(key)); put("value", value) })
-            children += node("${ids.QUEUE_STATS}.${repo.repositoryId}", "Grid", {
-                putJsonObject("columns") { put("base", 2); put("md", 4) }
-                put("gap", "sm")
-            }, listOf(
-                stat("inQueue", repo.stats.inQueue.toString()),
-                stat("landedToday", repo.stats.landedToday.toString()),
-                stat("sentBackToday", repo.stats.sentBackToday.toString()),
-                stat("typicalRun", repo.stats.typicalRun ?: "—"),
-            ))
-        }
-        for (now in repo.testing) children += nowCard(now, "${ids.QUEUE_NOW}.${now.trainId}")
-        val upNext = queueSection("$id.next", copy.UP_NEXT, repo.upNext, phone)
-        val waiting = queueSection("$id.waiting", copy.NOT_READY, repo.waiting, phone, fold = true)
-        val sentBack = queueSection("$id.sent", copy.SENT_BACK, repo.sentBack, phone)
-        val landed = queueSection("$id.landed", copy.LANDED, repo.landed, phone)
-        if (phone) {
-            children += listOfNotNull(upNext, sentBack, waiting, landed)
-        } else {
-            val left = listOfNotNull(upNext, waiting)
-            val right = listOfNotNull(sentBack, landed)
-            if (left.isNotEmpty() && right.isNotEmpty()) {
-                children += node("$id.columns", "Grid", {
-                    putJsonObject("columns") { put("base", 1); put("lg", 2) }
-                    put("gap", "lg")
-                }, listOf(vstack("$id.left", left, "lg"), vstack("$id.right", right, "lg")))
-            } else {
-                children += left + right
-            }
-        }
-        return vstack(id, children, "lg")
+        children += listOfNotNull(
+            queueSection("$id.waiting", copy.NOT_READY, repo.waiting, phone, "open"),
+            queueSection("$id.sent", copy.SENT_BACK, repo.sentBack, phone),
+            queueSection("$id.landed", copy.LANDED, repo.landed, phone, "closed"),
+        )
+        return vstack(id, children, "md")
+    }
+
+    /** The quiet repositories: ONE Section, a foldable Row each over its Landed rows. */
+    private fun quietSection(repos: List<CiPage.QueueRepo>, phone: Boolean): JsonObject? {
+        if (repos.isEmpty()) return null
+        return node(ids.QUEUE_QUIET, "Section", { put("title", CiPage.Copy.Queue.QUIET_TITLE); put("count", repos.size) }, repos.map { repo ->
+            val id = "${ids.QUEUE_QUIET}.${repo.repositoryId}"
+            val landed = repo.landed.isNotEmpty()
+            node(id, "Row", {
+                put("title", repo.title)
+                put("subtitle", repo.quietCaption)
+                if (landed) put("open", false)
+            }, children = if (landed) repo.landed.map { queueRow(it, "$id.${it.id}", phone) } else null)
+        })
     }
 
     private fun queuePanel(input: CiPage.Input, phone: Boolean, repositoryId: String?): JsonObject {
@@ -396,7 +415,9 @@ object CiPageView {
         if (repos.isEmpty()) {
             return node(ids.QUEUE, "EmptyState", { put("icon", "pr-batch"); put("title", CiPage.Copy.EMPTY_TRAIN); put("size", "list") })
         }
-        return vstack(ids.QUEUE, repos.map { queueRepo(it, phone, repositoryId == null) }, "xl")
+        if (repositoryId != null) return vstack(ids.QUEUE, repos.map { queueRepo(it, phone, false) }, "xl")
+        val quiet = quietSection(repos.filter { it.quiet }, phone)
+        return vstack(ids.QUEUE, repos.filter { !it.quiet }.map { queueRepo(it, phone, true) } + listOfNotNull(quiet), "xl")
     }
 
     // ── Runners ───────────────────────────────────────────────────────
@@ -436,32 +457,29 @@ object CiPageView {
      *  copy.tabs, phones copy.phoneTabs; counts [CiPage.tabCounts]), drawn
      *  by the host above this tree. */
     fun ciPageTree(input: CiPage.Input, state: State): JsonObject = when (state.tab) {
+        "overview" -> overviewPanel(input, state)
         "train" -> queuePanel(input, state.phone, null)
-        "prs" -> vstack("${ids.PAGE}.prs", listOf(
-            filters(input, state),
-            subjectSections(ids.PRS, CiPage.prGroups(input, state.filter), state.phone, if (filtered(state.filter)) CiPage.Copy.EMPTY_FILTERED else CiPage.Copy.EMPTY_PRS),
-        ))
-        "releases" -> vstack("${ids.PAGE}.releases", listOf(
-            filters(input, state),
-            runSections(ids.RELEASES, input, state.filter, listOf("release"), state.phone, if (filtered(state.filter)) CiPage.Copy.EMPTY_FILTERED else CiPage.Copy.EMPTY_RELEASES),
-        ))
         else -> runnersPanel(input)
     }
 
-    /** The repo page's Runs tab's own switch: the CI page's first three tabs. */
-    val REPO_TABS = listOf("train", "prs", "releases")
+    /** The repo page's Runs tab's own switch (#EXP-2247): Overview · Merge queue. */
+    val REPO_TABS = listOf("overview", "train")
 
-    /** THE REPO PAGE'S RUNS TAB (#EXP-2214): a `Segmented` of Merge queue ·
-     *  Pull requests · Releases (copy.tabs, phones copy.phoneTabs; `ci-tab`
-     *  carries the value), then that panel for ONE repository: no repository
-     *  header, no filter bar. */
+    /** THE REPO PAGE'S RUNS TAB (#EXP-2247): a `Segmented` of Overview ·
+     *  Merge queue (copy.tabs, phones copy.phoneTabs; `ci-tab` carries the
+     *  value), then that panel for ONE repository: its Needs you, Running
+     *  now and finished runs (no filter bar), or its merge queue. */
     fun ciRepoRunsTree(input: CiPage.Input, repositoryId: String, tab: String, phone: Boolean): JsonObject {
         val labels = if (phone) CiPage.Copy.PHONE_TABS else CiPage.Copy.TABS
         val filter = CiPage.RunFilter("all", repositoryId, null)
-        val panel = when (tab) {
-            "train" -> queuePanel(input, phone, repositoryId)
-            "prs" -> subjectSections(ids.PRS, CiPage.prGroups(input, filter), phone, CiPage.Copy.EMPTY_PRS)
-            else -> runSections(ids.RELEASES, input, filter, listOf("release"), phone, CiPage.Copy.EMPTY_RELEASES)
+        val panel = if (tab == "train") {
+            queuePanel(input, phone, repositoryId)
+        } else {
+            vstack(
+                ids.OVERVIEW,
+                nowSections(input, repositoryId, phone) + runSections("${ids.RUNS}.history", input, filter, "all", phone, CiPage.Copy.EMPTY_RUNS),
+                "lg",
+            )
         }
         return vstack(ids.RUNS, listOf(
             node(ids.TABS, "Segmented", {

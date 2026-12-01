@@ -747,5 +747,250 @@
       "remembered": "b",
       "expect": null
     }
-  ]
+  ],
+  "accountRow": {
+    "$comment": "#EXP-2250 THE DEVICE PAGE'S ACCOUNT ROW (sidebar-tree.json DEVICES: a device row opens its DETAIL page; web incl. web-mobile `device-accounts-section.tsx`, desktop `device_page.rs` `login_row`). One row per login in `sortDeviceLogins` order: the agent's brand mark (THE run-mark badge on a login with a `login` attention item), the email (else the label) over `<agent> · <plan>` muted, then its USAGE: THE mini usage windows (`@exp/ui` `UsageWindows density=mini`, desktop `usage_bar::render_usage_mini`), NEVER a bespoke pair of bars. `usage` replays the cells whole: `miniWindows` (the `session` window, the `weekly` one, then the FIRST `model:*` one, in that order; none of those = the first three in report order), each cell = the WIRE label, a meter in `tone` (severity: >= 75 warning, >= 95 danger), the percent, and its `caption` centred under the bar: the reset countdown (`formatResetCountdown`) on the `session` and `weekly` cells only (a `model:*` window rides the weekly reset, so it never repeats it), null when the window has no reset. `dimmed` = `usageAge` is non-null (past 15 min or flagged `stale`): the whole block at 50 % opacity, never hidden. The block is `usageWidth` wide and trailing on pointer layouts so every login's bars line up; under 640 px (web-mobile) it drops under the email at full width. Only `ready` usage draws (`usageState`); otherwise nothing trails. Phones (iOS, Android) have no device detail page: their device CARD's account panel (above) draws the FULL windows, every window with its reset.",
+    "usageWidth": 288,
+    "cases": [
+      {
+        "name": "claude: 5h, Week, the first model window; resets under 5h and Week only",
+        "now": "2026-12-01T08:00:00.000Z",
+        "usage": {
+          "fetchedAt": "2026-12-01T07:59:00.000Z",
+          "windows": [
+            {
+              "key": "session",
+              "label": "5h",
+              "percent": 42,
+              "resetsAt": "2026-12-01T10:10:00.000Z"
+            },
+            {
+              "key": "weekly",
+              "label": "Week",
+              "percent": 81,
+              "resetsAt": "2026-12-04T22:00:00.000Z"
+            },
+            {
+              "key": "model:fable",
+              "label": "Fable",
+              "percent": 64,
+              "resetsAt": "2026-12-04T22:00:00.000Z"
+            },
+            {
+              "key": "model:sonnet",
+              "label": "Sonnet",
+              "percent": 3,
+              "resetsAt": "2026-12-04T22:00:00.000Z"
+            }
+          ]
+        },
+        "dimmed": false,
+        "expect": [
+          {
+            "key": "session",
+            "label": "5h",
+            "percent": 42,
+            "tone": "normal",
+            "caption": "resets in 2h 10m"
+          },
+          {
+            "key": "weekly",
+            "label": "Week",
+            "percent": 81,
+            "tone": "warning",
+            "caption": "resets in 3d 14h"
+          },
+          {
+            "key": "model:fable",
+            "label": "Fable",
+            "percent": 64,
+            "tone": "normal",
+            "caption": null
+          }
+        ]
+      },
+      {
+        "name": "no 5h window: Week (with its reset) and Fable",
+        "now": "2026-12-01T08:00:00.000Z",
+        "usage": {
+          "fetchedAt": "2026-12-01T07:59:00.000Z",
+          "windows": [
+            {
+              "key": "weekly",
+              "label": "Week",
+              "percent": 79,
+              "resetsAt": "2026-12-03T19:00:00.000Z"
+            },
+            {
+              "key": "model:fable",
+              "label": "Fable",
+              "percent": 24,
+              "resetsAt": "2026-12-03T19:00:00.000Z"
+            }
+          ]
+        },
+        "dimmed": false,
+        "expect": [
+          {
+            "key": "weekly",
+            "label": "Week",
+            "percent": 79,
+            "tone": "warning",
+            "caption": "resets in 2d 11h"
+          },
+          {
+            "key": "model:fable",
+            "label": "Fable",
+            "percent": 24,
+            "tone": "normal",
+            "caption": null
+          }
+        ]
+      },
+      {
+        "name": "a window without a reset has no caption; 95 is danger",
+        "now": "2026-12-01T08:00:00.000Z",
+        "usage": {
+          "fetchedAt": "2026-12-01T07:59:00.000Z",
+          "windows": [
+            {
+              "key": "session",
+              "label": "5h",
+              "percent": 95
+            },
+            {
+              "key": "weekly",
+              "label": "Week",
+              "percent": 74,
+              "resetsAt": "2026-12-01T08:00:30.000Z"
+            }
+          ]
+        },
+        "dimmed": false,
+        "expect": [
+          {
+            "key": "session",
+            "label": "5h",
+            "percent": 95,
+            "tone": "danger",
+            "caption": null
+          },
+          {
+            "key": "weekly",
+            "label": "Week",
+            "percent": 74,
+            "tone": "normal",
+            "caption": "resets soon"
+          }
+        ]
+      },
+      {
+        "name": "codex-style keys fall back to report order, no captions",
+        "now": "2026-12-01T08:00:00.000Z",
+        "usage": {
+          "fetchedAt": "2026-12-01T07:59:00.000Z",
+          "windows": [
+            {
+              "key": "18000",
+              "label": "5h",
+              "percent": 10,
+              "resetsAt": "2026-12-01T09:00:00.000Z"
+            },
+            {
+              "key": "604800",
+              "label": "Week",
+              "percent": 20,
+              "resetsAt": "2026-12-05T08:00:00.000Z"
+            },
+            {
+              "key": "2592000",
+              "label": "Month",
+              "percent": 30,
+              "resetsAt": "2026-12-20T08:00:00.000Z"
+            },
+            {
+              "key": "credits",
+              "label": "Credits",
+              "percent": 40
+            }
+          ]
+        },
+        "dimmed": false,
+        "expect": [
+          {
+            "key": "18000",
+            "label": "5h",
+            "percent": 10,
+            "tone": "normal",
+            "caption": null
+          },
+          {
+            "key": "604800",
+            "label": "Week",
+            "percent": 20,
+            "tone": "normal",
+            "caption": null
+          },
+          {
+            "key": "2592000",
+            "label": "Month",
+            "percent": 30,
+            "tone": "normal",
+            "caption": null
+          }
+        ]
+      },
+      {
+        "name": "an old report dims but still draws",
+        "now": "2026-12-01T08:00:00.000Z",
+        "usage": {
+          "fetchedAt": "2026-12-01T07:30:00.000Z",
+          "windows": [
+            {
+              "key": "weekly",
+              "label": "Week",
+              "percent": 50,
+              "resetsAt": "2026-12-01T09:00:00.000Z"
+            }
+          ]
+        },
+        "dimmed": true,
+        "expect": [
+          {
+            "key": "weekly",
+            "label": "Week",
+            "percent": 50,
+            "tone": "normal",
+            "caption": "resets in 1h"
+          }
+        ]
+      },
+      {
+        "name": "a fresh report the device flagged stale dims",
+        "now": "2026-12-01T08:00:00.000Z",
+        "usage": {
+          "fetchedAt": "2026-12-01T07:59:00.000Z",
+          "stale": true,
+          "windows": [
+            {
+              "key": "weekly",
+              "label": "Week",
+              "percent": 50,
+              "resetsAt": "2026-12-01T09:00:00.000Z"
+            }
+          ]
+        },
+        "dimmed": true,
+        "expect": [
+          {
+            "key": "weekly",
+            "label": "Week",
+            "percent": 50,
+            "tone": "normal",
+            "caption": "resets in 1h"
+          }
+        ]
+      }
+    ]
+  }
 }

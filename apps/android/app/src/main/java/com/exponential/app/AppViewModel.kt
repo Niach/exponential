@@ -9,6 +9,10 @@ import com.exponential.app.ui.components.Blocking
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.exponential.app.data.ShellState
+import com.exponential.app.data.scope.ScopeSource
+import com.exponential.app.data.scope.ScopeStore
+import com.exponential.app.data.scope.ScopeSurface
+import com.exponential.app.domain.ScopePicker
 import com.exponential.app.navigation.AssistantRef
 import com.exponential.app.ui.inbox.inboxUnread
 import com.exponential.app.ui.settings.AssistantSettingsRouteViewModel
@@ -37,6 +41,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -64,6 +69,7 @@ class AppViewModel @Inject constructor(
     private val enetNodeManager: EnetNodeManager,
     private val databaseHolder: DatabaseHolder,
     private val shell: ShellState,
+    private val scopes: ScopeStore,
     private val updateGate: UpdateGate,
     private val authApi: AuthApi,
     private val steerConnectionStore: SteerConnectionStore,
@@ -172,8 +178,8 @@ class AppViewModel @Inject constructor(
     }.distinctUntilChanged()
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
-    // #EXP-2109 (`shell.newMenu`): the board New issue files onto off a board:
-    // the last-used one, else the first board of the first team.
+    // The board the My issues widget opens: the last-used one, else the first
+    // board of the first team; null = no board to file on (New issue is off).
     @OptIn(ExperimentalCoroutinesApi::class)
     val newIssueBoardId: StateFlow<String?> = combine(
         accountDatabaseFlow(auth, databaseHolder),
@@ -192,6 +198,25 @@ class AppViewModel @Inject constructor(
         }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** #EXP-2249 (scope-picker.json, surface `issue`): the team › board New
+     *  issue opens on off a board; no default = the page asks for one. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val newIssueScope: StateFlow<ScopePicker.Default> = combine(
+        accountDatabaseFlow(auth, databaseHolder),
+        auth.activeAccountId,
+        auth.userId,
+        scopes.version,
+        shell.lastBoardVersion,
+    ) { db, accountId, me, _, _ -> Triple(db, accountId, me) }
+        .flatMapLatest { (db, accountId, me) ->
+            if (db == null || accountId == null) flowOf(ScopePicker.Default())
+            else ScopeSource.flow(db).mapLatest {
+                scopes.resolve(db, accountId, me, ScopePicker.Mode.TEAM_BOARD, ScopeSurface.Issue)
+            }
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, ScopePicker.Default())
 
     // #EXP-2109: the Assistant tab: the viewer's Assistant + their chat with it.
     @OptIn(ExperimentalCoroutinesApi::class)

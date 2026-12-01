@@ -1,10 +1,9 @@
-//! #EXP-1715 (composer-menu.json `teamsPick`, web `team-pick.tsx`): the
-//! Assistant's TEAMS pick, which teams a turn may touch (`sessions.send`
-//! `scopeTeamIds`). The "+" › Teams submenu = THE search list of multi picker
-//! rows over the viewer's teams in the switcher's order (the team mark + its
-//! name, the check trailing); `None` = every team. While the pick is a
-//! SUBSET, the picked teams ride as removable pill chips in the composer's
-//! strip.
+//! #EXP-1715 (composer-menu.json `teamsPick`): the Assistant's TEAMS pick,
+//! which teams a turn may touch (`sessions.send` `scopeTeamIds`), and a plain
+//! root's; `None` = every team. #EXP-2249: it is made in THE scope pill of
+//! the composer's controls row ([`crate::scope_pill`]), over the viewer's
+//! teams in the switcher's order. While the pick is a SUBSET of several
+//! teams, they ride as removable pill chips in the composer's strip.
 
 use std::rc::Rc;
 
@@ -13,12 +12,13 @@ use gpui::{div, px, AnyElement, App, SharedString, Window};
 use gpui_component::{h_flex, ActiveTheme as _, Disableable as _};
 
 use crate::icons::registry;
-use crate::picker::search_list;
 use crate::surface::{glass_pill, PillMode, PillSize};
 
 /// `teamsPick.copy.all`.
+#[cfg(test)]
 pub(crate) const COPY_ALL: &str = "All teams";
 /// `teamsPick.copy.many` (`{n}` = the count).
+#[cfg(test)]
 pub(crate) const COPY_MANY: &str = "{n} teams";
 
 /// A subject chip's cap (web `max-w-[16rem]`).
@@ -34,6 +34,32 @@ pub(crate) struct PickTeam {
 
 /// The stored pick: `None` = every team.
 pub(crate) type TeamsPick = Option<Vec<String>>;
+
+/// THE scope pill over a multi pick (the Assistant's, a plain root's):
+/// checkboxes; `None` with a single team.
+pub(crate) fn multi_pill(id: &'static str, picked: TeamsPick, disabled: bool, on_change: OnTeamsPick, cx: &App) -> Option<crate::scope_pill::ScopePill> {
+    let teams = pick_teams(cx);
+    if teams.len() < 2 {
+        return None;
+    }
+    let value = domain::scope_picker::ScopeValue { team_ids: picked.clone(), ..Default::default() };
+    Some(crate::scope_pill::ScopePill {
+        id: id.into(),
+        surface: crate::scope_pill::Surface::Chat,
+        multi: true,
+        value,
+        resolved: None,
+        only: None,
+        disabled,
+        flash: 0,
+        host: None,
+        on_pick: Rc::new(move |team, window, cx| {
+            if let Some(next) = toggle_team(picked.as_deref(), &teams, &team) {
+                on_change(next, window, cx);
+            }
+        }),
+    })
+}
 
 /// A changed pick handed back to the composer.
 pub(crate) type OnTeamsPick = Rc<dyn Fn(TeamsPick, &mut Window, &mut App)>;
@@ -62,39 +88,6 @@ pub(crate) fn several_teams(cx: &App) -> bool {
 pub(crate) fn is_my_assistant(agent: &domain::rows::AgentDefRow, cx: &App) -> bool {
     let me = crate::queries::active_account(cx).map(|account| account.user_id);
     agent.is_assistant() && me.is_some() && agent.owner_id == me
-}
-
-/// The "+" › Teams row: the value (`teams_pick_value`) and THE search list
-/// submenu over [`teams_source`].
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn teams_submenu(
-    menu: gpui_component::menu::PopupMenu,
-    id: &'static str,
-    state: Rc<dyn Fn(&App) -> (Vec<PickTeam>, TeamsPick)>,
-    on_change: OnTeamsPick,
-    root: gpui::WeakEntity<gpui_component::menu::PopupMenu>,
-    window: &mut Window,
-    cx: &mut gpui::Context<gpui_component::menu::PopupMenu>,
-) -> gpui_component::menu::PopupMenu {
-    let (teams, picked) = state(cx);
-    let value = teams_pick_value(picked.as_deref(), &teams);
-    menu.submenu_with_value(
-        Some(gpui_component::Icon::new(registry::UI_TEAM)),
-        crate::chat_screen::MENU_TEAMS,
-        Some(value),
-        window,
-        cx,
-        move |sub, window, cx| {
-            search_list::menu_search_list_submenu(
-                id,
-                teams_source(state.clone(), on_change.clone()),
-                sub,
-                root.clone(),
-                window,
-                cx,
-            )
-        },
-    )
 }
 
 /// The teams a pick holds (`None` = every team), in the teams' order.
@@ -140,7 +133,9 @@ pub(crate) enum PickOwner<'a> {
     Assistant,
     /// A plain root, by its own team.
     Root(&'a str),
-    /// Home's plain chat.
+    /// Home's plain chat (the fixture's; the desktop's Home picks ONE team,
+    /// the pill names it).
+    #[cfg_attr(not(test), allow(dead_code))]
     Home,
 }
 
@@ -170,7 +165,8 @@ pub(crate) fn toggle_team(picked: Option<&[String]>, teams: &[PickTeam], id: &st
     (!next.is_empty()).then(|| next_teams_pick(&next, teams))
 }
 
-/// TS `teamsPickValue`: the row's value.
+/// TS `teamsPickValue` (the phones' old row, still in the fixture).
+#[cfg(test)]
 pub(crate) fn teams_pick_value(picked: Option<&[String]>, teams: &[PickTeam]) -> String {
     let chosen = chosen_teams(picked, teams);
     match chosen.len() {
@@ -185,72 +181,17 @@ fn chosen_teams<'a>(picked: Option<&[String]>, teams: &'a [PickTeam]) -> Vec<&'a
     teams.iter().filter(|team| picked.is_none_or(|picked| picked.contains(&team.id))).collect()
 }
 
-/// The chips the pick shows: its teams while it is a SUBSET, else none.
+/// The chips the pick shows: its teams while it is a SUBSET of more than one
+/// (a single team is what the scope pill reads), else none.
 pub(crate) fn chip_teams<'a>(picked: Option<&[String]>, teams: &'a [PickTeam]) -> Vec<&'a PickTeam> {
     if picked.is_none() {
         return Vec::new();
     }
     let chosen = chosen_teams(picked, teams);
-    if chosen.len() == teams.len() {
+    if chosen.len() == teams.len() || chosen.len() == 1 {
         return Vec::new();
     }
     chosen
-}
-
-/// The Teams › submenu's source: THE multi picker rows (the team mark +
-/// name, the check trailing); a pick toggles and keeps the menu open.
-/// `state` reads the live teams and pick (the rows repaint after a pick).
-pub(crate) fn teams_source(
-    state: Rc<dyn Fn(&App) -> (Vec<PickTeam>, TeamsPick)>,
-    on_change: OnTeamsPick,
-) -> search_list::MenuListSource {
-    let rows_state = state.clone();
-    search_list::MenuListSource {
-        placeholder: "Search",
-        rows: Rc::new(move |query: &str, _window: &mut Window, cx: &mut App| {
-            let (teams, picked) = rows_state(cx);
-            let checked = picked_team_ids(picked.as_deref(), &teams);
-            let query = query.trim().to_lowercase();
-            teams
-                .iter()
-                .filter(|team| query.is_empty() || team.name.to_lowercase().contains(&query))
-                .map(|team| {
-                    let on = checked.contains(&team.id);
-                    let mark = crate::user_avatar::team_avatar(team.icon_url.as_deref(), 16., cx);
-                    search_list::MenuListRow {
-                        id: team.id.clone(),
-                        body: h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2()
-                            .child(div().flex_shrink_0().child(mark))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(cx.theme().foreground)
-                                    .child(SharedString::from(team.name.clone())),
-                            )
-                            .when(on, |row| row.child(search_list::row_check(cx)))
-                            .into_any_element(),
-                        disabled: false,
-                    }
-                })
-                .collect()
-        }),
-        pick: Rc::new(move |id: &str, window: &mut Window, cx: &mut App| {
-            let (teams, picked) = state(cx);
-            if let Some(next) = toggle_team(picked.as_deref(), &teams, id) {
-                on_change(next, window, cx);
-            }
-            false
-        }),
-        empty: Rc::new(|_query: &str, _cx: &App| "No results".into()),
-        loading: Rc::new(|_: &App| false),
-        footer: None,
-    }
 }
 
 /// The picked teams as the composer strip's removable pill chips (a subset
@@ -392,6 +333,7 @@ mod tests {
         let two = toggle_team(one.as_deref(), &teams, "t2").unwrap();
         assert_eq!(toggle_team(two.as_deref(), &teams, "t1").unwrap(), None, "all checked = every team");
         assert_eq!(chip_teams(None, &teams).len(), 0);
-        assert_eq!(chip_teams(one.as_deref(), &teams).len(), 1);
+        assert_eq!(chip_teams(one.as_deref(), &teams).len(), 0, "the pill names one team");
+        assert_eq!(chip_teams(two.as_deref(), &teams).len(), 2);
     }
 }

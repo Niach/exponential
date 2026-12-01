@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.RowScope
 import com.exponential.app.ui.theme.ExpMono
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,7 +21,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.exponential.app.domain.IssueSearch
 import com.exponential.app.domain.ResolvedIssueStatus
 import com.exponential.app.domain.SearchList
 import com.exponential.app.domain.TypeaheadPrefill
@@ -51,36 +51,43 @@ fun IssueSearchSheet(
     onBackspaceEmpty: (() -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf(initialQuery) }
-    val results = rememberIssueRefCandidates(handler, query, limit = IssueSearch.DEFAULT_LIMIT)
-    val items = remember(results) { results.map(::issueSearchItem) }
-    val byId = remember(results) { results.associateBy { it.issueId } }
+    // #EXP-2278 (issue-ref-menu.json): every member team's issues, the home
+    // team's first, another team's row hinted with its team's name.
+    val entries = rememberIssueRefMenu(handler, query)
+    val items = remember(entries) { entries.map { issueSearchItem(it.row, it.badge) } }
+    val byId = remember(entries) { entries.associateBy { it.row.issueId } }
     GlassSheet(title = null, onDismiss = onDismiss, modifier = Modifier.testTag("issue-ref-search-sheet")) {
         SearchListPanel(
             query = query,
             onQueryChange = { query = it },
             placeholder = ISSUE_SEARCH_PLACEHOLDER,
             items = items,
-            onPick = { item -> byId[item.value]?.let(onPick) },
+            onPick = { item -> byId[item.value]?.row?.let(onPick) },
             emptyText = "No issues match",
             onBackspaceEmpty = onBackspaceEmpty,
-            renderItem = { item -> byId[item.value]?.let { IssueSearchRowBody(it.identifier, it.title, it.resolvedStatus) } },
+            renderItem = { item ->
+                byId[item.value]?.let { IssueSearchRowBody(it.row.identifier, it.row.title, it.row.resolvedStatus, hint = it.badge) }
+            },
         )
     }
 }
 
 /** An issue as a search-list row: what it matches on is identifier + title. */
-private fun issueSearchItem(target: IssueRefTarget): PickerItem<String> = PickerItem(
+private fun issueSearchItem(target: IssueRefTarget, hint: String?): PickerItem<String> = PickerItem(
     value = target.issueId,
     label = target.title,
+    description = hint,
     keywords = listOf(target.identifier, target.title),
 )
 
 /**
  * THE issue row body of the search list ×4: the status glyph, the mono
- * identifier, the title (EXP-581's candidate row, now the picker row).
+ * identifier, the title (EXP-581's candidate row, now the picker row), and
+ * the muted trailing [hint] (#EXP-2278: another team's row = its team name,
+ * the search list's row hint as the ScopePicker's Suggested rows carry it).
  */
 @Composable
-fun RowScope.IssueSearchRowBody(identifier: String, title: String, status: ResolvedIssueStatus?) {
+fun RowScope.IssueSearchRowBody(identifier: String, title: String, status: ResolvedIssueStatus?, hint: String? = null) {
     if (status != null) {
         StatusIcon(status, size = 16.dp)
         Spacer(Modifier.width(10.dp))
@@ -101,6 +108,17 @@ fun RowScope.IssueSearchRowBody(identifier: String, title: String, status: Resol
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
     )
+    if (hint != null) {
+        Spacer(Modifier.width(10.dp))
+        Text(
+            hint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 120.dp),
+        )
+    }
 }
 
 /**

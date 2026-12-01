@@ -113,22 +113,19 @@ export function useTeamIssuePrRows(teamId: string): IssuePrRow[] {
         ? query
             .from({ i: issueCollection })
             .where(({ i }) => inArray(i.boardId, boardIds))
-        : undefined,
-    [boardIds.join(`,`)]
+        : undefined
   )
   const { data: prRows } = useLiveQuery(
     (query) =>
       query
         .from({ prs: pullRequestCollection })
-        .where(({ prs }) => eq(prs.teamId, teamId)),
-    [teamId]
+        .where(({ prs }) => eq(prs.teamId, teamId))
   )
   const { data: linkRows } = useLiveQuery(
     (query) =>
       query
         .from({ links: pullRequestIssueCollection })
-        .where(({ links }) => eq(links.teamId, teamId)),
-    [teamId]
+        .where(({ links }) => eq(links.teamId, teamId))
   )
   return useMemo(
     () =>
@@ -166,16 +163,14 @@ export function PrGraphBadge({
         ? query
             .from({ r: issueRelationCollection })
             .where(({ r }) => and(eq(r.teamId, teamId), eq(r.type, `blocks`)))
-        : undefined,
-    [subjectIssueId, teamId]
+        : undefined
   )
 
   // EXP-930: a batch's issue rows are only useful if they OPEN: and an issue
   // URL is board-scoped, so the badge resolves the team's board slugs once.
   const { data: boardRows } = useLiveQuery(
     (query) =>
-      query.from({ b: boardCollection }).where(({ b }) => eq(b.teamId, teamId)),
-    [teamId]
+      query.from({ b: boardCollection }).where(({ b }) => eq(b.teamId, teamId))
   )
   const boardSlugById = useMemo(
     () =>

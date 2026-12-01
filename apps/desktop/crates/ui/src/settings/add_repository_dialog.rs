@@ -60,7 +60,6 @@ pub(crate) struct AddRepoShot {
     pub lookup: &'static str,
     pub lookup_busy: bool,
     pub lookup_error: Option<&'static str>,
-    pub plan_limited: Option<&'static str>,
 }
 
 /// #EXP-1616: the Exponential form in a pinned state (`settings_bench`).
@@ -139,9 +138,6 @@ pub struct AddRepositoryDialogView {
     /// (its failure toasts); the load on open, on window activation and
     /// after a connect hand-back fails quietly into the empty state.
     retry_pressed: bool,
-    /// The add failed a plan cap — the server's own message, rendered with
-    /// the neutral "Upgrade on the web" pointer (§4.9).
-    plan_limited: Option<SharedString>,
     /// FEED-30: the footer's "Add by name" escape hatch — `owner/name`, looked
     /// up through `integrations.github.lookupRepo` (the connect path's own
     /// checks) and, on a hit, added exactly like a row pick.
@@ -289,7 +285,6 @@ impl AddRepositoryDialogView {
             generation: 0,
             adding: false,
             retry_pressed: false,
-            plan_limited: None,
             lookup: String::new(),
             lookup_busy: false,
             lookup_error: None,
@@ -346,7 +341,6 @@ impl AddRepositoryDialogView {
         self.lookup = shot.lookup.to_string();
         self.lookup_busy = shot.lookup_busy;
         self.lookup_error = shot.lookup_error.map(SharedString::from);
-        self.plan_limited = shot.plan_limited.map(SharedString::from);
         cx.notify();
     }
 
@@ -583,7 +577,6 @@ impl AddRepositoryDialogView {
             return;
         };
         self.adding = true;
-        self.plan_limited = None;
         cx.notify();
         let retry_repo = repo.clone();
 
@@ -622,9 +615,6 @@ impl AddRepositoryDialogView {
                 }
                 Err(err) => {
                     this.adding = false;
-                    // Grant-model FORBIDDEN first: `is_plan_limit` matches any
-                    // 412/403-shaped cap, and a stale GitHub grant must not be
-                    // misread as an upsell (create_board_dialog precedent).
                     // The dialog stays open on every failure (FEED-42).
                     // FEED-79: a failed add is the error toast — a stale
                     // grant's one action is the Reconnect GitHub hop, any
@@ -640,8 +630,6 @@ impl AddRepositoryDialogView {
                             let _ = dialog.update(cx, |this, cx| this.connect_github(cx));
                         });
                         crate::toast::show(toast, window, cx);
-                    } else if super::is_plan_limit(&err) {
-                        this.plan_limited = Some(super::form_error(&err, &err.to_string()).into());
                     } else {
                         crate::action_error::failed_action_with_retry(
                             "add",
@@ -808,8 +796,6 @@ impl AddRepositoryDialogView {
             "lookupBusy": self.lookup_busy,
             "hasLookupError": self.lookup_error.is_some(),
             "lookupError": self.lookup_error.clone().map(|e| e.to_string()).unwrap_or_default(),
-            "planLimited": self.plan_limited.is_some(),
-            "planMessage": self.plan_limited.clone().map(|m| m.to_string()).unwrap_or_default(),
         });
         // #EXP-2171 the page's fields (apart: the macro's recursion limit).
         projection["ecodeDescription"] = json!(self.ecode_description);
@@ -880,9 +866,6 @@ struct Chrome {
     /// The suspended banner's destructive wash and stroke.
     alert_fill: String,
     alert_stroke: String,
-    /// The plan notice's 40% primary stroke over its 5% primary wash.
-    notice_stroke: String,
-    notice_wash: String,
     link: String,
     /// The `row_stroke` hairline of the dashed boxes.
     dashed: String,
@@ -903,8 +886,6 @@ impl Chrome {
             danger: hex(theme.danger),
             alert_fill: premultiplied_hex(theme.danger.opacity(0.1)),
             alert_stroke: premultiplied_hex(theme.danger.opacity(0.5)),
-            notice_stroke: premultiplied_hex(theme.primary.opacity(0.4)),
-            notice_wash: premultiplied_hex(theme.primary.opacity(0.05)),
             link: hex(theme.link),
             dashed: hex(row_stroke(cx)),
             field_fill: hex(theme.input_background()),
@@ -1067,7 +1048,7 @@ fn footer(ink: &Ink, chrome: &Chrome) -> Value {
         "children": [sentence, cap, actions, lookup_row, error]})
 }
 
-/// The dialog's tree (`gap_3`): one child per state, the plan notice last.
+/// The dialog's tree (`gap_3`): one child per state.
 fn document(ink: &Ink, chrome: &Chrome, page: bool) -> Value {
     let sm = |id: &str, text: &str, visible: Value| shown(ink.text(id, json!(text), SM, &ink.muted), visible);
     let mut not_configured = state_box(ink, chrome, "not_configured", json!(copy::PICKER_NOT_CONFIGURED));
@@ -1083,10 +1064,6 @@ fn document(ink: &Ink, chrome: &Chrome, page: bool) -> Value {
         "style": {"display": "flex", "flexDirection": "row", "flexWrap": "wrap", "alignItems": "center", "width": "100%", "minWidth": 0, "flexShrink": 0, "gap": ink.r(0.5), "paddingHorizontal": ink.r(0.75), "paddingVertical": ink.r(0.5), "borderRadius": ink.radius_md, "borderWidth": 1, "borderColor": chrome.alert_stroke, "backgroundColor": chrome.alert_fill},
         "children": [glyph("banner_icon", json!("ui-warning"), ink.r(0.75), &chrome.danger), grow(ink.text("banner_text", path("/pane/suspendedText"), XS, &chrome.danger))]});
 
-    let plan = json!({"id": "plan", "component": "Box", "visible": path("/pane/planLimited"),
-        "style": {"display": "flex", "flexDirection": "column", "width": "100%", "flexShrink": 0, "gap": ink.r(0.25), "paddingHorizontal": ink.r(0.75), "paddingVertical": ink.r(0.5), "borderRadius": chrome.radius, "borderWidth": 1, "borderColor": chrome.notice_stroke, "backgroundColor": chrome.notice_wash},
-        "children": [ink.text("plan_message", path("/pane/planMessage"), SM, &ink.foreground), ink.text("plan_note", json!(copy::UPGRADE_ON_THE_WEB), XS, &ink.muted)]});
-
     let children = vec![
         ink.skeleton_rows_at("skeleton", &chrome.skeleton, REPO_ROW_H, path("/pane/loading")),
         failed_state(ink, "failed", "ui-github", NO_REPOSITORIES, path("/pane/failed")),
@@ -1098,7 +1075,6 @@ fn document(ink: &Ink, chrome: &Chrome, page: bool) -> Value {
         sm("no_match", copy::NO_MATCH, path("/pane/noMatch")),
         repo_list(ink, chrome),
         footer(ink, chrome),
-        plan,
     ];
     let github = json!({"id": "github", "component": "Box", "visible": path("/pane/isGithub"), "style": {"display": "flex", "flexDirection": "column", "width": "100%", "flexGrow": 1, "flexShrink": 1, "flexBasis": 0, "minHeight": 0, "minWidth": 0, "gap": ink.r(0.75)}, "children": children});
     let height = if page { json!("auto") } else { json!("100%") };
@@ -1216,8 +1192,6 @@ mod tests {
             danger: "#f87171ff".into(),
             alert_fill: "#f871711a".into(),
             alert_stroke: "#f8717180".into(),
-            notice_stroke: "#fafafa66".into(),
-            notice_wash: "#fafafa0d".into(),
             link: "#a1a1aaff".into(),
             dashed: "#ffffff14".into(),
             field_fill: "#ffffff08".into(),

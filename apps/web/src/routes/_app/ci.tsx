@@ -1,6 +1,6 @@
 import { useMemo } from "react"
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
-import { CI_PAGE_COPY, CI_TABS, type CiPageInput, type CiRunFilter, type CiTab } from "@exp/domain-contract/ci-page"
+import { CI_KIND_FILTERS, CI_PAGE_COPY, CI_TABS, type CiKindFilter, type CiPageInput, type CiRunFilter, type CiTab } from "@exp/domain-contract/ci-page"
 import { conceptIcon, MobileDetailHeader, SkeletonRows, useIsMobile } from "@exp/ui"
 import { CiPageView } from "@/components/ci/ci-page"
 import { useMemberTeams } from "@/components/home/use-member-teams"
@@ -17,14 +17,15 @@ import { pageTitle } from "@/lib/page-title"
 
 const CiIcon = conceptIcon(`nav-ci`)
 
-type CiSearch = { tab?: CiTab; status?: CiRunFilter[`status`]; repo?: string }
+type CiSearch = { tab?: CiTab; status?: CiRunFilter[`status`]; repo?: string; kind?: CiKindFilter }
 const STATUSES: readonly CiRunFilter[`status`][] = [`all`, `running`, `failed`, `mine`]
 
 export const Route = createFileRoute(`/_app/ci`)({
   head: () => ({ meta: [{ title: pageTitle(CI_PAGE_COPY.title) }] }),
   validateSearch: (search: Record<string, unknown>): CiSearch => ({
-    // #EXP-2214: the merge queue opens first (no `tab`).
-    ...(CI_TABS.includes(search.tab as CiTab) && search.tab !== `train` ? { tab: search.tab as CiTab } : {}),
+    // #EXP-2247: the overview opens first (no `tab`).
+    ...(CI_TABS.includes(search.tab as CiTab) && search.tab !== `overview` ? { tab: search.tab as CiTab } : {}),
+    ...(CI_KIND_FILTERS.includes(search.kind as CiKindFilter) && search.kind !== `all` ? { kind: search.kind as CiKindFilter } : {}),
     ...(STATUSES.includes(search.status as CiRunFilter[`status`]) && search.status !== `all`
       ? { status: search.status as CiRunFilter[`status`] }
       : {}),
@@ -48,14 +49,16 @@ function CiRoute() {
     () => ({ ...rows, repos, now: now.toISOString(), utcOffsetMinutes: -now.getTimezoneOffset() }),
     [rows, repos, now]
   )
-  const tab = search.tab ?? `train`
+  const tab = search.tab ?? `overview`
   const filter: CiRunFilter = { status: search.status ?? `all`, repositoryId: search.repo ?? null, source: null }
+  const kind = search.kind ?? `all`
 
-  const setSearch = (next: { tab: CiTab; filter: CiRunFilter }) =>
+  const setSearch = (next: { tab: CiTab; filter: CiRunFilter; kind: CiKindFilter }) =>
     void navigate({
       to: `/ci`,
       search: {
-        ...(next.tab !== `train` ? { tab: next.tab } : {}),
+        ...(next.tab !== `overview` ? { tab: next.tab } : {}),
+        ...(next.kind !== `all` ? { kind: next.kind } : {}),
         ...(next.filter.status !== `all` ? { status: next.filter.status } : {}),
         ...(next.filter.repositoryId ? { repo: next.filter.repositoryId } : {}),
       },
@@ -102,8 +105,10 @@ function CiRoute() {
             input={input}
             tab={tab}
             filter={filter}
-            onTab={(next) => setSearch({ tab: next, filter })}
-            onFilter={(next) => setSearch({ tab, filter: next })}
+            kind={kind}
+            onTab={(next) => setSearch({ tab: next, filter, kind })}
+            onFilter={(next) => setSearch({ tab, filter: next, kind })}
+            onKind={(next) => setSearch({ tab, filter, kind: next })}
             onOpenRun={openRun}
             onOpenJob={openJob}
             onOpenPullRequest={openPullRequest}

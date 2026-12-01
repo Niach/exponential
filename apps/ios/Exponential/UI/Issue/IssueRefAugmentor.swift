@@ -6,13 +6,14 @@ import Foundation
 /// async. The local half (`IssueRefLookup.search` ranks the synced rows with
 /// the shared `IssueSearch` engine) reads off the main thread since #PERF-5
 /// and lands a moment after the keystroke; this debounces
-/// a team-scoped `issues.search` on the same query — full text over titles,
-/// descriptions AND comment bodies, which the local rows cannot answer — and
-/// hands the merged list back to the editor.
+/// an `issues.search` over every member team (#EXP-2278, `teamIds`) on the
+/// same query — full text over titles, descriptions AND comment bodies, which
+/// the local rows cannot answer — and hands the merged list back to the editor.
 ///
 /// The merge is the shared one (`IssueSearch.mergeServerHits`): local order
 /// first, then hits not already listed in the server's relevance order, deduped
-/// by issue id, capped by the same limit. A hit whose id is local renders the
+/// by issue id, uncut; then THE arrangement (issue-ref-menu.json: exact
+/// identifier hits, the home team, the other teams) cuts at the limit. A hit whose id is local renders the
 /// LOCAL row (live title, precise status); an unsynced one renders from the
 /// hit's own fields.
 ///
@@ -78,31 +79,25 @@ final class IssueRefAugmentor {
     /// The local ranking spliced with the team's full-text hits for `query`
     /// (the local rows alone when the server has nothing to add).
     func merged(_ query: String) async -> [IssueRefCandidate] {
-        let local = await IssueRefLookup.search(
-            query, scope: scope, db: db, accountId: accountId, limit: Self.limit)
+        guard let menu = await IssueRefLookup.menu(query, scope: scope, db: db, accountId: accountId)
+        else { return [] }
         guard !IssueSearch.normalizeQuery(query).isEmpty,
-              let found = await serverHits(query), !found.hits.isEmpty
-        else { return local }
-        return mergeHits(found, local: local)
+              let found = await serverHits(query, menu: menu), !found.hits.isEmpty
+        else { return menu.arrange(menu.ranked, query: query, limit: Self.limit) }
+        return mergeHits(found, menu: menu, query: query)
     }
 
-    /// The server's hits with their renderable rows. #EXP-2079: a chat asks
-    /// each of its teams (`issues.search` is team-scoped), team by team in
-    /// order; nil = no team, or every ask failed.
-    private func serverHits(_ query: String) async -> (hits: [SearchIssueHit], table: [String: IssueRefCandidate])? {
-        var hits: [SearchIssueHit] = []
-        var table: [String: IssueRefCandidate] = [:]
-        var answered = false
-        for teamId in await IssueRefLookup.teamIds(for: scope, db: db, accountId: accountId) {
-            guard let found = try? await issuesApi.search(
-                accountId: accountId, teamId: teamId, query: query, limit: Self.limit)
-            else { continue }
-            answered = true
-            hits += found
-            let rows = await IssueRefLookup.candidates(for: found, teamId: teamId, db: db, accountId: accountId)
-            table.merge(rows, uniquingKeysWith: { first, _ in first })
-        }
-        return answered ? (hits, table) : nil
+    /// The server's hits with their renderable rows: ONE `issues.search`
+    /// over every member team (#EXP-2278); nil = no team, or the ask failed.
+    private func serverHits(
+        _ query: String, menu: IssueRefLookup.Menu
+    ) async -> (hits: [SearchIssueHit], table: [String: IssueRefCandidate])? {
+        guard !menu.teamIds.isEmpty,
+              let hits = try? await issuesApi.search(
+                accountId: accountId, teamIds: menu.teamIds, query: query, limit: Self.limit)
+        else { return nil }
+        let table = await IssueRefLookup.candidates(for: hits, db: db, accountId: accountId)
+        return (hits, table)
     }
 
     private func loadLocal(_ query: String) {
@@ -128,38 +123,39 @@ final class IssueRefAugmentor {
         task = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.debounce)
             guard !Task.isCancelled, let self else { return }
-            guard let found = await self.serverHits(query) else { return }
+            guard let menu = await IssueRefLookup.menu(
+                query, scope: self.scope, db: self.db, accountId: self.accountId),
+                let found = await self.serverHits(query, menu: menu) else { return }
             guard !Task.isCancelled, !found.hits.isEmpty else { return }
-            await self.apply(found, for: query)
+            self.apply(found, menu: menu, for: query)
         }
     }
 
     private func apply(
-        _ hits: (hits: [SearchIssueHit], table: [String: IssueRefCandidate]), for query: String
-    ) async {
+        _ hits: (hits: [SearchIssueHit], table: [String: IssueRefCandidate]),
+        menu: IssueRefLookup.Menu,
+        for query: String
+    ) {
         guard let editor, editor.activeIssueRefQuery == query else { return }
-        let local = await IssueRefLookup.search(
-            query, scope: scope, db: db, accountId: accountId, limit: Self.limit)
-        let merged = mergeHits(hits, local: local)
+        let merged = mergeHits(hits, menu: menu, query: query)
         guard !Task.isCancelled else { return }
         mergedQuery = query
         editor.offerIssueRefCandidates(merged, for: query)
     }
 
     private func mergeHits(
-        _ found: (hits: [SearchIssueHit], table: [String: IssueRefCandidate]), local: [IssueRefCandidate]
+        _ found: (hits: [SearchIssueHit], table: [String: IssueRefCandidate]),
+        menu: IssueRefLookup.Menu,
+        query: String
     ) -> [IssueRefCandidate] {
         let (hits, table) = found
-        // The issue being edited never offers itself — on either half.
-        let exclude: Set<String> = {
-            if case .issue(let id) = scope { return [id] }
-            return []
-        }()
-        return IssueSearch.mergeServerHits(
-            local: local,
+        // The whole pool merges uncut; the arrangement cuts. The issue being
+        // edited never offers itself — on either half.
+        let merged = IssueSearch.mergeServerHits(
+            local: menu.ranked,
             hits: hits,
-            limit: Self.limit,
-            exclude: exclude,
+            limit: Int.max,
+            exclude: menu.exclude,
             // A locally ranked candidate always carries its row id; the
             // identifier fallback keeps hand-built candidates (tests, hosts
             // without a store read) merge-safe.
@@ -167,5 +163,6 @@ final class IssueRefAugmentor {
             hitId: { $0.id },
             resolve: { table[$0.id] }
         )
+        return menu.arrange(merged, query: query, limit: Self.limit)
     }
 }

@@ -4,10 +4,11 @@ import Foundation
 import GRDB
 import SwiftUI
 
-/// Team-scoped `#IDENTIFIER` issue-ref lookups against the local GRDB
-/// store — pill resolution and the #-autocomplete (mirrors the web
-/// `IssueRefProvider`): refs only resolve inside the SAME team, so a
-/// same-prefix identifier from another team never leaks in.
+/// `#IDENTIFIER` issue-ref lookups against the local GRDB store — pill
+/// resolution and the #-autocomplete (mirrors the web `IssueRefProvider`).
+/// #EXP-2278 (issue-ref-menu.json): both span EVERY member team; the scope
+/// names the home team, which comes first (an identifier two teams share
+/// resolves to it).
 enum IssueRefLookup {
     /// The team an editor's refs resolve against: the team of the
     /// issue being viewed/commented on, or of the board an issue is being
@@ -61,22 +62,60 @@ enum IssueRefLookup {
         }) ?? nil
     }
 
-    /// Issues offered by the #-autocomplete, ranked by the shared
-    /// `IssueSearch` engine (EXP-892 — the ONE algorithm web, iOS, Android and
-    /// desktop run: identifier before title before description, recency
-    /// breaking ties, an empty query = most recent). The issue being edited
-    /// never offers itself.
-    ///
-    /// The pre-pass is BOUNDED, and it reads no descriptions: this runs for
-    /// every keystroke (off main since #PERF-5), so a team's whole issue table (bodies
-    /// included) may never be materialized to answer one. SQL keeps the rows
-    /// whose identifier or title holds every token, newest first, capped at
-    /// [prePassCap]; `IssueSearch` then ranks that slice by the SHARED engine
-    /// (EXP-892) with `description: nil` — so the local pass ranks on
-    /// identifier and title alone, exactly what it filtered on, and body hits
-    /// arrive through the server search (`issues.search`) that backs this menu.
-    /// (SQLite's `LIKE` folds ASCII case only, so a capital OUTSIDE ASCII is
-    /// answered by the server pass rather than this one.)
+    /// #EXP-2270 (issue-move.json OLD LINKS): the synced issue a move retired
+    /// the identifier for. `teamId` = the link's team, nil when this account
+    /// is not in it.
+    static func resolveMoved(
+        identifier: String, teamSlug: String, teamId: String?, pool: DatabasePool
+    ) async -> String? {
+        (try? await pool.read { db -> String? in
+            let moves = try IssueEventEntity.fetchAll(db, sql: """
+            SELECT e.* FROM issue_events e
+            JOIN issues i ON i.id = e.issue_id
+            JOIN boards p ON p.id = i.board_id
+            WHERE e.type = 'board_moved'
+            """)
+            return MovedIssue.issueId(teamSlug: teamSlug, teamId: teamId, identifier: identifier, events: moves)
+        }) ?? nil
+    }
+
+    /// #EXP-2278 (issue-ref-menu.json): the `#` menu's pool — every member
+    /// team's synced issues ranked by THE engine without a limit, plus what
+    /// `arrange` needs to order and badge them.
+    struct Menu: Sendable {
+        /// The ranked rows, each carrying its team.
+        let ranked: [IssueRefCandidate]
+        /// The home team (the surface's; a chat's first), nil = none.
+        let home: String?
+        /// The viewer's teams, the scope's first, then sidebar order.
+        let teams: [IssueRefMenu.Team]
+        /// The issue being edited, which never offers itself.
+        let exclude: Set<String>
+
+        var teamIds: [String] { teams.map(\.id) }
+
+        /// THE arrangement: exact identifier hits, the home team, the other
+        /// teams (badged with their team's name), cut at `limit`.
+        func arrange(_ rows: [IssueRefCandidate], query: String, limit: Int) -> [IssueRefCandidate] {
+            IssueRefMenu.arrange(
+                rows,
+                query: query,
+                teamId: home,
+                teams: teams,
+                limit: limit,
+                identifier: \.identifier,
+                rowTeamId: { $0.teamId ?? "" }
+            ).map { entry in
+                let row = entry.row
+                return IssueRefCandidate(
+                    identifier: row.identifier, title: row.title, status: row.status,
+                    issueId: row.issueId, teamId: row.teamId, hint: entry.badge)
+            }
+        }
+    }
+
+    /// Issues offered by the #-autocomplete: the pool ranked and arranged
+    /// (`menu` + `Menu.arrange`).
     static func search(
         _ query: String,
         scope: Scope,
@@ -84,45 +123,73 @@ enum IssueRefLookup {
         accountId: String,
         limit: Int = IssueSearch.defaultLimit
     ) async -> [IssueRefCandidate] {
-        guard let pool = try? db.pool(forAccountId: accountId) else { return [] }
-        let selfIssueId: String? = {
-            if case .issue(let id) = scope { return id }
-            return nil
+        guard let menu = await menu(query, scope: scope, db: db, accountId: accountId) else { return [] }
+        return menu.arrange(menu.ranked, query: query, limit: limit)
+    }
+
+    /// The `#` menu's pool over EVERY member team (#EXP-2278), ranked by the
+    /// shared `IssueSearch` engine (EXP-892 — the ONE algorithm web, iOS,
+    /// Android and desktop run: identifier before title before description,
+    /// recency breaking ties, an empty query = most recent) WITHOUT a limit.
+    ///
+    /// The pre-pass is BOUNDED per team, and it reads no descriptions: this
+    /// runs for every keystroke (off main since #PERF-5), so a team's whole
+    /// issue table (bodies included) may never be materialized to answer one.
+    /// SQL keeps the rows whose identifier or title holds every token, newest
+    /// first, capped at [prePassCap] per team; `IssueSearch` then ranks the
+    /// union with `description: nil` — so the local pass ranks on identifier
+    /// and title alone, exactly what it filtered on, and body hits arrive
+    /// through the server search (`issues.search`) that backs this menu.
+    /// (SQLite's `LIKE` folds ASCII case only, so a capital OUTSIDE ASCII is
+    /// answered by the server pass rather than this one.)
+    static func menu(
+        _ query: String,
+        scope: Scope,
+        db: DatabaseManager,
+        accountId: String
+    ) async -> Menu? {
+        guard let pool = try? db.pool(forAccountId: accountId) else { return nil }
+        let exclude: Set<String> = {
+            if case .issue(let id) = scope { return [id] }
+            return []
         }()
-        return (try? await pool.read { db -> [IssueRefCandidate] in
-            let teamIds = try Self.teamIds(for: scope, db: db)
-            guard !teamIds.isEmpty else { return [] }
+        return try? await pool.read { db -> Menu? in
+            let teams = try menuTeams(for: scope, db: db)
+            guard !teams.isEmpty else { return nil }
+            let home = try teamIds(for: scope, db: db).first
             // The SAME tokens the engine scores with, so the filter can never
             // drop a row the ranking would have kept on those two fields.
             let tokens = IssueSearch.tokens(query)
-            var sql = """
-                SELECT i.id, i.identifier, i.title, i.status, i.status_id,
-                       i.created_at, i.updated_at, p.team_id
-                FROM issues i
-                JOIN boards p ON p.id = i.board_id
-                WHERE p.team_id IN (\(teamIds.map { _ in "?" }.joined(separator: ", ")))
-                """
-            // Every bound value is a string, so the array stays concrete and
-            // `StatementArguments` takes it without an existential dance.
-            var arguments: [String] = teamIds
-            for token in tokens {
-                sql += "\n  AND (i.identifier LIKE ? ESCAPE '\\' OR i.title LIKE ? ESCAPE '\\')"
-                let like = "%\(escapedForLike(token))%"
-                arguments.append(like)
-                arguments.append(like)
+            var rows: [Row] = []
+            for team in teams {
+                var sql = """
+                    SELECT i.id, i.identifier, i.title, i.status, i.status_id,
+                           i.created_at, i.updated_at, p.team_id
+                    FROM issues i
+                    JOIN boards p ON p.id = i.board_id
+                    WHERE p.team_id = ?
+                    """
+                // Every bound value is a string, so the array stays concrete and
+                // `StatementArguments` takes it without an existential dance.
+                var arguments: [String] = [team.id]
+                for token in tokens {
+                    sql += "\n  AND (i.identifier LIKE ? ESCAPE '\\' OR i.title LIKE ? ESCAPE '\\')"
+                    let like = "%\(escapedForLike(token))%"
+                    arguments.append(like)
+                    arguments.append(like)
+                }
+                // An empty query is the menu's "recent work" list, which the engine
+                // orders by CREATION — cap the same column it will sort on.
+                sql += tokens.isEmpty
+                    ? "\nORDER BY i.created_at DESC\nLIMIT \(prePassCap)"
+                    : "\nORDER BY i.updated_at DESC\nLIMIT \(prePassCap)"
+                rows += try Row.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
             }
-            // An empty query is the menu's "recent work" list, which the engine
-            // orders by CREATION — cap the same column it will sort on.
-            sql += tokens.isEmpty
-                ? "\nORDER BY i.created_at DESC\nLIMIT \(prePassCap)"
-                : "\nORDER BY i.updated_at DESC\nLIMIT \(prePassCap)"
-            let rows = try Row.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
-            guard !rows.isEmpty else { return [] }
             let ranked = IssueSearch.rank(
                 rows,
                 query: query,
-                limit: limit,
-                exclude: selfIssueId.map { Set([$0]) } ?? [],
+                limit: Int.max,
+                exclude: exclude,
                 projection: { row in
                     let identifier: String? = row["identifier"]
                     let createdAt: String? = row["created_at"]
@@ -140,29 +207,42 @@ enum IssueRefLookup {
                     )
                 }
             )
-            guard !ranked.isEmpty else { return [] }
             // EXP-581: the candidate row leads with the issue's status glyph
             // (web/Android parity), resolved in the SAME read as the search.
-            // #EXP-2079: against the ISSUE's own team's statuses.
+            // #EXP-2079/#EXP-2278: against the ISSUE's own team's statuses.
             var statuses: [String: [ResolvedIssueStatus]] = [:]
-            for teamId in teamIds {
-                statuses[teamId] = IssueStatusResolver.teamStatusesOrFallback(
-                    try IssueStatusEntity.filter(Column("team_id") == teamId).fetchAll(db)
-                )
-            }
-            return ranked.compactMap { row in
+            let candidates: [IssueRefCandidate] = try ranked.compactMap { row in
                 guard let identifier: String = row["identifier"] else { return nil }
                 let statusId: String? = row["status_id"]
                 let anchor: String? = row["status"]
                 let teamId: String = row["team_id"]
+                if statuses[teamId] == nil {
+                    statuses[teamId] = try TeamStatusMemo.statuses(teamId: teamId, db: db)
+                }
                 return IssueRefCandidate(
                     identifier: identifier,
                     title: row["title"],
                     status: IssueStatusResolver.resolve(statusId: statusId, anchor: anchor, team: statuses[teamId] ?? []),
-                    issueId: row["id"]
+                    issueId: row["id"],
+                    teamId: teamId
                 )
             }
-        }) ?? []
+            return Menu(ranked: candidates, home: home, teams: teams, exclude: exclude)
+        } ?? nil
+    }
+
+    /// #EXP-2278: the teams the `#` menu and the pills read: the scope's
+    /// teams first (in order), then every other member team in sidebar order.
+    /// A scope team not synced (yet) still lists, under an empty name.
+    private static func menuTeams(for scope: Scope, db: Database) throws -> [IssueRefMenu.Team] {
+        let members = TeamGroups.ordered(try TeamEntity.fetchAll(db))
+        let names = Dictionary(members.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        var seen = Set<String>()
+        var teams: [IssueRefMenu.Team] = []
+        for id in try teamIds(for: scope, db: db) + members.map(\.id) where seen.insert(id).inserted {
+            teams.append(IssueRefMenu.Team(id: id, name: names[id] ?? ""))
+        }
+        return teams
     }
 
     /// How many rows the local `#`-menu pass ever materializes.
@@ -183,58 +263,54 @@ enum IssueRefLookup {
     /// description + COMMENT bodies) turned into renderable `#`-menu rows, in
     /// ONE read: a hit whose id is already synced renders the local row (its
     /// live title + precise status), an unsynced one renders from the hit's own
-    /// fields with its anchor status resolved against the same team.
+    /// fields with its anchor status resolved against its board's team.
     /// Keyed by issue id, which is what `IssueSearch.mergeServerHits` resolves.
-    /// `teamId` = the team `issues.search` was asked for (#EXP-2079: a chat
-    /// asks each of its teams).
+    /// #EXP-2278: the hits span every member team, so each row resolves its
+    /// team through its board; a hit whose board is not synced is left out.
     static func candidates(
         for hits: [SearchIssueHit],
-        teamId: String,
         db: DatabaseManager,
         accountId: String
     ) async -> [String: IssueRefCandidate] {
         guard !hits.isEmpty, let pool = try? db.pool(forAccountId: accountId) else { return [:] }
         let ids = hits.map(\.id)
+        let boardIds = Array(Set(hits.map(\.boardId)))
         return (try? await pool.read { db -> [String: IssueRefCandidate] in
-            let team = IssueStatusResolver.teamStatusesOrFallback(
-                try IssueStatusEntity.filter(Column("team_id") == teamId).fetchAll(db)
-            )
-            // `issues.search` is team-scoped server-side, so a hit is in this
-            // team by construction — the local lookup needs no board join.
             let local = try IssueEntity.filter(ids.contains(Column("id"))).fetchAll(db)
             let byId = Dictionary(local.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let boards = try BoardEntity.filter((boardIds + local.map(\.boardId)).contains(Column("id"))).fetchAll(db)
+            let teamOf = Dictionary(boards.map { ($0.id, $0.teamId) }, uniquingKeysWith: { a, _ in a })
+            var statuses: [String: [ResolvedIssueStatus]] = [:]
+            func team(_ teamId: String) throws -> [ResolvedIssueStatus] {
+                if let hit = statuses[teamId] { return hit }
+                let resolved = try TeamStatusMemo.statuses(teamId: teamId, db: db)
+                statuses[teamId] = resolved
+                return resolved
+            }
             var table: [String: IssueRefCandidate] = [:]
             for hit in hits {
-                if let row = byId[hit.id], let identifier = row.identifier {
+                if let row = byId[hit.id], let identifier = row.identifier, let teamId = teamOf[row.boardId] {
                     table[hit.id] = IssueRefCandidate(
                         identifier: identifier,
                         title: row.title,
                         status: IssueStatusResolver.resolve(
-                            statusId: row.statusId, anchor: row.status, team: team),
-                        issueId: row.id
+                            statusId: row.statusId, anchor: row.status, team: try team(teamId)),
+                        issueId: row.id,
+                        teamId: teamId
                     )
-                } else {
+                } else if let teamId = teamOf[hit.boardId] {
                     table[hit.id] = IssueRefCandidate(
                         identifier: hit.identifier,
                         title: hit.title,
                         status: IssueStatusResolver.resolve(
-                            statusId: nil, anchor: hit.status, team: team),
-                        issueId: hit.id
+                            statusId: nil, anchor: hit.status, team: try team(teamId)),
+                        issueId: hit.id,
+                        teamId: teamId
                     )
                 }
             }
             return table
         }) ?? [:]
-    }
-
-    /// The teams an editor's refs resolve against (in order), as a one-shot
-    /// read — what the team-scoped `issues.search` augmentation needs before
-    /// it can ask.
-    static func teamIds(for scope: Scope, db: DatabaseManager, accountId: String) async -> [String] {
-        if case .team(let id) = scope { return [id] }
-        if case .teams(let ids) = scope { return ids }
-        guard let pool = try? db.pool(forAccountId: accountId) else { return [] }
-        return (try? await pool.read { db in try teamIds(for: scope, db: db) }) ?? []
     }
 
     /// Both halves of a chip (id + title, and the status glyph) in ONE read,
@@ -251,10 +327,11 @@ enum IssueRefLookup {
     }
 
     private static func fetchChip(_ identifier: String, scope: Scope, db: Database) throws -> Chip? {
-        // #EXP-2079: an identifier found in several teams = the first team's
-        // in order.
+        // #EXP-2079/#EXP-2278 (issue-ref-menu.json): a pill resolves in
+        // every member team; an identifier found in several = the scope's
+        // team first, then sidebar order.
         var found: (row: Row, teamId: String)?
-        for teamId in try teamIds(for: scope, db: db) {
+        for teamId in try menuTeams(for: scope, db: db).map(\.id) {
             guard let row = try Row.fetchOne(
                 db,
                 sql: """

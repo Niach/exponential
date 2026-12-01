@@ -115,41 +115,36 @@ class CiPageTest {
         put("source", r.source); put("sourceLabel", r.sourceLabel); put("sourceIcon", r.sourceIcon)
         put("duration", s(r.duration)); put("at", r.at)
         put("author", json(r.author))
-        put("subtitle", r.subtitle); put("phoneSubtitle", r.phoneSubtitle); put("phoneMeta", r.phoneMeta)
+        put("kind", r.kind); put("identifier", s(r.identifier))
+        put("subtitle", r.subtitle); put("phoneSubtitle", r.phoneSubtitle)
     }
 
     private fun json(g: CiPage.RunGroup) = buildJsonObject {
-        put("id", g.id); put("title", g.title); put("count", n(g.count))
+        put("id", g.id); put("title", g.title)
         put("rows", JsonArray(g.rows.map(::json)))
     }
 
-    private fun json(p: CiPage.Pill?): JsonElement = p?.let { buildJsonObject { put("text", it.text); put("tone", it.tone) } } ?: JsonNull
+    private fun json(r: CiPage.NeedsRow) = buildJsonObject {
+        put("id", r.id); put("pullRequestId", s(r.pullRequestId)); put("runId", s(r.runId)); put("title", r.title)
+        put("subtitle", r.subtitle); put("phoneSubtitle", r.phoneSubtitle); put("glyph", r.glyph); put("tone", r.tone)
+        put("action", s(r.action)); put("jobId", s(r.jobId)); put("url", s(r.url)); put("at", r.at)
+    }
 
-    private fun json(g: CiPage.SubjectGroup) = buildJsonObject {
-        put("id", g.id); put("title", g.title); put("open", g.open); put("count", g.count)
-        put("rows", JsonArray(g.rows.map { r ->
-            buildJsonObject {
-                put("id", r.id); put("pullRequestId", s(r.pullRequestId)); put("identifier", s(r.identifier)); put("title", r.title)
-                put("status", r.status.wire); put("glyph", r.glyph.wire); put("tone", r.tone)
-                put("subtitle", r.subtitle); put("phoneSubtitle", r.phoneSubtitle); put("meta", r.meta)
-                put("pill", json(r.pill)); put("runId", r.runId); put("runs", JsonArray(r.runs.map(::json)))
-            }
-        }))
+    private fun json(r: CiPage.LiveRow) = buildJsonObject {
+        put("id", r.id); put("title", r.title); put("subtitle", r.subtitle); put("phoneSubtitle", r.phoneSubtitle)
+        put("glyph", r.glyph.wire); put("tone", r.tone); put("meta", r.meta); put("progress", n(r.progress)); put("runId", s(r.runId))
     }
 
     private fun json(r: CiPage.QueueRow) = buildJsonObject {
         put("id", r.id); put("pullRequestId", r.pullRequestId); put("identifier", r.identifier); put("title", r.title)
-        put("subtitle", s(r.subtitle)); put("glyph", r.glyph); put("tone", r.tone); put("badge", json(r.badge))
+        put("subtitle", r.subtitle); put("glyph", r.glyph); put("tone", r.tone)
         put("at", s(r.at)); put("action", s(r.action)); put("runId", s(r.runId)); put("jobId", s(r.jobId)); put("url", s(r.url))
         put("menu", r.menu)
     }
 
     private fun json(q: CiPage.QueueRepo) = buildJsonObject {
-        put("repositoryId", q.repositoryId); put("title", q.title); put("caption", q.caption)
-        put("stats", buildJsonObject {
-            put("inQueue", q.stats.inQueue); put("landedToday", q.stats.landedToday)
-            put("sentBackToday", q.stats.sentBackToday); put("typicalRun", s(q.stats.typicalRun))
-        })
+        put("repositoryId", q.repositoryId); put("title", q.title); put("caption", q.caption); put("phoneCaption", q.phoneCaption)
+        put("inQueue", q.inQueue); put("quiet", q.quiet); put("quietCaption", q.quietCaption)
         put("testing", JsonArray(q.testing.map { t ->
             buildJsonObject {
                 put("trainId", t.trainId); put("title", t.title); put("subtitle", t.subtitle)
@@ -195,14 +190,15 @@ class CiPageTest {
         val q = CiPage.Copy.Queue
         val queue = buildJsonObject {
             for ((key, value) in listOf(
-                "testing" to q.TESTING, "base" to q.BASE, "rerun" to q.RERUN, "split" to q.SPLIT, "untested" to q.UNTESTED,
-                "runningFor" to q.RUNNING_FOR, "left" to q.LEFT, "almostDone" to q.ALMOST_DONE, "batch" to q.BATCH,
+                "base" to q.BASE, "rerun" to q.RERUN, "split" to q.SPLIT, "untested" to q.UNTESTED,
+                "runningFor" to q.RUNNING_FOR, "left" to q.LEFT, "almostDone" to q.ALMOST_DONE,
                 "openRun" to q.OPEN_RUN, "upNext" to q.UP_NEXT, "position" to q.POSITION, "mergeNow" to q.MERGE_NOW,
                 "notReady" to q.NOT_READY, "sentBack" to q.SENT_BACK, "failedIn" to q.FAILED_IN, "conflictIn" to q.CONFLICT_IN,
                 "tries" to q.TRIES, "landed" to q.LANDED, "landedWith" to q.LANDED_WITH, "mergedNow" to q.MERGED_NOW,
                 "openLog" to q.OPEN_LOG, "resume" to q.RESUME, "more" to q.MORE, "into" to q.INTO, "whatHappened" to q.WHAT_HAPPENED,
+                "landedToday" to q.LANDED_TODAY, "typicalRun" to q.TYPICAL_RUN, "quiet" to q.QUIET, "quietTitle" to q.QUIET_TITLE,
             )) put(key, value)
-            put("menu", strMap(q.MENU)); put("stats", strMap(q.STATS)); put("waits", strMap(q.WAITS))
+            put("menu", strMap(q.MENU)); put("waits", strMap(q.WAITS))
             put("holds", strMap(q.HOLDS)); put("outcome", strMap(q.OUTCOME))
         }
         val c = CiPage.Copy
@@ -210,23 +206,25 @@ class CiPageTest {
             put("title", c.TITLE); put("tabs", strMap(c.TABS)); put("filters", strMap(c.FILTERS)); put("filterLabels", strMap(c.FILTER_LABELS))
             put("repositories", buildJsonObject { put("all", c.REPOSITORIES_ALL) })
             put("sources", JsonObject(mapOf("all" to JsonPrimitive(c.SOURCES_ALL)) + c.SOURCES.mapValues { JsonPrimitive(it.value) }))
-            put("columns", strMap(c.COLUMNS)); put("pullRequest", c.PULL_REQUEST); put("triggers", strMap(c.TRIGGERS))
+            put("pullRequest", c.PULL_REQUEST); put("triggers", strMap(c.TRIGGERS))
             put("unknownRepository", c.UNKNOWN_REPOSITORY)
             put("runners", buildJsonObject {
                 put("busy", c.RUNNERS_BUSY); put("queue", c.RUNNERS_QUEUE); put("offlineSince", c.RUNNERS_OFFLINE_SINCE); put("noLabels", c.RUNNERS_NO_LABELS)
             })
             put("empty", buildJsonObject {
-                put("runs", c.EMPTY_RUNS); put("filtered", c.EMPTY_FILTERED); put("train", c.EMPTY_TRAIN)
-                put("prs", c.EMPTY_PRS); put("releases", c.EMPTY_RELEASES); put("runners", c.EMPTY_RUNNERS)
+                put("runs", c.EMPTY_RUNS); put("filtered", c.EMPTY_FILTERED); put("train", c.EMPTY_TRAIN); put("runners", c.EMPTY_RUNNERS)
             })
-            put("inProgress", c.IN_PROGRESS); put("today", c.TODAY); put("yesterday", c.YESTERDAY)
+            put("today", c.TODAY); put("yesterday", c.YESTERDAY)
             put("months", JsonArray(c.MONTHS.map(::JsonPrimitive))); put("queued", c.QUEUED); put("batchTitle", c.BATCH_TITLE)
             put("runnerChip", c.RUNNER_CHIP); put("waitingForRunner", c.WAITING_FOR_RUNNER); put("phoneTabs", strMap(c.PHONE_TABS))
-            put("prs", strMap(c.PRS)); put("queue", queue); put("kinds", strMap(c.KINDS)); put("batchOne", c.BATCH_ONE)
+            put("queue", queue); put("kinds", strMap(c.KINDS)); put("batchOne", c.BATCH_ONE)
+            put("kindFilters", strMap(c.KIND_FILTERS)); put("kindWords", strMap(c.KIND_WORDS))
+            put("needsYou", c.NEEDS_YOU); put("runningNow", c.RUNNING_NOW); put("queueRun", c.QUEUE_RUN)
         }
         // The WHOLE copy, key order aside.
         assertEquals(copy, mine)
         assertEquals(copy.getValue("tabs").jsonObject.keys.toList(), CiPage.TAB_ORDER)
+        assertEquals(copy.getValue("kindFilters").jsonObject.keys.toList(), CiPage.KIND_FILTERS)
         val tones = fixture.getValue("statusTones").jsonObject
         assertEquals(tones.keys, CiPage.STATUS_TONES.keys.map { it.wire }.toSet())
         for ((status, pair) in CiPage.STATUS_TONES) {
@@ -236,8 +234,7 @@ class CiPageTest {
         assertEquals(
             fixture.getValue("limits"),
             buildJsonObject {
-                put("runs", CiPage.LIMIT_RUNS); put("runnerOnlineMs", CiPage.RUNNER_ONLINE_MS); put("subjects", CiPage.LIMIT_SUBJECTS)
-                put("subjectRuns", CiPage.LIMIT_SUBJECT_RUNS); put("history", CiPage.LIMIT_HISTORY); put("historyHours", CiPage.HISTORY_HOURS)
+                put("runs", CiPage.LIMIT_RUNS); put("runnerOnlineMs", CiPage.RUNNER_ONLINE_MS); put("history", CiPage.LIMIT_HISTORY); put("historyHours", CiPage.HISTORY_HOURS)
                 put("etaSamples", CiPage.ETA_SAMPLES)
             },
         )
@@ -248,9 +245,10 @@ class CiPageTest {
                 buildJsonObject {
                     for ((k, v) in listOf(
                         "page" to PAGE, "tabs" to TABS, "filters" to FILTERS, "statusFilter" to STATUS_FILTER, "repoFilter" to REPO_FILTER,
-                        "sourceFilter" to SOURCE_FILTER, "runs" to RUNS, "runRow" to RUN_ROW, "runners" to RUNNERS, "runnerRow" to RUNNER_ROW,
-                        "runnerChip" to RUNNER_CHIP, "queue" to QUEUE, "queueRepo" to QUEUE_REPO, "queueStats" to QUEUE_STATS,
-                        "queueNow" to QUEUE_NOW, "queueRow" to QUEUE_ROW, "prs" to PRS, "prRow" to PR_ROW, "releases" to RELEASES,
+                        "runs" to RUNS, "runRow" to RUN_ROW, "runners" to RUNNERS, "runnerRow" to RUNNER_ROW,
+                        "runnerChip" to RUNNER_CHIP, "queue" to QUEUE, "queueRepo" to QUEUE_REPO,
+                        "queueNow" to QUEUE_NOW, "queueRow" to QUEUE_ROW, "overview" to OVERVIEW, "needs" to NEEDS, "needsRow" to NEEDS_ROW,
+                        "running" to RUNNING, "liveRow" to LIVE_ROW, "kindFilter" to KIND_FILTER, "queueQuiet" to QUEUE_QUIET,
                     )) put(k, v)
                 },
             )
@@ -262,7 +260,8 @@ class CiPageTest {
         val cases = fixture.list("runGroupsCases")
         assertTrue(cases.isNotEmpty())
         for (case in cases) {
-            assertEquals(case.str("name"), case.getValue("expected"), JsonArray(CiPage.runGroups(scenario, filter(case)).map(::json)))
+            val kinds = (case["kinds"] as? JsonArray)?.map { it.jsonPrimitive.content }
+            assertEquals(case.str("name"), case.getValue("expected"), JsonArray(CiPage.runGroups(scenario, filter(case), kinds).map(::json)))
         }
         for (case in fixture.list("dayTitleCases")) {
             assertEquals(
@@ -274,20 +273,16 @@ class CiPageTest {
     }
 
     @Test
-    fun `every release case matches the fixture`() {
-        val cases = fixture.list("releaseGroupsCases")
-        assertTrue(cases.isNotEmpty())
-        for (case in cases) {
-            assertEquals(case.str("name"), case.getValue("expected"), JsonArray(CiPage.runGroups(scenario, filter(case), listOf("release")).map(::json)))
+    fun `every needs you and running now case matches the fixture`() {
+        val needs = fixture.list("needsCases")
+        assertTrue(needs.isNotEmpty())
+        for (case in needs) {
+            assertEquals(case.str("name"), case.getValue("expected"), JsonArray(CiPage.needsYou(input(case.getValue("input").jsonObject)).map(::json)))
         }
-    }
-
-    @Test
-    fun `every pull requests case matches the fixture`() {
-        val cases = fixture.list("prGroupsCases")
-        assertTrue(cases.isNotEmpty())
-        for (case in cases) {
-            assertEquals(case.str("name"), case.getValue("expected"), JsonArray(CiPage.prGroups(scenario, filter(case)).map(::json)))
+        val running = fixture.list("runningCases")
+        assertTrue(running.isNotEmpty())
+        for (case in running) {
+            assertEquals(case.str("name"), normalize(case.getValue("expected")), normalize(JsonArray(CiPage.runningNow(scenario, case.str("repositoryId")).map(::json))))
         }
     }
 
@@ -343,7 +338,7 @@ class CiPageTest {
         val counts = CiPage.tabCounts(scenario)
         assertEquals(
             fixture.getValue("tabCounts"),
-            buildJsonObject { put("train", counts.train); put("prs", counts.prs); put("releases", counts.releases); put("runners", counts.runners) },
+            buildJsonObject { put("overview", counts.overview); put("train", counts.train); put("runners", counts.runners) },
         )
         assertEquals(
             fixture.getValue("runners"),

@@ -4380,6 +4380,15 @@
               "style": {
                 "gap": "$spacing.xs"
               }
+            },
+            {
+              "when": {
+                "state": "dragover"
+              },
+              "style": {
+                "borderColor": "$color.ring",
+                "backgroundColor": "$color.accent"
+              }
             }
           ],
           "field": [
@@ -15285,6 +15294,15 @@
               }
             },
             {
+              "when": {
+                "state": "dragover"
+              },
+              "style": {
+                "borderColor": "$color.ring",
+                "backgroundColor": "$color.accent"
+              }
+            },
+            {
               "style": {
                 "backgroundColor": "$color.card",
                 "borderColor": "$color.border",
@@ -15303,6 +15321,15 @@
                 "paddingBottom": 3.5,
                 "paddingHorizontal": 5.25,
                 "gap": 3.5
+              }
+            },
+            {
+              "when": {
+                "state": "dragover"
+              },
+              "style": {
+                "borderColor": "$color.ring",
+                "backgroundColor": "$color.accent"
               }
             }
           ],
@@ -25723,6 +25750,15 @@
               },
               "style": {
                 "gap": "$spacing.xs"
+              }
+            },
+            {
+              "when": {
+                "state": "dragover"
+              },
+              "style": {
+                "borderColor": "$color.ring",
+                "backgroundColor": "$color.accent"
               }
             },
             {
@@ -36946,6 +36982,15 @@
               }
             },
             {
+              "when": {
+                "state": "dragover"
+              },
+              "style": {
+                "borderColor": "$color.ring",
+                "backgroundColor": "$color.accent"
+              }
+            },
+            {
               "style": {
                 "backgroundColor": "$color.card",
                 "borderColor": "$color.border",
@@ -36964,6 +37009,15 @@
                 "paddingBottom": 3.5,
                 "paddingHorizontal": 5.25,
                 "gap": 3.5
+              }
+            },
+            {
+              "when": {
+                "state": "dragover"
+              },
+              "style": {
+                "borderColor": "$color.ring",
+                "backgroundColor": "$color.accent"
               }
             }
           ],

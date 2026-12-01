@@ -117,8 +117,7 @@ export function AgentLoginDialog({
         ? query
             .from({ d: deviceCollection })
             .where(({ d }) => eq(d.id, device.rowId))
-        : undefined,
-    [open, device?.rowId]
+        : undefined
   )
   const row = (deviceRows?.[0] as Device | undefined) ?? null
   const account = agent ? (row?.agentAccounts?.[agent] ?? null) : null

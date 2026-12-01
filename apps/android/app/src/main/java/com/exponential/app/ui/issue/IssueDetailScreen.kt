@@ -67,12 +67,12 @@ import com.exponential.app.domain.IssueStatusCategory
 import com.exponential.app.domain.IssueStatusResolver
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.picker.AssigneePicker
-import com.exponential.app.ui.components.picker.BoardPicker
+import com.exponential.app.domain.ScopePicker
+import com.exponential.app.ui.scope.ScopePickerSheet
 import com.exponential.app.ui.components.picker.PriorityPicker
 import com.exponential.app.ui.components.picker.StatusPicker
 import com.exponential.app.ui.components.issuePriorityPickerOptions
 import com.exponential.app.ui.components.pickedPriority
-import com.exponential.app.ui.components.toPickerBoard
 import com.exponential.app.ui.components.toPickerMember
 import com.exponential.app.ui.components.toPickerAgent
 import com.exponential.app.ui.components.actorRow
@@ -161,7 +161,7 @@ fun IssueMenuActions(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val shareUrl by viewModel.shareUrl.collectAsStateWithLifecycle()
-    val moveTargets by viewModel.moveTargets.collectAsStateWithLifecycle()
+    val canMove by viewModel.canMove.collectAsStateWithLifecycle()
     val issue = state.issue ?: return
     val isModerator = permissions.isModerator
     val context = LocalContext.current
@@ -191,9 +191,9 @@ fun IssueMenuActions(
                     },
                 )
             }
-            // Move to another board in the same team (EXP-57) — hidden when
-            // this is the team's only board (web parity: 2+ boards).
-            if (isModerator && moveTargets.isNotEmpty()) {
+            // Move to another board (EXP-57; #EXP-2274: of any team) — hidden
+            // when this is the only board the viewer has.
+            if (isModerator && canMove) {
                 GlassMenuItem(
                     leadingIcon = { Icon(ExpIcons.navBoards, contentDescription = null) },
                     text = { Text("Move to board") },
@@ -302,8 +302,9 @@ fun IssueFace(
     val hideAssignee = soloMemberId != null && teamAgents.isEmpty() && state.issue?.assigneeAgentId == null
     // EXP-630: the team's estimate scale — `none` hides the chip + sheet row.
     val estimationType by viewModel.estimationType.collectAsStateWithLifecycle()
-    // EXP-57: same-team boards the issue can move to.
-    val moveTargets by viewModel.moveTargets.collectAsStateWithLifecycle()
+    // EXP-57 / #EXP-2274: every team's boards, the move's targets.
+    val moveScope by viewModel.moveScope.collectAsStateWithLifecycle()
+    val canMove by viewModel.canMove.collectAsStateWithLifecycle()
     // EXP-1291: the issue's pull requests (PR state left `issues`).
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -412,12 +413,16 @@ fun IssueFace(
     // (description, comment composer, comment edit).
     val issueRefCandidates by viewModel.issueRefCandidates.collectAsStateWithLifecycle()
     val currentOnOpenIssue by rememberUpdatedState(onOpenIssue)
-    val issueRefHandler = remember(issueRefCandidates) {
+    val issueRefMenu by viewModel.issueRefMenu.collectAsStateWithLifecycle()
+    val issueRefHandler = remember(issueRefCandidates, issueRefMenu) {
         IssueRefHandler(
             issueRefCandidates,
             // EXP-892: the `#` menu also asks the server's full-text search
             // (comment bodies included) behind the locally ranked rows.
             searchServer = viewModel::searchIssueRefs,
+            // #EXP-2278: the `#` sheet lists every member team's issues.
+            menu = issueRefMenu,
+            searchMenuServer = viewModel::searchIssueRefMenu,
         ) { target -> currentOnOpenIssue(target.issueId) }
     }
 
@@ -433,8 +438,9 @@ fun IssueFace(
     // Probed image sizes for the description + comment images (REV2-79).
     val attachmentDims by viewModel.attachmentDims.collectAsStateWithLifecycle()
 
-    // #EXP-1674: THE opener for a body's links (`~/x`, in-app routes).
-    val appLinkHandler = rememberAppLinkHandler()
+    // #EXP-1674: THE opener for a body's links (`~/x`, in-app routes);
+    // #EXP-2271: `~/x` = the issue's own team (app-link.json).
+    val appLinkHandler = rememberAppLinkHandler(teamId = state.board?.teamId)
     // #VAPP-258: a press on a body's picture opens THE picture viewer.
     var markdownPicture by remember { mutableStateOf<String?>(null) }
     markdownPicture?.let { src ->
@@ -891,7 +897,7 @@ fun IssueFace(
             teamLabels = state.teamLabels,
             issueLabels = state.issueLabels,
             currentBoard = state.board,
-            hasMoveTargets = moveTargets.isNotEmpty(),
+            hasMoveTargets = canMove,
             estimationType = estimationType,
             onOpenStatus = { controller.activeSheet = IssueSheet.Status },
             onOpenPriority = { controller.activeSheet = IssueSheet.Priority },
@@ -1018,31 +1024,47 @@ fun IssueFace(
         )
     }
 
-    // Move to board (EXP-57): pick a same-team target, then confirm —
-    // the move renumbers the issue (new identifier), so it's consequential.
+    // Move to board (EXP-57): pick a target, then confirm: the move renumbers
+    // the issue (new identifier), so it's consequential. #EXP-2274: THE
+    // ScopePicker over every team's boards.
     if (activeSheet == IssueSheet.MoveBoard && issue != null && isModerator) {
-        BoardPicker(
-            boards = moveTargets.map { it.toPickerBoard() },
-            value = null,
-            onChange = { id -> moveTarget = moveTargets.firstOrNull { it.id == id } },
+        ScopePickerSheet(
+            source = moveScope,
+            mode = ScopePicker.Mode.TEAM_BOARD,
+            value = ScopePicker.Value(teamId = state.board?.teamId, boardId = issue.boardId),
+            onPick = { option ->
+                if (option.board != issue.boardId) moveTarget = option.board?.let { moveScope.boards[it] }
+            },
+            onDismiss = { controller.activeSheet = null },
             title = "Move to board",
-            open = true,
-            onOpenChange = { open -> if (!open) controller.activeSheet = null },
         )
     }
 
     val pendingMoveTarget = moveTarget
     if (pendingMoveTarget != null && issue != null) {
-        PromptAlert(
-            prompt = Prompts.MoveIssue.prompt(issue.identifier, pendingMoveTarget.name),
-            onDismiss = { moveTarget = null },
-            handlers = mapOf(
-                "move" to {
-                    moveTarget = null
-                    viewModel.moveToBoard(pendingMoveTarget.id)
-                },
-            ),
-        )
+        val move = {
+            moveTarget = null
+            viewModel.moveToBoard(pendingMoveTarget.id)
+        }
+        if (state.board == null || pendingMoveTarget.teamId == state.board?.teamId) {
+            PromptAlert(
+                prompt = Prompts.MoveIssue.prompt(issue.identifier, pendingMoveTarget.name),
+                onDismiss = { moveTarget = null },
+                handlers = mapOf("move" to move),
+            )
+        } else {
+            MoveIssueDialog(
+                identifier = issue.identifier,
+                team = moveScope.world.teams.firstOrNull { it.id == pendingMoveTarget.teamId }?.name
+                    ?: pendingMoveTarget.name,
+                board = pendingMoveTarget,
+                loadPreview = viewModel::movePreview,
+                userName = { id -> state.users.firstOrNull { it.id == id }?.let { it.name ?: it.email } },
+                agentName = { id -> teamAgents.firstOrNull { it.id == id }?.name },
+                onMove = move,
+                onDismiss = { moveTarget = null },
+            )
+        }
     }
 
     // The prompt needs the row for its identifier; once the row is gone (the

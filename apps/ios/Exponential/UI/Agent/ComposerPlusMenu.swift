@@ -53,7 +53,8 @@ struct ComposerPlusMenu: View {
             prompts: !model.prompts.isEmpty,
             // #EXP-1715: the agent row picks the viewer's own Assistant.
             assistant: model.teamsPick != nil,
-            teams: (model.teamsPick?.teams.count ?? 0) > 1
+            // #EXP-2263: the Teams pick left the "+" for the scope pill.
+            teams: false
         )
     }
 
@@ -190,10 +191,8 @@ struct ComposerPlusMenu: View {
                 renderItem: { item in byId[item.value].map { AnyView(RepositoryPickerRowBody(row: $0)) } }
             )
         case .teams:
-            // #EXP-1715: THE multi picker rows over the viewer's teams.
-            if let teamsPick = model.teamsPick {
-                TeamsPickPage(binding: teamsPick)
-            }
+            // #EXP-2263: the scope pill's (never a row here).
+            EmptyView()
         case .prompts:
             // #EXP-1434: the `/` menu's pick — the prompt becomes the new
             // session's subject.
@@ -240,8 +239,6 @@ struct ComposerPlusMenu: View {
             McpServers.pickedValue(launch.mcpServerIds)
         case .skills:
             Skills.skillMenuValue(launch.skillIds.count)
-        case .teams:
-            model.teamsPick?.value
         default:
             nil
         }

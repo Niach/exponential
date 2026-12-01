@@ -6,7 +6,7 @@ import { Empty } from "@/components/empty"
 import { ChatScreen, validateChatSearch, type ChatSearch } from "@/components/chat/chat-screen"
 import { SessionScreen } from "@/components/chat/session-body"
 import { emptyStateCopy } from "@/lib/empty-states"
-import { useSessionChat, useSessionRow } from "@/hooks/use-session-tree"
+import { preloadChatMessages, useSessionChat, useSessionRow } from "@/hooks/use-session-tree"
 import { useTeamBySlug } from "@/hooks/use-team-data"
 import { useSession } from "@/hooks/use-session"
 import { useApps } from "@/hooks/use-apps"
@@ -57,6 +57,11 @@ export const Route = createFileRoute(`/t/$teamSlug/sessions/$sessionId`)({
         search: { redirect: location.href },
       })
     }
+  },
+  // #EXP-2245: the chat's messages are asked for with the navigation (never
+  // for a link that is only preloaded: a list of chats is many links).
+  loader: ({ params, preload }) => {
+    if (!preload) preloadChatMessages(params.sessionId)
   },
   component: SessionPage,
 })
@@ -158,6 +163,8 @@ function ChatPage({
   const team = useTeamBySlug(teamSlug)
   const navigate = useNavigate()
   const { apps, isReady: appsReady } = useApps(team?.id)
+  // A navigation whose loader a link preload already answered asks here.
+  useEffect(() => preloadChatMessages(sessionId), [sessionId])
   const chat = useSessionChat(
     sessionId,
     search.open === `session` ? (search.session ?? null) : null

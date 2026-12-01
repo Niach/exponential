@@ -1445,6 +1445,11 @@ pub(crate) fn set_draft_board(window: &Window, cx: &mut App, draft_id: &str, boa
     let Some(nav) = nav_for_window_readonly(window, cx) else {
         return;
     };
+    retarget_draft_board(&nav, draft_id, board_id, cx);
+}
+
+/// [`set_draft_board`] on a navigation the caller holds.
+pub(crate) fn retarget_draft_board(nav: &Entity<Navigation>, draft_id: &str, board_id: &str, cx: &mut App) {
     nav.update(cx, |nav, cx| {
         if nav.retarget_draft(draft_id, board_id) {
             cx.notify();
@@ -1759,6 +1764,32 @@ fn load_settings_string(cx: &App, key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// #EXP-2249: a persisted top-level value of `settings.json`.
+pub(crate) fn load_setting(cx: &App, key: &str) -> Option<serde_json::Value> {
+    let raw = std::fs::read_to_string(settings_json_path(cx)?).ok()?;
+    serde_json::from_str::<serde_json::Value>(&raw).ok()?.get(key).cloned()
+}
+
+/// #EXP-2249: the last board this install showed (the issue recents' seed).
+pub(crate) fn last_board_setting(cx: &App) -> Option<String> {
+    load_settings_string(cx, LAST_BOARD_KEY)
+}
+
+/// #EXP-2249: write [`load_setting`]'s value (best-effort, off-thread).
+pub(crate) fn persist_setting(cx: &mut App, key: String, value: serde_json::Value) {
+    let Some(path) = settings_json_path(cx) else {
+        return;
+    };
+    cx.background_executor()
+        .spawn(async move {
+            let _guard = SETTINGS_WRITE_LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+            update_settings_json(&path, |object| {
+                object.insert(key, value);
+            });
+        })
+        .detach();
+}
+
 /// #EXP-1876: a persisted per-member value under `key` (`{ key: { member:
 /// value } }` in `settings.json`): what this device remembers for the
 /// signed-in member (the Assistant FAB's entrance, welcome, bubbled cards).
@@ -1989,8 +2020,8 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &NewIssue, cx| {
         on_active_window(cx, |window, cx| {
             let nav = nav_for_window(window, cx);
-            let Some(board_id) = active_board_id(&nav, cx) else {
-                return; // no board in scope — nothing to create into
+            let Some(board_id) = new_issue_board(&nav, cx) else {
+                return; // no board at all — nothing to create into
             };
             crate::issue_draft_screen::open_new(window, cx, board_id, None);
         });
@@ -2230,6 +2261,32 @@ pub fn active_board_id(nav: &Entity<Navigation>, cx: &App) -> Option<String> {
         .map(|board| board.id.clone())
 }
 
+/// #EXP-2249 (scope-picker.json `context`): the board "New issue" opens on
+/// from the screen on show: the screen's board, else its team's (the last
+/// used, else the first), else the empty sentinel (the page's own resolver
+/// decides, never silently the first team). `None` = there is no board.
+pub(crate) fn new_issue_board(nav: &Entity<Navigation>, cx: &mut App) -> Option<String> {
+    let collections = Store::global(cx).collections().clone();
+    collections.boards.read(cx).iter().next()?;
+    let screen = resolved_screen(nav, cx);
+    let board_id = match &screen {
+        Some(Screen::BoardIssues { board_id }) if board_id.is_empty() => nav.read(cx).last_board_id.clone(),
+        Some(Screen::BoardIssues { board_id } | Screen::IssueDraft { board_id, .. }) => Some(board_id.clone()),
+        Some(Screen::IssueDetail { issue_id }) => collections.issues.read(cx).get(issue_id).map(|issue| issue.board_id.clone()),
+        _ => None,
+    };
+    let team_id = screen.as_ref().and_then(|screen| team_of_screen(screen, nav, cx));
+    let open = crate::scope_pill::Open {
+        context: domain::scope_picker::ScopeContext { board_id, team_id, ..Default::default() },
+        ..Default::default()
+    };
+    let resolved = crate::scope_pill::resolve(crate::scope_pill::Surface::Issue, &open, cx);
+    Some(match resolved.reason {
+        Some(domain::scope_picker::ScopeReason::Context) => resolved.board_id.unwrap_or_default(),
+        _ => String::new(),
+    })
+}
+
 /// #EXP-2027 (sidebar-tree.json): the team of the screen on show, DERIVED
 /// from what it shows: a board's (its list, an issue, a New issue page), an
 /// agent's, an app's, a chat's or session's, the team whose settings are
@@ -2244,6 +2301,12 @@ pub fn screen_team_id(nav: &Entity<Navigation>, cx: &App) -> Option<String> {
         .and_then(|screen| team_of_screen(screen, nav, cx))
         .filter(|team| Store::try_global(cx).is_some_and(|store| store.collections().teams.read(cx).get(team).is_some()))
         .or_else(|| fallback_team_id(cx))
+}
+
+/// The team of the screen on show, when it has one (no fallback).
+pub(crate) fn shown_team_id(nav: &Entity<Navigation>, cx: &App) -> Option<String> {
+    let screen = nav.read(cx).screen.clone()?;
+    team_of_screen(&screen, nav, cx)
 }
 
 /// The team `screen` shows something of, when it shows one.
@@ -2294,7 +2357,7 @@ pub fn fallback_team_id(cx: &App) -> Option<String> {
 }
 
 /// DEV-ONLY: `EXP_DEV_TEAM` (the captures' team).
-fn dev_team() -> Option<String> {
+pub(crate) fn dev_team() -> Option<String> {
     std::env::var("EXP_DEV_TEAM").ok().map(|id| id.trim().to_string()).filter(|id| !id.is_empty())
 }
 

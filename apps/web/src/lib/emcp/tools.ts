@@ -1581,13 +1581,13 @@ export function registerExponentialTools(
     }
   )
 
-  // #FEED-326: the UI's board move (issues.move) — same team only; the issue
-  // gets the target board's next number, keeps its comments, attachments,
-  // relations and links, and records board_moved.
+  // #FEED-326 / #EXP-2255 (issue-move.json): the UI's board move
+  // (issues.move), within the team or across teams; the token needs grants
+  // on both boards, the person membership of both teams.
   server.registerTool(
     `exponential_issues_move`,
     {
-      description: `Move an issue (UUID or identifier) to another board of its team: it gets a new identifier there and keeps its comments, attachments, labels, relations and links.`,
+      description: `Move an issue (UUID or identifier) to another board, of its team or another (you must be in both): it gets a new identifier there, the old one keeps resolving. Across teams: status by builtin key, labels by name (missing ones created), a non-member assignee or subscriber dropped, all relations dropped; refused while a live session or open PR links it.`,
       inputSchema: strictInput({ id: z.string().min(1), boardId: uuidString }),
     },
     async ({ id: idOrIdentifier, boardId }) => {
@@ -4033,11 +4033,11 @@ export function registerExponentialTools(
 
   // FEED-108: the by-hand placeholder member — what the Linear import does
   // for the people it finds, for ONE person: on the roster at once, assignable,
-  // no mail, no seat. Owner-only (teamMembers.addPlaceholder).
+  // no mail. Owner-only (teamMembers.addPlaceholder).
   server.registerTool(
     `exponential_members_add`,
     {
-      description: `Add a person to a team WITHOUT inviting them: a placeholder member (no account) to assign issues to; id is the assigneeId. No mail, no seat; Send invite brings them in later. Owner only. Fails for an address that has an account: use exponential_invites_create then.`,
+      description: `Add a person to a team WITHOUT inviting them: a placeholder member (no account) to assign issues to; id is the assigneeId. No mail; Send invite brings them in later. Owner only. Fails for an address that has an account: use exponential_invites_create then.`,
       inputSchema: strictInput({
         teamId: uuidString,
         email: z.string().email().max(255),

@@ -3,7 +3,7 @@ package com.exponential.app.domain
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.double
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -28,6 +28,7 @@ class AppIntentsTest {
         val copy = fixture.getValue("copy").jsonObject
         assertEquals(copy.str("created"), AppIntents.CREATED)
         assertEquals(copy.str("askTitle"), AppIntents.ASK_TITLE)
+        assertEquals(copy.str("askBoard"), AppIntents.ASK_BOARD)
         assertEquals(copy.str("noBoard"), AppIntents.NO_BOARD)
         assertEquals(copy.str("noAgent"), AppIntents.NO_AGENT)
         assertEquals(copy.str("sent"), AppIntents.SENT)
@@ -51,19 +52,14 @@ class AppIntentsTest {
     fun `boardCases match the fixture`() {
         for (case in cases("boardCases")) {
             val input = case.getValue("input").jsonObject
-            val boards = input.getValue("boards").jsonArray.map {
-                val b = it.jsonObject
-                AppIntents.Board(b.str("id")!!, b.getValue("sortOrder").jsonPrimitive.double)
-            }
-            assertEquals(case.str("name"), case.str("expected"), AppIntents.intentBoard(boards, input.str("lastBoardId"), input.str("pickedId")))
+            val ids = input.getValue("boards").jsonArray.map { it.jsonObject.str("id")!! }
+            val expected = case.getValue("expected").jsonObject
+            assertEquals(
+                case.str("name"),
+                AppIntents.BoardPick(expected.str("boardId"), expected.getValue("ask").jsonPrimitive.boolean),
+                AppIntents.intentBoard(ids, input.str("defaultBoardId"), input.str("pickedId")),
+            )
         }
-    }
-
-    // #EXP-2125: a tie falls to the id, never the order the boards synced in.
-    @Test
-    fun `boards with one sortOrder go by id`() {
-        val boards = listOf(AppIntents.Board("b-2", 0.0), AppIntents.Board("b-1", 0.0))
-        assertEquals("b-1", AppIntents.intentBoard(boards, lastBoardId = null, pickedId = null))
     }
 
     @Test

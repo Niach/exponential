@@ -79,9 +79,8 @@ export const DEV_VIEWS = [
   `ci-run`,
   // #EXP-2172: THE CI page over ci-page.json's scenario.
   `ci`,
-  // #EXP-2214: the CI page's other tabs and a merge queue run.
-  `ci-prs`,
-  `ci-releases`,
+  // #EXP-2247: the CI page's Merge queue tab; #EXP-2214 a merge queue run.
+  `ci-queue`,
   `ci-run-queue`,
   `runner-settings`,
   `device-sandbox`,
@@ -133,10 +132,8 @@ export function HomeDevView({ dev }: { dev: DevView }) {
         <PrChecksSpecimen />
       ) : dev === `ci` ? (
         <CiPageSpecimen />
-      ) : dev === `ci-prs` ? (
-        <CiPageSpecimen initialTab="prs" />
-      ) : dev === `ci-releases` ? (
-        <CiPageSpecimen initialTab="releases" />
+      ) : dev === `ci-queue` ? (
+        <CiPageSpecimen initialTab="train" />
       ) : dev === `ci-run` ? (
         <CiRunSpecimen />
       ) : dev === `ci-run-queue` ? (

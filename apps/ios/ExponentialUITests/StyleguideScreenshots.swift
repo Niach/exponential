@@ -1188,13 +1188,11 @@ final class StyleguideScreenshots: XCTestCase {
             within: Wait.firstSync,
             "The wizard never parked on its invite step — is -uiTestingOnboardingStep wired?"
         )
-        // Gate on the real control, not just the container: at the seat cap
-        // the creator renders NOTHING (App Store 3.1.1) and the shot would be
-        // a blank styleguide page.
+        // Gate on the real control, not just the container.
         expect(
             app.buttons["invite-generate"],
             within: Wait.sync,
-            "The invite step never rendered its Generate button — is the starter team over its seat cap?"
+            "The invite step never rendered its Generate button"
         )
         snapshot("sg_onboarding-invite", settle: 2)
 
@@ -1412,7 +1410,7 @@ final class StyleguideScreenshots: XCTestCase {
             // #EXP-1804: the CI run page + the CI runner section (fixtures'
             // `specimen`s).
             case "ci-run": snapshot("sg_ci-run", settle: 2)
-            // #EXP-2172: the CI page, #EXP-2214 its Merge queue tab (ci-page.json `scenario`).
+            // #EXP-2172: the CI page, #EXP-2247 its Overview tab (ci-page.json `scenario`).
             case "ci": snapshot("sg_ci", settle: 2)
             case "runner-settings": snapshot("sg_runner-settings", settle: 2)
             // #EXP-2231: the sandbox for shared devices (device-sandbox.json).

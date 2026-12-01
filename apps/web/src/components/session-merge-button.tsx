@@ -67,8 +67,7 @@ function useLinkedIssueCount(pullRequestId: string, enabled: boolean): number {
         ? query
             .from({ links: pullRequestIssueCollection })
             .where(({ links }) => eq(links.pullRequestId, pullRequestId))
-        : undefined,
-    [enabled, pullRequestId]
+        : undefined
   )
   return (data ?? []).length
 }
@@ -79,8 +78,7 @@ function useTrainSize(trainId: string | null): number | null {
     (query) =>
       trainId
         ? query.from({ prs: pullRequestCollection }).where(({ prs }) => eq(prs.mergeTrainId, trainId))
-        : undefined,
-    [trainId]
+        : undefined
   )
   return trainId ? Math.max(1, (data ?? []).length) : null
 }

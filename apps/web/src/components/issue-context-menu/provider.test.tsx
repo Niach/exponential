@@ -30,6 +30,8 @@ const mockState = vi.hoisted(() => ({
   clipboardWriteText: vi.fn(),
   deleteMutate: vi.fn(),
   moveMutate: vi.fn(),
+  moveIssue: vi.fn(),
+  movePreviewQuery: vi.fn(),
   removeLabelMutate: vi.fn(),
   updateMutate: vi.fn(),
   openIssue: vi.fn(),
@@ -43,6 +45,18 @@ vi.mock(`@/hooks/use-session`, () => ({
   useSession: () => ({ data: mockState.auth }),
 }))
 
+// #EXP-2269: every member team's boards, and the move's own navigation.
+vi.mock(`@/hooks/use-move-targets`, () => ({
+  useMoveTargets: () => ({
+    teams: [
+      { id: `team-1`, name: `Acme`, slug: `acme` },
+      { id: `team-2`, name: `Globex`, slug: `globex` },
+    ],
+    boards: liveRows.byTable.boards,
+  }),
+}))
+vi.mock(`@/hooks/use-move-issue`, () => ({ useMoveIssue: () => mockState.moveIssue }))
+
 vi.mock(`@/lib/trpc-client`, () => ({
   trpc: {
     issueLabels: {
@@ -52,6 +66,7 @@ vi.mock(`@/lib/trpc-client`, () => ({
     issues: {
       delete: { mutate: mockState.deleteMutate },
       move: { mutate: mockState.moveMutate },
+      movePreview: { query: mockState.movePreviewQuery },
       update: { mutate: mockState.updateMutate },
     },
     relations: {
@@ -216,7 +231,9 @@ function seed(overrides: Partial<Record<string, Record<string, unknown>[]>> = {}
     boards: [
       { id: `board-1`, teamId: `team-1`, name: `App`, slug: `app`, prefix: `APP`, color: `#6366f1`, icon: null, sortOrder: 0, createdAt: now },
       { id: `board-2`, teamId: `team-1`, name: `Platform`, slug: `platform`, prefix: `PLT`, color: `#22c55e`, icon: null, sortOrder: 1, createdAt: now },
+      { id: `board-ops`, teamId: `team-2`, name: `Ops`, slug: `ops`, prefix: `OPS`, color: `#22c55e`, icon: null, sortOrder: 0, createdAt: now },
     ],
+    teams: [{ id: `team-2`, name: `Globex`, slug: `globex` }],
     members: [
       { id: `m-1`, teamId: `team-1`, userId: `user-1`, createdAt: now },
       { id: `m-2`, teamId: `team-1`, userId: `user-2`, createdAt: now },
@@ -439,6 +456,71 @@ describe(`IssueContextMenuProvider`, () => {
 
     expect(mockState.moveMutate).toHaveBeenCalledTimes(1)
     expect(mockState.moveMutate).toHaveBeenCalledWith({ id: `issue-1`, boardId: `board-2` })
+  })
+
+  // #EXP-2269 (issue-move.json): a board of another team opens the move
+  // dialog, fed by the preview; a refusal keeps the submit disabled.
+  const crossTeamPreview = (over: Record<string, unknown> = {}) => ({
+    allowed: true,
+    message: null,
+    fromIdentifier: `APP-1`,
+    identifier: `OPS-3`,
+    status: { from: { name: `QA` }, to: { name: `Backlog` }, anchor: `backlog` },
+    labels: { kept: [], created: [{ name: `Design` }] },
+    assignee: { userId: null, change: `none` },
+    agent: { agentId: null, change: `none` },
+    droppedSubscribers: [],
+    droppedRelations: [],
+    clearsDuplicateOf: null,
+    clearedDuplicates: [],
+    ...over,
+  })
+  const pickOps = async () => {
+    render(<Host>{row()}</Host>)
+    choose([`Move to board`, `Ops`])
+    await act(async () => {
+      vi.runAllTimers()
+    })
+  }
+
+  it(`shows what a move to another team changes, then moves`, async () => {
+    mockState.movePreviewQuery.mockResolvedValue(crossTeamPreview())
+    await pickOps()
+
+    expect(mockState.movePreviewQuery).toHaveBeenCalledWith({ id: `issue-1`, boardId: `board-ops` })
+    expect(screen.queryByTestId(`issue-move-board-confirm`)).toBeNull()
+    expect(screen.getByTestId(`issue-move-to`).textContent).toBe(`ToGlobex › Ops`)
+    expect(screen.getByTestId(`issue-move-row-identifier`).textContent).toBe(`IdentifierAPP-1 → OPS-3`)
+    expect(screen.getByTestId(`issue-move-row-labels`).textContent).toBe(`LabelsDesign (new)`)
+    expect(screen.queryByTestId(`issue-move-row-relations`)).toBeNull()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole(`button`, { name: `Move to Globex` }))
+    })
+    expect(mockState.moveIssue).toHaveBeenCalledExactlyOnceWith(`issue-1`, `board-ops`)
+    expect(screen.queryByTestId(`issue-move-team-dialog`)).toBeNull()
+  })
+
+  it(`a refused move says why and cannot be submitted`, async () => {
+    mockState.movePreviewQuery.mockResolvedValue(
+      crossTeamPreview({ allowed: false, message: `Close the pull request first` })
+    )
+    await pickOps()
+
+    expect(screen.getByTestId(`issue-move-refusal`).textContent).toBe(`Close the pull request first`)
+    expect((screen.getByTestId(`issue-move-submit`) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it(`skeletons while the preview loads; its failure is the inline line`, async () => {
+    let fail: (error: Error) => void = () => {}
+    mockState.movePreviewQuery.mockReturnValue(new Promise((_, reject) => (fail = reject)))
+    await pickOps()
+
+    expect(document.querySelector(`[data-slot="skeleton-rows"]`)).not.toBeNull()
+    expect((screen.getByTestId(`issue-move-submit`) as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => fail(new Error(`x`)))
+    expect(screen.getByTestId(`issue-move-refusal`).textContent).toBe(`Couldn't load what changes`)
+    expect(document.querySelector(`[data-slot="skeleton-rows"]`)).toBeNull()
   })
 
   // EXP-1215: Delete confirms in the shared `delete-issue` prompt (deferred
@@ -666,7 +748,7 @@ describe(`IssueContextMenuProvider`, () => {
       })
     })
 
-    it(`offers that team's statuses, labels, members and boards, not the layout's`, () => {
+    it(`offers that team's statuses, labels and members, not the layout's`, () => {
       render(<Host>{row(`issue-7`)}</Host>)
       openOn(`row-issue-7`)
       const menu = screen.getByRole(`menu`)
@@ -690,7 +772,8 @@ describe(`IssueContextMenuProvider`, () => {
       expect(within(assignees).queryByText(`Alice Doe`)).toBeNull()
       const boards = sub(`Move to board`)
       expect(within(boards).getByText(`Infra`)).not.toBeNull()
-      expect(within(boards).queryByText(`Platform`)).toBeNull()
+      // #EXP-2269: the boards of every member team.
+      expect(within(boards).getByText(`Platform`)).not.toBeNull()
     })
 
     it(`opens the issue through that team's refs`, () => {

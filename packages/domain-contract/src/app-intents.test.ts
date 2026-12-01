@@ -11,7 +11,7 @@ describe(`intentIssueTitle`, () => {
 
 describe(`intentBoard`, () => {
   for (const entry of fixture.boardCases) {
-    test(entry.name, () => expect(intentBoard(entry.input)).toBe(entry.expected))
+    test(entry.name, () => expect(intentBoard(entry.input)).toEqual(entry.expected))
   }
 })
 

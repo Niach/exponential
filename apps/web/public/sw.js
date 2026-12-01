@@ -1,4 +1,72 @@
-const CACHE_NAME = `exponential-v3`
+const CACHE_NAME = `exponential-v4`
+// #EXP-2245: the app SHELL for a cold load with the server unreachable (the
+// synced rows come from the browser's own store, lib/sync-store). Two caches
+// that outlive a CACHE_NAME bump:
+// * pages: the last answer of each app page's navigation, by path. Still
+//   network-first: a reachable server always answers; the copy only stands
+//   in when the request fails. A page never opened on this browser falls
+//   back to Home's copy. The HTML is the same signed-out shell for everyone
+//   (the app renders in the browser); a sign-out drops it all the same.
+// * assets: the build's hashed files (`/assets/…`, immutable by name),
+//   cache-first, and the other static files the app loads (fonts, wasm),
+//   network-first with the copy as the fallback.
+// Both are bounded (oldest entries go first).
+const PAGES_CACHE_NAME = `exponential-pages`
+const ASSETS_CACHE_NAME = `exponential-assets`
+const PAGES_MAX = 40
+const ASSETS_MAX = 600
+const OFFLINE_HOME = `/home`
+
+async function putBounded(cacheName, key, response, max) {
+  const cache = await caches.open(cacheName)
+  await cache.put(key, response)
+  const keys = await cache.keys()
+  // `keys()` is in insertion order: the oldest go first.
+  for (const stale of keys.slice(0, Math.max(0, keys.length - max))) await cache.delete(stale)
+}
+
+/** The pages of the signed-in app (a navigation outside it is not kept). */
+const isAppPage = (pathname) =>
+  pathname === OFFLINE_HOME || [`/t/`, `/chats`, `/needs-you`, `/drafts`, `/inbox`, `/ci`, `/devices`, `/settings`, `/assistant`, `/teams`].some((prefix) => pathname.startsWith(prefix))
+
+async function navigate(request, url) {
+  // One copy per path: the query never changes the shell.
+  const key = new Request(new URL(url.pathname, url.origin).href)
+  try {
+    const response = await fetch(request)
+    if (response.ok && response.type === `basic` && isAppPage(url.pathname) && (response.headers.get(`content-type`) ?? ``).includes(`text/html`)) {
+      await putBounded(PAGES_CACHE_NAME, key, response.clone(), PAGES_MAX).catch(() => {})
+    }
+    return response
+  } catch {
+    const pages = await caches.open(PAGES_CACHE_NAME)
+    const cached = await pages.match(key)
+    if (cached) return cached
+    // Never opened here: Home, if this browser has it.
+    if (isAppPage(url.pathname) && (await pages.match(new Request(new URL(OFFLINE_HOME, url.origin).href)))) {
+      return Response.redirect(new URL(OFFLINE_HOME, url.origin).href, 302)
+    }
+    return Response.error()
+  }
+}
+
+async function hashedAsset(request) {
+  const cached = await caches.match(request, { cacheName: ASSETS_CACHE_NAME })
+  if (cached) return cached
+  const response = await fetch(request)
+  if (response.ok && response.type === `basic`) await putBounded(ASSETS_CACHE_NAME, request, response.clone(), ASSETS_MAX).catch(() => {})
+  return response
+}
+
+async function staticFile(request) {
+  try {
+    const response = await fetch(request)
+    if (response.ok && response.type === `basic`) await putBounded(ASSETS_CACHE_NAME, request, response.clone(), ASSETS_MAX).catch(() => {})
+    return response
+  } catch {
+    return (await caches.match(request)) ?? Response.error()
+  }
+}
 const STATIC_ASSETS = [`/icon-192.png`, `/icon-512.png`, `/apple-touch-icon.png`, `/logo-dark.svg`, `/logo-light.svg`]
 
 // EXP-1635: the manifest's `share_target` POST. The one pending share (fields
@@ -43,12 +111,23 @@ async function stashShare(request) {
 
 self.addEventListener(`install`, (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)))
+  // #EXP-2245: Home's shell from the start (the page that installed this
+  // worker was loaded before it could keep anything). Best-effort.
+  event.waitUntil(
+    fetch(OFFLINE_HOME)
+      .then((response) =>
+        response.ok && (response.headers.get(`content-type`) ?? ``).includes(`text/html`)
+          ? putBounded(PAGES_CACHE_NAME, new Request(new URL(OFFLINE_HOME, self.location.origin).href), response, PAGES_MAX)
+          : undefined
+      )
+      .catch(() => {})
+  )
   self.skipWaiting()
 })
 
 self.addEventListener(`activate`, (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== SHARE_CACHE_NAME).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => ![CACHE_NAME, SHARE_CACHE_NAME, PAGES_CACHE_NAME, ASSETS_CACHE_NAME].includes(k)).map((k) => caches.delete(k))))
   )
   self.clients.claim()
 })
@@ -83,10 +162,21 @@ self.addEventListener(`fetch`, (event) => {
     return
   }
 
-  // Network-first for everything else (HTML, hashed build assets, etc.).
-  // `caches.match` resolves UNDEFINED on a miss, and respondWith(undefined)
-  // throws — the offline path has to end in a Response either way.
-  event.respondWith(
-    fetch(request).catch(async () => (await caches.match(request)) ?? Response.error())
-  )
+  if (request.method !== `GET`) return
+
+  // #EXP-2245: the shell (see the top).
+  if (request.mode === `navigate`) {
+    event.respondWith(navigate(request, url))
+    return
+  }
+  if (url.pathname.startsWith(`/assets/`)) {
+    event.respondWith(hashedAsset(request))
+    return
+  }
+  event.respondWith(staticFile(request))
+})
+
+// #EXP-2245: a sign-out drops the kept pages (lib/sync-store).
+self.addEventListener(`message`, (event) => {
+  if (event.data?.t === `signed-out`) event.waitUntil(caches.delete(PAGES_CACHE_NAME))
 })

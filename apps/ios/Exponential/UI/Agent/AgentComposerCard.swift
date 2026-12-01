@@ -86,7 +86,8 @@ struct AgentComposerCard: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("agent-composer-field")
         } strip: {
-            // #EXP-1715: the Assistant's picked teams (a subset only).
+            // #EXP-1715: the Assistant's picked teams (a subset of more
+            // than one: one team is the pill's own label).
             if let teamsPick = model.teamsPick {
                 TeamsPickChips(binding: teamsPick, disabled: model.sending)
                     .padding(.horizontal, 12)
@@ -167,6 +168,18 @@ struct AgentComposerCard: View {
                         Task { await model.ingestFiles(urls) }
                     }
             }
+            // #EXP-2263 (composer-menu.json `teamsPick.scopePill`): THE
+            // scope pill, right of the "+".
+            if let teamsPick = model.teamsPick {
+                ComposerScopePill(
+                    binding: teamsPick,
+                    recents: model.chatRecents,
+                    resolved: model.scopeDefault,
+                    flash: model.scopeFlash,
+                    flashUntil: model.scopeFlashUntil,
+                    disabled: model.sending
+                )
+            }
         } submit: {
             // EXP-827: the round send GLYPH, icon-only ×4 — the subject chips
             // already say what a send starts, and the per-subject label
@@ -186,6 +199,8 @@ struct AgentComposerCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("agent-composer")
+        // #EXP-2253: files dropped on the card attach like a Files pick.
+        .composerFileDrop { urls in await model.ingestFiles(urls) }
         .pendingDelay(model.starting != nil, shown: $startingShown)
         // EXP-792: the team's MCP servers, and the pick they seed.
         .task(id: model.teamId) { await loadMcpServers() }

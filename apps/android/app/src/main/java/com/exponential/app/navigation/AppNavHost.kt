@@ -153,8 +153,8 @@ import com.exponential.app.ui.teams.leafBadges
 import com.exponential.app.ui.settings.SyncDiagnosticsScreen
 import com.exponential.app.ui.settings.TeamSettingsScreen
 import com.exponential.app.ui.settings.ThirdPartyLicensesScreen
-import com.exponential.app.ui.share.ShareTargetPickerViewModel
 import com.exponential.app.ui.share.ShareToScreen
+import com.exponential.app.ui.share.ShareToViewModel
 import com.exponential.app.ui.share.buildSharePrefill
 import com.exponential.app.ui.theme.AppBackground
 import com.exponential.app.ui.theme.DesignTokens
@@ -287,6 +287,12 @@ fun AppNavHost() {
             is DeepLinkBus.Target.Invite -> guarded {
                 navController.navigateDeepLink("invite/${target.token}")
             }
+            // #EXP-2279: the create-issue App Action with no board default:
+            // THE New issue page unboarded ("Choose board"), the title in.
+            is DeepLinkBus.Target.IssueDraft -> guarded {
+                navController.selectTab(MainTabs.CHATS, tabSwitch, restore = false)
+                navController.openIssueDraft(null, title = target.title)
+            }
             // An agent's message (EXP-801) renders in the inbox — chat
             // 58cb32df: a page pushed over the Chats tab, not a tab root.
             DeepLinkBus.Target.Inbox -> guarded {
@@ -317,12 +323,12 @@ fun AppNavHost() {
                 // THE New issue page, on the last-used board (its picker
                 // switches); a cold start waits a beat for the board to load.
                 AppShortcuts.Target.NewIssue -> {
-                    val boardId = viewModel.newIssueBoardId.value
-                        ?: withTimeoutOrNull(BOARD_WAIT_MS) { viewModel.newIssueBoardId.filterNotNull().first() }
-                    if (boardId != null) {
+                    val scope = withTimeoutOrNull(BOARD_WAIT_MS) { viewModel.newIssueScope.first { it.boardId != null } }
+                        ?: viewModel.newIssueScope.value
+                    if (scope.boardId != null || viewModel.newIssueBoardId.value != null) {
                         guarded {
                             navController.selectTab(MainTabs.CHATS, tabSwitch, restore = false)
-                            navController.openIssueDraft(boardId)
+                            navController.openIssueDraft(scope.boardId, reason = scope.reason)
                         }
                     }
                 }
@@ -508,6 +514,7 @@ fun AppNavHost() {
             // rebuild, no pending-handoff flags.
             val unreadCount by viewModel.unreadCount.collectAsStateWithLifecycle()
             val newIssueBoardId by viewModel.newIssueBoardId.collectAsStateWithLifecycle()
+            val newIssueScope by viewModel.newIssueScope.collectAsStateWithLifecycle()
             val assistant by viewModel.assistant.collectAsStateWithLifecycle()
             LaunchedEffect(assistant) { AssistantTab.ref = assistant }
             val gatedOtherServers by viewModel.gatedOtherServers.collectAsStateWithLifecycle()
@@ -524,6 +531,7 @@ fun AppNavHost() {
                 needsOnboarding = needsOnboarding,
                 unreadCount = unreadCount,
                 newIssueBoardId = newIssueBoardId,
+                newIssueScope = newIssueScope,
                 assistant = viewModel.assistant,
                 onSetInstanceUrl = { viewModel.setInstanceUrl(it) },
                 onRetrySync = { viewModel.retrySync() },
@@ -585,6 +593,7 @@ private fun AuthenticatedNav(
     needsOnboarding: Boolean,
     unreadCount: Int,
     newIssueBoardId: String?,
+    newIssueScope: com.exponential.app.domain.ScopePicker.Default,
     assistant: kotlinx.coroutines.flow.StateFlow<AssistantRef?>,
     onSetInstanceUrl: (String) -> Unit,
     onRetrySync: () -> Unit,
@@ -670,12 +679,9 @@ private fun AuthenticatedNav(
         navController.navigate(Routes.DEVICES) { launchSingleTop = true }
     }
 
-    // New › Issue (`shell.newMenu`): the board on screen, else the last-used
-    // one, else the first board of the first team.
-    val composeBoardId = when (currentRoute) {
-        Routes.BOARD_PATTERN -> backStackEntry?.arguments?.getString("boardId")
-        else -> newIssueBoardId
-    }
+    // New › Issue (`shell.newMenu`): the board on screen, else THE default
+    // (#EXP-2249, scope-picker.json); none = the page's picker asks.
+    val routeBoardId = if (currentRoute == Routes.BOARD_PATTERN) backStackEntry?.arguments?.getString("boardId") else null
     var newOpen by remember { mutableStateOf(false) }
     // #EXP-2171 (chats.json `shell.moreMenu`): the More tab's menu.
     var moreOpen by remember { mutableStateOf(false) }
@@ -1109,7 +1115,7 @@ private fun AuthenticatedNav(
         composable(Routes.SHARE_TO) {
             // EXP-1635 (share-targets.json STEP 1): where the share goes.
             val pendingShare by shell.pendingShare.collectAsStateWithLifecycle()
-            val shareVm: ShareTargetPickerViewModel = hiltViewModel()
+            val shareVm: ShareToViewModel = hiltViewModel()
             val shareTo by shareVm.shareTo.collectAsStateWithLifecycle()
             // New issue discarded its share: nothing left to place.
             val share = pendingShare
@@ -1125,11 +1131,10 @@ private fun AuthenticatedNav(
                     onBack = {
                         shell.consumePendingShare()
                     },
-                    onSelectTeam = shareVm::selectTeam,
                     onNewIssue = { navController.navigate(Routes.SHARE_COMPOSE) { launchSingleTop = true } },
                     onPick = { pick ->
                         shell.consumePendingShare()?.let {
-                            shell.setPendingChatShare(ChatShare(it, pick = pick, teamId = shareTo.teamId))
+                            shell.setPendingChatShare(ChatShare(it, pick = pick))
                         }
                         navController.popBackStack(Routes.SHARE_TO, inclusive = true)
                         navController.navigateDeepLink(AGENT_ROUTE)
@@ -1139,15 +1144,13 @@ private fun AuthenticatedNav(
         }
         composable(Routes.SHARE_COMPOSE) {
             // Single-screen share composer: the prefilled create form with the
-            // "Share to" destination selector on top (EXP-60). The pending
+            // "Create in" group on top (share-targets.json `issuePage`). The pending
             // share lives in the ShellState singleton (not route
             // state) so backing out and re-entering re-fills the form; it's
             // consumed exactly once — on a successful create or an explicit
             // discard.
             val pendingShare by shell.pendingShare.collectAsStateWithLifecycle()
             val sharePrefill = remember(pendingShare) { pendingShare?.let { buildSharePrefill(it) } }
-            val shareVm: ShareTargetPickerViewModel = hiltViewModel()
-            val shareState by shareVm.state.collectAsStateWithLifecycle()
             // EXP-1170: the New issue page in share mode (no draft row).
             IssueDraftScreen(
                 onBack = { navController.popBackStack() },
@@ -1160,14 +1163,12 @@ private fun AuthenticatedNav(
                 sharePrefill = sharePrefill,
                 onSharePrefillConsumed = { shell.consumePendingShare() },
                 shareMode = true,
-                shareGroups = shareState.groups,
-                shareRecentBoardId = shareState.recentBoardId,
-                shareGroupsLoading = shareState.isLoading,
+                shareImages = pendingShare?.imageUris.orEmpty(),
             )
         }
         composable(Routes.BOARD_PATTERN) { entry ->
             val boardId = entry.arguments?.getString("boardId").orEmpty()
-            // Remembering the opened board drives the share picker's default.
+            // The last opened board (the My issues widget, app intents).
             LaunchedEffect(boardId) {
                 val accountId = activeAccountIdLatest.value
                 if (boardId.isNotBlank() && accountId != null) {
@@ -1211,8 +1212,20 @@ private fun AuthenticatedNav(
                     nullable = true
                     defaultValue = null
                 },
+                // #EXP-2249: why `board` is the default.
+                navArgument("reason") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
                 // EXP-1284: "New issue in this chat" — the create links it.
                 navArgument("chat") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                // #EXP-2279: an App Action's spoken title.
+                navArgument("title") {
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
@@ -1521,11 +1534,15 @@ private fun AuthenticatedNav(
         exit = fadeOut(Motion.standard(reduceMotion)),
     ) {
         PhoneNewMenu(
-            issueEnabled = composeBoardId != null,
+            issueEnabled = routeBoardId != null || newIssueBoardId != null,
             onPick = { item ->
                 newOpen = false
                 when (item) {
-                    "issue" -> composeBoardId?.let { navController.openIssueDraft(it) }
+                    "issue" -> if (routeBoardId != null) {
+                        navController.openIssueDraft(routeBoardId)
+                    } else {
+                        navController.openIssueDraft(newIssueScope.boardId, reason = newIssueScope.reason)
+                    }
                     else -> navController.navigateDeepLink(AGENT_ROUTE)
                 }
             },
@@ -1661,7 +1678,7 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.popSlideOut(
 
 /** EXP-1170: the New issue page — `drafts/{draftId}?board=&status=&parent=`. */
 private const val ISSUE_DRAFT_ROUTE =
-    "drafts/{draftId}?board={board}&status={status}&parent={parent}&chat={chat}"
+    "drafts/{draftId}?board={board}&status={status}&parent={parent}&chat={chat}&reason={reason}&title={title}"
 
 /**
  * EXP-1291: land on the CHAT [chatId] (a root session). The page that
@@ -1693,18 +1710,24 @@ private const val BOARD_WAIT_MS = 3_000L
 private const val ASSISTANT_WAIT_MS = 1_000L
 
 private fun NavHostController.openIssueDraft(
-    boardId: String,
+    boardId: String?,
     statusId: String? = null,
     parentId: String? = null,
     draftId: String = java.util.UUID.randomUUID().toString(),
     singleTop: Boolean = false,
     chatId: String? = null,
+    /** #EXP-2249: why the picker's default is [boardId]. */
+    reason: String? = null,
+    /** #EXP-2279: a fresh draft's title (an App Action's). */
+    title: String? = null,
 ) {
     val query = listOfNotNull(
-        "board=${Uri.encode(boardId)}",
+        boardId?.let { "board=${Uri.encode(it)}" },
+        reason?.let { "reason=${Uri.encode(it)}" },
         statusId?.let { "status=${Uri.encode(it)}" },
         parentId?.let { "parent=${Uri.encode(it)}" },
         chatId?.let { "chat=${Uri.encode(it)}" },
+        title?.let { "title=${Uri.encode(it)}" },
     ).joinToString("&")
     navigate("drafts/$draftId?$query") {
         if (singleTop) launchSingleTop = true

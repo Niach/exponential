@@ -2907,6 +2907,23 @@
       ]
     },
     {
+      "name": "@journeyapps/wa-sqlite",
+      "version": "1.7.2",
+      "declared": "UNKNOWN",
+      "licenses": [],
+      "homepage": "https://github.com/powersync-ja/wa-sqlite",
+      "copyright": [
+        "Copyright (c) 2023 Roy T. Hashimoto"
+      ],
+      "texts": [
+        {
+          "spdx": "UNKNOWN",
+          "source": "LICENSE",
+          "body": "MIT License\n\nCopyright (c) 2023 Roy T. Hashimoto\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."
+        }
+      ]
+    },
+    {
       "name": "@jridgewell/gen-mapping",
       "version": "0.3.13",
       "declared": "MIT",
@@ -7066,8 +7083,27 @@
       ]
     },
     {
+      "name": "@tanstack/browser-db-sqlite-persistence",
+      "version": "1.0.0-rc.1.5",
+      "declared": "MIT",
+      "licenses": [
+        "MIT"
+      ],
+      "homepage": "https://tanstack.com/db",
+      "copyright": [
+        "Copyright (c) 2025 Kyle Mathews"
+      ],
+      "texts": [
+        {
+          "spdx": "MIT",
+          "source": "LICENSE",
+          "body": "MIT License\n\nCopyright (c) 2025 Kyle Mathews\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."
+        }
+      ]
+    },
+    {
       "name": "@tanstack/db",
-      "version": "0.6.5",
+      "version": "1.0.0-rc.1.5",
       "declared": "MIT",
       "licenses": [
         "MIT"
@@ -7086,7 +7122,26 @@
     },
     {
       "name": "@tanstack/db-ivm",
-      "version": "0.1.18",
+      "version": "1.0.0-rc.1.3",
+      "declared": "MIT",
+      "licenses": [
+        "MIT"
+      ],
+      "homepage": "https://tanstack.com/db",
+      "copyright": [
+        "Copyright (c) 2025 Kyle Mathews"
+      ],
+      "texts": [
+        {
+          "spdx": "MIT",
+          "source": "LICENSE",
+          "body": "MIT License\n\nCopyright (c) 2025 Kyle Mathews\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."
+        }
+      ]
+    },
+    {
+      "name": "@tanstack/db-sqlite-persistence-core",
+      "version": "1.0.0-rc.1.5",
       "declared": "MIT",
       "licenses": [
         "MIT"
@@ -7105,7 +7160,7 @@
     },
     {
       "name": "@tanstack/electric-db-collection",
-      "version": "0.3.3",
+      "version": "1.0.0-rc.1.5",
       "declared": "MIT",
       "licenses": [
         "MIT"
@@ -7143,7 +7198,7 @@
     },
     {
       "name": "@tanstack/pacer-lite",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "declared": "MIT",
       "licenses": [
         "MIT"
@@ -7162,7 +7217,7 @@
     },
     {
       "name": "@tanstack/react-db",
-      "version": "0.1.83",
+      "version": "1.0.0-rc.1.5",
       "declared": "MIT",
       "licenses": [
         "MIT"
@@ -7505,25 +7560,6 @@
     {
       "name": "@tanstack/store",
       "version": "0.11.2",
-      "declared": "MIT",
-      "licenses": [
-        "MIT"
-      ],
-      "homepage": "https://tanstack.com/store",
-      "copyright": [
-        "Copyright (c) 2021 Tanner Linsley"
-      ],
-      "texts": [
-        {
-          "spdx": "MIT",
-          "source": "LICENSE",
-          "body": "MIT License\n\nCopyright (c) 2021 Tanner Linsley\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."
-        }
-      ]
-    },
-    {
-      "name": "@tanstack/store",
-      "version": "0.9.3",
       "declared": "MIT",
       "licenses": [
         "MIT"
@@ -9961,7 +9997,7 @@
     },
     {
       "name": "fractional-indexing",
-      "version": "3.2.0",
+      "version": "3.4.0",
       "declared": "CC0-1.0",
       "licenses": [
         "CC0-1.0"
@@ -13226,25 +13262,6 @@
           "spdx": "MIT",
           "source": "LICENSE.md",
           "body": "MIT License\n\nCopyright (c) 2023 Emil Kowalski\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."
-        }
-      ]
-    },
-    {
-      "name": "sorted-btree",
-      "version": "1.8.1",
-      "declared": "MIT",
-      "licenses": [
-        "MIT"
-      ],
-      "homepage": "https://github.com/qwertie/btree-typescript#readme",
-      "copyright": [
-        "Copyright (c) 2018 David Piepgrass"
-      ],
-      "texts": [
-        {
-          "spdx": "MIT",
-          "source": "LICENSE",
-          "body": "MIT License\n\nCopyright (c) 2018 David Piepgrass\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."
         }
       ]
     },

@@ -64,7 +64,7 @@ export function useSidebarTeamsData(
   const { messages } = useDigestMessages({ teamIds: scope })
   const reads = useSessionReads()
   const titles = useTeamChatTitles(ids)
-  const { data: entries } = useLiveQuery((query) => query.from({ s: sidebarLayoutCollection }), [])
+  const { data: entries } = useLiveQuery((query) => query.from({ s: sidebarLayoutCollection }))
   const placed = useMemo(
     () => new Set((entries ?? []).flatMap((entry) => (entry.kind === `item` && entry.targetId ? [entry.targetId] : []))),
     [entries]

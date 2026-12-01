@@ -8,7 +8,7 @@ Notes:
 - The instance URL field on the first screen exists because Exponential is source-available and can be self-hosted — the cloud is the default and needs no input.
 - Coding sessions on the Agents tab are started from our desktop app. With no desktop online the tab shows a "No desktop online" hint and a "No agents running" empty state — this is expected and not a bug.
 - Teammates are invited from the web app, not from iOS.
-- There are no purchases, subscriptions, or paid features in the iOS app; billing exists only on the web.
+- Exponential is free: there are no purchases, subscriptions, or paid features anywhere, neither in the iOS app nor on the web.
 
 Account deletion (guideline 5.1.1(v)) is in the app, no website visit needed:
 1. On the Issues screen, tap the gear icon at the top right to open Settings.

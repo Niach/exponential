@@ -907,10 +907,14 @@ private fun RunFaceContent(
     val entityRefResolver = remember(viewModel, session?.teamId, currentUserId, entityChatTeamIds) {
         EntityRefResolver(viewModel.accountDb, session?.teamId, currentUserId, entityChatTeamIds.ifEmpty { listOfNotNull(session?.teamId) })
     }
-    val issueRefHandler = remember(issueRefCandidates) {
+    val issueRefMenu by viewModel.issueRefMenu.collectAsStateWithLifecycle()
+    val issueRefHandler = remember(issueRefCandidates, issueRefMenu) {
         IssueRefHandler(
             issueRefCandidates,
             searchServer = viewModel::searchIssueRefs,
+            // #EXP-2278: another member team's `#IDENT` pills too.
+            menu = issueRefMenu,
+            searchMenuServer = viewModel::searchIssueRefMenu,
         ) { target -> currentOnOpenIssue(target.issueId) }
     }
     // Inline `@email` mention pills in the transcript: the run team's
@@ -6163,8 +6167,15 @@ internal fun SessionComposer(
     }
     // The `#` typeahead's handler (the composer sits OUTSIDE the feed's
     // provider: what the user types stays the stored `#IDENTIFIER`).
-    val composerRefHandler = remember(issueRefCandidates) {
-        IssueRefHandler(issueRefCandidates, searchServer = viewModel::searchIssueRefs) { }
+    val composerIssueRefMenu by viewModel.issueRefMenu.collectAsStateWithLifecycle()
+    val composerRefHandler = remember(issueRefCandidates, composerIssueRefMenu) {
+        // #EXP-2278: the `#` sheet lists every member team's issues.
+        IssueRefHandler(
+            issueRefCandidates,
+            searchServer = viewModel::searchIssueRefs,
+            menu = composerIssueRefMenu,
+            searchMenuServer = viewModel::searchIssueRefMenu,
+        ) { }
     }
     val catalogAgent = SlashCommands.runAgent(session?.cli)
     val sessionEnded = session?.isEnded == true
@@ -6407,7 +6418,7 @@ internal fun SessionComposer(
     val composerTriggers = autocompleteTriggersAt(
         beforeCaret = composerField.text.take(composerField.selection.start),
         mentionsEnabled = mentionMembers.isNotEmpty(),
-        refsEnabled = issueRefCandidates.isNotEmpty(),
+        refsEnabled = issueRefCandidates.isNotEmpty() || composerIssueRefMenu.targets.isNotEmpty(),
     )
     val composerMentions = mentionCandidatesFor(mentionMembers, composerTriggers.mentionQuery)
     // EXP-892: ranked by the shared engine, with the server's full-text hits
@@ -6442,7 +6453,7 @@ internal fun SessionComposer(
         composerArmed = false
     }
     IssueTypeaheadSheetHost(
-        handler = composerRefHandler.takeIf { issueRefCandidates.isNotEmpty() },
+        handler = composerRefHandler.takeIf { issueRefCandidates.isNotEmpty() || composerIssueRefMenu.targets.isNotEmpty() },
         field = composerField,
         armed = composerArmed && composerTriggers.issueRef != null,
         onDisarm = { composerArmed = false },
@@ -6887,6 +6898,7 @@ internal fun SteerComposer(
 /** EXP-931: the expanded composer's own menus, as the keys of its open set. */
 private const val COMPOSER_MENU_PLUS = "plus"
 private const val COMPOSER_MENU_ATTACH = "attach"
+private const val COMPOSER_MENU_SCOPE = "scope"
 
 /**
  * EXP-1334: what THE session composer's "+" offers in a running session —
@@ -7031,6 +7043,8 @@ private fun ExpandedSteerComposer(
         // The composer floats over the scrolling activity feed.
         opaque = true,
         modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
+        // #EXP-2253: dropped files stage like a pick.
+        onDrop = attach::drop,
         strip = {
             // #EXP-1715: the Assistant's picked teams (a subset only).
             menu.teams?.let {
@@ -7064,6 +7078,13 @@ private fun ExpandedSteerComposer(
                     onMenuOpenChange(COMPOSER_MENU_ATTACH, false)
                 }
             }
+            // #EXP-2249: the scope pill, right of the "+".
+            com.exponential.app.ui.agent.ComposerScopePill(
+                menu.teams,
+                enabled = !sending,
+                modifier = Modifier.widthIn(max = 128.dp),
+                onOpenChange = { onMenuOpenChange(COMPOSER_MENU_SCOPE, it) },
+            )
         },
         // S-3 (composer-menu.json): the "+" is the card's ONLY tool; the
         // model is its Model › row, the device never moves here.
@@ -7135,8 +7156,6 @@ private fun ExpandedSteerComposer(
                     account = menu.account != null,
                     model = model != null && (modelPickable || modelSwitches),
                     prompts = menu.prompts.isNotEmpty(),
-                    assistant = menu.teams != null,
-                    teams = (menu.teams?.teams?.size ?: 0) > 1,
                     mcp = menu.mcpServers.isNotEmpty(),
                     mcpPick = menu.onToggleMcp != null,
                 ),
@@ -7185,9 +7204,8 @@ private fun ExpandedSteerComposer(
                     account.options.firstOrNull { it.key == account.value }?.email
                 },
                 ComposerMenuRowId.Model to model?.let(::modelLabel),
-                ComposerMenuRowId.Teams to menu.teams?.value,
             ),
-            pages = com.exponential.app.ui.agent.teamsPagePlus(menu.teams, mapOf(
+            pages = mapOf(
                 // #EXP-1434: the `/` menu's pick, from the "+".
                 ComposerMenuRowId.Prompts to { close ->
                     com.exponential.app.ui.agent.ComposerPromptsPage(
@@ -7230,7 +7248,7 @@ private fun ExpandedSteerComposer(
                         onOpenChange = { open -> if (!open) close() },
                     )
                 },
-            )),
+            ),
         )
     }
     val toggleMcp = menu.onToggleMcp

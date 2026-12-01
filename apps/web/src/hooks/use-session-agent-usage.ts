@@ -27,8 +27,7 @@ export function useSessionAgentUsage(
         ? query
             .from({ d: deviceCollection })
             .where(({ d }) => eq(d.deviceId, deviceId))
-        : undefined,
-    [deviceId]
+        : undefined
   )
   const now = useNow(30_000)
   const userId = session?.userId ?? null

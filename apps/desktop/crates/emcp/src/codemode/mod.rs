@@ -27,6 +27,7 @@
 
 mod catalog;
 mod gateway;
+mod local;
 mod reports;
 mod runtime;
 mod server;
@@ -35,6 +36,7 @@ pub mod worker;
 use std::sync::{Arc, OnceLock};
 
 pub use gateway::{GatewayTransform, GatewayUpstream, ROUTE as GATEWAY_ROUTE};
+pub use local::{LocalScope, PlainShell, Shell, LOCAL_SERVER};
 pub use reports::{publish as file_report, take_report, ScriptReport};
 pub use runtime::{call_subject, display_tool_name, set_subject_table, CallRecord, SubjectTable, LOG_CAP};
 pub use server::{META_CALLS_KEY, META_COUNT_KEY, META_ELAPSED_KEY, SERVER_NAME};
@@ -90,6 +92,17 @@ pub fn grant(session_id: &str, label: &str, upstreams: Vec<Upstream>, direct_onl
     let host = host()?;
     host.hub.admit(session_id, label, upstreams, direct_only);
     Ok(Grant { url: host.server.url().to_string(), token: host.server.grant(&id, label).into() })
+}
+
+/// #EXP-2285: give the admitted run `session_id` the built-ins
+/// (`tools.local.*`) over `scope`, its worktree and shell. Before the
+/// agent starts: a catalog the run already loaded is reloaded with them.
+/// `false` = no such run (never granted, or revoked).
+pub fn set_local(session_id: &str, scope: LocalScope) -> bool {
+    match HOST.get() {
+        Some(Ok(host)) => host.hub.set_local(session_id, scope),
+        _ => false,
+    }
 }
 
 /// EXP-1458: admit the run `session_id` to the MCP GATEWAY: the agent

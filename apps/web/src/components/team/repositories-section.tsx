@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { promptActions, removeRepositoryPrompt } from "@/lib/prompts"
-import { Link, useNavigate, useParams } from "@tanstack/react-router"
+import { useNavigate, useParams } from "@tanstack/react-router"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import { REPO_PAGE_COPY, repoChecksRollup, type RepoPr } from "@exp/domain-contract/repo-page"
 import { pullRequestCollection } from "@/lib/collections"
@@ -15,7 +15,6 @@ import {
   Lock,
   Plus,
   RefreshCw,
-  Sparkles,
   Trash2,
   User,
   X,
@@ -26,7 +25,6 @@ import {
   POPUP_BLOCKED_MESSAGE,
 } from "@/lib/github-connect"
 import { trpc } from "@/lib/trpc-client"
-import { isPlanLimitError } from "@/lib/plan-limit-error"
 import { trpcErrorCode } from "@/lib/trpc-error"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import {
@@ -55,7 +53,6 @@ import {
   GH_RETRY,
   GH_SECTION_TITLE,
   GH_STATUS_FAILED,
-  GH_UPGRADE,
   ghConfigureTitle,
   ghConnectedAs,
   ghSuspendedLine,
@@ -132,8 +129,7 @@ export function TeamRepositoriesSection({
   const [repos, setRepos] = useState<RepoList | null>(null)
   // #EXP-1616: each row's checks Chip{dot} rolls up its live PRs' checks.
   const { data: teamPrs = [] } = useLiveQuery(
-    (q) => q.from({ prs: pullRequestCollection }).where(({ prs }) => eq(prs.teamId, teamId)),
-    [teamId]
+    (q) => q.from({ prs: pullRequestCollection }).where(({ prs }) => eq(prs.teamId, teamId))
   )
   const navigate = useNavigate()
   const [connectOpen, setConnectOpen] = useState(false)
@@ -143,20 +139,14 @@ export function TeamRepositoriesSection({
   // Disconnecting GitHub (unlinking the viewer's account) confirms first.
   const [disconnectOpen, setDisconnectOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  // FEED-79: a failed load/add/remove/disconnect is a toast. Set when the last
-  // failure was a plan cap (PRECONDITION_FAILED from lib/billing.ts) — that
-  // renders the inline upgrade nudge (an upsell, not an error) instead.
-  const [limitError, setLimitError] = useState<string | null>(null)
+  // FEED-79: a failed load/add/remove/disconnect is a toast.
   // A failed first load = the empty state + the toast, never a skeleton
   // spinning forever.
   const [loadFailed, setLoadFailed] = useState(false)
   // The Add-repository dialog's own state (EXP-365, FEED-42): picking a row
   // (or a successful by-name lookup) adds it at once; a failure keeps the
   // dialog open and toasts (a stale GitHub grant's toast offers Reconnect
-  // GitHub); a plan cap renders the upgrade nudge inside it.
-  const [connectLimitError, setConnectLimitError] = useState<string | null>(
-    null
-  )
+  // GitHub).
 
   // The viewer's GitHub connection: linked or not, the login, the
   // installations their token sees — drives the connection block.
@@ -164,8 +154,6 @@ export function TeamRepositoriesSection({
   // EXP-774 (IDE parity): a failed probe says so instead of rendering nothing.
   const [githubStatusFailed, setGithubStatusFailed] = useState(false)
 
-  // Billing lives on its own settings page since EXP-146 — the plan-cap
-  // upgrade nudge links there instead of scrolling within this page.
   const { teamSlug } = useParams({ strict: false })
 
   // EXP-1274: a refetch over an already-shown list (after a write, on window
@@ -239,19 +227,14 @@ export function TeamRepositoriesSection({
     failure: { verb: string; thing: string; retry?: boolean }
   ) => {
     setBusy(true)
-    setLimitError(null)
     try {
       await fn()
       await refresh()
       await refreshGithubStatus()
     } catch (err) {
-      if (isPlanLimitError(err)) {
-        setLimitError(err instanceof Error ? err.message : String(err))
-      } else {
-        failedAction(failure.verb, failure.thing, err, {
-          retry: failure.retry ? () => void run(fn, failure) : undefined,
-        })
-      }
+      failedAction(failure.verb, failure.thing, err, {
+        retry: failure.retry ? () => void run(fn, failure) : undefined,
+      })
     } finally {
       setBusy(false)
     }
@@ -259,13 +242,11 @@ export function TeamRepositoriesSection({
 
   const handleConnectOpenChange = (open: boolean) => {
     setConnectOpen(open)
-    if (!open) setConnectLimitError(null)
   }
 
   const handleAdd = async (repo: PickerRepo) => {
     if (busy) return
     setBusy(true)
-    setConnectLimitError(null)
     try {
       await trpc.repositories.add.mutate(
         {
@@ -274,7 +255,7 @@ export function TeamRepositoriesSection({
           defaultBranch: repo.defaultBranch,
           private: repo.private,
         },
-        // This site toasts its own failure (or the plan-cap nudge).
+        // This site toasts its own failure.
         SKIP_ERROR_TOAST
       )
       // Close ONLY on success — a failure keeps the dialog in front of the
@@ -284,8 +265,8 @@ export function TeamRepositoriesSection({
       await refreshGithubStatus()
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      // Grant FORBIDDEN first: a stale GitHub grant must never read as an
-      // upsell (desktop `is_grant_forbidden` precedent).
+      // A stale GitHub grant offers Reconnect GitHub (desktop
+      // `is_grant_forbidden` precedent).
       if (
         trpcErrorCode(err) === `FORBIDDEN` &&
         message.toLowerCase().includes(`reconnect github`)
@@ -294,8 +275,6 @@ export function TeamRepositoriesSection({
           description: GH_ADD_FORBIDDEN,
           action: { label: GH_RECONNECT_GITHUB, onClick: openConnect },
         })
-      } else if (isPlanLimitError(err)) {
-        setConnectLimitError(message)
       } else {
         failedAction(`add`, `the repository`, err)
       }
@@ -348,24 +327,6 @@ export function TeamRepositoriesSection({
             onInstall={openInstall}
             onDisconnect={() => setDisconnectOpen(true)}
           />
-
-          {limitError && (
-            <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span className="min-w-0 flex-1">{limitError}</span>
-              {teamSlug && (
-                <Pill asChild mode="action">
-                  <Link
-                    to="/t/$teamSlug/settings/billing"
-                    params={{ teamSlug }}
-                    hash="plans"
-                  >
-                    {GH_UPGRADE}
-                  </Link>
-                </Pill>
-              )}
-            </div>
-          )}
 
           {/* EXP-1076: the ONE settings ladder — the section band over
               gapless flat rows with a hairline between each pair. */}
@@ -464,23 +425,6 @@ export function TeamRepositoriesSection({
             listClassName="max-h-[min(20rem,40dvh)] max-sm:max-h-[50dvh]"
             variant="plain"
           />
-          )}
-          {connectLimitError && (
-            <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span className="min-w-0 flex-1">{connectLimitError}</span>
-              {teamSlug && (
-                <Pill asChild mode="action">
-                  <Link
-                    to="/t/$teamSlug/settings/billing"
-                    params={{ teamSlug }}
-                    hash="plans"
-                  >
-                    {GH_UPGRADE}
-                  </Link>
-                </Pill>
-              )}
-            </div>
           )}
           {busy && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">

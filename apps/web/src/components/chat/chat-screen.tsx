@@ -204,13 +204,11 @@ function ChatScreenBody({
     tab.issueId,
     ...tab.nested.map((nested) => nested.issueId),
   ])
-  const issueKey = [...issueIds].sort().join(`,`)
   const { data: issueRows } = useLiveQuery(
     (query) =>
       issueIds.length > 0
         ? query.from({ issues: issueCollection }).where(({ issues }) => inArray(issues.id, issueIds))
-        : undefined,
-    [issueKey]
+        : undefined
   )
   const issuesById = useMemo(
     () => new Map(((issueRows ?? []) as Issue[]).map((issue) => [issue.id, issue])),

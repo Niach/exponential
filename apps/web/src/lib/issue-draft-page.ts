@@ -1,4 +1,5 @@
 import fixture from "@exp/domain-contract/fixtures/issue-draft.json"
+import shareFixture from "@exp/domain-contract/fixtures/share-targets.json"
 import {
   isFallbackStatusOption,
   type StatusRowOption,
@@ -37,6 +38,9 @@ export interface IssueDraftSearch {
   chat?: string
   /** EXP-1635: the pending share prefills the page, Back returns to Share to. */
   share?: string
+  /** #EXP-2249: opened with no board and no team in force: the resolver
+   *  picks (scope-picker.json), never the URL's team. */
+  resolve?: string
 }
 
 export function parseIssueDraftSearch(
@@ -50,6 +54,7 @@ export function parseIssueDraftSearch(
     from: pick(search.from),
     chat: pick(search.chat),
     share: pick(search.share),
+    resolve: pick(search.resolve),
   }
 }
 
@@ -67,6 +72,7 @@ export function newDraftNavigation({
   from,
   chatId,
   share,
+  resolve,
   draftId = crypto.randomUUID(),
 }: {
   teamSlug: string
@@ -77,6 +83,8 @@ export function newDraftNavigation({
   chatId?: string
   /** EXP-1635: opened from the Share to page. */
   share?: boolean
+  /** #EXP-2249: the resolver picks the board. */
+  resolve?: boolean
   draftId?: string
 }) {
   const search: IssueDraftSearch = {}
@@ -85,11 +93,18 @@ export function newDraftNavigation({
   if (from) search.from = from
   if (chatId) search.chat = chatId
   if (share) search.share = `1`
+  if (resolve) search.resolve = `1`
   return {
     to: `/t/$teamSlug/drafts/$draftId` as const,
     params: { teamSlug, draftId },
     search,
   }
+}
+
+/** #EXP-2249 (share-targets.json `issuePage.copy.submit`): Create names the
+ *  board it files onto; none picked = the plain word. */
+export function createIssueLabel(prefix: string | null | undefined): string {
+  return prefix ? shareFixture.issuePage.copy.submit.replace(`{prefix}`, prefix) : ISSUE_DRAFT_COPY.create
 }
 
 /** Reopening an existing draft (the Drafts lists): same page, its own id. */

@@ -229,8 +229,7 @@ function PushDialog({
         .from({ r: repositoryCollection })
         .where(({ r }) => and(eq(r.teamId, teamId), eq(r.provider, `ecode`)))
         .orderBy(({ r }) => r.sortOrder)
-        .orderBy(({ r }) => r.fullName),
-    [teamId]
+        .orderBy(({ r }) => r.fullName)
   )
   const repo = hosted?.[0]
   const commands = repo

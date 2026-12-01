@@ -20,7 +20,7 @@ import { CHATS_TRANSCRIPT, digestMessages, type ConversationDigest } from "@exp/
 import { sessionWaitingCard } from "@exp/domain-contract/chat-row-action"
 import { useNow } from "@/hooks/use-now"
 import { teamScopeIds } from "@/lib/team-scope"
-import { sharedLiveQuery } from "@/lib/shared-live-query"
+import { peekSharedLiveQuery, sharedLiveQuery } from "@/lib/shared-live-query"
 import {
   buildSessionChat,
   keyMessageRows,
@@ -104,8 +104,7 @@ function useOwnTeamSessions(teamIds: readonly string[]): TeamSessions & { keys: 
         ? query
             .from({ sessions: sessionCollection })
             .where(({ sessions }) => inArray(sessions.teamId, [...teamIds]))
-        : undefined,
-    [key]
+        : undefined
   )
   // EXP-1459: titles re-open when a tree key arrives.
   const keyVersion = useKeyVersion()
@@ -223,7 +222,6 @@ export function useDigestMessages(scope: {
   const source = useCoveringSource(scope.teamIds ?? NO_TEAM_IDS)
   const teamIds = source ? null : (scope.teamIds ?? null)
   const sessionIds = source ? null : (scope.sessionIds ?? null)
-  const key = `${teamIds?.join(`,`) ?? ``}|${sessionIds?.join(`,`) ?? ``}`
   const { data, isReady } = useLiveQuery(
     (query) =>
       teamIds && teamIds.length > 0
@@ -242,8 +240,7 @@ export function useDigestMessages(scope: {
                 id: sessions.id,
                 digest: sessions.digest,
               }))
-          : undefined,
-    [key]
+          : undefined
   )
   // EXP-1459: digest bodies/cards are sealed like their messages: open them
   // with the session's ROOT keys (re-run when a key arrives).
@@ -355,15 +352,13 @@ function TitleContextHost({ teamIds, children }: { teamIds: readonly string[]; c
 }
 
 function useOwnTitleContext(teamIds: readonly string[]) {
-  const key = teamIds.join(`,`)
   const { data: links, isReady: linksReady } = useLiveQuery(
     (query) =>
       teamIds.length > 0
         ? query
             .from({ links: sessionIssueCollection })
             .where(({ links }) => inArray(links.teamId, [...teamIds]))
-        : undefined,
-    [key]
+        : undefined
   )
   // The issues shape never streams its `team_id` scope: resolve the linked
   // ids instead. #PERF-26: in memory, not as `inArray(issues.id, ids)`: that
@@ -381,8 +376,7 @@ function useOwnTitleContext(teamIds: readonly string[]) {
             identifier: issues.identifier,
             title: issues.title,
           }))
-        : undefined,
-    [issueIds.size > 0]
+        : undefined
   )
   // #EXP-1380: the digests, never the transcripts (`useDigestMessages`).
   const { messages, isReady: messagesReady } = useDigestMessages({ teamIds })
@@ -416,12 +410,12 @@ function useOwnTitleContext(teamIds: readonly string[]) {
 
 /** #EXP-1876: the viewer's read marks reached their first up-to-date. */
 export function useSessionReadsReady(): boolean {
-  return useLiveQuery((query) => query.from({ reads: sessionReadsCollection }), []).isReady
+  return useLiveQuery((query) => query.from({ reads: sessionReadsCollection })).isReady
 }
 
 /** EXP-1323: the viewer's read marks (`session_reads`, a per-user shape). */
 export function useSessionReads(): TreeSessionRead[] {
-  const { data } = useLiveQuery((query) => query.from({ reads: sessionReadsCollection }), [])
+  const { data } = useLiveQuery((query) => query.from({ reads: sessionReadsCollection }))
   return useMemo(
     () =>
       (
@@ -529,7 +523,6 @@ export function useAgents(
   // #EXP-1714: the team's agents + the viewer's global Assistant.
   const agentRows = useTeamAgentRows(teamIds, me)
   const outside = agentRows.filter((agent) => !teamIds.includes(agent.teamId)).map((agent) => agent.id)
-  const outsideKey = outside.join(`,`)
   // The global Assistant's conversation lives outside the team's sessions.
   const { data: outsideRoots } = useLiveQuery(
     (query) =>
@@ -537,8 +530,7 @@ export function useAgents(
         ? query
             .from({ sessions: sessionCollection })
             .where(({ sessions }) => and(inArray(sessions.agentId, outside), eq(sessions.userId, me)))
-        : undefined,
-    [outsideKey, me]
+        : undefined
   )
   const { tree, isReady } = useTeamSessions(teamId)
   return useMemo(
@@ -567,8 +559,7 @@ export function useSessionRow(sessionId: string | null | undefined): {
         ? query
             .from({ sessions: sessionCollection })
             .where(({ sessions }) => eq(sessions.id, sessionId))
-        : undefined,
-    [sessionId]
+        : undefined
   )
   const row = ((data ?? []) as SessionRow[])[0] ?? null
   return { row, isReady: Boolean(sessionId) && isReady }
@@ -582,8 +573,7 @@ export function useTreeSessions(rootId: string | null | undefined) {
         ? query
             .from({ sessions: sessionCollection })
             .where(({ sessions }) => eq(sessions.rootId, rootId))
-        : undefined,
-    [rootId]
+        : undefined
   )
   const { data: self } = useLiveQuery(
     (query) =>
@@ -591,8 +581,7 @@ export function useTreeSessions(rootId: string | null | undefined) {
         ? query
             .from({ sessions: sessionCollection })
             .where(({ sessions }) => eq(sessions.id, rootId))
-        : undefined,
-    [rootId]
+        : undefined
   )
   const keyVersion = useKeyVersion()
   return useMemo(() => {
@@ -612,8 +601,7 @@ export function useRootPullRequests(rootId: string | null | undefined): PullRequ
         ? query
             .from({ prs: pullRequestCollection })
             .where(({ prs }) => eq(prs.rootSessionId, rootId))
-        : undefined,
-    [rootId]
+        : undefined
   )
   return useMemo(
     () =>
@@ -634,8 +622,7 @@ export function useIssuePullRequests(issueId: string | null | undefined): PullRe
               eq(links.pullRequestId, prs.id)
             )
             .select(({ prs }) => ({ ...prs }))
-        : undefined,
-    [issueId]
+        : undefined
   )
   return useMemo(
     () => ((data ?? []) as PullRequestRow[]).sort((a, b) => b.number - a.number),
@@ -731,6 +718,57 @@ export interface MessagePage {
   loadMore: () => void
 }
 
+/** THE live query of a tree's newest messages (shared per root + limit). */
+function newestRootMessages(rootId: string, limit: number) {
+  return sharedLiveQuery(`newest:root:${rootId}:${limit}`, (query) =>
+    query
+      .from({ messages: messageCollection })
+      .where(({ messages }) => eq(messages.rootId, rootId))
+      .orderBy(({ messages }) => messages.createdAt, `desc`)
+      .limit(limit)
+  )
+}
+
+/** THE live query of some sessions' own newest messages. */
+function newestSessionMessages(sessionIds: readonly string[], limit: number) {
+  return sharedLiveQuery(`newest:sessions:${sessionIds.join(`,`)}:${limit}`, (query) =>
+    query
+      .from({ messages: messageCollection })
+      .where(({ messages }) => inArray(messages.sessionId, [...sessionIds]))
+      .orderBy(({ messages }) => messages.createdAt, `desc`)
+      .limit(limit)
+  )
+}
+
+/**
+ * #EXP-2245: the page of the ONE tree `sessionIds` belong to, if a reader
+ * already loaded it (the chat screen does, before its transcript mounts).
+ * It holds those sessions' newest messages, so a transcript shows them
+ * while its own page (which reaches further back) is still on its way.
+ */
+function loadedTreePage(sessionIds: readonly string[]) {
+  const roots = new Set(sessionIds.map((id) => (sessionCollection.get(id) as { rootId?: string | null } | undefined)?.rootId))
+  const [rootId] = [...roots]
+  if (roots.size !== 1 || !rootId) return undefined
+  const page = peekSharedLiveQuery(`newest:root:${rootId}:${chatLimits.get(rootId) ?? CHAT_MESSAGE_LIMIT}`)
+  return page?.status === `ready` ? page : undefined
+}
+
+/**
+ * #EXP-2245: ask for a chat's messages the moment its URL is known (the
+ * route's loader: a cold load, a click, a hovered link), not once its screen
+ * has mounted behind the session rows. The same shared live queries the
+ * screen reads: the tree's newest page first (a short tree's page holds
+ * every message of it, so the session's own page then costs no request).
+ */
+export function preloadChatMessages(sessionId: string): void {
+  if (typeof window === `undefined`) return
+  const limit = chatLimits.get(sessionId) ?? CHAT_MESSAGE_LIMIT
+  for (const query of [newestRootMessages(sessionId, limit), newestSessionMessages([sessionId], limit)]) {
+    void query.preload().catch(() => undefined)
+  }
+}
+
 /** The chat's newest messages (by `rootId`, or else by `sessionIds`,
  *  #EXP-1730 `messages.sessionId`) plus its sessions' waiting cards;
  *  `more` = older ones exist unloaded. */
@@ -744,31 +782,13 @@ function useNewestMessages(input: {
   const limit = useChatMessageLimit(input.key)
   const rootId = input.rootId ?? null
   const sessionIds = input.sessionIds
-  const scopeKey = rootId ?? sessionIds.join(`,`)
   // #PERF-7: shared per (scope, limit): the chat, its composer and its
   // quick replies ask the SAME subset once, and a reopened chat reuses it.
-  const { data, isReady } = useLiveQuery(
-    () =>
-      rootId
-        ? sharedLiveQuery(`newest:root:${rootId}:${limit}`, (query) =>
-            query
-              .from({ messages: messageCollection })
-              .where(({ messages }) => eq(messages.rootId, rootId))
-              .orderBy(({ messages }) => messages.createdAt, `desc`)
-              .limit(limit)
-          )
-        : sessionIds.length > 0
-          ? sharedLiveQuery(`newest:sessions:${scopeKey}:${limit}`, (query) =>
-              query
-                .from({ messages: messageCollection })
-                .where(({ messages }) => inArray(messages.sessionId, [...sessionIds]))
-                .orderBy(({ messages }) => messages.createdAt, `desc`)
-                .limit(limit)
-            )
-          : undefined,
-    [scopeKey, limit]
+  const { data, isReady } = useLiveQuery(() =>
+    rootId ? newestRootMessages(rootId, limit) : sessionIds.length > 0 ? newestSessionMessages(sessionIds, limit) : undefined
   )
-  const sessionKey = input.sessionIds.join(`,`)
+  // Until the sessions' own page is here: their rows in their tree's page.
+  const { data: treePage } = useLiveQuery(() => (!rootId && !isReady && sessionIds.length > 0 ? loadedTreePage(sessionIds) : undefined))
   const { data: digests } = useLiveQuery(
     (query) =>
       input.sessionIds.length > 0
@@ -776,8 +796,7 @@ function useNewestMessages(input: {
             .from({ sessions: sessionCollection })
             .where(({ sessions }) => inArray(sessions.id, [...input.sessionIds]))
             .select(({ sessions }) => ({ digest: sessions.digest }))
-        : undefined,
-    [sessionKey]
+        : undefined
   )
   // #FEED-191 (chats.json): EVERY waiting card (`waits`; an older digest =
   // its `waiting`), so one beyond the loaded page still reaches the chat.
@@ -798,15 +817,19 @@ function useNewestMessages(input: {
         ? sharedLiveQuery(`waiting:${waitingKey}`, (query) =>
             query.from({ messages: messageCollection }).where(({ messages }) => inArray(messages.id, waitingIds))
           )
-        : undefined,
-    [waitingKey]
+        : undefined
   )
   const newest = useMemo(() => {
-    const loaded = (data ?? []) as SyncedMessageRow[]
+    const own = (data ?? []) as SyncedMessageRow[]
+    const early = !isReady && own.length === 0 ? ((treePage ?? []) as SyncedMessageRow[]) : []
+    const loaded =
+      early.length > 0 ? early.filter((row) => typeof row.sessionId === `string` && sessionIds.includes(row.sessionId)) : own
     const ids = new Set(loaded.map((row) => row.id))
     const extra = ((waiting ?? []) as SyncedMessageRow[]).filter((row) => !ids.has(row.id))
-    return { rows: [...loaded, ...extra], more: loaded.length >= limit, isReady }
-  }, [data, waiting, limit, isReady])
+    // The tree's page was full: the sessions' own page reaches further back.
+    return { rows: [...loaded, ...extra], more: early.length > 0 ? early.length >= limit : loaded.length >= limit, isReady }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, treePage, waiting, limit, isReady, sessionIds.join(`,`)])
   // #EDE-115: the chat store keeps every message a chat loads (opened).
   useEffect(() => recordMessages(newest.rows), [newest.rows])
   return newest
@@ -838,18 +861,15 @@ export function useSessionChat(
   const treeIds = rootId
     ? [...new Set([rootId, ...rows.map((row) => row.id)])].sort()
     : []
-  const treeKey = treeIds.join(`,`)
   const { data: links, isReady: linksReady } = useLiveQuery(
     (query) =>
       treeIds.length > 0
         ? query
             .from({ links: sessionIssueCollection })
             .where(({ links }) => inArray(links.sessionId, treeIds))
-        : undefined,
-    [treeKey]
+        : undefined
   )
   const issueIds = ((links ?? []) as SessionIssueRow[]).map((link) => link.issueId)
-  const issueKey = [...issueIds].sort().join(`,`)
   const { data: issues, isReady: issuesReady } = useLiveQuery(
     (query) =>
       issueIds.length > 0
@@ -861,8 +881,7 @@ export function useSessionChat(
               identifier: issues.identifier,
               title: issues.title,
             }))
-        : undefined,
-    [issueKey]
+        : undefined
   )
   // EXP-1334: the tree's messages (`root_id`): the root's own rows plus its
   // children's question / plan cards (`buildSessionChat` picks them).
@@ -890,8 +909,7 @@ export function useSessionChat(
         ? query
             .from({ relations: issueRelationCollection })
             .where(({ relations }) => eq(relations.type, `parent`))
-        : undefined,
-    [issueIds.length > 0]
+        : undefined
   )
   const foldedIssues = useFoldedIssues(
     (issues ?? []) as TreeIssue[],
@@ -990,13 +1008,11 @@ export function useLinkedSessions(
         .filter((id): id is string => Boolean(id) && !inTree.has(id as string))
     ),
   ].sort()
-  const authorKey = authorIds.join(`,`)
   const { data: authors } = useLiveQuery(
     (query) =>
       authorIds.length > 0
         ? query.from({ sessions: sessionCollection }).where(({ sessions }) => inArray(sessions.id, authorIds))
-        : undefined,
-    [authorKey]
+        : undefined
   )
   const authorRows = (authors ?? []) as SessionRow[]
   const rootIds = [
@@ -1006,13 +1022,11 @@ export function useLinkedSessions(
         .filter((id) => !inTree.has(id) && !authorIds.includes(id))
     ),
   ].sort()
-  const rootKey = rootIds.join(`,`)
   const { data: roots } = useLiveQuery(
     (query) =>
       rootIds.length > 0
         ? query.from({ sessions: sessionCollection }).where(({ sessions }) => inArray(sessions.id, rootIds))
-        : undefined,
-    [rootKey]
+        : undefined
   )
   const starterAgentId = root?.startedByAgentId ?? null
   const { data: starters } = useLiveQuery(
@@ -1021,8 +1035,7 @@ export function useLinkedSessions(
         ? query
             .from({ sessions: sessionCollection })
             .where(({ sessions }) => eq(sessions.agentId, starterAgentId))
-        : undefined,
-    [starterAgentId]
+        : undefined
   )
   const rows = useMemo(() => {
     const byId = new Map<string, SessionRow>()
@@ -1153,13 +1166,11 @@ function useMirrorOrigins(rows: readonly SyncedMessageRow[]): SyncedMessageRow[]
     }
     return [...ids].sort()
   }, [rows])
-  const key = missing.join(`,`)
   const { data } = useLiveQuery(
     (query) =>
       missing.length > 0
         ? query.from({ messages: messageCollection }).where(({ messages }) => inArray(messages.id, missing))
-        : undefined,
-    [key]
+        : undefined
   )
   return useMemo(() => (missing.length > 0 ? ((data ?? []) as SyncedMessageRow[]) : []), [missing, data])
 }
@@ -1184,7 +1195,6 @@ export function useSessionTitles(rows: readonly SessionRow[]): {
   // new session. A small set (one chat's tree) keeps the narrow id query.
   const byTeam = ids.length > SESSION_TITLES_ID_QUERY_MAX
   const teamIds = byTeam ? [...new Set(rows.map((row) => row.teamId))].sort() : []
-  const key = byTeam ? `teams:${teamIds.join(`,`)}` : ids.join(`,`)
   // NEW-1: a session's title reads its OWN rows (root or child alike).
   const { data: scopedLinks, isReady: linksReady } = useLiveQuery(
     (query) =>
@@ -1196,8 +1206,7 @@ export function useSessionTitles(rows: readonly SessionRow[]): {
           ? query
               .from({ links: sessionIssueCollection })
               .where(({ links }) => inArray(links.sessionId, ids))
-          : undefined,
-    [key]
+          : undefined
   )
   const idSet = useMemo(() => new Set(ids), [ids.join(`,`)]) // eslint-disable-line react-hooks/exhaustive-deps
   const links = useMemo(
@@ -1217,8 +1226,7 @@ export function useSessionTitles(rows: readonly SessionRow[]): {
             identifier: issues.identifier,
             title: issues.title,
           }))
-        : undefined,
-    [issueIds.size > 0]
+        : undefined
   )
   const issues = useMemo(
     () => (issueIds.size > 0 ? ((allIssues ?? []) as TreeIssue[]).filter((issue) => issueIds.has(issue.id)) : []),
@@ -1288,8 +1296,7 @@ export function useChatsOfIssue(issueId: string | null | undefined): SessionRow[
               eq(links.sessionId, sessions.id)
             )
             .select(({ sessions }) => ({ ...sessions }))
-        : undefined,
-    [issueId]
+        : undefined
   )
   const holders = (data ?? []) as SessionRow[]
   const rootIds = [...new Set(holders.map((row) => row.rootId ?? row.id))].sort()
@@ -1300,8 +1307,7 @@ export function useChatsOfIssue(issueId: string | null | undefined): SessionRow[
         ? query
             .from({ sessions: sessionCollection })
             .where(({ sessions }) => inArray(sessions.id, rootIds))
-        : undefined,
-    [rootKey]
+        : undefined
   )
   return useMemo(
     () =>

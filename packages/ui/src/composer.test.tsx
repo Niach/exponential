@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
 import { Composer, ComposerSubmit, ComposerTool } from "./composer"
@@ -76,5 +76,46 @@ describe(`ComposerSubmit`, () => {
     const button = screen.getByRole(`button`, { name: `Send` })
     expect(button.textContent).toBe(`…`)
     expect(button.querySelector(`svg`)).toBeNull()
+  })
+})
+
+// #EXP-2253 (composer-attachments.json DROP STATE): `onFiles` makes the card
+// a drop target with the drop state while files hover.
+describe(`Composer onFiles`, () => {
+  const files = [new File([`a`], `a.png`, { type: `image/png` }), new File([`bb`], `b.pdf`, { type: `application/pdf` })]
+  const withFiles = { files, types: [`Files`], dropEffect: `none` }
+  it(`paints the drop state while files hover and hands every file over on drop`, () => {
+    const got: File[][] = []
+    const { container } = render(<Composer onFiles={(f) => got.push(f)}><textarea /></Composer>)
+    const root = card(container)
+    fireEvent.dragEnter(root, { dataTransfer: withFiles })
+    fireEvent.dragOver(root, { dataTransfer: withFiles })
+    expect(root.hasAttribute(`data-dragover`)).toBe(true)
+    // Crossing into the card's own field keeps the state.
+    const field = root.querySelector(`textarea`)!
+    fireEvent.dragEnter(field, { dataTransfer: withFiles })
+    fireEvent.dragLeave(root, { dataTransfer: withFiles, relatedTarget: field })
+    expect(root.hasAttribute(`data-dragover`)).toBe(true)
+    fireEvent.drop(field, { dataTransfer: withFiles })
+    expect(root.hasAttribute(`data-dragover`)).toBe(false)
+    expect(got.map((f) => f.map((x) => x.name))).toEqual([[`a.png`, `b.pdf`]])
+  })
+  it(`leaving clears the state; a text drag is the field's own`, () => {
+    const got: File[][] = []
+    const { container } = render(<Composer onFiles={(f) => got.push(f)}><textarea /></Composer>)
+    const root = card(container)
+    fireEvent.dragEnter(root, { dataTransfer: withFiles })
+    fireEvent.dragLeave(root, { dataTransfer: withFiles, relatedTarget: null })
+    expect(root.hasAttribute(`data-dragover`)).toBe(false)
+    const text = { files: [], types: [`text/plain`], dropEffect: `none` }
+    expect(fireEvent.dragOver(root, { dataTransfer: text })).toBe(true)
+    expect(root.hasAttribute(`data-dragover`)).toBe(false)
+    expect(got).toEqual([])
+  })
+  it(`without onFiles the card is no drop target`, () => {
+    const { container } = render(<Composer><textarea /></Composer>)
+    const root = card(container)
+    expect(fireEvent.dragOver(root, { dataTransfer: withFiles })).toBe(true)
+    expect(root.hasAttribute(`data-dragover`)).toBe(false)
   })
 })

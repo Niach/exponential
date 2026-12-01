@@ -429,6 +429,7 @@ private fun NodeBody(index: Int, node: NodeInfo, model: SurfaceModel, modifier: 
             .then(tabStripDrag(node, model, !invisible))
             .then(listReorderDrag(node, model, !invisible && !disabled))
             .then(tabPagerSwipe(node, model, !invisible))
+            .then(composerDropTarget(node, model, !invisible && !disabled))
             .paintedBox(style, size, rtl = rtl, picture = picture)
             .then(clip)
             .then(band),

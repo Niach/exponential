@@ -164,6 +164,15 @@ struct IssueFaceView: View {
         ScrollViewReader { proxy in
             content(proxy)
         }
+        // #EXP-2271 (app-link.json): the description's and comments' links
+        // resolve `~/` against the issue's own team.
+        .environment(
+            \.markdownLinkHandler,
+            LinkOpener.surfaceHandler(
+                accountId: accountId.isEmpty ? nil : accountId, baseURL: instanceBaseURL,
+                teamId: vm.board?.teamId, deps: deps
+            )
+        )
     }
 
     private func content(_ proxy: ScrollViewProxy) -> some View {
@@ -434,6 +443,7 @@ struct IssueFaceView: View {
         .moveBoardConfirm(
             target: $moveTarget,
             identifier: issue.identifier,
+            vm: vm,
             onConfirm: { target in Task { await vm.moveToBoard(target.id) } }
         )
         // Each presentation lives on its OWN node (EXP-240): a second `.sheet`
@@ -550,6 +560,7 @@ struct IssueFaceView: View {
             .moveBoardConfirm(
                 target: $propertyMoveTarget,
                 identifier: issue.identifier,
+                vm: vm,
                 onConfirm: { target in Task { await vm.moveToBoard(target.id) } }
             )
         }

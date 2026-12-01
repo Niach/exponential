@@ -7,9 +7,11 @@ import SwiftUI
 // destination across every member team (the phones' More › CI, the iPad
 // sidebar's CI row), as the genUI tree web builds (`CiPageView.ciPageTree`,
 // phone: true) painted by the core catalog. Everything is synced (#EXP-2214:
-// the repositories shape, the merge queue's trains and history too). The
-// Merge queue tab opens first. The iPad (regular width) draws the wide tree:
-// the queue's stats and columns, trailing rows, the runner chip.
+// the repositories shape, the merge queue's trains and history too).
+// #EXP-2247: Overview (Needs you, Running now, the finished runs under one
+// filter bar with a Kind picker) opens first, then Merge queue and Runners.
+// The iPad (regular width) draws the wide tree: trailing rows, the
+// repository picker, the runner chip.
 
 /// The route's screen: the synced rows, the tab and the filter.
 struct CiPageScreen: View {
@@ -179,9 +181,9 @@ struct CiPagePage: View {
 
     /// #EXP-2169 ("one look"): the host's tab switcher, THE board's segmented
     /// capsule (`GlassSegmentedControl`, hugging, left-aligned, scrolling past
-    /// the width). #EXP-2214: Merge queue · Pull requests · Releases ·
-    /// Runners (phones copy.phoneTabs), each count after its label as a
-    /// muted number (none at zero).
+    /// the width). #EXP-2247: Overview · Merge queue · Runners (phones
+    /// copy.phoneTabs), each count after its label as a muted number (none
+    /// at zero).
     private var tabs: some View {
         let counts = CiPage.tabCounts(input)
         let labels = state.phone ? CiPage.Copy.phoneTabs : CiPage.Copy.tabs
@@ -230,14 +232,14 @@ struct CiPagePage: View {
     }
 }
 
-/// #EXP-2214 (ci-page-view.json `repositoryId` cases): THE repo page's Runs
-/// tab = a `Segmented` of Merge queue · Pull requests · Releases inside the
-/// tree, then that panel of ONE repository (`CiPageView.ciRepoRunsTree`).
+/// #EXP-2247 (ci-page-view.json `repositoryId` cases): THE repo page's Runs
+/// tab = a `Segmented` of Overview · Merge queue inside the tree, then that
+/// panel of ONE repository (`CiPageView.ciRepoRunsTree`).
 /// Stateless (also the `repo-runs` specimen); the host scrolls.
 struct RepoRunsView: View {
     let input: CiPage.Input
     let repositoryId: String
-    var tab: CiPage.Tab = .train
+    var tab: CiPage.Tab = .overview
     var phone = true
     var onTab: (CiPage.Tab) -> Void = { _ in }
     var onEvent: (String, [String: CardJSON]?, [String: CardJSON]?) -> Void = { _, _, _ in }
@@ -265,7 +267,7 @@ struct RepoRunsLive: View {
     @Environment(\.accountId) private var accountId
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var input: CiPage.Input?
-    @State private var tab: CiPage.Tab = .train
+    @State private var tab: CiPage.Tab = .overview
     @State private var now = Date()
 
     private var running: Bool {

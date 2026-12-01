@@ -55,6 +55,25 @@ class AppLinkTest {
         }
     }
 
+    /** #EXP-2282: `sessionTeamCases`, the same cases ×4. */
+    @Test
+    fun everySessionTeamCaseLandsTheSame() {
+        val cases = fixture.getValue("sessionTeamCases").jsonArray
+        assertTrue(cases.isNotEmpty())
+        cases.forEach { element ->
+            val case = element.jsonObject
+            val row = case.getValue("row").let { if (it is JsonObject) it else null }?.let {
+                SessionLinkRow(it.getValue("team").jsonPrimitive.contentOrNull, it.getValue("mine").jsonPrimitive.boolean)
+            }
+            val synced = case.getValue("synced").jsonArray.map { it.jsonPrimitive.content }
+            assertEquals(
+                case.getValue("name").jsonPrimitive.content,
+                case.getValue("team").jsonPrimitive.contentOrNull,
+                sessionLinkTeam(case.getValue("linkTeam").jsonPrimitive.content, row, synced),
+            )
+        }
+    }
+
     @Test
     fun everyOpenCaseOutcomeIsTheSame() {
         val cases = fixture.getValue("openCases").jsonArray

@@ -38,7 +38,7 @@ class TeamMembersApi @Inject constructor(private val trpc: TrpcClient) {
             outputSerializer = UpdateRoleResult.serializer(),
         ).member
 
-    /** FEED-108: the placeholder member, no mail, no seat; returns its name. */
+    /** FEED-108: the placeholder member, no mail; returns its name. */
     suspend fun addPlaceholder(accountId: String, teamId: String, email: String, name: String?): String =
         trpc.mutation(
             accountId,

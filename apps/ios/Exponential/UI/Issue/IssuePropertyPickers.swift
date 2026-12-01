@@ -137,7 +137,8 @@ extension IssueDetailViewModel: IssuePropertyActions {
     var pickedAssignee: IssueAssignee {
         IssueAssignee(assigneeId: issue?.assigneeId, assigneeAgentId: issue?.assigneeAgentId)
     }
-    var pickerBoards: [BoardEntity] { moveTargetBoards }
+    /// Every board, the current one checked (#EXP-2265).
+    var pickerBoards: [BoardEntity] { boards }
     var pickedBoardId: String { issue?.boardId ?? "" }
 
     func pickStatus(_ status: ResolvedIssueStatus) {

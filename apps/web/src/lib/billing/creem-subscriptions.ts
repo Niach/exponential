@@ -24,9 +24,8 @@ import { isCloudInstance } from "@/lib/bootstrap-cloud"
 // Creem regresses again, revert to `proration-none` (never overcharges).
 export const SUBSCRIPTION_UPDATE_BEHAVIOR = `proration-charge-immediately` as const
 
-// Statuses that count as "this team is subscribed" — mirrors the plan
-// resolution in lib/billing.ts (ACTIVE_STATUSES; the two lists are asserted
-// equal by creem-subscriptions.test.ts).
+// Statuses that count as "this team is subscribed" (paid-era rows only since
+// #EXP-2251: no plan reads them; account deletion still cancels them).
 //
 // `scheduled_cancel` (Creem's status between "cancel at period end" and the
 // period actually ending — the plugin's webhook persistence writes

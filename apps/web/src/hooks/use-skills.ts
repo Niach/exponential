@@ -16,8 +16,7 @@ export function useSkills(teamId: string | null | undefined): {
     (query) =>
       teamId
         ? query.from({ s: skillCollection }).where(({ s }) => eq(s.teamId, teamId))
-        : undefined,
-    [teamId]
+        : undefined
   )
   const skills = useMemo(() => sortSkills((data ?? []) as SyncedSkill[]), [data])
   return { skills, isReady: Boolean(teamId) && isReady }

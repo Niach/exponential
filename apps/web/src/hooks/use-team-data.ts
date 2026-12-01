@@ -28,8 +28,7 @@ export function useTeamById(teamId: string | null | undefined) {
     (query) =>
       teamId
         ? query.from({ teams: teamCollection }).where(({ teams }) => eq(teams.id, teamId))
-        : undefined,
-    [teamId]
+        : undefined
   )
   return (data?.[0] ?? null) as Team | null
 }
@@ -39,8 +38,7 @@ export function useTeamBySlug(teamSlug: string) {
     (query) =>
       query
         .from({ teams: teamCollection })
-        .where(({ teams }) => eq(teams.slug, teamSlug)),
-    [teamSlug]
+        .where(({ teams }) => eq(teams.slug, teamSlug))
   )
 
   return (data?.[0] ?? null) as Team | null
@@ -99,8 +97,7 @@ export function useTeamBoardsWithReady(teamId?: string) {
         ? query
             .from({ boards: boardCollection })
             .where(({ boards }) => eq(boards.teamId, teamId))
-        : undefined,
-    [teamId]
+        : undefined
   )
 
   const boards = useMemo(
@@ -129,8 +126,7 @@ export function useBoardsForTeams(teamIds: readonly string[]) {
         ? query
             .from({ boards: boardCollection })
             .where(({ boards }) => inArray(boards.teamId, [...teamIds]))
-        : undefined,
-    [key]
+        : undefined
   )
   const boards = useMemo(() => {
     const order = new Map(teamIds.map((id, index) => [id, index]))
@@ -161,8 +157,7 @@ export function useTeamLabelsWithReady(teamId?: string) {
         ? query
             .from({ labels: labelCollection })
             .where(({ labels }) => eq(labels.teamId, teamId))
-        : undefined,
-    [teamId]
+        : undefined
   )
 
   return {
@@ -182,8 +177,7 @@ export function useTeamMemberships(userId?: string) {
         ? query
             .from({ members: teamMemberCollection })
             .where(({ members }) => eq(members.userId, userId))
-        : undefined,
-    [userId]
+        : undefined
   )
 
   const myTeams = useMemo(() => {
@@ -222,8 +216,7 @@ export function useTeamUsers(teamId?: string) {
             // four people in exactly reversed order on consecutive runs.
             .orderBy(({ members }) => members.createdAt)
             .orderBy(({ members }) => members.id)
-        : undefined,
-    [teamId]
+        : undefined
   )
 
   const { data: allUsers } = useLiveQuery((query) =>
@@ -260,15 +253,13 @@ export function useTeamUsers(teamId?: string) {
  *  SEVERAL teams, one row per person, in `useTeamUsers`' order. One team =
  *  exactly `useTeamUsers`. */
 export function useTeamsUsers(teamIds: readonly string[]) {
-  const key = teamIds.join(`,`)
   const { data: members } = useLiveQuery(
     (query) =>
       teamIds.length > 0
         ? query
             .from({ members: teamMemberCollection })
             .where(({ members }) => inArray(members.teamId, [...teamIds]))
-        : undefined,
-    [key]
+        : undefined
   )
   const { data: allUsers } = useLiveQuery((query) =>
     query
@@ -296,8 +287,7 @@ export function useTeamInvites(teamId?: string) {
             // list reshuffled on every sync exactly like the roster did.
             .orderBy(({ invites }) => invites.createdAt, `desc`)
             .orderBy(({ invites }) => invites.id)
-        : undefined,
-    [teamId]
+        : undefined
   )
 
   return (data ?? []) as TeamInvite[]

@@ -43,10 +43,11 @@ describe.skipIf(!ready.ok)(`restore and undo against the record quota (real db)`
 
     // Fill the team to exactly its plan's limit.
     const rows = Array.from({ length: PLAN_LIMITS.free.appRecords }, (_, n) => ({ appId: app!.id, teamId: team!.id, kind: `log`, data: { n }, createdBy: owner, authorId: owner, updatedBy: owner, schemaVersion: 1 }))
-    await db.insert(appRecords).values(rows as never)
+    // #EXP-2251: 25,000 rows exceed one statement's bind parameters: chunks.
+    for (let at = 0; at < rows.length; at += 5000) await db.insert(appRecords).values(rows.slice(at, at + 5000) as never)
 
-    await expect(restoreRecord(owner, ref, { recordId: created.id, eventId: createEvent.id })).rejects.toThrow(/Upgrade|limit|plan/i)
-    await expect(undoEvents(owner, ref, { eventIds: [deleteEvent.id] })).rejects.toThrow(/Upgrade|limit|plan/i)
+    await expect(restoreRecord(owner, ref, { recordId: created.id, eventId: createEvent.id })).rejects.toThrow(/limit|plan/i)
+    await expect(undoEvents(owner, ref, { eventIds: [deleteEvent.id] })).rejects.toThrow(/limit|plan/i)
     const [still] = await db.select({ deletedAt: appRecords.deletedAt }).from(appRecords).where(sql`id = ${created.id}`)
     expect(still!.deletedAt).not.toBeNull()
 
@@ -60,5 +61,5 @@ describe.skipIf(!ready.ok)(`restore and undo against the record quota (real db)`
 
     // A restore of a live row adds nothing, so it passes at the limit.
     await restoreRecord(owner, ref, { recordId: created.id, eventId: createEvent.id })
-  }, 30_000)
+  }, 120_000)
 })

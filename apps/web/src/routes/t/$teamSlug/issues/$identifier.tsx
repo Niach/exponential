@@ -3,6 +3,7 @@ import { and, eq, useLiveQuery } from "@tanstack/react-db"
 import { conceptIcon, EmptyState, SkeletonRows } from "@exp/ui"
 import { LINK_NO_ACCESS } from "@/lib/app-link"
 import { boardCollection, issueCollection } from "@/lib/collections"
+import { MovedIssueRedirect } from "@/components/moved-issue-redirect"
 import { useTeamBySlug } from "@/hooks/use-team-data"
 
 // #EXP-1674: an issue by identifier alone (app-link.json `issueRef`): agents and
@@ -24,13 +25,18 @@ function IssueRefPage() {
             .innerJoin({ boards: boardCollection }, ({ issues, boards }) => eq(issues.boardId, boards.id))
             .where(({ issues, boards }) => and(eq(boards.teamId, teamId), eq(issues.identifier, identifier)))
             .select(({ boards }) => ({ boardSlug: boards.slug }))
-        : undefined,
-    [teamId, identifier]
+        : undefined
   )
   const boardSlug = rows?.[0]?.boardSlug
   if (boardSlug) {
     return <Navigate replace to="/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier" params={{ teamSlug, boardSlug, issueIdentifier: identifier }} />
   }
   if (!team || !isReady) return <SkeletonRows />
-  return <EmptyState icon={conceptIcon(`nav-search`)} title={LINK_NO_ACCESS} size="page" />
+  return (
+    <MovedIssueRedirect
+      teamSlug={teamSlug}
+      identifier={identifier}
+      fallback={<EmptyState icon={conceptIcon(`nav-search`)} title={LINK_NO_ACCESS} size="page" />}
+    />
+  )
 }

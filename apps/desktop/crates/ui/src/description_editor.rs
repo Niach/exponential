@@ -276,17 +276,19 @@ pub(crate) fn issue_id_by_identifier(
     cx: &App,
 ) -> Option<String> {
     // #EXP-2079 (`assistant.chatTeams` (1)): over a chat teams key, the
-    // first team's issue wins a clash.
+    // first team's issue wins a clash. #EXP-2278 (issue-ref-menu.json): the
+    // pool is every member team, `team_id`'s first, then sidebar order.
     let collections = Store::global(cx).collections();
     let boards = collections.boards.read(cx);
+    let pool = crate::picker::search_list::issue_ref_pool_key(team_id, cx);
     collections
-        .issue_refs_in_team(team_id, cx)
+        .issue_refs_in_team(&pool, cx)
         .into_iter()
         .filter(|issue| issue.identifier.eq_ignore_ascii_case(identifier))
         .min_by_key(|issue| {
             boards
                 .get(&issue.board_id)
-                .and_then(|board| domain::agent_settings::chat_teams_rank(team_id, &board.team_id))
+                .and_then(|board| domain::agent_settings::chat_teams_rank(&pool, &board.team_id))
         })
         .map(|issue| issue.id.clone())
 }

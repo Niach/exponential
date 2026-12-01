@@ -17,7 +17,7 @@ export interface DeviceGlyph {
 }
 
 export function useDeviceGlyphs(): (deviceId: string | null | undefined) => DeviceGlyph | null {
-  const { data } = useLiveQuery((query) => query.from({ d: deviceCollection }), [])
+  const { data } = useLiveQuery((query) => query.from({ d: deviceCollection }))
   const byId = useMemo(() => {
     const map = new Map<string, DeviceGlyph>()
     const rows = (data ?? []) as Device[]

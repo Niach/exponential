@@ -88,6 +88,21 @@ fun linkOpenOutcome(member: Boolean, activeTeam: Boolean, found: Boolean, webOnl
     else -> LinkOpenOutcome.SwitchTeam
 }
 
+/** #EXP-2282 (app-link.json `sessionTeamCases`): a `session` / `plan` link's
+ *  synced row: its team (null = none) and whether it is the viewer's own. */
+data class SessionLinkRow(val team: String?, val mine: Boolean)
+
+/** #EXP-2282: the team a `session` or `plan` link lands in. A session id is
+ *  global; the link's team is only the surface's guess (`~/` = an Assistant
+ *  chat's first team). Null = not found. */
+fun sessionLinkTeam(linkTeam: String, row: SessionLinkRow?, synced: List<String>): String? = when {
+    row == null -> null
+    row.team == linkTeam -> linkTeam
+    row.team != null && row.team in synced -> row.team
+    row.mine -> linkTeam
+    else -> null
+}
+
 /** #EXP-1674: `~/x` = `/t/<team>/x`, or null when it cannot be expanded (no
  *  team, not `~/`, `~//`, a `.` or `..` segment even percent-encoded). */
 fun expandTeamLink(href: String, team: String?): String? {

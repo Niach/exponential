@@ -36,6 +36,9 @@ interface TeamDao {
     suspend fun clear()
 }
 
+/** When the viewer last did something in a team (scope-picker.json `activity`). */
+data class TeamActivity(val teamId: String, val at: String)
+
 @Dao
 interface BoardDao {
     // deleted_at IS NULL everywhere: trashed boards leave the shape as delete
@@ -64,6 +67,17 @@ interface BoardDao {
 
 @Dao
 abstract class IssueDao(private val db: RoomDatabase) {
+    // #EXP-2249 (scope-picker.json `activity`): the viewer's own issues per team.
+    @Query(
+        "SELECT boards.team_id AS teamId, MAX(issues.created_at) AS at FROM issues INNER JOIN boards ON boards.id = issues.board_id " +
+            "WHERE issues.creator_id = :me GROUP BY boards.team_id",
+    )
+    abstract suspend fun activityByTeam(me: String): List<TeamActivity>
+
+    // #EXP-2249: a new issue's next identifier (the highest synced number).
+    @Query("SELECT MAX(number) FROM issues WHERE board_id = :boardId")
+    abstract fun observeMaxNumber(boardId: String): Flow<Int?>
+
     // EXP-1459: `#IDENT` refs of a sealed text → issue ids (`refIssueIds`), case-insensitive.
     @Query("SELECT * FROM issues WHERE upper(identifier) IN (:identifiers)")
     abstract suspend fun byIdentifiers(identifiers: List<String>): List<IssueEntity>
@@ -382,6 +396,10 @@ data class RootFacts(
 
 @Dao
 abstract class SessionDao(private val db: RoomDatabase) {
+    // #EXP-2249 (scope-picker.json `activity`): the viewer's own sessions per team.
+    @Query("SELECT team_id AS teamId, MAX(updated_at) AS at FROM sessions WHERE user_id = :me GROUP BY team_id")
+    abstract suspend fun activityByTeam(me: String): List<TeamActivity>
+
     @Query("SELECT * FROM sessions WHERE id = :id LIMIT 1")
     abstract fun rawObserveById(id: String): Flow<SessionEntity?>
     fun observeById(id: String): Flow<SessionEntity?> = rawObserveById(id).openedSession()
@@ -1267,6 +1285,14 @@ interface IssueEventDao {
     @Query("SELECT * FROM issue_events WHERE issue_id = :issueId ORDER BY created_at ASC")
     fun observeByIssue(issueId: String): Flow<List<IssueEventEntity>>
 
+    // #EXP-2270 (issue-move.json OLD LINKS): the moves of every issue that
+    // syncs here (its board too), for a link under a retired identifier.
+    @Query(
+        "SELECT e.* FROM issue_events e JOIN issues i ON i.id = e.issue_id " +
+            "JOIN boards b ON b.id = i.board_id WHERE e.type = 'board_moved'",
+    )
+    suspend fun boardMoves(): List<IssueEventEntity>
+
     // FEED-243: a team's timeline (the app host's `exp:issues?touched=`).
     @Query("SELECT * FROM issue_events WHERE team_id = :teamId ORDER BY created_at ASC, id")
     fun observeByTeam(teamId: String): Flow<List<IssueEventEntity>>
@@ -1298,6 +1324,10 @@ interface DeviceDao {
 
 @Dao
 interface DeviceWorktreeDao {
+    /** The repositories of a device's worktrees ([deviceId] = the steer id). */
+    @Query("SELECT DISTINCT w.repo_full_name FROM device_worktrees w JOIN devices d ON d.id = w.device_row_id WHERE d.device_id = :deviceId")
+    fun observeRepositories(deviceId: String): Flow<List<String>>
+
     @Query("SELECT * FROM device_worktrees ORDER BY repo_full_name, branch")
     fun observeAll(): Flow<List<DeviceWorktreeEntity>>
 

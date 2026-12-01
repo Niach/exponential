@@ -1,7 +1,7 @@
 import fixture from "../fixtures/ci-page.json" with { type: "json" }
 import { ciRunStatus, runnerOsLabel, type CiRunStatus } from "./ci-run"
-import { formatCheckDuration, type CheckGlyph } from "./pr-checks"
-import { MERGE_TRAIN_COPY, MERGE_TRAIN_LIMITS, ordinal } from "./merge-train"
+import { formatCheckDuration, isFailingCheck, type CheckGlyph } from "./pr-checks"
+import { MERGE_TRAIN_LIMITS, ordinal } from "./merge-train"
 import { REPO_CI_COPY } from "./repo-ci"
 
 // #EXP-2172 (fixtures/ci-page.json): THE CI page (one root row after Devices,
@@ -11,7 +11,12 @@ import { REPO_CI_COPY } from "./repo-ci"
 // PULL REQUESTS (one row per PR, its runs folded under it), RELEASES (tags,
 // manual, scheduled and default-branch runs) and RUNNERS. The TS reference;
 // the desktop (domain::ci_page), iOS (ExpCore CiPage) and Android
-// (domain/CiPage.kt) replay the same fixture.
+// (domain/CiPage.kt) replay the same fixture. #EXP-2247 (Danny 2026-12-01,
+// "looks very sloppy"): THREE tabs, OVERVIEW (Needs you, Running now, then
+// every finished run by day under ONE filter bar with a Kind picker; the
+// Pull requests and Releases tabs are that picker now), MERGE QUEUE (no stat
+// tiles: one caption per repository; quiet repositories fold into one
+// section) and RUNNERS; the CI badge = the Needs you rows.
 
 export const CI_PAGE_COPY = fixture.copy
 export const CI_PAGE_LIMITS = fixture.limits
@@ -19,9 +24,12 @@ export const CI_PAGE_TEST_IDS = fixture.testIds
 
 export type CiSource = `exponential` | `github`
 export type CiFilter = `all` | `running` | `failed` | `mine`
-export type CiTab = `train` | `prs` | `releases` | `runners`
-/** The tab order (the merge queue opens first). */
-export const CI_TABS: readonly CiTab[] = [`train`, `prs`, `releases`, `runners`]
+export type CiTab = `overview` | `train` | `runners`
+/** The tab order (#EXP-2247: the overview opens first). */
+export const CI_TABS: readonly CiTab[] = [`overview`, `train`, `runners`]
+/** #EXP-2247: the overview's Kind picker (`all` = every kind). */
+export type CiKindFilter = `all` | CiRunKind
+export const CI_KIND_FILTERS: readonly CiKindFilter[] = [`all`, `pull_request`, `train`, `release`, `branch`]
 /** #EXP-2214: what a run is for (`ciRunKind`). */
 export type CiRunKind = `train` | `pull_request` | `release` | `branch`
 
@@ -259,20 +267,22 @@ export interface CiRunListRow {
   /** When it started, else when it was queued (the age, relative). */
   at: string
   author: CiPageUser | null
-  /** Wide: `workflow · repo · ref · sha · trigger`. */
+  /** #EXP-2247: what it is for (`ciRunKind`). */
+  kind: CiRunKind
+  /** Its pull request's `#n`, else null. */
+  identifier: string | null
+  /** #EXP-2247 wide: `#n · repo · kind · workflow` (`#n` only for a known
+   *  PR; the kind is copy.kindWords[kind], a branch run's own ref). */
   subtitle: string
-  /** Phones: `repo · ref · workflow`. */
+  /** #EXP-2247 phones: `#n · repo · duration` (else copy.waitingForRunner);
+   *  phones draw no trailing meta. */
   phoneSubtitle: string
-  /** Phones' meta: the duration, else copy.queued. */
-  phoneMeta: string
 }
 
 export interface CiRunGroup {
   /** `in-progress`, else the local day `yyyy-mm-dd`. */
   id: string
   title: string
-  /** In progress only. */
-  count: number | null
   rows: CiRunListRow[]
 }
 
@@ -310,6 +320,18 @@ function batchTitle(run: CiPageRun, input: Pick<CiPageInput, `pullRequests` | `t
   return CI_PAGE_COPY.batchTitle.replace(`{numbers}`, members.map((n) => `#${n}`).join(`, `))
 }
 
+/** #EXP-2247: a finished merge queue run's title, `Merge queue: #a, #b`
+ *  over its train's PRs; null for an unknown train. */
+function queueRunTitle(run: CiPageRun, input: Pick<CiPageInput, `pullRequests` | `trains`>): string | null {
+  const train = run.mergeTrainId ? input.trains.find((t) => t.id === run.mergeTrainId) : undefined
+  if (!train) return null
+  const numbers = train.units.flat().flatMap((id) => {
+    const pr = input.pullRequests.find((p) => p.id === id)
+    return pr ? [`#${pr.number}`] : []
+  })
+  return numbers.length > 0 ? CI_PAGE_COPY.queueRun.replace(`{numbers}`, numbers.join(`, `)) : null
+}
+
 /** One row of the list (both form factors' strings). */
 export function ciRunRow(run: CiPageRun, input: CiPageInput): CiRunListRow {
   const at = msOf(input.now) ?? 0
@@ -324,13 +346,18 @@ export function ciRunRow(run: CiPageRun, input: CiPageInput): CiRunListRow {
   const trigger = triggerText(run, input.pullRequests)
   const pr = run.pullRequestId ? input.pullRequests.find((p) => p.id === run.pullRequestId) : undefined
   const duration = started === null ? null : formatCheckDuration((msOf(run.completedAt) ?? at) - started)
+  const kind = ciRunKind(run, input.repos)
+  const live = status === `running` || status === `queued`
+  const identifier = pr ? `#${pr.number}` : null
+  const kindWord = kind === `branch` ? ref : (CI_PAGE_COPY.kindWords as Record<CiRunKind, string>)[kind]
   return {
     id: run.id,
     status,
     statusLabel: REPO_CI_COPY.status[status],
     ...CI_STATUS_TONES[status],
-    // #EXP-2214: a tag run reads as its tag (`ios-v0.14.150`).
-    title: (run.trigger === `tag` && run.ref ? run.ref : null) ?? run.title ?? batchTitle(run, input) ?? pr?.title ?? run.name,
+    // #EXP-2214: a tag run reads as its tag (`ios-v0.14.150`); #EXP-2247: a
+    // FINISHED merge queue run reads `Merge queue: #a, #b` (copy.queueRun).
+    title: (run.trigger === `tag` && run.ref ? run.ref : null) ?? run.title ?? (live ? batchTitle(run, input) : queueRunTitle(run, input)) ?? pr?.title ?? run.name,
     workflow,
     repositoryId: run.repositoryId,
     repository,
@@ -344,9 +371,10 @@ export function ciRunRow(run: CiPageRun, input: CiPageInput): CiRunListRow {
     duration,
     at: run.startedAt ?? run.createdAt,
     author: run.createdByUserId ? (input.users.find((user) => user.id === run.createdByUserId) ?? null) : null,
-    subtitle: [workflow, repo, ref, sha, trigger].join(` · `),
-    phoneSubtitle: [repo, ref, workflow].join(` · `),
-    phoneMeta: duration ?? CI_PAGE_COPY.queued,
+    kind,
+    identifier,
+    subtitle: [identifier, repo, kindWord, workflow].filter((part) => part !== null).join(` · `),
+    phoneSubtitle: [identifier, repo, duration ?? CI_PAGE_COPY.waitingForRunner].filter((part) => part !== null).join(` · `),
   }
 }
 
@@ -388,19 +416,17 @@ export function ciDayTitle(day: string, now: string, offsetMinutes: number): str
   return y === today.slice(0, 4) ? label : `${label} ${y}`
 }
 
-/** The Runs tab's sections: In progress (running + queued, with a count),
- *  then one per local day, newest first. */
+/** #EXP-2247: the overview's history: the FINISHED runs of the filter (the
+ *  live ones are Running now), one section per local day, newest first. */
 export function ciRunGroups(input: CiPageInput, filter: CiRunFilter, kinds: readonly CiRunKind[] | null = null): CiRunGroup[] {
   const rows = ciRunList(input, filter, kinds)
-  const live = rows.filter((row) => row.status === `running` || row.status === `queued`)
   const groups: CiRunGroup[] = []
-  if (live.length > 0) groups.push({ id: `in-progress`, title: CI_PAGE_COPY.inProgress, count: live.length, rows: live })
   for (const row of rows) {
     if (row.status === `running` || row.status === `queued`) continue
     const day = localDay(msOf(row.at) ?? 0, input.utcOffsetMinutes)
     const last = groups[groups.length - 1]
     if (last && last.id === day) last.rows.push(row)
-    else groups.push({ id: day, title: ciDayTitle(day, input.now, input.utcOffsetMinutes), count: null, rows: [row] })
+    else groups.push({ id: day, title: ciDayTitle(day, input.now, input.utcOffsetMinutes), rows: [row] })
   }
   return groups
 }
@@ -434,160 +460,211 @@ export function ciRunnerChip(input: Pick<CiPageInput, `runners` | `now`>): { lab
   }
 }
 
-/** nav-badges.json destination `ci`: the viewer's runs, the newest per
- *  (repository, pipeline, ref): failed ones = `attention` (a green re-run
- *  clears it), else the running / queued ones = `muted`, else none. */
-export function ciBadge(
-  input: Pick<CiPageInput, `runs` | `jobs` | `pullRequests` | `sessions` | `viewerId`>
-): { count: number; tone: `attention` | `muted` } {
-  const seen = new Set<string>()
-  let failed = 0
-  let live = 0
-  for (const run of newestFirst(input.runs)) {
-    if (!ciIsMine(run, input.viewerId, input.pullRequests, input.sessions)) continue
-    const key = `${run.repositoryId}\u0000${run.name}\u0000${run.ref ?? ``}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    const status = statusOf(run, input.jobs)
-    if (status === `failed`) failed++
-    else if (status === `running` || status === `queued`) live++
-  }
-  return failed > 0 ? { count: failed, tone: `attention` } : { count: live, tone: `muted` }
-}
-
-// ── #EXP-2214 PULL REQUESTS TAB ─────────────────────────────────────────
-
-export interface CiPill {
-  text: string
-  tone: CiStatusTone
-}
-
-/** One subject of the Pull requests tab: a pull request (its runs), or a
- *  branch without one (`Branches`). */
-export interface CiSubjectRow {
-  /** The PR's id, else `branch.<repositoryId>.<ref>`. */
-  id: string
-  pullRequestId: string | null
-  /** `#214`; null for a branch. */
-  identifier: string | null
-  title: string
-  status: CiRunStatus
-  glyph: CheckGlyph
-  tone: CiStatusTone
-  /** Wide: `repo · ref · name #n` of the run that decides the status. */
-  subtitle: string
-  /** Phones: `repo · name #n`. */
-  phoneSubtitle: string
-  /** That run's duration, else copy.queued. */
-  meta: string
-  /** The PR's merge queue state (wide only); null for a branch. */
-  pill: CiPill | null
-  /** The run a press opens (the deciding one). */
-  runId: string
-  /** Its runs, newest first, at most `limits.subjectRuns` (folded). */
-  runs: CiRunListRow[]
-}
-
-export interface CiSubjectGroup {
-  /** open | branches | closed. */
-  id: `open` | `branches` | `closed`
-  title: string
-  count: number
-  /** Merged or closed starts folded. */
-  open: boolean
-  rows: CiSubjectRow[]
-}
+// ── #EXP-2247 OVERVIEW: NEEDS YOU + RUNNING NOW ─────────────────────────
 
 const STATUS_RANK: CiRunStatus[] = [`failed`, `running`, `queued`, `passed`, `cancelled`]
 
-/** A PR's merge queue state as a pill (merge-train.json copy.pill). */
-export function ciMergePill(pr: CiPagePr): CiPill | null {
-  const pill = MERGE_TRAIN_COPY.pill
-  const waits = CI_PAGE_COPY.queue.waits as Record<string, string>
-  switch (pr.mergeState) {
-    case `testing`:
-      return { text: pill.testing, tone: `info` }
-    case `queued`:
-      return { text: pr.mergePosition ? pill.queuedAt.replace(`{position}`, ordinal(pr.mergePosition)) : pill.queued, tone: `neutral` }
-    case `merged`:
-      return { text: pill.merged, tone: `success` }
-    case `conflict`:
-      return { text: pill.conflict, tone: `danger` }
-    case `failing`:
-      return { text: pill.failing, tone: `danger` }
-    case `held`:
-      return { text: pill.onHold, tone: `neutral` }
-    case `draft`:
-      return { text: pill.draft, tone: `neutral` }
-    case `checks`:
-      return {
-        text: (pr.mergeWait ? waits[pr.mergeWait] : null) ?? pill.checksRunning,
-        tone: pr.mergeWait === `failing` ? `danger` : (pr.mergeWait ?? `checks`) === `checks` ? `info` : `neutral`,
-      }
-    default:
-      return null
-  }
+/** One Needs you row: a thing waiting on the viewer, with its one action. */
+export interface CiNeedsRow {
+  /** `pr.<id>` | `run.<id>`. */
+  id: string
+  pullRequestId: string | null
+  /** The run a press opens; null = the press opens the PR. */
+  runId: string | null
+  title: string
+  /** Wide: `#n · repo · what happened`. */
+  subtitle: string
+  /** Phones: `#n · what happened`. */
+  phoneSubtitle: string
+  glyph: string
+  tone: CiStatusTone | `warning`
+  /** Open log (a red job of ours or a forge's page) or Resume. */
+  action: CiQueueAction
+  jobId: string | null
+  url: string | null
+  /** When it happened (the order). */
+  at: string
 }
 
-/** THE PULL REQUESTS TAB (ci-page.json `prGroupsCases`): pull request runs
- *  grouped by PR, branch runs by (repository, ref). A subject's status rolls
- *  up the NEWEST run of each pipeline name (failed, running, queued, passed,
- *  cancelled: the first present wins; the newest run with it decides the
- *  row's subtitle, meta and press). Sections: Open (open + draft PRs, and a
- *  PR not synced), Branches, Merged or closed (folded); each newest first by
- *  its newest run, at most `limits.subjects`; an empty section is left out.
- *  The filter applies to the SUBJECT: running = its status running or
- *  queued, failed = failed, mine = one of its runs is the viewer's. */
-export function ciPrGroups(input: CiPageInput, filter: CiRunFilter): CiSubjectGroup[] {
-  const subjects = new Map<string, { pr: CiPagePr | null; ref: string | null; repositoryId: string; runs: CiPageRun[] }>()
-  for (const run of newestFirst(input.runs)) {
-    const kind = ciRunKind(run, input.repos)
-    if (kind !== `pull_request` && kind !== `branch`) continue
-    if (filter.repositoryId && run.repositoryId !== filter.repositoryId) continue
-    const pr = run.pullRequestId ? (input.pullRequests.find((p) => p.id === run.pullRequestId) ?? null) : null
-    const key = run.pullRequestId ?? `branch.${run.repositoryId}.${run.ref ?? ``}`
-    const subject = subjects.get(key) ?? { pr, ref: run.ref, repositoryId: run.repositoryId, runs: [] }
-    subject.runs.push(run)
-    subjects.set(key, subject)
-  }
-  const groups: Record<CiSubjectGroup[`id`], CiSubjectRow[]> = { open: [], branches: [], closed: [] }
-  for (const [key, subject] of subjects) {
+/** A run's red checks (its failing jobs, in job order). */
+function failedJobs(run: CiPageRun, jobs: readonly CiPageJob[]): CiPageJob[] {
+  return jobs.filter((job) => job.runId === run.id && isFailingCheck(job))
+}
+
+/** NEEDS YOU (ci-page.json `needsCases`): what waits on the viewer, newest
+ *  first (ties by id). Per OPEN (or draft) pull request of the viewer's
+ *  (its root session is theirs), the first that applies: sent back with a
+ *  CONFLICT (copy.queue.conflictIn over its latest conflict event's files,
+ *  else copy.queue.waits.conflict); HELD by the limits (copy.queue.holds,
+ *  Resume; a person's Hold is theirs to lift, not listed); FAILING: the
+ *  merge queue's `failing` (its latest failing event: copy.queue.failedIn
+ *  over its checks, Open log = its job, else its URL), else its checks red
+ *  (the newest run per pipeline name rolls up to failed: copy.queue.failedIn
+ *  over that run's red jobs, Open log = the first). A PR in the queue
+ *  (queued / testing) is the queue's business, never listed. Then per
+ *  RELEASE pipeline (repository + name of `release` runs, anyone's): its
+ *  newest run failed (the next green one clears it), title = its run row's,
+ *  `repo · copy.kindWords.release · failed in`. */
+export function ciNeedsYou(
+  input: Pick<CiPageInput, `runs` | `jobs` | `pullRequests` | `sessions` | `viewerId` | `repos` | `trainEvents`>
+): CiNeedsRow[] {
+  const copy = CI_PAGE_COPY.queue
+  const rows: CiNeedsRow[] = []
+  const short = (id: string) => repoName(input.repos, id).split(`/`).pop() ?? repoName(input.repos, id)
+  const failedIn = (checks: string[]) => copy.failedIn.replace(`{checks}`, listOf(checks, 2))
+  const line = (parts: Array<string | null>) => parts.filter((part): part is string => part !== null && part !== ``).join(` · `)
+  const runs = newestFirst(input.runs)
+  for (const pr of input.pullRequests) {
+    if (pr.state !== `open` && pr.state !== `draft`) continue
+    if (pr.mergeState === `queued` || pr.mergeState === `testing`) continue
+    const mine = pr.rootSessionId !== null && input.sessions.some((s) => s.id === pr.rootSessionId && s.userId === input.viewerId)
+    if (!mine) continue
+    const ident = `#${pr.number}`
+    const repo = short(pr.repositoryId)
+    const events = input.trainEvents
+      .filter((e) => e.pullRequestId === pr.id)
+      .sort((a, b) => (msOf(b.createdAt) ?? 0) - (msOf(a.createdAt) ?? 0) || (a.id < b.id ? -1 : 1))
+    const base = { id: `pr.${pr.id}`, pullRequestId: pr.id, title: pr.title }
+    const push = (what: string, rest: Omit<CiNeedsRow, `id` | `pullRequestId` | `title` | `subtitle` | `phoneSubtitle`>) =>
+      rows.push({ ...base, subtitle: line([ident, repo, what]), phoneSubtitle: line([ident, what]), ...rest })
+    if (pr.mergeState === `conflict`) {
+      const event = events.find((e) => e.kind === `conflict`)
+      const what = event && event.files.length > 0 ? copy.conflictIn.replace(`{files}`, listOf(event.files.map((f) => f.split(`/`).pop() ?? f), 2)) : copy.waits.conflict
+      push(what, { runId: null, glyph: `pr-conflict`, tone: `danger`, action: null, jobId: null, url: null, at: event?.createdAt ?? `` })
+      continue
+    }
+    if (pr.mergeState === `held` && pr.mergeHold !== null && pr.mergeHold !== `person`) {
+      const holds = copy.holds as Record<string, string>
+      const event = events.find((e) => e.kind === `held`)
+      push(holds[pr.mergeHold] ?? holds.person!, { runId: null, glyph: `pr-hold`, tone: `warning`, action: `resume`, jobId: null, url: null, at: event?.createdAt ?? `` })
+      continue
+    }
+    if (pr.mergeState === `failing`) {
+      const event = events.find((e) => e.kind === `failing`)
+      if (event) {
+        const job = event.ciJobId ? input.jobs.find((j) => j.id === event.ciJobId) : undefined
+        const log = job || event.jobUrl ? (`open-log` as const) : null
+        push(event.checks.length > 0 ? failedIn(event.checks) : copy.waits.failing, {
+          runId: job?.runId ?? null,
+          glyph: `ci-failed`,
+          tone: `danger`,
+          action: log,
+          jobId: job?.id ?? null,
+          url: log && !job ? event.jobUrl : null,
+          at: event.createdAt,
+        })
+        continue
+      }
+    }
     const newestPerName = new Map<string, CiPageRun>()
-    for (const run of subject.runs) if (!newestPerName.has(run.name)) newestPerName.set(run.name, run)
-    const latest = [...newestPerName.values()].map((run) => ({ run, status: statusOf(run, input.jobs) }))
-    const status = STATUS_RANK.find((s) => latest.some((l) => l.status === s)) ?? `queued`
-    const deciding = latest.find((l) => l.status === status)!.run
-    if (filter.status === `running` && status !== `running` && status !== `queued`) continue
-    if (filter.status === `failed` && status !== `failed`) continue
-    if (filter.status === `mine` && !subject.runs.some((run) => ciIsMine(run, input.viewerId, input.pullRequests, input.sessions))) continue
-    const row = ciRunRow(deciding, input)
-    const prId = subject.runs[0]!.pullRequestId
-    const branch = !prId
-    const group: CiSubjectGroup[`id`] = branch ? `branches` : subject.pr && (subject.pr.state === `merged` || subject.pr.state === `closed`) ? `closed` : `open`
-    if (groups[group].length >= CI_PAGE_LIMITS.subjects) continue
-    groups[group].push({
-      id: key,
-      pullRequestId: subject.pr?.id ?? prId ?? null,
-      identifier: subject.pr ? `#${subject.pr.number}` : null,
-      title: subject.pr?.title ?? (branch ? (subject.ref ?? REPO_CI_COPY.runs.noRef) : row.title),
-      status,
-      ...CI_STATUS_TONES[status],
-      subtitle: [row.repo, row.ref, row.workflow].join(` · `),
-      phoneSubtitle: [row.repo, row.workflow].join(` · `),
-      meta: row.phoneMeta,
-      pill: subject.pr ? ciMergePill(subject.pr) : null,
-      runId: deciding.id,
-      runs: subject.runs.slice(0, CI_PAGE_LIMITS.subjectRuns).map((run) => ciRunRow(run, input)),
+    for (const run of runs) if (run.pullRequestId === pr.id && !newestPerName.has(run.name)) newestPerName.set(run.name, run)
+    const red = [...newestPerName.values()].find((run) => statusOf(run, input.jobs) === `failed`)
+    if (!red) continue
+    const jobs = failedJobs(red, input.jobs)
+    push(jobs.length > 0 ? failedIn(jobs.map((j) => j.check)) : REPO_CI_COPY.status.failed, {
+      runId: red.id,
+      glyph: `ci-failed`,
+      tone: `danger`,
+      action: jobs.length > 0 ? `open-log` : null,
+      jobId: jobs[0]?.id ?? null,
+      url: null,
+      at: red.completedAt ?? red.startedAt ?? red.createdAt,
     })
   }
-  const copy = CI_PAGE_COPY.prs
-  return (
-    [
-      { id: `open`, title: copy.open, open: true },
-      { id: `branches`, title: copy.branches, open: true },
-      { id: `closed`, title: copy.closed, open: false },
-    ] as const
-  ).flatMap((g) => (groups[g.id].length === 0 ? [] : [{ ...g, count: groups[g.id].length, rows: groups[g.id] }]))
+  const seen = new Set<string>()
+  for (const run of runs) {
+    if (ciRunKind(run, input.repos) !== `release`) continue
+    const key = `${run.repositoryId}\u0000${run.name}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (statusOf(run, input.jobs) !== `failed`) continue
+    const jobs = failedJobs(run, input.jobs)
+    const what = jobs.length > 0 ? failedIn(jobs.map((j) => j.check)) : REPO_CI_COPY.status.failed
+    const repo = short(run.repositoryId)
+    rows.push({
+      id: `run.${run.id}`,
+      pullRequestId: null,
+      runId: run.id,
+      title: (run.trigger === `tag` && run.ref ? run.ref : null) ?? run.title ?? run.name,
+      subtitle: line([repo, CI_PAGE_COPY.kindWords.release, what]),
+      phoneSubtitle: line([repo, what]),
+      glyph: `ci-failed`,
+      tone: `danger`,
+      action: jobs.length > 0 ? `open-log` : null,
+      jobId: jobs[0]?.id ?? null,
+      url: null,
+      at: run.completedAt ?? run.startedAt ?? run.createdAt,
+    })
+  }
+  return rows.sort((a, b) => (msOf(b.at) ?? 0) - (msOf(a.at) ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
+/** nav-badges.json destination `ci` (#EXP-2247): the Needs you rows,
+ *  `attention`; none = no badge (live runs never badge). */
+export function ciBadge(
+  input: Pick<CiPageInput, `runs` | `jobs` | `pullRequests` | `sessions` | `viewerId` | `repos` | `trainEvents`>
+): { count: number; tone: `attention` } {
+  return { count: ciNeedsYou(input).length, tone: `attention` }
+}
+
+/** One Running now row: a live merge queue run, or a live run of any other
+ *  kind. */
+export interface CiLiveRow {
+  /** `train.<id>` | `run.<id>`. */
+  id: string
+  title: string
+  subtitle: string
+  phoneSubtitle: string
+  glyph: CheckGlyph
+  tone: CiStatusTone
+  /** Wide trailing: the ETA, else the elapsed time (a train), the duration,
+   *  else copy.waitingForRunner (a run). */
+  meta: string
+  /** 0–99 against the typical run (a train with history), else null. */
+  progress: number | null
+  /** The run a press opens; null = nothing to open yet. */
+  runId: string | null
+}
+
+/** RUNNING NOW (ci-page.json `runningCases`): the live merge queue runs
+ *  (`ciQueue`'s Testing, per repository by name, oldest first): title = the
+ *  batch, subtitle `repo · copy.kindWords.train · base @ sha…`, phones `repo
+ *  · eta | elapsed`; then the running and queued runs that are not the
+ *  queue's, newest first (their run rows). `repositoryId` limits both. */
+export function ciRunningNow(input: CiPageInput, repositoryId: string | null = null): CiLiveRow[] {
+  const rows: CiLiveRow[] = []
+  for (const repo of ciQueue(input)) {
+    if (repositoryId !== null && repo.repositoryId !== repositoryId) continue
+    const name = repo.title.split(`/`).pop() ?? repo.title
+    for (const now of repo.testing) {
+      const tones = CI_STATUS_TONES[now.status]
+      rows.push({
+        id: `train.${now.trainId}`,
+        title: now.title,
+        subtitle: [name, CI_PAGE_COPY.kindWords.train, now.subtitle].join(` · `),
+        phoneSubtitle: [name, now.eta ?? now.elapsed].join(` · `),
+        ...tones,
+        meta: now.eta ?? now.elapsed,
+        progress: now.progress,
+        runId: now.runId,
+      })
+    }
+  }
+  const live: CiRunFilter = { status: `running`, repositoryId, source: null }
+  for (const row of ciRunList(input, live, [`pull_request`, `release`, `branch`])) {
+    rows.push({
+      id: `run.${row.id}`,
+      title: row.title,
+      subtitle: row.subtitle,
+      phoneSubtitle: row.phoneSubtitle,
+      glyph: row.glyph,
+      tone: row.tone,
+      meta: row.duration ?? CI_PAGE_COPY.waitingForRunner,
+      progress: null,
+      runId: row.id,
+    })
+  }
+  return rows
 }
 
 // ── #EXP-2214 MERGE QUEUE TAB ────────────────────────────────────────────
@@ -629,11 +706,10 @@ export interface CiQueueRow {
   pullRequestId: string
   identifier: string
   title: string
-  subtitle: string | null
+  /** #EXP-2247: `#n · what` (the wait of a Not ready yet row; no pills). */
+  subtitle: string
   glyph: string
   tone: CiStatusTone | `warning`
-  /** A pill (Up next / Not ready yet). */
-  badge: CiPill | null
   /** History rows: when it happened (drawn relative). */
   at: string | null
   /** The row's button: Open log (a red check's job or the forge's page) or
@@ -646,21 +722,20 @@ export interface CiQueueRow {
   menu: boolean
 }
 
-export interface CiQueueStats {
-  inQueue: number
-  landedToday: number
-  sentBackToday: number
-  /** The typical (median) merge queue run of the repository; null without
-   *  `limits.etaSamples` finished green runs. */
-  typicalRun: string | null
-}
-
 export interface CiQueueRepo {
   repositoryId: string
   title: string
-  /** copy.queue.into over the base (`into main`). */
+  /** #EXP-2247 (the stat tiles are gone): `into main · 2 landed today ·
+   *  typical run 7m 0s` (the last two only when there are any). */
   caption: string
-  stats: CiQueueStats
+  /** Phones: `main · 2 landed today`. */
+  phoneCaption: string
+  /** The PRs testing + up next (the tab's count). */
+  inQueue: number
+  /** Nothing testing, up next, not ready or sent back: folded into Quiet as
+   *  one row, `copy.queue.quiet` (+ ` · {n} landed today`). */
+  quiet: boolean
+  quietCaption: string
   testing: CiQueueNow[]
   upNext: CiQueueRow[]
   waiting: CiQueueRow[]
@@ -725,6 +800,9 @@ const listOf = (items: string[], max: number): string =>
   items.length <= max ? items.join(`, `) : `${items.slice(0, max).join(`, `)} +${items.length - max}`
 
 /** THE MERGE QUEUE TAB (ci-page.json `queueCases`), per repository by name
+ *  (#EXP-2247: every row's subtitle starts with its `#n`; no pills, the
+ *  Not ready yet wait is the subtitle, its glyph ci-running for running
+ *  checks, pr-hold `warning` held, ci-failed danger, else ci-queued)
  *  (one with nothing live and no history in `limits.historyHours` is left
  *  out):
  *  TESTING = its live trains (dispatching | composing | testing | green, not
@@ -753,7 +831,7 @@ export function ciQueue(input: CiPageInput): CiQueueRepo[] {
   const copy = CI_PAGE_COPY.queue
   const now = msOf(input.now) ?? 0
   const since = now - CI_PAGE_LIMITS.historyHours * 3_600_000
-  const today = localDay(now, input.utcOffsetMinutes)
+  const todayKey = localDay(now, input.utcOffsetMinutes)
   const prOf = (id: string) => input.pullRequests.find((pr) => pr.id === id)
   const repoIds = new Set<string>()
   for (const t of input.trains) if (LIVE_TRAIN.has(t.state) && !t.finishedAt) repoIds.add(t.repositoryId)
@@ -805,10 +883,9 @@ export function ciQueue(input: CiPageInput): CiQueueRepo[] {
         pullRequestId: pr.id,
         identifier: `#${pr.number}`,
         title: pr.title,
-        subtitle: pr.mergeNow ? copy.mergeNow : pr.mergePosition ? copy.position.replace(`{ordinal}`, ordinal(pr.mergePosition)) : null,
+        subtitle: [`#${pr.number}`, ...(pr.mergeNow ? [copy.mergeNow] : pr.mergePosition ? [copy.position.replace(`{ordinal}`, ordinal(pr.mergePosition))] : [])].join(` · `),
         glyph: pr.mergeNow ? `zap` : `ci-queued`,
         tone: pr.mergeNow ? `warning` : `neutral`,
-        badge: null,
         at: null,
         action: null,
         runId: null,
@@ -830,10 +907,9 @@ export function ciQueue(input: CiPageInput): CiQueueRepo[] {
           pullRequestId: pr.id,
           identifier: `#${pr.number}`,
           title: pr.title,
-          subtitle: null,
-          glyph: held ? `ci-skipped` : tone === `danger` ? `ci-failed` : `ci-queued`,
-          tone: tone === `info` ? `neutral` : tone,
-          badge: { text, tone },
+          subtitle: `#${pr.number} · ${text}`,
+          glyph: held ? `pr-hold` : tone === `danger` ? `ci-failed` : tone === `info` ? `ci-running` : `ci-queued`,
+          tone: held ? (`warning` as const) : tone,
           at: null,
           action: held && pr.mergeHold !== null && pr.mergeHold !== `person` ? (`resume` as const) : null,
           runId: null,
@@ -855,8 +931,8 @@ export function ciQueue(input: CiPageInput): CiQueueRepo[] {
         const job = e.ciJobId ? input.jobs.find((j) => j.id === e.ciJobId) : undefined
         const subtitle =
           e.kind === `failing`
-            ? `${copy.failedIn.replace(`{checks}`, listOf(e.checks, 2))} · ${tries(e.attempt)}`
-            : `${copy.conflictIn.replace(`{files}`, listOf(e.files.map((f) => f.split(`/`).pop() ?? f), 2))} · ${tries(e.attempt)}`
+            ? `#${pr.number} · ${copy.failedIn.replace(`{checks}`, listOf(e.checks, 2))} · ${tries(e.attempt)}`
+            : `#${pr.number} · ${copy.conflictIn.replace(`{files}`, listOf(e.files.map((f) => f.split(`/`).pop() ?? f), 2))} · ${tries(e.attempt)}`
         const action: CiQueueAction = e.kind === `failing` && (job || e.jobUrl) ? `open-log` : null
         return [
           {
@@ -867,7 +943,6 @@ export function ciQueue(input: CiPageInput): CiQueueRepo[] {
             subtitle,
             glyph: e.kind === `conflict` ? `pr-conflict` : `ci-failed`,
             tone: `danger` as const,
-            badge: null,
             at: e.createdAt,
             action,
             runId: action === `open-log` ? (job?.runId ?? null) : null,
@@ -896,7 +971,7 @@ export function ciQueue(input: CiPageInput): CiQueueRepo[] {
           return p ? [p.number] : []
         })
         .sort((a, b) => a - b)
-      const parts = train?.untested ? [copy.mergedNow] : others.length > 0 ? [copy.landedWith.replace(`{numbers}`, others.map((n) => `#${n}`).join(`, `))] : []
+      const parts = [`#${pr.number}`, ...(train?.untested ? [copy.mergedNow] : others.length > 0 ? [copy.landedWith.replace(`{numbers}`, others.map((n) => `#${n}`).join(`, `))] : [])]
       if (sha) parts.push(sha)
       return [
         {
@@ -904,10 +979,9 @@ export function ciQueue(input: CiPageInput): CiQueueRepo[] {
           pullRequestId: pr.id,
           identifier: `#${pr.number}`,
           title: pr.title,
-          subtitle: parts.length > 0 ? parts.join(` · `) : null,
+          subtitle: parts.join(` · `),
           glyph: train?.untested ? `zap` : `ci-passed`,
           tone: train?.untested ? (`warning` as const) : (`success` as const),
-          badge: null,
           at: e.createdAt,
           action: null,
           runId: null,
@@ -917,18 +991,20 @@ export function ciQueue(input: CiPageInput): CiQueueRepo[] {
         },
       ]
     })
-    const isToday = (e: CiPageTrainEvent) => localDay(msOf(e.createdAt) ?? 0, input.utcOffsetMinutes) === today
+    const isToday = (e: CiPageTrainEvent) => localDay(msOf(e.createdAt) ?? 0, input.utcOffsetMinutes) === todayKey
     const base = testing.length > 0 ? input.trains.find((t) => t.id === testing[0]!.trainId)!.base : (open.find((pr) => pr.mergeState === `queued`)?.base ?? events[0]?.base ?? open[0]?.base ?? `main`)
+    const landedToday = landedEvents.filter(isToday).length
+    const today = landedToday > 0 ? copy.landedToday.replace(`{n}`, String(landedToday)) : null
+    const typicalRun = typical === null ? null : copy.typicalRun.replace(`{duration}`, formatCheckDuration(typical))
+    const join = (parts: Array<string | null>) => parts.filter((part): part is string => part !== null).join(` · `)
     out.push({
       repositoryId,
       title: repoName(input.repos, repositoryId),
-      caption: copy.into.replace(`{base}`, base),
-      stats: {
-        inQueue: testing.reduce((sum, t) => sum + t.members.length, 0) + upNext.length,
-        landedToday: landedEvents.filter(isToday).length,
-        sentBackToday: events.filter((e) => (e.kind === `failing` || e.kind === `conflict`) && isToday(e)).length,
-        typicalRun: typical === null ? null : formatCheckDuration(typical),
-      },
+      caption: join([copy.into.replace(`{base}`, base), today, typicalRun]),
+      phoneCaption: join([base, today]),
+      inQueue: testing.reduce((sum, t) => sum + t.members.length, 0) + upNext.length,
+      quiet: testing.length === 0 && upNext.length === 0 && notReady.length === 0 && sentBack.length === 0,
+      quietCaption: join([copy.quiet, today]),
       testing,
       upNext,
       waiting: notReady,
@@ -992,15 +1068,12 @@ export function ciRunnerRows(input: Pick<CiPageInput, `runners` | `jobs` | `now`
   return rows.sort((a, b) => Number(b.online) - Number(a.online) || (a.title < b.title ? -1 : a.title > b.title ? 1 : a.id < b.id ? -1 : 1))
 }
 
-/** #EXP-2214 tab counts (after each label, muted; 0 = none): the merge
- *  queue's PRs (testing + up next), the Open pull requests, the release runs
- *  in progress, the runners. */
+/** #EXP-2247 tab counts (after each label, muted; 0 = none): the Needs you
+ *  rows, the merge queue's PRs (testing + up next), the runners. */
 export function ciTabCounts(input: CiPageInput): Record<CiTab, number> {
-  const all: CiRunFilter = { status: `all`, repositoryId: null, source: null }
   return {
-    train: ciQueue(input).reduce((sum, repo) => sum + repo.stats.inQueue, 0),
-    prs: ciPrGroups(input, all).find((group) => group.id === `open`)?.count ?? 0,
-    releases: ciRunGroups(input, all, [`release`]).find((group) => group.id === `in-progress`)?.count ?? 0,
+    overview: ciNeedsYou(input).length,
+    train: ciQueue(input).reduce((sum, repo) => sum + repo.inQueue, 0),
     runners: input.runners.length,
   }
 }

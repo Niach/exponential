@@ -308,3 +308,35 @@ fn drafts_save_and_are_consumed_by_their_issue() {
     let other = api::issue_drafts::IssueDraftUpsertInput::new(api::issue_drafts::new_draft_id(), "another-team", &board);
     assert!(matches!(api::issue_drafts::issue_drafts_upsert(&client, &other), Err(api::ApiError::Http { status: 400, .. })));
 }
+
+/// #EXP-2255 (issue-move.json, the same-team half a Local desktop replays):
+/// renumbered on the target board, the children re-pointed, everything kept;
+/// the issue's own board is refused with the fixture's words.
+#[test]
+fn issues_move_renumbers_and_repoints_children() {
+    let (_dir, desktop) = desktop();
+    let client = desktop.client();
+    let team_id = desktop.executor.team_id().to_string();
+    let from = api::boards::boards_create(&client, &api::boards::BoardsCreateInput { team_id: team_id.clone(), name: "From".into(), prefix: "fr".into(), icon: None, color: None, repository: None, default_branch: None }).unwrap();
+    let to = api::boards::boards_create(&client, &api::boards::BoardsCreateInput { team_id: team_id.clone(), name: "To".into(), prefix: "to".into(), icon: None, color: None, repository: None, default_branch: None }).unwrap();
+    api::issues::issues_create(&client, &IssuesCreateInput::new(&to.board.id, "Already there")).unwrap();
+    let issue = api::issues::issues_create(&client, &IssuesCreateInput::new(&from.board.id, "Mover")).unwrap();
+    let label = api::labels::labels_create(&client, &team_id, "Bug", None).unwrap();
+    api::labels::issue_labels_add(&client, &issue.issue.id, &label.label.id).unwrap();
+    let comment = api::comments::comments_create(&client, &issue.issue.id, "hi", None, None, None).unwrap();
+
+    let moved = api::issues::issues_move(&client, &issue.issue.id, &to.board.id).unwrap();
+    assert_eq!(moved.issue.identifier.as_deref(), Some("TO-2"));
+    let row = desktop.store.row("issues", &issue.issue.id).unwrap().unwrap();
+    assert_eq!(row["board_id"], serde_json::json!(to.board.id));
+    assert_eq!(row["assignee_id"], serde_json::json!(desktop.executor.identity().user_id));
+    let comment_row = desktop.store.row("comments", &comment.comment.id).unwrap().unwrap();
+    if comment_row.contains_key("board_id") {
+        assert_eq!(comment_row["board_id"], serde_json::json!(to.board.id));
+    }
+    assert_eq!(desktop.store.rows("issue_labels").unwrap().len(), 1);
+
+    let refused = api::issues::issues_move(&client, &issue.issue.id, &to.board.id);
+    assert!(matches!(refused, Err(api::ApiError::Http { status: 400, .. })), "{refused:?}");
+    assert_eq!(desktop.store.row("issues", &issue.issue.id).unwrap().unwrap()["identifier"], serde_json::json!("TO-2"));
+}

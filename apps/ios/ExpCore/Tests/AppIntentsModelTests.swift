@@ -24,7 +24,7 @@ final class AppIntentsModelTests: XCTestCase {
         let copy = try XCTUnwrap(f["copy"] as? [String: String])
         typealias C = AppIntentsModel.Copy
         XCTAssertEqual(copy, [
-            "created": C.created, "askTitle": C.askTitle, "noBoard": C.noBoard, "noAgent": C.noAgent,
+            "created": C.created, "askTitle": C.askTitle, "askBoard": C.askBoard, "noBoard": C.noBoard, "noAgent": C.noAgent,
             "sent": C.sent, "signedOut": C.signedOut, "createIssueTitle": C.createIssueTitle,
             "askAgentTitle": C.askAgentTitle,
         ])
@@ -50,13 +50,16 @@ final class AppIntentsModelTests: XCTestCase {
     func testBoardCases() throws {
         for c in try cases("boardCases") {
             let input = try XCTUnwrap(c["input"] as? [String: Any])
-            let boards = try XCTUnwrap(input["boards"] as? [[String: Any]]).map {
-                AppIntentsModel.Board(id: $0["id"] as! String, sortOrder: ($0["sortOrder"] as! NSNumber).doubleValue)
-            }
+            let ids = try XCTUnwrap(input["boards"] as? [[String: Any]]).map { $0["id"] as! String }
+            let expected = try XCTUnwrap(c["expected"] as? [String: Any])
             let got = AppIntentsModel.board(
-                boards: boards, lastBoardId: input["lastBoardId"] as? String, pickedId: input["pickedId"] as? String
+                boardIds: ids, defaultBoardId: input["defaultBoardId"] as? String, pickedId: input["pickedId"] as? String
             )
-            XCTAssertEqual(got, c["expected"] as? String, c["name"] as? String ?? "")
+            XCTAssertEqual(
+                got,
+                AppIntentsModel.BoardPick(boardId: expected["boardId"] as? String, ask: expected["ask"] as! Bool),
+                c["name"] as? String ?? ""
+            )
         }
     }
 

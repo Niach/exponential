@@ -193,8 +193,7 @@ export function WorkTabsStrip({
         ? query
             .from({ i: issueCollection })
             .where(({ i }) => inArray(i.id, issueIds))
-        : undefined,
-    [issueIds.join(`,`)]
+        : undefined
   )
   const { data: sessionRows } = useLiveQuery(
     (query) =>
@@ -202,8 +201,7 @@ export function WorkTabsStrip({
         ? query
             .from({ s: sessionCollection })
             .where(({ s }) => inArray(s.id, sessionIds))
-        : undefined,
-    [sessionIds.join(`,`)]
+        : undefined
   )
   const appIds = useMemo(
     () => [...new Set(state.tabs.flatMap((tab) => (tab.kind === `app` ? [tab.appId] : [])))].sort(),
@@ -213,8 +211,7 @@ export function WorkTabsStrip({
     (query) =>
       appIds.length > 0
         ? query.from({ a: appCollection }).where(({ a }) => inArray(a.id, appIds))
-        : undefined,
-    [appIds.join(`,`)]
+        : undefined
   )
   const appsById = useMemo(
     () => new Map(((appRows ?? []) as App[]).filter((row) => !row.deletedAt).map((row) => [row.id, row])),
@@ -231,8 +228,7 @@ export function WorkTabsStrip({
     (query) =>
       repositoryIds.length > 0
         ? query.from({ r: repositoryCollection }).where(({ r }) => inArray(r.id, repositoryIds))
-        : undefined,
-    [repositoryIds.join(`,`)]
+        : undefined
   )
   const repositoriesById = useMemo(
     () => new Map(((repositoryRows ?? []) as SyncedRepository[]).map((row) => [row.id, row])),
@@ -240,8 +236,7 @@ export function WorkTabsStrip({
   )
   const hasDeviceTabs = state.tabs.some((tab) => tab.kind === `device`)
   const { data: deviceRows } = useLiveQuery(
-    (query) => (hasDeviceTabs ? query.from({ d: deviceCollection }) : undefined),
-    [hasDeviceTabs]
+    (query) => (hasDeviceTabs ? query.from({ d: deviceCollection }) : undefined)
   )
   /** A device by its LOGICAL id (the device page's param; the row id too). */
   const devicesById = useMemo(() => {

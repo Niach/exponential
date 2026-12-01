@@ -22,8 +22,7 @@ export function usePrompts(teamId: string | null | undefined): {
     (query) =>
       teamId
         ? query.from({ p: promptCollection }).where(({ p }) => eq(p.teamId, teamId))
-        : undefined,
-    [teamId]
+        : undefined
   )
   const prompts = useMemo(() => sortPrompts((data ?? []) as SyncedPrompt[]), [data])
   return { prompts, isReady: Boolean(teamId) && isReady }
@@ -41,8 +40,7 @@ export function usePromptsForTeams(teamIds: readonly string[]): {
     (query) =>
       teamIds.length > 0
         ? query.from({ p: promptCollection }).where(({ p }) => inArray(p.teamId, [...teamIds]))
-        : undefined,
-    [key]
+        : undefined
   )
   const prompts = useMemo(() => {
     const rows = (data ?? []) as SyncedPrompt[]

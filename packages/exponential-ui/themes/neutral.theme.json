@@ -4329,6 +4329,15 @@
           "style": {
             "gap": "$spacing.xs"
           }
+        },
+        {
+          "when": {
+            "state": "dragover"
+          },
+          "style": {
+            "borderColor": "$color.ring",
+            "backgroundColor": "$color.accent"
+          }
         }
       ],
       "field": [

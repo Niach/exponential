@@ -22,6 +22,24 @@ public enum ShareTargets {
         }
     }
 
+    /// #EXP-2263 fixture `issuePage`: the share's New issue page (a
+    /// `createIn` group of Team + Board rows opening THE ScopePicker sheet,
+    /// up to `recentChips` recent destinations, the submit naming the
+    /// board). The app's New issue page submits with the same words.
+    public enum IssuePage {
+        public static let createIn = "Create in"
+        public static let team = "Team"
+        public static let board = "Board"
+        public static let submitTemplate = "Create {prefix} issue"
+        public static let recentChips = 3
+        public static let surface = "share"
+
+        /// The submit naming the destination ("Create FEED issue").
+        public static func submit(prefix: String) -> String {
+            submitTemplate.replacingOccurrences(of: "{prefix}", with: prefix)
+        }
+    }
+
     /// Fixture `ids`.
     public enum Ids {
         public static let newIssue = "new-issue"

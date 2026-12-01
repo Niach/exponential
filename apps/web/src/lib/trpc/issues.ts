@@ -4,21 +4,15 @@ import { z } from "zod"
 import { router, authedProcedure, generateTxId, type Context } from "@/lib/trpc"
 import {
   attachments,
-  comments,
   issueDrafts,
-  issueEvents,
   issues,
   issueLabels,
-  issueRelations,
   issueStatuses,
-  issueSubscribers,
   labels,
-  notifications,
   boards,
-  pullRequestIssues,
-  sessionIssues,
+  teams,
 } from "@/db/schema"
-import { and, eq, inArray, sql } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import {
   resolveTeamAccess,
   assertAssigneeInTeam,
@@ -35,7 +29,17 @@ import {
   restoreIssueInTx,
   trashIssuesInTx,
 } from "@/lib/issue-trash"
-import { resolveIssueReference } from "@/lib/issue-resolver"
+import { resolveIssueLink, resolveIssueReference } from "@/lib/issue-resolver"
+import {
+  ISSUE_MOVE_REFUSALS,
+  allocateIssueNumber,
+  applyCrossTeamMove,
+  movedPeopleSnapshot,
+  issueMovePreview,
+  loadIssueMove,
+  peekNextIssueNumber,
+  repointIssueChildren,
+} from "@/lib/issue-move"
 import { issueWireColumns } from "@/lib/issue-columns"
 import { recordConversionEvent } from "@/lib/conversion/events"
 import { searchIssues } from "@/lib/issue-embeddings/search"
@@ -321,6 +325,48 @@ async function finalizeIssueUpdateInTx(
     statusChange,
     previousAssigneeId: current.assigneeId,
   }
+}
+
+// #EXP-2255: the columns a move reads off the issue (IssueMoveSource).
+const moveSourceColumns = {
+  id: issues.id,
+  boardId: issues.boardId,
+  teamId: issues.teamId,
+  number: issues.number,
+  identifier: issues.identifier,
+  status: issues.status,
+  statusId: issues.statusId,
+  assigneeId: issues.assigneeId,
+  assigneeAgentId: issues.assigneeAgentId,
+  duplicateOfId: issues.duplicateOfId,
+}
+
+// #EXP-2255 (issue-move.json WHO): write on the issue's team, create_issue on
+// the target's — a member of both teams. The target board 404s when trashed
+// or archived (an issue never moves into the trash).
+async function assertMoveAccess(
+  userId: string,
+  issueId: string,
+  boardId: string,
+  opts?: { allowSameBoard?: boolean }
+) {
+  const issueContext = await assertIssueAccess(userId, issueId, `write`)
+  if (!opts?.allowSameBoard && issueContext.boardId === boardId) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: ISSUE_MOVE_REFUSALS.sameBoard })
+  }
+  const targetBoard = await getBoardTeamId(boardId)
+  const crossTeam = targetBoard.teamId !== issueContext.teamId
+  if (crossTeam) {
+    try {
+      await resolveTeamAccess(userId, targetBoard.teamId, `create_issue`)
+    } catch (error) {
+      if (error instanceof TRPCError && error.code === `FORBIDDEN`) {
+        throw new TRPCError({ code: `FORBIDDEN`, message: ISSUE_MOVE_REFUSALS.notMember })
+      }
+      throw error
+    }
+  }
+  return { issueContext, targetBoard, crossTeam }
 }
 
 export const issuesRouter = router({
@@ -1112,18 +1158,16 @@ export const issuesRouter = router({
       return { issue, txId }
     }),
 
-  // Move an issue to another board in the SAME team (EXP-57, web-only
-  // UI for now). The issue is renumbered in the target board (Linear-style:
-  // EXP-42 → ABC-17): the generate_issue_number trigger is INSERT-only, so the
-  // next number is allocated here the same way the trigger does it (read the
-  // target's current max, then upsert the monotonic issue_number_counters row
-  // — the ON CONFLICT row lock serializes concurrent allocations and the
-  // GREATEST clamp heals a stale/missing counter row). The denormalized child
-  // board_id columns are re-pointed in the same transaction so shape scoping
-  // stays truthful — the populate triggers fire on UPDATE OF board_id too
-  // (REV2-5) and re-derive board_id + board_deleted_at from the already-moved
-  // issue row. PR/branch linkage (pr_url/pr_number/branch) survives
-  // untouched; labels are team-scoped, so they survive too.
+  // Move an issue to another board (EXP-57), in its team or ACROSS TEAMS
+  // (#EXP-2255, fixtures/issue-move.json: the plan is `issueMovePlan`). The
+  // issue is renumbered in the target board (Linear-style: EXP-42 → ABC-17):
+  // the generate_issue_number trigger is INSERT-only, so the next number is
+  // allocated here the way the trigger does it. A same-team move keeps
+  // everything; a cross-team one maps the status by builtin key, labels by
+  // name (creating the missing ones), clears a non-member assignee, drops
+  // non-member subscribers and every relation, and writes the target's
+  // team_id on every child row explicitly (the populate triggers derive
+  // team_id on INSERT only). Refused while a live session or PR links it.
   move: authedProcedure
     .input(
       z.object({
@@ -1132,27 +1176,11 @@ export const issuesRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const issueContext = await assertIssueAccess(
+      const { issueContext, targetBoard, crossTeam } = await assertMoveAccess(
         ctx.session.user.id,
         input.id,
-        `write`
+        input.boardId
       )
-
-      if (issueContext.boardId === input.boardId) {
-        throw new TRPCError({
-          code: `BAD_REQUEST`,
-          message: `Issue is already in this board`,
-        })
-      }
-
-      // 404s trashed targets — an issue must never move into the trash.
-      const targetBoard = await getBoardTeamId(input.boardId)
-      if (targetBoard.teamId !== issueContext.teamId) {
-        throw new TRPCError({
-          code: `BAD_REQUEST`,
-          message: `Issues can only move within their team`,
-        })
-      }
 
       return await ctx.db.transaction(async (tx) => {
         const txId = await generateTxId(tx)
@@ -1162,10 +1190,7 @@ export const issuesRouter = router({
         // child row inserted mid-move can never commit with the old
         // board_id (see 0001_triggers.sql §7).
         const [current] = await tx
-          .select({
-            identifier: issues.identifier,
-            boardId: issues.boardId,
-          })
+          .select(moveSourceColumns)
           .from(issues)
           .where(eq(issues.id, input.id))
           .limit(1)
@@ -1174,28 +1199,25 @@ export const issuesRouter = router({
           throw new TRPCError({ code: `NOT_FOUND`, message: `Issue not found` })
         }
         // Re-validate under the lock: a concurrent move that already landed
-        // the issue here must not renumber it a second time (and would record
-        // a board_moved event with a stale from-side).
+        // the issue here (or in another team) must not renumber it again.
         if (current.boardId === input.boardId) {
-          throw new TRPCError({
-            code: `BAD_REQUEST`,
-            message: `Issue is already in this board`,
-          })
+          throw new TRPCError({ code: `BAD_REQUEST`, message: ISSUE_MOVE_REFUSALS.sameBoard })
+        }
+        if (current.teamId !== issueContext.teamId) {
+          throw new TRPCError({ code: `CONFLICT`, message: `Issue moved meanwhile` })
         }
 
         // FOR SHARE + deleted_at/archived_at recheck under the lock (REV-49):
         // the pre-tx getBoardTeamId visibility check races a concurrent
         // boards.delete or boards.archive — their fan-outs cannot see this
         // still-uncommitted move, so without the lock the issue could land on
-        // a hidden board with stale NULL mirrors (synced everywhere, then
-        // silently purged or stranded). FOR SHARE conflicts with those
-        // UPDATEs' FOR NO KEY UPDATE row lock (KEY SHARE would not), so the
-        // trash/archive either committed first (404 here) or waits until this
-        // move commits and its fan-out heals the mirrors.
+        // a hidden board with stale NULL mirrors. FOR SHARE conflicts with
+        // those UPDATEs' FOR NO KEY UPDATE row lock (KEY SHARE would not).
         const [target] = await tx
           .select({
             prefix: boards.prefix,
             slug: boards.slug,
+            teamId: boards.teamId,
             deletedAt: boards.deletedAt,
             archivedAt: boards.archivedAt,
           })
@@ -1203,39 +1225,38 @@ export const issuesRouter = router({
           .where(eq(boards.id, input.boardId))
           .limit(1)
           .for(`share`)
-        if (!target || target.deletedAt || target.archivedAt) {
+        if (!target || target.deletedAt || target.archivedAt || target.teamId !== targetBoard.teamId) {
+          throw new TRPCError({ code: `NOT_FOUND`, message: `Board not found` })
+        }
+        const moveTarget = { boardId: input.boardId, teamId: target.teamId, prefix: target.prefix }
+
+        // The plan first (a refusal must not burn a number), then the number.
+        const loaded = await loadIssueMove(tx, current, moveTarget, 0)
+        if (loaded.plan.refusal) {
           throw new TRPCError({
-            code: `NOT_FOUND`,
-            message: `Board not found`,
+            code: loaded.plan.refusal === `sameBoard` ? `BAD_REQUEST` : `CONFLICT`,
+            message: ISSUE_MOVE_REFUSALS[loaded.plan.refusal],
           })
         }
-
-        // Allocate the target board's next number exactly like
-        // generate_issue_number (0001_triggers.sql).
-        const maxResult = await tx.execute(
-          sql`SELECT COALESCE(MAX(number), 0) AS current_max FROM issues WHERE board_id = ${input.boardId}`
-        )
-        const currentMax = Number(
-          (maxResult.rows[0] as { current_max: number | string }).current_max
-        )
-        const counterResult = await tx.execute(sql`
-          INSERT INTO issue_number_counters AS c (board_id, counter)
-          VALUES (${input.boardId}, ${currentMax} + 1)
-          ON CONFLICT (board_id) DO UPDATE
-            SET counter = GREATEST(c.counter, ${currentMax}) + 1
-          RETURNING counter
-        `)
-        const nextNumber = Number(
-          (counterResult.rows[0] as { counter: number | string }).counter
-        )
+        const nextNumber = await allocateIssueNumber(tx, input.boardId)
         const nextIdentifier = `${target.prefix}-${nextNumber}`
+        const { plan } = loaded
 
         const [moved] = await tx
           .update(issues)
           .set({
             boardId: input.boardId,
+            teamId: target.teamId,
             number: nextNumber,
             identifier: nextIdentifier,
+            ...(crossTeam
+              ? {
+                  statusId: plan.statusId,
+                  ...(plan.assignee === `cleared` ? { assigneeId: null } : {}),
+                  ...(plan.agent === `cleared` ? { assigneeAgentId: null } : {}),
+                  ...(plan.clearsDuplicateOf ? { duplicateOfId: null } : {}),
+                }
+              : {}),
           })
           .where(eq(issues.id, input.id))
           .returning()
@@ -1243,58 +1264,21 @@ export const issuesRouter = router({
           throw new TRPCError({ code: `NOT_FOUND`, message: `Issue not found` })
         }
 
-        // Re-point the trigger-denormalized board_id on every issue-child
-        // table. The populate triggers fire on these UPDATE OF board_id
-        // statements and overwrite with issue-derived truth (board_id +
-        // board_deleted_at + board_archived_at — the target board is live,
-        // rechecked under the FOR SHARE lock above). team_id is unchanged — moves never cross
-        // teams. These are bookkeeping rewrites: the update_updated_at and
-        // bump_issue_updated_at_from_comment board_id guards keep them from
-        // restamping child rows or re-bumping the issue per comment.
-        await tx
-          .update(comments)
-          .set({ boardId: input.boardId })
-          .where(eq(comments.issueId, input.id))
-        await tx
-          .update(attachments)
-          .set({ boardId: input.boardId })
-          .where(eq(attachments.issueId, input.id))
-        await tx
-          .update(issueEvents)
-          .set({ boardId: input.boardId })
-          .where(eq(issueEvents.issueId, input.id))
-        await tx
-          .update(issueSubscribers)
-          .set({ boardId: input.boardId })
-          .where(eq(issueSubscribers.issueId, input.id))
-        await tx
-          .update(issueLabels)
-          .set({ boardId: input.boardId })
-          .where(eq(issueLabels.issueId, input.id))
-        // EXP-736: relation rows are scoped by their SOURCE issue's board, so
-        // only the rows this issue owns move with it (the rows where it is the
-        // related side stay on the other issue's board).
-        await tx
-          .update(issueRelations)
-          .set({ boardId: input.boardId })
-          .where(eq(issueRelations.issueId, input.id))
-        await tx
-          .update(notifications)
-          .set({ boardId: input.boardId })
-          .where(eq(notifications.issueId, input.id))
-        // EXP-1291: the issue's chat links and PR links carry its board.
-        await tx
-          .update(sessionIssues)
-          .set({ boardId: input.boardId })
-          .where(eq(sessionIssues.issueId, input.id))
-        await tx
-          .update(pullRequestIssues)
-          .set({ boardId: input.boardId })
-          .where(eq(pullRequestIssues.issueId, input.id))
+        const [sourceTeam] = await tx
+          .select({ slug: teams.slug })
+          .from(teams)
+          .where(eq(teams.id, current.teamId))
+          .limit(1)
+        // #EXP-2270: the timeline's people the target team doesn't sync.
+        const people = crossTeam
+          ? await movedPeopleSnapshot(tx, input.id, loaded.rows.targetMemberIds)
+          : null
+        if (crossTeam) await applyCrossTeamMove(tx, current, moveTarget, loaded)
+        await repointIssueChildren(tx, input.id, moveTarget, crossTeam)
 
         await recordIssueEvent(tx, {
           issueId: input.id,
-          teamId: issueContext.teamId,
+          teamId: target.teamId,
           actorUserId: ctx.session.user.id,
           origin: await eventOrigin(ctx),
           type: `board_moved`,
@@ -1303,11 +1287,59 @@ export const issuesRouter = router({
             toBoardId: input.boardId,
             fromIdentifier: current.identifier,
             toIdentifier: nextIdentifier,
+            fromTeamId: current.teamId,
+            // #EXP-2270: an old link of a team its reader is not in.
+            ...(sourceTeam ? { fromTeamSlug: sourceTeam.slug } : {}),
+            toTeamId: target.teamId,
+            ...(people ? { people } : {}),
           },
         })
 
-        return { txId, issue: moved, boardSlug: target.slug }
+        return { txId, issue: moved, boardSlug: target.slug, teamId: target.teamId }
       })
+    }),
+
+  // #EXP-2270: where an issue link leads today (issue-move.json OLD LINKS);
+  // null = nothing the caller may see.
+  resolveLink: authedProcedure
+    .input(z.object({ teamSlug: z.string().min(1), identifier: z.string().min(1) }))
+    .query(({ ctx, input }) => resolveIssueLink(ctx.session.user.id, input)),
+
+  // #EXP-2255: what a move would change (fixtures/issue-move.json), for the
+  // move dialog: the new identifier, the status mapping, labels kept or
+  // created, assignee kept or cleared, subscribers and relations dropped,
+  // and the live sessions / open PRs that block a cross-team move. Read-only
+  // (the number shown is the board's next; a racing create may take it).
+  movePreview: authedProcedure
+    .input(
+      z.object({
+        id: z.string().min(1),
+        boardId: z.string().uuid(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const id = await resolveIssueReference(ctx.session.user.id, input.id)
+      await assertMoveAccess(ctx.session.user.id, id, input.boardId, { allowSameBoard: true })
+      const [current] = await ctx.db
+        .select(moveSourceColumns)
+        .from(issues)
+        .where(eq(issues.id, id))
+        .limit(1)
+      const [target] = await ctx.db
+        .select({ prefix: boards.prefix, teamId: boards.teamId })
+        .from(boards)
+        .where(eq(boards.id, input.boardId))
+        .limit(1)
+      if (!current || !target) {
+        throw new TRPCError({ code: `NOT_FOUND`, message: `Issue not found` })
+      }
+      const moveTarget = { boardId: input.boardId, teamId: target.teamId, prefix: target.prefix }
+      const nextNumber =
+        current.boardId === input.boardId
+          ? current.number
+          : await peekNextIssueNumber(ctx.db, input.boardId)
+      const loaded = await loadIssueMove(ctx.db, current, moveTarget, nextNumber)
+      return { issueId: id, ...issueMovePreview(current, loaded) }
     }),
 
   // Bulk property write for the multi-select action bar (status / priority /

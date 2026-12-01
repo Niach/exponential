@@ -242,7 +242,22 @@ fn open_in_app(link: AppLink, url: Option<String>, window: &mut Window, cx: &mut
         }
         None => (true, None),
     };
+    // #EXP-2282 (app-link.json `sessionTeamCases`): a session or plan link
+    // lands in the session's own synced team (the link's team is the
+    // surface's guess: an Assistant card's `~/` = its chat's first team).
+    let team_id = match (member, session_landing_team(&link, team_id.as_deref(), cx)) {
+        (true, Some(landing)) => Some(landing),
+        _ => team_id,
+    };
     let target = resolve(&link, team_id.as_deref(), cx);
+    // #EXP-2270 (issue-move.json OLD LINKS): a moved issue opens where it is
+    // now, also under a team this viewer is not in.
+    let (member, team_id, target) = match (&target, moved_issue(&link, team_id.as_deref(), cx)) {
+        (Target::NotFound(_), Some((issue_id, board_id, team_id))) => {
+            (true, Some(team_id), Target::Found(Landing::Issue { issue_id, board_id }))
+        }
+        _ => (member, team_id, target),
+    };
     let (found, web_only) = match &target {
         Target::Found(_) => (true, false),
         Target::NotFound(_) => (false, false),
@@ -268,6 +283,19 @@ fn open_in_app(link: AppLink, url: Option<String>, window: &mut Window, cx: &mut
         (LinkOpenOutcome::SwitchTeam, Target::Found(landing)) => land_held(team_id, landing, window, cx),
         (LinkOpenOutcome::Open | LinkOpenOutcome::SwitchTeam, _) => {}
     }
+}
+
+/// #EXP-2282: the team a session or plan link lands in
+/// ([`domain::app_link::session_link_team`]); `None` = not a session link,
+/// or not found (the link's own team then says so).
+fn session_landing_team(link: &AppLink, link_team: Option<&str>, cx: &App) -> Option<String> {
+    let (AppLink::Session { session_id, .. } | AppLink::Plan { session_id, .. }) = link else {
+        return None;
+    };
+    let row = crate::session_data::session(session_id, cx)?;
+    let me = crate::session_data::signed_in_user(cx);
+    let mine = me.is_some() && row.user_id == me;
+    domain::app_link::session_link_team(link_team?, Some((row.team_id.as_deref(), mine)), &crate::session_data::synced_team_ids(cx))
 }
 
 fn no_access(window: &mut Window, cx: &mut App) {
@@ -574,6 +602,27 @@ fn issue_by_identifier(team_id: &str, identifier: &str, cx: &App) -> Option<(Str
             boards.get(&issue.board_id).and_then(|board| domain::agent_settings::chat_teams_rank(team_id, &board.team_id))
         })
         .map(|issue| (issue.id.clone(), issue.board_id.clone()))
+}
+
+/// #EXP-2270: `(issue id, board id, team id)` of the synced issue a move
+/// retired the link's identifier for.
+fn moved_issue(link: &AppLink, team_id: Option<&str>, cx: &App) -> Option<(String, String, String)> {
+    let (AppLink::Issue { team_slug, identifier, .. } | AppLink::IssueRef { team_slug, identifier }) = link else {
+        return None;
+    };
+    let collections = Store::try_global(cx)?.collections();
+    let issues = collections.issues.read(cx);
+    let boards = collections.boards.read(cx);
+    let events = collections.issue_events.read(cx);
+    let visible = |issue_id: &str| issues.get(issue_id).is_some_and(|issue| boards.get(&issue.board_id).is_some());
+    let id = domain::issue_move::moved_issue_id(
+        team_slug,
+        team_id,
+        identifier,
+        events.iter().filter(|event| visible(&event.issue_id)),
+    )?;
+    let board = boards.get(&issues.get(&id)?.board_id)?;
+    Some((id, board.id.clone(), board.team_id.clone()))
 }
 
 fn board_by_slug(team_id: &str, board_slug: &str, cx: &App) -> Option<String> {

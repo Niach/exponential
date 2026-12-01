@@ -34,7 +34,18 @@ interface PasteCase {
   uploads: string[]
   draft: string | null
 }
-const fx = fixture as unknown as { composerSlots: { surface: NestedNode; cases: SlotsCase[] }; composerPaste: { surface: NestedNode; cases: PasteCase[] } }
+interface DropCase {
+  name: string
+  props: Record<string, unknown>
+  data: Record<string, unknown>
+  files: { name: string; size: number; type: string }[]
+  leave: boolean
+  dragover: boolean
+  events: Fired[]
+  uploads: string[]
+  draft: string | null
+}
+const fx = fixture as unknown as { composerSlots: { surface: NestedNode; cases: SlotsCase[] }; composerPaste: { surface: NestedNode; cases: PasteCase[] }; composerDrop: { surface: NestedNode & { props: Record<string, unknown> }; cases: DropCase[] } }
 
 function rowOrder(root: ParentNode): string[] {
   // #EXP-1762: a flat composer's row is its own children (the field between
@@ -172,6 +183,36 @@ describe(`fixtures/interactions-round1.json composerPaste`, () => {
         field.value = `${field.value}${c.clipboard.text}`
         fireEvent.input(field)
       }
+      expect(actions.map((a) => ({ name: a.name, context: a.context }))).toEqual(c.events)
+      expect(uploads.flatMap((u) => u[0])).toEqual(c.uploads)
+      for (const u of uploads) expect(u[1].name).toBe(`c`)
+      expect((state.data as Record<string, unknown>).draft ?? null).toBe(c.draft)
+    })
+  }
+})
+
+// #EXP-2253: interactions-round1.json `composerDrop`, like React's.
+describe(`fixtures/interactions-round1.json composerDrop`, () => {
+  for (const c of fx.composerDrop.cases) {
+    it(`composerDrop: ${c.name}`, () => {
+      let state!: SurfaceState
+      const actions: Fired[] = []
+      const uploads: [string[], { name: string }][] = []
+      const host = { onAction: (e: Fired) => void actions.push(e), onUpload: (files: File[], t: { name: string }) => void uploads.push([files.map((f) => f.name), t]) }
+      const initial = { ...fx.composerDrop.surface, props: { ...fx.composerDrop.surface.props, ...c.props } } as NestedNode
+      const { container } = render(() => {
+        state = createSurface({ surfaceId: `cd`, data: structuredClone(c.data), initial })
+        return <ExponentialSurface surface={state} theme="neutral" id="cd" host={host} />
+      })
+      const root = container.querySelector(`[data-xui-id="c"]`) as HTMLElement
+      const files = c.files.map((f) => new File([`x`.repeat(f.size)], f.name, { type: f.type }))
+      const dataTransfer = { files, types: files.length ? [`Files`] : [`text/plain`], dropEffect: `none` }
+      fireEvent.dragEnter(root, { dataTransfer })
+      fireEvent.dragOver(root, { dataTransfer })
+      expect(root.hasAttribute(`data-dragover`)).toBe(c.dragover)
+      if (c.leave) fireEvent.dragLeave(root, { dataTransfer, relatedTarget: null })
+      else fireEvent.drop(root, { dataTransfer })
+      expect(root.hasAttribute(`data-dragover`)).toBe(false)
       expect(actions.map((a) => ({ name: a.name, context: a.context }))).toEqual(c.events)
       expect(uploads.flatMap((u) => u[0])).toEqual(c.uploads)
       for (const u of uploads) expect(u[1].name).toBe(`c`)

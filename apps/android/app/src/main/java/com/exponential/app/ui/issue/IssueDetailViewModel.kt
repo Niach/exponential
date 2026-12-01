@@ -32,6 +32,8 @@ import com.exponential.app.data.db.IssueLabelEntity
 import com.exponential.app.data.db.IssueRelationEntity
 import com.exponential.app.data.db.LabelEntity
 import com.exponential.app.data.db.BoardEntity
+import com.exponential.app.data.scope.ScopeSource
+import com.exponential.app.domain.IssueMovePreview
 import com.exponential.app.data.db.UserEntity
 import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
@@ -669,18 +671,25 @@ class IssueDetailViewModel @AssistedInject constructor(
     // ── Move to board (EXP-57) ──────────────────────────────────────────────
 
     /**
-     * Same-team boards the issue can move to (the current board is
-     * excluded; observeAll already filters trashed rows). Empty
-     * hides the "Move to board" action — mirrors the web submenu, which
-     * only renders with 2+ team boards.
+     * The teams and boards the issue can move to (#EXP-2274: every synced
+     * board of every team, the current one included: the picker checks it).
      */
-    val moveTargets: StateFlow<List<BoardEntity>> = combine(
-        dbFlow.scopedQuery(emptyList()) { it.boardDao().observeAll() },
-        _board,
-    ) { boards, board ->
-        if (board == null) emptyList()
-        else boards.filter { it.teamId == board.teamId && it.id != board.id }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val moveScope: StateFlow<ScopeSource> =
+        dbFlow.scopedQuery(ScopeSource()) { ScopeSource.flow(it) }
+            .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ScopeSource())
+
+    /** Any other board to move to; none hides the "Move to board" action. */
+    val canMove: StateFlow<Boolean> = combine(moveScope, _board) { source, board ->
+        board != null && source.boards.keys.any { it != board.id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** #EXP-2274: what a move to [boardId] would change, and why the server
+     *  would refuse it (`issues.movePreview`, issue-move.json). Failure = its words. */
+    suspend fun movePreview(boardId: String): Result<IssueMovePreview> {
+        val accountId = auth.activeAccountId.value ?: return Result.failure(IllegalStateException())
+        return runCatching { issuesApi.movePreview(accountId, issueId, boardId) }
+            .onFailure { if (it is CancellationException) throw it }
+    }
 
     // Surfaced when a move fails (snackbar in the screen) — a silently
     // dropped move would read as the issue "staying put" for no reason.
@@ -794,6 +803,18 @@ class IssueDetailViewModel @AssistedInject constructor(
             emptyList()
         }
     }
+
+    /**
+     * #EXP-2278 (issue-ref-menu.json): the `#` sheet's pool, every member
+     * team's issues (home = this issue's team), and its server pass over all of them.
+     */
+    val issueRefMenu: StateFlow<com.exponential.app.ui.markdown.IssueRefMenuPool> =
+        com.exponential.app.ui.markdown.issueRefMenuFlow(dbFlow, _board.map { it?.teamId })
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.exponential.app.ui.markdown.IssueRefMenuPool.EMPTY)
+
+    suspend fun searchIssueRefMenu(query: String): List<IssueRefTarget> =
+        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, auth.activeAccountId.value, issueRefMenu.value, query)
 
     /** Atomically set duplicateOfId + status='duplicate'. */
     fun markDuplicate(canonicalId: String) {

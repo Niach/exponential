@@ -1,4 +1,4 @@
-import { TeamPickChips, teamPickShowsChips } from "@/components/launch-dialog/team-pick"
+import { TeamPickChips, teamPickShowsChips, TeamScopePill } from "@/components/launch-dialog/team-pick"
 import { useRef, useState } from "react"
 import { SESSIONS_SEND_TEXT_MAX } from "@exp/db-schema/domain"
 import type { User } from "@/db/schema"
@@ -216,6 +216,8 @@ export function LaunchComposer({
               disabled={busy}
               onAttach={(choice) => toolsRef.current?.attach(choice)}
             />
+            {/* #EXP-2249 (composer-menu.json `teamsPick.scopePill`). */}
+            {model.teams && <TeamScopePill pick={model.teams} disabled={busy} />}
             <ComposerInlineTools ref={toolsRef} onFiles={addFiles} />
           </>
         }
@@ -277,14 +279,8 @@ export function LaunchComposer({
             </ComposerSubmit>
           )
         }
-        onDrop={(event) => {
-          if (event.dataTransfer.files.length === 0) return
-          event.preventDefault()
-          addFiles(Array.from(event.dataTransfer.files))
-        }}
-        onDragOver={(event) => {
-          if (event.dataTransfer.types.includes(`Files`)) event.preventDefault()
-        }}
+        // #EXP-2253: the card is the drop target (drop state while files hover).
+        onFiles={addFiles}
       >
         <div className="relative">
           <MentionTextarea

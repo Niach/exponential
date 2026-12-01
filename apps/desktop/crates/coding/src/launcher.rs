@@ -2605,6 +2605,10 @@ fn prepare_session(
         Ok(spawn) => spawn,
         Err(reason) => return Ok(Prepared::Disabled(reason)),
     };
+    // #EXP-2285: the scripts' built-ins, shelling out like the agent itself.
+    if code_mode {
+        crate::codemode_local::attach(&session_id, &cwd, &spawn, &team_mcp.env);
+    }
 
     // Step 5 — the seed prompt is the brief, verbatim (EXP-1005: the account
     // hop said first), and the layered system append.
@@ -3380,6 +3384,10 @@ fn prepare_resume(
         Ok(spawn) => spawn,
         Err(reason) => return Ok(Prepared::Disabled(reason)),
     };
+    // #EXP-2285: the scripts' built-ins, shelling out like the agent itself.
+    if code_mode {
+        crate::codemode_local::attach(&session_id, &cwd, &spawn, &team_mcp.env);
+    }
 
     // Only a session that OWNS its worktree may have it reclaimed — never an
     // issue's.

@@ -186,12 +186,15 @@ pub mod notification_delivery;
 pub mod issue_draft;
 pub mod issue_estimate;
 pub mod issue_graph;
+pub mod issue_move;
 pub mod issue_nesting;
 pub mod issue_rail;
 // #EXP-1797: the team's issue trash (caption, pills, sweep rule), fixture-locked ×4.
 pub mod issue_trash;
 /// Row timestamps as UTC milliseconds (both spellings the shapes deliver).
 pub mod instant;
+// #EXP-2278: the `#` issue ref menu over every member team, fixture-locked ×4.
+pub mod issue_ref_menu;
 pub mod issue_search;
 pub mod issue_search_phrase;
 // #NEW-136: the model fallback's pure half (wants, prompt, sanitizer).
@@ -240,6 +243,8 @@ pub mod reporter_reply;
 pub mod rows;
 // EXP-1459: the state of a sealed body, card or title on this install.
 pub mod sealed;
+// #EXP-2254: THE ScopePicker's model (team / team › board default, options, pill), fixture-locked ×4.
+pub mod scope_picker;
 // NEW-2: THE schedule picker (cron <-> rows, labels, summary), fixture-locked ×4.
 pub mod schedule_picker;
 // #EXP-2143 follow-up: "Confirm it's you", the step-up reducer, fixture-locked ×4.

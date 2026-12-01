@@ -431,6 +431,18 @@ struct NativeHooks: ViewModifier {
             } isTargeted: { on in
                 model.setDragover(id: node.id, on)
             }
+        } else if node.component == "Composer", node.part == nil, model.composerTakesDrops(node.index), !model.isDisabled(node.index) {
+            // #EXP-2253 composerDrop: a file drag paints the card's
+            // `dragover`; a drop attaches every file (text drags pass).
+            let index = node.index
+            content.onDrop(of: FileDrop.types, delegate: FileDropDelegate(targeted: { on in
+                model.composerDragover(index, on)
+            }, perform: { providers in
+                Task { @MainActor in
+                    let urls = await FileDrop.load(providers)
+                    model.composerDrop(index, files: urls.map(ComposerPasteboard.file))
+                }
+            }))
         } else if node.component == "Menu", node.part == nil, node.layer == 0, node.props.str("openOn") == "contextmenu" {
             content.modifier(MenuContextGesture(index: node.index, model: model))
         } else {

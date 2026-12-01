@@ -27,8 +27,7 @@ function downloadText(name: string, text: string) {
 export function AppExportDialog({ app, onOpenChange }: { app: AppListEntry | null; onOpenChange: (open: boolean) => void }) {
   const [includeRecords, setIncludeRecords] = useState(false)
   const { data: records } = useLiveQuery(
-    (query) => (app ? query.from({ r: appRecordCollection }).where(({ r }) => eq(r.appId, app.id)) : undefined),
-    [app?.id]
+    (query) => (app ? query.from({ r: appRecordCollection }).where(({ r }) => eq(r.appId, app.id)) : undefined)
   )
   const count = records?.length ?? 0
   // eApps V1: the export carries the head (the draft, else the published package).

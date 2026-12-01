@@ -68,7 +68,7 @@ struct SessionComposerFooter: View {
                 device: device != nil, account: (editor || !ended) && account != nil, model: canPickModel,
                 mcp: !(mcp?.servers.isEmpty ?? true), mcpPick: mcp != nil,
                 prompts: !prompts.isEmpty,
-                assistant: teams != nil, teams: (teams?.teams.count ?? 0) > 1
+                assistant: teams != nil, teams: false
             )
         }
     }

@@ -102,8 +102,7 @@ export function useGettingStartedProgress(
         ? query
             .from({ sessions: sessionCollection })
             .where(({ sessions }) => eq(sessions.teamId, teamId))
-        : undefined,
-    [teamId]
+        : undefined
   )
 
   // #EXP-2175: the team's repositories (hosted or linked) and its green runs.
@@ -113,8 +112,7 @@ export function useGettingStartedProgress(
         ? query
             .from({ r: repositoryCollection })
             .where(({ r }) => eq(r.teamId, teamId))
-        : undefined,
-    [teamId]
+        : undefined
   )
   const { data: greenRuns } = useLiveQuery(
     (query) =>
@@ -122,8 +120,7 @@ export function useGettingStartedProgress(
         ? query
             .from({ r: ciRunCollection })
             .where(({ r }) => and(eq(r.teamId, teamId), eq(r.state, `success`)))
-        : undefined,
-    [teamId]
+        : undefined
   )
 
   // One-shot answers; null = not asked / not answered yet. Failures resolve

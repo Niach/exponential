@@ -9,6 +9,8 @@ let sharedSources: SourceFilesList = [
     "ShareExtension/ShareModels.swift",
     "ShareExtension/ShareToPage.swift",
     "ShareExtension/ShareChatComposerPage.swift",
+    // #EXP-2263: the share's New issue page (the `share-issue` specimen).
+    "ShareExtension/ShareIssuePage.swift",
     // #EXP-1639: the Live Activity's attributes (the app starts nothing, it
     // observes the pushed ones) and its drawing (the `os-live-activity`
     // capture specimen).
@@ -223,12 +225,17 @@ let shareExtensionSources: SourceFilesList = [
     // The neutral plan-cap copy the compose form renders (EXP-216).
     "ExpCore/Sources/API/TrpcErrorInfo.swift",
     "ExpCore/Sources/API/IssuesApi.swift",
+    // #EXP-2265: IssuesApi's movePreview answer (+ the rows' status labels).
+    "ExpCore/Sources/Domain/IssueMove.swift",
+    "ExpCore/Sources/Domain/IssueStatus.swift",
     "ExpCore/Sources/API/AttachmentsApi.swift",
     // EXP-1635: a chat started from a share: the targets model, the send and
     // its sealing (ExpPush carries the crypto).
     "ExpCore/Sources/Domain/DomainContract.generated.swift",
     "ExpCore/Sources/Domain/AgentOrdering.swift",
     "ExpCore/Sources/Domain/ShareTargets.swift",
+    // #EXP-2263: THE ScopePicker model (the New issue page's Create in).
+    "ExpCore/Sources/Domain/ScopePicker.swift",
     // SendSealing (#EXP-1683) classifies a file line.
     "ExpCore/Sources/Domain/AttachmentFiles.swift",
     "ExpCore/Sources/Domain/ComposerAgentRow.swift",
@@ -292,8 +299,8 @@ let shareExtensionConditions = "$(inherited) SHARE_EXTENSION" + (hasEnetPush ? "
 
 // Single source of truth for app + extension version; keep these in lockstep so
 // the extension's CFBundleVersion never drifts from the parent app.
-let appMarketingVersion = "0.14.149"
-let appBuildVersion = "353"
+let appMarketingVersion = "0.14.150"
+let appBuildVersion = "355"
 // Staging always runs one build AHEAD of prod (EXP-405): the staging apps have
 // their own store namespaces, so an equal number silently uploads and then
 // masquerades as prod's build in ASC. Derived, so one bump covers all targets.

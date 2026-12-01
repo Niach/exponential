@@ -43,8 +43,8 @@ export interface DevicePageData {
 export function useDevicePage(param: string, userId: string): DevicePageData {
   const { myTeams } = useTeamMemberships(userId)
   const teamIds = useMemo(() => myTeams.map((team) => team.id), [myTeams])
-  const { data: deviceRows, isReady } = useLiveQuery((query) => query.from({ d: deviceCollection }), [])
-  const { data: userRows } = useLiveQuery((query) => query.from({ u: userCollection }), [])
+  const { data: deviceRows, isReady } = useLiveQuery((query) => query.from({ d: deviceCollection }))
+  const { data: userRows } = useLiveQuery((query) => query.from({ u: userCollection }))
   // The versions the Update line compares against (and the refresh beat).
   const steer = useSteerDevices({ enabled: true, currentUserId: userId })
   const now = useNow(30_000)

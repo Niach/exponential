@@ -11,9 +11,9 @@
 //! - Pull requests: `Section{tree}` of `repo_pr_tree` rows over the synced
 //!   `pull_requests` (`Row{depth, identifier, title, subtitle}`, the checks
 //!   `Chip{dot}` and the merge-train pill as its trailing meta);
-//! - Runs (#EXP-2169 / #EXP-2214, ci-page-view.json `repositoryId` cases):
-//!   a `Segmented` of the CI page's first three tabs (Merge queue · Pull
-//!   requests · Releases, bound at `/pane/runsTab`) over that panel of this
+//! - Runs (#EXP-2169 / #EXP-2247, ci-page-view.json `repositoryId` cases):
+//!   a `Segmented` of the CI page's Overview · Merge queue (bound at
+//!   `/pane/runsTab`) over that panel of this
 //!   repository (`ci_page::repo_runs_tree` over the CI page's data); a row
 //!   opens the CI run page, Open log the run page on its job;
 //! - Branches: `repo_branches` rows (`repositories.branches` for eCode,
@@ -193,7 +193,7 @@ impl RepoPage {
                 json!({"tab": tab, "syncMode": "none", "syncUrl": "", "syncToken": "", "syncNeedsToken": false, "syncOptions": [], "restoreOpen": false, "removeOpen": false,
                     "required": [], "githubStatuses": false, "actionsRunners": false, "pullRequestSecrets": false,
                     "secretOpen": false, "secretName": "", "secretValue": "", "secretInvalid": false, "deleteOpen": false, "deleteName": "",
-                    "runsTab": "train"}),
+                    "runsTab": "overview"}),
                 |state: &Value, _| state.clone(),
             );
             binding.set_toasts(Rc::new(IdeToasts));
@@ -876,7 +876,7 @@ impl RepoPage {
     /// page's own ([`crate::ci_page::on_shared_action`]).
     fn ci_event(&mut self, event: &eui_gpui::host::ActionEvent, cx: &mut gpui::Context<Self>) {
         if event.name == crate::ci_page::EVENT_TAB {
-            if let Some(tab) = crate::ci_page::event_value(event).filter(|tab| ["train", "prs", "releases"].contains(&tab.as_str())) {
+            if let Some(tab) = crate::ci_page::event_value(event).filter(|tab| ["overview", "train"].contains(&tab.as_str())) {
                 self.binding.update(cx, |binding, cx| binding.update_state(|state| state["runsTab"] = json!(tab), cx));
             }
             return;
@@ -1525,8 +1525,8 @@ fn branches_tab(data: &Value) -> Value {
     column("branches", vec![json!({"id": "branches_list", "component": "Section", "children": rows})])
 }
 
-/// #EXP-2169 / #EXP-2214 the Runs tab: the CI page's Merge queue · Pull
-/// requests · Releases of this repository (`ci_page::repo_runs_tree`,
+/// #EXP-2169 / #EXP-2247 the Runs tab: the CI page's Overview · Merge queue
+/// of this repository (`ci_page::repo_runs_tree`,
 /// ci-page-view.json).
 fn runs_tab(data: &Value) -> Value {
     column("runs", vec![data["runsTree"].clone()])
@@ -1748,7 +1748,7 @@ mod tests {
             "backups": [{"key": "b1", "title": "2026-11-12 10:00", "subtitle": "3 refs · 4 KB"}],
             "sync": {"lastSynced": "5m", "error": "remote rejected", "hasToken": true},
             "manager": true, "switches": ["githubStatuses", "actionsRunners", "pullRequestSecrets"],
-            "runsTree": crate::ci_page::repo_runs_tree(&domain::ci_page::scenario(), "repo-engine", domain::ci_page::CiTab::Train, false),
+            "runsTree": crate::ci_page::repo_runs_tree(&domain::ci_page::scenario(), "repo-engine", domain::ci_page::CiTab::Overview, false),
             "codeTree": domain::code_view::CODE_VIEW["cases"][0]["screen"]["tree"].clone(),
             "codeTabs": true,
             "commitsTree": domain::code_view::CODE_VIEW["commitsCases"][0]["tree"].clone(),
@@ -1765,7 +1765,7 @@ mod tests {
         bare["branches"] = json!([]);
         bare["backups"] = json!([]);
         bare["ecode"] = json!(false);
-        bare["runsTree"] = crate::ci_page::repo_runs_tree(&domain::ci_page::CiPageInput::default(), "repo-engine", domain::ci_page::CiTab::Train, false);
+        bare["runsTree"] = crate::ci_page::repo_runs_tree(&domain::ci_page::CiPageInput::default(), "repo-engine", domain::ci_page::CiTab::Overview, false);
         bare["pipelines"] = json!([]);
         bare["ci"] = json!({"suggestions": [], "secrets": []});
         bare["manager"] = json!(false);

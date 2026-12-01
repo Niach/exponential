@@ -2,12 +2,10 @@ import Foundation
 import XCTest
 @testable import ExpCore
 
-// Compliance lock (EXP-216 / App Store 3.1.1): server plan-cap messages carry
-// purchase language ("Add seats or upgrade…") that must never render in the
-// app — `trpcUserMessage` swaps them for the neutral copy, and the REV2-55
-// team-delete billing gate for copy that names the web instead of a Billing
-// screen this app doesn't have. Ordinary errors keep passing the server
-// message through verbatim.
+// Everything is free (EXP-2259): the only limit refusals left are a team's
+// storage and the owned-teams cap. `trpcUserMessage` swaps their server
+// wording for neutral copy ("Team storage is full." for storage); ordinary
+// errors keep passing the server message through verbatim.
 final class TrpcErrorInfoTests: XCTestCase {
     private func envelope(message: String, code: String?, batched: Bool = false) -> String {
         let codeJson = code.map { "\"data\": {\"code\": \"\($0)\"}," } ?? ""
@@ -15,57 +13,36 @@ final class TrpcErrorInfoTests: XCTestCase {
         return batched ? "[\(error)]" : error
     }
 
-    func testPlanLimitMessageIsNeutralized() {
-        let body = envelope(
-            message: "Your plan allows up to 1 seat. Add seats or upgrade to invite more teammates.",
-            code: "PRECONDITION_FAILED"
-        )
-        let error = TrpcError.httpError(412, body)
+    private static let storageMessage =
+        "Your plan allows up to 500 MB of storage (attachments, session results, repositories and CI logs). The team uses 499.5 MB and this upload adds 2 MB."
+
+    func testStorageLimitReadsAsStorageFull() {
+        let error = TrpcError.httpError(412, envelope(message: Self.storageMessage, code: "PRECONDITION_FAILED"))
         XCTAssertTrue(error.isPlanLimitError)
-        XCTAssertEqual(error.trpcUserMessage, planLimitNeutralMessage)
-        XCTAssertFalse(error.trpcUserMessage.localizedCaseInsensitiveContains("upgrade"))
-        XCTAssertFalse(error.trpcUserMessage.localizedCaseInsensitiveContains("seat"))
+        XCTAssertEqual(error.trpcUserMessage, storageFullNeutralMessage)
+        XCTAssertEqual(error.trpcUserMessage, "Team storage is full.")
     }
 
-    func testPlanLimitMessageIsNeutralizedInBatchedEnvelope() {
+    func testTeamCapIsNeutralizedInBatchedEnvelope() {
         let body = envelope(
-            message: "Your plan allows up to 10 teams on the free plan. Upgrade to create more.",
+            message: "Your plan allows up to 10 teams. Upgrade to create more.",
             code: "PRECONDITION_FAILED",
             batched: true
         )
         let error = TrpcError.httpError(412, body)
         XCTAssertTrue(error.isPlanLimitError)
         XCTAssertEqual(error.trpcUserMessage, planLimitNeutralMessage)
+        XCTAssertEqual(planLimitNeutralMessage, "You've reached the limit.")
+        XCTAssertFalse(error.trpcUserMessage.localizedCaseInsensitiveContains("upgrade"))
+        XCTAssertFalse(error.trpcUserMessage.localizedCaseInsensitiveContains("plan"))
     }
 
-    // REV2-55: `teams.delete` refuses a team whose subscription is still live.
-    // The server's copy points at "team settings → Billing" — a web-only
-    // screen — so the app substitutes wording that names the web.
-
-    func testTeamDeleteSubscriptionGateIsRewrittenForNative() {
-        let body = envelope(
-            message: "This team has an active subscription. Cancel the subscription in team settings → Billing before deleting the team.",
-            code: "PRECONDITION_FAILED"
-        )
+    func testSubscriptionMessagesPassThroughVerbatim() {
+        // No subscription gate is left: any such message is an ordinary one.
+        let body = envelope(message: "This team has an active subscription", code: "PRECONDITION_FAILED")
         let error = TrpcError.httpError(412, body)
         XCTAssertFalse(error.isPlanLimitError)
-        XCTAssertEqual(error.trpcUserMessage, teamDeleteSubscriptionMessage)
-        XCTAssertEqual(error.localizedDescription, teamDeleteSubscriptionMessage)
-        XCTAssertFalse(error.trpcUserMessage.localizedCaseInsensitiveContains("team settings"))
-    }
-
-    func testOtherSubscriptionMessagesPassThroughVerbatim() {
-        // billing.cancelSubscription's "has NO active subscription" is a
-        // different precondition — the prefix must not swallow it.
-        let body = envelope(message: "This team has no active subscription", code: "PRECONDITION_FAILED")
-        let error = TrpcError.httpError(412, body)
-        XCTAssertEqual(error.trpcUserMessage, "This team has no active subscription")
-    }
-
-    func testTeamDeleteGatePrefixWithoutPreconditionCodePassesThrough() {
-        let body = envelope(message: "This team has an active subscription somewhere", code: "BAD_REQUEST")
-        let error = TrpcError.httpError(400, body)
-        XCTAssertEqual(error.trpcUserMessage, "This team has an active subscription somewhere")
+        XCTAssertEqual(error.trpcUserMessage, "This team has an active subscription")
     }
 
     func testOrdinaryMessagePassesThroughVerbatim() {
@@ -76,8 +53,8 @@ final class TrpcErrorInfoTests: XCTestCase {
     }
 
     func testPreconditionFailedWithoutPrefixPassesThrough() {
-        // PRECONDITION_FAILED is shared with non-billing preconditions — only
-        // the "Your plan allows" prefix marks a plan cap.
+        // PRECONDITION_FAILED is shared with other preconditions — only the
+        // "Your plan allows" prefix marks a limit.
         let body = envelope(message: "No repository linked to this board", code: "PRECONDITION_FAILED")
         let error = TrpcError.httpError(412, body)
         XCTAssertFalse(error.isPlanLimitError)
@@ -105,14 +82,9 @@ final class TrpcErrorInfoTests: XCTestCase {
         XCTAssertEqual(error.localizedDescription, "Board not found")
     }
 
-    func testLocalizedDescriptionNeutralizesPlanLimitCopy() {
-        let body = envelope(
-            message: "Your plan allows up to 1 seat. Add seats or upgrade to invite more teammates.",
-            code: "PRECONDITION_FAILED"
-        )
-        let error = TrpcError.httpError(412, body)
-        XCTAssertEqual(error.localizedDescription, planLimitNeutralMessage)
-        XCTAssertFalse(error.localizedDescription.localizedCaseInsensitiveContains("upgrade"))
+    func testLocalizedDescriptionNeutralizesLimitCopy() {
+        let error = TrpcError.httpError(412, envelope(message: Self.storageMessage, code: "PRECONDITION_FAILED"))
+        XCTAssertEqual(error.localizedDescription, storageFullNeutralMessage)
     }
 
     func testLocalizedDescriptionNeverEchoesUnparsableBody() {
@@ -192,12 +164,9 @@ final class TrpcErrorInfoTests: XCTestCase {
     }
 
     func testServerMessagesStillWinOverTheOfflineSentence() {
-        // The 412 surfaces (plan caps, preconditions) are unchanged by EXP-533.
-        let planCap = TrpcError.httpError(
-            412,
-            envelope(message: "Your plan allows up to 1 seat. Add seats or upgrade to invite more teammates.", code: "PRECONDITION_FAILED")
-        )
-        XCTAssertEqual(planCap.userFacingMessage, planLimitNeutralMessage)
+        // The 412 surfaces (limits, preconditions) are unchanged by EXP-533.
+        let storage = TrpcError.httpError(412, envelope(message: Self.storageMessage, code: "PRECONDITION_FAILED"))
+        XCTAssertEqual(storage.userFacingMessage, storageFullNeutralMessage)
         let precondition = TrpcError.httpError(
             412, envelope(message: "No repository linked to this board", code: "PRECONDITION_FAILED")
         )

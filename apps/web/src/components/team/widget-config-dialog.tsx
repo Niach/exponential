@@ -277,8 +277,7 @@ export function WidgetConfigDialog({
             .from({ labels: labelCollection })
             .where(({ labels }) => eq(labels.teamId, teamId))
             .orderBy(({ labels }) => labels.sortOrder)
-        : undefined,
-    [teamId]
+        : undefined
   )
   const selectedLabels = (teamLabels ?? []).filter((label: TeamLabel) =>
     formLabelIds.includes(label.id)

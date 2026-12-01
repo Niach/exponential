@@ -50,8 +50,7 @@ export function useClosePr(
         ? query
             .from({ links: pullRequestIssueCollection })
             .where(({ links }) => eq(links.pullRequestId, pullRequestId))
-        : undefined,
-    [canClose, pullRequestId]
+        : undefined
   )
   const others = Math.max(0, (linkedRows?.length ?? 1) - 1)
 

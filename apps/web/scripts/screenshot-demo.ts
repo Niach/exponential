@@ -28,6 +28,14 @@ export const DEMO_EXTRA_TEAMS = [
   { name: `Northwind`, slug: `northwind` },
 ] as const
 
+/** #EXP-2278: Acme Labs' Research board (LAB-1..3), the other team the `#`
+ *  menu lists below Acme's own issues. */
+export const DEMO_OTHER_TEAM_ISSUES = [
+  `Prototype offline sync for the field app`,
+  `Benchmark the new image pipeline`,
+  `Interview five beta testers about onboarding`,
+] as const
+
 /**
  * The seeded board with no issues on it — the `board-empty` view on every
  * client. Named here because three places have to agree on it: the seed that

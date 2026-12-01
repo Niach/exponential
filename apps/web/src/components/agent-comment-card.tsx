@@ -66,8 +66,7 @@ export function CommentCallRow({ item }: { item: ToolItem }) {
         ? query
             .from({ comments: commentCollection })
             .where(({ comments }) => eq(comments.id, target.commentId!))
-        : undefined,
-    [target.commentId]
+        : undefined
   )
   const comment = ((rows ?? []) as Comment[])[0]
   const issue = useMemo(() => {

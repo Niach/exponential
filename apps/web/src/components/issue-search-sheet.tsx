@@ -92,14 +92,13 @@ export function IssueSearchSheet({
         ? q
             .from({ issues: issueCollection })
             .where(({ issues }) => inArray(issues.boardId, boardIds))
-        : undefined,
-    [boardIds.join(`,`), open]
+        : undefined
   )
 
   // #NEW-21: each row carries its creator's name + email and its agent's
   // name, so `by:lukas` and a bare `lukas` reach who filed it. #NEW-132:
   // and its team status NAME, so `status:review` reaches a custom status.
-  const { data: users } = useLiveQuery((q) => (open ? q.from({ users: userCollection }) : undefined), [open])
+  const { data: users } = useLiveQuery((q) => (open ? q.from({ users: userCollection }) : undefined))
   const userMap = useMemo(() => new Map(((users ?? []) as User[]).map((user) => [user.id, user])), [users])
   // #NEW-133 (search-list.json SUGGESTION): a sentence the phrase grammar
   // recognises puts `Search: <query>` on top; the members are the synced

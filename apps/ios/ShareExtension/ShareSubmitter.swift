@@ -38,7 +38,7 @@ final class ShareSubmitter {
         self.attachmentsApi = attachmentsApi
     }
 
-    func submit(payload: SharedPayload, accountId: String, boardId: String) async throws {
+    func submit(payload: SharedPayload, accountId: String, teamId: String, boardId: String) async throws {
         let target = Destination(accountId: accountId, boardId: boardId)
         if destination != target {
             // A different destination is a new submission, not a retry: the
@@ -125,7 +125,9 @@ final class ShareSubmitter {
             throw ShareSubmitError.imagesFailed(count: failedCount, underlying: firstFailure)
         }
 
-        SharedBoardMirror.writeLastUsed(accountId: accountId, boardId: boardId)
+        // #EXP-2263 (scope-picker.json): a submitted share = the account's
+        // share recents (the next share's default and chips).
+        ScopeRecents.record(ScopePicker.Entry(teamId: teamId, boardId: boardId), accountId: accountId, surface: .share)
     }
 }
 

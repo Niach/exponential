@@ -85,7 +85,11 @@ private final class DraftWatchHandle: @unchecked Sendable {
 @Observable
 final class IssueDraftViewModel {
     let draftId: String
-    private(set) var boardId: String
+    /// #EXP-2267 (scope-picker.json `resolveCases` "a new issue with no
+    /// default"): nil = NO default yet: the pill reads "Choose board", Create
+    /// stays disabled and nothing is written until the viewer picks (a draft
+    /// row needs a board); never silently the first board.
+    private(set) var boardId: String?
     let parentId: String?
     /// EXP-1284: the chat the issue is filed INTO (the chat's "New issue
     /// in this chat", `issues.create({sessionId})`); nil = none. The route
@@ -120,6 +124,24 @@ final class IssueDraftViewModel {
     /// #EXP-2125: what the board picker offers (`IssueDraftPage.boards`):
     /// every member team's boards, or the chat's / the parent's team's alone.
     private(set) var boards: [BoardEntity] = []
+    /// #EXP-2263: the teams those boards belong to (the scope pill's world).
+    private(set) var teams: [TeamEntity] = []
+    /// #EXP-2263 (scope-picker.json): the issue surface's recents.
+    private(set) var issueRecents: [ScopePicker.Entry] = []
+    /// #EXP-2275 (scope-picker.json LIVE CUES): `boardId` came from THE
+    /// resolver (not a board on screen, a parent or a chat).
+    private let resolvedBoard: Bool
+    /// The default the page opened with (nil = no live cues: a context, a
+    /// reopened draft, a sub-issue, a chat's issue).
+    private(set) var openedScope: ScopePicker.Default?
+    /// What the pill shows while the title and description's cues change.
+    private(set) var liveScope = ScopePicker.LiveScope()
+    /// The board was picked by hand: final for this draft.
+    private(set) var handPicked = false
+    /// #EXP-2263: the picked board's next identifier (`FEED-307`), read per
+    /// board (a cross-team pick moves `boardId` only once its team loaded).
+    private var nextIdentifiers: [String: String] = [:]
+    var nextIdentifier: String? { boardId.flatMap { nextIdentifiers[$0] } }
     private(set) var teamId: String?
     private(set) var singleMemberTeam = false
     /// #EXP-1383: the team's agents in the assignee picker's order.
@@ -216,9 +238,13 @@ final class IssueDraftViewModel {
     /// published when it is back, so its exit never pops the wrong screen.
     @ObservationIgnored private var deferredConsumed: Consumed?
 
-    init(draftId: String, boardId: String, statusId: String?, parentId: String?, chatId: String? = nil) {
+    init(
+        draftId: String, boardId: String?, statusId: String?, parentId: String?, chatId: String? = nil,
+        resolved: Bool = false
+    ) {
         self.draftId = draftId
         self.boardId = boardId
+        self.resolvedBoard = resolved
         self.initialStatusId = statusId
         self.parentId = parentId
         self.chatId = chatId
@@ -269,7 +295,7 @@ final class IssueDraftViewModel {
     /// EXP-1212: the leave dialog's answers. A sub-issue draft never writes
     /// a row, so "Keep as draft" would keep nothing: Create and Discard only.
     var leaveChoices: [IssueDraftPage.LeaveChoice] {
-        IssueDraftPage.leaveChoices(canKeep: writesDraft)
+        IssueDraftPage.leaveChoices(canKeep: writesDraft && boardId != nil)
     }
 
     /// EXP-1130: a sub-issue draft holds its uploads in memory until the
@@ -283,7 +309,7 @@ final class IssueDraftViewModel {
     /// except Create's own flush before the request.
     private var blockedByCreate: Bool { creating && !preCreateFlush }
 
-    var canCreate: Bool { !trimmedTitle.isEmpty && !creating }
+    var canCreate: Bool { !trimmedTitle.isEmpty && !creating && boardId != nil }
 
     var board: BoardEntity? { boards.first { $0.id == boardId } }
 
@@ -302,7 +328,7 @@ final class IssueDraftViewModel {
     }
 
     /// The full row as it stands — a draft is rewritten WHOLE, never patched.
-    func snapshot(teamId: String) -> UpsertIssueDraftInput {
+    func snapshot(teamId: String, boardId: String) -> UpsertIssueDraftInput {
         UpsertIssueDraftInput(
             id: draftId,
             teamId: teamId,
@@ -401,7 +427,11 @@ final class IssueDraftViewModel {
             }) ?? nil
         }
 
-        let boardId = boardId
+        // #EXP-2267: no board yet = no team vocabulary yet; the pick loads it.
+        guard let boardId else {
+            await loadScopeWorld(only: nil)
+            return
+        }
         let board: BoardEntity? = (try? await pool.read { db in
             try BoardEntity.fetchOne(db, key: boardId)
         }) ?? nil
@@ -434,12 +464,68 @@ final class IssueDraftViewModel {
         }
 
         // A chat's or a parent's draft never leaves its team.
-        let only = parentId != nil || chatId != nil ? teamId : nil
+        await loadScopeWorld(only: parentId != nil || chatId != nil ? teamId : nil)
+    }
+
+    /// The scope pill's world: the boards it offers, their teams, the issue
+    /// recents, and the picked board's next identifier.
+    private func loadScopeWorld(only: String?) async {
+        guard let deps, let pool = try? deps.db.pool(forAccountId: accountId) else { return }
         if let (teams, rows) = try? await pool.read({ db in
             (try TeamEntity.fetchAll(db), try BoardEntity.fetchAll(db))
         }) {
             boards = IssueDraftPage.boards(teams: teams, boards: rows, only: only).boards
+            let offered = Set(boards.map(\.teamId))
+            self.teams = teams.filter { offered.contains($0.id) }
+            issueRecents = ScopeRecents.read(accountId: accountId, surface: .issue) { id in
+                rows.first { $0.id == id }?.teamId
+            }
+            if openedScope == nil, resolvedBoard, !reopened, parentId == nil, chatId == nil {
+                let me = deps.auth.userId
+                let activity = (try? await pool.read { db in try ScopeWorld.activity(db, userId: me) }) ?? [:]
+                let opened = ScopePicker.resolveDefault(
+                    world: ScopeWorld.world(teams: self.teams, boards: boards, activity: activity),
+                    mode: .teamBoard, recents: issueRecents
+                )
+                // The route's default it is (else a sync moved the world: no cues).
+                if opened.boardId == boardId, !handPicked {
+                    openedScope = opened
+                    liveScope = ScopePicker.LiveScope(scope: opened)
+                }
+            }
         }
+        await loadNextIdentifier()
+    }
+
+    /// #EXP-2275: the title and description's cues, read again on every
+    /// change (`ScopePicker.textCues`), resolve the board again; `follow`
+    /// says what shows, and a cue's board moves the draft until a hand pick.
+    func followCues(_ cues: ScopePicker.TextCues) async {
+        guard let opened = openedScope, let deps, let pool = try? deps.db.pool(forAccountId: accountId) else { return }
+        var fresh = opened
+        if !cues.issueRefs.isEmpty || cues.url != nil {
+            let read = try? await pool.read { db in
+                (try RepositoryEntity.fetchAll(db), try ScopeWorld.issues(db, identifiers: cues.issueRefs))
+            }
+            if let (repositories, issues) = read {
+                fresh = ScopePicker.resolveDefault(
+                    world: ScopeWorld.world(teams: teams, boards: boards, repositories: repositories, issues: issues),
+                    mode: .teamBoard,
+                    cues: ScopePicker.Cues(issueRefs: cues.issueRefs, url: cues.url),
+                    recents: issueRecents
+                )
+            }
+        }
+        guard !Task.isCancelled else { return }
+        let held = handPicked || reopened || creating || finished
+        liveScope.update(opened: opened, fresh: fresh, picked: held)
+        if !held, let target = liveScope.scope?.boardId, target != boardId { placeBoard(target) }
+    }
+
+    /// The reason the pill shows: the live pick's, while it is on show.
+    var scopeReason: String? {
+        guard !handPicked, let scope = liveScope.scope, scope.boardId != nil, scope.boardId == boardId else { return nil }
+        return scope.reason
     }
 
     /// One team's vocabulary: what the chips and the pickers read.
@@ -503,7 +589,7 @@ final class IssueDraftViewModel {
     private func configureEditor() {
         guard let deps else { return }
         let accountId = accountId
-        let scopeBoard = boardId
+        let scopeBoard = boardId ?? ""
         // A user edit: an inserted image/media block uploads EAGERLY against
         // the draft (guarded on the pending set, so typing is a set
         // comparison), and the text schedules the debounced save.
@@ -547,9 +633,27 @@ final class IssueDraftViewModel {
         noteChipChange()
     }
 
+    /// #EXP-2263: the picked board's next identifier: its highest synced
+    /// issue number + 1.
+    private func loadNextIdentifier(_ id: String? = nil) async {
+        guard let id = id ?? boardId, let deps, let board = boards.first(where: { $0.id == id }) else { return }
+        let next = try? await deps.db.pool(forAccountId: accountId).read { db in
+            try ScopeWorld.nextIdentifier(db, board: board)
+        }
+        nextIdentifiers[id] = next
+    }
+
+    /// THE scope pill's pick: final for this draft (#EXP-2275).
     func setBoard(_ id: String) {
+        guard id != boardId else { return }
+        handPicked = true
+        placeBoard(id)
+    }
+
+    private func placeBoard(_ id: String) {
         guard id != boardId, let board = boards.first(where: { $0.id == id }) else { return }
         boardPicks += 1
+        Task { await loadNextIdentifier(id) }
         guard board.teamId != teamId else {
             boardId = id
             noteChipChange()
@@ -568,7 +672,7 @@ final class IssueDraftViewModel {
     private func move(to board: BoardEntity, _ vocabulary: Vocabulary) {
         let next = IssueDraftPage.pick(
             .init(
-                teamId: teamId ?? "", boardId: boardId, statusId: status.rowId, labelIds: Array(labelIds),
+                teamId: teamId ?? "", boardId: boardId ?? "", statusId: status.rowId, labelIds: Array(labelIds),
                 assigneeId: assigneeId, assigneeAgentId: assigneeAgentId
             ),
             board: (board.id, board.teamId),
@@ -728,11 +832,14 @@ final class IssueDraftViewModel {
         case .upsert:
             break
         }
+        // #EXP-2267: an unboarded draft is never written (no row without
+        // a board); the pick saves it.
+        guard let boardId else { return }
         guard let teamId = await resolveTeamId() else {
             lastWriteFailed = true
             return
         }
-        let input = snapshot(teamId: teamId)
+        let input = snapshot(teamId: teamId, boardId: boardId)
         mayHaveRow = true
         do {
             let dto = try await deps.issueDraftsApi.upsert(accountId: accountId, input)
@@ -757,8 +864,7 @@ final class IssueDraftViewModel {
     /// have a draft to write.
     private func resolveTeamId() async -> String? {
         if let teamId { return teamId }
-        guard let deps, let pool = try? deps.db.pool(forAccountId: accountId) else { return nil }
-        let boardId = boardId
+        guard let boardId, let deps, let pool = try? deps.db.pool(forAccountId: accountId) else { return nil }
         let resolved: String? = (try? await pool.read { db in
             try BoardEntity.fetchOne(db, key: boardId)?.teamId
         }) ?? nil
@@ -801,7 +907,7 @@ final class IssueDraftViewModel {
     /// upload route 404s without it. Goes through the same single-flight path.
     func ensureDraft() async -> Bool {
         if rowExists { return true }
-        guard writesDraft, !finished else { return false }
+        guard writesDraft, !finished, boardId != nil else { return false }
         ensureRequested = true
         await flush()
         return rowExists
@@ -959,7 +1065,7 @@ final class IssueDraftViewModel {
     /// File the issue. Returns its id, or nil when it failed (the page stays,
     /// the error toasts).
     func create() async -> String? {
-        guard canCreate, let deps else { return nil }
+        guard canCreate, let boardId, let deps else { return nil }
         creating = true
         // An image pasted a moment ago may still be uploading against the
         // draft: let it land before judging the placeholders.
@@ -1009,8 +1115,13 @@ final class IssueDraftViewModel {
                 if let patched = media.patched { finalDescription = patched }
                 await uploadDeferredFiles(issueId: created.id)
             }
-            // The Share Extension defaults its picker to the last board used.
-            SharedBoardMirror.writeLastUsed(accountId: accountId, boardId: boardId)
+            // #EXP-2263: a created issue = the issue surface's recent pick
+            // (the New issue default, the intents').
+            if let board {
+                ScopeRecents.record(
+                    ScopePicker.Entry(teamId: board.teamId, boardId: board.id), accountId: accountId, surface: .issue
+                )
+            }
             await mirrorCreatedIssue(
                 created,
                 description: finalDescription.isEmpty ? nil : finalDescription,
@@ -1228,7 +1339,7 @@ extension IssueDraftViewModel: IssuePropertyActions {
     var teamLabels: [LabelEntity] { labels }
     var assignedLabelIds: Set<String> { labelIds }
     var pickerBoards: [BoardEntity] { boards }
-    var pickedBoardId: String { boardId }
+    var pickedBoardId: String { boardId ?? "" }
 
     func pickStatus(_ status: ResolvedIssueStatus) {
         self.status = status

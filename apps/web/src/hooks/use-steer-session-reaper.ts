@@ -25,8 +25,7 @@ export function useSteerSessionReaper(
             .from({ sessions: sessionCollection })
             .where(({ sessions }) => eq(sessions.userId, currentUserId))
             .select(({ sessions }) => ({ id: sessions.id, status: sessions.status, teamId: sessions.teamId }))
-        : undefined,
-    [teamId, currentUserId]
+        : undefined
   )
   const { data: teams } = useLiveQuery((query) => query.from({ teams: teamCollection }).select(({ teams }) => ({ id: teams.id })))
   const data = useMemo(() => {

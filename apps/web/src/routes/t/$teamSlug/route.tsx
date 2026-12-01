@@ -4,7 +4,7 @@ import { TRPCClientError } from "@trpc/client"
 import { fetchSessionOnce } from "@/lib/auth/client"
 import { trpc } from "@/lib/trpc-client"
 import { teamCollection } from "@/lib/collections"
-import { fastTeamGate, rememberTeamMembership } from "@/lib/team-route-gate"
+import { fastTeamGate, forgetTeamMembership, rememberTeamMembership } from "@/lib/team-route-gate"
 
 /** The members-only `teams` shape holds this slug (synced rows only). */
 function teamIsSynced(slug: string): boolean {
@@ -14,17 +14,43 @@ function teamIsSynced(slug: string): boolean {
   return false
 }
 
+function safeDecode(segment: string): string {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return segment
+  }
+}
+
 export const Route = createFileRoute(`/t/$teamSlug`)({
   beforeLoad: async ({ params, location }) => {
     const slug = params.teamSlug
     // #PERF-7: a team this user's membership was confirmed for (and still
     // synced) passes without the two round trips (`lib/team-route-gate.ts`).
     if (slug !== `default` && typeof window !== `undefined`) {
-      const fast = fastTeamGate(slug, teamIsSynced, () => {
-        if (!window.location.pathname.startsWith(`/t/`)) return
-        const back = `${window.location.pathname}${window.location.search}`
-        window.location.assign(`/auth/login?redirect=${encodeURIComponent(back)}`)
-      })
+      const fast = fastTeamGate(
+        slug,
+        teamIsSynced,
+        () => {
+          if (!window.location.pathname.startsWith(`/t/`)) return
+          const back = `${window.location.pathname}${window.location.search}`
+          window.location.assign(`/auth/login?redirect=${encodeURIComponent(back)}`)
+        },
+        // #EXP-2245: a cold pass on the last page life's word. The server
+        // says whether this person is still a member; if not, the full gate
+        // below runs on a reload (its recovery, its toast). An unreachable
+        // server changes nothing: the page reads what is on disk.
+        (userId) => {
+          void trpc.teams.getBySlug
+            .query({ slug })
+            .then(() => rememberTeamMembership(userId, slug))
+            .catch((error) => {
+              if (!(error instanceof TRPCClientError) || error.data?.code !== `NOT_FOUND`) return
+              forgetTeamMembership(userId, slug)
+              if (window.location.pathname.startsWith(`/t/${slug}`)) window.location.reload()
+            })
+        }
+      )
       if (fast) return { session: fast.session, user: fast.user }
     }
     const sessionData = await fetchSessionOnce()
@@ -75,6 +101,20 @@ export const Route = createFileRoute(`/t/$teamSlug`)({
         throw redirect({
           to: `/auth/login`,
           search: { redirect: location.href },
+        })
+      }
+      // #EXP-2270: an issue that moved here from a team this person is not in
+      // opens where it is now (issue-move.json OLD LINKS).
+      const ref = /^\/t\/[^/]+\/(?:boards\/[^/]+\/)?issues\/([^/]+)\/?$/.exec(location.pathname)
+      const moved = ref
+        ? await trpc.issues.resolveLink
+            .query({ teamSlug: slug, identifier: safeDecode(ref[1]) })
+            .catch(() => null)
+        : null
+      if (moved) {
+        throw redirect({
+          href: `/t/${moved.teamSlug}/boards/${moved.boardSlug}/issues/${moved.identifier}${location.searchStr}`,
+          replace: true,
         })
       }
       // Signed in but not a member (e.g. a link from another account,

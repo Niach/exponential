@@ -108,8 +108,7 @@ export function useVoiceCallAvailability(agentDevice: string | null, language?: 
     (query) =>
       userId === null
         ? undefined
-        : query.from({ d: deviceCollection }).where(({ d }) => eq(d.userId, userId)),
-    [userId]
+        : query.from({ d: deviceCollection }).where(({ d }) => eq(d.userId, userId))
   )
   const now = useNow(15_000)
   return useMemo(() => {

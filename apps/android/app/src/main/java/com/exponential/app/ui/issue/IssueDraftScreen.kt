@@ -1,6 +1,23 @@
 package com.exponential.app.ui.issue
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontFamily
+import com.exponential.app.domain.ScopePicker
+import com.exponential.app.domain.ShareTargets
+import com.exponential.app.ui.components.BoardIcon
+import com.exponential.app.ui.components.GlassPillDefaults
+import com.exponential.app.ui.components.GlassSubmitButton
+import com.exponential.app.ui.scope.ScopePickerSheet
+import com.exponential.app.ui.scope.ScopePill
+import com.exponential.app.ui.share.ShareDestination
+import com.exponential.app.ui.share.SharePreviewLine
+import com.exponential.app.ui.theme.TextEmphasis
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -60,7 +77,6 @@ import com.exponential.app.ui.components.detailHazeSource
 import com.exponential.app.ui.components.issuePriorityPickerOptions
 import com.exponential.app.ui.components.pickedPriority
 import com.exponential.app.ui.components.picker.AssigneePicker
-import com.exponential.app.ui.components.picker.BoardPicker
 import com.exponential.app.ui.components.picker.PriorityPicker
 import com.exponential.app.ui.components.picker.StatusPicker
 import com.exponential.app.ui.components.toPickerMember
@@ -76,9 +92,7 @@ import com.exponential.app.ui.markdown.MarkdownEditor
 import com.exponential.app.ui.markdown.MentionMember
 import com.exponential.app.ui.markdown.MentionResolver
 import com.exponential.app.ui.markdown.ProvideMarkdownToolbar
-import com.exponential.app.ui.share.ShareBoardPickerSheet
 import com.exponential.app.ui.share.SharePrefill
-import com.exponential.app.ui.share.TeamBoards
 import com.exponential.app.ui.work.LocalTitleCollapse
 import com.exponential.app.ui.work.TitleCollapseState
 import com.exponential.app.ui.work.WorkTopBar
@@ -107,9 +121,7 @@ fun IssueDraftScreen(
     shareMode: Boolean = false,
     sharePrefill: SharePrefill? = null,
     onSharePrefillConsumed: () -> Unit = {},
-    shareGroups: List<TeamBoards> = emptyList(),
-    shareRecentBoardId: String? = null,
-    shareGroupsLoading: Boolean = false,
+    shareImages: List<android.net.Uri> = emptyList(),
     viewModel: IssueDraftViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -121,7 +133,11 @@ fun IssueDraftScreen(
     val assignableAgents by viewModel.assignableAgents.collectAsStateWithLifecycle()
     val soloMemberId by viewModel.soloMemberId.collectAsStateWithLifecycle()
     val board by viewModel.board.collectAsStateWithLifecycle()
-    val pickerBoards by viewModel.pickerBoards.collectAsStateWithLifecycle()
+    val scopeSource by viewModel.scopeSource.collectAsStateWithLifecycle()
+    val scopeRecents by viewModel.scopeRecents.collectAsStateWithLifecycle()
+    val scopeDefault by viewModel.scopeDefault.collectAsStateWithLifecycle()
+    val scopeFlash by viewModel.scopeFlash.collectAsStateWithLifecycle()
+    val nextIdentifier by viewModel.nextIdentifier.collectAsStateWithLifecycle()
     val parentIssue by viewModel.parentIssue.collectAsStateWithLifecycle()
     val busyIds by viewModel.busyIds.collectAsStateWithLifecycle()
     val issueRefCandidates by viewModel.issueRefCandidates.collectAsStateWithLifecycle()
@@ -131,14 +147,6 @@ fun IssueDraftScreen(
     val toaster = LocalToaster.current
     var sheet by remember { mutableStateOf<DraftSheet?>(null) }
 
-    // Share mode: the picked team's last-used board, else its first
-    // (share-targets.json `shareIssueBoards`); a board off the team re-points.
-    LaunchedEffect(shareGroups, shareRecentBoardId) {
-        if (!shareMode) return@LaunchedEffect
-        val ids = shareGroups.flatMap { g -> g.boards.map { it.id } }
-        if (state.boardId != null && state.boardId in ids) return@LaunchedEffect
-        (shareRecentBoardId?.takeIf { it in ids } ?: ids.firstOrNull())?.let(viewModel::setBoard)
-    }
     LaunchedEffect(sharePrefill) {
         if (shareMode && sharePrefill != null) viewModel.applySharePrefill(sharePrefill)
     }
@@ -161,7 +169,7 @@ fun IssueDraftScreen(
         state.attachments.size + state.heldFiles.size + state.pendingUploads.size,
         attachmentsKnown = state.attachmentsKnown,
     )
-    val leaveChoices = IssueDraftPage.leaveChoices(canKeep = !viewModel.deferUploads)
+    val leaveChoices = IssueDraftPage.leaveChoices(canKeep = !viewModel.deferUploads && state.boardId != null)
     // EXP-1272: a reopened draft never asks, it keeps (only where the mode
     // offers Keep: share and parent mode write no row, so never reopen one).
     // EXP-1635 (share-targets.json): an untouched share prefill is still the
@@ -284,10 +292,18 @@ fun IssueDraftScreen(
         if (shareMode && sharePrefill != null) onSharePrefillConsumed()
     }
 
-    val issueRefHandler = remember(issueRefCandidates) {
+    val issueRefMenu by viewModel.issueRefMenu.collectAsStateWithLifecycle()
+    val issueRefHandler = remember(issueRefCandidates, issueRefMenu) {
         // Nowhere to navigate from an unsent issue: a chip tap falls through
         // to the caret (EXP-423).
-        IssueRefHandler(issueRefCandidates, canOpen = false, searchServer = viewModel::searchIssueRefs) { }
+        IssueRefHandler(
+            issueRefCandidates,
+            canOpen = false,
+            searchServer = viewModel::searchIssueRefs,
+            // #EXP-2278: the `#` sheet lists every member team's issues.
+            menu = issueRefMenu,
+            searchMenuServer = viewModel::searchIssueRefMenu,
+        ) { }
     }
     val mentionMembers = remember(teamUsers) { com.exponential.app.ui.markdown.mentionMembers(teamUsers) }
     val mentionResolver = remember(mentionMembers) { MentionResolver(mentionMembers) }
@@ -301,12 +317,10 @@ fun IssueDraftScreen(
         runCatching { titleFocus.requestFocus() }
     }
 
-    val boardLabel: String? = when {
-        shareMode -> shareGroups.flatMap { it.boards }.firstOrNull { it.id == state.boardId }?.name
-            ?: if (shareGroupsLoading) "…" else "Choose board"
-        pickerBoards.size > 1 -> board?.name
-        else -> null
-    }
+    val scopeValue = ScopePicker.Value(teamId = board?.teamId, boardId = board?.id)
+    val scopeLabel = ScopePicker.pillLabel(scopeSource.world, ScopePicker.Mode.TEAM_BOARD, scopeValue)
+    // #EXP-2249: the submit names the board it files on.
+    val submitLabel = board?.let { ShareTargets.issueSubmit(it.prefix) } ?: IssueDraftPage.CREATE
 
     ProvideMarkdownToolbar {
         CompositionLocalProvider(
@@ -327,14 +341,15 @@ fun IssueDraftScreen(
                         verb = null,
                         verbEnabled = false,
                         onVerb = {},
-                        action = {
+                        // A share's submit is the page's own, full width.
+                        action = if (shareMode) null else { {
                             // EXP-1554: web-mobile's / iOS's filled Create pill
                             // at the control rung; with no title yet it stays the
                             // SAME primary capsule at half opacity (web
                             // `disabled:opacity-50`), never the dimmed glass,
                             // which read as stray text in the bar.
                             GlassPill(
-                                IssueDraftPage.CREATE,
+                                submitLabel,
                                 onClick = if (canCreate) ::create else null,
                                 mode = PillMode.Action,
                                 primary = true,
@@ -344,11 +359,27 @@ fun IssueDraftScreen(
                                     .alpha(if (canCreate || state.creating) 1f else 0.5f)
                                     .testTag("create-issue-submit"),
                             )
-                        },
+                        } },
                         // EXP-1247: Back + Create only; discarding is the leave prompt's answer.
                         menu = null,
                         tabs = null,
                     )
+                },
+                bottomBar = {
+                    if (shareMode) {
+                        GlassSubmitButton(
+                            label = submitLabel,
+                            onClick = ::create,
+                            enabled = canCreate,
+                            loading = state.creating,
+                            modifier = Modifier
+                                .navigationBarsPadding()
+                                .imePadding()
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                                .testTag("create-issue-submit"),
+                        )
+                    }
                 },
             ) { padding ->
                 val focusManager = LocalFocusManager.current
@@ -359,7 +390,10 @@ fun IssueDraftScreen(
                         .padding(
                             start = padding.calculateStartPadding(layoutDirection),
                             end = padding.calculateEndPadding(layoutDirection),
+                            // A share's submit bar keeps its room (keyboard included).
+                            bottom = if (shareMode) padding.calculateBottomPadding() else 0.dp,
                         )
+                        .then(if (shareMode) Modifier.consumeWindowInsets(padding) else Modifier)
                         .fillMaxSize()
                         // Tap-outside keyboard dismissal (EXP-246).
                         .pointerInput(Unit) {
@@ -378,6 +412,44 @@ fun IssueDraftScreen(
                             .padding(horizontal = 20.dp, vertical = 8.dp)
                             .fillMaxWidth(),
                     ) {
+                        // #EXP-2249: where the issue goes, first. A share says it
+                        // as the "Create in" group, the page as the pill.
+                        if (shareMode) {
+                            ShareDestination(
+                                source = scopeSource,
+                                value = scopeValue,
+                                recents = scopeRecents,
+                                resolved = scopeDefault,
+                                onOpen = { sheet = DraftSheet.Board },
+                                onPick = viewModel::pickBoard,
+                            )
+                            ShareTargets.previewLabel(shareImages.size)?.let { SharePreviewLine(shareImages, it) }
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            ) {
+                                ScopePill(
+                                    scopeLabel,
+                                    onClick = { sheet = DraftSheet.Board },
+                                    leading = board?.let { b -> { BoardIcon(b, size = GlassPillDefaults.SmGlyphSize) } },
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    flash = scopeFlash,
+                                )
+                                nextIdentifier?.let { next ->
+                                    Text(
+                                        next,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+                                        maxLines = 1,
+                                        modifier = Modifier.testTag("issue-next-identifier"),
+                                    )
+                                }
+                            }
+                        }
+
                         // Parent mode: "Sub-issue of [chip]" above the title.
                         parentIssue?.let { parent ->
                             Spacer(Modifier.height(8.dp))
@@ -433,9 +505,6 @@ fun IssueDraftScreen(
                             onOpenEstimate = {},
                             onOpenLabels = { sheet = DraftSheet.Labels },
                             onOpenProperties = null,
-                            board = boardLabel,
-                            onOpenBoard = { sheet = DraftSheet.Board },
-                            boardEntity = if (shareMode) null else board,
                         )
 
                         Spacer(Modifier.height(16.dp))
@@ -485,7 +554,7 @@ fun IssueDraftScreen(
                             modifier = Modifier.padding(top = 20.dp),
                         )
 
-                        Spacer(Modifier.height(BottomBarInset + padding.calculateBottomPadding()))
+                        Spacer(Modifier.height(if (shareMode) 12.dp else BottomBarInset + padding.calculateBottomPadding()))
                     }
                 }
             }
@@ -604,23 +673,16 @@ fun IssueDraftScreen(
             },
             onDismiss = { sheet = null },
         )
-        DraftSheet.Board -> if (shareMode) {
-            ShareBoardPickerSheet(
-                groups = shareGroups,
-                selectedBoardId = state.boardId,
-                onSelect = viewModel::setBoard,
-                onDismiss = { sheet = null },
-            )
-        } else {
-            // Picks directly: nothing exists yet, so no move confirm.
-            BoardPicker(
-                boards = pickerBoards,
-                value = state.boardId,
-                onChange = viewModel::setBoard,
-                open = true,
-                onOpenChange = { open -> if (!open) sheet = null },
-            )
-        }
+        // Picks directly: nothing exists yet, so no move confirm.
+        DraftSheet.Board -> ScopePickerSheet(
+            source = scopeSource,
+            mode = ScopePicker.Mode.TEAM_BOARD,
+            value = scopeValue,
+            onPick = { option -> option.board?.let(viewModel::pickBoard) },
+            onDismiss = { sheet = null },
+            recents = scopeRecents,
+            resolved = scopeDefault,
+        )
         null -> Unit
     }
 }

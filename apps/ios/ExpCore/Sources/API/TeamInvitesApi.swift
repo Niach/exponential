@@ -3,11 +3,7 @@ import Foundation
 // Invite LINKS, both directions (EXP-725): the app mints one (`create` →
 // the raw token, wrapped into `<instance>/invite/<token>` by
 // `WebLinks.invite`) and accepts one. Link-only on purpose — emailed invites
-// stay a web surface, and the mint is shown ONLY while the team has free
-// seats: at the cap the control is REMOVED rather than explained, so no
-// seat/billing copy can reach an App Store build (3.1.1). The server is still
-// the authority: a mint over the cap throws PRECONDITION_FAILED
-// (`Error.isPlanLimitError`).
+// stay a web surface. Members are unlimited (EXP-2259).
 
 public struct AcceptInviteInput: Encodable, Sendable {
     public let token: String

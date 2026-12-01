@@ -837,20 +837,43 @@ impl LocalExecutor {
         Ok(json!({"id": id, "txid": self.txid()}))
     }
 
+    /// #EXP-2255 (issue-move.json, the same-team half): renumber on the
+    /// target board and re-point every child row's board_id, as the server's
+    /// move does; the issue's own board is refused.
     fn issues_move(&self, input: Row) -> Out {
         let id = need(&input, "id")?;
         let board_id = need(&input, "boardId")?;
         let board = self.row_or("boards", board_id, "Board")?;
-        let mut row = self.row_or("issues", id, "Issue")?;
-        if text(&row, "board_id") != Some(board_id) {
-            let number = parity::next_issue_number(&self.board_numbers(board_id)?);
-            row.insert("board_id".into(), json!(board_id));
-            row.insert("number".into(), json!(number));
-            row.insert("identifier".into(), json!(parity::issue_identifier(text(&board, "prefix").unwrap_or("X"), number)));
-            row.insert("updated_at".into(), json!(time::now()));
-            self.write("issues", row.clone())?;
+        if text(&board, "team_id").is_some_and(|team| team != self.team_id) {
+            return Err(bad(parity::issue_move_refusal_words("notMember")));
         }
-        Ok(json!({"issue": Self::issue_out(&row), "txid": self.txid(), "boardSlug": board["slug"]}))
+        let mut row = self.row_or("issues", id, "Issue")?;
+        let number = parity::next_issue_number(&self.board_numbers(board_id)?);
+        let (refusal, identifier) = parity::issue_move_same_team(text(&row, "board_id").unwrap_or_default(), board_id, text(&board, "prefix").unwrap_or("X"), number);
+        if let Some(key) = refusal {
+            return Err(bad(parity::issue_move_refusal_words(key)));
+        }
+        row.insert("board_id".into(), json!(board_id));
+        row.insert("number".into(), json!(number));
+        row.insert("identifier".into(), json!(identifier));
+        row.insert("updated_at".into(), json!(time::now()));
+        self.write("issues", row.clone())?;
+        for table in TRASH_CHILDREN {
+            // Relation rows ride their SOURCE issue's board (EXP-736).
+            let children = if table == "issue_relations" { self.rows_where(table, "issue_id", id)? } else { self.children_of(table, id)? };
+            let moved: Vec<Row> = children
+                .into_iter()
+                .filter(|child| child.contains_key("board_id") && text(child, "board_id") != Some(board_id))
+                .map(|mut child| {
+                    child.insert("board_id".into(), json!(board_id));
+                    child
+                })
+                .collect();
+            if !moved.is_empty() {
+                self.write_many(table, moved)?;
+            }
+        }
+        Ok(json!({"issue": Self::issue_out(&row), "txid": self.txid(), "boardSlug": board["slug"], "teamId": self.team_id}))
     }
 
     fn issues_get(&self, input: Row) -> Out {

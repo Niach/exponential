@@ -14,10 +14,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 //    in-tx — guarded by an IS NULL predicate so an existing timestamp is
 //    never overwritten — on BOTH the fresh-join and alreadyMember paths.
 //
-// 3. REV2-71: `accept` runs the seat gate in-tx on the fresh-join path only,
-//    after the invite-validity checks, the alreadyMember no-op and the
-//    single-use claim.
-//
 // The router runs against ctx.db, so a fake db is enough: `select()` shifts
 // rows off a FIFO queue, `insert()`/`update()` record their target table +
 // values and serve `.returning()` from their own queues, `execute()` fakes
@@ -143,11 +139,6 @@ vi.mock(`@/lib/team-membership`, () => ({
   assertTeamMember: vi.fn(async () => ({ role: `owner` })),
 }))
 
-const assertCanInviteMember = vi.fn(async (_teamId: string) => {})
-vi.mock(`@/lib/billing`, () => ({
-  assertCanInviteMember: (...args: unknown[]) =>
-    assertCanInviteMember(...(args as [string])),
-}))
 
 const sendTeamInviteEmail = vi.fn(async () => ({ delivered: true }))
 vi.mock(`@/lib/email`, () => ({
@@ -252,8 +243,6 @@ beforeEach(() => {
   fakeDb.execute.mockClear()
   sendTeamInviteEmail.mockClear()
   sendTeamInviteEmail.mockResolvedValue({ delivered: true })
-  assertCanInviteMember.mockClear()
-  assertCanInviteMember.mockResolvedValue(undefined)
   createPlaceholderMember.mockClear()
   claimPlaceholder.mockClear()
   deletePlaceholderIfOrphaned.mockClear()
@@ -303,8 +292,7 @@ describe(`teamInvites.create — invite by email (EXP-188)`, () => {
     })
 
     // EXP-630: the address is free, so the person joins at once as a
-    // placeholder member (seat gate first) and the invite is bound to it.
-    expect(assertCanInviteMember).toHaveBeenCalledWith(WS)
+    // placeholder member and the invite is bound to it.
     expect(createPlaceholderMember).toHaveBeenCalledWith(
       fakeDb,
       expect.objectContaining({
@@ -416,7 +404,6 @@ describe(`teamInvites.create — placeholder members (EXP-630)`, () => {
     const result = await caller().create({ teamId: WS, email: `real@example.com` })
 
     expect(createPlaceholderMember).not.toHaveBeenCalled()
-    expect(assertCanInviteMember).toHaveBeenCalledWith(WS)
     expect(result.memberUserId).toBeNull()
     expect(inserts[0]!.values.placeholderUserId).toBeNull()
   })
@@ -463,7 +450,6 @@ describe(`teamInvites.create — placeholder members (EXP-630)`, () => {
 
     expect(createPlaceholderMember).not.toHaveBeenCalled()
     // No seat is taken — the placeholder holds one already.
-    expect(assertCanInviteMember).not.toHaveBeenCalled()
     expect(result.memberUserId).toBe(`ph-old`)
     // The superseded links are DELETED (one live row per placeholder — an
     // expired row would sit in older clients' pending lists forever), the
@@ -487,8 +473,6 @@ describe(`teamInvites.create — placeholder members (EXP-630)`, () => {
     selectQueue.push([{ name: `Acme` }])
 
     const result = await caller().create({ teamId: WS, email: `x@example.com`, role: `owner` })
-
-    expect(assertCanInviteMember).toHaveBeenCalledWith(WS)
     expect(createPlaceholderMember).not.toHaveBeenCalled()
     // A typed address proves nothing: no membership row, an unbound invite.
     expect(inserts.map((row) => row.table)).not.toContain(teamMembers)
@@ -518,8 +502,7 @@ describe(`teamInvites.create — placeholder members (EXP-630)`, () => {
       `ph-gone`
     )
     expect(createPlaceholderMember).not.toHaveBeenCalled()
-    // Bound, not seated: the accept takes the seat, so the send is gated.
-    expect(assertCanInviteMember).toHaveBeenCalledWith(WS)
+    // Bound, not seated: the accept adds the membership.
     expect(inserts.map((row) => row.table)).not.toContain(teamMembers)
     expect(inserts[0]!.table).toBe(teamInvites)
     expect(inserts[0]!.values.placeholderUserId).toBe(`ph-gone`)
@@ -572,8 +555,6 @@ describe(`teamInvites.create — placeholder members (EXP-630)`, () => {
     selectQueue.push([{ id: `ph-1`, email: `wrong@example.com`, placeholderAt: new Date() }])
     selectQueue.push([])
     selectQueue.push([])
-    // EXP-1076: a live sent link — the resend is not seat-gated.
-    selectQueue.push([{ id: `live-invite` }])
     selectQueue.push([{ name: `Acme` }])
 
     const result = await caller().create({
@@ -655,8 +636,6 @@ describe(`teamInvites.create — placeholder members (EXP-630)`, () => {
     selectQueue.push([{ name: `Acme` }])
 
     const result = await caller().create({ teamId: WS, email: `new@example.com` })
-
-    expect(assertCanInviteMember).toHaveBeenCalledWith(WS)
     expect(createPlaceholderMember).not.toHaveBeenCalled()
     expect(result.memberUserId).toBeNull()
     expect(inserts[0]!.values.placeholderUserId).toBeNull()
@@ -704,14 +683,13 @@ describe(`teamInvites.create — sending the link (EXP-1076)`, () => {
     expect(inserts[0]!.values.sentAt).toBeInstanceOf(Date)
   })
 
-  it(`seat-gates the FIRST send to an imported, never-invited member`, async () => {
-    // The import seated them without inviting anybody (sent_at NULL, the row
-    // already lapsed) — asking them to join takes a seat for the first time.
+  it(`sends the FIRST invite to an imported, never-invited member`, async () => {
+    // The import added them without inviting anybody (sent_at NULL, the row
+    // already lapsed); members are unlimited since #EXP-2251.
     insertReturningQueue.push([{ id: INVITE_ID, teamId: WS }])
     selectQueue.push([
       { id: `ph-1`, email: `import@example.com`, placeholderAt: new Date() },
     ])
-    selectQueue.push([]) // no live sent link
     selectQueue.push([{ name: `Acme` }])
 
     await caller().create({
@@ -719,62 +697,11 @@ describe(`teamInvites.create — sending the link (EXP-1076)`, () => {
       placeholderUserId: `ph-1`,
       email: `import@example.com`,
     })
-
-    expect(assertCanInviteMember).toHaveBeenCalledWith(WS)
     // The gate is read BEFORE the supersede delete — that would erase the
     // very evidence (the live sent row) it decides on.
     expect(inserts[0]!.values.sentAt).toBeInstanceOf(Date)
   })
 
-  it(`refuses that first send on a full team`, async () => {
-    assertCanInviteMember.mockRejectedValueOnce(new Error(`No seats left`))
-    selectQueue.push([
-      { id: `ph-1`, email: `import@example.com`, placeholderAt: new Date() },
-    ])
-    selectQueue.push([]) // no live sent link
-
-    await expect(
-      caller().create({
-        teamId: WS,
-        placeholderUserId: `ph-1`,
-        email: `import@example.com`,
-      })
-    ).rejects.toThrow(/No seats left/)
-    expect(inserts).toHaveLength(0)
-    expect(deletes).toHaveLength(0)
-    expect(updates.filter((row) => row.table === users)).toHaveLength(0)
-  })
-
-  it(`never gates a resend of a link that is still live`, async () => {
-    insertReturningQueue.push([{ id: INVITE_ID, teamId: WS }])
-    selectQueue.push([
-      { id: `ph-1`, email: `same@example.com`, placeholderAt: new Date() },
-    ])
-    selectQueue.push([{ id: `live-invite` }])
-    selectQueue.push([{ name: `Acme` }])
-
-    await caller().create({
-      teamId: WS,
-      placeholderUserId: `ph-1`,
-      email: `same@example.com`,
-    })
-
-    expect(assertCanInviteMember).not.toHaveBeenCalled()
-  })
-
-  it(`gates a resend once the previous link has expired`, async () => {
-    // hasLiveSentInvite filters on expires_at > now, so a lapsed link reads
-    // as no link at all: the seat is charged again.
-    insertReturningQueue.push([{ id: INVITE_ID, teamId: WS }])
-    selectQueue.push([{ id: `ph-old`, placeholderAt: new Date() }])
-    selectQueue.push([{ id: `member-row` }])
-    selectQueue.push([]) // the expired row does not match
-    selectQueue.push([{ name: `Acme` }])
-
-    await caller().create({ teamId: WS, email: `old@example.com` })
-
-    expect(assertCanInviteMember).toHaveBeenCalledWith(WS)
-  })
 })
 
 describe(`teamInvites.accept — placeholder invites (EXP-630)`, () => {
@@ -803,7 +730,6 @@ describe(`teamInvites.accept — placeholder invites (EXP-630)`, () => {
     expect(inserts.map((row) => row.table)).toEqual([conversionEvents])
     expect(updates).toHaveLength(1)
     expectOnboardingStamp(updates[0]!)
-    expect(assertCanInviteMember).not.toHaveBeenCalled()
   })
 
   it(`does not report a used or expired invite to the placeholder it belongs to (the session hook consumed it)`, async () => {
@@ -835,7 +761,6 @@ describe(`teamInvites.accept — placeholder invites (EXP-630)`, () => {
 
     expect(result).toMatchObject({ alreadyMember: false, txId: 42 })
     expect(claimPlaceholder).toHaveBeenCalled()
-    expect(assertCanInviteMember).toHaveBeenCalledWith(WS)
     expect(inserts[0]!.table).toBe(teamMembers)
     expect(inserts[0]!.values).toMatchObject({ teamId: WS, userId: `user-a` })
   })
@@ -870,7 +795,6 @@ describe(`teamInvites.accept — placeholder invites (EXP-630)`, () => {
     const result = await caller().accept({ token: `tok` })
 
     expect(result).toMatchObject({ alreadyMember: false, txId: 42 })
-    expect(assertCanInviteMember).toHaveBeenCalledWith(WS)
     expect(inserts[0]!.table).toBe(teamMembers)
     expect(inserts[0]!.values).toMatchObject({ teamId: WS, userId: `user-a`, role: `member` })
   })
@@ -894,7 +818,6 @@ describe(`teamInvites.accept — placeholder invites (EXP-630)`, () => {
       userEmail: `a@example.com`,
       role: `owner`,
     })
-    expect(assertCanInviteMember).not.toHaveBeenCalled()
     expect(inserts.map((row) => row.table)).toEqual([conversionEvents])
   })
 
@@ -906,8 +829,6 @@ describe(`teamInvites.accept — placeholder invites (EXP-630)`, () => {
     updateReturningQueue.push([{ id: INVITE_ID }])
 
     await caller().accept({ token: `tok` })
-
-    expect(assertCanInviteMember).toHaveBeenCalledWith(WS)
     expect(mergePlaceholderIntoUser).toHaveBeenCalled()
   })
 
@@ -1044,54 +965,6 @@ describe(`teamInvites.accept — onboarding stamp (EXP-188)`, () => {
 // lock existing members out (a re-clicked invite link, a second device, the
 // native join-team flows), and a used/expired invite must surface its own
 // error rather than a plan-limit one.
-describe(`teamInvites.accept — seat gate ordering (REV2-71)`, () => {
-  const validInvite = {
-    id: INVITE_ID,
-    teamId: WS,
-    role: `member`,
-    acceptedAt: null,
-    expiresAt: new Date(Date.now() + 60_000),
-  }
-
-  it(`returns the alreadyMember no-op in a team that is at its seat cap`, async () => {
-    assertCanInviteMember.mockRejectedValue(new Error(`up to 3 seats.`))
-    selectQueue.push([validInvite])
-    selectQueue.push([{ teamId: WS, userId: `user-a` }])
-    selectQueue.push([{ id: WS, name: `Acme` }])
-
-    const result = await caller().accept({ token: `tok` })
-
-    expect(result).toMatchObject({ alreadyMember: true })
-    expect(assertCanInviteMember).not.toHaveBeenCalled()
-  })
-
-  it(`reports a used invite as used, not as a plan limit`, async () => {
-    assertCanInviteMember.mockRejectedValue(new Error(`up to 3 seats.`))
-    selectQueue.push([{ ...validInvite, acceptedAt: new Date() }])
-
-    await expect(caller().accept({ token: `tok` })).rejects.toThrow(
-      /already been used/
-    )
-    expect(assertCanInviteMember).not.toHaveBeenCalled()
-  })
-
-  it(`still blocks a fresh join past the seat cap`, async () => {
-    assertCanInviteMember.mockRejectedValue(new Error(`up to 3 seats.`))
-    selectQueue.push([validInvite])
-    selectQueue.push([])
-    selectQueue.push([{ id: WS, name: `Acme` }])
-    updateReturningQueue.push([{ id: INVITE_ID }])
-
-    await expect(caller().accept({ token: `tok` })).rejects.toThrow(
-      /up to 3 seats/
-    )
-    expect(assertCanInviteMember).toHaveBeenCalledWith(WS)
-    // The membership insert never runs (and the claim update rolls back with
-    // the transaction on a real db).
-    expect(inserts).toHaveLength(0)
-  })
-})
-
 // EXP-557: instance admins get NO bypass — invite management is owner-only
 // and the router no longer consults users.is_admin at all.
 describe(`instance-admin bypass removal (EXP-557)`, () => {

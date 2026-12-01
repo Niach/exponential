@@ -55,8 +55,7 @@ export function AppSettingsTab({
   // VAPP-122: the app's records (the synced shape) against the team's quota
   // (null = unlimited: self-hosted, or the plan still loading).
   const { data: records } = useLiveQuery(
-    (query) => (app ? query.from({ r: appRecordCollection }).where(({ r }) => eq(r.appId, app.id)) : undefined),
-    [app.id]
+    (query) => (app ? query.from({ r: appRecordCollection }).where(({ r }) => eq(r.appId, app.id)) : undefined)
   )
   const [recordsMax, setRecordsMax] = useState<number | null>(null)
   // VAPP-120: the typed actions the RUNNING package declares (eApps V1: the

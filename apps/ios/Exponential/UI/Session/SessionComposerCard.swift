@@ -215,12 +215,18 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(fieldIdentifier ?? "session-composer-field")
         } strip: {
-            // #EXP-1715: the Assistant's picked teams (a subset only).
-            if let teams = controls?.teams {
-                TeamsPickChips(binding: teams, disabled: draft.steerSending)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 8)
-                    .padding(.bottom, 4)
+            // #EXP-2263: THE scope pill (the flat card's one row is the
+            // field's, so the pill leads the strip), then the picked teams'
+            // chips (#EXP-1715, a subset of more than one only).
+            if let teams = controls?.teams, teams.teams.count > 1 {
+                VStack(alignment: .leading, spacing: 6) {
+                    ComposerScopePill(binding: teams, disabled: draft.steerSending)
+                    TeamsPickChips(binding: teams, disabled: draft.steerSending)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
             }
             if draft.hasPendingAttachments {
                 PendingAttachmentStrip(
@@ -303,6 +309,8 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
                     Task { await draft.ingestFiles(urls) }
                 }
         }
+        // #EXP-2253: files dropped on the card attach like a Files pick.
+        .composerFileDrop { urls in await draft.ingestFiles(urls) }
     }
 
     /// THE "+" sheet (composer-menu.json, surface session | agent).
@@ -329,7 +337,6 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
                 controls.onPickPrompt(prompt)
                 attach.plusMenu = false
             },
-            teams: controls.teams,
             addFileEnabled: !draft.attachFull && !draft.steerSending,
             onPick: { row in
                 plusPick = row

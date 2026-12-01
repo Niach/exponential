@@ -87,6 +87,12 @@ struct CommentRepliesView: View {
     @State private var comments: [CommentEntity] = []
     @State private var events: [IssueEventEntity] = []
     @State private var users: [String: UserEntity] = [:]
+    /// #EXP-2270 (issue-move.json PEOPLE): the people this issue's moves name.
+    @State private var movedPeople: [String: UserEntity] = [:]
+    /// `users` plus them: the rows read it, pickers and mentions `users`.
+    private var people: [String: UserEntity] {
+        movedPeople.isEmpty ? users : movedPeople.merging(users) { _, synced in synced }
+    }
     /// #EXP-1383: every synced agent definition — agent actors (events,
     /// comments, the creation row) and agent assignees resolve against it.
     @State private var agents: [String: AgentDefinitionEntity] = [:]
@@ -149,7 +155,7 @@ struct CommentRepliesView: View {
 
     private func phrase(_ event: IssueEventEntity) -> String? {
         eventPhrase(
-            event, users: users, labels: labels, boards: boards, estimationType: estimationType, agents: agents
+            event, users: people, labels: labels, boards: boards, estimationType: estimationType, agents: agents
         )
     }
 
@@ -164,7 +170,7 @@ struct CommentRepliesView: View {
     /// The display name of an actor: the agent's name, else the member's.
     private func actorName(agentId: String?, userId: String?) -> String {
         if let agent = actor(agentId: agentId, userId: userId)?.agent { return agent.name }
-        return memberDisplayName(userId.flatMap { users[$0] }, id: userId)
+        return memberDisplayName(userId.flatMap { people[$0] }, id: userId)
     }
 
     /// EXP-900: the events this timeline draws. The fold runs over the FULL
@@ -324,7 +330,7 @@ struct CommentRepliesView: View {
             ? "Feedback widget"
             : source == DomainContract.issueSourceAgent
                 ? "Agent"
-                : memberDisplayName(actorId.flatMap { users[$0] }, id: actorId)
+                : memberDisplayName(actorId.flatMap { people[$0] }, id: actorId)
         let time = relativeDate(createdAt)
         // #VAPP-229 (via-app.json): an app's tool filed it = `· via <app>` on
         // the muted tail (a deleted app = none).
@@ -444,7 +450,7 @@ struct CommentRepliesView: View {
                 replies: nested.repliesByParent[comment.id] ?? [],
                 attachmentsByComment: attachmentsByComment,
                 issueId: issue.id,
-                users: users,
+                users: people,
                 agents: agents,
                 appNames: appNames,
                 reporterName: reporterName,
@@ -463,7 +469,7 @@ struct CommentRepliesView: View {
                 onReply: {
                     replyTarget = CommentReplyTarget(
                         parentId: comment.id,
-                        authorName: commentAuthorName(comment, users: users, agents: agents, reporterName: reporterName)
+                        authorName: commentAuthorName(comment, users: people, agents: agents, reporterName: reporterName)
                     )
                 }
             )
@@ -474,7 +480,7 @@ struct CommentRepliesView: View {
     /// or initials chip; a reporter's reply wears the initials of the name its
     /// card reads (SLOP-4), never a member's.
     private func commentAvatar(_ comment: CommentEntity, size: CGFloat) -> some View {
-        commentAvatarView(comment, users: users, agents: agents, reporterName: reporterName, reporterEmail: reporterEmail, size: size)
+        commentAvatarView(comment, users: people, agents: agents, reporterName: reporterName, reporterEmail: reporterEmail, size: size)
     }
 
     /// One comment's edit/delete callbacks — the same for a top-level card and
@@ -711,6 +717,7 @@ struct CommentRepliesView: View {
             do {
                 for try await rows in eventObs.values(in: pool) {
                     self.events = rows
+                    self.movedPeople = MovedIssue.peopleRows(rows)
                 }
             } catch {}
         })

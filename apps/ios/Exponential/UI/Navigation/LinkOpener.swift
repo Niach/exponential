@@ -312,6 +312,14 @@ enum LinkOpener {
         if linkTeam == nil, let pool {
             ownTeam = await ownChatTeam(of: link, accountId: accountId, pool: pool, deps: deps)
         }
+        // #EXP-2270: a moved issue opens where it is now, also under a team
+        // this account is not in.
+        if linkTeam == nil, ownTeam == nil, let pool, let moved = await movedIssue(link, teamId: nil, pool: pool) {
+            let outcome = AppLink.linkOpenOutcome(member: true, activeTeam: true, found: true, webOnly: false)
+            return Resolution(outcome: outcome, landing: LinkLanding(
+                accountId: accountId, destination: .push(.issue(accountId: accountId, id: moved), over: nil)
+            ))
+        }
         guard let pool, let teamId = linkTeam ?? ownTeam else {
             let outcome = AppLink.linkOpenOutcome(member: false, activeTeam: false, found: false, webOnly: false)
             return Resolution(outcome: outcome, landing: nil)
@@ -332,6 +340,17 @@ enum LinkOpener {
         return Resolution(outcome: outcome, landing: landing)
     }
 
+    private static func movedIssue(_ link: AppLink, teamId: String?, pool: DatabasePool) async -> String? {
+        switch link {
+        case let .issue(slug, _, identifier), let .issueRef(slug, identifier):
+            return await IssueRefLookup.resolveMoved(
+                identifier: identifier, teamSlug: slug, teamId: teamId, pool: pool
+            )
+        default:
+            return nil
+        }
+    }
+
     /// The kind → screen map, for a member of the link's team. A destination
     /// with `found: false` = a screen that says not found by itself (chat,
     /// plan page, agent page).
@@ -341,9 +360,11 @@ enum LinkOpener {
     ) async -> Target {
         switch link {
         case let .issue(_, _, identifier), let .issueRef(_, identifier):
-            guard let id = await IssueRefLookup.resolve(
+            var id = await IssueRefLookup.resolve(
                 identifier: identifier, teamSlug: teamSlug, db: deps.db, accountId: accountId
-            ) else { return Target(found: false, teamId: teamId) }
+            )
+            if id == nil { id = await movedIssue(link, teamId: teamId, pool: pool) }
+            guard let id else { return Target(found: false, teamId: teamId) }
             return Target(teamId: teamId, destination: .push(.issue(accountId: accountId, id: id), over: nil))
         case let .board(_, boardSlug):
             let id = await rowId(
@@ -355,6 +376,7 @@ enum LinkOpener {
             // EXP-1291: a root (or an id not synced here: the chat screen
             // resolves or says not found) opens its chat, a child its session.
             let row = await session(sessionId, pool: pool)
+            let landing = await sessionLanding(row, linkTeam: teamId, accountId: accountId, pool: pool, deps: deps)
             let route: AppRoute = if let card {
                 // `?card=`: its chat at that card (THE pending deep link).
                 AppRoute.chat(accountId: accountId, chatId: row.map { $0.rootId.isEmpty ? $0.id : $0.rootId } ?? sessionId, child: .card(card))
@@ -364,13 +386,14 @@ enum LinkOpener {
                 AppRoute.chat(accountId: accountId, chatId: sessionId, child: nil)
             }
             return Target(
-                found: row != nil, teamId: await landingTeam(row?.teamId, linkTeam: teamId, pool: pool),
+                found: landing != nil, teamId: landing ?? teamId,
                 destination: .push(route, over: nil)
             )
         case let .plan(_, sessionId, messageId):
             let row = await session(sessionId, pool: pool)
+            let landing = await sessionLanding(row, linkTeam: teamId, accountId: accountId, pool: pool, deps: deps)
             return Target(
-                found: row != nil, teamId: await landingTeam(row?.teamId, linkTeam: teamId, pool: pool),
+                found: landing != nil, teamId: landing ?? teamId,
                 destination: .push(await AppRoute.openingPlan(sessionId, messageId: messageId, accountId: accountId, deps: deps), over: nil)
             )
         case .chats:
@@ -406,7 +429,7 @@ enum LinkOpener {
             if section == "devices" {
                 return Target(teamId: teamId, destination: .tab(.devices))
             }
-            // A category with no phone page (billing, statuses…) is web-only.
+            // A category with no phone page (statuses…) is web-only.
             guard let page = TeamSettingsSection(rawValue: section) else {
                 return Target(webOnly: true, teamId: teamId)
             }
@@ -474,15 +497,19 @@ enum LinkOpener {
         }) ?? nil
     }
 
-    /// #EXP-1987: a session lands in its own team, unless that team is not
-    /// synced here (the Assistant's chat in the personal team): then the
-    /// link's team, never a switch into a team the viewer cannot see.
-    private static func landingTeam(_ rowTeam: String?, linkTeam: String, pool: DatabasePool) async -> String {
-        guard let rowTeam, !rowTeam.isEmpty, rowTeam != linkTeam else { return linkTeam }
-        let synced = (try? await pool.read { db in
-            try TeamEntity.fetchOne(db, key: rowTeam) != nil
-        }) ?? false
-        return synced ? rowTeam : linkTeam
+    /// #EXP-2282 (app-link.json `sessionTeamCases`): a session lands in its
+    /// own synced team; the viewer's own in a team not synced here (#EXP-1987:
+    /// the Assistant's chat in the personal team) in the link's team. Nil =
+    /// not found.
+    private static func sessionLanding(
+        _ row: SessionEntity?, linkTeam: String, accountId: String, pool: DatabasePool, deps: AppDependencies
+    ) async -> String? {
+        let me = deps.auth.accounts.first(where: { $0.id == accountId })?.userId
+        let synced = (try? await pool.read { db in try TeamEntity.fetchAll(db).map(\.id) }) ?? []
+        let rowTeam = row.flatMap { $0.teamId.isEmpty ? nil : $0.teamId }
+        return AppLink.sessionLinkTeam(
+            linkTeam: linkTeam, rowFound: row != nil, rowTeam: rowTeam, mine: me != nil && row?.userId == me, synced: synced
+        )
     }
 
     /// #EXP-2079 (the #EXP-1987 rule for a link with no synced team): the

@@ -1,5 +1,5 @@
 {
-  "id": "fb4a4629-ddfe-45d1-b8bc-f64c35c222ba",
+  "id": "91f1b2a7-3ff9-422a-91b4-cc5a3c88895f",
   "prevId": "30a8f7e9-b202-4fa7-a4a2-36e3adffa615",
   "version": "7",
   "dialect": "postgresql",
@@ -5473,12 +5473,6 @@
         },
         "doctor": {
           "name": "doctor",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "models": {
-          "name": "models",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
@@ -15666,6 +15660,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "storage_bonus_gb": {
+          "name": "storage_bonus_gb",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "pr_opened_status_id": {
           "name": "pr_opened_status_id",

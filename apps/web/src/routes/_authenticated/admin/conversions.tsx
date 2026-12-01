@@ -101,7 +101,6 @@ function AdminConversions() {
     `first_issue_created`,
     `invite_sent`,
   ])
-  const paidRows = dayRows(overview.eventsByDay, [`subscription_first_active`])
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4 md:p-6">
@@ -132,7 +131,7 @@ function AdminConversions() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         <StatCard
           label="Visitors"
           value={String(funnel.visitors)}
@@ -147,16 +146,6 @@ function AdminConversions() {
           label="Activated"
           value={String(funnel.activated)}
           hint={`created an issue or sent an invite${pct(funnel.activated, funnel.signups) ? ` · ${pct(funnel.activated, funnel.signups)} of signups` : ``}`}
-        />
-        <StatCard
-          label="Paid"
-          value={String(funnel.paid)}
-          hint={`first subscription activations${pct(funnel.paid, funnel.activated) ? ` · ${pct(funnel.paid, funnel.activated)} of activated` : ``}`}
-        />
-        <StatCard
-          label="Canceled"
-          value={String(funnel.canceled)}
-          hint="subscriptions ended"
         />
       </div>
 
@@ -184,12 +173,6 @@ function AdminConversions() {
           description="first_issue_created + invite_sent rows per day; the Activated card above counts distinct users, so the two need not agree."
         />
         <ChartCard
-          title={`Paid conversions (last ${days} days)`}
-          rows={paidRows}
-          days={days}
-          unit="subscription"
-        />
-        <ChartCard
           title={`Active users (last ${days} days)`}
           rows={returnRows}
           days={days}
@@ -205,17 +188,16 @@ function AdminConversions() {
           <ListEmpty>No signups yet</ListEmpty>
         ) : (
           <div className="rounded-md border">
-            <div className="hidden md:grid grid-cols-[1fr_1fr_1fr_90px_70px] items-center gap-3 border-b px-4 py-2 text-xs font-medium text-muted-foreground">
+            <div className="hidden md:grid grid-cols-[1fr_1fr_1fr_90px] items-center gap-3 border-b px-4 py-2 text-xs font-medium text-muted-foreground">
               <div>ref</div>
               <div>utm_source</div>
               <div>utm_medium</div>
               <div className="text-right">Signups</div>
-              <div className="text-right">Paid</div>
             </div>
             {overview.sources.map((source, i) => (
               <div
                 key={i}
-                className="grid grid-cols-2 md:grid-cols-[1fr_1fr_1fr_90px_70px] items-center gap-3 border-b px-4 py-2 text-sm last:border-b-0"
+                className="grid grid-cols-2 md:grid-cols-[1fr_1fr_1fr_90px] items-center gap-3 border-b px-4 py-2 text-sm last:border-b-0"
               >
                 <div className="truncate">
                   {source.ref ??
@@ -227,48 +209,6 @@ function AdminConversions() {
                 </div>
                 <div className="text-right tabular-nums">
                   {source.signups}
-                </div>
-                <div className="text-right tabular-nums">{source.paid}</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </AdminCard>
-
-      <AdminCard
-        title="Paid conversions"
-        description="First activation per subscription, newest first (max 50)."
-      >
-        {overview.paidConversions.length === 0 ? (
-          <ListEmpty>No paid conversions in this window</ListEmpty>
-        ) : (
-          <div className="rounded-md border">
-            <div className="hidden md:grid grid-cols-[150px_1fr_1fr_60px_1fr_90px] items-center gap-3 border-b px-4 py-2 text-xs font-medium text-muted-foreground">
-              <div>When</div>
-              <div>User</div>
-              <div>Team</div>
-              <div className="text-right">Seats</div>
-              <div>Source</div>
-              <div className="text-right">Days to pay</div>
-            </div>
-            {overview.paidConversions.map((row) => (
-              <div
-                key={row.id}
-                className="grid grid-cols-2 md:grid-cols-[150px_1fr_1fr_60px_1fr_90px] items-center gap-3 border-b px-4 py-2 text-sm last:border-b-0"
-              >
-                <div className="text-muted-foreground whitespace-nowrap">
-                  {formatDateTime(row.createdAt)}
-                </div>
-                <div className="truncate">{row.userEmail ?? `—`}</div>
-                <div className="truncate">{row.teamName ?? `—`}</div>
-                <div className="text-right tabular-nums">
-                  {row.seats ?? `—`}
-                </div>
-                <div className="truncate">
-                  {row.signupRef ?? row.signupUtmSource ?? `(direct)`}
-                </div>
-                <div className="text-right tabular-nums">
-                  {row.daysFromSignup ?? `—`}
                 </div>
               </div>
             ))}
@@ -355,7 +295,7 @@ interface Stage {
 }
 
 // The onboarding chain (EXP-725: team → board → invite → devices) plus the
-// two outcomes that matter: coming back and paying. Each stage is computed
+// outcome that matters: coming back. Each stage is computed
 // from state tables, so it does not depend on which steps emit events.
 const STAGES: Stage[] = [
   { key: `signups`, label: `Signed up`, detail: `accounts created in the window` },
@@ -366,7 +306,6 @@ const STAGES: Stage[] = [
   { key: `withInvite`, label: `Invited someone`, detail: `minted at least one team invite` },
   { key: `withDevice`, label: `Linked a device`, detail: `registered a desktop or CLI daemon` },
   { key: `returnedAnyClient`, label: `Came back`, detail: `any client seen on a later day than the signup` },
-  { key: `paid`, label: `Paid`, detail: `member of a team with a live subscription` },
 ]
 
 function SignupCohortCard({ cohort, days }: { cohort: Cohort; days: number }) {
@@ -564,7 +503,6 @@ function RecentSignupsCard({
                   title={row.lastActiveAt ? formatDateTime(row.lastActiveAt) : undefined}
                 >
                   {formatRelative(row.lastActiveAt)}
-                  {row.paidTeams > 0 ? ` · paid` : ``}
                 </div>
               </div>
             ))}

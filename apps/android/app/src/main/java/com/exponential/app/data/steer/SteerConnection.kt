@@ -1598,8 +1598,7 @@ class SteerConnection internal constructor(
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (t: Throwable) {
-                        // The 412 body's billing copy never reaches the UI —
-                        // the API already replaced it (EXP-216).
+                        // A 412 already reads "Team storage is full." (the API's copy).
                         _steerImageError.value = trpcErrorMessage(
                             t,
                             if (image.isImage) "The image could not be uploaded" else "The file could not be uploaded",

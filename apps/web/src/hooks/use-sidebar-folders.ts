@@ -155,8 +155,7 @@ export function useSidebarFolders(
         ? query
             .from({ s: sidebarLayoutCollection })
             .where(({ s }) => and(eq(s.teamId, teamId), eq(s.section, section)))
-        : undefined,
-    [teamId, section]
+        : undefined
   )
   const synced = useMemo(() => (data ?? []).map(toEntry), [data])
   const [optimistic, setOptimistic] = useState<SidebarEntry[] | null>(null)

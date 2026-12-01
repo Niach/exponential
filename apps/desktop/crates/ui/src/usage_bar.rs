@@ -605,7 +605,7 @@ pub(crate) fn render_account_limits(limits: &coding::AccountLimits, cx: &App) ->
 /// carries none. Only the two WINDOWS say it: the per-model bar (`model:…`,
 /// "Fable") rides the weekly window's reset, so repeating it would print the
 /// same time twice. Mirrored ×4 (web `windowReset`).
-fn mini_window_reset(window: &MiniWindow, now_epoch: Option<i64>) -> Option<String> {
+pub(crate) fn mini_window_reset(window: &MiniWindow, now_epoch: Option<i64>) -> Option<String> {
     let now_epoch = now_epoch?;
     if window.key != "session" && window.key != "weekly" {
         return None;

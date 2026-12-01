@@ -33,8 +33,7 @@ export function useTeamsTabBadge(teamIds: readonly string[], me: string | null |
         ? query
             .from({ a: appCollection })
             .where(({ a }) => and(inArray(a.teamId, [...teamIds]), isNull(a.deletedAt)))
-        : undefined,
-    [key]
+        : undefined
   )
   return useMemo(() => {
     const appAgents = (apps ?? []).map((app) => ({ agentId: app.agentId ?? null }))

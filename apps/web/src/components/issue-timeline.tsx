@@ -39,6 +39,7 @@ import { countNestedComments, nestComments } from "@/lib/comment-replies"
 import { TimelineRow } from "@/components/comment-rows/timeline-row"
 import { relativeTime } from "@/components/comment-rows/format"
 import { displayUserName } from "@/lib/user-display"
+import { movedPeople } from "@exp/domain-contract/issue-move"
 import { issueActor } from "@exp/domain-contract/agent-settings"
 import { useAllAgentRows } from "@/hooks/use-agent-row"
 import { getCommentBodyText } from "@/lib/domain"
@@ -108,8 +109,7 @@ export function IssueTimeline({
         .where(({ comments }) => eq(comments.issueId, issue.id))
         .orderBy(({ comments }) => comments.createdAt)
         // Equal timestamps must not reorder between syncs (EXP-668).
-        .orderBy(({ comments }) => comments.id),
-    [issue.id]
+        .orderBy(({ comments }) => comments.id)
   )
 
   const { data: events } = useLiveQuery(
@@ -118,8 +118,7 @@ export function IssueTimeline({
         .from({ e: issueEventCollection })
         .where(({ e }) => eq(e.issueId, issue.id))
         .orderBy(({ e }) => e.createdAt)
-        .orderBy(({ e }) => e.id),
-    [issue.id]
+        .orderBy(({ e }) => e.id)
   )
 
   const { data: labels } = useLiveQuery((query) =>
@@ -137,8 +136,7 @@ export function IssueTimeline({
     (query) =>
       query
         .from({ attachments: attachmentCollection })
-        .where(({ attachments }) => eq(attachments.issueId, issue.id)),
-    [issue.id]
+        .where(({ attachments }) => eq(attachments.issueId, issue.id))
   )
   const commentAttachmentMap = useMemo(() => {
     const map = new Map<string, Attachment[]>()
@@ -171,7 +169,22 @@ export function IssueTimeline({
     if (focusComment(root, focusCommentId)) focusedRef.current = focusCommentId
   }, [focusCommentId, commentCount])
 
-  const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users])
+  // #EXP-2270 (issue-move.json PEOPLE): someone the team doesn't sync reads
+  // by the name their move snapshotted (rows only, never a picker).
+  const userMap = useMemo(() => {
+    const map = new Map(users.map((u) => [u.id, u]))
+    const snapshot = movedPeople(
+      ((events ?? []) as IssueEvent[]).map((event) => ({
+        type: event.type,
+        createdAt: new Date(event.createdAt).toISOString(),
+        payload: event.payload,
+      }))
+    )
+    for (const [id, name] of Object.entries(snapshot)) {
+      if (!map.has(id)) map.set(id, { id, name } as User)
+    }
+    return map
+  }, [users, events])
   // #EXP-1383: agent actors (events, comments, the creation row) resolve
   // against the synced agents (`issueActor`).
   const agents = useAllAgentRows()

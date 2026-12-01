@@ -45,7 +45,6 @@ vi.mock(`@creem_io/better-auth/server`, () => ({
   }),
 }))
 
-import { ACTIVE_STATUSES } from "@/lib/billing"
 import {
   ACTIVE_SUBSCRIPTION_STATUSES,
   assertSubscriptionMutable,
@@ -106,14 +105,6 @@ describe(`ACTIVE_SUBSCRIPTION_STATUSES`, () => {
     expect(ACTIVE_SUBSCRIPTION_STATUSES).not.toContain(`paused`)
   })
 
-  // The two lists gate the same question in two modules (row lookup vs plan
-  // resolution); a status in one but not the other means a team can be
-  // entitled while its subscription is invisible, or vice versa.
-  it(`matches lib/billing.ts's ACTIVE_STATUSES exactly`, () => {
-    expect([...ACTIVE_SUBSCRIPTION_STATUSES].sort()).toEqual(
-      [...ACTIVE_STATUSES].sort()
-    )
-  })
 })
 
 describe(`assertSubscriptionMutable`, () => {

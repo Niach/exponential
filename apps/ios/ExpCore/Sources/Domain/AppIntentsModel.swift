@@ -10,6 +10,7 @@ public enum AppIntentsModel {
         /// `{identifier}`.
         public static let created = "Created {identifier}"
         public static let askTitle = "What's the issue?"
+        public static let askBoard = "Which board?"
         public static let noBoard = "Open Exponential and create a board first"
         /// `{name}`.
         public static let noAgent = "No agent called {name}"
@@ -50,22 +51,25 @@ public enum AppIntentsModel {
         return String(String.UnicodeScalarView(title.unicodeScalars.prefix(titleMax)))
     }
 
-    public struct Board: Equatable, Sendable {
-        public let id: String
-        public let sortOrder: Double
+    /// `intentBoard`'s answer: a board, or `ask` (#EXP-2279: never the
+    /// first board); neither = the account has no board.
+    public struct BoardPick: Equatable, Sendable {
+        public let boardId: String?
+        public let ask: Bool
 
-        public init(id: String, sortOrder: Double) {
-            self.id = id
-            self.sortOrder = sortOrder
+        public init(boardId: String?, ask: Bool) {
+            self.boardId = boardId
+            self.ask = ask
         }
     }
 
-    /// The board a new issue lands on; nil = no board.
-    public static func board(boards: [Board], lastBoardId: String?, pickedId: String?) -> String? {
-        let ids = Set(boards.map(\.id))
-        if let pickedId, ids.contains(pickedId) { return pickedId }
-        if let lastBoardId, ids.contains(lastBoardId) { return lastBoardId }
-        return boards.min { BoardOrder.precedes(($0.sortOrder, $0.id), ($1.sortOrder, $1.id)) }?.id
+    /// The board a new issue lands on: the picked one, else THE ScopePicker
+    /// default (`issue` surface), else ask when the account has boards.
+    public static func board(boardIds: [String], defaultBoardId: String?, pickedId: String?) -> BoardPick {
+        let ids = Set(boardIds)
+        if let pickedId, ids.contains(pickedId) { return BoardPick(boardId: pickedId, ask: false) }
+        if let defaultBoardId, ids.contains(defaultBoardId) { return BoardPick(boardId: defaultBoardId, ask: false) }
+        return BoardPick(boardId: nil, ask: !ids.isEmpty)
     }
 
     public struct Agent: AgentRoleOrdered, Equatable, Sendable {

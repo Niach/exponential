@@ -162,6 +162,7 @@ import {
   DEMO_USER_ID,
   DEMO_BLOCKS,
   DEMO_EXTRA_TEAMS,
+  DEMO_OTHER_TEAM_ISSUES,
   EMPTY_BOARD_SLUG,
   NEWCOMER_EMAIL,
   NEWCOMER_NAME,
@@ -2089,6 +2090,26 @@ async function main() {
       role: `owner`,
       createdAt: new Date(now - (2 - index) * 60_000),
     })
+    // #EXP-2278: the first other team holds a board of its own, so the `#`
+    // menu shows another team's issues (badged with its name) below Acme's.
+    if (index === 0) {
+      const [labBoard] = await db
+        .insert(boards)
+        .values({ teamId: team!.id, name: `Research`, slug: `research`, prefix: `LAB`, color: `#10b981`, sortOrder: 0 })
+        .returning()
+      for (const [at, title] of DEMO_OTHER_TEAM_ISSUES.entries()) {
+        await db.insert(issues).values({
+          boardId: labBoard!.id,
+          teamId: team!.id,
+          title,
+          status: at === 0 ? `in_progress` : `backlog`,
+          priority: `medium`,
+          creatorId: demoId,
+          sortOrder: at * 10,
+          createdAt: new Date(now - (at + 1) * 3_600_000),
+        })
+      }
+    }
   }
 
   // An unconsumed invite for the `invite-accept` view. Deterministic token, but

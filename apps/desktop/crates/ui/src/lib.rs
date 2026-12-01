@@ -130,6 +130,7 @@ mod issue_files;
 mod issue_graph;
 mod issue_header;
 mod issue_list;
+mod issue_move;
 mod issue_rail;
 mod issue_chip;
 mod issue_composer;
@@ -158,6 +159,7 @@ mod machines;
 mod member_spaces;
 mod media_tile;
 mod tall_image;
+mod scope_pill;
 mod teams_pick;
 #[cfg(target_os = "macos")]
 pub mod macos_blur;
@@ -443,6 +445,7 @@ pub fn init(cx: &mut App) {
     // Session bar (EXP-769): the cmd-t/cmd-w/ctrl-tab keybindings scoped to
     // the terminal screen.
     session_bar::init(cx);
+    scope_pill::init(cx);
     // EXP-71: shadow Root's window-wide tab/shift-tab focus-cycle bindings
     // inside the terminal so they reach the PTY (shift+tab = Claude modes).
     terminal::init(cx);

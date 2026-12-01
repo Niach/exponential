@@ -7,7 +7,11 @@ import UIKit
 /// composer-attach-menu`). The extension cannot be driven by a test, so the
 /// shots draw its real pages (compiled into the app too) over sample rows.
 struct ShareSpecimens: View {
-    static let kinds: Set<String> = ["share-to", "share-composer", "share-composer-temporary", "composer-attach-menu"]
+    static let kinds: Set<String> = [
+        "share-to", "share-composer", "share-composer-temporary", "composer-attach-menu",
+        // #EXP-2263: the New issue page, and its ScopePicker sheet open.
+        "share-issue", "share-issue-picker",
+    ]
 
     let kind: String
 
@@ -26,6 +30,14 @@ struct ShareSpecimens: View {
             id: "triage", teamId: "t", name: "Support Triage", glyph: "bug", color: "#f59e0b",
             sortOrder: 2, role: "agent", ownerId: "u2", conversation: nil
         ),
+    ]
+
+    /// #EXP-2263: two teams' boards, in sidebar order.
+    private static let boards = [
+        MirroredBoard(accountId: "a", accountName: "", teamId: "t", teamName: "Exponential", boardId: "b1", boardName: "Exponential", prefix: "EXP", icon: "code", color: "#6366f1"),
+        MirroredBoard(accountId: "a", accountName: "", teamId: "t", teamName: "Exponential", boardId: "b2", boardName: "Desktop", prefix: "DSK", icon: "cpu", color: "#22c55e"),
+        MirroredBoard(accountId: "a", accountName: "", teamId: "f", teamName: "Feedback", boardId: "b3", boardName: "Feedback", prefix: "FEED", icon: "megaphone", color: "#f59e0b"),
+        MirroredBoard(accountId: "a", accountName: "", teamId: "f", teamName: "Feedback", boardId: "b4", boardName: "Site", prefix: "SITE", icon: "globe", color: "#0ea5e9"),
     ]
 
     private static let devices = [
@@ -83,6 +95,19 @@ struct ShareSpecimens: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") {} }
             }
+        case "share-issue", "share-issue-picker":
+            ShareComposeView(
+                scope: ShareScope(boards: Self.boards, activeAccountId: "a") { _ in
+                    [ScopePicker.Entry(teamId: "t", boardId: "b1"), ScopePicker.Entry(teamId: "f", boardId: "b3")]
+                },
+                payload: SharedPayload(
+                    title: "Login crash on the settings page", descriptionText: "https://example.com/crash",
+                    images: Self.images
+                ),
+                onSubmit: { _, _, _ in },
+                onComplete: {},
+                openPicker: kind == "share-issue-picker"
+            )
         default:
             ShareChatComposerPage(
                 context: ShareComposerContext(

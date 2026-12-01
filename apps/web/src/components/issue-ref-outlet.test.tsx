@@ -32,6 +32,11 @@ function setup() {
   const parent = {
     teamId: `t`,
     rows: [...refs.values()],
+    menuRows: [...refs.values()],
+    menuTeams: [{ id: `t`, name: `Team` }],
+    statusOf: () => {
+      throw new Error(`unused`)
+    },
     resolve: (identifier: string) => refs.get(identifier.toUpperCase()) ?? null,
     resolveById: () => null,
     fromHit: () => null,

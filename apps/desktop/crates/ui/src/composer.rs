@@ -38,8 +38,9 @@
 //! Send⇄Stop and the queue strip.
 
 use gpui::{
-    div, px, AnyElement, App, AppContext as _, ClickEvent, Div, ElementId, Entity,
-    IntoElement as _, ParentElement as _, SharedString, Styled, Window,
+    div, px, AnyElement, App, AppContext as _, ClickEvent, Div, ElementId, Entity, ExternalPaths,
+    InteractiveElement, IntoElement as _, ParentElement as _, SharedString, Styled, StyleRefinement,
+    Window,
 };
 use gpui::prelude::FluentBuilder as _;
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -60,6 +61,38 @@ pub(crate) struct GlassComposer {
     row_host: Option<ElementId>,
     /// #EXP-1762: the FLAT one-line card ([`GlassComposer::flat`]).
     flat: bool,
+    /// #EXP-2253: the card is an OS file drop target ([`GlassComposer::on_files`]).
+    on_files: Option<FilesHandler>,
+}
+
+/// #EXP-2253: what a composer card does with the files dropped on it
+/// (stage them like a pick: `composer_images::dropped_files`).
+pub(crate) type FilesHandler = std::rc::Rc<dyn Fn(&ExternalPaths, &mut Window, &mut App)>;
+
+/// #EXP-2253 (composer-attachments.json DROP STATE): THE drop look of every
+/// composer card ×4 — while a drag CARRYING FILES hovers it, its hairline in
+/// `ring` over the `accent` fill (genUI Composer/FileUpload `dragover`); a
+/// drag without files leaves it alone.
+pub(crate) fn file_drop_look(style: StyleRefinement, paths: &ExternalPaths) -> StyleRefinement {
+    if paths.paths().is_empty() {
+        return style;
+    }
+    style.border_color(t::RING.to_hsla()).bg(t::ACCENT.to_hsla())
+}
+
+/// #EXP-2253: make `el` (a composer card, the description editor) THE file
+/// drop target: [`file_drop_look`] while files hover it, `on_files` on a drop
+/// that carries some. gpui routes the drop to the card under the cursor.
+pub(crate) fn file_drop_target<E: InteractiveElement>(
+    el: E,
+    on_files: impl Fn(&ExternalPaths, &mut Window, &mut App) + 'static,
+) -> E {
+    el.drag_over::<ExternalPaths>(|style, paths, _, _| file_drop_look(style, paths))
+        .on_drop(move |paths: &ExternalPaths, window, cx| {
+            if !paths.paths().is_empty() {
+                on_files(paths, window, cx);
+            }
+        })
 }
 
 /// EXP-790: what the composer's one round button does right now.
@@ -98,7 +131,16 @@ impl GlassComposer {
             submit: None,
             row_host: None,
             flat: false,
+            on_files: None,
         }
+    }
+
+    /// #EXP-2253: the card takes OS file drops ([`file_drop_target`]): the
+    /// drop look while files hover it, `on_files` on the drop. ONE builder
+    /// for every composer card (Home, a new chat, the Assistant).
+    pub(crate) fn on_files(mut self, on_files: impl Fn(&ExternalPaths, &mut Window, &mut App) + 'static) -> Self {
+        self.on_files = Some(std::rc::Rc::new(on_files));
+        self
     }
 
     /// #EXP-1762 (web `Composer flat`): the FLAT one-line card — the tools
@@ -159,10 +201,28 @@ pub(crate) fn glass_composer(composer: GlassComposer) -> Div {
         submit,
         row_host,
         flat,
+        on_files,
     } = composer;
-    if flat {
-        return glass_composer_flat(leading, strip, field, tools, submit, row_host);
+    let card = if flat {
+        glass_composer_flat(leading, strip, field, tools, submit, row_host)
+    } else {
+        glass_composer_card(leading, strip, field, tools, submit, row_host)
+    };
+    match on_files {
+        Some(on_files) => file_drop_target(card, move |paths, window, cx| on_files(paths, window, cx)),
+        None => card,
     }
+}
+
+/// [`glass_composer`]'s normal card: the field over the tool row.
+fn glass_composer_card(
+    leading: Option<AnyElement>,
+    strip: Option<AnyElement>,
+    field: AnyElement,
+    tools: Vec<AnyElement>,
+    submit: Option<AnyElement>,
+    row_host: Option<ElementId>,
+) -> Div {
     let card = v_flex()
         .w_full()
         .min_w_0()
@@ -382,6 +442,8 @@ pub(crate) struct SessionComposerBox {
     pub(crate) controls: SessionComposerControls,
     /// Applied to the card (the paste capture).
     pub(crate) card_hook: Option<DivHook>,
+    /// #EXP-2253: the card's file drops ([`GlassComposer::on_files`]).
+    pub(crate) on_files: Option<FilesHandler>,
     /// EXP-1211: the quick replies row ([`composer_replies_row`]), directly
     /// above the card in the same column.
     pub(crate) replies: Option<AnyElement>,
@@ -401,8 +463,15 @@ impl SessionComposerBox {
             submit,
             controls: SessionComposerControls::default(),
             card_hook: None,
+            on_files: None,
             replies: None,
         }
+    }
+
+    /// #EXP-2253: the card takes OS file drops ([`GlassComposer::on_files`]).
+    pub(crate) fn on_files(mut self, on_files: impl Fn(&ExternalPaths, &mut Window, &mut App) + 'static) -> Self {
+        self.on_files = Some(std::rc::Rc::new(on_files));
+        self
     }
 
     pub(crate) fn replies(mut self, element: Option<AnyElement>) -> Self {
@@ -474,6 +543,7 @@ pub(crate) fn session_composer_card(props: SessionComposerBox, cx: &App) -> AnyE
         submit,
         controls,
         card_hook,
+        on_files,
         replies,
     } = props;
     let field_wrap = div().w_full().min_w_0();
@@ -496,6 +566,9 @@ pub(crate) fn session_composer_card(props: SessionComposerBox, cx: &App) -> AnyE
     // Send⇄Stop right, the field growing upward between them.
     .flat(true)
     .row_host(ElementId::Name(format!("{:?}-row", submit.id).into()));
+    if let Some(on_files) = on_files {
+        composer = composer.on_files(move |paths, window, cx| on_files(paths, window, cx));
+    }
     for tool in tools {
         composer = composer.tool(tool);
     }
@@ -1062,6 +1135,53 @@ mod tests {
         assert!(submit.left() >= field.right(), "the submit sits right of the field");
         assert!(tool.bottom() > field.top() + px(40.), "the tool is bottom-aligned, not top");
         assert!(submit.bottom() > field.top() + px(40.), "the submit is bottom-aligned, not top");
+    }
+
+    /// #EXP-2253: [`GlassComposer::on_files`] makes the CARD the drop
+    /// target in both layouts: files dropped on it reach the handler in drop
+    /// order; a drop beside the card does not.
+    #[gpui::test]
+    #[cfg_attr(not(debug_assertions), ignore = "debug_bounds reads gpui debug selectors (debug_assertions only)")]
+    fn the_card_takes_dropped_files_in_both_layouts(cx: &mut gpui::TestAppContext) {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        struct Probe {
+            flat: bool,
+            got: Rc<RefCell<Vec<Vec<String>>>>,
+        }
+        impl gpui::Render for Probe {
+            fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+                let got = self.got.clone();
+                let composer = GlassComposer::new(
+                    div().debug_selector(|| "drop-field".into()).h(px(40.)).into_any_element(),
+                )
+                .flat(self.flat)
+                .on_files(move |paths, _, _| {
+                    got.borrow_mut().push(paths.paths().iter().map(|p| p.display().to_string()).collect());
+                });
+                div().size_full().child(div().w(px(400.)).child(glass_composer(composer)))
+            }
+        }
+        cx.update(gpui_component::init);
+        for flat in [false, true] {
+            let got = Rc::new(RefCell::new(Vec::new()));
+            let probe_got = got.clone();
+            let (_probe, cx) = cx.add_window_view(move |_, _| Probe { flat, got: probe_got });
+            for _ in 0..2 {
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                cx.run_until_parked();
+            }
+            let field = cx.debug_bounds("drop-field").expect("the field is drawn");
+            let files = || gpui::ExternalPaths(vec![std::path::PathBuf::from("/tmp/a.png"), std::path::PathBuf::from("/tmp/b.pdf")].into());
+            let at = field.center();
+            cx.simulate_event(gpui::FileDropEvent::Entered { position: at, paths: files() });
+            cx.simulate_event(gpui::FileDropEvent::Submit { position: at });
+            assert_eq!(*got.borrow(), vec![vec!["/tmp/a.png".to_string(), "/tmp/b.pdf".to_string()]], "a drop on the card (flat: {flat})");
+            let beside = point(px(500.), px(250.));
+            cx.simulate_event(gpui::FileDropEvent::Entered { position: beside, paths: files() });
+            cx.simulate_event(gpui::FileDropEvent::Submit { position: beside });
+            assert_eq!(got.borrow().len(), 1, "a drop beside the card is not its (flat: {flat})");
+        }
     }
 
     /// Web `fallbackModel`: the row's pick, else the device's model, else

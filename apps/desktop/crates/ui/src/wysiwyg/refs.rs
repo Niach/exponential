@@ -97,30 +97,45 @@ pub(crate) fn refresh_ref_state(state: &SharedRefState, team_id: &str, cx: &App)
         *slot = emails;
     }
 
-    // The team's status rows, scanned and sorted ONCE. `resolve_issue_status`
-    // re-derived them per issue (a full `issue_statuses` scan + clone + sort
-    // for every row), which made this refresh O(issues × statuses) on the UI
-    // thread. `issues_in_team` only yields issues whose board is synced INTO
-    // this team, so resolving them all against this team's rows is exactly
-    // what the per-issue call did.
-    let statuses = crate::queries::team_statuses(cx, team_id);
-    let issues: HashMap<String, IssueChipSnapshot> = collections
-        .issue_refs_in_team(team_id, cx)
+    // #EXP-2278 (issue-ref-menu.json): pills resolve against EVERY member
+    // team, `team_id`'s first, then sidebar order (an identifier two teams
+    // share is the earlier team's). Each team's status rows are scanned and
+    // sorted ONCE (a per-issue `resolve_issue_status` made this refresh
+    // O(issues × statuses) on the UI thread); a row resolves against its OWN
+    // team's rows.
+    let pool = crate::picker::search_list::issue_ref_pool_key(team_id, cx);
+    let boards = collections.boards.read(cx);
+    let mut by_team: Vec<(usize, &domain::rows::Issue, String)> = collections
+        .issue_refs_in_team(&pool, cx)
         .into_iter()
-        .map(|issue| {
-            // EXP-423: resolve status → glyph + tint once per refresh, so
-            // the Send+Sync decorator never touches the store.
-            let status = domain::statuses::resolve_status_sorted(issue, &statuses);
-            (
-                issue.identifier.to_uppercase(),
-                IssueChipSnapshot {
-                    title: SharedString::from(truncate_chip_title(&issue.title)),
-                    icon_path: crate::icons::glyph_svg_path(status.glyph),
-                    icon_color: crate::icons::status_tint_color(&status.tint, cx),
-                },
-            )
+        .filter_map(|issue| {
+            let team = boards.get(&issue.board_id)?.team_id.clone();
+            Some((domain::agent_settings::chat_teams_rank(&pool, &team)?, issue, team))
         })
         .collect();
+    by_team.sort_by_key(|(rank, _, _)| *rank);
+    let mut statuses: HashMap<String, Vec<domain::rows::IssueStatusRow>> = HashMap::new();
+    let mut issues: HashMap<String, IssueChipSnapshot> = HashMap::new();
+    for (_, issue, team) in by_team {
+        let key = issue.identifier.to_uppercase();
+        if issues.contains_key(&key) {
+            continue;
+        }
+        let rows = statuses
+            .entry(team)
+            .or_insert_with_key(|team| crate::queries::team_statuses(cx, team));
+        // EXP-423: resolve status → glyph + tint once per refresh, so the
+        // Send+Sync decorator never touches the store.
+        let status = domain::statuses::resolve_status_sorted(issue, rows);
+        issues.insert(
+            key,
+            IssueChipSnapshot {
+                title: SharedString::from(truncate_chip_title(&issue.title)),
+                icon_path: crate::icons::glyph_svg_path(status.glyph),
+                icon_color: crate::icons::status_tint_color(&status.tint, cx),
+            },
+        );
+    }
     if let Ok(mut slot) = state.issues.lock() {
         *slot = issues;
     }

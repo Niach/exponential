@@ -25,6 +25,116 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-01-device-models`,
+    date: `2026-12-01`,
+    title: `See and manage your device's local models`,
+    summary: `Settings on the desktop app gain This device › Models: every model the machine holds, its size, state and download progress, also from your phone and the web.`,
+    body: `- **This device › Models**: voice models (speech to text, voice activity, speech, wake word) and the speech runtime, each with its version, size and hardware need, plus how much disk they take.
+- **Progress and errors**: a download shows its progress; a failed one shows why and can be retried right away.
+- **From anywhere**: a desktop's settings on the web, iPhone and Android show the same list, and Retry reaches the machine.`,
+  },
+  {
+    id: `2026-12-01-card-links-open-chats`,
+    date: `2026-12-01`,
+    title: `Links in agent cards open where they point`,
+    summary: `A row, link or button in an agent's card that points at a chat of another of your teams now opens that chat.`,
+    body: `- **Cards that link**: an agent's card (like the Assistant's Needs you list) opens the chat a row, link or button points at, also when that chat is in another of your teams.
+- **Everywhere**: the same on the web, the desktop app, iPhone and Android.`,
+  },
+  {
+    id: `2026-12-01-code-mode-built-ins`,
+    date: `2026-12-01`,
+    title: `Agents' scripts run commands and edit files`,
+    summary: `Code mode scripts in Claude and Codex sessions can now run shell commands and read, edit and search files in the session's worktree, not only call tools.`,
+    body: `- **Shell and files in one script**: an agent can batch shell commands, reads, edits, writes and searches in one script instead of one call each.
+- **Same limits**: everything stays inside the session's worktree, with the session's own permissions, sandbox and time limits.
+- **In the script card**: commands and file edits show as their own rows, like Ran command or Edited file.`,
+  },
+  {
+    id: `2026-12-01-issue-refs-every-team`,
+    date: `2026-12-01`,
+    title: `Type # to find issues of all your teams`,
+    summary: `The # issue search in every editor and composer now lists the issues of all your teams, your current team first.`,
+    body: `- **Every team**: type # in a comment, a description or a chat and the list shows the issues of all your teams. Your current team's come first, then the others, each with its team's name.
+- **Type the identifier**: typing another team's full identifier, like LAB-1, puts that issue on top.
+- **Pills everywhere**: a #LAB-1 of another team now shows as a pill and opens its issue.`,
+  },
+  {
+    id: `2026-12-01-team-picker-and-move`,
+    date: `2026-12-01`,
+    title: `One team picker, and issues move between teams`,
+    summary: `Every place that picks a team or a board now uses the same picker with a smart default, and an issue can move to a board of another team.`,
+    body: `- **One picker**: the chat composer, New issue and Share to show where things go in one pill. Open it to search every team and board; your recent ones come first.
+- **Smart default**: it starts on the board or team you are looking at, then where you last were.
+- **It reads along**: mention an issue (#EXP-12 or its link) or paste a GitHub repository link in a new chat or a new issue, and the pill moves to that team or board, flashes and says why. A pick by hand stays.
+- **Keyboard**: ⌘⇧E (Ctrl+Shift+E) opens the picker where you are typing.
+- **Move to another team**: Move to board lists the boards of all your teams. A dialog first shows what changes: the new identifier, status, labels, assignee, subscribers and relations.
+- **What blocks a move**: an issue with a live session or an open pull request stays in its team until those are done.`,
+  },
+  {
+    id: `2026-12-01-free-for-everyone`,
+    date: `2026-12-01`,
+    title: `Exponential is free, with 500 MB per team`,
+    summary: `There is no paid plan any more: every team on the cloud gets unlimited members and widgets, 25,000 app records and 500 MB of storage.`,
+    body: `- **No seats**: invite as many people as you like. The Team plan and its seat billing are gone.
+- **500 MB per team**: attachments, session results, hosted repositories and CI logs share it. Settings → Storage shows the use and lets owners delete files.
+- **Over 500 MB**: nothing is deleted. Everything stays readable; new uploads wait until the team is under its budget again.
+- **More storage**: coming soon.
+- **Self-hosted**: unchanged, free and without limits.`,
+  },
+  {
+    id: `2026-12-01-drop-files-into-composers`,
+    date: `2026-12-01`,
+    title: `Drop files into any composer`,
+    summary: `Drag files from your computer onto the Assistant, a chat or a comment box: the box lights up while you hover and the files attach like a pick.`,
+    body: `- **Everywhere you attach**: the Assistant home, a new chat, every chat and an issue's comment box take dropped files, on the web, the desktop app, iPad and Android.
+- **You see where they land**: while files hover a composer its border and fill light up; dropped images get their [Image #N] placeholder like a pasted one.
+- **Same rules as the picker**: several files at once, the same size and count limits, the same messages when a file is refused.
+- **No lost page**: on the web a file dropped beside the composer no longer opens in the tab.`,
+  },
+  {
+    id: `2026-12-01-desktop-cli-0-14-191-android`,
+    date: `2026-12-01`,
+    title: `A sandbox for shared devices, faster tab switches, and a calmer CI page`,
+    summary: `Desktop and CLI 0.14.191, Android 0.14.164 and iOS 0.14.150 (after App Store review): a sandbox for shared team devices, tab switches without waits, a calmer CI page, and code view on big repositories.`,
+    body: `- **A sandbox for shared team devices**: sessions that teammates start on a shared machine run in a sandbox.
+- **Tab switches without waits** on web and desktop; on Android the Assistant tab keeps its chat.
+- **A calmer CI page**: Overview, Needs you and Running now, and a CI badge that means something.
+- **Code view on big repositories**: every branch, slash-named branches open, the ref picker searches, and Go to file focuses its field.
+- **Issue chips** in chat show their preview on hover again.
+- **Apps**: an app's calls default to its own team, and app components draw on every platform.
+- **Long sessions**: a capped transcript trims its oldest lines instead of freezing.`,
+  },
+  {
+    id: `2026-12-01-device-page-account-limits`,
+    date: `2026-12-01`,
+    title: `Device page: every account shows its Fable limit and reset`,
+    summary: `On the desktop app's device page each account now shows the same limits as on the web: 5h, Week and the Fable window, with when each window resets.`,
+    body: `- **Same row everywhere**: the Accounts rows on the device page draw the same compact limits on the desktop app and the web: 5h, Week and the per-model window such as Fable, each with its percentage.
+- **Reset times**: the 5h and Week bars say when they reset ("resets in 2d 11h") under the bar.
+- **Lined up**: every account's bars sit at the same width, so they line up down the list. On a phone-sized browser they move under the email.`,
+  },
+  {
+    id: `2026-12-01-web-opens-from-disk`,
+    date: `2026-12-01`,
+    title: `The web app opens from your browser's own copy`,
+    summary: `Reloading the web app shows your boards, chats and issues at once from a copy kept in the browser, and it opens and reads without a connection.`,
+    body: `- **Opens at once**: a reload or a new visit paints your teams, boards, issues and chat list from a copy in the browser, then catches up with the server.
+- **Reads offline**: with the server out of reach the app still opens and shows what it last synced, under the "Can't reach the server" banner. Changes still need a connection.
+- **One tab keeps the copy**: other tabs of the same browser load from the server as before.
+- **Signing out removes it**: the copy is per account, and a sign-out or another account signing in deletes it from the browser. Sealed chat content is stored sealed.`,
+  },
+  {
+    id: `2026-12-01-ci-overview`,
+    date: `2026-12-01`,
+    title: `A calmer CI page`,
+    summary: `The CI page opens on an overview: what needs you, what is running now, then every finished run by day. The CI badge counts only what needs you.`,
+    body: `- **Overview first**: Needs you lists your open pull requests whose checks failed or that the merge queue sent back or put on hold, plus any release build that failed, each with Open log or Resume. Running now shows the merge queue's batch with its time left and every live run.
+- **One list, one filter bar**: finished runs are grouped by day, with a Kind filter (pull requests, merge queue, releases, branches) in place of the old Pull requests and Releases tabs.
+- **Merge queue**: one caption per repository instead of four number tiles; repositories with nothing queued fold into Quiet.
+- **The CI badge**: it counts only what needs you, and shows nothing otherwise. It no longer counts old branches whose last run failed.`,
+  },
+  {
     id: `2026-11-30-apps-team-default`,
     date: `2026-11-30`,
     title: `Apps start sessions in their own team`,
