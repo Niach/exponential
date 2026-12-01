@@ -45,10 +45,10 @@ struct DecisionModel {
     init?(_ row: SessionChatRow) {
         switch row {
         case let .plan(card):
-            let pages = DecisionCard.pages(plan: PlanCard.renderableMarkdown(card.plan), questions: card.questions)
+            let pages = DecisionCard.pages(card)
             id = card.id
             kind = .plan
-            title = DecisionCard.planTitle(pages, plan: card.plan)
+            title = DecisionCard.title(card, pages: pages)
             self.pages = pages
             questions = card.questions
             plan = card
@@ -273,10 +273,14 @@ struct DecisionFooterControls: View {
     let onStep: (Int) -> Void
     let onSubmit: (ChatCardAnswer) -> Void
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     var body: some View {
         let count = model.steps.count
         let footer = DecisionCard.footer(kind: model.kind, step: step, steps: count)
-        DecisionCardFooterBar(steps: count, step: step, onSelect: onStep) {
+        // Phones: a footer with a secondary drops the dots (decision-card.json).
+        let dots = !(sizeClass == .compact && footer.secondary != nil)
+        DecisionCardFooterBar(steps: count, step: step, dots: dots, onSelect: onStep) {
             if footer.back {
                 DecisionGhostButton(DecisionCard.Copy.back) { onStep(step - 1) }
                     .accessibilityIdentifier(DecisionCard.TestIds.back)
