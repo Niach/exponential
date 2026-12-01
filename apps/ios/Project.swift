@@ -225,6 +225,9 @@ let shareExtensionSources: SourceFilesList = [
     // The neutral plan-cap copy the compose form renders (EXP-216).
     "ExpCore/Sources/API/TrpcErrorInfo.swift",
     "ExpCore/Sources/API/IssuesApi.swift",
+    // #EXP-2265: IssuesApi's movePreview answer (+ the rows' status labels).
+    "ExpCore/Sources/Domain/IssueMove.swift",
+    "ExpCore/Sources/Domain/IssueStatus.swift",
     "ExpCore/Sources/API/AttachmentsApi.swift",
     // EXP-1635: a chat started from a share: the targets model, the send and
     // its sealing (ExpPush carries the crypto).
