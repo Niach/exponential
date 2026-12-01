@@ -65,6 +65,7 @@
 
 pub mod builtin;
 pub mod capture;
+pub mod device_models;
 pub mod echo;
 pub mod listen;
 pub mod listener;
@@ -128,6 +129,9 @@ enum Job {
     Speak { id: String, text: String, generation: u64 },
     /// S-3: a call starts: bring the current voice up if it is not yet.
     Warm,
+    /// #EXP-2248: the owner's Retry: the backoff was skipped, try now (only
+    /// when the host asked for the voice before).
+    Retry,
 }
 
 /// Lines a host logs at debug (`talk` reads the prefix).
@@ -586,6 +590,10 @@ fn serve<H: listener::Hearing>(input: impl BufRead, data_dir: PathBuf, hearing: 
             Request::Prepare { voice } => {
                 let _ = tx.send(Job::Prepare(voice));
             }
+            Request::Retry => {
+                skip_backoffs();
+                let _ = tx.send(Job::Retry);
+            }
             Request::Speak { id, .. } if listening.refuses_speech() => {
                 // Never into the open microphone: a reply that arrives
                 // mid-Listen is dropped, as barge-in would have stopped it.
@@ -775,6 +783,21 @@ fn silence(shared: &Shared) {
     }
 }
 
+/// #EXP-2248: what the owner's Retries skipped of the backoffs, in ms.
+static SKIPPED_MS: AtomicU64 = AtomicU64::new(0);
+
+/// #EXP-2248: the clock every download and load backoff runs on: now plus
+/// what the owner's Retries skipped, so a Retry ends every backoff running
+/// (each is at most an hour) and the next ones run as before.
+pub(crate) fn backoff_now() -> Instant {
+    Instant::now() + Duration::from_millis(SKIPPED_MS.load(Ordering::SeqCst))
+}
+
+/// #EXP-2248: end every backoff running now ([`Request::Retry`]).
+pub(crate) fn skip_backoffs() {
+    SKIPPED_MS.fetch_add(3_601_000, Ordering::SeqCst);
+}
+
 /// The wait after the `failures`-th failed download or load: 1 min,
 /// doubling, at most 1 h. A changed or broken upstream asset is fetched
 /// again on that schedule, never on every reply.
@@ -856,7 +879,7 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
         // every reply: the wait ends in a Prepare of the current choice.
         let first = match state {
             State::Idle { retry_at: Some(at), .. } if wanted => {
-                match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                match rx.recv_timeout(at.saturating_duration_since(backoff_now())) {
                     Ok(job) => job,
                     Err(RecvTimeoutError::Timeout) => Job::Prepare(choice.clone()),
                     Err(RecvTimeoutError::Disconnected) => break,
@@ -867,14 +890,18 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
                 Err(_) => break,
             },
         };
+        // #EXP-2248: a Retry never brings up a voice nobody asked for.
+        if matches!(first, Job::Retry) && !wanted {
+            continue;
+        }
         wanted = true;
         let job = coalesce(first, rx.try_iter(), &mut choice);
         if let State::Idle { failures, retry_at } = state {
-            if retry_at.is_some_and(|at| Instant::now() < at) {
+            if retry_at.is_some_and(|at| backoff_now() < at) {
                 // Backing off: the voice is not tried again yet (settled:
                 // a call need not wait for it).
                 shared.voice_settled.store(true, Ordering::SeqCst);
-                for event in not_up(&state, Instant::now()) {
+                for event in not_up(&state, backoff_now()) {
                     emit(&event);
                 }
                 if let Job::Speak { id, .. } = job {
@@ -896,21 +923,21 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
                     let failures = failures + 1;
                     let wait = retry_after(failures);
                     eprintln!("voice not up (attempt {failures}, next in {}s): {why}", wait.as_secs());
-                    State::Idle { failures, retry_at: Some(Instant::now() + wait) }
+                    State::Idle { failures, retry_at: Some(backoff_now() + wait) }
                 }
                 Err(NotUp::Failed(err)) => {
                     let failures = failures + 1;
                     let wait = retry_after(failures);
                     eprintln!("voice unavailable (attempt {failures}, next in {}s): {err}", wait.as_secs());
                     emit(&Event::DownloadFailed { error: err.clone() });
-                    State::Idle { failures, retry_at: Some(Instant::now() + wait) }
+                    State::Idle { failures, retry_at: Some(backoff_now() + wait) }
                 }
             };
         }
         let State::Ready(loaded) = &mut state else {
             // Unavailable (no GPU, or backing off): settled all the same.
             shared.voice_settled.store(true, Ordering::SeqCst);
-            for event in not_up(&state, Instant::now()) {
+            for event in not_up(&state, backoff_now()) {
                 emit(&event);
             }
             if let Job::Speak { id, .. } = job {
@@ -927,7 +954,7 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
         shared.voice_settled.store(true, Ordering::SeqCst);
         match job {
             Job::Prepare(_) => emit(&Event::Voices { voices: builtin::languages() }),
-            Job::Warm => {}
+            Job::Warm | Job::Retry => {}
             Job::Speak { id, text, generation } => speak(loaded, shared, &id, &text, generation),
         }
     }
@@ -951,7 +978,7 @@ fn coalesce(first: Job, rest: impl Iterator<Item = Job>, choice: &mut VoiceChoic
                 }
             }
             // Any job brings the voice up.
-            Job::Warm => {}
+            Job::Warm | Job::Retry => {}
             speak => job = speak,
         }
     }
@@ -1001,11 +1028,16 @@ fn bring_up(data_dir: &Path) -> Result<Option<Loaded>, NotUp> {
     let runtime = runtime::get(data_dir, Build::Gpu, |received, _| report(received))?;
     let gpus = runtime.gpus();
     let Some(gpu) = gpus.iter().filter(|gpu| gpu.total_bytes >= MIN_GPU_BYTES).max_by_key(|gpu| gpu.free_bytes) else {
+        if let Some(biggest) = gpus.iter().max_by_key(|gpu| gpu.total_bytes) {
+            device_models::remember_gpu(data_dir, &biggest.description, biggest.total_bytes);
+        }
         let seen: Vec<String> = gpus.iter().map(|gpu| format!("{} ({} MB)", gpu.description, gpu.total_bytes / 1_000_000)).collect();
         eprintln!("no usable GPU: ggml found {}", if seen.is_empty() { "none".to_string() } else { seen.join(", ") });
         return Ok(None);
     };
     eprintln!("voice GPU: {} ({} MB, {} MB free)", gpu.description, gpu.total_bytes / 1_000_000, gpu.free_bytes / 1_000_000);
+    // #EXP-2248: the Models section's hardware line.
+    device_models::remember_gpu(data_dir, &gpu.description, gpu.total_bytes);
     let fingerprint = gpu_fingerprint(gpu, etalk_crispasr::platform::driver_version().as_deref());
     let cache = no_gpu_cache_path(data_dir);
     if no_gpu_cached(&cache, &fingerprint, SystemTime::now()) {

@@ -62,6 +62,8 @@
 pub mod apps;
 /// The call state machine (`fixtures/voice-call.json`): availability, ring, controls.
 pub mod call;
+/// #EXP-2248: `devices.models`, the host side.
+pub mod device_models;
 /// Meeting mode (`fixtures/meeting.json`): settings rows, channels, flush, message.
 pub mod meeting;
 pub mod microphone;
@@ -90,7 +92,7 @@ pub const DATA_DIR_FLAG: &str = "--data-dir";
 /// EXP-1857: 8 = caller mode (Dial, DialPlay, DialFlush, DialAudio).
 /// #ERR-29: 9 = Panicked. EXP-1859: 10 = turn calls (Call's `turn`, a
 /// listener's `dial`, Fallback).
-pub const PROTOCOL: u32 = 10;
+pub const PROTOCOL: u32 = 11;
 
 /// S-3: a worker stderr line starting with this is logged at debug (the
 /// rest at info): the call's per-second input level.
@@ -263,6 +265,10 @@ pub enum Request {
     /// phrase's start (the worker kept every sample), and ends as one does
     /// (Heard or Empty).
     Fallback { id: String },
+    /// #EXP-2248 (protocol 11): the owner's Retry on a failed model: every
+    /// download waiting out its backoff starts now (the speaker at once,
+    /// the recognizer and the wake word at their next ask).
+    Retry,
 }
 
 /// NEW-57: which desktop audio a meeting hears beside the microphone
@@ -864,6 +870,19 @@ impl SpeechClient {
         self.send(&Request::Prepare { voice });
     }
 
+    /// #EXP-2248: skip every download backoff of the running worker (none
+    /// running: nothing is spawned for it). `false` = no worker runs.
+    pub fn retry(&self) -> bool {
+        #[cfg(feature = "test-support")]
+        if let Some(record) = self.record.as_ref() {
+            record(&Request::Retry);
+            return true;
+        }
+        let running = self.worker.lock().map(|guard| guard.is_some()).unwrap_or(false);
+        self.send_if_running(&Request::Retry);
+        running
+    }
+
     pub fn speak(&self, id: impl Into<String>, text: impl Into<String>) {
         self.send(&Request::Speak { id: id.into(), text: text.into() });
     }
@@ -1430,6 +1449,14 @@ mod tests {
         let audio = Event::DialAudio { id: "c1".into(), pcm: "AQA=".into() };
         assert_eq!(serde_json::to_string(&audio).unwrap(), r#"{"t":"dialAudio","id":"c1","pcm":"AQA="}"#);
         assert!(PROTOCOL >= 9);
+    }
+
+    /// #EXP-2248: the owner's Retry.
+    #[test]
+    fn protocol_11_retry() {
+        assert!(PROTOCOL >= 11);
+        assert_eq!(serde_json::to_string(&Request::Retry).unwrap(), r#"{"t":"retry"}"#);
+        assert_eq!(serde_json::from_str::<Request>(r#"{"t":"retry"}"#).unwrap(), Request::Retry);
     }
 
     /// #ERR-29: a worker's panic line; `Exited` carries the status.
