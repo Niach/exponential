@@ -46,6 +46,7 @@ struct AgentPageView: View {
     /// the draft's cues (an #IDENT or issue link, a GitHub link, the picked
     /// device's or repository's repo) change; nil = `scopeDefault`.
     @State private var liveScope = ScopePicker.LiveScope()
+    @State private var scopeFlashUntil: Date?
     /// EXP-1196: the not-ready row's Sign in pill → the remote sign-in.
     @State private var loginTarget: AgentLoginTarget?
     /// EXP-1196: the not-ready row's Update while `agent_update` is out.
@@ -79,7 +80,8 @@ struct AgentPageView: View {
 
     /// What the cues read: the draft's, the hand-picked device and repo.
     private var chatCueKey: String {
-        guard crossTeam, let composer else { return "" }
+        // Only a plain chat's: an agent picked on the agent row has no cues.
+        guard crossTeam, let composer, composer.agentId == nil else { return "" }
         let cues = ScopePicker.textCues(composer.draftText)
         return [
             cues.issueRefs.joined(separator: ","), cues.url ?? "", composer.repoPick ?? "", composer.deviceId ?? "",
@@ -96,7 +98,7 @@ struct AgentPageView: View {
         let repoPick = composer.repoPick
         let deviceId = composer.deviceId
         var fresh = opened
-        if !cues.issueRefs.isEmpty || cues.url != nil || repoPick != nil || deviceId != nil {
+        if composer.agentId == nil, !cues.issueRefs.isEmpty || cues.url != nil || repoPick != nil || deviceId != nil {
             let me = deps.auth.userId
             let read = try? await deps.db.pool(forAccountId: accountId).read { db in
                 (
@@ -122,9 +124,12 @@ struct AgentPageView: View {
             }
         }
         guard !Task.isCancelled else { return }
-        liveScope.update(opened: opened, fresh: fresh, picked: scopeHeld)
+        if liveScope.update(opened: opened, fresh: fresh, picked: scopeHeld) {
+            scopeFlashUntil = Date().addingTimeInterval(Double(ScopePicker.flashMs) / 1000)
+        }
         self.composer?.scopeDefault = liveScope.scope ?? opened
         self.composer?.scopeFlash = liveScope.flash
+        self.composer?.scopeFlashUntil = scopeFlashUntil
     }
 
     /// The chat surface's recents and the default resolved from them, the
@@ -475,6 +480,13 @@ struct AgentPageView: View {
             let next = makeComposer(devicesModel: devicesModel, seed: .empty)
             next.carryDraft(from: composer, keepPicks: cue)
             self.composer = next
+            // The new field takes over the keyboard the old one had.
+            if cue, composer.draftEditor.isEditing {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(150))
+                    next.draftEditor.focusEnd()
+                }
+            }
         }
     }
 
@@ -494,6 +506,7 @@ struct AgentPageView: View {
         model.chatRecents = chatRecents
         model.scopeDefault = liveScope.scope ?? scopeDefault
         model.scopeFlash = liveScope.flash
+        model.scopeFlashUntil = scopeFlashUntil
         model.onPlainPick = { plainPick = $0 }
         model.reconcileDevice()
         Task { await model.load() }

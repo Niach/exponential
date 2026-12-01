@@ -38,6 +38,8 @@ public struct ScopePickerControl: View {
     public let disabled: Bool
     /// Counts the cues that moved the pick: each makes the pill flash.
     public let flash: Int
+    /// A pill mounted mid-flash (its host rebuilt it) flashes until then.
+    public let flashUntil: Date?
     public let open: Binding<Bool>?
     public let hideTrigger: Bool
     /// The sheet finished closing (a host-driven picker promotes its pick).
@@ -63,6 +65,7 @@ public struct ScopePickerControl: View {
         lockedTeamId: String? = nil,
         disabled: Bool = false,
         flash: Int = 0,
+        flashUntil: Date? = nil,
         open: Binding<Bool>? = nil,
         hideTrigger: Bool = false,
         onDismiss: (() -> Void)? = nil,
@@ -80,6 +83,7 @@ public struct ScopePickerControl: View {
         self.lockedTeamId = lockedTeamId
         self.disabled = disabled
         self.flash = flash
+        self.flashUntil = flashUntil
         self.open = open
         self.hideTrigger = hideTrigger
         self.onDismiss = onDismiss
@@ -162,13 +166,20 @@ public struct ScopePickerControl: View {
         // The fixture's test id on the trigger (over the picker's own).
         .accessibilityIdentifier(ScopePicker.TestIds.pill)
         .task(id: flash) {
-            // A pill mounting on a count flashes nothing: only a change does.
-            guard let seen = flashSeen else { flashSeen = flash; return }
-            guard flash != seen else { flashing = false; return }
+            // A pill mounting on a count flashes only for what is left of a
+            // flash its host started; else only a change does.
+            var duration = Double(ScopePicker.flashMs) / 1000
+            if let seen = flashSeen {
+                guard flash != seen else { flashing = false; return }
+            } else {
+                let left = flashUntil?.timeIntervalSinceNow ?? 0
+                guard left > 0 else { flashSeen = flash; return }
+                duration = left
+            }
             flashSeen = flash
             withAnimation(.easeOut(duration: 0.2)) { flashing = true }
             if let hint { UIAccessibility.post(notification: .announcement, argument: "\(label), \(hint)") }
-            try? await Task.sleep(for: .milliseconds(ScopePicker.flashMs))
+            try? await Task.sleep(for: .seconds(duration))
             withAnimation(.easeOut(duration: 0.4)) { flashing = false }
         }
     }
