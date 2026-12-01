@@ -31,6 +31,7 @@ const METHOD_VERBS: Record<string, string> = {
   create: `create`,
   update: `update`,
   delete: `delete`,
+  move: `move`,
   remove: `update`,
   add: `update`,
   revoke: `revoke`,

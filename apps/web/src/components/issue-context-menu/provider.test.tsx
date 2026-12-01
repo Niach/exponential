@@ -729,7 +729,7 @@ describe(`IssueContextMenuProvider`, () => {
         teams: [{ id: `team-1`, slug: `acme`, name: `Acme`, estimationType: `fibonacci` }, betaTeam],
         boards: [
           ...liveRows.byTable.boards!,
-          { id: `board-ops`, teamId: `team-2`, name: `Ops`, slug: `ops`, prefix: `OPS`, color: `#f97316`, icon: null, sortOrder: 0, createdAt: now },
+          { id: `board-3`, teamId: `team-2`, name: `Ops`, slug: `ops`, prefix: `OPS`, color: `#f97316`, icon: null, sortOrder: 0, createdAt: now },
           { id: `board-4`, teamId: `team-2`, name: `Infra`, slug: `infra`, prefix: `INF`, color: `#14b8a6`, icon: null, sortOrder: 1, createdAt: now },
         ],
         labels: [
