@@ -1895,7 +1895,7 @@ mod code_tests {
         cx.simulate_resize(gpui::size(px(1280.), px(height)));
         let key = format!("{}engine:{drive}", super::BY_NAME);
         screen.update_in(cx, |screen, window, cx| screen.set_repository(key, window, cx));
-        let page = screen.read_with(cx, |screen, _| screen.page.as_ref().map(|(_, page)| page.clone()).expect("the page"));
+        let page = screen.read_with(cx, |screen, _| screen.pages.last().map(|(_, page)| page.clone()).expect("the page"));
         page.update(cx, |page, cx| {
             page.show(
                 RepoPageShot {
@@ -1919,6 +1919,29 @@ mod code_tests {
             frame(cx);
         }
         (screen, page, cx)
+    }
+
+    /// #EXP-2242: a repository seen before keeps its page (the same entity
+    /// on the way back), the last `KEPT_PAGES` of them.
+    #[gpui::test]
+    fn the_screen_keeps_a_page_per_repository(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let (screen, cx) = cx.add_window_view(|window, cx| RepoScreen::new(window, cx));
+        fn show(screen: &Entity<RepoScreen>, id: &str, cx: &mut VisualTestContext) -> gpui::EntityId {
+            screen.update_in(cx, |screen, window, cx| screen.set_repository(id.to_string(), window, cx));
+            screen.read_with(cx, |screen, _| screen.pages.last().map(|(_, page)| page.entity_id()).expect("the page"))
+        }
+        let first = show(&screen, "a", cx);
+        assert_ne!(show(&screen, "b", cx), first);
+        assert_eq!(show(&screen, "a", cx), first, "the way back shows the kept page");
+        for id in ["c", "d", "e", "f"] {
+            show(&screen, id, cx);
+        }
+        assert_eq!(screen.read_with(cx, |screen, _| screen.pages.len()), super::KEPT_PAGES);
+        assert_ne!(show(&screen, "a", cx), first, "the oldest page went");
     }
 
     /// Line `line`'s top in the window, and the scroller's viewport.
