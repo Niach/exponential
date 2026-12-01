@@ -1,5 +1,6 @@
 package at.exponential.ui.compose
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
@@ -25,6 +26,15 @@ import at.exponential.ui.host.PickedFile
 internal fun composerClipboard(context: Context? = ExponentialUi.appContext): Pair<List<PickedFile>, List<String>> {
     val ctx = context ?: return emptyList<PickedFile>() to emptyList()
     val clip = runCatching { (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip }.getOrNull() ?: return emptyList<PickedFile>() to emptyList()
+    return clipFiles(ctx, clip)
+}
+
+/**
+ * The files of [clip] (a clipboard's or a drop's), in item order, with
+ * their content URIs; text items are no files. #EXP-2253: a drop's reads
+ * run under the drag's permissions.
+ */
+internal fun clipFiles(ctx: Context, clip: ClipData): Pair<List<PickedFile>, List<String>> {
     val files = ArrayList<PickedFile>()
     val uris = ArrayList<String>()
     for (i in 0 until clip.itemCount) {

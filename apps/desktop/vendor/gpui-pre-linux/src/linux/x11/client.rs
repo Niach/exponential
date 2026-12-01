@@ -955,8 +955,14 @@ impl X11Client {
                         || "Failed to query pointer position",
                         state.xcb_connection.query_pointer(event.window),
                     ) {
-                        state.xdnd_state.position =
-                            Point::new(px(pos.win_x as f32), px(pos.win_y as f32));
+                        // Exponential patch (#EXP-2253): device pixels to
+                        // logical ones, like every pointer event here; at a
+                        // scale of 2 a drop landed on the element at HALF
+                        // the pointer's position.
+                        state.xdnd_state.position = Point::new(
+                            px(pos.win_x as f32 / state.scale_factor),
+                            px(pos.win_y as f32 / state.scale_factor),
+                        );
                     }
                     if !state.xdnd_state.retrieved {
                         check_reply(

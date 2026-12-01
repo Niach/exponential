@@ -1129,7 +1129,7 @@ impl IssueTimeline {
         cx.notify();
     }
 
-    fn stage_attachments(
+    pub(crate) fn stage_attachments(
         &mut self,
         scope: PendingScope,
         paths: Vec<PathBuf>,

@@ -16,7 +16,7 @@
 // and, inside a <form>, Radix's hidden BUBBLE inputs after the control.
 
 import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup, onMount, untrack, type JSX } from "solid-js"
-import { boundPath, composerMenuKey, composerPaste, hostPath, resolveVisible, switchTravel, parseLocaleNumber } from "@exponential_app/eui/web"
+import { boundPath, composerDrop, composerMenuKey, composerPaste, dragHasFiles, hostPath, resolveVisible, switchTravel, parseLocaleNumber } from "@exponential_app/eui/web"
 import { checkboxAriaChecked, checkboxPress } from "@exponential_app/eui"
 import { resolveContextOf, useSurfaceContext } from "../context"
 import { FieldErrors, createField, joinIds } from "../form"
@@ -850,8 +850,50 @@ export function ComposerNative(props: NativeProps): JSX.Element {
     const above = props.node.slots?.above
     return above !== undefined && resolveVisible(above.visible, resolveContextOf(ctx, props.scope))
   })
+  // #EXP-2253 composerDrop: with `attachments`, a drag carrying files paints
+  // the root's `dragover` and a drop attaches every file. The depth counter
+  // keeps the state across the card's own children (each fires enter/leave).
+  const [drag, setDrag] = createSignal(false)
+  let depth = 0
+  const dragOn = (e: DragEvent) => {
+    if (!bool(props.props.attachments) || !dragHasFiles(e.dataTransfer)) return false
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = `copy`
+    return true
+  }
   return (
-    <div {...props.rootProps} data-busy={busy() ? `true` : undefined} data-above={showAbove() ? `true` : undefined}>
+    <div
+      {...props.rootProps}
+      data-busy={busy() ? `true` : undefined}
+      data-above={showAbove() ? `true` : undefined}
+      data-dragover={drag() ? `` : undefined}
+      onDragEnter={(e) => {
+        if (!dragOn(e)) return
+        depth += 1
+        setDrag(true)
+      }}
+      onDragOver={(e) => {
+        if (dragOn(e) && !drag()) setDrag(true)
+      }}
+      onDragLeave={(e) => {
+        if (!drag()) return
+        depth = Math.max(0, depth - 1)
+        if (depth === 0 || (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget))) {
+          depth = 0
+          setDrag(false)
+        }
+      }}
+      onDrop={(e) => {
+        depth = 0
+        setDrag(false)
+        if (!bool(props.props.attachments)) return
+        const dropped = composerDrop(e.dataTransfer)
+        if (dropped.files.length === 0) return
+        e.preventDefault()
+        void ctx.host.onUpload?.(dropped.files, { nodeId: props.domId, name: props.node.id })
+        void props.emit(`attach`, { files: dropped.meta })
+      }}
+    >
       {/* #EXP-1762: `above` = one child over the field, inside the card,
           the content's full width (a flat root wraps it onto its own line). */}
       <Show when={showAbove()}>

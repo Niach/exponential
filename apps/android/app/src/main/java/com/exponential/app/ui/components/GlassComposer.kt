@@ -52,6 +52,11 @@ import com.exponential.app.ui.theme.TextEmphasis
  * box, web's `<Composer flat>`): [tools] sit LEFT of the field, [submit]
  * RIGHT, all bottom-aligned on the field's row, so the card starts as one
  * line and grows upward with the input. [footer] is ignored when flat.
+ *
+ * #EXP-2253: [onDrop] makes the card a drop target ([rememberComposerDrop]):
+ * files dragged from another app paint the drop look (the `ring` hairline
+ * over the `accent` fill) and a drop hands their URIs to the host, which
+ * stages them like a pick. No [onDrop] = no target.
  */
 @Composable
 fun GlassComposer(
@@ -63,17 +68,22 @@ fun GlassComposer(
     submit: (@Composable () -> Unit)? = null,
     footer: (@Composable RowScope.() -> Unit)? = null,
     flat: Boolean = false,
+    onDrop: ((List<android.net.Uri>) -> Unit)? = null,
     field: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(GlassTokens.CardRadius)
+    val drop = rememberComposerDrop(onDrop)
+    val over = drop?.over == true
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .composerDropTarget(drop)
             .clip(shape)
             // N-12: ONE gray ×4: the card composite under the card hairline,
             // floating or not ([opaque] keeps its API; the look is one).
-            .background(GlassTokens.OpaqueCardFill, shape)
-            .border(GlassTokens.Hairline, GlassTokens.StrokeCard, shape)
+            // #EXP-2253: a hovering file drag = the drop look (ring over accent).
+            .background(if (over) GlassComposerDefaults.DropFill else GlassTokens.OpaqueCardFill, shape)
+            .border(GlassTokens.Hairline, if (over) GlassComposerDefaults.DropStroke else GlassTokens.StrokeCard, shape)
             .padding(
                 horizontal = if (flat) GlassComposerDefaults.FlatHorizontalPadding else GlassComposerDefaults.HorizontalPadding,
                 vertical = if (flat) GlassComposerDefaults.FlatVerticalPadding else GlassComposerDefaults.VerticalPadding,
@@ -203,4 +213,7 @@ object GlassComposerDefaults {
     val ToolGlyphSize: Dp = DesignTokens.Size.ControlSm
     val SubmitGlyphSize: Dp = 24.dp
     val SpinnerSize: Dp = 18.dp
+    /** #EXP-2253: the drop look (genUI Composer/FileUpload `dragover`). */
+    val DropStroke: Color = DesignTokens.Palette.Ring
+    val DropFill: Color = DesignTokens.Palette.Accent
 }

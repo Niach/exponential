@@ -42,12 +42,21 @@ import kotlinx.coroutines.launch
 @Stable
 class ComposerAttachPicker(
     val choices: List<ComposerAddFileChoice>,
+    private val readUris: (List<Uri>) -> Unit = {},
     private val launchChoice: (ComposerAddFileChoice) -> Unit,
 ) {
     /** The glass menu ([ComposerAttachMenu]) at the "+". */
     var open by mutableStateOf(false)
 
     fun launch(choice: ComposerAddFileChoice) = launchChoice(choice)
+
+    /**
+     * #EXP-2253 (composer-attachments.json DROP STATE): files dropped on the
+     * card stage like a pick: every URI, in drop order, through the same
+     * [readComposerPick] (so the caps + toasts apply). The caller already
+     * holds the drag's read permission (`composerDropTarget`).
+     */
+    fun drop(uris: List<Uri>) = readUris(uris)
 }
 
 @Composable
@@ -75,7 +84,7 @@ internal fun rememberComposerAttachPicker(onPick: (ComposerPick) -> Unit): Compo
     }
     return remember(context) {
         val hasCamera = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
-        ComposerAttachPicker(ComposerAddFileChoice.visible(hasCamera)) { choice ->
+        ComposerAttachPicker(ComposerAddFileChoice.visible(hasCamera), readUris = { read(it) }) { choice ->
             when (choice) {
                 ComposerAddFileChoice.Camera -> {
                     val uri = newCameraShot(context)

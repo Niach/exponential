@@ -15,6 +15,7 @@ import {
 } from "@/lib/observability/client"
 import { APP_TITLE, appUrl } from "@/lib/page-title"
 import { installStaleBuildRecovery } from "@/lib/stale-build"
+import { installFileDropGuard } from "@/lib/file-drop-guard"
 import { AppShellOutlet } from "@/components/team/app-shell-outlet"
 
 import "../styles.css?url"
@@ -170,6 +171,7 @@ function ObservabilityBridge() {
   React.useEffect(() => startClientObservability(router), [router])
   // #ERR-13: a tab from before a deploy reloads instead of failing.
   React.useEffect(() => installStaleBuildRecovery(router), [router])
+  React.useEffect(() => installFileDropGuard(), [])
   React.useEffect(() => setObservedUser(userId), [userId])
   return null
 }
