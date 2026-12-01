@@ -64,6 +64,7 @@ vi.mock(`@/hooks/use-team-data`, () => ({
   useTeamUsers: () => ({ users: [] }),
 }))
 vi.mock(`@/hooks/use-session-tree`, () => ({
+  preloadChatMessages: () => undefined,
   useSessionRow: (id: string | null) =>
     id === `s1`
       ? { row: mocks.root.current, isReady: true }

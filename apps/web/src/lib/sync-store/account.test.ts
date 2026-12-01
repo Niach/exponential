@@ -14,8 +14,10 @@ import {
   reportSyncStoreGrowth,
   resetSyncStoreForTest,
   schemaVersionOf,
+  sealSyncStore,
   setSyncStoreAccount,
   signOutSyncStore,
+  STORED_KEY,
   syncStoreDatabase,
   syncStorePlanned,
   syncStoreStats,
@@ -113,6 +115,7 @@ function setup(options: { files?: string[]; openFails?: boolean; local?: Record<
     tries: 2,
     backoffMs: 0,
     accountWaitMs: 5,
+    sealRetryMs: 0,
   }
   resetSyncStoreForTest(env)
   return { opfs, local, session, database, open, env, locks, hide: () => hide.forEach((listener) => listener()), reload: env.reload as ReturnType<typeof vi.fn> }
@@ -272,6 +275,102 @@ describe(`one store per account`, () => {
     const late = vi.fn()
     whenSyncStoreAccount(late)
     expect(late).toHaveBeenCalledWith(`alice`)
+  })
+})
+
+describe(`the first fill (a file nobody vouches for)`, () => {
+  it(`starts empty and unflushed, and is vouched for once sealed`, async () => {
+    const { open, database, local, opfs } = setup({ files: [`exp-sync/alice/rows.sqlite`, `exp-sync/alice/rows.sqlite-journal`] })
+    setSyncStoreAccount(`alice`)
+    await syncStoreDatabase.execute(`SELECT 1`)
+    // What was there (a fill that never finished) is gone before the open.
+    expect([...(opfs.dirs.get(`exp-sync/alice`) ?? [])]).toEqual([`rows.sqlite`])
+    expect(open).toHaveBeenCalledWith(`exp-sync/alice/rows.sqlite`)
+    expect(database.execute.mock.calls[0]).toEqual([`PRAGMA synchronous=OFF`])
+    expect(local.getItem(STORED_KEY)).toBeNull()
+    expect(await sealSyncStore()).toBe(true)
+    const sent = database.execute.mock.calls.map((call) => (call as unknown[])[0] as string)
+    expect(sent.slice(-2)).toEqual([`PRAGMA synchronous=FULL`, `INSERT OR REPLACE INTO exp_sync_seal (id, sealed_at) VALUES (1, ?)`])
+    expect(local.getItem(STORED_KEY)).toBe(`alice`)
+    // Once.
+    expect(await sealSyncStore()).toBe(false)
+  })
+
+  it(`a vouched-for file opens as it is, flushed`, async () => {
+    const { database, opfs } = setup({ files: [`exp-sync/alice/rows.sqlite`, `exp-sync/alice/kept`], local: { [STORED_KEY]: `alice` } })
+    setSyncStoreAccount(`alice`)
+    await syncStoreDatabase.execute(`SELECT 1`)
+    expect([...(opfs.dirs.get(`exp-sync/alice`) ?? [])].sort()).toEqual([`kept`, `rows.sqlite`])
+    expect(database.execute.mock.calls).toEqual([[`SELECT 1`, undefined]])
+    expect(await sealSyncStore()).toBe(false)
+  })
+
+  it(`someone else's voucher is no voucher`, async () => {
+    const { database, local } = setup({ files: [`exp-sync/bob/rows.sqlite`], local: { [STORED_KEY]: `alice` } })
+    setSyncStoreAccount(`bob`)
+    await syncStoreDatabase.execute(`SELECT 1`)
+    expect(database.execute.mock.calls[0]).toEqual([`PRAGMA synchronous=OFF`])
+    expect(local.getItem(STORED_KEY)).toBeNull()
+  })
+
+  it(`the seal waits for the library to be between transactions`, async () => {
+    const { database, local } = setup()
+    setSyncStoreAccount(`alice`)
+    await syncStoreDatabase.execute(`BEGIN IMMEDIATE`)
+    const sealed = sealSyncStore()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(database.execute).not.toHaveBeenCalledWith(`PRAGMA synchronous=FULL`)
+    // A savepoint's rollback is not the transaction's end.
+    await syncStoreDatabase.execute(`ROLLBACK TO SAVEPOINT tsdb_sp_1`)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(database.execute).not.toHaveBeenCalledWith(`PRAGMA synchronous=FULL`)
+    await syncStoreDatabase.execute(`COMMIT`)
+    expect(await sealed).toBe(true)
+    expect(local.getItem(STORED_KEY)).toBe(`alice`)
+  })
+
+  it(`a seal the database refuses is tried again`, async () => {
+    const { database, local } = setup()
+    setSyncStoreAccount(`alice`)
+    await syncStoreDatabase.execute(`SELECT 1`)
+    database.execute.mockRejectedValueOnce(new Error(`Safety level may not be changed inside a transaction`))
+    expect(await sealSyncStore()).toBe(true)
+    expect(local.getItem(STORED_KEY)).toBe(`alice`)
+  })
+
+  it(`a tab whose store is in memory and a page nobody signed in on fill nothing`, async () => {
+    const locks = new Set([`exp-sync-store:alice`])
+    const second = setup({ locks })
+    setSyncStoreAccount(`alice`)
+    await syncStoreDatabase.execute(`SELECT 1`)
+    expect(second.database.execute.mock.calls).toEqual([[`SELECT 1`, undefined]])
+    expect(await sealSyncStore()).toBe(false)
+    const nobody = setup()
+    setSyncStoreAccount(null)
+    await syncStoreDatabase.execute(`SELECT 1`)
+    expect(nobody.database.execute.mock.calls).toEqual([[`SELECT 1`, undefined]])
+  })
+
+  it(`a file that would not go is opened as it is and never vouched for by this page`, async () => {
+    const { database, opfs } = setup({ files: [`exp-sync/alice/rows.sqlite`] })
+    opfs.held.add(`exp-sync/alice`)
+    setSyncStoreAccount(`alice`)
+    await syncStoreDatabase.execute(`SELECT 1`)
+    expect(database.execute.mock.calls).toEqual([[`SELECT 1`, undefined]])
+    expect(await sealSyncStore()).toBe(false)
+  })
+
+  it(`a sign-out and a broken store take the voucher with them`, async () => {
+    const first = setup({ local: { [STORED_KEY]: `alice` }, files: [`exp-sync/alice/rows.sqlite`] })
+    setSyncStoreAccount(`alice`)
+    await syncStoreDatabase.execute(`SELECT 1`)
+    await signOutSyncStore()
+    expect(first.local.getItem(STORED_KEY)).toBeNull()
+    const second = setup({ local: { [STORED_KEY]: `alice` }, files: [`exp-sync/alice/rows.sqlite`] })
+    setSyncStoreAccount(`alice`)
+    await syncStoreDatabase.execute(`SELECT 1`)
+    await recoverSyncStore(`issues`, new Error(`disk full`))
+    expect(second.local.getItem(STORED_KEY)).toBeNull()
   })
 })
 

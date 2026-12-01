@@ -20,7 +20,7 @@ import { CHATS_TRANSCRIPT, digestMessages, type ConversationDigest } from "@exp/
 import { sessionWaitingCard } from "@exp/domain-contract/chat-row-action"
 import { useNow } from "@/hooks/use-now"
 import { teamScopeIds } from "@/lib/team-scope"
-import { sharedLiveQuery } from "@/lib/shared-live-query"
+import { peekSharedLiveQuery, sharedLiveQuery } from "@/lib/shared-live-query"
 import {
   buildSessionChat,
   keyMessageRows,
@@ -718,6 +718,57 @@ export interface MessagePage {
   loadMore: () => void
 }
 
+/** THE live query of a tree's newest messages (shared per root + limit). */
+function newestRootMessages(rootId: string, limit: number) {
+  return sharedLiveQuery(`newest:root:${rootId}:${limit}`, (query) =>
+    query
+      .from({ messages: messageCollection })
+      .where(({ messages }) => eq(messages.rootId, rootId))
+      .orderBy(({ messages }) => messages.createdAt, `desc`)
+      .limit(limit)
+  )
+}
+
+/** THE live query of some sessions' own newest messages. */
+function newestSessionMessages(sessionIds: readonly string[], limit: number) {
+  return sharedLiveQuery(`newest:sessions:${sessionIds.join(`,`)}:${limit}`, (query) =>
+    query
+      .from({ messages: messageCollection })
+      .where(({ messages }) => inArray(messages.sessionId, [...sessionIds]))
+      .orderBy(({ messages }) => messages.createdAt, `desc`)
+      .limit(limit)
+  )
+}
+
+/**
+ * #EXP-2245: the page of the ONE tree `sessionIds` belong to, if a reader
+ * already loaded it (the chat screen does, before its transcript mounts).
+ * It holds those sessions' newest messages, so a transcript shows them
+ * while its own page (which reaches further back) is still on its way.
+ */
+function loadedTreePage(sessionIds: readonly string[]) {
+  const roots = new Set(sessionIds.map((id) => (sessionCollection.get(id) as { rootId?: string | null } | undefined)?.rootId))
+  const [rootId] = [...roots]
+  if (roots.size !== 1 || !rootId) return undefined
+  const page = peekSharedLiveQuery(`newest:root:${rootId}:${chatLimits.get(rootId) ?? CHAT_MESSAGE_LIMIT}`)
+  return page?.status === `ready` ? page : undefined
+}
+
+/**
+ * #EXP-2245: ask for a chat's messages the moment its URL is known (the
+ * route's loader: a cold load, a click, a hovered link), not once its screen
+ * has mounted behind the session rows. The same shared live queries the
+ * screen reads: the tree's newest page first (a short tree's page holds
+ * every message of it, so the session's own page then costs no request).
+ */
+export function preloadChatMessages(sessionId: string): void {
+  if (typeof window === `undefined`) return
+  const limit = chatLimits.get(sessionId) ?? CHAT_MESSAGE_LIMIT
+  for (const query of [newestRootMessages(sessionId, limit), newestSessionMessages([sessionId], limit)]) {
+    void query.preload().catch(() => undefined)
+  }
+}
+
 /** The chat's newest messages (by `rootId`, or else by `sessionIds`,
  *  #EXP-1730 `messages.sessionId`) plus its sessions' waiting cards;
  *  `more` = older ones exist unloaded. */
@@ -731,29 +782,13 @@ function useNewestMessages(input: {
   const limit = useChatMessageLimit(input.key)
   const rootId = input.rootId ?? null
   const sessionIds = input.sessionIds
-  const scopeKey = rootId ?? sessionIds.join(`,`)
   // #PERF-7: shared per (scope, limit): the chat, its composer and its
   // quick replies ask the SAME subset once, and a reopened chat reuses it.
-  const { data, isReady } = useLiveQuery(
-    () =>
-      rootId
-        ? sharedLiveQuery(`newest:root:${rootId}:${limit}`, (query) =>
-            query
-              .from({ messages: messageCollection })
-              .where(({ messages }) => eq(messages.rootId, rootId))
-              .orderBy(({ messages }) => messages.createdAt, `desc`)
-              .limit(limit)
-          )
-        : sessionIds.length > 0
-          ? sharedLiveQuery(`newest:sessions:${scopeKey}:${limit}`, (query) =>
-              query
-                .from({ messages: messageCollection })
-                .where(({ messages }) => inArray(messages.sessionId, [...sessionIds]))
-                .orderBy(({ messages }) => messages.createdAt, `desc`)
-                .limit(limit)
-            )
-          : undefined
+  const { data, isReady } = useLiveQuery(() =>
+    rootId ? newestRootMessages(rootId, limit) : sessionIds.length > 0 ? newestSessionMessages(sessionIds, limit) : undefined
   )
+  // Until the sessions' own page is here: their rows in their tree's page.
+  const { data: treePage } = useLiveQuery(() => (!rootId && !isReady && sessionIds.length > 0 ? loadedTreePage(sessionIds) : undefined))
   const { data: digests } = useLiveQuery(
     (query) =>
       input.sessionIds.length > 0
@@ -785,11 +820,16 @@ function useNewestMessages(input: {
         : undefined
   )
   const newest = useMemo(() => {
-    const loaded = (data ?? []) as SyncedMessageRow[]
+    const own = (data ?? []) as SyncedMessageRow[]
+    const early = !isReady && own.length === 0 ? ((treePage ?? []) as SyncedMessageRow[]) : []
+    const loaded =
+      early.length > 0 ? early.filter((row) => typeof row.sessionId === `string` && sessionIds.includes(row.sessionId)) : own
     const ids = new Set(loaded.map((row) => row.id))
     const extra = ((waiting ?? []) as SyncedMessageRow[]).filter((row) => !ids.has(row.id))
-    return { rows: [...loaded, ...extra], more: loaded.length >= limit, isReady }
-  }, [data, waiting, limit, isReady])
+    // The tree's page was full: the sessions' own page reaches further back.
+    return { rows: [...loaded, ...extra], more: early.length > 0 ? early.length >= limit : loaded.length >= limit, isReady }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, treePage, waiting, limit, isReady, sessionIds.join(`,`)])
   // #EDE-115: the chat store keeps every message a chat loads (opened).
   useEffect(() => recordMessages(newest.rows), [newest.rows])
   return newest

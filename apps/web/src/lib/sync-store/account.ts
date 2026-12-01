@@ -32,6 +32,20 @@
 // tab that closed took the other tabs' collections down with it, so no file
 // is shared here.)
 //
+// THE FIRST FILL: a file nobody vouches for yet (`exp.sync.stored` names no
+// one, or someone else: a first sign-in on this browser, the load after a
+// sign-out) holds nothing worth keeping, and creating its tables with every
+// statement flushed to disk made the first sync wait for the store, one
+// collection after the other (~140 ms each, 37 of them). So such a file is
+// deleted and opened afresh with `PRAGMA synchronous=OFF`: its setup and the
+// first rows cost no flush and the network sync runs beside it. Once the
+// collections have synced (`sealSyncStore`) the file goes back to
+// `synchronous=FULL`, one flushed write makes everything before it durable,
+// and only then is the account named in `exp.sync.stored`. A page that went
+// away before that (or a crash, a power cut) leaves an unvouched file: the
+// next load deletes it and fills a new one, so a file written without
+// flushes is never read back.
+//
 // NO STORE: `syncStorePlanned()` answers false where the browser cannot keep
 // one (no OPFS, no workers, an insecure context, or an open that failed
 // before: private windows of some browsers), and the collections are then
@@ -55,6 +69,15 @@ const ACCOUNT_WAIT_MS = 5_000
 export const UNAVAILABLE_KEY = `exp.sync.unavailable`
 /** A failed browser is tried again after this long. */
 export const UNAVAILABLE_RETRY_MS = 7 * 24 * 3_600_000
+/** localStorage: the account whose file was filled and flushed
+ *  (`sealSyncStore`); any other file is filled afresh. */
+export const STORED_KEY = `exp.sync.stored`
+/** The seal's one row: written flushed, after the first fill. */
+const SEAL_TABLE = `CREATE TABLE IF NOT EXISTS exp_sync_seal (id INTEGER PRIMARY KEY, sealed_at INTEGER NOT NULL)`
+const SEAL_ROW = `INSERT OR REPLACE INTO exp_sync_seal (id, sealed_at) VALUES (1, ?)`
+/** How often the seal waits for the library to be between transactions. */
+const SEAL_TRIES = 200
+const SEAL_RETRY_MS = 25
 /** sessionStorage: this tab already started over for the store once. */
 const RECOVERED_KEY = `exp.sync.recovered`
 
@@ -91,6 +114,7 @@ export interface SyncStoreEnv {
   tries?: number
   backoffMs?: number
   accountWaitMs?: number
+  sealRetryMs?: number
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -182,6 +206,12 @@ let leaving = false
 /** The page is being left: its store's worker is gone, by design. */
 let hidden = false
 let whenKnown: ((userId: string) => void)[] = []
+/** The file being filled without flushes (not vouched for yet). */
+let filling: { database: SyncStoreDatabase; name: string } | null = null
+let sealing = false
+/** The library's statements are inside a transaction (as sent: the worker
+ *  runs them in that order). */
+let inTransaction = false
 
 /** Runs `listener` once somebody is known to be signed in on this page (at
  *  once if they already are): the moment the store starts to open. */
@@ -270,12 +300,31 @@ function openStore(using: SyncStoreEnv): Promise<SyncStoreDatabase> {
       // The directory first: a browser that refuses the private file system
       // (a private window) says so here, before any worker starts.
       const root = await using.root!()
-      await (await root.getDirectoryHandle(SYNC_STORE_DIR, { create: true })).getDirectoryHandle(name, { create: true })
+      const stores = await root.getDirectoryHandle(SYNC_STORE_DIR, { create: true })
+      await stores.getDirectoryHandle(name, { create: true })
       owner = await using.own(`exp-sync-store:${name}`, OWNER_WAIT_MS)
       // The last person's rows must not outlive them on this browser.
       if (owner) void deleteSyncStores(name, using).catch(() => undefined)
+      // THE FIRST FILL: a file nobody vouches for starts empty.
+      let fresh = owner && name !== NOBODY && using.local?.getItem(STORED_KEY) !== name
+      if (fresh) {
+        using.local?.removeItem(STORED_KEY)
+        try {
+          await stores.removeEntry(name, { recursive: true })
+          await stores.getDirectoryHandle(name, { create: true })
+        } catch {
+          // It would not go: opened as it is, flushed as ever, and filled
+          // afresh by a later load.
+          fresh = false
+        }
+      }
       const database = await using.open(owner ? `${SYNC_STORE_DIR}/${name}/${DB_FILE}` : IN_MEMORY)
-      mark(owner ? `exp-sync-store:open` : `exp-sync-store:open-in-memory`)
+      if (fresh) {
+        await database.execute(`PRAGMA synchronous=OFF`)
+        await database.execute(SEAL_TABLE)
+        filling = { database, name }
+      }
+      mark(owner ? (fresh ? `exp-sync-store:open-fresh` : `exp-sync-store:open`) : `exp-sync-store:open-in-memory`)
       return database
     } catch (error) {
       // No store on this browser after all: remember it and start the page
@@ -292,7 +341,58 @@ function openStore(using: SyncStoreEnv): Promise<SyncStoreDatabase> {
 
 /** THE database handle of every persisted collection of this page life. */
 export const syncStoreDatabase: SyncStoreDatabase = {
-  execute: async (sql, params) => (await openStore(current())).execute(sql, params),
+  execute: async (sql, params) => {
+    const database = await openStore(current())
+    // The library's outermost transactions are BEGIN … COMMIT | ROLLBACK
+    // (its nested ones are savepoints: `ROLLBACK TO`).
+    const head = sql.trimStart().slice(0, 12).toUpperCase()
+    if (head.startsWith(`BEGIN`)) inTransaction = true
+    else if (head.startsWith(`COMMIT`) || (head.startsWith(`ROLLBACK`) && !head.startsWith(`ROLLBACK TO`))) inTransaction = false
+    return database.execute(sql, params)
+  },
+}
+
+/**
+ * THE FIRST FILL is done: the file is flushed from here on, and one flushed
+ * write later this account's file is vouched for (`exp.sync.stored`). True =
+ * sealed now. Nothing to do for a file that was opened vouched for, for a
+ * tab whose store is in memory, or on a page being left.
+ */
+export async function sealSyncStore(using: SyncStoreEnv = current()): Promise<boolean> {
+  if (!filling || sealing || leaving || hidden) return false
+  sealing = true
+  const { database, name } = filling
+  const wait = () => sleep(using.sealRetryMs ?? SEAL_RETRY_MS)
+  try {
+    let flushed = false
+    for (let attempt = 0; attempt < SEAL_TRIES; attempt++) {
+      if (leaving || hidden) return false
+      // Both statements only between the library's transactions: SQLite
+      // refuses the pragma inside one, and the row must commit on its own.
+      if (inTransaction) {
+        await wait()
+        continue
+      }
+      try {
+        if (!flushed) {
+          await database.execute(`PRAGMA synchronous=FULL`)
+          flushed = true
+          if (inTransaction) continue
+        }
+        await database.execute(SEAL_ROW, [using.now()])
+      } catch {
+        await wait()
+        continue
+      }
+      using.local?.setItem(STORED_KEY, name)
+      filling = null
+      mark(`exp-sync-store:sealed`)
+      return true
+    }
+    return false
+  } finally {
+    sealing = false
+  }
 }
 
 /** Who this tab is signed in as (null = nobody). The first answer lets the
@@ -331,6 +431,7 @@ export function noteSessionElsewhere(userId: string | null): void {
 export async function signOutSyncStore(): Promise<void> {
   leaving = true
   account = null
+  current().local?.removeItem(STORED_KEY)
   const closing = opened
   if (closing) await closing.then((database) => database.close?.()).catch(() => undefined)
   const left = await deleteSyncStores(null).catch(() => [] as string[])
@@ -350,6 +451,7 @@ export async function recoverSyncStore(collection?: string, cause?: unknown): Pr
     if (!startOver(using)) console.warn(`sync store: this tab's in-memory store broke twice`)
     return
   }
+  using.local?.removeItem(STORED_KEY)
   if (opened) await opened.then((database) => database.close?.()).catch(() => undefined)
   try {
     await (await (await using.root!()).getDirectoryHandle(SYNC_STORE_DIR)).removeEntry(name, { recursive: true })
@@ -428,4 +530,7 @@ export function resetSyncStoreForTest(using?: SyncStoreEnv): void {
   leaving = false
   hidden = false
   whenKnown = []
+  filling = null
+  sealing = false
+  inTransaction = false
 }

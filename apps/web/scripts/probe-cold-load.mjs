@@ -6,7 +6,11 @@
 // browser. Run under Node (not bun):
 //
 //   node scripts/probe-cold-load.mjs --base-url https://localhost:3000 \
-//     --chat <session id> [--latency 80] [--runs 5] [--offline] [--profile dir] [--out file.json] [--shots dir]
+//     --chat <session id> [--latency 80] [--runs 5] [--offline] [--in-app-only] [--profile dir] [--out file.json] [--shots dir]
+//
+// The last row, `chat (in app)`, is not a cold load: the Chats page is loaded
+// cold, left to settle, and the chat's row is clicked; the time is click →
+// the first frame with the transcript (a chat opened in a running app).
 //
 // `--offline`: after one warm visit per page the network goes away and the
 // loads are timed with the server unreachable (null = the page never showed
@@ -25,6 +29,7 @@ const base = arg(`base-url`, `https://localhost:3000`)
 const latency = Number(arg(`latency`, `80`))
 const runs = Number(arg(`runs`, `5`))
 const offline = flag(`offline`)
+const inAppOnly = flag(`in-app-only`)
 const out = arg(`out`, null)
 const shots = arg(`shots`, null)
 const profile = arg(`profile`, mkdtempSync(join(tmpdir(), `exp-cold-load-`)))
@@ -105,6 +110,36 @@ async function load(target) {
   return sample?.contentMs ?? null
 }
 
+/** The chat opened by a click in the running app; ms click → its rows. */
+async function openInApp() {
+  if ((await load(PAGES[1])) === null) return null
+  return page
+    .evaluate(
+      ({ href, title, text, giveUp }) =>
+        new Promise((resolve) => {
+          // The chat's row in the list (a button or a link holding its title).
+          const link = [...document.querySelectorAll(`main button, main a`)].find((row) => (row.innerText ?? ``).includes(title))
+          if (!link) return resolve(null)
+          const start = performance.now()
+          const frame = () => {
+            const main = document.querySelector(`main`)
+            const shown =
+              window.location.pathname.includes(href) &&
+              main &&
+              !document.querySelector(`main [aria-busy="true"]`) &&
+              (main.innerText ?? ``).includes(text)
+            if (shown) return resolve(Math.round(performance.now() - start))
+            if (performance.now() - start > giveUp) return resolve(null)
+            requestAnimationFrame(frame)
+          }
+          link.click()
+          requestAnimationFrame(frame)
+        }),
+      { href: `/sessions/${CHAT}`, title: PAGES[1].text, text: PAGES[3].text, giveUp: giveUpMs }
+    )
+    .catch(() => null)
+}
+
 const median = (values) => {
   const sorted = values.filter((value) => value !== null).sort((a, b) => a - b)
   return sorted.length === 0 ? null : sorted[Math.floor((sorted.length - 1) / 2)]
@@ -113,14 +148,18 @@ const median = (values) => {
 const result = { base, latency, offline, runs, pages: {} }
 // The FIRST load of each page in this profile (nothing on disk yet), then
 // the repeat loads a returning person gets.
-for (const target of PAGES) result.pages[target.name] = { first: await load(target), repeats: [] }
+const cold = inAppOnly ? [] : PAGES
+for (const target of cold) result.pages[target.name] = { first: await load(target), repeats: [] }
 if (offline) await network(true)
 for (let run = 0; run < runs; run++) {
-  for (const target of PAGES) {
+  for (const target of cold) {
     result.pages[target.name].repeats.push(await load(target))
     if (shots) await page.screenshot({ path: `${shots}/${offline ? `offline` : `online`}-${target.name}-${run}.png` })
   }
 }
+const IN_APP = `chat (in app)`
+result.pages[IN_APP] = { first: null, repeats: [] }
+for (let run = 0; run < runs; run++) result.pages[IN_APP].repeats.push(await openInApp())
 const storage = await page.evaluate(() => navigator.storage?.estimate?.().then((estimate) => estimate.usage ?? null)).catch(() => null)
 result.storageBytes = storage
 await context.close()
@@ -128,7 +167,7 @@ await context.close()
 console.log(`cold load → first frame with the page's rows; latency ${latency} ms${offline ? `, repeats OFFLINE` : ``}; ${runs} repeats`)
 console.log(`| page | first load (empty profile) | repeat load, median | repeats |`)
 console.log(`|---|---|---|---|`)
-for (const target of PAGES) {
+for (const target of [...cold, { name: IN_APP }]) {
   const row = result.pages[target.name]
   row.median = median(row.repeats)
   console.log(`| ${target.name} | ${row.first ?? `none`} | ${row.median ?? `none`} | ${row.repeats.map((value) => value ?? `none`).join(`, `)} |`)

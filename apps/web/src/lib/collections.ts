@@ -8,11 +8,14 @@ import {
 } from "@/lib/connectivity"
 import { createBrowserWASQLitePersistence } from "@tanstack/browser-db-sqlite-persistence"
 import { onDiskOptions } from "@/lib/sync-store/on-disk"
+import { withSubsetCoverage } from "@/lib/message-subsets"
+import { holdQuietLongPolls } from "@/lib/quiet-long-poll"
 import {
   mark,
   whenSyncStoreAccount,
   recoverSyncStore,
   schemaVersionOf,
+  sealSyncStore,
   syncStoreDatabase,
   syncStorePlanned,
   watchPageRestore,
@@ -102,6 +105,8 @@ const shapeFetch = async (
   }
 }
 
+const heldShapeFetch = holdQuietLongPolls(shapeFetch)
+
 // #EXP-2241: a synced collection stays synced for the page life once a page
 // read it. TanStack DB's default drops a collection 5 minutes after its last
 // reader, so the page-only ones (CI runs and jobs, merge trains, PR checks,
@@ -116,12 +121,15 @@ const KEEP_SYNCED = 0
 // The per-collection shape wiring, identical for all 26 of them: the proxy URL,
 // the timestamp parser and the snake→camel mapper `useLiveQuery` where clauses
 // depend on.
-function shapeOptions(path: string) {
+// `stored` (every collection kept on disk): its long-poll is held while
+// nothing changes (`lib/quiet-long-poll.ts`), so an idle page writes nothing
+// to the store. The on-demand ones keep the stream's own rounds.
+function shapeOptions(path: string, stored = true) {
   return {
     url: getShapeUrl(path),
     parser: shapeParser,
     columnMapper,
-    fetchClient: shapeFetch as typeof fetch,
+    fetchClient: (stored && persistence ? heldShapeFetch : shapeFetch) as typeof fetch,
   }
 }
 
@@ -322,7 +330,7 @@ export const appRecordCollection = createCollection(
   electricCollectionOptions({
     id: `app_records`,
     syncMode: `on-demand`,
-    shapeOptions: shapeOptions(`/api/shapes/app-records`),
+    shapeOptions: shapeOptions(`/api/shapes/app-records`, false),
     schema: selectSyncedAppRecordSchema,
     getKey: (item) => item.id,
   })
@@ -560,15 +568,28 @@ export const sessionIssueCollection = createCollection(
 // The lists read each session's digest instead (`useDigestMessages`).
 // Every query on this collection MUST narrow by `rootId` or `sessionId`
 // (or message ids): an unscoped one would snapshot the whole shape.
+// #EXP-2245: a request for rows that are already here is answered locally
+// (`lib/message-subsets.ts`): the adapter sends its subset requests one
+// after the other, and a chat open is several readers of the same tree.
 export const messageCollection = createCollection(
-  electricCollectionOptions({
-    id: `messages`,
-    syncMode: `on-demand`,
-    shapeOptions: shapeOptions(`/api/shapes/messages`),
-    // #EXP-1730: a message is keyed by its own `sessionId`.
-    schema: selectSyncedMessageSchema,
-    getKey: (item) => item.id,
-  })
+  withSubsetCoverage(
+    electricCollectionOptions({
+      id: `messages`,
+      syncMode: `on-demand`,
+      shapeOptions: shapeOptions(`/api/shapes/messages`, false),
+      // #EXP-1730: a message is keyed by its own `sessionId`.
+      schema: selectSyncedMessageSchema,
+      getKey: (item) => item.id,
+    }),
+    (collection) => {
+      const messages = collection as { values: () => Iterable<{ rootId?: string | null; sessionId?: string | null; createdAt?: unknown }>; has: (id: string) => boolean }
+      return {
+        rows: () => messages.values(),
+        has: (id) => messages.has(id),
+        rootOf: (id) => (sessionCollection.get(id) as { rootId?: string | null } | undefined)?.rootId,
+      }
+    }
+  )
 )
 
 // EXP-1323: the caller's read marks (`sessions.markRead`), the Chats
@@ -759,6 +780,15 @@ const PAGE_COLLECTIONS = [
   mergeTrainEventCollection,
 ]
 
+/** The first fill is sealed this long after sign-in at the latest. */
+const SEAL_AFTER_MS = 20_000
+const sealStore = () => void sealSyncStore().catch(() => undefined)
+/** Everything a page load starts (the chrome's collections, then the
+ *  page-only ones) has synced. */
+function sealWhenFilled(): void {
+  if ([...CHROME_COLLECTIONS, ...PAGE_COLLECTIONS].every((collection) => collection.status === `ready`)) sealStore()
+}
+
 // #EXP-2245: a collection that CRASHED (the library's word for local storage
 // that cannot serve reads: a damaged file, a full disk) takes the page's
 // store with it: the files go and the page starts over once, syncing from
@@ -769,8 +799,13 @@ if (persistence) {
       // On the page's timeline for the cold-load probe.
       mark(`exp-sync:${collection.id}:${event.status}`)
       if ((event.status as string) === `crashed`) void recoverSyncStore(collection.id, (collection.health as { error?: unknown }).error)
+      // THE FIRST FILL is over once everything has synced (account.ts).
+      if (event.status === `ready`) sealWhenFilled()
     })
   }
+  // A collection that never gets there (its shape refused, the server gone)
+  // must not keep the file unflushed for the whole page life.
+  whenSyncStoreAccount(() => setTimeout(sealStore, SEAL_AFTER_MS))
 }
 
 // #EXP-2245: what the chrome and the first pages read (the sidebar, Home,
@@ -785,6 +820,8 @@ const CHROME_COLLECTIONS = [
   boardCollection,
   sidebarLayoutCollection,
   sessionCollection,
+  // A chat's transcript waits for its session's device (few rows).
+  deviceCollection,
   sessionReadsCollection,
   sessionIssueCollection,
   pullRequestCollection,
@@ -793,7 +830,6 @@ const CHROME_COLLECTIONS = [
   agentCollection,
   appCollection,
   repositoryCollection,
-  deviceCollection,
   notificationCollection,
   issueDraftCollection,
   teamInviteCollection,
