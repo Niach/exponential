@@ -1232,6 +1232,8 @@ export const questionCardOptionDescriptionsSchema = z
 // Hand-mirrors contract.json `planCard` (parity-locked by the web
 // domain-contract test); the behaviour = fixtures/plan-card.json.
 export const PLAN_CARD_QUESTIONS_MAX = 10
+/** #EXP-2294: a paged plan's pages (plan-card.json `pages`). */
+export const PLAN_CARD_PAGES_MAX = 20
 export const PLAN_CARD_OPTIONS_MAX = 12
 export const PLAN_CARD_PICTURES_MAX = 10
 export const PLAN_CARD_PROMPT_MAX = 500
@@ -1278,6 +1280,16 @@ export const planCardQuestionSchema = z.object({
 })
 export type PlanCardQuestion = z.infer<typeof planCardQuestionSchema>
 
+/** #EXP-2294 (plan-card.json `pages`): one page of a paged plan as stored
+ *  (every field spelled out; `pictures` = labels in the card's `pictures`). */
+export const planPageSchema = z.object({
+  title: z.string().nullable(),
+  text: z.string().nullable(),
+  pictures: z.array(pictureLabelSchema).max(PLAN_CARD_PICTURES_MAX),
+  question: planCardQuestionSchema.nullable(),
+})
+export type PlanPage = z.infer<typeof planPageSchema>
+
 /** An Exponential UI core surface the agent authored (validated against
  *  the catalog server-side; `root` = a NestedNode). */
 export const cardSurfaceSchema = z.object({
@@ -1301,6 +1313,9 @@ export const planCardSchema = z
   .object({
     kind: z.literal(`plan`),
     plan: z.string(),
+    // #EXP-2294: a paged plan; `plan` + `questions` stay its legacy join.
+    title: z.string().nullish(),
+    pages: z.array(planPageSchema).max(PLAN_CARD_PAGES_MAX).nullish(),
     pictures: z.array(planCardPictureSchema).max(PLAN_CARD_PICTURES_MAX).nullish(),
     questions: z.array(planCardQuestionSchema).max(PLAN_CARD_QUESTIONS_MAX).nullish(),
     surface: cardSurfaceSchema.nullish(),
@@ -1342,6 +1357,9 @@ export const questionCardSchema = z
   .object({
     kind: z.literal(`question`),
     question: z.string(),
+    // #EXP-2294: GFM above the question + its picture labels.
+    text: z.string().nullish(),
+    textPictures: z.array(pictureLabelSchema).max(PLAN_CARD_PICTURES_MAX).nullish(),
     options: z.array(questionCardOptionSchema).max(QUESTION_CARD_OPTIONS_MAX).optional(),
     optionDescriptions: questionCardOptionDescriptionsSchema.nullish(),
     // EXP-1280: the rich question (exponential_sessions_ask).
@@ -1381,6 +1399,9 @@ export type MessageCard =
       /** #EXP-2119: the person who answered (server-written, clear). */
       answeredBy?: string | null
       question: string
+      /** #EXP-2294: GFM above the question + its picture labels (in `pictures`). */
+      text?: string | null
+      textPictures?: string[] | null
       options?: QuestionCardOption[]
       /** EXP-1322 sidecar, parallel to `options`; absent when no option has a description. */
       optionDescriptions?: QuestionCardOptionDescriptions | null
@@ -1408,7 +1429,11 @@ export type MessageCard =
       kind: `plan`
       /** #EXP-2119: the person who answered (server-written, clear). */
       answeredBy?: string | null
+      /** #EXP-2294: on a paged plan, the legacy join of `pages` (old clients). */
       plan: string
+      /** #EXP-2294: a paged plan's title and pages (plan-card.json `pages`). */
+      title?: string | null
+      pages?: PlanPage[] | null
       /** EXP-1280: the upload namespace, the choice questions, the inline surface. */
       pictures?: PlanCardPicture[] | null
       questions?: PlanCardQuestion[] | null

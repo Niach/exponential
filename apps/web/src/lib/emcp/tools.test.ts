@@ -3498,11 +3498,30 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
       schema.safeParse({ plan, pictures: Array.from({ length: 11 }, (_, i) => ({ label: `p${i}` })) }).success
     ).toBe(false)
     expect(schema.safeParse({ plan, pictures: [{ label: `bad label` }] }).success).toBe(false)
-    expect(
-      schema.safeParse({ plan: { ...plan, questions: [{ id: `q`, prompt: `Q?`, options: [{ label: `A`, extra: 1 }] }] } }).success
-    ).toBe(false)
     expect(schema.safeParse({ ask: { question: `Q?`, options: [{ label: `A` }] } }).success).toBe(true)
     expect(schema.safeParse({ ask: { question: `Q?` } }).success).toBe(false)
+  })
+
+  // #EXP-2294: plan.questions + plan.pages are typed loosely in the schema
+  // (show is always loaded) and checked strictly by the handler.
+  it(`refuses a malformed question or page in the handler`, async () => {
+    const badQuestion = await showTool({ plan: { text: `1. x`, questions: [{ id: `q`, prompt: `Q?`, options: [{ label: `A`, extra: 1 }] }] } })
+    expect(badQuestion.isError).toBe(true)
+    expect(badQuestion.content[0]!.text).toContain(`plan:`)
+    const badPage = await showTool({ plan: { pages: [{ text: `x`, bogus: 1 }] } })
+    expect(badPage.isError).toBe(true)
+    const tooMany = await showTool({ plan: { pages: Array.from({ length: 21 }, () => ({ text: `x` })) } })
+    expect(tooMany.isError).toBe(true)
+    expect(postShowCard).not.toHaveBeenCalled()
+  })
+
+  it(`posts a paged plan with its legacy join`, async () => {
+    await showTool({ plan: { title: `Paged`, pages: [{ title: `One`, text: `First.` }, { question: { id: `q`, prompt: `Q?`, options: [{ label: `A` }] } }] } })
+    const card = postShowCard.mock.calls.at(-1)![0].card
+    expect(card.title).toBe(`Paged`)
+    expect(card.plan).toBe(`## One\n\nFirst.`)
+    expect(card.questions.map((q: { id: string }) => q.id)).toEqual([`q`])
+    expect(card.pages).toHaveLength(2)
   })
 
   it(`refuses ask and plan together, and nothing at all`, async () => {
