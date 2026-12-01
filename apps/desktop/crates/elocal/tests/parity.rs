@@ -168,3 +168,25 @@ fn assistant() {
     let a = &f["agents"]["assistant"];
     assert_eq!(Value::Object(assistant_row(team["teamId"].as_str().unwrap(), &identity(&team["identity"]), f["sessions"]["deviceId"].as_str().unwrap(), a["id"].as_str().unwrap(), a["now"].as_str().unwrap())), a["expected"]);
 }
+
+/// #EXP-2255: issue-move.json's same-team cases (a Local desktop is one team).
+#[test]
+fn issue_move_same_team_cases() {
+    let fixture: Value = serde_json::from_str(ISSUE_MOVE_JSON).unwrap();
+    let mut replayed = 0;
+    for c in fixture["cases"].as_array().unwrap() {
+        let (issue, target, expected) = (&c["input"]["issue"], &c["input"]["target"], &c["expected"]);
+        if issue["teamId"] != target["teamId"] {
+            continue;
+        }
+        let (refusal, identifier) = issue_move_same_team(issue["boardId"].as_str().unwrap(), target["boardId"].as_str().unwrap(), target["prefix"].as_str().unwrap(), target["nextNumber"].as_i64().unwrap());
+        assert_eq!(refusal, expected["refusal"].as_str(), "{}", c["name"]);
+        assert_eq!(identifier, expected["identifier"].as_str().unwrap(), "{}", c["name"]);
+        if let Some(key) = refusal {
+            assert_eq!(issue_move_refusal_words(key), fixture["refusals"][key].as_str().unwrap());
+        }
+        replayed += 1;
+    }
+    assert!(replayed >= 2);
+    assert!(!issue_move_refusal_words("notMember").is_empty());
+}

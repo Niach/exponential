@@ -113,7 +113,13 @@ export async function findIssueIdByIdentifier(
     .from(issueEvents)
     .where(
       and(
-        inArray(issueEvents.teamId, teamIds),
+        // #EXP-2255: a cross-team move rewrote the event's team_id to the
+        // new team; the payload's fromTeamId keeps the OLD team's repo
+        // matching the branch pushed under the old name.
+        or(
+          inArray(issueEvents.teamId, teamIds),
+          inArray(sql`${issueEvents.payload} ->> 'fromTeamId'`, teamIds)
+        ),
         eq(issueEvents.type, `board_moved`),
         sql`${issueEvents.payload} ->> 'fromIdentifier' = ${identifier}`
       )

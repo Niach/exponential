@@ -26,7 +26,10 @@ import { getUserTeamIds } from "@/lib/team-membership"
 // same), so the second chance is that event, scoped exactly like the direct
 // lookup on the issue's CURRENT board. Identifiers are monotonic and never
 // reused, so within a team a retired one names exactly one issue; the newest
-// move wins across teams, deterministically like above.
+// move wins across teams, deterministically like above. #EXP-2255: a
+// cross-team move's retired identifier resolves for the members of the
+// issue's NEW team (the scope is the issue's current team, never the
+// event's), so a link written under the old name keeps working there.
 export async function resolveIssueReference(
   userId: string,
   idOrIdentifier: string,

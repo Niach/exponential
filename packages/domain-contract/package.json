@@ -66,6 +66,7 @@
     "./settings-nav": "./src/settings-nav.ts",
     "./session-brief": "./src/session-brief.ts",
     "./issue-lifecycle": "./src/issue-lifecycle.ts",
+    "./issue-move": "./src/issue-move.ts",
     "./trace": "./src/trace.ts",
     "./task-queue": "./src/task-queue.ts",
     "./ask-dock": "./src/ask-dock.ts",

@@ -1842,6 +1842,36 @@ describe(`exponential_issues_move (FEED-326)`, () => {
     expect(caller.issues.move).not.toHaveBeenCalled()
   })
 
+  // #EXP-2255: across teams a team-scoped key needs BOTH teams.
+  it(`refuses a cross-team move under a key granted only the source team`, async () => {
+    membership.getBoardTeamId.mockResolvedValueOnce({ teamId: `ws-2` })
+    const teamKey: McpAccess = {
+      full: false,
+      fullTeamIds: new Set([`ws-1`]),
+      grantedBoardIds: new Set(),
+      visibleTeamIds: new Set([`ws-1`]),
+    }
+    const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, teamKey)
+      .get(`exponential_issues_move`)!({ id: UUID, boardId: TARGET })
+    expect(result.isError).toBe(true)
+    expect(caller.issues.move).not.toHaveBeenCalled()
+  })
+
+  it(`moves across teams under a key granted both teams`, async () => {
+    membership.getBoardTeamId.mockResolvedValueOnce({ teamId: `ws-2` })
+    caller.issues.move.mockResolvedValue({ txId: 1, issue: { id: UUID }, boardSlug: `ops` })
+    const teamKey: McpAccess = {
+      full: false,
+      fullTeamIds: new Set([`ws-1`, `ws-2`]),
+      grantedBoardIds: new Set(),
+      visibleTeamIds: new Set([`ws-1`, `ws-2`]),
+    }
+    const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, teamKey)
+      .get(`exponential_issues_move`)!({ id: UUID, boardId: TARGET })
+    expect(result.isError).toBeFalsy()
+    expect(caller.issues.move).toHaveBeenCalledWith({ id: UUID, boardId: TARGET })
+  })
+
   it(`refuses a board-scoped key that is not granted the source board`, async () => {
     const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, confined([TARGET]))
       .get(`exponential_issues_move`)!({ id: UUID, boardId: TARGET })
