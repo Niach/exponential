@@ -74,7 +74,6 @@ pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
             text: &ChatText::default(),
             images: &images,
             state: &state,
-            active: Some(PLAN_PAGE.specimen.active_section.clone()),
             answer: true,
         },
         window,
