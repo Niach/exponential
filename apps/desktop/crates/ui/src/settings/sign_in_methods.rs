@@ -74,6 +74,8 @@ pub(crate) struct SignInShot {
 pub struct SignInMethodsSection {
     nav: Entity<Navigation>,
     load: Load,
+    /// #EXP-2242: `load` is due a re-read and stays shown until it lands.
+    stale: bool,
     /// Monotonic guard: a stale in-flight fetch must not clobber a newer one.
     generation: u64,
     /// The account the loaded methods belong to — a re-login must re-fetch.
@@ -110,6 +112,7 @@ impl SignInMethodsSection {
         Self {
             nav,
             load: Load::Idle,
+            stale: false,
             generation: 0,
             account_id: None,
             busy: false,
@@ -137,10 +140,18 @@ impl SignInMethodsSection {
         cx.notify();
     }
 
-    /// Server read — refetch on every pane entry.
+    /// Whether the methods are on screen (the tab-switch probe).
+    pub(super) fn loaded(&self) -> bool {
+        matches!(self.load, Load::Ready(_))
+    }
+
+    /// Server read — refetch on every pane entry. #EXP-2242: the methods
+    /// already on screen stay there while they are re-read.
     pub fn mark_stale(&mut self, cx: &mut gpui::Context<Self>) {
-        if matches!(self.load, Load::Ready(_) | Load::Error) {
-            self.load = Load::Idle;
+        match self.load {
+            Load::Ready(_) => self.stale = true,
+            Load::Error => self.load = Load::Idle,
+            Load::Idle | Load::Loading => {}
         }
         self.copy_url = None;
         cx.notify();
@@ -149,6 +160,9 @@ impl SignInMethodsSection {
     /// Drop the loaded state and read again (after a mutation / a link).
     pub(crate) fn refetch(&mut self, cx: &mut gpui::Context<Self>) {
         self.load = Load::Idle;
+        self.stale = false;
+        // A re-read still in flight predates the change.
+        self.generation += 1;
         cx.notify();
     }
 
@@ -175,16 +189,21 @@ impl SignInMethodsSection {
         if account_id != self.account_id {
             self.account_id = account_id;
             self.load = Load::Idle;
+            self.stale = false;
             self.pending_link = None;
             self.copy_url = None;
         }
-        if !matches!(self.load, Load::Idle) {
+        let refresh = self.stale && matches!(self.load, Load::Ready(_));
+        if !matches!(self.load, Load::Idle) && !refresh {
             return;
         }
         let Some(trpc) = queries::trpc_client(cx) else {
             return;
         };
-        self.load = Load::Loading;
+        self.stale = false;
+        if !refresh {
+            self.load = Load::Loading;
+        }
         self.generation += 1;
         let generation = self.generation;
         cx.spawn(async move |this, cx| {

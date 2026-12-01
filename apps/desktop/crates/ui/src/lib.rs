@@ -61,6 +61,7 @@ mod chat_window;
 mod chat_screen;
 mod dawn_mark;
 mod duty_cycle;
+mod tab_probe;
 pub mod coding_flow;
 // EXP-1121: the "Ready to code?" checklist behind Start coding.
 mod coding_readiness;

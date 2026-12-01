@@ -110,6 +110,8 @@ pub(crate) enum ShotLoad {
 /// The pane's state: the server's prefs and this machine's switch.
 pub(crate) struct Prefs {
     load: Load,
+    /// #EXP-2242: `load` is due a re-read and stays shown until it lands.
+    stale: bool,
     generation: u64,
     /// The account the loaded prefs belong to — a re-login must not show
     /// (or write!) the previous account's preferences.
@@ -321,6 +323,9 @@ fn write(state: &Prefs, key: &str, edit: impl Fn(&mut EmailPrefs) + 'static, inp
     Some(
         Mutation::new(
             move |state: &mut Prefs| {
+                // A re-read still in flight predates this edit.
+                state.generation += 1;
+                state.stale = false;
                 if let Some(prefs) = state.ready_mut() {
                     edit(prefs);
                 }
@@ -431,7 +436,7 @@ impl NotificationsPrefsPane {
         let os_notifications = hub.read(cx).settings.os_notifications;
         let (teams, agents) = source_inputs(cx);
         let binding = cx.new(|_| {
-            let mut binding = Binding::new(PATH, Prefs { load: Load::Idle, generation: 0, account_id: None, retry_pressed: false, os_notifications, teams, agents }, |state, _| project(state));
+            let mut binding = Binding::new(PATH, Prefs { load: Load::Idle, stale: false, generation: 0, account_id: None, retry_pressed: false, os_notifications, teams, agents }, |state, _| project(state));
             binding.set_toasts(Rc::new(IdeToasts));
             binding.on_action("toggle", toggle);
             binding.on_action("source", toggle_source);
@@ -522,6 +527,7 @@ impl NotificationsPrefsPane {
                 |state| {
                     state.retry_pressed = true;
                     state.load = Load::Idle;
+                    state.stale = false;
                 },
                 cx,
             )
@@ -529,15 +535,16 @@ impl NotificationsPrefsPane {
         cx.notify();
     }
 
-    /// EXP-369: drop cached prefs so the next render refetches. The pane is
-    /// built once per window and lives as long as it, so without this the
-    /// first visit's snapshot would show forever (a change made on the web,
-    /// or on another device, never landed). A load already in flight is left
-    /// alone — it is about to write the fresh value anyway.
+    /// EXP-369: mark the cached prefs stale so the next render refetches.
+    /// The pane is built once per window and lives as long as it, so without
+    /// this the first visit's snapshot would show forever (a change made on
+    /// the web, or on another device, never landed). A load already in
+    /// flight is left alone — it is about to write the fresh value anyway.
+    /// #EXP-2242: the prefs on screen stay there while they are re-read.
     pub fn mark_stale(&mut self, cx: &mut gpui::Context<Self>) {
         self.binding.update(cx, |binding, cx| {
             if matches!(binding.state().load, Load::Ready(_)) {
-                binding.update_state(|state| state.load = Load::Idle, cx);
+                binding.update_state(|state| state.stale = true, cx);
             }
         });
         cx.notify();
@@ -553,18 +560,23 @@ impl NotificationsPrefsPane {
                     |state| {
                         state.account_id = account_id;
                         state.load = Load::Idle;
+                        state.stale = false;
                     },
                     cx,
                 );
             }
-            if !matches!(binding.state().load, Load::Idle) {
+            let refresh = binding.state().stale && matches!(binding.state().load, Load::Ready(_));
+            if !matches!(binding.state().load, Load::Idle) && !refresh {
                 return;
             }
             let Some(trpc) = trpc else { return };
             let mut generation = 0;
             binding.update_state(
                 |state| {
-                    state.load = Load::Loading;
+                    state.stale = false;
+                    if !refresh {
+                        state.load = Load::Loading;
+                    }
                     state.generation += 1;
                     generation = state.generation;
                 },
@@ -601,9 +613,12 @@ impl NotificationsPrefsPane {
 }
 
 impl Render for NotificationsPrefsPane {
-    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "NotificationsPrefsPane").entered();
         self.ensure_loaded(cx);
+        if matches!(self.binding.read(cx).state().load, Load::Ready(_)) {
+            crate::tab_probe::content("settings", window);
+        }
         div().w_full().min_w_0().child(self.view.clone())
     }
 }
@@ -619,7 +634,7 @@ mod tests {
     }
 
     fn state(load: Load) -> Prefs {
-        Prefs { load, generation: 0, account_id: None, retry_pressed: false, os_notifications: true, teams: Vec::new(), agents: Vec::new() }
+        Prefs { load, stale: false, generation: 0, account_id: None, retry_pressed: false, os_notifications: true, teams: Vec::new(), agents: Vec::new() }
     }
 
     /// #EXP-1815: the Sessions rows always; the Team agents band only with

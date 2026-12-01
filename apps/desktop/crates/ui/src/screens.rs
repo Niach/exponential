@@ -1343,7 +1343,7 @@ impl ScreensPanel {
     /// server-only reads (email prefs, timezone, API keys) that would show
     /// the first visit's snapshot forever. Every transition INTO the
     /// settings screen marks them stale; each pane refetches on its next
-    /// render.
+    /// render (#EXP-2242: behind what it already shows).
     fn sync_active_screen(&mut self, cx: &mut gpui::Context<Self>) {
         self.sync_active_screen_inner(false, cx);
     }

@@ -2116,6 +2116,7 @@ pub fn start_dev_tour(cx: &mut App) {
             let Some(screen) = parse_dev_screen(&spec) else { continue };
             eprintln!("[dev-tour] {spec}");
             let _ = cx.update(|cx| {
+                crate::tab_probe::begin(&spec, &screen);
                 on_active_window(cx, move |window, cx| navigate_from_rail(window, cx, screen));
             });
             cx.background_executor().timer(std::time::Duration::from_secs(1)).await;

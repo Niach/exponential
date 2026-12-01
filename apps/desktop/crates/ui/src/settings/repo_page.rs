@@ -556,8 +556,10 @@ impl RepoPage {
         self.fetched.repo.as_ref().and_then(|repo| repo.as_ref().ok())
     }
 
-    /// The first load: resolve the repository off `repositories.list`, then
-    /// its branches (and an eCode repo's settings).
+    /// The first load. #EXP-2242: the synced row shows the page at once and
+    /// its sections load beside `repositories.list`, which then replaces the
+    /// row (the healed default branch, the sharer). No synced row (the shape
+    /// has not caught up, a by-name drive) = the list resolves it first.
     fn ensure_loaded(&mut self, cx: &mut gpui::Context<Self>) {
         if self.started || self.pinned() {
             return;
@@ -575,8 +577,12 @@ impl RepoPage {
                 let shared = row.shared_by_user_id.clone().map(|id| json!({"id": id}));
                 serde_json::from_value(json!({"id": row.id, "fullName": row.full_name, "provider": row.provider, "defaultBranch": row.effective_default_branch(), "private": row.private.unwrap_or(false), "inaccessibleAt": row.inaccessible_at, "sharedBy": shared})).ok()
             });
+        if let Some(row) = synced.clone() {
+            self.fetched.repo = Some(Ok(row.clone()));
+            self.load_sections(row, cx);
+        }
         cx.spawn(async move |this, cx| {
-            let fetched = cx
+            let repo = cx
                 .background_executor()
                 .spawn(async move {
                     let listed = fetch_repositories(&trpc, &team_id).map_err(|err| err.user_message());
@@ -584,28 +590,66 @@ impl RepoPage {
                         (Err(_), Some(row)) => Ok(vec![row]),
                         (listed, _) => listed,
                     };
-                    let repo = listed.and_then(|rows| {
+                    listed.and_then(|rows| {
                         rows.into_iter()
                             .find(|row| match key.strip_prefix(BY_NAME) {
                                 Some(name) => row.full_name.ends_with(&format!("/{name}")),
                                 None => row.id == key || slug_id.as_deref() == Some(row.id.as_str()),
                             })
                             .ok_or_else(|| "This repository is gone.".to_string())
-                    });
-                    let mut fetched = Fetched { repo: Some(repo.clone()), ..Default::default() };
-                    if let Ok(repo) = repo {
-                        fetched.branches = Some(load_branches(&trpc, &repo));
-                        if repo.provider() == "ecode" {
-                            fetched.settings = Some(api::repositories::settings(&trpc, &repo.id).map_err(|err| err.user_message()));
-                        }
-                        fetched.ci = Some(api::ci::repo_settings(&trpc, &repo.id).map_err(|err| err.user_message()));
-                    }
-                    fetched
+                    })
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.fetched = fetched;
+                // The sections of the synced row are this repository's: only
+                // a repository the list resolved first loads them now.
+                let shown = this.repo().map(|repo| repo.id.clone());
+                this.fetched.repo = Some(repo.clone());
+                if let Ok(repo) = repo {
+                    if shown.as_deref() != Some(repo.id.as_str()) {
+                        this.load_sections(repo, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The first load's server reads of `repo`, side by side: its branches
+    /// with an eCode repo's settings (the sync draft needs both), and its CI
+    /// settings.
+    fn load_sections(&mut self, repo: RepoRow, cx: &mut gpui::Context<Self>) {
+        let Some(trpc) = queries::trpc_client(cx).map(std::sync::Arc::new) else { return };
+        let ecode = repo.provider() == "ecode";
+        let branches = cx.background_executor().spawn({
+            let (trpc, repo) = (trpc.clone(), repo.clone());
+            async move { load_branches(&trpc, &repo) }
+        });
+        let settings = ecode.then(|| {
+            cx.background_executor().spawn({
+                let (trpc, id) = (trpc.clone(), repo.id.clone());
+                async move { api::repositories::settings(&trpc, &id).map_err(|err| err.user_message()) }
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            let branches = branches.await;
+            let settings = match settings {
+                Some(settings) => Some(settings.await),
+                None => None,
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.fetched.branches = Some(branches);
+                this.fetched.settings = settings;
                 this.adopt_sync(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            let ci = cx.background_executor().spawn(async move { api::ci::repo_settings(&trpc, &repo.id).map_err(|err| err.user_message()) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.fetched.ci = Some(ci);
                 this.adopt_ci(cx);
                 cx.notify();
             });
@@ -622,6 +666,55 @@ impl RepoPage {
         cx.set_global(RepoTabRequest(None));
         self.tab_explicit = true;
         self.binding.update(cx, |binding, cx| binding.update_state(|state| state["tab"] = json!(tab), cx));
+    }
+
+    /// #EXP-2242: the kept page is shown again ([`RepoScreen`]): its server
+    /// reads run again behind what it shows. A failed one keeps what is
+    /// there; the sync draft follows only a sync that changed on the server.
+    fn revisit(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.pinned() {
+            return;
+        }
+        let (Some(repo), Some(team_id), Some(trpc)) = (self.repo().cloned(), screen_team_id(&self.nav, cx), queries::trpc_client(cx).map(std::sync::Arc::new)) else { return };
+        let listed = cx.background_executor().spawn({
+            let (trpc, id) = (trpc.clone(), repo.id.clone());
+            async move { fetch_repositories(&trpc, &team_id).ok().map(|rows| rows.into_iter().find(|row| row.id == id).ok_or_else(|| "This repository is gone.".to_string())) }
+        });
+        let sections = cx.background_executor().spawn(async move {
+            let settings = (repo.provider() == "ecode").then(|| api::repositories::settings(&trpc, &repo.id).map_err(|err| err.user_message()));
+            let ci = api::ci::repo_settings(&trpc, &repo.id).map_err(|err| err.user_message());
+            (load_branches(&trpc, &repo), settings, ci)
+        });
+        cx.spawn(async move |this, cx| {
+            let (branches, settings, ci) = sections.await;
+            let _ = this.update(cx, |this, cx| {
+                if branches.is_ok() {
+                    this.fetched.branches = Some(branches);
+                }
+                if let Some(Ok(settings)) = settings {
+                    let sync = |sync: &api::repositories::RepoSync| (sync.mode.clone(), sync.url.clone());
+                    let changed = this.sync().map(sync) != Some(sync(&settings.sync));
+                    this.fetched.settings = Some(Ok(settings));
+                    if changed {
+                        this.adopt_sync(cx);
+                    }
+                }
+                if ci.is_ok() {
+                    this.fetched.ci = Some(ci);
+                    this.adopt_ci(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            let Some(repo) = listed.await else { return };
+            let _ = this.update(cx, |this, cx| {
+                this.fetched.repo = Some(repo);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Re-read the branches and settings after a write.
@@ -1273,6 +1366,12 @@ impl Render for RepoPage {
             self.settle_code(window, cx);
         }
         let data = self.data(cx);
+        if self.repo().is_some() {
+            crate::tab_probe::mark("repository", "head");
+            if self.fetched.branches.is_some() {
+                crate::tab_probe::content("repository", window);
+            }
+        }
         // #EXP-2227: the Code screen says whether the repo tabs show above it
         // (`screen.tabs`; always on the desktop's wide layout).
         let code_tabs_hidden = !data["codeTree"].is_null() && data["codeTabs"].as_bool() == Some(false);
@@ -1700,33 +1799,57 @@ mod tests {
     }
 }
 
+/// #EXP-2242: how many repositories' pages [`RepoScreen`] keeps.
+const KEPT_PAGES: usize = 4;
+
 /// #EXP-2171 `Screen::Repository`: a repository's page as its own work tab
 /// (sidebar-menus.json `tabs.pages`), the same document as the Settings one.
+/// #EXP-2242: the last [`KEPT_PAGES`] repositories keep their page (the shown
+/// one last), so a switch back shows it at once and re-reads behind it.
 pub(crate) struct RepoScreen {
-    page: Option<(String, Entity<RepoPage>)>,
+    pages: Vec<(String, Entity<RepoPage>)>,
+    /// The account the kept pages were read as.
+    account: Option<String>,
     scroll: gpui::ScrollHandle,
 }
 
 impl RepoScreen {
     pub(crate) fn new(_window: &mut Window, _cx: &mut gpui::Context<Self>) -> Self {
-        Self { page: None, scroll: gpui::ScrollHandle::new() }
+        Self { pages: Vec::new(), account: None, scroll: gpui::ScrollHandle::new() }
     }
 
     /// Point the tab at `repository_id`; the same id is a no-op.
     pub(crate) fn set_repository(&mut self, repository_id: String, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        if self.page.as_ref().is_some_and(|(id, _)| *id == repository_id) {
+        let account = Store::try_global(cx).and_then(|store| store.session(cx).account_id().map(str::to_string));
+        if account != self.account {
+            self.account = account;
+            self.pages.clear();
+        }
+        if self.pages.last().is_some_and(|(id, _)| *id == repository_id) {
             return;
         }
-        let nav = crate::navigation::nav_for_window(window, cx);
-        let key = repository_id.clone();
-        let scroll = self.scroll.clone();
-        let page = cx.new(|cx| {
-            let mut page = RepoPage::new(nav, key, window, cx);
-            page.screen = true;
-            page.set_outer_scroll(scroll);
-            page
-        });
-        self.page = Some((repository_id, page));
+        match self.pages.iter().position(|(id, _)| *id == repository_id) {
+            Some(index) => {
+                let kept = self.pages.remove(index);
+                kept.1.update(cx, |page, cx| page.revisit(cx));
+                self.pages.push(kept);
+            }
+            None => {
+                let nav = crate::navigation::nav_for_window(window, cx);
+                let key = repository_id.clone();
+                let scroll = self.scroll.clone();
+                let page = cx.new(|cx| {
+                    let mut page = RepoPage::new(nav, key, window, cx);
+                    page.screen = true;
+                    page.set_outer_scroll(scroll);
+                    page
+                });
+                self.pages.push((repository_id, page));
+                if self.pages.len() > KEPT_PAGES {
+                    self.pages.remove(0);
+                }
+            }
+        }
         self.scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
         cx.notify();
     }
@@ -1735,7 +1858,7 @@ impl RepoScreen {
 impl Render for RepoScreen {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "RepoScreen").entered();
-        let body = match &self.page {
+        let body = match self.pages.last() {
             Some((_, page)) => page.clone().into_any_element(),
             None => div().into_any_element(),
         };
@@ -1772,7 +1895,7 @@ mod code_tests {
         cx.simulate_resize(gpui::size(px(1280.), px(height)));
         let key = format!("{}engine:{drive}", super::BY_NAME);
         screen.update_in(cx, |screen, window, cx| screen.set_repository(key, window, cx));
-        let page = screen.read_with(cx, |screen, _| screen.page.as_ref().map(|(_, page)| page.clone()).expect("the page"));
+        let page = screen.read_with(cx, |screen, _| screen.pages.last().map(|(_, page)| page.clone()).expect("the page"));
         page.update(cx, |page, cx| {
             page.show(
                 RepoPageShot {
@@ -1796,6 +1919,29 @@ mod code_tests {
             frame(cx);
         }
         (screen, page, cx)
+    }
+
+    /// #EXP-2242: a repository seen before keeps its page (the same entity
+    /// on the way back), the last `KEPT_PAGES` of them.
+    #[gpui::test]
+    fn the_screen_keeps_a_page_per_repository(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let (screen, cx) = cx.add_window_view(|window, cx| RepoScreen::new(window, cx));
+        fn show(screen: &Entity<RepoScreen>, id: &str, cx: &mut VisualTestContext) -> gpui::EntityId {
+            screen.update_in(cx, |screen, window, cx| screen.set_repository(id.to_string(), window, cx));
+            screen.read_with(cx, |screen, _| screen.pages.last().map(|(_, page)| page.entity_id()).expect("the page"))
+        }
+        let first = show(&screen, "a", cx);
+        assert_ne!(show(&screen, "b", cx), first);
+        assert_eq!(show(&screen, "a", cx), first, "the way back shows the kept page");
+        for id in ["c", "d", "e", "f"] {
+            show(&screen, id, cx);
+        }
+        assert_eq!(screen.read_with(cx, |screen, _| screen.pages.len()), super::KEPT_PAGES);
+        assert_ne!(show(&screen, "a", cx), first, "the oldest page went");
     }
 
     /// Line `line`'s top in the window, and the scroller's viewport.

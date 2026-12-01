@@ -214,6 +214,8 @@ pub(crate) struct Fixed {
 /// The pane's state.
 pub(crate) struct Voice {
     load: Load,
+    /// #EXP-2242: `load` is due a re-read and stays shown until it lands.
+    stale: bool,
     generation: u64,
     account_id: Option<String>,
     /// Last write wins: only the newest write may adopt or revert.
@@ -744,6 +746,9 @@ fn apply(binding: &mut Binding<Voice>, update: VoiceUpdate, cx: &mut gpui::Conte
     binding.update_state(
         |state| {
             state.load = Load::Ready(next);
+            // A re-read still in flight predates this save.
+            state.generation += 1;
+            state.stale = false;
             // Last write wins (the tray's pattern): overlapping saves never
             // clobber each other, only the newest adopts the stored row or reverts.
             state.write += 1;
@@ -987,6 +992,7 @@ impl VoicePrefsPane {
         let live = fixed.is_none();
         let state = Voice {
             load: Load::Idle,
+            stale: false,
             generation: 0,
             account_id: None,
             write: 0,
@@ -1118,12 +1124,13 @@ impl VoicePrefsPane {
         }
     }
 
-    /// Drop the cached settings so the next render refetches (a change made
-    /// on another client).
+    /// Mark the cached settings stale so the next render refetches (a
+    /// change made on another client). #EXP-2242: they stay on screen while
+    /// they are re-read.
     pub fn mark_stale(&mut self, cx: &mut gpui::Context<Self>) {
         self.binding.update(cx, |binding, cx| {
             if binding.state().fixed.is_none() && matches!(binding.state().load, Load::Ready(_)) {
-                binding.update_state(|state| state.load = Load::Idle, cx);
+                binding.update_state(|state| state.stale = true, cx);
             }
         });
         cx.notify();
@@ -1141,19 +1148,24 @@ impl VoicePrefsPane {
                     |state| {
                         state.account_id = account_id;
                         state.load = Load::Idle;
+                        state.stale = false;
                     },
                     cx,
                 );
             }
-            if !matches!(binding.state().load, Load::Idle) {
+            let refresh = binding.state().stale && matches!(binding.state().load, Load::Ready(_));
+            if !matches!(binding.state().load, Load::Idle) && !refresh {
                 return;
             }
             let Some(trpc) = trpc else { return };
             let mut generation = 0;
             binding.update_state(
                 |state| {
-                    state.load = Load::Loading;
-                    state.wake_phrase_invalid = None;
+                    state.stale = false;
+                    if !refresh {
+                        state.load = Load::Loading;
+                        state.wake_phrase_invalid = None;
+                    }
                     state.generation += 1;
                     generation = state.generation;
                 },
@@ -1181,9 +1193,12 @@ impl VoicePrefsPane {
 }
 
 impl Render for VoicePrefsPane {
-    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "VoicePrefsPane").entered();
         self.ensure_loaded(cx);
+        if self.binding.read(cx).state().fixed.is_some() || matches!(self.binding.read(cx).state().load, Load::Ready(_)) {
+            crate::tab_probe::content("settings", window);
+        }
         // The menus and the wake placeholder are the tree's: a new device,
         // agent or app rebuilds it.
         let now = options(self.binding.read(cx).state(), cx);
