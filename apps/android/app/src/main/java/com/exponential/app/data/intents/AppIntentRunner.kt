@@ -2,8 +2,6 @@ package com.exponential.app.data.intents
 
 import android.content.Context
 import android.widget.Toast
-import com.exponential.app.data.ShellState
-import com.exponential.app.data.crossTeamOrder
 import com.exponential.app.data.api.CreateIssueInput
 import com.exponential.app.data.api.IssuesApi
 import com.exponential.app.data.api.SessionsApi
@@ -11,9 +9,12 @@ import com.exponential.app.data.api.SessionsSendInput
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.push.DeepLinkBus
+import com.exponential.app.data.scope.ScopeStore
+import com.exponential.app.data.scope.ScopeSurface
 import com.exponential.app.domain.AppIntents
 import com.exponential.app.domain.DomainContract
 import com.exponential.app.domain.FeedbackStates
+import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.SessionTree
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -31,7 +32,8 @@ import kotlinx.coroutines.withContext
  * ACTIVE account. `create-issue` files the title through THE issues.create
  * path the New issue page uses (no other field: status = the board default)
  * on [AppIntents.intentBoard], answers `copy.created` and opens THE issue
- * page. `ask-agent` sends the text to the matched agent's conversation
+ * page; no ScopePicker default = THE New issue page unboarded with the title
+ * (`copy.askBoard`, #EXP-2279). `ask-agent` sends the text to the matched agent's conversation
  * through THE composer's send path ([SessionsApi.send]: sealed on the phone
  * when the tree has a key) and opens that conversation. Signed out =
  * `copy.signedOut`, nothing runs. A failed call = the toast the app's
@@ -42,7 +44,7 @@ class AppIntentRunner @Inject constructor(
     @ApplicationContext private val context: Context,
     private val auth: AuthRepository,
     private val dbs: DatabaseHolder,
-    private val shell: ShellState,
+    private val scopes: ScopeStore,
     private val issuesApi: IssuesApi,
     private val sessionsApi: SessionsApi,
     private val deepLinks: DeepLinkBus,
@@ -53,16 +55,17 @@ class AppIntentRunner @Inject constructor(
         val accountId = signedInAccount() ?: return@run toast(AppIntents.SIGNED_OUT)
         val title = AppIntents.intentIssueTitle(spokenTitle.orEmpty()) ?: return@run toast(AppIntents.ASK_TITLE)
         val db = dbs.database(accountId)
-        // Sidebar order: the teams by name, then each team's boards.
-        val teamOrder = crossTeamOrder(db.teamDao().observeAll().first()).withIndex().associate { it.value.id to it.index }
-        val boards = db.boardDao().observeAll().first()
-            .filter { it.deletedAt == null }
-            .sortedWith(compareBy({ teamOrder[it.teamId] ?: Int.MAX_VALUE }, { it.sortOrder }, { it.id }))
-        val boardId = AppIntents.intentBoard(
-            boards.mapIndexed { index, it -> AppIntents.Board(it.id, index.toDouble()) },
-            lastBoardId = shell.lastBoard(accountId),
-            pickedId = null,
-        ) ?: return@run toast(AppIntents.NO_BOARD)
+        val boardIds = db.boardDao().observeAll().first().filter { it.deletedAt == null }.map { it.id }
+        // #EXP-2279: THE ScopePicker default of the `issue` surface; none =
+        // ask "Which board?" on THE New issue page, never the first board.
+        val default = scopes.resolve(db, accountId, auth.userId.value, ScopePicker.Mode.TEAM_BOARD, ScopeSurface.Issue)
+        val pick = AppIntents.intentBoard(boardIds, defaultBoardId = default.boardId, pickedId = null)
+        val boardId = pick.boardId ?: return@run if (pick.ask) {
+            toast(AppIntents.ASK_BOARD)
+            deepLinks.openIssueDraft(title)
+        } else {
+            toast(AppIntents.NO_BOARD)
+        }
         val created = issuesApi.create(accountId, CreateIssueInput(boardId = boardId, title = title))
         runCatching { db.issueDao().upsert(created) }
         toast(AppIntents.created(created.identifier))

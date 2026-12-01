@@ -66,24 +66,40 @@ struct IntentBoard: AppIntents.AppEntity {
 
     let id: String
     let name: String
-    let sortOrder: Double
+    let teamName: String
 
+    /// scope-picker.json `copy.pair`: "Team › Board".
     var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(name)")
+        let pair = ScopePicker.Copy.pair
+            .replacingOccurrences(of: "{team}", with: teamName)
+            .replacingOccurrences(of: "{board}", with: name)
+        return DisplayRepresentation(title: "\(pair)")
     }
 
-    /// The active account's boards: team order, then sidebar order.
-    static func all(_ context: AppIntentsHost.Context) async -> [IntentBoard] {
-        guard let pool = try? context.deps.db.pool(forAccountId: context.accountId) else { return [] }
-        let rows = (try? await pool.read { db -> [BoardEntity] in
-            let boards = Dictionary(grouping: try BoardEntity.fetchAll(db), by: \.teamId)
-            return TeamGroups.ordered(try TeamEntity.fetchAll(db)).flatMap { team in
-                BoardOrder.sorted(boards[team.id] ?? [])
-            }
-        }) ?? []
-        return rows.enumerated().map { index, board in
-            IntentBoard(id: board.id, name: board.name, sortOrder: Double(index))
+    /// The active account's boards in sidebar order, and THE ScopePicker
+    /// default of the `issue` surface (#EXP-2279: nil = ask, never the first
+    /// board).
+    static func load(_ context: AppIntentsHost.Context) async -> (boards: [IntentBoard], defaultBoardId: String?) {
+        guard let pool = try? context.deps.db.pool(forAccountId: context.accountId) else { return ([], nil) }
+        let userId = context.userId
+        let loaded = try? await pool.read { db -> (teams: [TeamEntity], boards: [BoardEntity], activity: [String: String]) in
+            (try TeamEntity.fetchAll(db), try BoardEntity.fetchAll(db), try ScopeWorld.activity(db, userId: userId))
         }
+        guard let loaded else { return ([], nil) }
+        let world = ScopeWorld.world(teams: loaded.teams, boards: loaded.boards, activity: loaded.activity)
+        let teamNames = Dictionary(world.teams.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let boards = world.boards.compactMap { board in
+            teamNames[board.teamId].map { IntentBoard(id: board.id, name: board.name, teamName: $0) }
+        }
+        let recents = ScopeRecents.read(accountId: context.accountId, surface: .issue) { id in
+            world.boards.first { $0.id == id }?.teamId
+        }
+        let resolved = ScopePicker.resolveDefault(world: world, mode: .teamBoard, recents: recents)
+        return (boards, resolved.boardId)
+    }
+
+    static func all(_ context: AppIntentsHost.Context) async -> [IntentBoard] {
+        await load(context).boards
     }
 }
 
@@ -163,14 +179,18 @@ struct CreateIssueIntent: AppIntent {
         guard let title = AppIntentsModel.issueTitle(issueTitle) else {
             throw $issueTitle.needsValueError(dialog(AppIntentsModel.Copy.askTitle))
         }
-        let boards = await IntentBoard.all(context)
-        // #EXP-2263: the issue surface's last pick (scope-picker.json recents).
-        let last = ScopeRecents.read(accountId: context.accountId, surface: .issue).first?.boardId
-        guard let boardId = AppIntentsModel.board(
-            boards: boards.map { AppIntentsModel.Board(id: $0.id, sortOrder: $0.sortOrder) },
-            lastBoardId: last,
-            pickedId: board?.id
-        ) else {
+        let (boards, defaultBoardId) = await IntentBoard.load(context)
+        // #EXP-2279: no picked board and no ScopePicker default = ask
+        // "Which board?" over the account's boards, never the first one.
+        let pick = AppIntentsModel.board(boardIds: boards.map(\.id), defaultBoardId: defaultBoardId, pickedId: board?.id)
+        let boardId: String
+        if let picked = pick.boardId {
+            boardId = picked
+        } else if pick.ask {
+            let answer = try await $board.requestValue(dialog(AppIntentsModel.Copy.askBoard))
+            guard boards.contains(where: { $0.id == answer.id }) else { throw IntentMessage(AppIntentsModel.Copy.noBoard) }
+            boardId = answer.id
+        } else {
             throw IntentMessage(AppIntentsModel.Copy.noBoard)
         }
         let created = try await context.deps.issuesApi.create(

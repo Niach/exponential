@@ -24,6 +24,9 @@ class DeepLinkBus @Inject constructor() {
         // stacked over whatever was open. An in-app row (the inbox) pushes.
         data class Issue(val id: String, val face: String? = null, val comment: String? = null, val rooted: Boolean = false) : Target
         data class Invite(val token: String) : Target
+        // #EXP-2279 (app-intents.json): THE New issue page unboarded, [title]
+        // filled in: the create-issue App Action with no board default.
+        data class IssueDraft(val title: String) : Target
 
         // exponential://inbox — an agent_message push tap (EXP-801). The row
         // renders in the My Work inbox and nowhere else.
@@ -101,6 +104,10 @@ class DeepLinkBus @Inject constructor() {
 
     fun openIssue(id: String, face: String? = null, comment: String? = null, rooted: Boolean = false) {
         _target.value = Target.Issue(id, face, comment, rooted)
+    }
+
+    fun openIssueDraft(title: String) {
+        _target.value = Target.IssueDraft(title)
     }
 
     fun openInvite(token: String) {

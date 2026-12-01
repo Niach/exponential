@@ -175,6 +175,8 @@ class IssueDraftViewModel @Inject constructor(
             seeded = deferUploads,
             attachmentsKnown = deferUploads,
             chatId = chatArg,
+            // #EXP-2279: an App Action's spoken title on a fresh draft.
+            title = savedStateHandle.get<String>("title")?.takeIf { it.isNotBlank() }.orEmpty(),
         ),
     )
     val state: StateFlow<IssueDraftUiState> = _state

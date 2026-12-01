@@ -287,6 +287,12 @@ fun AppNavHost() {
             is DeepLinkBus.Target.Invite -> guarded {
                 navController.navigateDeepLink("invite/${target.token}")
             }
+            // #EXP-2279: the create-issue App Action with no board default:
+            // THE New issue page unboarded ("Choose board"), the title in.
+            is DeepLinkBus.Target.IssueDraft -> guarded {
+                navController.selectTab(MainTabs.CHATS, tabSwitch, restore = false)
+                navController.openIssueDraft(null, title = target.title)
+            }
             // An agent's message (EXP-801) renders in the inbox — chat
             // 58cb32df: a page pushed over the Chats tab, not a tab root.
             DeepLinkBus.Target.Inbox -> guarded {
@@ -1218,6 +1224,12 @@ private fun AuthenticatedNav(
                     nullable = true
                     defaultValue = null
                 },
+                // #EXP-2279: an App Action's spoken title.
+                navArgument("title") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
             ),
         ) {
             IssueDraftScreen(
@@ -1666,7 +1678,7 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.popSlideOut(
 
 /** EXP-1170: the New issue page — `drafts/{draftId}?board=&status=&parent=`. */
 private const val ISSUE_DRAFT_ROUTE =
-    "drafts/{draftId}?board={board}&status={status}&parent={parent}&chat={chat}&reason={reason}"
+    "drafts/{draftId}?board={board}&status={status}&parent={parent}&chat={chat}&reason={reason}&title={title}"
 
 /**
  * EXP-1291: land on the CHAT [chatId] (a root session). The page that
@@ -1706,6 +1718,8 @@ private fun NavHostController.openIssueDraft(
     chatId: String? = null,
     /** #EXP-2249: why the picker's default is [boardId]. */
     reason: String? = null,
+    /** #EXP-2279: a fresh draft's title (an App Action's). */
+    title: String? = null,
 ) {
     val query = listOfNotNull(
         boardId?.let { "board=${Uri.encode(it)}" },
@@ -1713,6 +1727,7 @@ private fun NavHostController.openIssueDraft(
         statusId?.let { "status=${Uri.encode(it)}" },
         parentId?.let { "parent=${Uri.encode(it)}" },
         chatId?.let { "chat=${Uri.encode(it)}" },
+        title?.let { "title=${Uri.encode(it)}" },
     ).joinToString("&")
     navigate("drafts/$draftId?$query") {
         if (singleTop) launchSingleTop = true
