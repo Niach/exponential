@@ -7827,7 +7827,7 @@
       "id": "ask-dock",
       "group": "coding",
       "title": "Ask dock",
-      "blurb": "THE ask dock ×4 (ask-dock.json): the question/plan cards waiting on you take the composer's slot in a session and a chat alike. One card = THE big card; several = compact cards stacked oldest first (icon, label, the asking session, the plan's first line), a tap grows one into the big card with a back arrow. THE plan options: Yes · Yes, and start with a fresh context · No, keep planning.",
+      "blurb": "THE decision card ×4 (#EXP-2293, decision-card.json): a waiting plan or question pinned open above the composer, one page at a time (Back · dots · Next), a plan ending on Review (answers, notes, Request changes · Approve), a question with Dismiss · Send answer; folded = the one-row DockCard in the pile.",
       "order": 23,
       "web": {
         "route": "/home?dev=ask-dock",
@@ -8007,7 +8007,7 @@
       "id": "plan-page",
       "group": "coding",
       "title": "Plan page",
-      "blurb": "THE plan tab ×4 (#EXP-1662, plan-page.json): the chat's header and strip stay, the plan replaces the content. Wide: THE Outline (scroll-spy), the document (THE markdown, picture groups as THE Mosaic), the sticky rail (the stepper + the decision). Phones: the same document, groups as THE Carousel, the outline in a sheet, THE Dock's plan card opening the questions-only sheet; no composer.",
+      "blurb": "THE plan page ×4 (#EXP-2293, plan-page.json): the plan's pages one step at a time. Wide: the outline of the steps beside the page, the quiet Stepper over it, the footer (Back · dots · Next / Request changes · Approve). Phones: the collapsed Stepper, swipe between steps.",
       "order": 6,
       "web": {
         "route": "/home?dev=plan-page",

@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-01-decision-card`,
+    date: `2026-12-01`,
+    title: `Plans and questions wait above the composer`,
+    summary: `A waiting plan or question now sits open right above the chat box, one page at a time, and the plan page reads the same way.`,
+    body: `- **Right where you type**: a plan or question waiting on you is a quiet card directly above the composer, in every chat and session. Fold it to one row when you want the room.
+- **One page at a time**: Back and Next step through the plan's pages; the last page, Review, lists your answers with a notes field, then Request changes or Approve.
+- **The plan page pages too**: an outline of the pages on the left, the page with its steps on top, and the same Review at the end.
+- **Fewer chips**: the waiting chips in the chat header are gone; Needs you shows how many pages and questions a plan has.`,
+  },
+  {
     id: `2026-12-01-issue-refs-every-team`,
     date: `2026-12-01`,
     title: `Type # to find issues of all your teams`,
