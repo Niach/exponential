@@ -837,6 +837,16 @@ final class StyleguideScreenshots: XCTestCase {
             settle(1)
         }
 
+        // ── sg_session-details: APP-14's chat › … › Session details ────
+        // #EXP-2295 (session-screen.json DETAILS): THE session details page,
+        // a pushed settings-style page (its device, model, branch, PR and
+        // the chat's issues).
+        if ScreenshotShots.isWanted("sg_session-details") {
+            walkSessionDetails(app)
+            showBoard(app)
+            settle(1)
+        }
+
         // ── sg_session-synced-tail: FB-9's chat, its device away ───────
         // #EXP-2075 (steer-enet.json SYNCED TAIL): a NOT-live transcript
         // drawing the session's synced messages, a teammate's presses among
@@ -1919,6 +1929,36 @@ final class StyleguideScreenshots: XCTestCase {
         )
         expect(anyElement(app, identified: "result-section"), within: Wait.sync, "The Results tab drew no result")
         snapshot("sg_chat-results", settle: 3)
+        goBack(app)
+        settle(1)
+    }
+
+    /// #EXP-2295: from Chats, APP-14's chat → its `…` › Session details →
+    /// gated on the Session band's pull request row and an issue row; ends
+    /// back on the Chats list.
+    @MainActor
+    private func walkSessionDetails(_ app: XCUIApplication) {
+        let chatsTab = app.buttons["tab-chats"]
+        expect(chatsTab, within: Wait.nav, "Chats tab missing")
+        chatsTab.tap()
+        let row = chatRow(app, containing: Self.guideTitle)
+        expect(row, within: Wait.sync, "The Chats list has no \"\(Self.guideTitle)\" chat — reseed with `bun run seed:screenshots`")
+        row.tap()
+        let menu = anyElement(app, identified: "session-menu")
+        expect(menu, within: Wait.sync, "\(Self.guideTitle)'s chat has no … menu")
+        menu.tap()
+        let item = anyElement(app, identified: "chat-menu-details")
+        expect(item, within: Wait.nav, "The chat's … menu has no Session details")
+        item.tap()
+        expect(anyElement(app, identified: "session-details"), within: Wait.sync, "Session details opened no page")
+        expect(
+            anyElement(app, identified: "session-details-pullRequest"),
+            within: Wait.sync,
+            "The session details drew no Pull request row — reseed with `bun run seed:screenshots`"
+        )
+        snapshot("sg_session-details", settle: 2)
+        goBack(app)
+        settle(1)
         goBack(app)
         settle(1)
     }

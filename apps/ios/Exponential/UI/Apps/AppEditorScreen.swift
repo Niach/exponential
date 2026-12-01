@@ -378,7 +378,7 @@ struct AppEditorScreen: View {
             settingsOpen = true
         case .export: exportOpen = model.app.map { $0.headVersion > 0 } ?? false
         case .delete: deleteOpen = model.canManage(userId: deps.auth.userId)
-        case .linkIssue, .compact, .newConversation, .separator: break
+        case .linkIssue, .compact, .newConversation, .details, .separator: break
         }
     }
 

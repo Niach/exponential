@@ -37,9 +37,9 @@ final class SessionScreenTests: XCTestCase {
             },
             "active": screen.active.rawValue,
             "settings": screen.settings,
+            "details": screen.details,
             "open": screen.open.map { $0.rawValue as Any } ?? NSNull(),
             "layout": screen.layout.rawValue,
-            "collapse": screen.collapse,
         ] as NSDictionary
     }
 
@@ -49,12 +49,18 @@ final class SessionScreenTests: XCTestCase {
         XCTAssertEqual(copy["tabs"] as? [String: String], SessionScreen.Copy.tabs)
         XCTAssertEqual(copy["settings"] as? String, SessionScreen.Copy.settings)
         XCTAssertEqual(copy["back"] as? String, SessionScreen.Copy.back)
-        XCTAssertEqual(copy["collapse"] as? String, SessionScreen.Copy.collapse)
         let menu = try XCTUnwrap(copy["menu"] as? [String: Any])
         XCTAssertEqual(menu["linkIssue"] as? String, SessionScreen.Copy.Menu.linkIssue)
         XCTAssertEqual(menu["publish"] as? String, SessionScreen.Copy.Menu.publish)
         XCTAssertEqual(menu["compact"] as? String, SessionScreen.Copy.Menu.compact)
         XCTAssertEqual(menu["newConversation"] as? String, SessionScreen.Copy.Menu.newConversation)
+        XCTAssertEqual(menu["details"] as? String, SessionScreen.Copy.Menu.details)
+        let details = SessionScreen.Copy.Details.self
+        XCTAssertEqual(copy["details"] as? [String: String], [
+            "title": details.title, "section": details.section, "device": details.device, "model": details.model,
+            "account": details.account, "branch": details.branch, "pullRequest": details.pullRequest,
+            "issues": details.issues, "noDevice": details.noDevice,
+        ])
         XCTAssertEqual(menu["settings"] as? [String: String], SessionScreen.Copy.Menu.settings)
         XCTAssertEqual(menu["export"] as? String, SessionScreen.Copy.Menu.export)
         XCTAssertEqual(menu["delete"] as? [String: String], SessionScreen.Copy.Menu.delete)
@@ -73,7 +79,7 @@ final class SessionScreenTests: XCTestCase {
             "tabs": SessionScreen.TestIds.tabs,
             "beside": SessionScreen.TestIds.beside, "pane": SessionScreen.TestIds.pane,
             "issues": SessionScreen.TestIds.issues, "sessions": SessionScreen.TestIds.sessions,
-            "collapse": SessionScreen.TestIds.collapse, "menu": SessionScreen.TestIds.menu,
+            "menu": SessionScreen.TestIds.menu, "details": SessionScreen.TestIds.details,
         ])
         let kinds = try XCTUnwrap(f["kinds"] as? [String: [String: Any]])
         XCTAssertEqual(Set(kinds.keys), Set(SessionScreen.Kind.allCases.map(\.rawValue)))
@@ -83,6 +89,8 @@ final class SessionScreenTests: XCTestCase {
             XCTAssertEqual(raw["settings"] as? Bool, spec.settings, name)
             XCTAssertEqual(raw["wideChatTab"] as? Bool, spec.wideChatTab, name)
             XCTAssertEqual(raw["wideDefault"] as? String, spec.wideDefault.rawValue, name)
+            XCTAssertEqual(raw["details"] as? Bool, spec.details, name)
+            XCTAssertEqual(raw["besideTab"] as? String, spec.besideTab?.rawValue, name)
         }
         XCTAssertEqual(f["counted"] as? [String], SessionScreen.counted.map(\.rawValue))
         XCTAssertEqual(f["legacyTabs"] as? [String: String], SessionScreen.legacyTabs)
@@ -128,6 +136,25 @@ final class SessionScreenTests: XCTestCase {
             )
             let expected = try XCTUnwrap(testCase["expected"] as? [String], name)
             XCTAssertEqual(entries.map(\.rawValue), expected, name)
+        }
+    }
+
+    // #EXP-2295: THE session details page's rows, the whole list.
+    func testReplaysEveryDetailsCase() throws {
+        for testCase in try cases("detailsCases") {
+            let name = string(testCase["name"]) ?? ""
+            let input = try XCTUnwrap(testCase["input"] as? [String: Any], name)
+            let pull = (input["pullRequest"] as? [String: Any]).map { raw in
+                (number: (raw["number"] as? Int) ?? 0, state: string(raw["state"]))
+            }
+            let rows = SessionScreen.detailsRows(
+                device: string(input["device"]), model: string(input["model"]), effort: string(input["effort"]),
+                account: string(input["account"]), branch: string(input["branch"]), pullRequest: pull
+            )
+            let expected = try XCTUnwrap(testCase["expected"] as? [[String: String]], name)
+            XCTAssertEqual(
+                rows.map { ["id": $0.id.rawValue, "label": $0.label, "value": $0.value] }, expected, name
+            )
         }
     }
 

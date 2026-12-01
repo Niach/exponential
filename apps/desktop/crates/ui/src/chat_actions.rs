@@ -382,10 +382,19 @@ pub(crate) fn chat_screen_entries(root_id: &str, link_issue: bool, cx: &App) -> 
     })
 }
 
-/// A chat's `…` press (Delete asks first).
-pub(crate) fn run_chat_screen_entry(entry: SessionScreenMenuEntry, root_id: &str, window: &mut Window, cx: &mut App) {
-    if entry == SessionScreenMenuEntry::Delete {
-        confirm_delete(root_id, window, cx);
+/// A chat's `…` press (Delete asks first; #EXP-2295: Session details =
+/// `on_details`, its page).
+pub(crate) fn run_chat_screen_entry(
+    entry: SessionScreenMenuEntry,
+    root_id: &str,
+    on_details: &dyn Fn(&mut Window, &mut App),
+    window: &mut Window,
+    cx: &mut App,
+) {
+    match entry {
+        SessionScreenMenuEntry::Delete => confirm_delete(root_id, window, cx),
+        SessionScreenMenuEntry::Details => on_details(window, cx),
+        _ => {}
     }
 }
 
@@ -427,6 +436,7 @@ pub(crate) fn run_agent_screen_entry(
     entry: SessionScreenMenuEntry,
     agent_id: &str,
     on_settings: &dyn Fn(&mut Window, &mut App),
+    on_details: &dyn Fn(&mut Window, &mut App),
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -435,6 +445,7 @@ pub(crate) fn run_agent_screen_entry(
         SessionScreenMenuEntry::Compact => send_to_agent(agent_id, &sends.compact, cx),
         SessionScreenMenuEntry::NewConversation => send_to_agent(agent_id, &sends.new_conversation, cx),
         SessionScreenMenuEntry::Settings => on_settings(window, cx),
+        SessionScreenMenuEntry::Details => on_details(window, cx),
         _ => {}
     }
 }
@@ -450,7 +461,11 @@ pub(crate) fn agent_menu_items(menu: PopupMenu, agent_id: &str, cx: &App) -> Pop
         let on_settings = move |window: &mut Window, cx: &mut App| {
             crate::agent_screen::open_agent_settings(window, cx, target.clone())
         };
-        run_agent_screen_entry(entry, &id, &on_settings, window, cx);
+        let target = id.clone();
+        let on_details = move |window: &mut Window, cx: &mut App| {
+            crate::agent_screen::open_agent_details(window, cx, target.clone())
+        };
+        run_agent_screen_entry(entry, &id, &on_settings, &on_details, window, cx);
     });
     screen_menu_items(menu, kind.as_str(), &entries, on_entry)
 }

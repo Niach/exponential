@@ -19,7 +19,7 @@ import org.junit.Test
 
 /**
  * #EXP-1732: THE session screen is fixture-locked ×4 — `session-screen.json`
- * `cases` (the WHOLE value), `menuCases` (the whole list), `kindCases`, `subtitleCases` and `statusCases` replay here (TS
+ * `cases` (the WHOLE value), `menuCases` (the whole list), `detailsCases` (the whole list), `kindCases`, `subtitleCases` and `statusCases` replay here (TS
  * `session-screen.test.ts`, iOS `SessionScreenTests`, desktop
  * `domain::session_screen`); the embedded copy, test ids, kinds, legacy tabs
  * and beside numbers are proved equal to the fixture's.
@@ -52,9 +52,38 @@ class SessionScreenTest {
         )
         put("active", screen.active.wire)
         put("settings", screen.settings)
+        put("details", screen.details)
         put("open", nullable(screen.open?.wire))
         put("layout", screen.layout.wire)
-        put("collapse", screen.collapse)
+    }
+
+    /** #EXP-2295: `detailsCases` (the WHOLE list of {id, label, value}). */
+    @Test
+    fun `every details case matches the fixture whole`() {
+        for (case in cases("detailsCases")) {
+            val input = case.getValue("input").jsonObject
+            val pr = input["pullRequest"] as? JsonObject
+            val actual = SessionScreen.detailsRows(
+                SessionScreen.DetailsInput(
+                    device = input.str("device"),
+                    model = input.str("model"),
+                    effort = input.str("effort"),
+                    account = input.str("account"),
+                    branch = input.str("branch"),
+                    pullRequest = pr?.let { SessionScreen.DetailsPullRequest(it.getValue("number").jsonPrimitive.int, it.str("state")) },
+                ),
+            )
+            val encoded = JsonArray(
+                actual.map { row ->
+                    buildJsonObject {
+                        put("id", row.id.wire)
+                        put("label", row.label)
+                        put("value", row.value)
+                    }
+                },
+            )
+            assertEquals(case.str("name"), case.getValue("expected"), encoded)
+        }
     }
 
     @Test
@@ -86,6 +115,17 @@ class SessionScreenTest {
         assertEquals(menu.str("publish"), SessionScreen.Copy.Menu.PUBLISH)
         assertEquals(menu.str("compact"), SessionScreen.Copy.Menu.COMPACT)
         assertEquals(menu.str("newConversation"), SessionScreen.Copy.Menu.NEW_CONVERSATION)
+        assertEquals(menu.str("details"), SessionScreen.Copy.Menu.DETAILS)
+        val details = fixture.getValue("copy").jsonObject.getValue("details").jsonObject
+        assertEquals(details.str("title"), SessionScreen.Copy.Details.TITLE)
+        assertEquals(details.str("section"), SessionScreen.Copy.Details.SECTION)
+        assertEquals(details.str("device"), SessionScreen.Copy.Details.DEVICE)
+        assertEquals(details.str("model"), SessionScreen.Copy.Details.MODEL)
+        assertEquals(details.str("account"), SessionScreen.Copy.Details.ACCOUNT)
+        assertEquals(details.str("branch"), SessionScreen.Copy.Details.BRANCH)
+        assertEquals(details.str("pullRequest"), SessionScreen.Copy.Details.PULL_REQUEST)
+        assertEquals(details.str("issues"), SessionScreen.Copy.Details.ISSUES)
+        assertEquals(details.str("noDevice"), SessionScreen.Copy.Details.NO_DEVICE)
         assertEquals(menu.str("export"), SessionScreen.Copy.Menu.EXPORT)
         val settings = menu.getValue("settings").jsonObject
         assertEquals(settings.keys.toList(), SessionScreen.Copy.Menu.SETTINGS.keys.toList())
@@ -230,7 +270,7 @@ class SessionScreenTest {
         assertEquals(SessionScreen.Tab.entries.map { it.wire }, tabs.keys.toList())
         assertEquals(copy.str("settings"), SessionScreen.Copy.SETTINGS)
         assertEquals(copy.str("back"), SessionScreen.Copy.BACK)
-        assertEquals(copy.str("collapse"), SessionScreen.Copy.COLLAPSE)
+        assertEquals(null, copy.str("collapse"))
         assertEquals(copy.str("separator"), SessionScreen.Copy.SEPARATOR)
         assertEquals(copy.str("linkIssue"), SessionScreen.Copy.LINK_ISSUE)
         val status = copy.getValue("status").jsonObject
@@ -244,7 +284,8 @@ class SessionScreenTest {
         val ids = fixture.getValue("testIds").jsonObject
         assertEquals(ids.str("tabs"), SessionScreen.TestIds.TABS)
         assertEquals(null, ids.str("gear"))
-        assertEquals(ids.str("collapse"), SessionScreen.TestIds.COLLAPSE)
+        assertEquals(null, ids.str("collapse"))
+        assertEquals(ids.str("details"), SessionScreen.TestIds.DETAILS)
         assertEquals(ids.str("menu"), SessionScreen.TestIds.MENU)
         assertEquals(ids.str("beside"), SessionScreen.TestIds.BESIDE)
         assertEquals(ids.str("pane"), SessionScreen.TestIds.PANE)
@@ -259,6 +300,8 @@ class SessionScreenTest {
             assertEquals(kind.wire, json.getValue("settings").jsonPrimitive.boolean, spec.settings)
             assertEquals(kind.wire, json.getValue("wideChatTab").jsonPrimitive.boolean, spec.wideChatTab)
             assertEquals(kind.wire, json.str("wideDefault"), spec.wideDefault.wire)
+            assertEquals(kind.wire, json.getValue("details").jsonPrimitive.boolean, spec.details)
+            assertEquals(kind.wire, json.str("besideTab"), spec.besideTab?.wire)
         }
         assertEquals(
             fixture.getValue("counted").jsonArray.map { it.jsonPrimitive.content },

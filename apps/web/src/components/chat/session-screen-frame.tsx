@@ -7,8 +7,7 @@ import {
   type SessionScreenTab,
 } from "@exp/domain-contract/session-screen"
 import {
-  Button,
-  conceptIcon,
+  HeaderBack,
   HeaderFoldContext,
   MOBILE_DETAIL_SCREEN_CLASS,
   MobileDetailHeader,
@@ -30,18 +29,16 @@ import { cn } from "@/lib/utils"
 //            phones keep it under the header, scrolling sideways), the
 //            trailing slot (merge pill / Publish / call) and THE `…` (THE
 //            session screen menu, #FEED-239: no gear).
-//   BODY     `sessionScreen().layout`: `beside` = the chat pane (5fr, min
-//            360px) : the tab pane (7fr; the active tab's body or the
-//            opened item over it), a hairline between, the pane led by
-//            THE collapse button (#FEED-239: tab chat, no item); `chat` = the chat
-//            full width; phones: `tab` (the tab's body) or `item` (the
-//            opened item as a PUSHED PAGE: its own header, `‹` + the
-//            item's title, replaces the screen header AND the tabs).
+//   BODY     `sessionScreen().layout` (#EXP-2295: NO RIGHT SIDEBAR): `chat`
+//            = the chat full width, `tab` = the tab's body as the whole
+//            content, `item` = the opened item as a PUSHED PAGE at every
+//            width (its own header, `‹` + the item's title, replaces the
+//            screen header AND the tabs); `beside` = ONLY an app's Preview
+//            on wide: the chat (5fr, min 360px) : the live preview (7fr).
 //
 // The hosts (`chat-screen.tsx`, `apps/app-editor.tsx`) own the bodies and
 // the route search; nothing here queries.
 
-const UiPaneCollapseIcon = conceptIcon(`ui-pane-collapse`)
 
 export interface SessionScreenFrameProps {
   /** `sessionScreen(...)` for this screen. */
@@ -77,12 +74,13 @@ export interface SessionScreenFrameProps {
   pane: ReactNode
   /** The opened item's body (an issue, a session, a plan, settings). */
   item?: ReactNode
-  /** Phones: the opened item's `‹` back (to the tab it came from). */
+  /** The opened item's `‹` back (to the tab it came from). */
   onCloseItem?: () => void
-  /** Phones: the opened item's title (its pushed page's header). */
+  /** The opened item's title (its pushed page's header). */
   itemTitle?: string
-  /** #EXP-1943: phones: the opened item's muted second header line (the
-   *  call view's date and agent); absent = the title alone. */
+  /** #EXP-1943: the opened item's muted second header line (the call
+   *  view's date and agent, `Agent settings`, `Session details`); absent =
+   *  the title alone. */
   itemSubtitle?: string | null
   /** Over the body (the voice call card). */
   overlay?: ReactNode
@@ -107,7 +105,7 @@ export function SessionScreenTabs({
   phone: boolean
 }) {
   // The SegmentedControl reports a CHANGE only: the active segment's press
-  // reaches the host here (it closes the item over it).
+  // reaches the host here (it closes an item over it).
   const pressActive = (event: MouseEvent<HTMLDivElement>) => {
     if (screen.open === null) return
     const trigger = (event.target as HTMLElement).closest(`[role="tab"]`)
@@ -139,27 +137,6 @@ export function SessionScreenTabs({
           ),
         }))}
       />
-    </div>
-  )
-}
-
-/** #FEED-239: the right pane's lead on wide: a slim right-aligned row with
- *  THE collapse button (the existing ghost icon button, concept
- *  `ui-pane-collapse`): the chat goes full width (tab chat, no item). */
-export function SessionScreenCollapse({ onCollapse }: { onCollapse: () => void }) {
-  return (
-    <div className="flex shrink-0 items-center justify-end px-2 pt-2">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={SESSION_SCREEN_COPY.collapse}
-        title={SESSION_SCREEN_COPY.collapse}
-        data-testid={SESSION_SCREEN_TEST_IDS.collapse}
-        onClick={onCollapse}
-        className="shrink-0 text-muted-foreground"
-      >
-        <UiPaneCollapseIcon className="size-4" />
-      </Button>
     </div>
   )
 }
@@ -205,6 +182,7 @@ export function SessionScreenFrame({
 
   let body: ReactNode
   if (screen.layout === `beside`) {
+    // #EXP-2295: the ONE beside left: an app's Preview on wide.
     body = (
       <div
         data-testid={SESSION_SCREEN_TEST_IDS.beside}
@@ -218,15 +196,12 @@ export function SessionScreenFrame({
           {chat}
         </div>
         <div data-testid={SESSION_SCREEN_TEST_IDS.pane} className="flex min-h-0 min-w-0 flex-col">
-          {screen.collapse && <SessionScreenCollapse onCollapse={() => onTab(`chat`)} />}
           {paneBody}
         </div>
       </div>
     )
-  } else if (screen.layout === `item`) {
-    body = opened ?? paneBody
-  } else if (screen.layout === `tab`) {
-    body = paneBody
+  } else if (screen.layout === `item` || screen.layout === `tab`) {
+    body = <div data-testid={SESSION_SCREEN_TEST_IDS.pane} className="flex min-h-0 min-w-0 flex-1 flex-col">{paneBody}</div>
   } else {
     body = (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -236,7 +211,30 @@ export function SessionScreenFrame({
     )
   }
 
-  // session-screen.json PHONE ITEM: an opened item is a pushed page; its
+  // #EXP-2295 (session-screen.json OPENED ITEM, wide = phones, only wider):
+  // an opened item is a pushed page: ‹ + its title replace the screen
+  // header and the tabs.
+  if (!phone && screen.layout === `item` && item) {
+    return (
+      <div className="flex h-full min-h-0 flex-col" data-testid={testId} data-layout={screen.layout}>
+        <div className="shrink-0 border-b border-border px-6 py-3">
+          <div className="flex items-center gap-3">
+            <HeaderBack label={SESSION_SCREEN_COPY.back} onClick={onCloseItem} data-testid="session-item-back" />
+            <div className="min-w-0 flex-1">
+              <h1 data-testid="session-item-title" className="truncate text-lg font-semibold tracking-tight">
+                {itemTitle ?? ``}
+              </h1>
+              {itemSubtitle && <p className="truncate text-xs text-muted-foreground">{itemSubtitle}</p>}
+            </div>
+          </div>
+        </div>
+        {overlay}
+        {opened}
+      </div>
+    )
+  }
+
+  // session-screen.json OPENED ITEM (phones): an opened item is a pushed page; its
   // own header (‹ + the item's title) replaces the screen header and tabs.
   if (phone && screen.layout === `item` && item) {
     return (

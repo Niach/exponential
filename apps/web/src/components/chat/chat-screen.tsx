@@ -2,8 +2,10 @@ import { chatPendingAsks, chatSessionNames } from "@exp/domain-contract/ask-dock
 import { waitingTarget } from "@exp/domain-contract/waiting-cards"
 import { chatMarks, type ChatLead } from "@exp/domain-contract/chats"
 import {
-  SESSION_SCREEN_COPY,
+  SESSION_SCREEN_DETAILS_COPY,
+  sessionDetailsRows,
   sessionScreen,
+  sessionScreenMenuLabel,
   sessionScreenKind,
   sessionScreenStatus,
   sessionScreenWaiting,
@@ -47,6 +49,7 @@ import { SessionScreenFrame } from "@/components/chat/session-screen-frame"
 import { FindInChatBar, FindInChatContext, FindInChatHeader, useFindInChat, useFindInChatShortcut } from "@/components/chat/find-in-chat"
 import {
   SESSION_ISSUE_MENU,
+  SessionDetailsBody,
   SessionIssuesTab,
   SessionResultsTab,
   SessionSessionsTab,
@@ -128,7 +131,14 @@ export interface ChatScreenAgent {
   trailing?: ReactNode
   /** THE session screen menu (the `…`); its settings entry opens the
    *  settings item here (`onSettings`). */
-  menu: (className: string, onSettings: () => void, link?: ChatScreenLinkMenu, onFind?: () => void) => ReactNode
+  menu: (
+    className: string,
+    onSettings: () => void,
+    link?: ChatScreenLinkMenu,
+    onFind?: () => void,
+    /** #EXP-2295: the session details entry opens the details page here. */
+    onDetails?: () => void
+  ) => ReactNode
   /** Over the body (the voice call card). */
   overlay?: ReactNode
   /** The settings item's body: the agent settings page body. */
@@ -281,7 +291,9 @@ function ChatScreenBody({
         ? `plan`
         : search.open === `settings` && agent
           ? `settings`
-          : null
+          : search.open === `details`
+            ? `details`
+            : null
   const kind = sessionScreenKind({ agentId: agent ? root.agentId : null, appId: null, assistant: agent?.assistant ?? false })
   const screen = sessionScreen({
     kind,
@@ -380,7 +392,7 @@ function ChatScreenBody({
     if (owner !== root.id) {
       if (openSessionRow?.id !== owner) onNavigate({ tab: screen.active, open: `session`, session: owner, ...keepBack }, navigateOptions)
       else dropCardParam()
-    } else if (isMobile && screen.layout !== `chat`) onNavigate({ tab: `chat`, ...keepBack }, navigateOptions)
+    } else if (screen.layout !== `chat`) onNavigate({ tab: `chat`, ...keepBack }, navigateOptions)
     else dropCardParam()
     deepLinkHost.take(link.id, owner, link.takenAt)
   }
@@ -616,11 +628,36 @@ function ChatScreenBody({
         </div>
       )
   } else if (screen.open === `settings` && agent) {
-    itemTitle = SESSION_SCREEN_COPY.settings
+    // #EXP-2295: a settings-style page: the agent's name over `Agent settings`.
+    itemTitle = agent.name
+    itemSubtitle = sessionScreenMenuLabel(kind, `settings`)
     item = (
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="session-settings">
         <div className={`mx-auto w-full max-w-3xl px-4 pt-4 pb-10 ${FAB_CLEARANCE_CLASS}`}>{agent.settings}</div>
       </div>
+    )
+  }
+
+  if (screen.open === `details`) {
+    // #EXP-2295 (session-screen.json DETAILS): THE session details page.
+    itemTitle = agent?.name ?? view.title
+    itemSubtitle = SESSION_SCREEN_DETAILS_COPY.title
+    item = (
+      <SessionDetailsBody
+        rows={sessionDetailsRows({
+          device: deviceGlyph(root.deviceId)?.name ?? null,
+          model: root.model,
+          effort: root.effort,
+          account: root.account,
+          branch: root.branch,
+          pullRequest: guidePr ? { number: guidePr.number, state: guidePr.state } : null,
+        })}
+        issues={issueEntries}
+        onPullRequest={
+          guidePr ? () => onNavigate({ tab: `results`, section: `all`, ...keepBack }, { replace: true }) : undefined
+        }
+        onIssue={(issueId) => onNavigate({ tab: `issues`, open: `issue`, issue: issueId, ...keepBack })}
+      />
     )
   }
 
@@ -630,10 +667,17 @@ function ChatScreenBody({
   const chatActions = useChatActions(teamSlug)
   const headerMenu = (className: string) =>
     agent ? (
-      agent.menu(className, () => openItem({ open: `settings` }), { rows: menu.linkRows, closeRef: menu.closeRef }, chatShown ? find.openBar : undefined)
+      agent.menu(
+        className,
+        () => openItem({ open: `settings` }),
+        { rows: menu.linkRows, closeRef: menu.closeRef },
+        chatShown ? find.openBar : undefined,
+        () => openItem({ open: `details` })
+      )
     ) : (
       <ChatScreenHeaderMenu
         onFind={chatShown ? find.openBar : undefined}
+        onDetails={() => openItem({ open: `details` })}
         root={root}
         title={view.title}
         pr={guidePr}
