@@ -36,6 +36,9 @@ interface TeamDao {
     suspend fun clear()
 }
 
+/** When the viewer last did something in a team (scope-picker.json `activity`). */
+data class TeamActivity(val teamId: String, val at: String)
+
 @Dao
 interface BoardDao {
     // deleted_at IS NULL everywhere: trashed boards leave the shape as delete
@@ -64,6 +67,17 @@ interface BoardDao {
 
 @Dao
 abstract class IssueDao(private val db: RoomDatabase) {
+    // #EXP-2249 (scope-picker.json `activity`): the viewer's own issues per team.
+    @Query(
+        "SELECT boards.team_id AS teamId, MAX(issues.created_at) AS at FROM issues INNER JOIN boards ON boards.id = issues.board_id " +
+            "WHERE issues.creator_id = :me GROUP BY boards.team_id",
+    )
+    abstract suspend fun activityByTeam(me: String): List<TeamActivity>
+
+    // #EXP-2249: a new issue's next identifier (the highest synced number).
+    @Query("SELECT MAX(number) FROM issues WHERE board_id = :boardId")
+    abstract fun observeMaxNumber(boardId: String): Flow<Int?>
+
     // EXP-1459: `#IDENT` refs of a sealed text → issue ids (`refIssueIds`), case-insensitive.
     @Query("SELECT * FROM issues WHERE upper(identifier) IN (:identifiers)")
     abstract suspend fun byIdentifiers(identifiers: List<String>): List<IssueEntity>
@@ -382,6 +396,10 @@ data class RootFacts(
 
 @Dao
 abstract class SessionDao(private val db: RoomDatabase) {
+    // #EXP-2249 (scope-picker.json `activity`): the viewer's own sessions per team.
+    @Query("SELECT team_id AS teamId, MAX(updated_at) AS at FROM sessions WHERE user_id = :me GROUP BY team_id")
+    abstract suspend fun activityByTeam(me: String): List<TeamActivity>
+
     @Query("SELECT * FROM sessions WHERE id = :id LIMIT 1")
     abstract fun rawObserveById(id: String): Flow<SessionEntity?>
     fun observeById(id: String): Flow<SessionEntity?> = rawObserveById(id).openedSession()

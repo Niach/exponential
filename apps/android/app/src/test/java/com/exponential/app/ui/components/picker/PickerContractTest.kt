@@ -198,23 +198,13 @@ class PickerContractTest {
         assertTrue(pickerSource("Picker.kt").contains("if (footer != null) item { footer() }"))
     }
 
-    /**
-     * The ONE recorded exception to "a board list is a [BoardPicker]": the
-     * share composer's target sheet (`ui/share/ShareBoardPicker.kt`) spans
-     * TEAMS, and the shared `BoardPickerBoard` contract (web
-     * `board-picker.tsx`) carries no team. A picker row is FLAT — the contract
-     * has no section header — so it rides the PRIMITIVE with
-     * [boardPickerItems]' rows and says the team in the row's own muted second
-     * line. What it may not do is keep a selection language of its own.
-     */
+    /** #EXP-2249: THE ScopePicker is the Picker, never a sheet of its own. */
     @Test
-    fun theShareTargetSheetIsAFlatPickerWithItsTeamAsTheDescription() {
-        val share = moduleFile("src/main/java/com/exponential/app/ui/share/ShareBoardPicker.kt").readText()
-        assertTrue("it renders the primitive", share.contains("    Picker("))
-        assertTrue("over the shared board rows", share.contains("boardPickerItems("))
-        assertTrue("the team is the row's description", share.contains("description = group.team.name"))
-        assertFalse("never a sheet of its own", share.contains("GlassSheet("))
-        assertFalse("never a second picked idiom", share.contains("GlassSheetRow("))
+    fun theScopePickerRendersThePrimitive() {
+        val scope = moduleFile("src/main/java/com/exponential/app/ui/scope/ScopePicker.kt").readText()
+        assertTrue("it renders the primitive", scope.contains("    Picker("))
+        assertTrue("over the pure model's options", scope.contains("ScopePicker.options("))
+        assertFalse("never a sheet of its own", scope.contains("GlassSheet("))
         // The form row that opens option sheets everywhere else went the same
         // way, so no surface reaching it draws a trailing check either.
         val optionRows = moduleFile("src/main/java/com/exponential/app/ui/components/SheetOptionRows.kt").readText()

@@ -35,10 +35,6 @@ import com.exponential.app.domain.ShareTargets
 import com.exponential.app.ui.components.AgentBubbleDisc
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.components.SectionHeader
-import com.exponential.app.ui.components.TeamAvatar
-import com.exponential.app.ui.components.picker.Picker
-import com.exponential.app.ui.components.picker.PickerItem
-import com.exponential.app.ui.components.picker.PickerMode
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.settings.SettingsRow
 import com.exponential.app.ui.theme.TextEmphasis
@@ -46,22 +42,19 @@ import com.exponential.app.ui.theme.glassGroup
 
 /**
  * EXP-1635 (share-targets.json STEP 1): where a share goes. The preview line,
- * New issue + New chat, then the team's agents, all THE settings rows; the
- * team row over them only for a viewer on more than one team.
+ * New issue + New chat, then every agent the viewer sees, all THE settings
+ * rows. #EXP-2249: no team selector (each destination picks its own scope).
  */
 @Composable
 fun ShareToScreen(
     state: ShareToState,
     imageUris: List<Uri>,
     onBack: () -> Unit,
-    onSelectTeam: (String) -> Unit,
     onNewIssue: () -> Unit,
     /** The composer's agent row pick: an agent id, or `temporary`. */
     onPick: (String) -> Unit,
 ) {
     BackHandler(onBack = onBack)
-    var teamPickerOpen by remember { mutableStateOf(false) }
-    val team = state.teams.firstOrNull { it.id == state.teamId }
     val preview = ShareTargets.previewLabel(imageUris.size)
     Scaffold(
         containerColor = Color.Transparent,
@@ -75,18 +68,6 @@ fun ShareToScreen(
         ) {
             if (preview != null) {
                 item(key = "__preview__") { SharePreviewLine(imageUris, preview) }
-            }
-            if (state.teams.size > 1 && team != null) {
-                item(key = "__team__") {
-                    Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
-                        SettingsRow(
-                            icon = ExpIcons.uiChevronRight,
-                            title = team.name,
-                            leading = { TeamAvatar(iconUrl = team.iconUrl, size = 22.dp) },
-                            onClick = { teamPickerOpen = true },
-                        )
-                    }
-                }
             }
             item(key = "__fixed__") {
                 Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
@@ -125,22 +106,11 @@ fun ShareToScreen(
             }
         }
     }
-    if (teamPickerOpen) {
-        Picker(
-            items = state.teams.map { PickerItem(it.id, it.name) },
-            mode = PickerMode.Single,
-            value = setOfNotNull(state.teamId),
-            onChange = { picked -> picked.firstOrNull()?.let(onSelectTeam) },
-            title = "Team",
-            open = true,
-            onOpenChange = { open -> if (!open) teamPickerOpen = false },
-        )
-    }
 }
 
 /** The shared images' thumbnails + their count. */
 @Composable
-private fun SharePreviewLine(imageUris: List<Uri>, label: String) {
+internal fun SharePreviewLine(imageUris: List<Uri>, label: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
