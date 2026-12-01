@@ -76,7 +76,7 @@ fun PlanPageSpecimenScreen() {
                     onDecidePlan = { _, _, settled -> settled(false) },
                     modifier = Modifier.weight(1f),
                     bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-                    activeSection = PlanPage.Specimen.ACTIVE_SECTION,
+                    initialStep = 1,
                 )
             }
         }

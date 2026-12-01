@@ -341,10 +341,16 @@ fun DockCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // #EXP-2293 (decision-card.json FOLD): a folded ask = the
+                // status dot + the muted `Needs you · Plan`, no tinted label.
+                if (row.kind.isAsk) DecisionStatusDot()
                 Text(
                     row.label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                    color = tint,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 12.sp,
+                        fontWeight = if (row.kind.isAsk) FontWeight.Normal else FontWeight.Medium,
+                    ),
+                    color = if (row.kind.isAsk) Muted else tint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -101,7 +101,7 @@ data class PlanAnswer(
 
 /** One choice question in the card's form (a plan question, or the
  *  question card's own options under the id [QUESTION_CARD_ID]). */
-private data class ChoiceBlock(
+internal data class ChoiceBlock(
     val id: String,
     val prompt: String?,
     val multi: Boolean,
@@ -666,11 +666,15 @@ internal fun PlanSheetFooter(
 /** "Yes" as the small primary button, joined to its chevron that opens the
  *  menu holding [fresh] (web `rounded-r-none` + the `-ml-px` chevron). */
 @Composable
-private fun ApproveSplitButton(
+internal fun ApproveSplitButton(
     approve: AskDock.PlanOption,
     fresh: AskDock.PlanOption?,
     enabled: Boolean,
     onDecide: (AskDock.PlanOption) -> Unit,
+    /** #EXP-2293: the decision card's words (`Approve`, `Approve with a fresh context`). */
+    approveLabel: String = approve.label,
+    freshLabel: String? = fresh?.label,
+    testTag: String = PlanCard.TestIds.DECISION,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val radius = PlanCard.Look.ROW_RADIUS.dp
@@ -681,7 +685,7 @@ private fun ApproveSplitButton(
             .clip(shape)
             .background(MaterialTheme.colorScheme.primary, shape)
             .heightIn(min = PlanCard.Look.ROW_MIN_HEIGHT.dp)
-            .testTag(PlanCard.TestIds.DECISION),
+            .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -692,7 +696,7 @@ private fun ApproveSplitButton(
                 .testTag("plan-card-decide"),
             contentAlignment = Alignment.Center,
         ) {
-            Text(approve.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary)
+            Text(approveLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary)
         }
         if (fresh != null) {
             Box(
@@ -706,7 +710,7 @@ private fun ApproveSplitButton(
                         .then(if (enabled) Modifier.clickable(role = Role.Button) { menuOpen = !menuOpen } else Modifier)
                         .heightIn(min = PlanCard.Look.ROW_MIN_HEIGHT.dp)
                         .padding(horizontal = 6.dp)
-                        .semantics { contentDescription = fresh.label },
+                        .semantics { contentDescription = freshLabel ?: fresh.label },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -720,7 +724,7 @@ private fun ApproveSplitButton(
                 // the footer's row; in the Conversation it is the popup.
                 GlassHostMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     GlassMenuItem(
-                        text = { Text(fresh.label) },
+                        text = { Text(freshLabel ?: fresh.label) },
                         onClick = {
                             menuOpen = false
                             onDecide(fresh)
@@ -832,7 +836,7 @@ private fun ChoiceBlockView(
  *  in the SDK field chrome at [minHeight]; the `Other…` field is single
  *  line at `rowMinHeight`, the feedback multi-line at `fieldMinHeight`. */
 @Composable
-private fun CardTextField(
+internal fun CardTextField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
@@ -932,7 +936,7 @@ internal fun CardButton(
  *  recipe on the app's theme tokens) at the plan-card.json `tiles` numbers
  *  (phones: `tiles.phoneColumns`). */
 @Composable
-private fun PlanCardTiles(
+internal fun PlanCardTiles(
     block: ChoiceBlock,
     picked: Set<String>,
     answered: Boolean,
