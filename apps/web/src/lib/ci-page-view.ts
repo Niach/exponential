@@ -364,7 +364,7 @@ function queueRepo(repo: CiQueueRepo, phone: boolean, header: boolean): NestedNo
       id: `${id}.head`,
       component: `Section`,
       props: { title: header ? repo.title : copy.upNext, caption },
-      children: head.length > 0 ? head : [{ id: `${id}.empty`, component: `EmptyState`, props: { icon: `pr-batch`, title: copy.quiet, size: `list` } }],
+      children: head,
     })
   }
   const present = (nodes: Array<NestedNode | null>) => nodes.filter((n): n is NestedNode => n !== null)
