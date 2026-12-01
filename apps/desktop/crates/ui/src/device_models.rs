@@ -257,6 +257,8 @@ impl ModelsSection {
     /// Read the local report off the main thread.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let Some(data_dir) = Self::data_dir(cx) else { return };
+        // The worker's live half (in use, failure, no GPU) as of now.
+        crate::device_sync::publish_models_live(cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let report = cx.background_executor().spawn(async move { etalk_engine::device_models::report(&data_dir) }).await;
             let _ = this.update(cx, |this, cx| {
@@ -458,6 +460,21 @@ mod tests {
                 ids(slot, out);
             }
         }
+    }
+
+    /// The This device › Models document of a REAL data dir
+    /// (`EXP_MODELS_DATA_DIR`), written to `EXP_MODELS_TREE_OUT` for a
+    /// headless picture (`exponential-shot`). Hand-run only.
+    #[test]
+    #[ignore]
+    fn dump_the_local_page_of_a_data_dir() {
+        let (Ok(dir), Ok(out)) = (std::env::var("EXP_MODELS_DATA_DIR"), std::env::var("EXP_MODELS_TREE_OUT")) else { return };
+        let report = etalk_engine::device_models::report(std::path::Path::new(&dir));
+        let models = DeviceModels::parse(Some(&serde_json::to_value(&report).unwrap()));
+        let ctx = ModelsContext { local: true, owner: true, online: true, capable: true, device: String::new() };
+        let view = device_models_view(models.as_ref(), &ctx).unwrap();
+        let dump = json!({"report": report, "tree": models_tree(&view, true, None)});
+        std::fs::write(out, serde_json::to_string_pretty(&dump).unwrap()).unwrap();
     }
 
     #[test]
