@@ -3,8 +3,11 @@ import { useNavigate } from "@tanstack/react-router"
 import { inArray, useLiveQuery } from "@tanstack/react-db"
 import type { IconName } from "@exp/icons"
 import { issueCollection } from "@/lib/collections"
-import { useBoardsForTeams, useTeamBoards } from "@/hooks/use-team-data"
-import { useStatusesForTeams, useTeamStatusesContext } from "@/hooks/use-team-statuses"
+import { useBoardsForTeams, useTeamMemberships } from "@/hooks/use-team-data"
+import { useStatusesForTeams } from "@/hooks/use-team-statuses"
+import { useSession } from "@/hooks/use-session"
+import { compareTeams } from "@/hooks/use-cross-team-scope"
+import type { IssueRefMenuTeam } from "@exp/domain-contract/issue-ref-menu"
 import type { StatusResolvable, StatusRowOption } from "@/lib/team-statuses"
 import { statusColorCssValue } from "@/components/issue-properties/status-dropdown"
 import { rankIssueSearch } from "@/lib/issue-search"
@@ -18,8 +21,10 @@ import type { IssueStatus } from "@/lib/domain"
 // the shared engine (EXP-892, `lib/issue-search.ts`) over `rows`, and the
 // consumers that can wait add the server's full-text pass through
 // `useIssueSearchResults`.
-// Resolution is scoped to the current team's boards so a same-prefix
-// identifier from another team never leaks in.
+// #EXP-2278 (issue-ref-menu.json): the pool spans EVERY member team, so the
+// `#` menu lists other teams' issues too and their pills resolve; an
+// identifier two teams share resolves to the home team first (`teamRank`).
+// `rows` stays the home team's pool (the pickers that link or relate).
 
 export interface ResolvedIssueRef {
   id: string
@@ -31,6 +36,8 @@ export interface ResolvedIssueRef {
   createdAt: string | Date | null
   updatedAt: string | Date | null
   boardId: string
+  /** #EXP-2278: the issue's team (the `#` menu badges other teams'). */
+  teamId: string
   status: IssueStatus
   // EXP-314: carried so the ref/autocomplete/duplicate-picker rows render the
   // team's own status glyph, not just the anchor's.
@@ -55,6 +62,13 @@ export interface IssueRefContextValue {
   /** Every visible issue of the team, newest created first — the pool the
    * search hook ranks (`useIssueSearchResults`). */
   rows: ResolvedIssueRef[]
+  /** #EXP-2278: a ref's status row, resolved in ITS team. */
+  statusOf: (ref: ResolvedIssueRef) => StatusRowOption
+  /** #EXP-2278: every member team's issues (the `#` menu's pool). */
+  menuRows: ResolvedIssueRef[]
+  /** #EXP-2278: the member teams (sidebar order) the menu badges with, and
+   *  the ids its server pass runs over. */
+  menuTeams: readonly IssueRefMenuTeam[]
   /** Resolve an identifier (case-insensitive) to a visible issue, or null. */
   resolve: (identifier: string) => ResolvedIssueRef | null
   /** Resolve a row UUID to a visible issue, or null — the relations card
@@ -93,18 +107,49 @@ export function useIssueRefs(): IssueRefContextValue | null {
  *  (`teamRank`, lowest wins), every issue opens through its OWN team. */
 function useIssueRefValue({
   teamId,
-  boards,
-  resolveStatus,
-  teamSlugOf,
-  teamRank,
+  homeTeams,
 }: {
   teamId: string | undefined
-  boards: readonly Board[]
-  resolveStatus: (issue: StatusResolvable, teamId: string) => StatusRowOption
-  teamSlugOf: (teamId: string) => string | undefined
-  teamRank: (teamId: string) => number
+  /** The scope's teams, in order (a team page: its team alone). */
+  homeTeams: readonly { id: string; slug: string }[]
 }): IssueRefContextValue {
   const navigate = useNavigate()
+  // #EXP-2278: the pool = the home teams, then every other member team.
+  const { data: session } = useSession()
+  const { myTeams } = useTeamMemberships(session?.user?.id)
+  const homeKey = homeTeams.map((team) => `${team.id}:${team.slug}`).join(`,`)
+  const memberKey = myTeams.map((team) => `${team.id}:${team.slug}:${team.name}`).join(`|`)
+  const { menuTeams, slugs, poolTeamIds, homeIds } = useMemo(() => {
+    const sorted = [...myTeams].sort(compareTeams)
+    const slugMap = new Map<string, string>(sorted.map((team) => [team.id, team.slug]))
+    for (const team of homeTeams) slugMap.set(team.id, team.slug)
+    const ids = [...new Set([...homeTeams.map((team) => team.id), ...sorted.map((team) => team.id)])]
+    return {
+      // A home team not (yet) among the memberships still lists, unbadged.
+      menuTeams: [
+        ...sorted.map((team) => ({ id: team.id, name: team.name })),
+        ...homeTeams.filter((team) => !sorted.some((row) => row.id === team.id)).map((team) => ({ id: team.id, name: `` })),
+      ],
+      slugs: slugMap,
+      poolTeamIds: ids,
+      homeIds: new Set(homeTeams.map((team) => team.id)),
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homeKey, memberKey])
+  const { boards } = useBoardsForTeams(poolTeamIds)
+  const statusesOf = useStatusesForTeams(poolTeamIds)
+  const resolveStatus = useCallback(
+    (issue: StatusResolvable, ofTeam: string): StatusRowOption => statusesOf(ofTeam).resolve(issue),
+    [statusesOf]
+  )
+  const teamSlugOf = useCallback((ofTeam: string) => slugs.get(ofTeam), [slugs])
+  const teamRank = useCallback(
+    (ofTeam: string) => {
+      const at = poolTeamIds.indexOf(ofTeam)
+      return at < 0 ? poolTeamIds.length : at
+    },
+    [poolTeamIds]
+  )
   const boardIds = useMemo(() => boards.map((p) => p.id), [boards])
   const boardById = useMemo(() => new Map(boards.map((p) => [p.id, p])), [boards])
 
@@ -144,6 +189,7 @@ function useIssueRefValue({
         createdAt: issue.createdAt,
         updatedAt: issue.updatedAt,
         boardId: issue.boardId,
+        teamId: board.teamId,
         status: issue.status,
         statusId: issue.statusId,
         statusIcon: statusOption.icon,
@@ -155,6 +201,11 @@ function useIssueRefValue({
     // (the engine's own empty-query order).
     return rankIssueSearch(list, ``, { limit: Number.POSITIVE_INFINITY })
   }, [issues, boardById, resolveStatus])
+
+  const homeRows = useMemo(
+    () => refs.filter((ref) => homeIds.has(ref.teamId)),
+    [refs, homeIds]
+  )
 
   const byIdentifier = useMemo(() => {
     const map = new Map<string, ResolvedIssueRef>()
@@ -175,7 +226,10 @@ function useIssueRefValue({
   return useMemo<IssueRefContextValue>(
     () => ({
       teamId,
-      rows: refs,
+      rows: homeRows,
+      menuRows: refs,
+      menuTeams,
+      statusOf: (ref) => resolveStatus(ref, ref.teamId),
       resolve: (identifier) =>
         byIdentifier.get(identifier.toUpperCase()) ?? null,
       resolveById: (id) => byId.get(id) ?? null,
@@ -196,6 +250,7 @@ function useIssueRefValue({
           createdAt: null,
           updatedAt: null,
           boardId: hit.boardId,
+          teamId: board.teamId,
           status: hit.status as IssueStatus,
           statusId: hit.statusId,
           statusIcon: statusOption.icon,
@@ -204,7 +259,7 @@ function useIssueRefValue({
         }
       },
       search: (query, opts) =>
-        rankIssueSearch(refs, query, {
+        rankIssueSearch(homeRows, query, {
           limit: opts?.limit ?? 8,
           exclude: opts?.excludeIssueIds,
         }),
@@ -223,11 +278,9 @@ function useIssueRefValue({
         })
       },
     }),
-    [teamId, byIdentifier, byId, refs, boardById, resolveStatus, navigate, teamSlugOf]
+    [teamId, byIdentifier, byId, refs, homeRows, menuTeams, boardById, resolveStatus, navigate, teamSlugOf]
   )
 }
-
-const ONE_TEAM_RANK = () => 0
 
 export function IssueRefProvider({
   teamId,
@@ -238,10 +291,8 @@ export function IssueRefProvider({
   teamSlug: string
   children: React.ReactNode
 }) {
-  const boards = useTeamBoards(teamId)
-  const { resolve } = useTeamStatusesContext()
-  const teamSlugOf = useCallback(() => teamSlug, [teamSlug])
-  const value = useIssueRefValue({ teamId, boards, resolveStatus: resolve, teamSlugOf, teamRank: ONE_TEAM_RANK })
+  const homeTeams = useMemo(() => (teamId ? [{ id: teamId, slug: teamSlug }] : []), [teamId, teamSlug])
+  const value = useIssueRefValue({ teamId, homeTeams })
   return (
     <IssueRefContext.Provider value={value}>
       {children}
@@ -264,22 +315,10 @@ export function ChatTeamsIssueRefProvider({
   children: React.ReactNode
 }) {
   const key = teams.map((team) => `${team.id}:${team.slug}`).join(`,`)
-  const teamIds = useMemo(() => teams.map((team) => team.id), [key])
-  const { boards } = useBoardsForTeams(teamIds)
-  const statusesOf = useStatusesForTeams(teamIds)
-  const resolveStatus = useCallback(
-    (issue: StatusResolvable, teamId: string) => statusesOf(teamId).resolve(issue),
-    [statusesOf]
-  )
-  const teamSlugOf = useCallback((teamId: string) => teams.find((team) => team.id === teamId)?.slug, [key])
-  const teamRank = useCallback(
-    (teamId: string) => {
-      const at = teamIds.indexOf(teamId)
-      return at < 0 ? teamIds.length : at
-    },
-    [teamIds]
-  )
-  const refs = useIssueRefValue({ teamId: teamIds[0], boards, resolveStatus, teamSlugOf, teamRank })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const homeTeams = useMemo(() => teams.map((team) => ({ id: team.id, slug: team.slug })), [key])
+  const teamIds = useMemo(() => homeTeams.map((team) => team.id), [homeTeams])
+  const refs = useIssueRefValue({ teamId: teamIds[0], homeTeams })
   const value = useMemo(() => ({ ...refs, scopeKey, teamIds }), [refs, scopeKey, teamIds])
   return <IssueRefContext.Provider value={value}>{children}</IssueRefContext.Provider>
 }
