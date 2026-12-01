@@ -57,10 +57,32 @@ export function surfaceReadable(surface: CardSurface): boolean {
 
 export type PlanDecision = `approved` | `rejected`
 
+/** #EXP-2294: one page of a paged plan as stored and as `planPages` reads
+ *  it (every field spelled out; `pictures` = labels in the card's `pictures`). */
+export interface PlanPage {
+  title: string | null
+  text: string | null
+  pictures: string[]
+  question: PlanPageQuestion | null
+}
+
+/** A page's question, normalized (`multi`/`custom` and every option field set). */
+export interface PlanPageQuestion {
+  id: string
+  prompt: string
+  multi: boolean
+  custom: boolean
+  options: { label: string; description: string | null; picture: string | null }[]
+}
+
 /** The `plan` card as stored (additive on the EXP-1291 shape). */
 export interface PlanCardLike {
   kind: `plan`
+  /** #EXP-2294: the legacy markdown, `legacyPlan(title, pages)` on a paged card. */
   plan: string
+  /** #EXP-2294: the plan's title and pages (absent on a legacy card). */
+  title?: string | null
+  pages?: unknown[] | null
   pictures?: PlanCardPicture[] | null
   questions?: PlanCardQuestion[] | null
   surface?: CardSurface | null
@@ -78,6 +100,9 @@ export interface PlanCardLike {
 export interface QuestionCardLike {
   kind: `question`
   question: string
+  /** #EXP-2294: GFM above the question + its picture labels. */
+  text?: string | null
+  textPictures?: string[] | null
   options?: string[] | null
   optionDescriptions?: (string | null)[] | null
   /** Picture LABELS parallel to `options` (null = none). */
@@ -218,8 +243,18 @@ export function resolveUpload<T extends AskCardLike>(card: T, upload: ResolvedUp
         : picture
     ),
   }
+  const embed = (text: string) =>
+    text.split(`](${fixture.uploadScheme}${upload.label})`).join(`](/api/attachments/${upload.attachmentId})`)
   if (next.kind === `plan`) {
-    next.plan = next.plan.split(`](${fixture.uploadScheme}${upload.label})`).join(`](/api/attachments/${upload.attachmentId})`)
+    next.plan = embed(next.plan)
+    // #EXP-2294: every page's text too.
+    if (Array.isArray(next.pages)) {
+      next.pages = next.pages.map((page) =>
+        isObject(page) && typeof page.text === `string` ? { ...page, text: embed(page.text) } : page
+      )
+    }
+  } else if (typeof next.text === `string`) {
+    next.text = embed(next.text)
   }
   return next as T
 }
@@ -254,4 +289,119 @@ export function stepperApplies(card: AskCardLike): boolean {
 /** The step line `copy.stepLabel`: `step` 1-based of `count`. */
 export function stepLabel(step: number, count: number): string {
   return fixture.copy.stepLabel.replace(`{n}`, String(step)).replace(`{m}`, String(count))
+}
+
+// ── #EXP-2294: paged plans (plan-card.json `pages`) ──────────────────────────
+
+export const PLAN_PAGES = fixture.pages
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === `object` && value !== null && !Array.isArray(value)
+}
+
+function trimmedOrNull(value: unknown): string | null {
+  return typeof value === `string` && value.trim() ? value.trim() : null
+}
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === `string` && value ? value : null
+}
+
+/** A question in the page form; one without a string id/prompt = null. */
+export function pageQuestion(raw: unknown): PlanPageQuestion | null {
+  if (!isObject(raw) || typeof raw.id !== `string` || typeof raw.prompt !== `string`) return null
+  const options = Array.isArray(raw.options) ? raw.options : []
+  return {
+    id: raw.id,
+    prompt: raw.prompt,
+    multi: raw.multi === true,
+    custom: raw.custom !== false,
+    options: options.flatMap((option) =>
+      isObject(option) && typeof option.label === `string`
+        ? [{ label: option.label, description: stringOrNull(option.description), picture: stringOrNull(option.picture) }]
+        : []
+    ),
+  }
+}
+
+const FENCE = /^ {0,3}(```|~~~)/
+const HEADING = /^## /
+
+/** The card as pages: stored `pages`, else the legacy `plan` split at its
+ *  `## ` headings then one page per question; a question card = one page. */
+export function planPages(card: AskCardLike): PlanPage[] {
+  if (card.kind === `question`) {
+    const labels = card.options ?? []
+    const question: PlanPageQuestion = {
+      id: fixture.pages.questionId,
+      prompt: card.question,
+      multi: card.multi === true,
+      custom: card.custom !== false,
+      options: labels.map((label, index) => ({
+        label,
+        description: stringOrNull(card.optionDescriptions?.[index]),
+        picture: stringOrNull(card.optionPictures?.[index]),
+      })),
+    }
+    return [{ title: null, text: trimmedOrNull(card.text), pictures: labelsOf(card.textPictures), question }]
+  }
+  if (Array.isArray(card.pages) && card.pages.length > 0) {
+    return card.pages.flatMap((raw) => {
+      if (!isObject(raw)) return []
+      const page: PlanPage = {
+        title: trimmedOrNull(raw.title),
+        text: trimmedOrNull(raw.text),
+        pictures: labelsOf(raw.pictures),
+        question: pageQuestion(raw.question),
+      }
+      return page.title || page.text || page.pictures.length > 0 || page.question ? [page] : []
+    })
+  }
+  const pages: PlanPage[] = []
+  let title: string | null = null
+  let lines: string[] = []
+  let headed = false
+  let fenced = false
+  const flush = () => {
+    const text = trimmedOrNull(lines.join(`\n`))
+    if (headed || text) pages.push({ title, text, pictures: [], question: null })
+  }
+  for (const line of card.plan.split(`\n`)) {
+    if (FENCE.test(line)) fenced = !fenced
+    if (!fenced && HEADING.test(line)) {
+      flush()
+      title = trimmedOrNull(line.slice(3))
+      lines = []
+      headed = true
+      continue
+    }
+    lines.push(line)
+  }
+  flush()
+  for (const raw of card.questions ?? []) {
+    const question = pageQuestion(raw)
+    if (question) pages.push({ title: null, text: null, pictures: [], question })
+  }
+  return pages
+}
+
+function labelsOf(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((label): label is string => typeof label === `string`) : []
+}
+
+/** The legacy fields a paged plan keeps writing for old clients (server +
+ *  desktop gateway): the joined markdown and the questions in page order. */
+export function legacyPlan(title: string | null, pages: readonly PlanPage[]): { plan: string; questions: PlanPageQuestion[] } {
+  const texts = pages.flatMap((page) => {
+    const blocks = [
+      ...(page.title ? [`## ${page.title}`] : []),
+      ...(page.text ? [page.text] : []),
+      ...page.pictures.map((label) => `![${label}](${fixture.uploadScheme}${label})`),
+    ]
+    return blocks.length > 0 ? [blocks.join(`\n\n`)] : []
+  })
+  return {
+    plan: texts.join(`\n\n`) || title?.trim() || ``,
+    questions: pages.flatMap((page) => (page.question ? [page.question] : [])),
+  }
 }

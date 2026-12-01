@@ -223,6 +223,92 @@ object PlanCard {
     /** The question card's compat `answer` string for a list of picks. */
     fun joinAnswers(answers: kotlin.collections.List<String>): String = answers.joinToString(", ")
 
+    /** #EXP-2294 (plan-card.json `pages`): one page of a plan as [pages]
+     *  reads it; [pictures] = labels in the card's `pictures` ([pictureFor]). */
+    data class Page(
+        val title: String? = null,
+        val text: String? = null,
+        val pictures: kotlin.collections.List<String> = emptyList(),
+        val question: SessionTree.SessionChatRow.PlanQuestion? = null,
+    )
+
+    /** `pages.questionId`: the id of a question card's one page question. */
+    const val PAGE_QUESTION_ID = "question"
+
+    private fun JsonElement?.trimmedOrNull(): String? =
+        (this as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun JsonElement?.labels(): kotlin.collections.List<String> =
+        (this as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+
+    private fun isFence(line: String): Boolean {
+        val rest = line.trimStart(' ')
+        return line.length - rest.length <= 3 && (rest.startsWith("```") || rest.startsWith("~~~"))
+    }
+
+    /** One raw question in the page form (null = no string id/prompt). */
+    private fun pageQuestion(raw: JsonElement?, pictures: JsonElement?): SessionTree.SessionChatRow.PlanQuestion? {
+        val question = raw as? JsonObject ?: return null
+        val wrapped = JsonObject(buildMap<String, JsonElement> {
+            put("questions", JsonArray(listOf(question)))
+            pictures?.let { put("pictures", it) }
+        })
+        return SessionTree.planQuestions(wrapped).firstOrNull()
+    }
+
+    /** The card as pages (web `planPages`): stored `pages`, else the legacy
+     *  `plan` split at its `## ` headings then one page per question; a
+     *  question card = one page with its text, pictures and the question. */
+    fun pages(card: JsonObject): kotlin.collections.List<Page> {
+        val kind = (card["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (kind == "question") {
+            val question = SessionTree.SessionChatRow.PlanQuestion(
+                id = PAGE_QUESTION_ID,
+                prompt = (card["question"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
+                multi = (card["multi"] as? JsonPrimitive)?.takeIf { !it.isString }?.content == "true",
+                custom = (card["custom"] as? JsonPrimitive)?.takeIf { !it.isString }?.content != "false",
+                options = SessionTree.questionOptions(card),
+            )
+            return listOf(Page(text = card["text"].trimmedOrNull(), pictures = card["textPictures"].labels(), question = question))
+        }
+        val stored = card["pages"] as? JsonArray
+        if (stored != null && stored.isNotEmpty()) {
+            return stored.mapNotNull { raw ->
+                val page = raw as? JsonObject ?: return@mapNotNull null
+                Page(
+                    title = page["title"].trimmedOrNull(),
+                    text = page["text"].trimmedOrNull(),
+                    pictures = page["pictures"].labels(),
+                    question = pageQuestion(page["question"], card["pictures"]),
+                ).takeIf { it.title != null || it.text != null || it.pictures.isNotEmpty() || it.question != null }
+            }
+        }
+        val pages = mutableListOf<Page>()
+        var title: String? = null
+        val lines = mutableListOf<String>()
+        var headed = false
+        var fenced = false
+        fun flush() {
+            val text = lines.joinToString("\n").trim().takeIf { it.isNotEmpty() }
+            if (headed || text != null) pages += Page(title = title, text = text)
+        }
+        val plan = (card["plan"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        for (line in plan.split("\n")) {
+            if (isFence(line)) fenced = !fenced
+            if (!fenced && line.startsWith("## ")) {
+                flush()
+                title = line.substring(3).trim().takeIf { it.isNotEmpty() }
+                lines.clear()
+                headed = true
+                continue
+            }
+            lines += line
+        }
+        flush()
+        SessionTree.planQuestions(card).forEach { pages += Page(question = it) }
+        return pages
+    }
+
     /** A markdown image whose source is still `upload:<label>` renders
      *  NOTHING until the upload lands: such embeds are dropped. */
     private val UPLOAD_IMAGE = Regex("""!\[[^\]]*\]\(\s*upload:[^)]*\)""")
