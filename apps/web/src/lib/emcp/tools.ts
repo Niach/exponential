@@ -36,6 +36,7 @@ import {
   PLAN_CARD_PICTURES_MAX,
   PLAN_CARD_PROMPT_MAX,
   PLAN_CARD_QUESTIONS_MAX,
+  PLAN_CARD_PAGES_MAX,
   pictureLabelSchema,
   QUESTION_CARD_OPTIONS_MAX,
   sessionsSendInputSchema,
@@ -459,6 +460,30 @@ const cardOptionInput = z.strictObject({
   description: z.string().max(PLAN_CARD_DESCRIPTION_MAX).optional(),
   picture: pictureLabelSchema.optional(),
 })
+const planQuestionInput = z.strictObject({
+  id: z.string().trim().min(1).max(PLAN_CARD_LABEL_KEY_MAX),
+  prompt: z.string().trim().min(1).max(PLAN_CARD_PROMPT_MAX),
+  multi: z.boolean().optional(),
+  custom: z.boolean().optional(),
+  options: z.array(cardOptionInput).max(PLAN_CARD_OPTIONS_MAX),
+})
+const pictureLabelsInput = z.array(pictureLabelSchema).max(PLAN_CARD_PICTURES_MAX).optional()
+const planPageInput = z.strictObject({
+  title: z.string().trim().max(PLAN_CARD_PROMPT_MAX).optional(),
+  text: z.string().trim().max(MESSAGE_BODY_MAX).optional(),
+  pictures: pictureLabelsInput,
+  question: planQuestionInput.optional(),
+})
+// The strict half of show's loosely typed plan.questions / plan.pages.
+const showPlanInput = z.object({
+  questions: z.array(planQuestionInput).max(PLAN_CARD_QUESTIONS_MAX).optional(),
+  pages: z.array(planPageInput).max(PLAN_CARD_PAGES_MAX).optional(),
+})
+function strictPlan(questions: unknown, pages: unknown) {
+  const parsed = showPlanInput.safeParse({ questions, pages })
+  if (!parsed.success) throw new Error(`plan: ${z.prettifyError(parsed.error)}`)
+  return parsed.data
+}
 const cardSurfaceInput = z
   .strictObject({
     version: z.literal(A2UI_VERSION, { error: `version is required: write "version": "${A2UI_VERSION}"` }),
@@ -470,7 +495,7 @@ const cardSurfaceInput = z
 // S-3: the show tool's description (always-loaded bytes; its own per-tool
 // cap in context-budget.test.ts): the nested node syntax, one example, the
 // reply rule and the component names; props come from the apps catalog.
-const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"},slots:{trailing:{id:"g",component:"Badge",props:{text:"Green"}}}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on). plan = text (GFM) + questions [{id, prompt, options}]. pictures = labels (screenshots, platform first: 'web chats'; options; ![a](upload:label) in plan.text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
+const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"},slots:{trailing:{id:"g",component:"Badge",props:{text:"Green"}}}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, question {id, prompt, options}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
 
 // EXP-1445: the chat already draws every surface in a card, so a Card root
 // is a card in a card; a surface of text alone adds nothing over a plain
@@ -3052,23 +3077,21 @@ export function registerExponentialTools(
         options: z.array(cardOptionInput).max(QUESTION_CARD_OPTIONS_MAX),
         multi: z.boolean().optional(),
         custom: z.boolean().optional(),
+        // #EXP-2294: GFM above the question + picture labels.
+        text: z.string().trim().max(MESSAGE_BODY_MAX).optional(),
+        // Labels: buildQuestionCard checks each is a declared picture.
+        pictures: z.array(z.string()).max(PLAN_CARD_PICTURES_MAX).optional(),
       })
       .optional(),
     plan: z
       .strictObject({
-        text: z.string().trim().min(1).max(MESSAGE_BODY_MAX),
-        questions: z
-          .array(
-            z.strictObject({
-              id: z.string().trim().min(1).max(PLAN_CARD_LABEL_KEY_MAX),
-              prompt: z.string().trim().min(1).max(PLAN_CARD_PROMPT_MAX),
-              multi: z.boolean().optional(),
-              custom: z.boolean().optional(),
-              options: z.array(cardOptionInput).max(PLAN_CARD_OPTIONS_MAX),
-            })
-          )
-          .max(PLAN_CARD_QUESTIONS_MAX)
-          .optional(),
+        // Legacy: text (+ questions). #EXP-2294: or title + pages.
+        text: z.string().trim().min(1).max(MESSAGE_BODY_MAX).optional(),
+        // questions + pages: typed loosely here (show is always loaded:
+        // the context budget), strictly in the handler (showPlanInput).
+        questions: z.array(z.object({}).passthrough()).optional(),
+        title: z.string().trim().max(PLAN_CARD_PROMPT_MAX).optional(),
+        pages: z.array(z.object({}).passthrough()).optional(),
       })
       .optional(),
     pictures: cardPicturesInput,
@@ -3119,9 +3142,15 @@ export function registerExponentialTools(
           // card whose surface is the title over the pictures as they land.
           const shown = surface ?? picturesOnlySurface(title, pictures ?? [])
           const card = plan
-            ? buildPlanCard({ plan: plan.text, questions: plan.questions, pictures, surface })
+            ? buildPlanCard({
+                ...strictPlan(plan.questions, plan.pages),
+                plan: plan.text,
+                title: plan.title,
+                pictures,
+                surface,
+              })
             : ask
-              ? buildQuestionCard({ ...ask, pictures, surface })
+              ? buildQuestionCard({ ...ask, pictures, textPictures: ask.pictures, surface })
               : buildSurfaceCard({
                   surface: shown,
                   title,
