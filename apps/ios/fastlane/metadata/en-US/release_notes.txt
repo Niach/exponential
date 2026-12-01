@@ -1,3 +1,8 @@
+- Tab switches without waits, and the Assistant's chat opens without a loading placeholder
+- A calmer CI page: Overview, Needs you and Running now
+- Code view on big repositories: every branch, and a ref picker that searches
+- Go to file focuses its field right away
+- Agent chats: New conversation sits in the … menu
 - Inter everywhere: the same typeface, sizes and spacing as the web, with real italics
 - Shortcut keys like ⌘ and ⇧ look the same as on your other devices
 - Long chats open on their newest messages
@@ -44,7 +49,3 @@
 - Find in chat reaches every message of the chat, older ones included
 - Global search finds chats and opens them on the matching message
 - The app icon's long-press menu lists your Assistant and newest chats
-- Sharing pictures into Exponential stages them like the chat's composer
-- Settings values draw in the muted value colour
-- A call opens with the agent's own words in its own voice; when you hang up, a summary lands in the chat
-- Each call is one card in the chat; during a call, Chat and Voice tabs let you read and write while you talk
