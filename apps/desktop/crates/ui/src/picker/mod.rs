@@ -88,6 +88,9 @@ pub(crate) struct PickerItem<T: Clone> {
     /// A trailing note on the label's line (web `hint`; #EXP-2231: THE
     /// sandbox badge of a shared device).
     pub hint: Option<Rc<dyn Fn(&App) -> AnyElement>>,
+    /// The section the row stands in (search surface): a muted caption
+    /// leads each run of rows that share one.
+    pub section: Option<SharedString>,
 }
 
 /// A multi row's mark when membership alone cannot say it (see
@@ -113,12 +116,18 @@ impl<T: Clone> PickerItem<T> {
             keywords: Vec::new(),
             checked: None,
             hint: None,
+            section: None,
         }
     }
 
     /// A trailing note on the label's line (see [`Self::hint`]).
     pub(crate) fn hint(mut self, hint: impl Fn(&App) -> AnyElement + 'static) -> Self {
         self.hint = Some(Rc::new(hint));
+        self
+    }
+
+    pub(crate) fn section(mut self, title: impl Into<SharedString>) -> Self {
+        self.section = Some(title.into());
         self
     }
 
@@ -263,6 +272,8 @@ pub(crate) struct Picker<T: Clone> {
     pub placeholder: Option<SharedString>,
     /// N-6: the rows open inline under the trigger ([`PickerSurface::Inline`]).
     pub inline: bool,
+    /// ⌘1–9 picks the nth visible row (search surface).
+    pub shortcuts: bool,
 }
 
 /// EXP-1249: what a caller-opened picker runs when its surface closes.
@@ -313,6 +324,7 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             opened: None,
             placeholder: None,
             inline: false,
+            shortcuts: false,
         }
     }
 
@@ -345,6 +357,7 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             opened: None,
             placeholder: None,
             inline: false,
+            shortcuts: false,
         }
     }
 
@@ -414,6 +427,12 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
     /// (a dialog window). Both modes, with or without `search`.
     pub(crate) fn inline(mut self) -> Self {
         self.inline = true;
+        self
+    }
+
+    /// ⌘1–9 (Ctrl on Linux) picks the nth visible row.
+    pub(crate) fn shortcuts(mut self) -> Self {
+        self.shortcuts = true;
         self
     }
 
@@ -620,6 +639,7 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             max,
             opened,
             placeholder,
+            shortcuts,
             ..
         } = self;
         let multi = mode == PickerMode::Multi;
@@ -678,6 +698,7 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             scroll,
             rows_id,
             caller_open,
+            shortcuts,
         });
         popover
             .trigger(PickerTrigger::new(key("trigger"), trigger))
@@ -729,6 +750,7 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             max,
             opened,
             placeholder,
+            shortcuts,
             ..
         } = self;
         let multi = mode == PickerMode::Multi;
@@ -774,6 +796,7 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             scroll,
             rows_id: key("rows"),
             caller_open,
+            shortcuts,
         });
         let dismiss: PickerDismiss = {
             let disclosed = disclosed.clone();
@@ -1077,6 +1100,7 @@ struct SurfaceParts<T: Clone> {
     scroll: gpui::ScrollHandle,
     rows_id: ElementId,
     caller_open: bool,
+    shortcuts: bool,
 }
 
 /// The search surface's body: the filter field (when `search`), the
@@ -1193,6 +1217,31 @@ fn surface_body<T: Clone + PartialEq + 'static>(
                 let cursor_shown = state.read(cx).cursor_visible(multi);
                 let list_active = cx.theme().list_active;
 
+                // ⌘1–9: the nth visible row, as a click on it.
+                if parts.shortcuts {
+                    let rows: Vec<Option<T>> =
+                        visible.iter().zip(&enabled).map(|(ix, enabled)| enabled.then(|| items[*ix].value.clone())).collect();
+                    let on_change = on_change.clone();
+                    let dismiss = dismiss.clone();
+                    let value = value.clone();
+                    column = column.capture_key_down(move |event, window, cx: &mut App| {
+                        let keys = &event.keystroke;
+                        if !keys.modifiers.secondary(cx) || keys.modifiers.alt || keys.modifiers.shift {
+                            return;
+                        }
+                        let nth = keys.key.parse::<usize>().ok().filter(|nth| (1..=9).contains(nth));
+                        let Some(target) = nth.and_then(|nth| rows.get(nth - 1).cloned().flatten()) else {
+                            return;
+                        };
+                        cx.stop_propagation();
+                        pick(&on_change, multi, &value, target, window, cx);
+                        if !multi {
+                            dismiss(window, cx);
+                        }
+                        cx.notify(parent_view_id);
+                    });
+                }
+
                 let visible_count = visible.len();
                 column = column
                     .capture_action(cursor_move_listener::<gpui_component::input::MoveUp>(
@@ -1257,8 +1306,11 @@ fn surface_body<T: Clone + PartialEq + 'static>(
                 // reads as ONE bordered block, not stacked pills.
                 let picked_here: Vec<bool> =
                     visible.iter().map(|ix| items[*ix].state(&value) == PickerChecked::All).collect();
+                let mut section: Option<SharedString> = None;
                 for (position, ix) in visible.into_iter().enumerate() {
                     let item = &items[ix];
+                    let caption = item.section.clone().filter(|title| section.as_ref() != Some(title));
+                    section = item.section.clone();
                     let mark = item.state(&value);
                     let selected = mark != PickerChecked::None;
                     let (top_edge, bottom_edge) = multi_row_edges(
@@ -1355,17 +1407,29 @@ fn surface_body<T: Clone + PartialEq + 'static>(
                             }
                         })
                     };
-                    rows = rows.child(row);
+                    // The caption shares its first row's child: a child index
+                    // stays a row position (`scroll_to_item`).
+                    rows = match caption {
+                        Some(title) => rows.child(
+                            v_flex()
+                                .w_full()
+                                .flex_shrink_0()
+                                .child(section_caption(title, cx))
+                                .child(row),
+                        ),
+                        None => rows.child(row),
+                    };
                 }
                 if let Some(note) = footer.as_ref().and_then(|footer| footer(&filter, cx)) {
                     rows = rows.child(note);
                 }
                 // The bottom fade while more rows sit below.
-                let more = search_list::has_more_below(
-                    visible_count,
-                    f32::from(scroll.offset().y),
-                    f32::from(scroll.max_offset().y),
-                );
+                let (offset, max_offset) = (f32::from(scroll.offset().y), f32::from(scroll.max_offset().y));
+                // Captions fill the viewport with fewer rows than its cap.
+                let more = match section {
+                    Some(_) => max_offset > 0. && -offset < max_offset - 1.,
+                    None => search_list::has_more_below(visible_count, offset, max_offset),
+                };
                 column.child(
                     v_flex()
                         .relative()
@@ -1388,6 +1452,19 @@ fn surface_body<T: Clone + PartialEq + 'static>(
                             )
                         }),
                 )
+}
+
+/// The muted caption over a section's rows.
+fn section_caption(title: SharedString, cx: &App) -> Div {
+    div()
+        .w_full()
+        .px_2()
+        .pt_2()
+        .pb_1()
+        .text_xs()
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(cx.theme().muted_foreground)
+        .child(title)
 }
 
 /// A row's body: the caller's override ([`PickerRenderItem`]) when it has

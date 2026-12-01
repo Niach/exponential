@@ -2552,7 +2552,7 @@ impl HostPlugin for HeaderHost {
         match (event.name.as_str(), event.component_id.as_str()) {
             ("ede_start_menu", _) => self.in_window(cx, |window, cx| crate::search_sheet::open_search(window, cx)),
             ("ede_launch", "new" | "rail_new") => self.in_window(cx, move |window, cx| {
-                if let Some(board) = active_board_id(&nav, cx) {
+                if let Some(board) = crate::navigation::new_issue_board(&nav, cx) {
                     crate::issue_draft_screen::open_new_from_rail(window, cx, board);
                 }
             }),
