@@ -42,8 +42,8 @@ import kotlinx.coroutines.launch
 @Stable
 class ComposerAttachPicker(
     val choices: List<ComposerAddFileChoice>,
-    private val launchChoice: (ComposerAddFileChoice) -> Unit,
     private val readUris: (List<Uri>) -> Unit = {},
+    private val launchChoice: (ComposerAddFileChoice) -> Unit,
 ) {
     /** The glass menu ([ComposerAttachMenu]) at the "+". */
     var open by mutableStateOf(false)

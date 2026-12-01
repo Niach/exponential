@@ -68,6 +68,8 @@ class ComposerDropDeviceTest {
     private val automation get() = InstrumentationRegistry.getInstrumentation().uiAutomation
 
     private fun shot(name: String) {
+        // The rule's frame clock: state changes draw only when it advances.
+        compose.waitForIdle()
         if (InstrumentationRegistry.getArguments().getString("proofShots") != "true") return
         Thread.sleep(600)
         val bitmap = automation.takeScreenshot() ?: return
