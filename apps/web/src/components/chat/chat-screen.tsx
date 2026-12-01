@@ -1,4 +1,4 @@
-import { chatPendingAsks, chatSessionNames } from "@exp/domain-contract/ask-dock"
+import { chatSessionNames } from "@exp/domain-contract/ask-dock"
 import { waitingTarget } from "@exp/domain-contract/waiting-cards"
 import { chatMarks, type ChatLead } from "@exp/domain-contract/chats"
 import {
@@ -19,7 +19,6 @@ import {
   FAB_CLEARANCE_CLASS,
   CardHighlightContext,
   ChatLeadDisc,
-  ChatWaitingChips,
   ChatMarks,
   Menu,
   MenuGestureHost,
@@ -374,6 +373,14 @@ function ChatScreenBody({
   /** The card's message is loaded: open the session that draws it. */
   const handOff = (link: { id: string; takenAt: number; push: boolean }) => {
     setSeeking(null)
+    // #EXP-2293 (waiting-cards.json): a WAITING card is the band's: the Chat
+    // tab with it the front decision card, unfolded.
+    if (bandAsks.some((ask) => ask.id === link.id)) {
+      bringToFront(link.id)
+      if (isMobile && screen.layout !== `chat`) onNavigate({ tab: `chat`, ...keepBack }, link.push ? undefined : { replace: true })
+      else dropCardParam()
+      return
+    }
     const row = view.rows.find((entry) => entry.id === link.id) as { sessionId?: string } | undefined
     const owner = row?.sessionId && rowsById.has(row.sessionId) ? row.sessionId : root.id
     const navigateOptions = link.push ? undefined : { replace: true }
@@ -409,11 +416,10 @@ function ChatScreenBody({
     }
   )
 
-  // #EXP-1785 (waiting-cards.json): the header's WAITING chips = every
-  // waiting plan and question of the TREE (the root and every session under
-  // it). A pick: a plan opens the plan page; the root's question scrolls the
-  // Chat tab to its card; a question under the root opens that session in
-  // place at its card (both ring it).
+  // #EXP-2293 (decision-card.json): every waiting plan and question of the
+  // TREE is THE band's over the root's composer (the header chips are gone).
+  // A pick: a plan opens the plan page; a question becomes the band's front
+  // decision card, unfolded.
   const waitingAsks = useMemo(
     () =>
       view.rows.flatMap((row) =>
@@ -423,10 +429,16 @@ function ChatScreenBody({
       ),
     [view.rows]
   )
-  const waitingCards = useMemo(
-    () => chatPendingAsks(view.rows, () => null).map(({ id, kind, text }) => ({ id, kind, text })),
+  const bandAsks = useMemo(
+    () =>
+      view.rows.filter(
+        (row): row is Extract<SessionChatRow, { type: `plan` | `question` }> =>
+          (row.type === `plan` && row.decision === null) || (row.type === `question` && !row.answered && !row.dismissed)
+      ),
     [view.rows]
   )
+  const [frontRequest, setFrontRequest] = useState<{ id: string; nonce: number } | null>(null)
+  const bringToFront = (id: string) => setFrontRequest((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }))
   const selectWaiting = (id: string) => {
     const card = waitingAsks.find((entry) => entry.id === id)
     if (!card) return
@@ -435,9 +447,9 @@ function ChatScreenBody({
       openItem({ open: `plan`, plan: id })
       return
     }
-    // DEEP LINKS: the card's session opens (a child's in place) and its view
-    // scrolls to the card once it is laid out.
-    seek(id, true)
+    bringToFront(id)
+    if (isMobile && screen.layout !== `chat`) pickTab(`chat`)
+    else if (screen.open !== null) closeItem()
   }
 
   // EXP-1323 / #EXP-1545: the Chat tab's suggested tasks (Start, Start all,
@@ -506,6 +518,8 @@ function ChatScreenBody({
         dockChildren,
         suggestions,
         renderIssueRef: renderFiledIssue,
+        bandAsks,
+        frontRequest,
       }}
     />
     </FindInChatContext.Provider>
@@ -726,8 +740,6 @@ function ChatScreenBody({
             onSubtitlePress={waiting ? openWaiting : null}
             trailing={
               <>
-                {/* #EXP-1785: the waiting chips lead the trailing slot. */}
-                <ChatWaitingChips cards={waitingCards} phone={isMobile} onSelect={selectWaiting} />
                 {/* S-3: the Merge pill sits in the header on every width. */}
                 <ChatGuideMerge pr={guidePr} canMerge={permissions.isMember} />
                 {agent?.trailing}
