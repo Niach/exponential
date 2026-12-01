@@ -2,35 +2,20 @@ import Foundation
 
 // Digs a clean, user-facing message (and the tRPC error code) out of a failed
 // tRPC call so surfaces can show the server's message instead of a raw
-// response body and can distinguish plan-cap failures — the native
-// analogue of web's isPlanLimitError / err.message. Since EXP-219 the same
-// extraction also backs `TrpcError.errorDescription`, so a raw body can never
-// reach the screen through plain `localizedDescription` either.
+// response body and can tell a limit refusal apart — the native analogue of
+// web's isPlanLimitError / err.message. Since EXP-219 the same extraction
+// also backs `TrpcError.errorDescription`, so a raw body can never reach the
+// screen through plain `localizedDescription` either.
 
-/// Prefix every plan-limit throw in the server's lib/billing.ts uses, alongside
-/// the `PRECONDITION_FAILED` tRPC code. Kept in sync with the web
-/// `PLAN_LIMIT_MESSAGE_PREFIX`.
+/// Prefix of every limit throw in the server's lib/billing.ts, alongside the
+/// `PRECONDITION_FAILED` tRPC code. Kept in sync with the web
+/// `PLAN_LIMIT_MESSAGE_PREFIX`. Everything is free (EXP-2259): the only
+/// limits left are a team's storage and the number of teams one person owns.
 public let planLimitMessagePrefix = "Your plan allows"
 
-/// Neutral plan-cap copy shown instead of the server's message, which carries
-/// purchase language ("Add seats or upgrade…") that must never render in the
-/// iOS app (App Store 3.1.1 — EXP-216).
-public let planLimitNeutralMessage = "This team has reached its plan limit."
-
-/// Leading clause of the server's team-delete billing gate (REV2-55):
-/// `teams.delete` refuses a team whose subscription is still live, with
-/// `PRECONDITION_FAILED`. Kept in sync with the web
-/// `TEAM_DELETE_ACTIVE_SUBSCRIPTION_MESSAGE`
-/// (apps/web/src/lib/billing/billing-handover.ts) — only this stable clause is
-/// matched, because the server's trailing pointer names a web-only screen.
-public let teamDeleteSubscriptionMessagePrefix = "This team has an active subscription"
-
-/// Native copy for that gate. The server sends the owner to "team settings →
-/// Billing", which exists on the web ONLY (the app ships no billing UI —
-/// EXP-216 / App Store 3.1.1), so the refusal names the web instead of a
-/// screen the user cannot reach here.
-public let teamDeleteSubscriptionMessage =
-    "This team has an active subscription. Cancel the subscription on the web before deleting the team."
+/// Neutral copy for a limit refusal that is not about storage (the owned-teams
+/// cap). The server's message may still carry upgrade wording.
+public let planLimitNeutralMessage = "You've reached the team limit."
 
 /// The ONE sentence every client shows when a request never reached the
 /// server (EXP-533). Byte-identical on web, iOS, Android and desktop: a
@@ -64,7 +49,7 @@ struct TrpcErrorBody {
         return TrpcErrorBody(message: message, code: code)
     }
 
-    /// The server's user-presentable `message` (billing copy swapped for the
+    /// The server's user-presentable `message` (limit copy swapped for the
     /// native text), or nil when the body carries no extractable message —
     /// the structural sanitizer behind `TrpcError.errorDescription` (EXP-219).
     static func userMessage(fromBody body: String) -> String? {
@@ -72,24 +57,23 @@ struct TrpcErrorBody {
         return parsed.presentableMessage
     }
 
-    /// Plan-cap detection (`PRECONDITION_FAILED` + the "Your plan allows"
-    /// prefix — the code alone is shared with non-billing preconditions).
+    /// Limit detection (`PRECONDITION_FAILED` + the "Your plan allows"
+    /// prefix — the code alone is shared with other preconditions).
     var isPlanLimit: Bool {
         code == "PRECONDITION_FAILED" && message.hasPrefix(planLimitMessagePrefix)
     }
 
-    /// Team-delete billing gate detection (`PRECONDITION_FAILED` + the
-    /// "This team has an active subscription" clause — REV2-55).
-    var isTeamDeleteSubscriptionGate: Bool {
-        code == "PRECONDITION_FAILED" && message.hasPrefix(teamDeleteSubscriptionMessagePrefix)
+    /// The storage limit, the one limit with its own sentence.
+    var isStorageLimit: Bool {
+        isPlanLimit && message.contains("of storage")
     }
 
     /// The one place that decides which server messages render verbatim and
-    /// which are replaced: everything passes through except the two billing
-    /// messages, whose web-only wording must never reach an iOS surface.
+    /// which are replaced: everything passes through except the limit
+    /// refusals, whose server wording is written for the web.
     var presentableMessage: String {
+        if isStorageLimit { return storageFullNeutralMessage }
         if isPlanLimit { return planLimitNeutralMessage }
-        if isTeamDeleteSubscriptionGate { return teamDeleteSubscriptionMessage }
         // #FEED-250: an older server's `The tree is at epoch N` never reaches
         // a surface: the refusal's copy stands in (sealed-content.json `staleTree`).
         if isStaleTreeRefusal(message) { return staleTreeRefusal }
@@ -122,9 +106,8 @@ public extension Error {
     /// A clean, user-facing message (EXP-533). A transport failure reads as the
     /// shared offline sentence; for `TrpcError.httpError` the tRPC error
     /// `message` is extracted from the JSON body; otherwise the localized
-    /// description. Plan-cap and team-delete billing-gate messages are replaced
-    /// with native copy — the server's wording is written for the web, where
-    /// billing lives.
+    /// description. Limit refusals are replaced with native copy ("Team
+    /// storage is full." for storage).
     var userFacingMessage: String {
         if isOfflineError { return offlineErrorMessage }
         guard let trpcError = self as? TrpcError,
@@ -150,8 +133,8 @@ public extension Error {
         return TrpcErrorBody.parse(body)?.code
     }
 
-    /// True when a tRPC failure is a plan-cap (`PRECONDITION_FAILED` + the
-    /// "Your plan allows" message) — mirrors web `isPlanLimitError`.
+    /// True when a tRPC failure is a limit refusal (`PRECONDITION_FAILED` +
+    /// the "Your plan allows" message): storage full or the owned-teams cap.
     var isPlanLimitError: Bool {
         guard let trpcError = self as? TrpcError,
               case let .httpError(_, body) = trpcError,

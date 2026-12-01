@@ -2,22 +2,21 @@ import Foundation
 import XCTest
 @testable import ExpCore
 
-// Compliance lock (EXP-216 / App Store 3.1.1): the upload route answers the
-// team storage cap with HTTP 412 whose body is the server's billing copy
-// ("Upgrade to upload more."). Any surface rendering the error's description —
-// the Share Extension does — must get neutral copy instead, while the raw body
-// stays on the case so the editor's storage-full classification keeps matching.
+// The upload route answers a full team storage (1 GB, EXP-2259) with HTTP 412
+// whose body is the server's long limit sentence. Any surface rendering the
+// error's description — the Share Extension does — gets "Team storage is
+// full." instead, while the raw body stays on the case so the editor's
+// storage-full classification keeps matching.
 final class AttachmentsErrorTests: XCTestCase {
     private let storageCapBody = """
-        {"error":"Your plan allows up to 250 MB of attachment storage. Upgrade to upload more."}
+        {"error":"Your plan allows up to 1 GB of storage (attachments, session results, repositories and CI logs)."}
         """
 
     func testStorageCapDescriptionIsNeutral() {
         let error = AttachmentsError.httpError(412, storageCapBody)
         XCTAssertEqual(error.errorDescription, storageFullNeutralMessage)
         XCTAssertEqual(error.localizedDescription, storageFullNeutralMessage)
-        XCTAssertFalse(storageFullNeutralMessage.localizedCaseInsensitiveContains("upgrade"))
-        XCTAssertFalse(storageFullNeutralMessage.localizedCaseInsensitiveContains("plan"))
+        XCTAssertEqual(storageFullNeutralMessage, "Team storage is full.")
     }
 
     func testStorageCapMessageIsNeutralThroughTrpcUserMessage() {
