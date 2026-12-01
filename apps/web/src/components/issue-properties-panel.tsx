@@ -81,6 +81,8 @@ export interface IssuePropertiesPanelProps {
   // onBoardChange are provided the read-only board chip becomes a picker
   // (detail view); surfaces without a move affordance simply omit them.
   boardId?: string
+  /** The issue to move; only read alongside a picker. */
+  issueId?: string
   onBoardChange?: (boardId: string) => void | Promise<void>
   // Names the issue in the move confirmation; only read alongside a picker.
   issueIdentifier?: string | null
@@ -329,11 +331,13 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
     ) : null
 
   const boardChip = props.hideBoard ? null : props.boardId &&
+    props.issueId &&
     props.onBoardChange ? (
       <BoardPicker
         disabled={disabled}
         teamId={teamId}
         selectedBoardId={props.boardId}
+        issueId={props.issueId}
         issueIdentifier={props.issueIdentifier}
         onSelect={props.onBoardChange}
       />

@@ -226,6 +226,7 @@ export function IssueActionsMenu({
         <BoardPicker
           teamId={teamId}
           selectedBoardId={issue.boardId}
+          issueId={issue.id}
           issueIdentifier={issue.identifier}
           onSelect={onMoveBoard}
           open={moveOpen}

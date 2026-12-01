@@ -19,6 +19,7 @@ import {
   getBoardIcon,
   Picker,
   PickerItemBody,
+  PickerList,
   PickerTrigger,
   TeamAvatar,
   useIsMobile,
@@ -53,6 +54,10 @@ export interface ScopePickerProps {
   title?: string
   disabled?: boolean
   className?: string
+  /** Driven by the host's menu item, with no trigger of its own. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  hideTrigger?: boolean
 }
 
 /** The pill's hint (a tooltip on a pointer, the sheet's caption on phones). */
@@ -63,7 +68,13 @@ export function scopeReasonHint(reason: ScopeReason | null | undefined): string 
 // The same destination may sit in Suggested and in its team's section.
 const ROW_SEPARATOR = `:`
 
-export function ScopePicker({
+type ScopeRowsInput = Pick<
+  ScopePickerProps,
+  `mode` | `multi` | `teams` | `boards` | `value` | `resolved` | `recents` | `onPick` | `onToggle`
+>
+
+/** The rows both surfaces draw: the popover or sheet, and a menu's submenu. */
+function useScopeRows({
   mode,
   multi = false,
   teams,
@@ -71,17 +82,17 @@ export function ScopePicker({
   value,
   resolved = null,
   recents = [],
-  reason = null,
   onPick,
   onToggle,
-  trigger,
-  title,
-  disabled,
-  className,
-}: ScopePickerProps) {
-  const [open, setOpen] = useState(false)
+  active,
+  onPicked,
+}: ScopeRowsInput & {
+  /** The rows are on screen (⌘1–9 listens). */
+  active: boolean
+  /** A single pick by shortcut closes the surface. */
+  onPicked?: () => void
+}) {
   const [query, setQuery] = useState(``)
-  const isMobile = useIsMobile()
   const world = scopeWorld(teams, boards)
   const sections = scopeOptions({ ...world, mode, multi, recents: [...recents], resolved, query })
   const rows = sections.flatMap((section) =>
@@ -118,21 +129,16 @@ export function ScopePicker({
     onPick?.(option)
   }
 
-  const changeOpen = (next: boolean) => {
-    if (!next) setQuery(``)
-    setOpen(next)
-  }
-
   // ⌘1–9 picks the nth visible row.
   const shortcutRef = useRef<(index: number) => void>(() => {})
   shortcutRef.current = (index) => {
     const row = rows[index]
     if (!row) return
     pick(row.key)
-    if (!multi) changeOpen(false)
+    if (!multi) onPicked?.()
   }
   useEffect(() => {
-    if (!open) return
+    if (!active) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return
       event.preventDefault()
@@ -141,10 +147,8 @@ export function ScopePicker({
     }
     window.addEventListener(`keydown`, onKeyDown, true)
     return () => window.removeEventListener(`keydown`, onKeyDown, true)
-  }, [open])
+  }, [active])
 
-  const label = scopePillLabel({ ...world, mode, multi, value })
-  const hint = scopeReasonHint(reason)
   const renderItem = (item: PickerItem) => {
     const row = rowOf.get(item.value)
     if (!row) return null
@@ -161,6 +165,73 @@ export function ScopePicker({
       </span>
     )
   }
+  return { world, rows, items, picked, pick, query, setQuery, renderItem }
+}
+
+/** THE rows in a surface the host already has (the issue menu's "Move to
+ *  board" submenu). */
+export function ScopePickerList({ onPicked, ...props }: ScopeRowsInput & { onPicked: () => void }) {
+  const { items, pick, query, setQuery, renderItem } = useScopeRows({ ...props, active: true, onPicked })
+  return (
+    <PickerList
+      mode="single"
+      items={items}
+      value={null}
+      onChange={(key) => {
+        pick(key)
+        onPicked()
+      }}
+      search
+      query={query}
+      onQueryChange={setQuery}
+      shouldFilter={false}
+      renderItem={renderItem}
+    />
+  )
+}
+
+export function ScopePicker({
+  mode,
+  multi = false,
+  teams,
+  boards = [],
+  value,
+  resolved = null,
+  recents = [],
+  reason = null,
+  onPick,
+  onToggle,
+  trigger,
+  title,
+  disabled,
+  className,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger,
+}: ScopePickerProps) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const open = controlledOpen ?? uncontrolledOpen
+  const isMobile = useIsMobile()
+  const changeOpen = (next: boolean) => {
+    if (!next) setQuery(``)
+    ;(onOpenChange ?? setUncontrolledOpen)(next)
+  }
+  const { world, rows, items, picked, pick, query, setQuery, renderItem } = useScopeRows({
+    mode,
+    multi,
+    teams,
+    boards,
+    value,
+    resolved,
+    recents,
+    onPick,
+    onToggle,
+    active: open,
+    onPicked: () => changeOpen(false),
+  })
+
+  const label = scopePillLabel({ ...world, mode, multi, value })
+  const hint = scopeReasonHint(reason)
   const shared = {
     items,
     search: true,
@@ -169,6 +240,7 @@ export function ScopePicker({
     shouldFilter: false,
     open,
     onOpenChange: changeOpen,
+    hideTrigger,
     disabled,
     width: `lg` as const,
     mobileTitle: title ?? (mode === `teamBoard` ? SHARE_TARGETS.issuePage.copy.createIn : SCOPE_PICKER_COPY.chooseTeam),

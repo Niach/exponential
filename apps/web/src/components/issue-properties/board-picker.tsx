@@ -1,14 +1,15 @@
-import { useMemo, useState, type ReactNode } from "react"
-import { useLiveQuery, eq } from "@tanstack/react-db"
-import { boardCollection } from "@/lib/collections"
-import { BoardPicker as UiBoardPicker, Pill, BoardGlyph } from "@exp/ui"
+import { useState, type ReactNode } from "react"
+import { Pill, BoardGlyph } from "@exp/ui"
 import { MoveBoardConfirmDialog } from "@/components/issue-properties/move-board-confirm"
+import { ScopePicker } from "@/components/scope-picker"
+import { useMoveTargets } from "@/hooks/use-move-targets"
 import type { Board } from "@/db/schema"
 
 interface BoardPickerProps {
   disabled?: boolean
   teamId: string
   selectedBoardId: string
+  issueId: string
   // Named in the confirmation copy; absent reads as "this issue".
   issueIdentifier?: string | null
   onSelect: (boardId: string) => void | Promise<void>
@@ -23,69 +24,44 @@ interface BoardPickerProps {
   trigger?: ReactNode
 }
 
-// Move-to-board picker for the issue detail view (EXP-57): single-select over
-// the team's boards (same team only; trashed boards never reach the client) on
-// the shared `BoardPicker` (EXP-1021 — every board row draws its icon and its
-// colour, everywhere); picking the current board is a no-op. The server
-// renumbers the issue in the target board (EXP-42 → ABC-17) — which is why the
-// pick lands in the shared MoveBoardConfirmDialog first (EXP-426), so the LIST
-// never calls `onSelect`, it only stages a pending board.
+// Move-to-board picker for the issue detail view (EXP-57): THE ScopePicker in
+// team › board mode over every member team's boards (#EXP-2269); picking the
+// current board is a no-op. The server renumbers the issue in the target board
+// (EXP-42 → ABC-17), which is why the pick lands in the shared
+// MoveBoardConfirmDialog first (EXP-426): the LIST never calls `onSelect`, it
+// only stages a pending board.
 export function BoardPicker({
   disabled,
   teamId,
   selectedBoardId,
+  issueId,
   issueIdentifier,
   onSelect,
-  open: controlledOpen,
+  open,
   onOpenChange,
   hideTrigger,
   trigger,
 }: BoardPickerProps) {
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
-  const open = controlledOpen ?? uncontrolledOpen
-  const setOpen = onOpenChange ?? setUncontrolledOpen
   const [pendingBoard, setPendingBoard] = useState<Board | null>(null)
-
-  const { data: boardRows } = useLiveQuery(
-    (q) =>
-      teamId
-        ? q
-            .from({ boards: boardCollection })
-            .where(({ boards }) => eq(boards.teamId, teamId))
-        : undefined
-  )
-
-  const boards = useMemo(
-    () => [...((boardRows ?? []) as Board[])].sort((left, right) => left.name.localeCompare(right.name)),
-    [boardRows]
-  )
-  const boardsById = useMemo(
-    () => new Map(boards.map((board) => [board.id, board])),
-    [boards]
-  )
-  const selectedBoard = boardsById.get(selectedBoardId) ?? null
-
-  const handlePick = (boardId: string) => {
-    const board = boardsById.get(boardId)
-    if (board && board.id !== selectedBoardId) {
-      setPendingBoard(board)
-    }
-  }
+  const { teams, boards } = useMoveTargets()
+  const selectedBoard = boards.find((board) => board.id === selectedBoardId) ?? null
 
   return (
     <>
-      <UiBoardPicker
+      <ScopePicker
+        mode="teamBoard"
+        teams={teams}
         boards={boards}
-        value={selectedBoardId}
-        onChange={handlePick}
+        value={{ teamId, boardId: selectedBoardId, teamIds: null }}
+        onPick={(option) => {
+          const board = boards.find((row) => row.id === option.board)
+          if (board && board.id !== selectedBoardId) setPendingBoard(board)
+        }}
+        title="Move to board"
         disabled={disabled}
         open={disabled ? false : open}
-        onOpenChange={setOpen}
+        onOpenChange={onOpenChange}
         hideTrigger={hideTrigger}
-        width="sm"
-        mobileTitle="Move to board"
-        searchPlaceholder={`Move to board...`}
-        emptyText="No boards found."
         trigger={
           trigger ?? (
             <Pill mode="action" disabled={disabled}>
@@ -107,9 +83,11 @@ export function BoardPicker({
 
       <MoveBoardConfirmDialog
         board={pendingBoard}
+        issueId={issueId}
+        teamId={teamId}
         issueIdentifier={issueIdentifier}
         onCancel={() => setPendingBoard(null)}
-        onConfirm={(board) => void onSelect(board.id)}
+        onConfirm={(board) => onSelect(board.id)}
       />
     </>
   )

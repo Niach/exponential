@@ -1,4 +1,4 @@
-// EXP-941: the move-to-board picker rides the shared `Combobox` now, so the
+// EXP-941: the move-to-board picker rides the ScopePicker now, so the
 // one rule that must survive the swap is the one the primitive knows nothing
 // about — a row NEVER moves the issue. It stages the confirmation dialog
 // (EXP-426: the server renumbers the issue in the target board), and only
@@ -18,15 +18,16 @@ globalThis.ResizeObserver ??= ResizeObserverStub as never
 Element.prototype.scrollIntoView ??= function scrollIntoView() {}
 
 const BOARDS = [
-  { id: `board-1`, teamId: `team-1`, name: `Design`, color: `#ef4444` },
-  { id: `board-2`, teamId: `team-1`, name: `Platform`, color: `#22c55e` },
+  { id: `board-1`, teamId: `team-1`, name: `Design`, prefix: `DES`, sortOrder: 0, color: `#ef4444` },
+  { id: `board-2`, teamId: `team-1`, name: `Platform`, prefix: `PLT`, sortOrder: 1, color: `#22c55e` },
 ] as unknown as Board[]
 
-vi.mock(`@/lib/collections`, () => ({ boardCollection: {} }))
-vi.mock(`@tanstack/react-db`, async (importOriginal) => {
-  const actual = (await importOriginal()) as Record<string, unknown>
-  return { ...actual, useLiveQuery: () => ({ data: BOARDS }) }
-})
+vi.mock(`@/lib/collections`, () => ({ teamCollection: {}, userCollection: {} }))
+vi.mock(`@/lib/trpc-client`, () => ({ trpc: {} }))
+vi.mock(`@/hooks/use-agent-row`, () => ({ useAgentRow: () => ({ agent: null, isReady: true }) }))
+vi.mock(`@/hooks/use-move-targets`, () => ({
+  useMoveTargets: () => ({ teams: [{ id: `team-1`, name: `Acme` }], boards: BOARDS }),
+}))
 
 const { BoardPicker } = await import(
   `@/components/issue-properties/board-picker`
@@ -44,6 +45,7 @@ describe(`BoardPicker`, () => {
       <BoardPicker
         teamId="team-1"
         selectedBoardId="board-1"
+        issueId="issue-1"
         issueIdentifier="EXP-42"
         onSelect={onSelect}
       />

@@ -1,4 +1,4 @@
-import type { Issue, Label, Board, User } from "@/db/schema"
+import type { Issue, Label, Board, Team, User } from "@/db/schema"
 import { getIssuePriorityConfig, issuePriorityOptions } from "@/lib/domain"
 import type { StatusRowOption } from "@/lib/team-statuses"
 import {
@@ -10,7 +10,6 @@ import {
   assigneePickerItems,
   assigneePickerValue,
   assigneeAgentValue,
-  boardPickerItems,
   conceptIcon,
   labelPickerItems,
   PickerItemBody,
@@ -20,6 +19,7 @@ import {
   UserAvatar,
   type IssueMenuSlot,
 } from "@exp/ui"
+import { ScopePickerList } from "@/components/scope-picker"
 import { displayUserName } from "@/lib/user-display"
 import type { IssueAssignee } from "@/lib/issue-assignee"
 import type { SyncedAgent } from "@/components/team/agents-section"
@@ -175,33 +175,35 @@ export function prioritySlot({
   }
 }
 
-// EXP-57: move the issue to another board in the same team; it is renumbered
-// in the target board server-side. The issue's own board is rendered and
-// disabled — moving it there is a no-op.
+// EXP-57: move the issue to another board; it is renumbered there server-side.
+// THE ScopePicker's rows over every member team's boards (#EXP-2269).
 export function boardSlot({
-  boardId,
+  issue,
+  teams,
   boards,
   onSelect,
+  close,
 }: {
-  boardId: Issue[`boardId`]
+  issue: Pick<Issue, `boardId` | `teamId`>
+  teams: Team[]
   boards: Board[]
-  onSelect: (boardId: string) => void
+  onSelect: (board: Board) => void
+  close: () => void
 }): IssueMenuSlot {
   return {
-    value: boards.find((board) => board.id === boardId)?.name ?? `Board`,
-    contentClassName: `w-[15rem]`,
+    value: boards.find((board) => board.id === issue.boardId)?.name ?? `Board`,
+    contentClassName: `w-[20rem]`,
     body: (
-      <PickerMenuRows
-        mode="single"
-        items={boardPickerItems(boards).map((item) => ({
-          ...item,
-          disabled: item.value === boardId,
-        }))}
-        value={boardId}
-        onChange={(next) => {
-          if (next !== boardId) onSelect(next)
+      <ScopePickerList
+        mode="teamBoard"
+        teams={teams}
+        boards={boards}
+        value={{ teamId: issue.teamId, boardId: issue.boardId, teamIds: null }}
+        onPick={(option) => {
+          const board = boards.find((row) => row.id === option.board)
+          if (board && board.id !== issue.boardId) onSelect(board)
         }}
-        emptyText="No boards yet"
+        onPicked={close}
       />
     ),
   }
