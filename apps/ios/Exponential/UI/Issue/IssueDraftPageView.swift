@@ -30,6 +30,7 @@ struct IssueDraftPageView: View {
         statusId: String? = nil,
         parentId: String? = nil,
         chatId: String? = nil,
+        resolved: Bool = false,
         onCreated: @escaping (String) -> Void,
         onClose: @escaping () -> Void
     ) {
@@ -38,7 +39,7 @@ struct IssueDraftPageView: View {
         self.draftId = draftId
         _vm = State(initialValue: IssueDraftViewModel(
             draftId: draftId, boardId: boardId, statusId: statusId, parentId: parentId,
-            chatId: chatId
+            chatId: chatId, resolved: resolved
         ))
     }
 
@@ -110,6 +111,8 @@ struct IssueDraftPageView: View {
             leaveGuard.unregister(draftId: draftId)
             vm.leave()
         }
+        // #EXP-2275: what is written may move a fresh draft's board.
+        .task(id: cueKey) { await vm.followCues(ScopePicker.textCues("\(vm.title)\n\(vm.draftDescription)")) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { vm.saveNow() }
         }
@@ -471,6 +474,13 @@ struct IssueDraftPageView: View {
     /// the first line, THE scope pill "Team › Board" and the board's next
     /// identifier muted after it. A chat's or a parent's draft offers its
     /// team's boards only (`vm.boards`).
+    /// The cues of the title and description (and whether the default is in).
+    private var cueKey: String {
+        guard vm.openedScope != nil else { return "" }
+        let cues = ScopePicker.textCues("\(vm.title)\n\(vm.draftDescription)")
+        return "\(cues.issueRefs)|\(cues.url ?? "")"
+    }
+
     private var scopeLine: some View {
         HStack(spacing: 8) {
             ScopePickerControl(
@@ -478,6 +488,8 @@ struct IssueDraftPageView: View {
                 mode: .teamBoard,
                 value: ScopePicker.Value(teamId: vm.board?.teamId, boardId: vm.board?.id),
                 recents: vm.issueRecents,
+                resolved: vm.liveScope.scope,
+                hint: vm.scopeReason.flatMap { ScopePicker.reasonHints[$0] ?? nil },
                 teamIcons: Dictionary(
                     vm.teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
                     uniquingKeysWith: { first, _ in first }
@@ -487,7 +499,8 @@ struct IssueDraftPageView: View {
                     uniquingKeysWith: { first, _ in first }
                 ),
                 // #EXP-2267: an unboarded draft always offers its pick.
-                disabled: vm.creating || (vm.board != nil && vm.boards.count < 2)
+                disabled: vm.creating || (vm.board != nil && vm.boards.count < 2),
+                flash: vm.liveScope.flash
             ) { picked in
                 if let boardId = picked.boardId { vm.setBoard(boardId) }
             }

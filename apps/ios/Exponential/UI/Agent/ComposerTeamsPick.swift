@@ -70,6 +70,8 @@ struct ComposerScopePill: View {
     var recents: [ScopePicker.Entry] = []
     /// The resolved default (Home), whose reason captions the sheet.
     var resolved: ScopePicker.Default?
+    /// #EXP-2275: counts the live cues that moved the pick (Home).
+    var flash = 0
     var disabled = false
 
     private var single: Bool { binding.owner == .home }
@@ -110,7 +112,8 @@ struct ComposerScopePill: View {
                     uniquingKeysWith: { first, _ in first }
                 ),
                 lockedTeamId: lockedTeamId,
-                disabled: disabled
+                disabled: disabled,
+                flash: single ? flash : 0
             ) { picked in
                 if single {
                     if let teamId = picked.teamId { binding.onChange([teamId]) }

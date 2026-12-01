@@ -152,6 +152,8 @@ final class AgentComposerModel {
     /// resolved default (the scope pill's Suggested and its reason).
     var chatRecents: [ScopePicker.Entry] = []
     var scopeDefault: ScopePicker.Default?
+    /// #EXP-2275: counts the live cues that moved the pick (the pill flashes).
+    var scopeFlash = 0
     private var pullRequestRows: [StartPullRequestOption.Candidate] = []
     @ObservationIgnored private var openPulls: [PullRequestEntity] = []
     @ObservationIgnored private var pullLinks: [PullRequestIssueEntity] = []
@@ -220,8 +222,18 @@ final class AgentComposerModel {
     /// stay behind; the uploads are redone under the new team at the send.
     /// EXP-1450: a composer built before ANY team resolved had no team to
     /// leave behind: its subject (a play button's issues) comes along.
-    func carryDraft(from previous: AgentComposerModel) {
+    /// #EXP-2275: `keepPicks` = a live cue moved the team: the picked
+    /// device and repository stay (they may be the cue), and the caret.
+    func carryDraft(from previous: AgentComposerModel, keepPicks: Bool = false) {
         if previous.teamId == nil { subjectState = previous.subjectState }
+        if keepPicks {
+            if let id = previous.deviceId { selectDevice(id) }
+            repoPick = previous.repoPick
+            draftEditor.setPlainText(previous.draftText, caret: previous.draftEditor.plainTextCaret)
+            if previous.draftEditor.isEditing, let id = draftEditor.desiredSelection?.blockId {
+                draftEditor.setFocused(id)
+            }
+        }
         draftText = previous.draftText
         pendingImages = previous.pendingImages.map { image in
             var copy = image

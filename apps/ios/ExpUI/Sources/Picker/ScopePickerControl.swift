@@ -1,5 +1,6 @@
 import ExpCore
 import SwiftUI
+import UIKit
 
 /// #EXP-2249 / #EXP-2263 (scope-picker.json): THE ScopePicker on iOS, the
 /// one control every place a team or a team › board is picked (the
@@ -12,7 +13,10 @@ import SwiftUI
 /// team avatar (team mode) or the board's glyph in its colour, the label, the
 /// option's hint as the muted second line, the board prefix muted trailing,
 /// the check trailing (multi: a check per picked team). The resolver's reason
-/// hint (`ScopePicker.reasonHints`) is the sheet's caption.
+/// hint (`ScopePicker.reasonHints`) is the sheet's caption. #EXP-2275: each
+/// bump of `flash` (a live cue moved the pick) paints the pill `primary` for
+/// `ScopePicker.flashMs` (no tooltip on a phone: the reason stays the
+/// sheet's caption) and announces the reason to VoiceOver.
 public struct ScopePickerControl: View {
     public let world: ScopePicker.World
     public let mode: ScopePicker.Mode
@@ -32,6 +36,8 @@ public struct ScopePickerControl: View {
     /// Multi: the team that always stays checked (a plain root's own).
     public let lockedTeamId: String?
     public let disabled: Bool
+    /// Counts the cues that moved the pick: each makes the pill flash.
+    public let flash: Int
     public let open: Binding<Bool>?
     public let hideTrigger: Bool
     /// The sheet finished closing (a host-driven picker promotes its pick).
@@ -41,6 +47,8 @@ public struct ScopePickerControl: View {
     public let onPick: (ScopePicker.Value) -> Void
 
     @State private var query = ""
+    @State private var flashing = false
+    @State private var flashSeen: Int?
 
     public init(
         world: ScopePicker.World,
@@ -54,6 +62,7 @@ public struct ScopePickerControl: View {
         boardColors: [String: String] = [:],
         lockedTeamId: String? = nil,
         disabled: Bool = false,
+        flash: Int = 0,
         open: Binding<Bool>? = nil,
         hideTrigger: Bool = false,
         onDismiss: (() -> Void)? = nil,
@@ -70,6 +79,7 @@ public struct ScopePickerControl: View {
         self.boardColors = boardColors
         self.lockedTeamId = lockedTeamId
         self.disabled = disabled
+        self.flash = flash
         self.open = open
         self.hideTrigger = hideTrigger
         self.onDismiss = onDismiss
@@ -151,6 +161,16 @@ public struct ScopePickerControl: View {
         .pickerCheckMarks()
         // The fixture's test id on the trigger (over the picker's own).
         .accessibilityIdentifier(ScopePicker.TestIds.pill)
+        .task(id: flash) {
+            // A pill mounting on a count flashes nothing: only a change does.
+            guard let seen = flashSeen else { flashSeen = flash; return }
+            guard flash != seen else { flashing = false; return }
+            flashSeen = flash
+            withAnimation(.easeOut(duration: 0.2)) { flashing = true }
+            if let hint { UIAccessibility.post(notification: .announcement, argument: "\(label), \(hint)") }
+            try? await Task.sleep(for: .milliseconds(ScopePicker.flashMs))
+            withAnimation(.easeOut(duration: 0.4)) { flashing = false }
+        }
     }
 
     private func pick(_ next: Set<String>) {
@@ -186,11 +206,12 @@ public struct ScopePickerControl: View {
         GlassPill(
             label,
             mode: .readonly,
+            primary: flashing,
             enabled: !disabled,
             leading: { leading },
             trailing: {
                 AppIcon(AppIcons.uiChevronDown, size: 10)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .foregroundStyle(flashing ? DesignTokens.Palette.primaryForeground : .white.opacity(TextOpacity.tertiary))
             }
         )
         // A readonly pill takes no hits: the trigger's tap lands on this.
@@ -198,6 +219,8 @@ public struct ScopePickerControl: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(hint.map { "\(label), \($0)" } ?? label)
     }
+
+    private var markColor: Color { flashing ? DesignTokens.Palette.primaryForeground : .white }
 
     @ViewBuilder
     private var leading: some View {
@@ -208,9 +231,9 @@ public struct ScopePickerControl: View {
             )
             .foregroundStyle(boardColors[id].flatMap { Color(hex: $0) } ?? .white.opacity(TextOpacity.secondary))
         } else if !multi, let id = value.teamId {
-            TeamAvatar(iconUrl: teamIcons[id], size: 14).foregroundStyle(.white)
+            TeamAvatar(iconUrl: teamIcons[id], size: 14).foregroundStyle(markColor)
         } else if multi, let first = (value.teamIds ?? []).first, value.teamIds?.count == 1 {
-            TeamAvatar(iconUrl: teamIcons[first], size: 14).foregroundStyle(.white)
+            TeamAvatar(iconUrl: teamIcons[first], size: 14).foregroundStyle(markColor)
         }
     }
 }
