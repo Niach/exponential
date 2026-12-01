@@ -7,49 +7,25 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Compliance lock (EXP-216 / store billing policy): server plan-cap messages
-// carry purchase language ("Add seats or upgrade…") that must never render in
+// Server cap messages carry plan language that must never render in
 // the app — trpcUserMessageFromBody swaps them for the neutral copy. Ordinary
 // errors keep passing the server message through verbatim. Since EXP-219 this
 // sanitization runs at TrpcClient's throw site, so every TrpcException message
 // is user-presentable and trpcErrorMessage only supplies the non-tRPC fallback.
-// The same allowlist rewrites the REV2-55 team-delete billing gate, whose
-// server copy points at a web-only Billing screen.
 class TrpcErrorMessageTest {
     private fun trpcBody(message: String, code: String = "PRECONDITION_FAILED") =
         """{"error": {"data": {"code": "$code"}, "message": "$message"}}"""
 
     @Test
-    fun planLimitMessageIsNeutralized() {
-        val body = trpcBody("Your plan allows up to 1 seat. Add seats or upgrade to invite more teammates.")
-        assertEquals(PLAN_LIMIT_NEUTRAL_MESSAGE, trpcUserMessageFromBody(body))
+    fun storageCapReadsStorageFull() {
+        val body = trpcBody("Your plan allows up to 500 MB of storage (attachments, session results, repositories and CI logs).")
+        assertEquals("Team storage is full.", trpcUserMessageFromBody(body))
     }
 
     @Test
-    fun planLimitMessageIsNeutralizedInNestedJsonEnvelope() {
-        val body = """{"error": {"json": {"message": "Your plan allows up to 10 teams on the free plan. Upgrade to create more."}}}"""
-        assertEquals(PLAN_LIMIT_NEUTRAL_MESSAGE, trpcUserMessageFromBody(body))
-    }
-
-    // REV2-55: deleting a team is refused while its subscription is live. The
-    // server points at "team settings → Billing"; billing is web-only here, so
-    // the app substitutes copy that names the web.
-    @Test
-    fun teamDeleteSubscriptionGateIsRewrittenForNative() {
-        val body = trpcBody(
-            "This team has an active subscription. Cancel the subscription in team settings → Billing before deleting the team."
-        )
-        val message = trpcUserMessageFromBody(body)
-        assertEquals(TEAM_DELETE_SUBSCRIPTION_MESSAGE, message)
-        assertFalse(message!!.contains("team settings"))
-    }
-
-    @Test
-    fun otherSubscriptionMessagesPassThroughVerbatim() {
-        // billing.cancelSubscription's "has NO active subscription" is a
-        // different precondition — the prefix must not swallow it.
-        val body = trpcBody("This team has no active subscription")
-        assertEquals("This team has no active subscription", trpcUserMessageFromBody(body))
+    fun teamCapIsNeutralizedInNestedJsonEnvelope() {
+        val body = """{"error": {"json": {"message": "Your plan allows up to 10 teams."}}}"""
+        assertEquals(LIMIT_NEUTRAL_MESSAGE, trpcUserMessageFromBody(body))
     }
 
     @Test
@@ -127,20 +103,20 @@ class TrpcErrorMessageTest {
         assertEquals("fallback", trpcErrorMessage(IllegalStateException("x"), "fallback"))
     }
 
-    // EXP-725: the invite-link creator has to tell a plan cap from every other
+    // EXP-725: a team create has to tell a cap from every other
     // refusal, and the message it renders deliberately no longer says which it
     // was — so the flag is decided at the throw site off the RAW body: the
     // shared prefix AND the PRECONDITION_FAILED code, never one alone.
     @Test
     fun planLimitFlagNeedsBothThePrefixAndTheCode() {
-        val cap = trpcBody("Your plan allows up to 3 seats. Add seats or upgrade to invite more teammates.")
+        val cap = trpcBody("Your plan allows up to 10 teams.")
         assertTrue(trpcErrorInfoFromBody(cap).isPlanLimit)
-        assertEquals(PLAN_LIMIT_NEUTRAL_MESSAGE, trpcErrorInfoFromBody(cap).message)
+        assertEquals(LIMIT_NEUTRAL_MESSAGE, trpcErrorInfoFromBody(cap).message)
         assertEquals("PRECONDITION_FAILED", trpcErrorInfoFromBody(cap).code)
 
-        // The prefix under a different code is not the billing gate.
+        // The prefix under a different code is not a cap.
         val wrongCode = trpcBody(
-            "Your plan allows up to 3 seats. Add seats or upgrade to invite more teammates.",
+            "Your plan allows up to 10 teams.",
             code = "FORBIDDEN",
         )
         assertFalse(trpcErrorInfoFromBody(wrongCode).isPlanLimit)
@@ -154,11 +130,11 @@ class TrpcErrorMessageTest {
     // place; the flag must survive it.
     @Test
     fun planLimitFlagSurvivesTheNestedJsonEnvelope() {
-        val body = """{"error": {"json": {"message": "Your plan allows up to 3 seats. Upgrade to invite more.",""" +
+        val body = """{"error": {"json": {"message": "Your plan allows up to 10 teams.",""" +
             """ "data": {"code": "PRECONDITION_FAILED"}}}}"""
         val info = trpcErrorInfoFromBody(body)
         assertTrue(info.isPlanLimit)
-        assertEquals(PLAN_LIMIT_NEUTRAL_MESSAGE, info.message)
+        assertEquals(LIMIT_NEUTRAL_MESSAGE, info.message)
     }
 
     @Test
@@ -166,7 +142,7 @@ class TrpcErrorMessageTest {
         assertTrue(
             isPlanLimitError(
                 TrpcException(
-                    PLAN_LIMIT_NEUTRAL_MESSAGE,
+                    LIMIT_NEUTRAL_MESSAGE,
                     HttpStatusCode.PreconditionFailed,
                     code = "PRECONDITION_FAILED",
                     isPlanLimit = true,

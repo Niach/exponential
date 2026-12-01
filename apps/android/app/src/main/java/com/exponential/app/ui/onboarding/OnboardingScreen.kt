@@ -73,8 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 //      from there (no done page: its copy is about the first board).
 //   2. Create your first board — board name + optional repository picker
 //      (with inline GitHub connect when nothing is installed yet).
-//   3. Invite your teammates — the shared invite-link creator. SKIPPABLE, and
-//      absent entirely at the seat cap (InviteLinkCard owns that rule).
+//   3. Invite your teammates — the shared invite-link creator. SKIPPABLE.
 //   4. Set up your devices — install pointers + the caller's own machines.
 //      SKIPPABLE, and LAST on purpose: finishing it means leaving for another
 //      machine, so nothing may depend on it.
@@ -229,9 +228,7 @@ fun OnboardingScreen(
 
 // Step 3 — Invite your teammates: the shared creator, one trailing action.
 // The button is a SKIP until a link exists, because nothing has been done yet;
-// once one is minted it reads Continue. At the seat cap InviteLinkCard renders
-// nothing at all and the step is just its header plus Skip (store policy —
-// no hint, no pointer at the web).
+// once one is minted it reads Continue.
 // EXP-1554: web's step (`invite-step.tsx`) ×4: ONE card, the icon disc over
 // the title, then the small outline Generate and a small right-aligned Skip.
 // No subtitle.

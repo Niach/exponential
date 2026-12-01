@@ -27,6 +27,10 @@ import {
   formatStorageMb,
 } from "./-shared"
 import { pageTitle } from "@/lib/page-title"
+import type { NestedNode } from "@exponential_app/eui"
+import type { SurfaceActionEvent } from "@exponential_app/eui-react"
+import { CiSurface } from "@/components/ci/ci-surface"
+import { FREE_STORAGE_MB, MAX_STORAGE_BONUS_GB } from "@/lib/plan-limits"
 
 // Spelled out from the tRPC client, not inferred through `Route`: TanStack
 // Router's loader-data inference via the route tree gives up (falls to `any`)
@@ -52,7 +56,18 @@ export const Route = createFileRoute(
   component: AdminTeamDetail,
 })
 
-type CompChoice = `none` | `team` | `unlimited`
+type CompChoice = `none` | `unlimited`
+
+// #EXP-2251: the extra free storage an admin grants, in whole GB on top of
+// the free 500 MB: the genUI Slider (no web-only control); a release saves.
+function storageBonusSlider(storageBonusGb: number): NestedNode {
+  return {
+    id: `storage-bonus`,
+    component: `Slider`,
+    props: { label: `Extra free storage (GB)`, min: 0, max: MAX_STORAGE_BONUS_GB, step: 1, value: storageBonusGb },
+    on: { change: { event: { name: `storage_bonus` } } },
+  }
+}
 
 function AdminTeamDetail() {
   const router = useRouter()
@@ -64,8 +79,8 @@ function AdminTeamDetail() {
 
   const ws = detail.team
   const owners = detail.members.filter((m) => m.role === `owner`)
-  // parseCompTier never yields `free`, so the wire value is a CompChoice.
-  const currentComp = (detail.compTier ?? `none`) as CompChoice
+  // The override is `unlimited` or nothing; anything else reads as none.
+  const currentComp: CompChoice = detail.compTier === `unlimited` ? `unlimited` : `none`
 
   const handleSetComp = async () => {
     if (pendingComp === null) return
@@ -86,6 +101,20 @@ function AdminTeamDetail() {
       })
     } finally {
       setBusy(false)
+    }
+  }
+
+  const handleStorageBonus = async (event: SurfaceActionEvent) => {
+    const storageBonusGb = Number(event.context.value)
+    if (event.name !== `storage_bonus` || !Number.isInteger(storageBonusGb)) return
+    if (storageBonusGb === detail.storageBonusGb) return
+    try {
+      await trpc.admin.setTeamStorageBonus.mutate({ teamId: ws.id, storageBonusGb }, SKIP_ERROR_TOAST)
+      await router.invalidate()
+    } catch (err) {
+      failedAction(`update`, `the extra storage`, err, {
+        retry: () => void handleStorageBonus(event),
+      })
     }
   }
 
@@ -146,16 +175,15 @@ function AdminTeamDetail() {
       </AdminCard>
 
       <div className="grid gap-4 md:grid-cols-2">
-        {/* Billing */}
+        {/* Plan (#EXP-2251): the cloud is free; the one admin control is
+            the `unlimited` override that lifts every limit. */}
         <AdminCard
-          title="Billing"
+          title="Plan"
           description={
             <>
               {detail.compApplied
-                ? `Effective plan comes from the admin comp override.`
-                : detail.subscription
-                  ? `Effective plan comes from the Creem subscription.`
-                  : `No subscription, so the team is on the free tier.`}
+                ? `The admin override lifts every limit.`
+                : `The free cloud plan.`}
             </>
           }
           contentClassName="space-y-3"
@@ -164,43 +192,13 @@ function AdminTeamDetail() {
             <span className="text-muted-foreground">Effective plan</span>
             <PlanBadge plan={detail.plan} compApplied={detail.compApplied} />
           </div>
-          {detail.subscription ? (
-            <div className="space-y-1.5 rounded-md border p-3 text-xs">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Subscription</span>
-                <span className="capitalize">
-                  {detail.subscription.tier} · {detail.subscription.seats}
-                  {` `}
-                  {detail.subscription.seats === 1 ? `seat` : `seats`}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Status</span>
-                <span>
-                  {detail.subscription.status}
-                  {detail.subscription.cancelAtPeriodEnd
-                    ? ` (cancels at period end)`
-                    : ``}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Current period ends</span>
-                <span>{formatDate(detail.subscription.periodEnd)}</span>
-              </div>
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              No active Creem subscription.
-            </p>
-          )}
           <div className="flex items-center justify-between gap-3">
-            <div className="text-sm text-muted-foreground">Comp tier</div>
+            <div className="text-sm text-muted-foreground">Override</div>
             <div className="w-[160px]">
               <Picker<CompChoice>
                 mode="single"
                 items={[
                   { value: `none`, label: `None` },
-                  { value: `team`, label: `Team` },
                   { value: `unlimited`, label: `Unlimited` },
                 ]}
                 value={currentComp}
@@ -208,25 +206,38 @@ function AdminTeamDetail() {
                   if (value !== currentComp) setPendingComp(value)
                 }}
                 triggerVariant="field"
-                mobileTitle="Comp tier"
+                mobileTitle="Override"
               />
             </div>
           </div>
-          <p className="text-xs text-muted-foreground">
-            A comp tier is a floor over the paid plan. It lifts the team
-            to at least that tier for free but never lowers a paid
-            subscription.
-          </p>
+        </AdminCard>
+
+        {/* Storage (#EXP-2251): the free 500 MB plus the GB granted here. */}
+        <AdminCard
+          title="Storage"
+          description={`${formatStorageMb(FREE_STORAGE_MB)} free plus the extra GB granted here.`}
+          contentClassName="space-y-3"
+        >
+          <CiSurface
+            surfaceId={`admin-storage-bonus-${ws.id}`}
+            tree={storageBonusSlider(detail.storageBonusGb)}
+            onAction={(event) => void handleStorageBonus(event)}
+          />
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-muted-foreground">Budget</span>
+            <span className="tabular-nums">
+              {formatStorageMb(detail.usage.storageMb)} /{` `}
+              {formatStorageMb(detail.limits.storageMb)}
+            </span>
+          </div>
         </AdminCard>
 
         {/* Usage */}
         <AdminCard title="Usage" description="Against the effective plan's limits.">
           <div className="space-y-2 text-sm">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Seats</span>
-              <span className="tabular-nums">
-                {detail.usage.members} / {formatLimit(detail.limits.seats)}
-              </span>
+              <span className="text-muted-foreground">Members</span>
+              <span className="tabular-nums">{detail.usage.members}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Storage</span>
@@ -427,7 +438,7 @@ function AdminTeamDetail() {
             Deleting a team cascades to all boards, issues, comments,
             and attachments.
             {detail.subscription && !detail.subscription.cancelAtPeriodEnd
-              ? ` This team has a live subscription. Cancel it first (team settings → Billing, or the Creem dashboard); the delete is refused until then.`
+              ? ` This team still has a paid-era subscription. Cancel it in the Creem dashboard first; the delete is refused until then.`
               : ``}
           </>
         }

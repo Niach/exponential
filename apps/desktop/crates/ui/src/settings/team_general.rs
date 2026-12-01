@@ -28,7 +28,7 @@ use crate::native_dialog::{self, AlertEnter, AlertSpec};
 use crate::navigation::Navigation;
 
 use super::doc::{and, faded, hex, not, path, IdeToasts, Ink, SM, VALUE_ALPHA, XS};
-use super::{active_team, is_owner, open_url, team_delete_error_message};
+use super::{active_team, is_owner, team_delete_error_message};
 
 /// #EXP-1645: why a picked file never goes out (the server's own words,
 /// `team-icon-upload.ts`). The native picker has no type filter, so `upload.accept`
@@ -40,16 +40,6 @@ fn team_image_refusal(content_type: &str, len: usize) -> Option<String> {
     }
     (len > upload.max_bytes)
         .then(|| format!("Team images must be {} MB or smaller", upload.max_bytes / (1024 * 1024)))
-}
-
-/// Server fetch state for the read-only billing summary (EXP-288).
-enum BillingLoad {
-    Idle,
-    Loading,
-    Ready(api::billing::TeamPlanOut),
-    /// Errors hide the section (logged) — billing must never block the
-    /// name/danger-zone cards.
-    Failed,
 }
 
 /// Snapshot of the synced fields the pane mirrors — resync happens whenever
@@ -447,7 +437,6 @@ pub(crate) struct GeneralShot {
     pub name_draft: Option<String>,
     pub saving: bool,
     pub prompt: PromptShot,
-    pub billing: Option<api::billing::TeamPlanOut>,
 }
 
 #[cfg(test)]
@@ -469,7 +458,7 @@ const DEVICE_ZONE: &str = "device";
 /// binding: the pane keeps its state and writes, [`GeneralPane::project`] is
 /// its data model at `/pane`, [`document`] the tree (the Name `row` Input,
 /// the team image row, the Time zone and Merge `row` Selects, the team
-/// prompt's Textarea, Plan & Billing, the Danger zone); every press, pick and
+/// prompt's Textarea, the Danger zone); every press, pick and
 /// edit comes back to the pane.
 pub struct GeneralPane {
     nav: Entity<Navigation>,
@@ -487,13 +476,6 @@ pub struct GeneralPane {
     zone_busy: bool,
     /// #EXP-1645: a team image upload or remove is out (row disabled).
     image_busy: bool,
-    /// EXP-288: the read-only plan/usage summary between the name card and
-    /// the Danger Zone. Refetched on team/account change; hidden while
-    /// loading/failed and entirely on self-hosted (`plan == "unlimited"`).
-    billing: BillingLoad,
-    billing_team: Option<String>,
-    billing_account: Option<String>,
-    billing_generation: u64,
     binding: Entity<Binding<Value>>,
     view: Entity<SurfaceView>,
     /// The bench's state (headless has no team, membership or server).
@@ -530,7 +512,7 @@ impl GeneralPane {
         let binding = cx.new(|_| {
             let mut binding = Binding::new(PATH, Value::Null, |state: &Value, _| state.clone());
             binding.set_toasts(Rc::new(IdeToasts));
-            for name in ["zone", "merge", "upload", "removeImage", "retryPrompt", "manageBilling", "deleteTeam"] {
+            for name in ["zone", "merge", "upload", "removeImage", "retryPrompt", "deleteTeam"] {
                 let pane = pane.clone();
                 binding.on_action(name, move |_, event, cx| {
                     let value = event.payload.as_ref().and_then(|p| p.get("value")).cloned().unwrap_or(Value::Null);
@@ -560,10 +542,6 @@ impl GeneralPane {
             merge_busy: false,
             zone_busy: false,
             image_busy: false,
-            billing: BillingLoad::Idle,
-            billing_team: None,
-            billing_account: None,
-            billing_generation: 0,
             binding,
             view,
             #[cfg(test)]
@@ -610,13 +588,8 @@ impl GeneralPane {
             self.snapshot = Some(Snapshot { team_id: team.id.clone(), name: team.name.clone() });
             self.name = shot.name_draft.clone().unwrap_or_else(|| team.name.clone());
             self.prompt.team_id = Some(team.id.clone());
-            self.billing_team = Some(team.id.clone());
         }
         self.saving = shot.saving;
-        self.billing = match &shot.billing {
-            Some(plan) => BillingLoad::Ready(plan.clone()),
-            None => BillingLoad::Failed,
-        };
         match &shot.prompt {
             PromptShot::Loading => self.prompt.loading = true,
             PromptShot::Failed => self.prompt.load_failed = true,
@@ -633,57 +606,6 @@ impl GeneralPane {
         self.shot = Some(shot);
         self.push(cx);
         cx.notify();
-    }
-
-    /// Kick the `billing.teamPlan` fetch when the pane is shown or the
-    /// team/account changed (render-time — a hidden pane never fetches;
-    /// generation-guarded like the boards repo cache).
-    fn ensure_billing(&mut self, team_id: &str, cx: &mut gpui::Context<Self>) {
-        #[cfg(test)]
-        if self.shot.is_some() {
-            return;
-        }
-        let account_id = Store::global(cx)
-            .session(cx)
-            .account_id()
-            .map(str::to_string);
-        if account_id != self.billing_account {
-            self.billing_account = account_id;
-            self.billing = BillingLoad::Idle;
-        }
-        if self.billing_team.as_deref() == Some(team_id)
-            && !matches!(self.billing, BillingLoad::Idle)
-        {
-            return;
-        }
-        let Some(trpc) = crate::queries::trpc_client(cx) else {
-            return;
-        };
-        self.billing = BillingLoad::Loading;
-        self.billing_team = Some(team_id.to_string());
-        self.billing_generation += 1;
-        let generation = self.billing_generation;
-        let team_id = team_id.to_string();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { api::billing::billing_team_plan(&trpc, &team_id) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if this.billing_generation != generation {
-                    return; // superseded
-                }
-                this.billing = match result {
-                    Ok(plan) => BillingLoad::Ready(plan),
-                    Err(err) => {
-                        log::warn!("[ui] billing.teamPlan failed: {err}");
-                        BillingLoad::Failed
-                    }
-                };
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// Mirror the web `useEffect`: whenever the synced row (or the active
@@ -946,11 +868,6 @@ impl GeneralPane {
             "upload" if owner => self.pick_team_image(team.id.clone(), window, cx),
             "removeImage" if owner => self.remove_team_image(team.id.clone(), cx),
             "retryPrompt" => self.retry_prompt(cx),
-            "manageBilling" => {
-                if let Some(url) = billing_url(&team, cx) {
-                    open_url(cx, url);
-                }
-            }
             "deleteTeam" if owner => self.open_delete_dialog(team.id.clone(), team.name.clone(), window, cx),
             _ => {}
         }
@@ -1237,17 +1154,15 @@ impl GeneralPane {
             };
             let team_id = team_id.clone();
             let pane = pane.clone();
-            // Not fire-and-forget like the other Danger Zone mutations: the
-            // server REFUSES a team whose subscription is still live (REV2-55,
-            // PRECONDITION_FAILED), so the failure has to land on the screen.
+            // Not fire-and-forget like the other Danger Zone mutations: a
+            // refusal has to land on the screen.
             cx.spawn(async move |cx| {
                 let result = cx
                     .background_executor()
                     .spawn(async move { api::teams::teams_delete(&trpc, &team_id) })
                     .await;
                 let _ = pane.update(cx, |_, cx| {
-                    // FEED-79: a refusal (the REV2-55 billing gate above all)
-                    // is the error toast, never swallowed.
+                    // FEED-79: a refusal is the error toast, never swallowed.
                     if let Err(err) = &result {
                         log::warn!("[ui] teams.delete failed: {err}");
                         crate::action_error::failed_action(
@@ -1306,44 +1221,6 @@ impl GeneralPane {
         })
     }
 
-    /// The EXP-288 read-only billing summary: plan chip + usage bars + a
-    /// "Manage on the web" hand-off. Hidden while loading/failed and on
-    /// self-hosted (`unlimited`).
-    fn project_billing(&self, team: &domain::rows::Team, cx: &App) -> Value {
-        let BillingLoad::Ready(plan) = &self.billing else {
-            return json!({"show": false});
-        };
-        if plan.plan == "unlimited" {
-            return json!({"show": false}); // self-hosted: no billing surface at all (web parity)
-        }
-        // Web `PLAN_LABELS` (billing-section.tsx). EXP-771: the ONE paid
-        // tier is `team`.
-        let label = match plan.plan.as_str() {
-            "free" => "Free".to_string(),
-            "team" => "Team".to_string(),
-            other => other.to_string(),
-        };
-        let usage = |current: String, limit: Option<String>, fraction: Option<f64>| {
-            let amount = match limit {
-                Some(limit) => format!("{current} / {limit}"),
-                None => format!("{current} / unlimited"),
-            };
-            json!({"amount": amount, "track": fraction.is_some(), "width": format!("{}%", fraction.unwrap_or(0.).clamp(0., 1.) * 100.)})
-        };
-        let fraction = |current: f64, limit: Option<f64>| limit.filter(|limit| *limit > 0.).map(|limit| current / limit);
-        let count = |value: f64| format!("{}", value.round() as i64);
-        json!({
-            "show": true,
-            "plan": label,
-            "seats": usage(count(plan.usage.members), plan.limits.seats.map(count), fraction(plan.usage.members, plan.limits.seats)),
-            "storage": usage(super::format_storage(plan.usage.storage_mb), plan.limits.storage_mb.map(super::format_storage), fraction(plan.usage.storage_mb, plan.limits.storage_mb)),
-            "widgets": usage(count(plan.usage.widget_configs), plan.limits.widget_configs.map(count), fraction(plan.usage.widget_configs, plan.limits.widget_configs)),
-            // Checkout/portal/seat changes are web flows (Creem runs in the
-            // browser) — hand off to the team's billing settings page.
-            "manage": billing_url(team, cx).is_some(),
-        })
-    }
-
     /// The state as the document binds it.
     fn project(&self, cx: &App) -> Value {
         let Some(team) = self.team(cx) else {
@@ -1374,7 +1251,6 @@ impl GeneralPane {
             "zone": {"label": if zone.is_empty() { zone_copy.device.clone() } else { zone.clone() }, "value": if zone.is_empty() { DEVICE_ZONE.to_string() } else { zone }, "options": zones, "disabled": !owner || self.zone_busy},
             "merge": {"label": domain::merge_train::merge_mode_label(team.merge_mode()), "value": team.merge_mode(), "options": modes, "disabled": !owner || self.merge_busy},
             "prompt": self.project_prompt(cx),
-            "billing": self.project_billing(&team, cx),
         })
     }
 
@@ -1395,20 +1271,9 @@ impl GeneralPane {
     }
 }
 
-/// The team's billing settings page on the web.
-fn billing_url(team: &domain::rows::Team, cx: &App) -> Option<String> {
-    let slug = team.slug.clone()?;
-    let account = crate::queries::active_account(cx)?;
-    Some(format!("{}/t/{slug}/settings/billing", account.instance_url.trim_end_matches('/')))
-}
-
 impl Render for GeneralPane {
     fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "GeneralPane").entered();
-        // EXP-288: the plan read is kicked at render like the boards repo cache.
-        if let Some(team) = self.team(cx) {
-            self.ensure_billing(&team.id, cx);
-        }
         self.push(cx);
         // An ordinary section pane — `SettingsView` owns the scroll
         // container and the detail column (`shell::DetailShell`).
@@ -1471,15 +1336,6 @@ struct Chrome {
     danger_button: String,
     danger_button_fg: String,
     danger_button_hover: String,
-    /// The usage meters' track (`muted` at 35%).
-    track: String,
-    /// The plan chip: a 40% primary stroke over a 10% primary wash.
-    chip_stroke: String,
-    chip_fill: String,
-    /// The outline `Button` (the input wash and stroke).
-    button_fg: String,
-    button_fill: String,
-    button_stroke: String,
     /// The Remove ghost's glyph.
     muted: String,
     list_hover: String,
@@ -1494,26 +1350,10 @@ impl Chrome {
             danger_button: hex(theme.button_danger),
             danger_button_fg: hex(theme.button_danger_foreground),
             danger_button_hover: hex(theme.button_danger_hover),
-            track: hex(theme.muted.opacity(0.35)),
-            chip_stroke: premultiplied_hex(theme.primary.opacity(0.4)),
-            // The 10% wash on the byte gpui lands on (25, not 25.5 rounded up).
-            chip_fill: hex(theme.primary.opacity(25. / 255.)),
-            button_fg: hex(theme.button_foreground),
-            button_fill: premultiplied_hex(theme.input_background()),
-            button_stroke: hex(theme.input),
             muted: hex(theme.muted_foreground),
             list_hover: hex(theme.list_hover),
         }
     }
-}
-
-/// `#rrggbbaa` of a faint translucent colour that paints like the exact one
-/// (the alpha rounds to its byte, the channels absorb the rounding).
-fn premultiplied_hex(color: gpui::Hsla) -> String {
-    let c = color.to_rgb();
-    let alpha = (c.a.clamp(0., 1.) * 255.).round().max(1.);
-    let channel = |v: f32| ((v * c.a * 255. / alpha) * 255.).round().clamp(0., 255.) as u8;
-    format!("#{:02x}{:02x}{:02x}{:02x}", channel(c.r), channel(c.g), channel(c.b), alpha as u8)
 }
 
 /// A column (`section`: `gap_2`).
@@ -1695,47 +1535,6 @@ fn rename_event(node: &mut Value, from: &str, to: &str) {
     }
 }
 
-/// One usage row (`settings::usage_bar`, web `UsageBar`): label left,
-/// "current / limit" right, the 6 px capsule track under it (`gap_1`; no
-/// track for unlimited).
-fn usage(ink: &Ink, chrome: &Chrome, id: &str, label: &str) -> Value {
-    let at = |key: &str| path(&format!("/pane/billing/{id}/{key}"));
-    json!({"id": id, "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(0.25)},
-        "children": [
-            {"id": format!("{id}_head"), "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "justifyContent": "space-between"},
-                "children": [ink.text(&format!("{id}_label"), json!(label), SM, &ink.foreground), ink.text(&format!("{id}_amount"), at("amount"), XS, &ink.muted)]},
-            {"id": format!("{id}_track"), "component": "Box", "visible": at("track"), "style": {"height": 6, "width": "100%", "borderRadius": 9999, "backgroundColor": chrome.track},
-                "children": [{"id": format!("{id}_fill"), "component": "Box", "style": {"height": "100%", "width": at("width"), "borderRadius": 9999, "backgroundColor": ink.primary}}]},
-        ]})
-}
-
-/// EXP-288: Plan & Billing: the band with the plan chip, the three usage
-/// meters in the section's own glass block (EXP-862), then the outline
-/// `Manage billing on the web` hand-off.
-fn billing(ink: &Ink, chrome: &Chrome) -> Value {
-    let chip = json!({"id": "plan_chip", "component": "Box", "style": {"flexShrink": 0, "paddingHorizontal": ink.r(0.5), "paddingVertical": ink.r(0.125), "borderRadius": 9999, "borderWidth": 1, "borderColor": chrome.chip_stroke, "backgroundColor": chrome.chip_fill},
-        "children": [ink.text("plan_chip_text", path("/pane/billing/plan"), XS, &ink.foreground)]});
-    let mut meters = ink.group("billing_group", vec![
-        usage(ink, chrome, "seats", "Seats"),
-        usage(ink, chrome, "storage", "Attachment storage"),
-        usage(ink, chrome, "widgets", "Feedback widgets"),
-    ]);
-    meters["style"]["gap"] = json!(ink.r(0.75));
-    meters["style"]["paddingHorizontal"] = json!(ink.r(1.));
-    meters["style"]["paddingVertical"] = json!(ink.r(0.75));
-    // `Button::outline().web_sm()` with its glyph: 32 px, `px 12`, the
-    // input wash and stroke, the `size_4` glyph `gap_1` before the label.
-    let size = ink.r(SM);
-    let manage = json!({"id": "billing_manage", "component": "Box", "visible": path("/pane/billing/manage"), "style": {"display": "flex", "flexDirection": "row"},
-        "children": [{"id": "billing_manage_button", "component": "Box", "props": {"pressable": true}, "@accessibility": {"label": "Manage billing on the web"}, "on": {"press": {"event": {"name": "manageBilling"}}},
-            "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "justifyContent": "center", "flexShrink": 0, "gap": ink.r(0.25), "height": 32, "paddingHorizontal": 12, "borderRadius": chrome.radius, "borderWidth": 1, "borderColor": chrome.button_stroke, "backgroundColor": chrome.button_fill, "cursor": "pointer"},
-            "children": [
-                {"id": "billing_manage_icon", "component": "Icon", "props": {"name": "ui-external-link"}, "style": {"width": ink.r(1.), "height": ink.r(1.), "color": chrome.button_fg, "flexShrink": 0}},
-                {"id": "billing_manage_text", "component": "Text", "props": {"text": "Manage billing on the web"}, "style": {"fontSize": size, "lineHeight": size, "paddingTop": 1, "color": chrome.button_fg, "flexShrink": 0}},
-            ]}]});
-    column("billing", ink.r(0.5), path("/pane/billing/show"), vec![ink.band("billing_band", "Plan & Billing", Some(chip)), meters, manage])
-}
-
 /// Web settings/general.tsx's Danger zone (`settings::danger_zone`): the
 /// danger-tinted band label, then one row: the muted sentence and the
 /// danger `Button` at `web_xs` (24 px, `px 8`, the `size_3` glyph).
@@ -1759,15 +1558,15 @@ fn danger_zone(ink: &Ink, chrome: &Chrome) -> Value {
         "children": [ink.band_with("danger_band", Some(label), "", None, None), ink.group("danger_group", vec![row])]})
 }
 
-/// The pane's tree: `gap_4` between General, the team prompt, Plan &
-/// Billing and the Danger zone; a member's note at the end. No team = the
+/// The pane's tree: `gap_4` between General, the team prompt and the
+/// Danger zone; a member's note at the end. No team = the
 /// empty state.
 fn document(ink: &Ink, chrome: &Chrome) -> Value {
     let mut note = ink.text("member_note", json!("Only team owners can change these settings."), XS, &ink.muted);
     note["visible"] = path("/pane/member");
     // A member's pane keeps the prompt's (empty) place in the stack.
     let spacer = json!({"id": "prompt_place", "component": "Box", "visible": path("/pane/member"), "style": {"height": 0}});
-    let team = column("team", ink.r(1.), path("/pane/hasTeam"), vec![general(ink, chrome), prompt(ink, chrome), spacer, billing(ink, chrome), danger_zone(ink, chrome), note]);
+    let team = column("team", ink.r(1.), path("/pane/hasTeam"), vec![general(ink, chrome), prompt(ink, chrome), spacer, danger_zone(ink, chrome), note]);
     let empty = super::doc::empty_state(ink, "no_team", "ui-team", crate::empty_state_copy::NO_TEAM_SELECTED, not(path("/pane/hasTeam")));
     json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%"}, "children": [empty, team]})
 }
@@ -1829,7 +1628,7 @@ mod tests {
     /// its accessibility node: a debug build panicked as Settings opened).
     #[test]
     fn the_document_has_one_node_per_id() {
-        let chrome = Chrome { radius: 6., danger: "#a1a1aaff".into(), danger_button: "#a1a1aaff".into(), danger_button_fg: "#a1a1aaff".into(), danger_button_hover: "#a1a1aaff".into(), track: "#a1a1aaff".into(), chip_stroke: "#a1a1aaff".into(), chip_fill: "#a1a1aaff".into(), button_fg: "#a1a1aaff".into(), button_fill: "#a1a1aaff".into(), button_stroke: "#a1a1aaff".into(), muted: "#a1a1aaff".into(), list_hover: "#a1a1aaff".into() };
+        let chrome = Chrome { radius: 6., danger: "#a1a1aaff".into(), danger_button: "#a1a1aaff".into(), danger_button_fg: "#a1a1aaff".into(), danger_button_hover: "#a1a1aaff".into(), muted: "#a1a1aaff".into(), list_hover: "#a1a1aaff".into() };
         let tree = document(&super::super::readiness::tests::test_ink(), &chrome);
         assert_eq!(super::super::doc::duplicate_ids(&tree), Vec::<String>::new());
     }

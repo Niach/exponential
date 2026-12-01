@@ -177,7 +177,7 @@ fn owner() -> AppShot {
         manage: true,
         grant: true,
         records: 12,
-        records_max: Some(1000),
+        records_max: Some(25_000),
         mcp: Some(mcp(true)),
         tool_busy: None,
         mcp_busy: None,

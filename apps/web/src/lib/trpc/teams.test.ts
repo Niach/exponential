@@ -130,13 +130,6 @@ vi.mock(`@/lib/billing`, () => ({
 
 vi.mock(`@/lib/email-enabled`, () => ({ emailEnabled: true }))
 
-// REV2-55: deleting a paying team is GATED on its subscription being
-// cancelled first (the router no longer cancels anything itself).
-const assertTeamDeletableBilling = vi.fn(async () => {})
-vi.mock(`@/lib/billing/billing-handover`, () => ({
-  assertTeamDeletableBilling: (...args: unknown[]) =>
-    assertTeamDeletableBilling(...(args as [])),
-}))
 
 const deleteStorageObjects = vi.fn(async () => {})
 // EXP-1132: the orphan check itself is placeholder-members' contract; here
@@ -180,8 +173,6 @@ beforeEach(() => {
   updateReturningQueue.length = 0
   fakeDb.execute.mockClear()
   assertCanCreateTeam.mockClear()
-  assertTeamDeletableBilling.mockClear()
-  assertTeamDeletableBilling.mockResolvedValue(undefined)
   deleteStorageObjects.mockClear()
 })
 
@@ -432,21 +423,6 @@ describe(`teams.delete (EXP-188: no last-team guard)`, () => {
     expect(deleteStorageObjects).toHaveBeenCalledWith([`attachments/a.png`])
   })
 
-  // REV2-55: a team with a live subscription must be un-subscribed first —
-  // deleting it would strand a paying ghost in Creem (team_id goes set null).
-  it(`refuses a team whose subscription is still active, deleting nothing`, async () => {
-    assertTeamDeletableBilling.mockRejectedValueOnce(
-      Object.assign(new Error(`cancel the subscription first`), {
-        code: `PRECONDITION_FAILED`,
-      })
-    )
-    await expect(caller().delete({ teamId: WS })).rejects.toThrow(
-      `cancel the subscription first`
-    )
-    expect(deletes).toHaveLength(0)
-    expect(deleteStorageObjects).not.toHaveBeenCalled()
-  })
-
   it(`purges the team's orphaned placeholder members after the cascade (EXP-1132)`, async () => {
     deletePlaceholdersIfOrphaned.mockClear()
     selectQueue.push([{ storageKey: `attachments/a.png` }])
@@ -462,11 +438,5 @@ describe(`teams.delete (EXP-188: no last-team guard)`, () => {
       `ph-1`,
       `ph-2`,
     ])
-  })
-
-  it(`runs the billing gate before deleting a normal team`, async () => {
-    selectQueue.push([{ storageKey: `attachments/a.png` }])
-    await caller().delete({ teamId: WS })
-    expect(assertTeamDeletableBilling).toHaveBeenCalledWith(WS)
   })
 })

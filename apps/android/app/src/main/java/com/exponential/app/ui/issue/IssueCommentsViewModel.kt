@@ -416,8 +416,7 @@ class IssueCommentsViewModel @Inject constructor(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (t: Throwable) {
-                // The 412 body's billing copy never reaches the UI — the API
-                // already replaced it (EXP-216).
+                // A 412 already reads "Team storage is full." (the API's copy).
                 _commentFailure.value = FailedAction("upload", "the attachment", trpcErrorMessage(t, ""))
                 return null
             }

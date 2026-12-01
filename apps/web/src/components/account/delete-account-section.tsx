@@ -82,24 +82,17 @@ export function DeleteAccountSection() {
         className="sm:max-w-lg"
         title={deleteCopy.title}
         // The consequences list stands IN PLACE of the contract body (the
-        // entry's web `slot`): it adds the subscription facts. Rendered AS
-        // the body so the card announces it.
+        // entry's web `slot`). Rendered AS the body so the card announces it.
         // Accurate per-team consequences (REV2-55/REV2-36): a solo team is
-        // destroyed WITH its paid plan, while a shared team (and the
-        // subscription funding it) survives, because a subscription belongs
-        // to the team and not to whoever paid for it.
+        // destroyed, a shared team survives.
         body={
           <ul className="list-disc space-y-1 pl-5">
             <li>
               Teams where you are the only member are deleted with all their
-              boards, issues and files. If one of them has a paid plan, that
-              subscription is cancelled immediately, with no refund for the
-              rest of the period.
+              boards, issues and files.
             </li>
             <li>
-              Teams you share with others stay exactly as they are, including
-              their paid plan. A subscription belongs to the team, so it keeps
-              running and the remaining owners keep managing it.
+              Teams you share with others stay exactly as they are.
             </li>
             <li>
               In shared teams, the issues you created and the images you

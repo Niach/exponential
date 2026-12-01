@@ -16,9 +16,8 @@ struct TeamMembersSection: View {
     // Owner-only controls (role change / remove) are HIDDEN for non-owners —
     // full web parity, not greyed. Self-leave stays for anyone. Inviting is
     // owner-only too (EXP-725): owners get web's Invite members form (Send
-    // invite · Add without inviting), the invite-LINK creator (only while the
-    // team has free seats: a seat cap must never surface purchase copy in an
-    // App Store build, 3.1.1) and the Pending invites list.
+    // invite · Add without inviting), the invite-LINK creator and the Pending
+    // invites list.
     var isOwner: Bool = false
     /// The team's name, for the Leave prompt's title.
     var teamName: String?
@@ -323,10 +322,7 @@ struct TeamMembersSection: View {
                 toaster.error("Couldn't email the invite. Copy the link below and share it instead.")
             }
         } catch {
-            if error.isPlanLimitError {
-                // App Store 3.1.1: no seat/purchase copy on iOS.
-                toaster.error(FeedbackStates.Errors.title(verb: "send", thing: "the invite"))
-            } else if error.trpcErrorCode == "BAD_REQUEST" {
+            if error.trpcErrorCode == "BAD_REQUEST" {
                 emailError = error.trpcUserMessage
             } else {
                 toaster.error(

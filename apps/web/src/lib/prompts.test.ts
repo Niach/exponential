@@ -235,12 +235,11 @@ describe(`web-only prompts`, () => {
       WEB_PROMPTS.sweepImages(2),
       WEB_PROMPTS.deleteWidget(`Site`),
       WEB_PROMPTS.deleteStatus(`QA`, 3),
-      WEB_PROMPTS.cancelSubscription(`Team`, `May 1, 2027`),
       WEB_PROMPTS.removeMcpServer(`Linear`),
       WEB_PROMPTS.revokeApiKey(`CI`, `expu_abcd…`),
       WEB_PROMPTS.disconnectDeviceKey(`Mac`),
       WEB_PROMPTS.adminDeleteUser(`a@b.c`),
-      WEB_PROMPTS.adminCompTier(`Acme`, `team`),
+      WEB_PROMPTS.adminCompTier(`Acme`, `unlimited`),
       WEB_PROMPTS.adminClearCompTier(`Acme`),
       WEB_PROMPTS.archiveBoard(`Web`),
     ]
@@ -254,7 +253,7 @@ describe(`web-only prompts`, () => {
     }
   })
 
-  it(`plural pairs and the Free plan numbers`, () => {
+  it(`plural pairs`, () => {
     expect(WEB_PROMPTS.sweepImages(1).title).toBe(
       `Sweep 1 unreferenced image?`
     )
@@ -262,8 +261,5 @@ describe(`web-only prompts`, () => {
       `1 issue moves to the status you pick.`
     )
     expect(WEB_PROMPTS.deleteStatus(`QA`, 0).body).toBeUndefined()
-    expect(WEB_PROMPTS.cancelSubscription(`Team`, `May 1, 2027`).body).toBe(
-      `The team keeps Team until May 1, 2027, then drops to Free: 3 seats, 250 MB, 1 widget. You can resume before then.`
-    )
   })
 })

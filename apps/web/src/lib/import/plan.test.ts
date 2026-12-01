@@ -130,7 +130,7 @@ describe(`buildDefaultPlan`, () => {
     // a placeholder costs none.
     expect(Object.values(plan.users).some((entry) => entry.mode === `invite`)).toBe(false)
     expect(
-      buildDefaultPlan(previewFixture(), teamStateFixture({ seatsLeft: 0 })).users[`user:${U_DENNIS}`]
+      buildDefaultPlan(previewFixture(), teamStateFixture()).users[`user:${U_DENNIS}`]
     ).toEqual({ mode: `placeholder`, name: `dennis`, email: `dennis@straehhuber.com` })
     // Linear's integration account never reaches the preview, so no decision
     // is asked for it at all.
@@ -341,15 +341,13 @@ describe(`evaluatePlan`, () => {
     }
     expect(plannedInviteEmails(invite, state.members)).toEqual([`dennis@straehhuber.com`])
     expect(evaluatePlan(bundle, invite, state).counts.invites).toBe(1)
-    expect(evaluatePlan(bundle, invite, teamStateFixture({ seatsLeft: 1 })).blockers).toEqual([])
-    expect(
-      evaluatePlan(bundle, invite, teamStateFixture({ seatsLeft: 0 })).blockers.join(`\n`)
-    ).toMatch(/Inviting 1 person needs 1 more seat/)
+    // #EXP-2251: members are unlimited, so invites never block an import.
+    expect(evaluatePlan(bundle, invite, state).blockers).toEqual([])
     const known: ImportPlan = {
       ...plan,
       users: { ...plan.users, [`user:${U_DENNIS}`]: { mode: `invite`, name: `H`, email: `HANNES.ROBIER@youspi.com` } },
     }
-    expect(evaluatePlan(bundle, known, teamStateFixture({ seatsLeft: 0 })).blockers).toEqual([])
+    expect(evaluatePlan(bundle, known, state).blockers).toEqual([])
     const bad: ImportPlan = {
       ...plan,
       users: { ...plan.users, [`user:${U_DENNIS}`]: { mode: `invite`, name: `D`, email: `not-an-email` } },

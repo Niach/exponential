@@ -389,7 +389,7 @@ pub const MAKE_OWNER: Spec = Spec {
     id: "make-owner",
     copy: &[
         ("title", "Make {name} an owner?"),
-        ("body", "Owners can manage members and billing, delete boards and delete the team."),
+        ("body", "Owners can manage members and team settings, delete boards and delete the team."),
     ],
     params: &["name"],
     actions: confirm!(primary "make-owner", "Make owner"),

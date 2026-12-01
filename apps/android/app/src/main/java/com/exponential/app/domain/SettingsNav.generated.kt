@@ -21,7 +21,6 @@ object SettingsNav {
     const val REPOSITORIES = "repositories"
     const val PROMPTS = "prompts"
     const val WIDGET = "widget"
-    const val BILLING = "billing"
     const val BOARDS = "boards"
     const val AGENTS = "agents"
     const val MCP = "mcp"
@@ -37,7 +36,6 @@ object SettingsNav {
         Row("repositories", "Repositories", "settings-repositories", "team", "all", true, null),
         Row("prompts", "Prompts", "nav-actions", "team", "all", true, null),
         Row("widget", "Widget", "settings-widget", "team", "owner", false, null),
-        Row("billing", "Plan & Billing", "settings-billing", "team", "ownerCloud", false, null),
         Row("boards", "Boards", "settings-boards", "boards", "all", true, "boards"),
         Row("agents", "Agents", "settings-agents", "agents", "all", true, "agents"),
         Row("mcp", "MCP", "settings-mcp", "agents", "all", true, null),

@@ -9,7 +9,6 @@ import com.exponential.app.data.api.BoardsApi
 import com.exponential.app.data.api.RepositoriesApi
 import com.exponential.app.data.api.TeamRepo
 import com.exponential.app.data.api.TeamsApi
-import com.exponential.app.data.api.isPlanLimitError
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
@@ -22,8 +21,7 @@ import kotlinx.coroutines.launch
 
 // Shared engine for the create-board surfaces (onboarding page 2 + the
 // empty-state sheets): loads the team's registry repos and performs
-// `boards.create`. Plan caps no longer apply to board creation (v5 per-seat),
-// but a server-side limit message is surfaced as a softer nudge, mirroring web.
+// `boards.create`.
 @HiltViewModel
 class CreateBoardViewModel @Inject constructor(
     private val auth: AuthRepository,
@@ -47,7 +45,6 @@ class CreateBoardViewModel @Inject constructor(
         // The team resolve failed: the sheet shows its empty state + a toast.
         val setupFailure: FailedAction? = null,
         val setupFailed: Boolean = false,
-        val limitError: String? = null,
     )
 
     fun clearFailure() {
@@ -139,7 +136,7 @@ class CreateBoardViewModel @Inject constructor(
         if (_state.value.submitting) return
         val accountId = auth.activeAccountId.value ?: return
         viewModelScope.launch {
-            _state.value = _state.value.copy(submitting = true, fieldError = null, limitError = null)
+            _state.value = _state.value.copy(submitting = true, fieldError = null)
             runCatching {
                 boardsApi.create(
                     accountId = accountId,
@@ -174,19 +171,13 @@ class CreateBoardViewModel @Inject constructor(
                 // "…reconnect GitHub in team settings → Repositories…" is
                 // itself the actionable instruction.
                 val message = trpcErrorMessage(err, "")
-                // EXP-725: the server's own classification (PRECONDITION_FAILED
-                // + the shared plan-limit prefix, captured at the throw site),
-                // not a substring sniff for "limit"/"plan"/"upgrade" on copy
-                // the app already neutralised.
-                val isLimit = isPlanLimitError(err)
                 // The zod prefix refusal arrives as an issue list: read the raw text too.
-                val field = if (isLimit) null else boardCreateFieldError(message) ?: err.message?.let(::boardCreateFieldError)
+                val field = boardCreateFieldError(message) ?: err.message?.let(::boardCreateFieldError)
                 _state.value = _state.value.copy(
                     submitting = false,
                     fieldError = field,
                     // A create can duplicate, so no Retry; the form stays.
-                    failure = if (isLimit || field != null) null else FailedAction("create", "the board", message),
-                    limitError = if (isLimit) message else null,
+                    failure = if (field != null) null else FailedAction("create", "the board", message),
                 )
             }
         }

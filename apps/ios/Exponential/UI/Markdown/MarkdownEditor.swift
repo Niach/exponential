@@ -1580,7 +1580,7 @@ private struct BlockImageView: View {
     }
 
     /// Upload-failed badge on a still-visible draft image. Storage-full gets
-    /// an explanation (neutral copy — no billing language, EXP-216) instead of
+    /// its own sentence instead of
     /// looking like a transient error; retry stays available either way.
     private func uploadFailedOverlay(_ reason: ImageUploadFailureReason) -> some View {
         Button(action: onRetry) {

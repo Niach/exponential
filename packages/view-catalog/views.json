@@ -130,7 +130,7 @@
     },
     {
       "route": "/t/$teamSlug/settings/billing",
-      "reason": "Cloud-only (CLOUD_INSTANCE=true). Unreachable on the local instance the capturers drive, and the nav item is hidden there."
+      "reason": "#EXP-2251: nothing is sold; the route only redirects old links (older desktop builds) to Settings → Storage."
     },
     {
       "route": "/t/$teamSlug/settings/boards/$boardId",
@@ -397,7 +397,7 @@
       "id": "onboarding-invite",
       "group": "auth",
       "title": "Onboarding · Invite teammates",
-      "blurb": "Step 3 of the first-run wizard, right after the first board: mint an invite link to share, or skip. The phones show the control only while the team has free seats.",
+      "blurb": "Step 3 of the first-run wizard, right after the first board: mint an invite link to share, or skip.",
       "order": 5,
       "web": {
         "route": "/onboarding",

@@ -131,7 +131,7 @@ pub struct AppDetailPane {
     host: Rc<RefCell<HostState>>,
     /// The app id the fields were seeded for.
     loaded: Option<String>,
-    /// VAPP-122: the team's records quota (`None` = unlimited, or the plan
+    /// VAPP-122: the team's records quota (`None` = unlimited, or the usage
     /// still loading) and the team it was read for.
     records_max: Option<u64>,
     records_plan_team: Option<String>,

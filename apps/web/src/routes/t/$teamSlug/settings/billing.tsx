@@ -1,38 +1,14 @@
-import { createFileRoute } from "@tanstack/react-router"
-import { TeamBillingSection } from "@/components/team/billing-section"
-import {
-  SettingsSectionGuard,
-  useSettingsPage,
-} from "@/routes/t/$teamSlug/settings/-shared"
-import { pageTitle } from "@/lib/page-title"
+import { createFileRoute, redirect } from "@tanstack/react-router"
 
+// EXP-2256: the cloud is free (no plans, no checkout), so Plan & Billing is
+// gone; old desktop builds still link here, so the path lands on Storage
+// (the team's usage against its 500 MB plus any extra GB).
 export const Route = createFileRoute(`/t/$teamSlug/settings/billing`)({
-  head: () => ({
-    meta: [{ title: pageTitle(`Plan & Billing`, `Settings`) }],
-  }),
-  component: SettingsBilling,
+  beforeLoad: ({ params }) => {
+    throw redirect({
+      to: `/t/$teamSlug/settings/storage`,
+      params: { teamSlug: params.teamSlug },
+      replace: true,
+    })
+  },
 })
-
-function SettingsBilling() {
-  const { teamSlug } = Route.useParams()
-  const { team, permissions, config, resolved } =
-    useSettingsPage(teamSlug)
-
-  // Billing is cloud-only; self-hosted instances have no billing surface.
-  if (config && !config.isCloud) return null
-
-  return (
-    <SettingsSectionGuard
-      resolved={resolved && config !== null}
-      allowed={permissions.canManageTeam}
-    >
-      {team && config && (
-        <TeamBillingSection
-          teamId={team.id}
-          teamProductId={config.creemTeamProductId}
-          teamYearlyProductId={config.creemTeamYearlyProductId}
-        />
-      )}
-    </SettingsSectionGuard>
-  )
-}

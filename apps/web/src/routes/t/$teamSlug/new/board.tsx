@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
-import { BoardLimitUpgradeDialog, CreateBoardForm } from "@/components/create-board-dialog"
+import { CreateBoardForm } from "@/components/create-board-dialog"
 import { NewPageHeading } from "@/components/team/new-page-heading"
 import { PAGE_END_CLEARANCE } from "@/components/team/mobile-tab-bar"
 import { useSettingsPage } from "@/routes/t/$teamSlug/settings/-shared"
@@ -20,7 +20,6 @@ function NewBoardRoute() {
   const { teamSlug } = Route.useParams()
   const navigate = useNavigate()
   const { team, permissions, resolved } = useSettingsPage(teamSlug)
-  const [upgradeOpen, setUpgradeOpen] = useState(false)
   const refused = resolved && !permissions.isOwner
   useEffect(() => {
     if (refused) void navigate({ to: `/home`, replace: true })
@@ -40,9 +39,7 @@ function NewBoardRoute() {
             replace: true,
           })
         }}
-        onPlanLimit={() => setUpgradeOpen(true)}
       />
-      <BoardLimitUpgradeDialog open={upgradeOpen} onOpenChange={setUpgradeOpen} teamId={team.id} />
     </div>
   )
 }

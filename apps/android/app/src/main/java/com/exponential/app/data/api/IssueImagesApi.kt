@@ -345,13 +345,12 @@ class IssueImagesApi @Inject constructor(
         }
         val text = response.bodyAsText()
         if (!response.status.isSuccess()) {
-            // 412 = the server's storage cap. Its body carries billing copy
-            // ("Upgrade to upload more.") the app must not render (EXP-216) —
-            // log it for diagnostics, surface neutral copy. Other statuses keep
+            // 412 = the server's storage cap: log its body, surface the one
+            // sentence. Other statuses keep
             // the raw body: the retry badge showing WHY is the EXP-61 contract.
             if (response.status == HttpStatusCode.PreconditionFailed) {
                 Log.w("IssueImagesApi", "Storage-cap upload rejection: $text")
-                throw TrpcException("Team storage is full.", response.status)
+                throw TrpcException(STORAGE_FULL_MESSAGE, response.status)
             }
             throw TrpcException("Image upload failed: HTTP ${response.status.value}: $text", response.status)
         }

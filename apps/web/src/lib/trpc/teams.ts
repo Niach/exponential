@@ -29,7 +29,6 @@ import {
   getTeamMember,
 } from "@/lib/team-membership"
 import { assertCanCreateTeam, getInviteCapacity } from "@/lib/billing"
-import { assertTeamDeletableBilling } from "@/lib/billing/billing-handover"
 import { seedBuiltinSkills } from "@/lib/skills/builtin"
 
 /** EXP-1025: the team prompt's cap, in UTF-8 BYTES (what the agent's
@@ -109,7 +108,7 @@ export const teamsRouter = router({
   }),
 
   // Open to every user (EXP-188) — the creator becomes owner. The only gate
-  // is the invisible free-tier owned-team abuse cap (lib/billing.ts).
+  // is the invisible owned-team abuse cap (lib/billing.ts).
   create: authedProcedure
     .input(
       z.object({
@@ -159,10 +158,8 @@ export const teamsRouter = router({
       return result
     }),
 
-  // EXP-725: how many more invites the team can mint right now, for the
-  // onboarding invite step and the natives' members section (they REMOVE the
-  // control at zero, App Store 3.1.1). Any member may ask; `null` = unlimited.
-  // Pending invites count, so parallel senders converge (lib/billing.ts).
+  // EXP-725: how many more invites the team can mint. Always `null`
+  // (unlimited) since #EXP-2251; kept for native builds that still ask.
   inviteCapacity: authedProcedure
     .input(z.object({ teamId: z.string().uuid() }))
     .query(async ({ ctx, input }) => {
@@ -279,14 +276,6 @@ export const teamsRouter = router({
     .input(z.object({ teamId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       await assertTeamOwner(ctx.session.user.id, input.teamId)
-
-      // A paying team must be un-subscribed BEFORE it can be deleted
-      // (REV2-55): `creem_subscriptions.team_id` goes `set null` on delete,
-      // after which the remote Creem subscription would keep charging with
-      // nothing left to find it by (the paying-ghost bug). Cancelling is the
-      // owner's own call, not a side effect of a delete confirm — a
-      // cancellation already scheduled for period end passes the gate.
-      await assertTeamDeletableBilling(input.teamId)
 
       // Collected inside the tx BEFORE the cascade drops the attachment rows;
       // the cascade never touches S3, so without this the blobs orphan.

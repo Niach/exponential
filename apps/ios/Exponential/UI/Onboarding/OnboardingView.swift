@@ -12,8 +12,7 @@ import SwiftUI
 ///                owner, join → paste an invite link and exit the wizard,
 ///                via step 4 first when the joiner owns no machine, EXP-1169)
 ///   2 board    — name + optional repository with inline GitHub connect
-///   3 invite   — mint ONE invite link, or skip (`InviteLinkCreator`; the
-///                control is absent entirely at the seat cap — 3.1.1)
+///   3 invite   — mint ONE invite link, or skip (`InviteLinkCreator`)
 ///   4 devices  — where coding sessions run, or skip. LAST because acting on
 ///                it means leaving for another machine.
 ///   5 done     — drops into the app

@@ -207,9 +207,8 @@ pub fn boards_set_repository(
     )
 }
 
-/// `boards.delete` — mutation (owner-only; plan-cap/permission failures
-/// surface as `ApiError::Http` with the server message — the §4.9 "Upgrade on
-/// the web" notification is the UI's concern).
+/// `boards.delete` — mutation (owner-only; permission failures
+/// surface as `ApiError::Http` with the server message).
 pub fn boards_delete(trpc: &TrpcClient, board_id: &str) -> Result<OkTxOutput, ApiError> {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]

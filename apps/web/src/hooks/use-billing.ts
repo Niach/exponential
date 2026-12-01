@@ -3,15 +3,10 @@ import { trpc } from "@/lib/trpc-client"
 import { getRuntimeConfig } from "@/lib/runtime-config"
 import type { PlanTier } from "@/lib/billing"
 
-// Per-seat model. The only monetized axes are seats (team members),
-// attachment storage, and feedback-widget configs.
-export type BillingSubscription = {
-  productId: string
-  seats: number
-  periodEnd: string | null
-  cancelAtPeriodEnd: boolean
-}
-
+// EXP-2256: nothing is sold. `billing.teamPlan` is the team's limits and
+// usage: on the cloud `free` (500 MB storage plus any extra GB an admin granted, 25,000 app records, everything
+// else unlimited), `unlimited` on self-hosted and admin-comped teams. The
+// Storage page draws its meter from it.
 export type BillingPlan = {
   plan: PlanTier
   limits: {
@@ -26,10 +21,6 @@ export type BillingPlan = {
     widgetConfigs: number
     widgetSubmissionsLastHour: number
   }
-  // The team's active subscription, when it has one. Its presence
-  // switches the settings UI from "checkout" to "adjust seats / switch plan"
-  // (mutating the existing subscription — never a second checkout).
-  subscription: BillingSubscription | null
 }
 
 const UNLIMITED_PLAN: BillingPlan = {
@@ -46,7 +37,6 @@ const UNLIMITED_PLAN: BillingPlan = {
     widgetConfigs: 0,
     widgetSubmissionsLastHour: 0,
   },
-  subscription: null,
 }
 
 let isCloudCached: boolean | undefined
@@ -101,7 +91,6 @@ export function useBillingPlan(
           widgetSubmissionsPerHour: n(data.limits.widgetSubmissionsPerHour),
         },
         usage: data.usage,
-        subscription: data.subscription ?? null,
       }
       if (!cancelled) setPlan(result)
     })()

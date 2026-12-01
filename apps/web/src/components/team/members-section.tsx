@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import {
   leaveTeamPrompt,
   makeMemberPrompt,
@@ -27,7 +27,6 @@ import {
   Separator,
   UserAvatar,
 } from "@exp/ui"
-import { isPlanLimitError } from "@/lib/plan-limit-error"
 import type { User, TeamMember } from "@/db/schema"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
@@ -35,8 +34,6 @@ import { invalidateBillingCache } from "@/hooks/use-billing"
 import { useTeamById, useTeamInvites } from "@/hooks/use-team-data"
 import { displayUserName } from "@/lib/user-display"
 import { formatDate } from "@/lib/utils"
-import { getRuntimeConfig } from "@/lib/runtime-config"
-import { UpgradeDialog } from "@/components/upgrade-dialog"
 import { InviteLinkRow, InviteMemberForm } from "./invite-member-form"
 import {
   PLACEHOLDER_LABELS,
@@ -411,11 +408,6 @@ export function inviteExpiryLabel(expiresAt: Date | string): string {
 function InviteControls({ teamId }: { teamId: string }) {
   const [generating, setGenerating] = useState(false)
   const [inviteUrl, setInviteUrl] = useState<string | null>(null)
-  const [upgradeOpen, setUpgradeOpen] = useState(false)
-  const [productIds, setProductIds] = useState<{
-    team: string | null
-    teamYearly: string | null
-  }>({ team: null, teamYearly: null })
   const now = Date.now()
   // Pending = unaccepted AND unexpired (an expired placeholder invite is a
   // marker on the member row above, not a pending link). EXP-1076: an
@@ -425,33 +417,20 @@ function InviteControls({ teamId }: { teamId: string }) {
     (invite) => !invite.acceptedAt && new Date(invite.expiresAt).getTime() > now
   )
 
-  useEffect(() => {
-    void getRuntimeConfig().then((config) => {
-      setProductIds({
-        team: config.creemTeamProductId,
-        teamYearly: config.creemTeamYearlyProductId,
-      })
-    })
-  }, [])
-
   const handleGenerate = async () => {
     setGenerating(true)
 
     try {
       const { token } = await trpc.teamInvites.create.mutate(
         { teamId },
-        // The plan-limit (PRECONDITION_FAILED) case opens the upgrade dialog;
-        // the global mutation-error toast would be redundant noise on top of it.
+        // The failure toasts here; the global mutation-error toast would be
+        // redundant noise on top of it.
         SKIP_ERROR_TOAST
       )
 
       setInviteUrl(`${window.location.origin}/invite/${token}`)
     } catch (err) {
-      if (isPlanLimitError(err)) {
-        setUpgradeOpen(true)
-      } else {
-        failedAction(`create`, `the invite link`, err)
-      }
+      failedAction(`create`, `the invite link`, err)
     } finally {
       setGenerating(false)
     }
@@ -466,7 +445,7 @@ function InviteControls({ teamId }: { teamId: string }) {
       <div>
         <GlassSectionHeader label="Invite members" />
         {/* FEED-108: Send invite · Add without inviting (a placeholder member
-            with no link: assignable now, no mail, no seat). */}
+            with no link: assignable now, no mail). */}
         <InviteMemberForm teamId={teamId} allowAddWithoutInvite />
       </div>
 
@@ -530,16 +509,6 @@ function InviteControls({ teamId }: { teamId: string }) {
           </div>
         </div>
       )}
-
-      <UpgradeDialog
-        open={upgradeOpen}
-        onOpenChange={setUpgradeOpen}
-        title="Out of seats"
-        description="Everyone on your plan's seats is already in this team. Add seats to invite more teammates."
-        teamProductId={productIds.team}
-        teamYearlyProductId={productIds.teamYearly}
-        teamId={teamId}
-      />
     </div>
   )
 }

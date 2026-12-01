@@ -20,19 +20,8 @@ vi.mock(`@/hooks/use-create-board`, () => ({
   useCreateBoard: () => ({ createBoard: mockState.createBoard }),
 }))
 
-vi.mock(`@/lib/runtime-config`, () => ({
-  getRuntimeConfig: async () => ({
-    creemTeamProductId: null,
-    creemTeamYearlyProductId: null,
-  }),
-}))
-
 vi.mock(`@/components/board-repo-field`, () => ({
   BoardRepoField: () => <div data-testid="repo-field" />,
-}))
-
-vi.mock(`@/components/upgrade-dialog`, () => ({
-  UpgradeDialog: () => null,
 }))
 
 const team = {
@@ -170,19 +159,9 @@ describe(`CreateBoardForm (page)`, () => {
     mockState.createBoard.mockResolvedValue({ ok: true, slug: `backend-api`, txId: 7 })
     const onCreated = vi.fn()
     globalThis.ResizeObserver ??= ResizeObserverStub as never
-    render(<CreateBoardForm team={team} layout="page" onCreated={onCreated} onPlanLimit={vi.fn()} />)
+    render(<CreateBoardForm team={team} layout="page" onCreated={onCreated} />)
     fireEvent.change(screen.getByLabelText(`Name`), { target: { value: `Backend API` } })
     fireEvent.click(screen.getByRole(`button`, { name: `Create board` }))
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ slug: `backend-api`, txId: 7 }))
-  })
-
-  it(`a plan-limit refusal goes to onPlanLimit`, async () => {
-    mockState.createBoard.mockResolvedValue({ ok: false, error: { kind: `planLimit`, message: `limit` } })
-    const onPlanLimit = vi.fn()
-    globalThis.ResizeObserver ??= ResizeObserverStub as never
-    render(<CreateBoardForm team={team} layout="page" onCreated={vi.fn()} onPlanLimit={onPlanLimit} />)
-    fireEvent.change(screen.getByLabelText(`Name`), { target: { value: `Backend API` } })
-    fireEvent.click(screen.getByRole(`button`, { name: `Create board` }))
-    await waitFor(() => expect(onPlanLimit).toHaveBeenCalledTimes(1))
   })
 })

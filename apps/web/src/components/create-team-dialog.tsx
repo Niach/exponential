@@ -55,7 +55,7 @@ export function CreateTeamDialog({
       }
     } catch (e) {
       // Open to every user (EXP-188) — the only expected failure besides
-      // transport errors is the free-tier owned-team cap.
+      // transport errors is the owned-team cap (10 per user).
       if (isPlanLimitError(e)) {
         setLimitError(e instanceof Error ? e.message : `Plan limit reached`)
       } else {

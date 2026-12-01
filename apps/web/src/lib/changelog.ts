@@ -25,6 +25,17 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-01-free-for-everyone`,
+    date: `2026-12-01`,
+    title: `Exponential is free, with 500 MB per team`,
+    summary: `There is no paid plan any more: every team on the cloud gets unlimited members and widgets, 25,000 app records and 500 MB of storage.`,
+    body: `- **No seats**: invite as many people as you like. The Team plan and its seat billing are gone.
+- **500 MB per team**: attachments, session results, hosted repositories and CI logs share it. Settings → Storage shows the use and lets owners delete files.
+- **Over 500 MB**: nothing is deleted. Everything stays readable; new uploads wait until the team is under its budget again.
+- **More storage**: coming soon.
+- **Self-hosted**: unchanged, free and without limits.`,
+  },
+  {
     id: `2026-12-01-drop-files-into-composers`,
     date: `2026-12-01`,
     title: `Drop files into any composer`,
