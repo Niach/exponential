@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-code-mode-built-ins",
+    date: "2026-12-01",
+    title: "Agents' scripts run commands and edit files",
+    summary: "Code mode scripts in Claude and Codex sessions can now run shell commands and read, edit and search files in the session's worktree, not only call tools.",
+    body: r#"- **Shell and files in one script**: an agent can batch shell commands, reads, edits, writes and searches in one script instead of one call each.
+- **Same limits**: everything stays inside the session's worktree, with the session's own permissions, sandbox and time limits.
+- **In the script card**: commands and file edits show as their own rows, like Ran command or Edited file."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_410: ChangelogEntry = ChangelogEntry {
     id: "2026-12-01-issue-refs-every-team",
     date: "2026-12-01",
     title: "Type # to find issues of all your teams",

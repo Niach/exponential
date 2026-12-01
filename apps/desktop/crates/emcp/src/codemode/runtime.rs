@@ -75,6 +75,12 @@ use crate::codemode::worker::{self, WorkerCommand};
 /// transport-level refusal as text.
 pub trait CallHost: Send + Sync {
     fn call(&self, server: &str, tool: &str, args: Value) -> Result<Value, String>;
+
+    /// #EXP-2285: [`Self::call`] for a script whose deadline is `deadline`
+    /// (a local `sh` is killed there); the default ignores it.
+    fn call_by(&self, server: &str, tool: &str, args: Value, _deadline: Instant) -> Result<Value, String> {
+        self.call(server, tool, args)
+    }
 }
 
 /// The ceilings one script runs under (serialized to the worker as is).
@@ -152,6 +158,9 @@ pub struct CallStats {
     /// The first [`LOG_CAP`] calls in the order the script MADE them;
     /// `count` keeps counting past the cap.
     pub log: Vec<CallRecord>,
+    /// #EXP-2285: the worktree files the script's `local.write`/`edit`
+    /// calls changed, first change first (the agent re-reads them).
+    pub changed: Vec<String>,
 }
 
 /// EXP-1279: the most calls one script's log keeps (`script-card.json`
@@ -517,7 +526,9 @@ impl Dispatcher {
 impl EngineIo for Dispatcher {
     fn call(&self, request: CallRequest) -> Result<(), String> {
         let CallRequest { id, server, tool, args, raw, order } = request;
-        let subject = call_subject(&tool, &args, &order);
+        let local = server == crate::codemode::local::LOCAL_SERVER;
+        let subject = if local { crate::codemode::local::subject(&tool, &args) } else { call_subject(&tool, &args, &order) };
+        let changes_files = local && crate::codemode::local::changes_files(&tool);
         // NEW-4: the log names an Exponential noun call by its display row
         // (`exponential_issues` + `{op: "get"}` → `exponential_issues_get`),
         // the name the script card labels.
@@ -538,12 +549,16 @@ impl EngineIo for Dispatcher {
             let started = Instant::now();
             let (out, ran) = match ended(&cancelled, deadline) {
                 Some(_) => (Err("the script's deadline passed before the call started".to_string()), false),
-                None => (host.call(&server, &tool, args).and_then(|result| shape(result, raw)), true),
+                None => (host.call_by(&server, &tool, args, deadline).and_then(|result| shape(result, raw)), true),
             };
             {
                 let mut stats = stats.lock().unwrap();
                 if out.is_err() {
                     stats.failed += 1;
+                }
+                let changed = out.as_ref().ok().filter(|_| changes_files).and_then(|answer| answer.get("path")).and_then(Value::as_str);
+                if let Some(path) = changed.filter(|path| !stats.changed.iter().any(|seen| seen == path)) {
+                    stats.changed.push(path.to_string());
                 }
                 if let Some(record) = logged.and_then(|index| stats.log.get_mut(index)) {
                     record.ok = out.is_ok();

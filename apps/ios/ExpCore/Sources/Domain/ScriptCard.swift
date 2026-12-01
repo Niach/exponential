@@ -163,6 +163,26 @@ public enum ScriptCards {
         public static let moreCalls = "more calls"
     }
 
+    /// #EXP-2285: fixture `localServer`: a script's built-ins log as
+    /// `local.<tool>`.
+    public static let localServer = "local"
+    /// Fixture `localLabels`.
+    public static let localLabels: [String: String] = [
+        "sh": "Ran command",
+        "read": "Read file",
+        "write": "Wrote file",
+        "edit": "Edited file",
+        "glob": "Listed files",
+        "grep": "Searched code",
+    ]
+
+    /// A built-in's label (`local.edit` → `Edited file`), or nil.
+    public static func localLabel(tool: String) -> String? {
+        let prefix = "\(localServer)."
+        guard tool.hasPrefix(prefix) else { return nil }
+        return localLabels[String(tool.dropFirst(prefix.count))]
+    }
+
     /// Fixture `testIds`.
     public enum TestIds {
         public static let card = "script-card"
@@ -236,7 +256,7 @@ public enum ScriptCards {
             return ScriptCardGroup(
                 tool: tool,
                 exponential: display != nil,
-                label: display?.done ?? tool,
+                label: display?.done ?? localLabel(tool: tool) ?? tool,
                 subject: subject,
                 more: subject != nil && members.count > 1 ? "+\(members.count - 1)" : nil,
                 count: failed == 0 && members.count > 1 ? "×\(members.count)" : nil,

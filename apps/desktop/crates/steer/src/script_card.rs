@@ -30,6 +30,26 @@ pub mod copy {
     pub const MORE_CALLS: &str = "more calls";
 }
 
+/// #EXP-2285: the fixture's `localServer`: a script's built-ins log as
+/// `local.<tool>`.
+pub const LOCAL_SERVER: &str = "local";
+
+/// The fixture's `localLabels`.
+pub const LOCAL_LABELS: &[(&str, &str)] = &[
+    ("sh", "Ran command"),
+    ("read", "Read file"),
+    ("write", "Wrote file"),
+    ("edit", "Edited file"),
+    ("glob", "Listed files"),
+    ("grep", "Searched code"),
+];
+
+/// A built-in's label (`local.edit` → `Edited file`), or `None`.
+pub fn local_label(tool: &str) -> Option<&'static str> {
+    let name = tool.strip_prefix(LOCAL_SERVER)?.strip_prefix('.')?;
+    LOCAL_LABELS.iter().find(|(key, _)| *key == name).map(|(_, label)| *label)
+}
+
 /// Whether a tool NAME is a code-mode script (`mcp__codemode__exec`).
 pub fn is_script_tool(name: &str) -> bool {
     name.trim().ends_with(SCRIPT_TOOL_NAME_SUFFIX)
@@ -145,7 +165,7 @@ pub fn script_card(input: &ScriptCardInput) -> ScriptCard {
                 exponential: index.is_some(),
                 label: match index {
                     Some(index) => domain::contract::EXP_TOOL_DONE[index].to_string(),
-                    None => tool.to_string(),
+                    None => local_label(tool).unwrap_or(tool).to_string(),
                 },
                 more: (subject.is_some() && members.len() > 1)
                     .then(|| format!("+{}", members.len() - 1)),
@@ -178,6 +198,8 @@ mod tests {
     struct Fixture {
         copy: serde_json::Value,
         tool_name_suffix: String,
+        local_server: String,
+        local_labels: serde_json::Value,
         cases: Vec<Case>,
         durations: Vec<DurationCase>,
     }
@@ -228,6 +250,11 @@ mod tests {
             ("moreCalls", copy::MORE_CALLS),
         ] {
             assert_eq!(fixture.copy[key], value, "copy.{key}");
+        }
+        assert_eq!(fixture.local_server, LOCAL_SERVER);
+        assert_eq!(fixture.local_labels.as_object().unwrap().len(), LOCAL_LABELS.len());
+        for (key, label) in LOCAL_LABELS {
+            assert_eq!(fixture.local_labels[*key], *label, "localLabels.{key}");
         }
         assert!(is_script_tool("mcp__codemode__exec"));
         assert!(!is_script_tool("mcp__codemode__describe"));

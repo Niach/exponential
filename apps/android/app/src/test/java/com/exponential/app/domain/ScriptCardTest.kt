@@ -92,6 +92,10 @@ class ScriptCardTest {
         assertEquals(ids.str("group"), ScriptCardSpec.TEST_ID_GROUP)
         assertEquals(ids.str("source"), ScriptCardSpec.TEST_ID_SOURCE)
         assertTrue(ScriptCardSpec.TOOL_KIND in DomainContract.toolKindValues)
+        assertEquals(fixture.str("localServer"), ScriptCardSpec.LOCAL_SERVER)
+        val labels = fixture.getValue("localLabels").jsonObject
+        assertEquals(labels.keys, ScriptCardSpec.LOCAL_LABELS.keys)
+        for ((key, label) in ScriptCardSpec.LOCAL_LABELS) assertEquals(labels.str(key), label)
     }
 
     @Test

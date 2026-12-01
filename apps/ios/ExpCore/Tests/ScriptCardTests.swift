@@ -96,6 +96,8 @@ final class ScriptCardTests: XCTestCase {
             "source": ScriptCards.TestIds.source,
         ])
         XCTAssertTrue(DomainContract.toolKindValues.contains(ScriptCards.toolKind))
+        XCTAssertEqual(fixture["localServer"] as? String, ScriptCards.localServer)
+        XCTAssertEqual(try XCTUnwrap(fixture["localLabels"] as? [String: String]), ScriptCards.localLabels)
     }
 
     /// Wire §1b: the kind, else the claude or codex name.
