@@ -1135,8 +1135,8 @@ private suspend fun uploadAppFile(
     val text = response.bodyAsText()
     val answer = runCatching { JsonValue.parse(text) }.getOrNull()
     if (!response.status.isSuccess()) {
-        // 412 = the storage cap: its body carries billing copy (EXP-216).
-        if (response.status == HttpStatusCode.PreconditionFailed) error("Team storage is full.")
+        // 412 = the storage cap: the one sentence.
+        if (response.status == HttpStatusCode.PreconditionFailed) error(com.exponential.app.data.api.STORAGE_FULL_MESSAGE)
         error(answer?.get("error")?.string ?: answer?.get("message")?.string ?: "HTTP ${response.status.value}")
     }
     return answer?.get("url")?.string ?: error("The upload answered no url")

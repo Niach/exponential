@@ -6,9 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,7 +32,6 @@ import com.exponential.app.ui.components.ColorPicker
 import com.exponential.app.ui.components.GlassSubmitButton
 import com.exponential.app.ui.components.IconPicker
 import com.exponential.app.ui.components.TextFieldRow
-import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.parseColor
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassGroup
@@ -194,16 +191,6 @@ fun CreateBoardForm(
 
         // A taken name or prefix: invalid input, under the fields.
         FieldError(state.fieldError)
-        state.limitError?.let { message ->
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(ExpIcons.uiInfo, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(message, style = MaterialTheme.typography.bodySmall, color = secondary)
-            }
-        }
-
         if (showSubmit) {
             GlassSubmitButton(
                 label = if (state.submitting) "Creating…" else submitLabel,

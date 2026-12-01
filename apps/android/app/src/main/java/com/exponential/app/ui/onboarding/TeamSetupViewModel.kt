@@ -58,7 +58,7 @@ class TeamSetupViewModel @Inject constructor(
     data class UiState(
         // ONE in-flight flag: both submits are disabled while either runs.
         val busy: Boolean = false,
-        // FEED-79: what stays under its field (the plan cap, a refused invite
+        // FEED-79: what stays under its field (the team cap, a refused invite
         // link); any other failure is [failure], an error toast.
         val createError: String? = null,
         val joinError: String? = null,

@@ -40,11 +40,6 @@ import kotlinx.coroutines.delay
  *
  *     val vm = hiltViewModel<InviteLinkViewModel>(key = "invite-link:$teamId")
  *     LaunchedEffect(teamId) { vm.bind(teamId) }
- *
- * At the seat cap the whole card is GONE — see [InviteLinkState.hidden]. It
- * must not degrade into a disabled button or an explanatory line: store
- * billing policy (EXP-216) forbids pointing at an outside purchase, and the
- * neutral plan-limit sentence is still an explanation of a paywall.
  */
 @Composable
 fun InviteLinkCard(
@@ -56,8 +51,6 @@ fun InviteLinkCard(
      *  Generate is the small outline button with the link glyph. */
     bare: Boolean = false,
 ) {
-    if (state.hidden) return
-
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
@@ -141,8 +134,7 @@ fun InviteLinkCard(teamId: String, modifier: Modifier = Modifier, bare: Boolean 
     val viewModel = hiltViewModel<InviteLinkViewModel>(key = "invite-link:$teamId")
     LaunchedEffect(teamId) { viewModel.bind(teamId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // Only NON-plan failures ever arrive (the ViewModel swallows the cap by
-    // hiding the card): an error toast (FEED-79).
+    // A refused create: an error toast (FEED-79).
     FailedActionToast(state.failure, onShown = viewModel::clearFailure)
     InviteLinkCard(
         state = state,
