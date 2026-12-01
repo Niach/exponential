@@ -64,7 +64,8 @@ enum AppRoute: Hashable {
     case issueDraft(
         accountId: String,
         draftId: String,
-        boardId: String,
+        /// #EXP-2267: nil = no default board: the page asks ("Choose board").
+        boardId: String?,
         statusId: String? = nil,
         parentId: String? = nil,
         chatId: String? = nil
@@ -1123,10 +1124,10 @@ struct MainNavigator: View {
     /// New issue's board: the board on screen, else THE ScopePicker default
     /// (scope-picker.json `resolveScopeDefault`, surface `issue`: the issue
     /// recents, the viewer's most active team, the only team); the draft
-    /// page's scope pill moves it. A draft needs a board to exist, so with no
-    /// default at all it opens on the first board, its pill showing it;
-    /// nil = the viewer has no board.
-    private var composeTarget: (accountId: String, boardId: String)? {
+    /// page's scope pill moves it. #EXP-2267: no default at all = boardId
+    /// nil, the page opens on "Choose board" with Create disabled (never the
+    /// first board); nil = the viewer has no board.
+    private var composeTarget: (accountId: String, boardId: String?)? {
         guard let accountId = deps.auth.activeAccountId else { return nil }
         if case let .board(boardAccount, id)? = path.last { return (boardAccount, id) }
         if isSplit, case let .board(id) = sidebar { return (accountId, id) }
@@ -1139,10 +1140,8 @@ struct MainNavigator: View {
             try ScopeWorld.activity(db, userId: userId)
         }) ?? [:]
         let world = ScopeWorld.world(teams: teamState.teams, boards: boards, activity: activity)
-        if let boardId = ScopePicker.resolveDefault(world: world, mode: .teamBoard, recents: recents).boardId {
-            return (accountId, boardId)
-        }
-        return teamState.firstBoard.map { (accountId, $0.id) }
+        guard teamState.firstBoard != nil else { return nil }
+        return (accountId, ScopePicker.resolveDefault(world: world, mode: .teamBoard, recents: recents).boardId)
     }
 
     /// EXP-1212: every navigator-level path change runs through here. A New
@@ -1818,13 +1817,14 @@ extension MainNavigator {
         case let .board(boardId):
             launch(.board(accountId: accountId, id: boardId))
         case .myIssues:
-            // The last board's own chip.
-            guard let board = composeTarget else {
+            // The last board's own chip (no default: the first board's).
+            guard let target = composeTarget,
+                  let boardId = target.boardId ?? teamState.firstBoard?.id else {
                 landOnRoot(of: .chats)
                 return
             }
             bus.pendingMyIssues = true
-            launch(.board(accountId: board.accountId, id: board.boardId))
+            launch(.board(accountId: target.accountId, id: boardId))
         case .needsYou:
             launch(.needsYou(accountId: accountId))
         case let .needsYouRow(rootId, messageId, opens):

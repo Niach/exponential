@@ -26,7 +26,7 @@ struct IssueDraftPageView: View {
 
     init(
         draftId: String,
-        boardId: String,
+        boardId: String?,
         statusId: String? = nil,
         parentId: String? = nil,
         chatId: String? = nil,
@@ -219,8 +219,9 @@ struct IssueDraftPageView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            // #EXP-2263: the submit names the board ("Create FEED issue").
-            Button(vm.board.map { ShareTargets.IssuePage.submit(prefix: $0.prefix) } ?? IssueDraftPage.create) {
+            // #EXP-2263: the submit names the board ("Create FEED issue");
+            // #EXP-2267: no board yet = "Choose board", disabled (the share page's).
+            Button(vm.board.map { ShareTargets.IssuePage.submit(prefix: $0.prefix) } ?? ScopePicker.Copy.chooseBoard) {
                 Task {
                     UIApplication.endEditing()
                     if let id = await vm.create() { onCreated(id) }
@@ -274,7 +275,8 @@ struct IssueDraftPageView: View {
     /// default answer; disabled, it hands Return to Save draft.
     private var leaveActions: [GlassAlertAction] {
         let choices = vm.leaveChoices
-        let createEnabled = IssueDraftPage.leaveCreateEnabled(title: vm.title, creating: vm.creating)
+        // #EXP-2267: an unboarded draft has nowhere to file it yet.
+        let createEnabled = IssueDraftPage.leaveCreateEnabled(title: vm.title, creating: vm.creating) && vm.boardId != nil
         let defaultChoice = IssueDraftPage.leaveDefault(
             canKeep: choices.contains(.keep),
             createEnabled: createEnabled
@@ -484,7 +486,8 @@ struct IssueDraftPageView: View {
                     vm.boards.compactMap { board in board.color.map { (board.id, $0) } },
                     uniquingKeysWith: { first, _ in first }
                 ),
-                disabled: vm.creating || vm.boards.count < 2
+                // #EXP-2267: an unboarded draft always offers its pick.
+                disabled: vm.creating || (vm.board != nil && vm.boards.count < 2)
             ) { picked in
                 if let boardId = picked.boardId { vm.setBoard(boardId) }
             }
