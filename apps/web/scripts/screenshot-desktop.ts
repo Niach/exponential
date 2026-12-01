@@ -98,6 +98,9 @@ const CAPS = [
   // EXP-1583: the composer "+" menu's Computer use row (contract
   // `computerUseCap`).
   `computer-use-run`,
+  // #EXP-2248: it runs the model commands (device-models.json `cap`), so the
+  // device settings' Models section offers its actions.
+  `models`,
 ]
 
 const RECONNECT_MS = 2_000

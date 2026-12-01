@@ -329,6 +329,12 @@ data class SteerDevice(
      * up (the section shows `RunnerSettings.DEFAULTS`).
      */
     @kotlinx.serialization.Transient val runner: com.exponential.app.domain.RunnerSettings.Settings? = null,
+    /**
+     * #EXP-2248: the synced local models report (`devices.models`). Only the
+     * DeviceEntity → SteerDevice mapping stamps it. Null = never reported
+     * (no Models section).
+     */
+    @kotlinx.serialization.Transient val models: com.exponential.app.domain.DeviceModels.Report? = null,
 ) {
     /** A headless `exponential` daemon rather than the desktop IDE. */
     val isServer: Boolean get() = kind == KIND_SERVER
