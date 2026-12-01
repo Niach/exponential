@@ -1,4 +1,5 @@
 import ExpCore
+import ExpUI
 import Foundation
 import GRDB
 import UIKit
@@ -97,10 +98,6 @@ final class TeamSetupModel {
         self.sourceTeamId = sourceTeamId
         self.inviteToken = inviteToken
         if let team { board.onNameChange(team.name) }
-    }
-
-    deinit {
-        devicesTask?.cancel()
     }
 
     // MARK: - Navigation

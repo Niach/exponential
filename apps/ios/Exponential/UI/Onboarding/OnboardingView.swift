@@ -1,5 +1,6 @@
 import ExpCore
 import ExpUI
+import GRDB
 import SwiftUI
 
 /// First-run wizard (EXP-8 + EXP-188 + EXP-725), since #EXP-2277 THE team

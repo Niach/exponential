@@ -207,11 +207,12 @@ private struct TeamSetupRow<Trailing: View>: View {
                         .font(.expCaption)
                         .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                         .lineLimit(1)
-                        .truncationMode(.middle)
                 }
             }
+            .layoutPriority(1)
             Spacer(minLength: 8)
             trailing()
+                .fixedSize()
         }
         .padding(.vertical, 8)
         .frame(minHeight: 44)
@@ -290,12 +291,23 @@ struct TeamSetupTeamStep: View {
                 onRemove: { model.teamImage = nil }
             )
             if model.offersCopyFrom, let source = model.sourceTeamName {
-                GlassToggleRow(
-                    TeamSetup.Copy.fill(TeamSetup.Copy.Team.copyFrom, team: source),
-                    description: TeamSetup.Copy.Team.copyFromHint,
-                    isOn: $model.copyFrom
-                )
-                .accessibilityIdentifier("team-setup-copy-from")
+                // The catalog Switch row; the label wraps (it names the team).
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(TeamSetup.Copy.fill(TeamSetup.Copy.Team.copyFrom, team: source))
+                            .font(.expSubheadline.weight(.medium))
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(TeamSetup.Copy.Team.copyFromHint)
+                            .font(.expCaption)
+                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    GlassToggleRow(nil, isOn: $model.copyFrom)
+                        .accessibilityLabel(TeamSetup.Copy.fill(TeamSetup.Copy.Team.copyFrom, team: source))
+                        .accessibilityIdentifier("team-setup-copy-from")
+                }
             }
         }
         .task { await model.loadCopyFrom() }
