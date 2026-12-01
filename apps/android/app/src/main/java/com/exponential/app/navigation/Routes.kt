@@ -15,6 +15,12 @@ import com.exponential.app.domain.NeedsYou
 object Routes {
     const val CHATS = MainTabs.CHATS
 
+    /** #EXP-2277 (team-setup.json): the full-screen New team / Join a team
+     *  flow; [from] = the team the person came from (copy-from). */
+    const val TEAM_SETUP = "team-setup"
+    fun teamSetup(entry: com.exponential.app.domain.TeamSetup.Entry, from: String? = null): String =
+        "$TEAM_SETUP/${entry.wire}" + (from?.let { "?from=$it" } ?: "")
+
     /** #EXP-1388: the Chats tab's Archived page (pushed from its entry row). */
     const val CHATS_ARCHIVED = "chats-archived"
 

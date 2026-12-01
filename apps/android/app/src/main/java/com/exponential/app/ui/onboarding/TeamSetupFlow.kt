@@ -1,0 +1,912 @@
+package com.exponential.app.ui.onboarding
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.exponential.app.data.ARG_TEAM
+import com.exponential.app.data.api.SetupPerson
+import com.exponential.app.data.api.SteerDevice
+import com.exponential.app.domain.DeviceSandbox
+import com.exponential.app.ui.gettingstarted.GettingStarted
+import com.exponential.app.domain.TeamImage
+import com.exponential.app.domain.TeamSetup
+import com.exponential.app.domain.TeamSetup.Copy
+import com.exponential.app.ui.apps.ArgsStore
+import com.exponential.app.ui.components.BoardRepoField
+import com.exponential.app.ui.components.ColorPicker
+import com.exponential.app.ui.components.DeviceSandboxBadge
+import com.exponential.app.ui.components.DeviceSetup
+import com.exponential.app.ui.components.ExpCheckbox
+import com.exponential.app.ui.components.ExponentialMark
+import com.exponential.app.ui.components.FailedActionToast
+import com.exponential.app.ui.components.FieldError
+import com.exponential.app.ui.components.GlassPill
+import com.exponential.app.ui.components.GlassSubmitButton
+import com.exponential.app.ui.components.GlassSwitch
+import com.exponential.app.ui.components.GlassTextField
+import com.exponential.app.ui.components.IconPicker
+import com.exponential.app.ui.components.MemberAvatar
+import com.exponential.app.ui.components.PageHeaderCircle
+import com.exponential.app.ui.components.PillSize
+import com.exponential.app.ui.components.SectionHeader
+import com.exponential.app.ui.components.SkeletonRows
+import com.exponential.app.ui.components.SubmitSize
+import com.exponential.app.ui.components.TeamAvatar
+import com.exponential.app.ui.components.TeamImageRow
+import com.exponential.app.ui.components.TextFieldRow
+import com.exponential.app.ui.components.deviceIcon
+import com.exponential.app.ui.gettingstarted.GettingStartedViewModel
+import com.exponential.app.ui.gettingstarted.stepIcon
+import com.exponential.app.ui.icons.ExpIcons
+import com.exponential.app.ui.parseColor
+import com.exponential.app.ui.theme.DesignTokens
+import com.exponential.app.ui.theme.ExpMono
+import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.LocalReduceMotion
+import com.exponential.app.ui.theme.Motion
+import com.exponential.app.ui.theme.TextEmphasis
+import com.exponential.app.ui.theme.glassCard
+import com.exponential.app.ui.theme.glassRow
+
+/**
+ * #EXP-2277 (team-setup.json): THE team setup flow ×4 (iOS `TeamSetupFlow`),
+ * evolving the EXP-725 wizard. ONE full-screen frame for the first sign-up
+ * ([OnboardingScreen]), a NEW TEAM (Teams `+`, the zero-team empty state)
+ * and JOINING (an invite link): `Step n of N · Label` (the collapsed
+ * Stepper), the step's card, the Back / Skip for now / primary row, the
+ * signed-in footer. newTeam adds the Close: before the team exists it
+ * returns ([onClose]), after it opens the new team ([onFinish]).
+ */
+@Composable
+fun TeamSetupFlow(
+    accountId: String,
+    start: TeamSetupStart,
+    onFinish: (teamId: String?) -> Unit,
+    modifier: Modifier = Modifier,
+    /** newTeam's Close before the team exists (null = no Close). */
+    onClose: (() -> Unit)? = null,
+    userEmail: String? = null,
+    model: TeamSetupViewModel = hiltViewModel(key = "team-setup:$accountId:${start.entry.wire}:${start.inviteToken}"),
+) {
+    LaunchedEffect(accountId, start) { model.start(accountId, start) }
+    FailedActionToast(model.failure, onShown = model::clearFailure)
+    val reduceMotion = LocalReduceMotion.current
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .imePadding()
+            .testTag(TeamSetup.TestIds.FRAME),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = TeamSetup.MAX_WIDTH.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(TeamSetup.PHONE_PADDING.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            val finish = { model.finish { onFinish(model.teamId) } }
+            TopRow(model, onClose = onClose?.let { close -> { if (model.teamId == null) close() else finish() } })
+            AnimatedContent(
+                targetState = model.step,
+                transitionSpec = {
+                    val forward = model.steps.indexOf(targetState) >= model.steps.indexOf(initialState)
+                    val direction = if (forward) {
+                        AnimatedContentTransitionScope.SlideDirection.Start
+                    } else {
+                        AnimatedContentTransitionScope.SlideDirection.End
+                    }
+                    val spec = Motion.standard<IntOffset>(reduceMotion)
+                    slideIntoContainer(direction, spec).plus(fadeIn(Motion.standard(reduceMotion)))
+                        .togetherWith(slideOutOfContainer(direction, spec).plus(fadeOut(Motion.standard(reduceMotion))))
+                },
+                label = "team-setup-step",
+            ) { step ->
+                when (step) {
+                    TeamSetup.Step.Welcome -> WelcomeStep(model)
+                    TeamSetup.Step.Team -> TeamStep(model)
+                    TeamSetup.Step.Board -> BoardStep(model)
+                    TeamSetup.Step.People -> PeopleStep(model)
+                    TeamSetup.Step.Devices -> DevicesStep(model)
+                    TeamSetup.Step.Done -> DoneStep(model, onOpen = finish)
+                    TeamSetup.Step.Join -> JoinStep(model)
+                }
+            }
+            if (model.step != TeamSetup.Step.Welcome && model.step != TeamSetup.Step.Done) NavRow(model)
+            SignedInFooter(email = userEmail, onSignOut = model::signOut)
+        }
+    }
+}
+
+// ── Chrome ──
+
+@Composable
+private fun TopRow(model: TeamSetupViewModel, onClose: (() -> Unit)?) {
+    val progress = model.progress
+    if (progress == null && onClose == null) return
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (progress != null) {
+            Text(
+                progress,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag(TeamSetup.TestIds.STEPPER),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        if (onClose != null) {
+            PageHeaderCircle(ExpIcons.uiClose, Copy.CLOSE, onClick = onClose, modifier = Modifier.testTag(TeamSetup.TestIds.CLOSE))
+        }
+    }
+}
+
+/** Back (ghost, leading), Skip for now (ghost), the primary. */
+@Composable
+private fun NavRow(model: TeamSetupViewModel) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        if (model.canGoBack) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(GlassTokens.ButtonShape)
+                    .clickable(enabled = !model.busy, onClick = model::back)
+                    .padding(vertical = 10.dp, horizontal = 4.dp)
+                    .testTag(TeamSetup.TestIds.BACK),
+            ) {
+                Icon(ExpIcons.uiBack, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(Copy.BACK, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = ink)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        if (TeamSetup.isSkippable(model.step)) {
+            Text(
+                Copy.SKIP,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = ink,
+                modifier = Modifier
+                    .clip(GlassTokens.ButtonShape)
+                    .clickable(enabled = !model.busy, onClick = model::skip)
+                    .padding(vertical = 10.dp, horizontal = 12.dp)
+                    .testTag(TeamSetup.TestIds.SKIP),
+            )
+        }
+        if (model.step != TeamSetup.Step.Join || !(model.inviteExpired || model.inviteUsed)) {
+            GlassSubmitButton(
+                label = model.primaryLabel,
+                onClick = model::primary,
+                enabled = model.primaryEnabled,
+                loading = model.busy,
+                size = SubmitSize.Compact,
+                modifier = Modifier.testTag(TeamSetup.TestIds.ADVANCE),
+            )
+        }
+    }
+}
+
+/** A step's card: the title (left, semibold) over its content. */
+@Composable
+private fun SetupCard(title: String, testTag: String = "", content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassCard()
+            .padding(16.dp)
+            .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag)),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 18.sp),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        content()
+    }
+}
+
+@Composable
+private fun FieldLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+}
+
+@Composable
+private fun Muted(text: String, modifier: Modifier = Modifier, lines: Int = 1) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+        maxLines = lines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun Hairline() = HorizontalDivider(thickness = GlassTokens.Hairline, color = GlassTokens.StrokeRow)
+
+/** One list row: glyph (or [leading]), title, muted subtitle, trailing. */
+@Composable
+private fun SetupRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    subtitle: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    trailing: @Composable () -> Unit = {},
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        when {
+            leading != null -> leading()
+            icon != null -> Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            subtitle?.let { Muted(it) }
+        }
+        trailing()
+    }
+}
+
+@Composable
+private fun Chevron() = Icon(
+    ExpIcons.uiChevronRight,
+    contentDescription = null,
+    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+    modifier = Modifier.size(14.dp),
+)
+
+// ── Welcome ──
+
+@Composable
+private fun WelcomeStep(model: TeamSetupViewModel) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        ExponentialMark(size = 48.dp)
+        Text(
+            Copy.Welcome.TITLE,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        Column(Modifier.fillMaxWidth()) {
+            SetupRow(
+                Copy.Welcome.CREATE,
+                icon = ExpIcons.uiAdd,
+                subtitle = Copy.Welcome.CREATE_HINT,
+                onClick = model::chooseCreate,
+                modifier = Modifier.testTag("team-setup-create"),
+            ) { Chevron() }
+            Hairline()
+            SetupRow(
+                Copy.Welcome.JOIN,
+                icon = ExpIcons.uiLink,
+                subtitle = Copy.Welcome.JOIN_HINT,
+                onClick = model::chooseJoin,
+                modifier = Modifier.testTag("team-setup-join"),
+            ) { Chevron() }
+        }
+    }
+}
+
+// ── Team ──
+
+@Composable
+private fun TeamStep(model: TeamSetupViewModel) {
+    val pick: (Uri?) -> Unit = { uri -> if (uri != null) model.teamImage = uri }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), pick)
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), pick)
+    SetupCard(
+        title = if (model.entry == TeamSetup.Entry.NewTeam) Copy.Team.NEW_TITLE else Copy.Team.TITLE,
+        testTag = "onboarding-team-step",
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FieldLabel(Copy.Team.NAME)
+            GlassTextField(
+                value = model.teamName,
+                onValueChange = { model.teamName = it },
+                singleLine = true,
+                placeholder = Copy.Team.NAME_PLACEHOLDER,
+                enabled = !model.busy,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                modifier = Modifier.fillMaxWidth().testTag("team-setup-name"),
+            )
+            FieldError(model.teamError)
+            Muted(model.slugPreview)
+        }
+        TeamImageRow(
+            iconUrl = null,
+            preview = model.teamImage,
+            markSize = TeamSetup.MARK_SIZE.dp,
+            inset = 0.dp,
+            enabled = !model.busy,
+            onPickPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onPickFile = { filePicker.launch(TeamImage.Upload.ACCEPT.toTypedArray()) },
+            onRemove = { model.teamImage = null },
+        )
+        val source = model.sourceTeamName
+        if (model.offersCopyFrom && source != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    FieldLabel(Copy.team(Copy.Team.COPY_FROM, source))
+                    Muted(Copy.Team.COPY_FROM_HINT, lines = 3)
+                }
+                GlassSwitch(
+                    checked = model.copyFrom,
+                    onCheckedChange = { model.copyFrom = it },
+                    modifier = Modifier.testTag("team-setup-copy-from"),
+                )
+            }
+        }
+    }
+}
+
+// ── Board ──
+
+@Composable
+private fun BoardStep(model: TeamSetupViewModel) {
+    val accountId = model.accountId
+    val teamId = model.teamId
+    val board = model.board
+    SetupCard(title = Copy.Board.TITLE, testTag = "onboarding-board-step") {
+        // EXP-862: the identity row (glyph, colour, name), then the prefix.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconPicker(selected = board.iconName, onSelect = { board.iconName = it }, accentColor = parseColor(board.color))
+            ColorPicker(selected = board.color, onSelect = { board.color = it })
+            Column(Modifier.weight(1f).glassRow()) {
+                TextFieldRow(label = "Name", value = board.name, onValueChange = model::onBoardNameChange, placeholder = "e.g. Backend API")
+            }
+        }
+        Column(Modifier.fillMaxWidth().glassRow()) {
+            TextFieldRow(
+                label = "Prefix",
+                value = board.prefix,
+                onValueChange = model::onBoardPrefixChange,
+                placeholder = "e.g. API",
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                textStyle = TextStyle(fontFamily = ExpMono),
+            )
+        }
+        FieldError(model.boardError)
+        FieldLabel(Copy.Board.REPO)
+        Column {
+            model.linkedRepositories.forEach { repo ->
+                RadioRow(Copy.fill(Copy.Board.REPO_USE, "repository" to repo.fullName), model.repoChoice == TeamSetupViewModel.RepoChoice.Use(repo.id)) {
+                    model.repoChoice = TeamSetupViewModel.RepoChoice.Use(repo.id)
+                }
+            }
+            RadioRow(Copy.Board.REPO_HOSTED, model.repoChoice == TeamSetupViewModel.RepoChoice.Hosted) {
+                model.repoChoice = TeamSetupViewModel.RepoChoice.Hosted
+            }
+            RadioRow(Copy.Board.REPO_GITHUB, model.repoChoice == TeamSetupViewModel.RepoChoice.Github) {
+                model.repoChoice = TeamSetupViewModel.RepoChoice.Github
+            }
+            RadioRow(Copy.Board.REPO_NONE, model.repoChoice == TeamSetupViewModel.RepoChoice.NoCode) {
+                model.repoChoice = TeamSetupViewModel.RepoChoice.NoCode
+            }
+        }
+        if (model.repoChoice == TeamSetupViewModel.RepoChoice.Github && accountId != null && teamId != null) {
+            BoardRepoField(
+                accountId = accountId,
+                teamId = teamId,
+                repos = model.repos,
+                loading = model.reposLoading,
+                selection = board.repository,
+                onSelect = { board.selectRepository(it) },
+                branch = board.branch,
+                onBranchChange = { board.branch = it },
+            )
+        }
+    }
+}
+
+/** The catalog Radio's option: the ring (filled when picked), the label. */
+@Composable
+private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+    ) {
+        Box(
+            Modifier
+                .size(16.dp)
+                .background(if (selected) Color.White else GlassTokens.RowFill, CircleShape)
+                .border(1.dp, if (selected) Color.White else GlassTokens.StrokeStrong, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Box(Modifier.size(6.dp).background(Color.Black, CircleShape))
+        }
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+// ── People ──
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PeopleStep(model: TeamSetupViewModel) {
+    val clipboard = LocalClipboardManager.current
+    SetupCard(title = Copy.People.TITLE, testTag = "onboarding-invite-step") {
+        FieldLabel(Copy.People.EMAILS)
+        // The catalog ChipInput: removable chips, then the field (comma,
+        // space or return adds).
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 40.dp)
+                .glassRow()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            model.emails.forEach { email ->
+                val failed = model.emailErrors[email] != null
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .background(GlassTokens.RowFillActive, CircleShape)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        email,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = if (failed) DesignTokens.Semantic.Red else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Icon(
+                        ExpIcons.uiClose,
+                        contentDescription = "Remove $email",
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                        modifier = Modifier.size(12.dp).clickable { model.removeEmail(email) },
+                    )
+                }
+            }
+            val style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface)
+            BasicTextField(
+                value = model.emailText,
+                onValueChange = model::onEmailText,
+                singleLine = true,
+                textStyle = style,
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { model.commitEmailText() }),
+                modifier = Modifier.widthIn(min = 140.dp).padding(vertical = 2.dp).testTag("team-setup-emails"),
+                decorationBox = { inner ->
+                    Box {
+                        if (model.emailText.isEmpty() && model.emails.isEmpty()) {
+                            Text(
+                                Copy.People.EMAILS_PLACEHOLDER,
+                                style = style,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+                            )
+                        }
+                        inner()
+                    }
+                },
+            )
+        }
+        model.emails.forEach { email ->
+            model.emailErrors[email]?.let { FieldError("$email: $it") }
+        }
+        if (model.suggestions.isNotEmpty()) {
+            Column {
+                SectionHeader(Copy.People.SUGGESTIONS)
+                model.suggestions.forEachIndexed { index, person ->
+                    if (index > 0) Hairline()
+                    Suggestion(person, ticked = person.userId in model.tickedPeople) { model.togglePerson(person.userId) }
+                }
+            }
+        }
+        Hairline()
+        SetupRow(Copy.People.LINK, icon = ExpIcons.uiLink, subtitle = model.inviteUrl) {
+            GlassPill(
+                if (model.linkCopied) Copy.People.COPIED else Copy.People.COPY,
+                size = PillSize.Sm,
+                onClick = { model.inviteLink { clipboard.setText(AnnotatedString(it)) } },
+                modifier = Modifier.testTag("team-setup-copy-link"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Suggestion(person: SetupPerson, ticked: Boolean, onToggle: () -> Unit) {
+    SetupRow(
+        person.name,
+        subtitle = person.teams.joinToString(", "),
+        leading = { MemberAvatar(imageUrl = person.image, nameOrEmail = person.name, userId = person.userId, size = 24.dp) },
+        onClick = onToggle,
+        modifier = Modifier.testTag("team-setup-person-${person.userId}"),
+    ) { ExpCheckbox(checked = ticked) }
+}
+
+// ── Devices ──
+
+@Composable
+private fun DevicesStep(model: TeamSetupViewModel) {
+    val rows = model.deviceRows
+    // first and join without own servers: the device-setup block.
+    if (model.devicesLoaded && rows.isEmpty() && model.entry != TeamSetup.Entry.NewTeam) {
+        SetupCard(title = Copy.Devices.TITLE, testTag = "onboarding-devices-step") {
+            DeviceSetup(instanceOrigin = model.instanceOrigin)
+        }
+        return
+    }
+    SetupCard(title = Copy.team(Copy.Devices.SHARE_TITLE, model.result.team), testTag = "onboarding-devices-step") {
+        if (!model.devicesLoaded) {
+            SkeletonRows(dot = false)
+        } else if (rows.isEmpty()) {
+            Muted(Copy.Devices.NONE, lines = 3)
+        }
+        Column {
+            rows.forEach { row -> model.device(row.deviceId)?.let { DeviceRow(row, it, model) } }
+        }
+        if (model.anyDeviceTicked) SandboxAlert()
+    }
+}
+
+@Composable
+private fun DeviceRow(row: TeamSetup.DeviceRow, device: SteerDevice, model: TeamSetupViewModel) {
+    SetupRow(device.deviceLabel, icon = deviceIcon(device), subtitle = deviceSubtitle(device)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.badge?.let { DeviceSandboxBadge(DeviceSandbox.Badge(it, warning = it != DeviceSandbox.BADGE_SANDBOXED)) }
+            GlassSwitch(
+                checked = row.checked,
+                onCheckedChange = { model.setDevice(row.deviceId, it) },
+                modifier = Modifier.testTag("team-setup-device-${row.deviceId}"),
+            )
+        }
+    }
+}
+
+private fun deviceSubtitle(device: SteerDevice): String {
+    val platform = when (device.platform) {
+        "macos" -> "macOS"
+        "linux" -> "Linux"
+        "windows" -> "Windows"
+        else -> device.platform?.replaceFirstChar { it.uppercase() }.orEmpty()
+    }
+    val kind = if (device.isServer) "$platform server".trim() else platform
+    return listOf(kind, if (device.online) "Online" else "Offline").filter { it.isNotEmpty() }.joinToString(" · ")
+}
+
+/** The catalog Alert (info): the glyph, the title, the body. */
+@Composable
+private fun SandboxAlert() {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, DesignTokens.Semantic.Blue.copy(alpha = 0.7f), RoundedCornerShape(DesignTokens.Radius.Lg))
+            .padding(12.dp),
+    ) {
+        Icon(ExpIcons.uiInfo, contentDescription = null, tint = DesignTokens.Semantic.Blue, modifier = Modifier.size(16.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FieldLabel(Copy.Devices.SANDBOX_TITLE)
+            Text(
+                Copy.Devices.SANDBOX_BODY,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+            )
+        }
+    }
+}
+
+// ── Done ──
+
+@Composable
+private fun DoneStep(model: TeamSetupViewModel, onOpen: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                TeamAvatar(model.teamIconUrl, size = TeamSetup.MARK_SIZE.dp)
+            }
+            Text(
+                Copy.team(Copy.Done.TITLE, model.result.team),
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+        }
+        val rows = model.doneRows
+        if (rows.isNotEmpty()) {
+            Column {
+                SectionHeader(Copy.Done.SET_UP)
+                rows.forEachIndexed { index, row ->
+                    if (index > 0) Hairline()
+                    SetupRow(row.title, icon = ExpIcons.uiSuccess, subtitle = row.subtitle)
+                }
+            }
+        }
+        model.teamId?.let { teamId ->
+            ArgsStore(ARG_TEAM, teamId) { NextRows(onOpen) }
+        }
+        GlassSubmitButton(
+            label = Copy.team(Copy.Done.OPEN, model.result.team),
+            onClick = onOpen,
+            modifier = Modifier.fillMaxWidth().testTag(TeamSetup.TestIds.ADVANCE),
+        )
+    }
+}
+
+/** The next three NOT done Getting started rows. */
+@Composable
+private fun NextRows(onOpen: () -> Unit, viewModel: GettingStartedViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val next = state.model?.entries.orEmpty().filter { !it.done }.take(3)
+    if (next.isEmpty()) return
+    Column {
+        SectionHeader(Copy.Done.NEXT)
+        next.forEachIndexed { index, entry ->
+            if (index > 0) Hairline()
+            SetupRow(GettingStarted.step(entry.key).title, icon = stepIcon(entry.key), onClick = onOpen) { Chevron() }
+        }
+    }
+}
+
+// ── Join ──
+
+@Composable
+private fun JoinStep(model: TeamSetupViewModel) {
+    if (model.inviteToken == null) {
+        SetupCard(title = Copy.Welcome.JOIN) {
+            FieldLabel(Copy.Join.LINK)
+            GlassTextField(
+                value = model.joinLink,
+                onValueChange = { model.joinLink = it },
+                singleLine = true,
+                placeholder = Copy.Join.LINK_PLACEHOLDER,
+                enabled = !model.busy,
+                // A token is neither a sentence nor a word: autocorrect breaks it.
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth().testTag("team-setup-join-link"),
+            )
+            FieldError(model.joinError)
+        }
+        return
+    }
+    // The invite preview: the mark, `Join {team}`, who invited, the members.
+    Column(
+        modifier = Modifier.fillMaxWidth().glassCard().padding(20.dp).testTag("invite-accept-card"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val invite = model.invite
+        val error = model.inviteError
+        when {
+            invite != null -> {
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                    TeamAvatar(invite.teamIconUrl, size = TeamSetup.MARK_SIZE.dp)
+                }
+                Text(
+                    Copy.team(Copy.Join.TITLE, invite.teamName),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+                invite.inviterName?.let {
+                    Text(
+                        Copy.fill(Copy.Join.INVITED_BY, "inviter" to it),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                    )
+                }
+                if (invite.members.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        invite.members.take(5).forEachIndexed { index, member ->
+                            MemberAvatar(
+                                imageUrl = member.image,
+                                nameOrEmail = member.name,
+                                userId = member.name,
+                                size = 24.dp,
+                                modifier = Modifier
+                                    .offset(x = (-6 * index).dp)
+                                    .border(1.5.dp, Color.Black.copy(alpha = 0.6f), CircleShape),
+                            )
+                        }
+                        val more = (invite.memberCount ?: invite.members.size) - minOf(invite.members.size, 5)
+                        if (more > 0) {
+                            Text(
+                                "+$more",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                                modifier = Modifier.offset(x = (-6 * minOf(invite.members.size, 5) + 10).dp),
+                            )
+                        }
+                    }
+                }
+                when {
+                    model.inviteExpired -> JoinNotice(Copy.Join.EXPIRED)
+                    model.inviteUsed -> JoinNotice(Copy.Join.USED)
+                }
+                FieldError(model.joinError)
+            }
+            error != null -> {
+                Icon(ExpIcons.uiWarning, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary))
+                Text(
+                    error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                    textAlign = TextAlign.Center,
+                )
+            }
+            else -> SkeletonRows(dot = false)
+        }
+    }
+}
+
+@Composable
+private fun JoinNotice(text: String) {
+    val tone = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 4.dp).testTag("team-setup-join-notice"),
+    ) {
+        Icon(ExpIcons.uiWarning, contentDescription = null, tint = tone, modifier = Modifier.size(16.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = tone)
+    }
+}
+
+// ── Footer ──
+
+/** Muted "Signed in as {email} · Sign out" under every step (web `SignedInFooter`). */
+@Composable
+internal fun SignedInFooter(email: String?, onSignOut: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("onboarding-signed-in-as"),
+    ) {
+        if (!email.isNullOrBlank()) {
+            Text(
+                Copy.fill(Copy.SIGNED_IN, "email" to email),
+                style = MaterialTheme.typography.labelMedium,
+                color = muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(" · ", style = MaterialTheme.typography.labelMedium, color = muted)
+        }
+        Text(
+            Copy.SIGN_OUT,
+            style = MaterialTheme.typography.labelMedium,
+            color = muted,
+            modifier = Modifier.clickable(onClick = onSignOut).padding(vertical = 8.dp),
+        )
+    }
+}
+
+/**
+ * #EXP-2277: the pushed New team / Join a team route's body: the flow on the
+ * signed-in account (the Teams page's `+` menu and its zero-team state).
+ */
+@Composable
+fun TeamSetupRoute(
+    entry: TeamSetup.Entry,
+    sourceTeamId: String?,
+    onClose: () -> Unit,
+    onFinish: (teamId: String?) -> Unit,
+) {
+    val account = rememberSignedInAccount()
+    val accountId by account.accountId.collectAsStateWithLifecycle()
+    val email by account.userEmail.collectAsStateWithLifecycle()
+    val start = androidx.compose.runtime.remember(entry, sourceTeamId) { TeamSetupStart(entry = entry, sourceTeamId = sourceTeamId) }
+    accountId?.let { id ->
+        TeamSetupFlow(
+            accountId = id,
+            start = start,
+            onFinish = onFinish,
+            onClose = onClose,
+            userEmail = email,
+        )
+    }
+}
