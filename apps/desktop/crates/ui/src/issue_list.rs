@@ -46,7 +46,7 @@ use domain::board::format_short_date;
 use domain::issue_rail::{issue_rail, RailEntry, RailRow};
 use domain::options::{get_issue_priority_config, ColorToken, ISSUE_PRIORITY_OPTIONS};
 use domain::agent_settings::AgentActorRow;
-use domain::rows::{Issue, Label, Board, User};
+use domain::rows::{Issue, Label, User};
 use domain::statuses::{ResolvedStatus, StatusTint};
 use domain::tree_guides::{guides_for, Guides};
 use domain::IssueStatus;
@@ -2457,20 +2457,15 @@ pub(crate) fn build_row_context_menu(
         });
     }
 
-    // Move to board submenu (EXP-57, web `BoardSubmenu`): the team's
-    // boards with the current one disabled; hidden unless another board
-    // exists. The server renumbers the issue in the target board
-    // (EXP-42 → ABC-17); the row re-homes on the Electric echo.
-    if !move_target_boards(cx, &issue.board_id).is_empty() {
-        let issue_id = issue.id.clone();
-        let identifier = issue.identifier.clone();
-        let board_id = issue.board_id.clone();
-        menu = menu.submenu_with_icon(
-            Some(Icon::from(ExpIcon::SquareKanban)),
-            "Move to board",
-            window,
-            cx,
-            move |menu, _, cx| move_to_board_menu(menu, &issue_id, &identifier, &board_id, cx),
+    // Move to board (EXP-57, #EXP-2268): THE ScopePicker in a dialog (a menu
+    // has no field to search in); hidden without another board. The server
+    // renumbers the issue in the target board; the row re-homes on the echo.
+    if crate::issue_move::can_move(&issue.board_id, cx) {
+        let issue = issue.clone();
+        menu = menu.item(
+            crate::controls::pointer_label_item(crate::issue_move::PICKER_TITLE, false)
+                .icon(Icon::from(ExpIcon::SquareKanban))
+                .on_click(move |_, window, cx| crate::issue_move::open_picker(&issue, window, cx)),
         );
     }
 
@@ -2547,127 +2542,6 @@ fn due_date_presets(today: chrono::NaiveDate) -> [(&'static str, chrono::NaiveDa
         ),
         ("In one week", today + chrono::Duration::days(7)),
     ]
-}
-
-/// The move-to-board submenu's target list (EXP-57): the issue's
-/// team's boards in the shared sidebar order — empty (submenu hidden,
-/// web `boards.length > 1` gate) unless a move target exists. EXP-1092: no
-/// Store (the styleguide's paint test) reads as no targets.
-pub(crate) fn move_target_boards(cx: &App, board_id: &str) -> Vec<Board> {
-    let Some(store) = cx.try_global::<Store>() else {
-        return Vec::new();
-    };
-    let collections = store.collections();
-    let Some(team_id) = collections
-        .boards
-        .read(cx)
-        .get(board_id)
-        .map(|board| board.team_id.clone())
-    else {
-        return Vec::new();
-    };
-    let boards = collections.boards_in_team(&team_id, cx);
-    if boards.len() < 2 {
-        return Vec::new();
-    }
-    boards
-}
-
-/// The row context menu's move-to-board submenu body (EXP-57): the board's
-/// own glyph tinted with its color + name (EXP-282 — same treatment as the
-/// rail's board icons; it replaced the anonymous color dot), current board
-/// checked + disabled; picking another confirms, then fires `issues.move`
-/// (REV-35 — EXP-428's "confirm everywhere").
-pub(crate) fn move_to_board_menu(
-    menu: PopupMenu,
-    issue_id: &str,
-    identifier: &str,
-    board_id: &str,
-    cx: &App,
-) -> PopupMenu {
-    let mut menu = crate::pickers::single_select_menu(menu);
-    for board in move_target_boards(cx, board_id) {
-        let is_current = board.id == board_id;
-        let tint = board
-            .color
-            .as_deref()
-            .and_then(parse_hex_color)
-            .unwrap_or(gpui::opaque_grey(0.5, 1.0));
-        let icon = crate::icons::board_icon(&board).text_color(tint);
-        let name = SharedString::from(board.name.clone());
-        let issue_id = issue_id.to_string();
-        let identifier = identifier.to_string();
-        let target_id = board.id.clone();
-        let target_name = board.name.clone();
-        menu = menu.item(
-            PopupMenuItem::element(move |_, cx| {
-                crate::controls::pointer_fill(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(icon.clone().xsmall())
-                        .child(
-                            div()
-                                .text_color(cx.theme().popover_foreground)
-                                .child(name.clone()),
-                        ),
-                    is_current,
-                )
-            })
-            .checked(is_current)
-            .disabled(is_current)
-            .on_click(move |_, window, cx| {
-                confirm_issue_move(
-                    window,
-                    cx,
-                    issue_id.clone(),
-                    identifier.clone(),
-                    target_id.clone(),
-                    target_name.clone(),
-                );
-            }),
-        );
-    }
-    menu
-}
-
-/// EXP-428 "confirm everywhere": every board-move entry point asks first —
-/// the move renumbers the issue (EXP-42), breaking `#IDENT` references — with
-/// the prompts fixture's `move-issue` (EXP-1230). Shared by
-/// the row context submenu and the detail header's Board chip (EXP-426).
-pub(crate) fn confirm_issue_move(
-    window: &mut Window,
-    cx: &mut App,
-    issue_id: String,
-    identifier: String,
-    target_id: String,
-    target_name: String,
-) {
-    let spec = crate::native_dialog::AlertSpec::from_prompt(
-        "Move issue",
-        &domain::prompts::move_issue(&identifier, &target_name),
-    )
-    .on_ok(move |_, cx| {
-        spawn_issue_move(cx, issue_id.clone(), target_id.clone());
-        true
-    });
-    crate::native_dialog::open_alert(window, cx, spec);
-}
-
-/// §4.1 un-gated `issues.move` on a background thread (EXP-57): the issue
-/// re-homes (and renumbers, EXP-42 → ABC-17) on the Electric echo.
-pub(crate) fn spawn_issue_move(cx: &mut App, issue_id: String, board_id: String) {
-    let Some(trpc) = queries::trpc_client(cx) else {
-        log::warn!("[ui] issues.move skipped: no signed-in account");
-        return;
-    };
-    cx.background_executor()
-        .spawn(async move {
-            if let Err(err) = api::issues::issues_move(&trpc, &issue_id, &board_id) {
-                log::warn!("[ui] issues.move({issue_id} -> {board_id}) failed: {err}");
-            }
-        })
-        .detach();
 }
 
 /// §4.1 un-gated `issues.delete` on a background thread (the row vanishes on
