@@ -1,6 +1,6 @@
 package com.exponential.app.domain
 
-// #EXP-2172 / #EXP-2214: ci-page.json `scenario`, the CI page every platform
+// #EXP-2172 / #EXP-2214 / #EXP-2247: ci-page.json `scenario`, the CI page every platform
 // renders for its shot (sg_ci; no server). Generated from the fixture;
 // `CiPageTest` proves it equal to it.
 object CiPageSpecimen {
@@ -49,6 +49,7 @@ object CiPageSpecimen {
             CiPage.Run(id = "r89", repositoryId = "repo-engine", number = 89, name = "gate", sha = "000005900000590000059000005900000590000059", ref = "exp-train/train-89", trigger = "merge_train", state = "success", pullRequestId = null, createdByUserId = null, provider = "exponential", startedAt = "2026-11-26T16:00:00.000Z", completedAt = "2026-11-26T16:07:00.000Z", createdAt = "2026-11-26T16:00:00.000Z", title = null, mergeTrainId = "train-89"),
             CiPage.Run(id = "r90", repositoryId = "repo-engine", number = 90, name = "gate", sha = "000005a000005a000005a000005a000005a000005a", ref = "exp-train/train-90", trigger = "merge_train", state = "success", pullRequestId = null, createdByUserId = null, provider = "exponential", startedAt = "2026-11-27T09:30:00.000Z", completedAt = "2026-11-27T09:38:00.000Z", createdAt = "2026-11-27T09:30:00.000Z", title = null, mergeTrainId = "train-90"),
             CiPage.Run(id = "r479", repositoryId = "repo-engine", number = 479, name = "gate", sha = "5b1e0c3a5b1e0c3a5b1e0c3a5b1e0c3a5b1e0c3a", ref = "exp/spike", trigger = "push", state = "success", pullRequestId = null, createdByUserId = "u-me", provider = "exponential", startedAt = "2026-11-27T06:10:00.000Z", completedAt = "2026-11-27T06:14:30.000Z", createdAt = "2026-11-27T06:10:00.000Z", title = "Try a faster planner", mergeTrainId = null),
+            CiPage.Run(id = "g1205", repositoryId = "repo-mobile", number = 1205, name = "build-android", sha = "6c1e2f4a6c1e2f4a6c1e2f4a6c1e2f4a6c1e2f4a", ref = "android-v2.4.0", trigger = "tag", state = "failure", pullRequestId = null, createdByUserId = null, provider = "github", startedAt = "2026-11-27T05:00:00.000Z", completedAt = "2026-11-27T05:14:00.000Z", createdAt = "2026-11-27T05:00:00.000Z", title = null, mergeTrainId = null),
         ),
         jobs = listOf(
             CiPage.Job(id = "r483-j1", runId = "r483", check = "gate", status = "in_progress", conclusion = null, runsOn = listOf("linux"), runnerDeviceId = "dev-mint", provider = "exponential"),
@@ -69,6 +70,7 @@ object CiPageSpecimen {
             CiPage.Job(id = "j89", runId = "r89", check = "gate", status = "completed", conclusion = "success", runsOn = listOf("linux"), runnerDeviceId = null, provider = "exponential"),
             CiPage.Job(id = "j90", runId = "r90", check = "gate", status = "completed", conclusion = "success", runsOn = listOf("linux"), runnerDeviceId = null, provider = "exponential"),
             CiPage.Job(id = "r479-j1", runId = "r479", check = "gate", status = "completed", conclusion = "success", runsOn = listOf("linux"), runnerDeviceId = null, provider = "exponential"),
+            CiPage.Job(id = "g1205-j1", runId = "g1205", check = "assemble (release)", status = "completed", conclusion = "failure", runsOn = emptyList(), runnerDeviceId = null, provider = "github"),
         ),
         runners = listOf(
             CiPage.Runner(id = "dev-mint", label = "mint", platform = "linux", labels = listOf("GPU"), slots = 2, lastSeenAt = "2026-11-27T10:29:40.000Z"),

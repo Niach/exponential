@@ -1712,22 +1712,22 @@
         "file": "shots/ci/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 51836,
-        "sha256": "a76181795f666247c76b2544742a5d234e99210d4a78c92aaac11b9a5d7df063"
+        "bytes": 62158,
+        "sha256": "f933bf41e5754d01c9e3ba62bca438ad032b62e9352b492820cf0817105178a7"
       },
       "desktop": {
         "file": "shots/ci/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 56186,
-        "sha256": "db4745c1ed88757f036b7b9e25e5b95378b3a595f4fc2ea856605c7d1a79cf5d"
+        "bytes": 76264,
+        "sha256": "742e8e5efb950501ebd3c40877a55d6da88371aced8c1a2e4a0d8bcfb72b2ab0"
       },
       "ios": {
         "file": "shots/ci/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 54520,
-        "sha256": "ad04db5c31aa85b968d1c32c81c43e0706af17f3c4e0f595d25d647327994f6d"
+        "bytes": 61332,
+        "sha256": "299f7fe74c9aab0f1559fee6c876aee657aa4f1724a941b320c44c6bbac1012d"
       },
       "web": {
         "file": "shots/ci/web.webp",
@@ -7023,22 +7023,22 @@
         "file": "shots/repo-runs/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 54604,
-        "sha256": "7d3db2ff5f95de7fd0849d1786c7f5ba37494c2a51db06747886b21197a33af2"
+        "bytes": 51394,
+        "sha256": "c63f3cf41b55450af5ed995faaf5b6f697efe6653cd7781bdbe5c79437a54f58"
       },
       "desktop": {
         "file": "shots/repo-runs/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 34354,
-        "sha256": "feb7a22f2b9efab5780975a9efc46a6a82f7db828eda303b7377d3687f78e318"
+        "bytes": 42962,
+        "sha256": "0577efc983556c27a240f8d29ba5ab5c606eb823f5c1c1810e60a14fc3904735"
       },
       "ios": {
         "file": "shots/repo-runs/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 55354,
-        "sha256": "a354bc8796eea7c8a66bd470b1610d4a498f49651ac1278fbfd938e2ab7e92b8"
+        "bytes": 57026,
+        "sha256": "57877e9e3d9cd37b9108430e10673b11dc91d56293409103bc4e9069b79771f3"
       },
       "web": {
         "file": "shots/repo-runs/web.webp",

@@ -74,7 +74,9 @@ class CiPageSource @Inject constructor(
         .combine(auth.userId) { rows, viewer -> toInput(rows, viewer.orEmpty()) }
         .flowOn(Dispatchers.Default)
 
-    /** nav-badges.json destination `ci`. */
+    /** nav-badges.json destination `ci` (#EXP-2247: the Needs you rows,
+     *  over the PRs, sessions, repos, jobs and merge queue events above;
+     *  no clock needed). */
     val badge: Flow<NavBadges.Badge> = input.map { NavBadges.ciBadge(it) }.distinctUntilChanged()
 
     private fun toInput(rows: Rows, viewerId: String): CiPage.Input = CiPage.Input(

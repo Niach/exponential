@@ -61,7 +61,7 @@ import kotlinx.serialization.json.contentOrNull
 // #EXP-2172 (fixtures/ci-page.json, view `ci`): THE CI page, the PHONE
 // layout, as the genUI tree web builds ([CiPageView.ciPageTree]) painted by
 // the core catalog. The screen adds the platform's title and back above it.
-// #EXP-2214: four tabs, Merge queue (first) · Pull requests · Releases · Runners.
+// #EXP-2247: three tabs, Overview (first) · Merge queue · Runners.
 
 /** What a press on the page opens. */
 sealed interface CiPageTarget {
@@ -159,6 +159,9 @@ class CiPageViewModel @Inject constructor(
     val tab: StateFlow<String> = _tab
     private val _filter = MutableStateFlow(CiPage.RunFilter())
     val filter: StateFlow<CiPage.RunFilter> = _filter
+    /** #EXP-2247: the overview's Kind picker. */
+    private val _kind = MutableStateFlow("all")
+    val kind: StateFlow<String> = _kind
 
     private val _failure = MutableStateFlow<FailedAction?>(null)
     val failure: StateFlow<FailedAction?> = _failure
@@ -172,6 +175,7 @@ class CiPageViewModel @Inject constructor(
             CiPageView.Events.TAB -> if (value in CiPage.TAB_ORDER) _tab.value = value!!
             // The runner chip opens the Runners tab.
             CiPageView.Events.RUNNERS -> _tab.value = "runners"
+            CiPageView.Events.KIND -> if (value != null && value in CiPage.KIND_FILTERS) _kind.value = value
             CiPageView.Events.STATUS -> if (value != null && value in CiPage.Copy.FILTERS) _filter.value = _filter.value.copy(status = value)
             CiPageView.Events.REPOSITORY -> if (value != null) _filter.value = _filter.value.copy(repositoryId = pick)
             CiPageView.Events.QUEUE_MENU, CiPageView.Events.RESUME ->
@@ -192,6 +196,7 @@ fun CiPageScreen(
     val input by viewModel.input.collectAsStateWithLifecycle()
     val tab by viewModel.tab.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val kind by viewModel.kind.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     ClaimedFailedActionToast(failure, viewModel::claimFailure)
     // Durations of running runs and the runners' online state move with the clock.
@@ -200,7 +205,7 @@ fun CiPageScreen(
     val now = rememberTickingNow(live)
     CiPageContent(
         input = input?.copy(now = Instant.ofEpochMilli(now).toString(), utcOffsetMinutes = utcOffsetMinutes(now)),
-        state = CiPageView.State(tab = tab, filter = filter, phone = true),
+        state = CiPageView.State(tab = tab, filter = filter, kind = kind, phone = true),
         onBack = onBack,
         onEvent = { name, context, payload -> viewModel.onEvent(name, context, payload)?.let(onOpen) },
     )
@@ -253,7 +258,7 @@ fun CiPageContent(
 }
 
 /** #EXP-2169 ("one look"): THE tab switcher = the board's segmented control
- *  (All issues / My issues): #EXP-2214 the four tabs, phones' labels
+ *  (All issues / My issues): #EXP-2247 the three tabs, phones' labels
  *  copy.phoneTabs, each count after the label in muted text (none at zero). */
 @Composable
 internal fun CiTabs(

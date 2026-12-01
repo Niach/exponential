@@ -251,7 +251,7 @@ internal fun repoCiSectionTree(
 }
 
 /** RUNS (#EXP-2169 "one look", ci-page-view.json `repositoryId` cases):
- *  #EXP-2214 the CI page's Merge queue · Pull requests · Releases for this
+ *  #EXP-2247 the CI page's Overview · Merge queue for this
  *  repository, its own Segmented inside the tree ([CiPageView.ciRepoRunsTree]).
  *  [input] = the CI page's data (now + clock offset set); every event goes
  *  to [onEvent]. */
