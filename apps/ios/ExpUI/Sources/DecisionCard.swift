@@ -257,15 +257,19 @@ public struct DecisionCardFooterBar<Leading: View, Trailing: View>: View {
     let steps: Int
     let step: Int
     let onSelect: (Int) -> Void
+    /// false = no page dots (phones, a footer with a secondary: its row
+    /// needs the room; the header's counter still says where).
+    let dots: Bool
     let leading: Leading
     let trailing: Trailing
 
     public init(
-        steps: Int, step: Int, onSelect: @escaping (Int) -> Void,
+        steps: Int, step: Int, dots: Bool = true, onSelect: @escaping (Int) -> Void,
         @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing
     ) {
         self.steps = steps
         self.step = step
+        self.dots = dots
         self.onSelect = onSelect
         self.leading = leading()
         self.trailing = trailing()
@@ -278,7 +282,7 @@ public struct DecisionCardFooterBar<Leading: View, Trailing: View>: View {
                 Spacer(minLength: 0)
                 trailing
             }
-            if steps > 1 {
+            if dots, steps > 1 {
                 DecisionPageDots(count: steps, current: step, onSelect: onSelect)
             }
         }

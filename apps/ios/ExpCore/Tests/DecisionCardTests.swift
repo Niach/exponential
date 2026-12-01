@@ -180,6 +180,19 @@ final class DecisionCardTests: XCTestCase {
         XCTAssertEqual(DecisionCard.countsLine(pages), "2 pages · 1 question")
     }
 
+    /// The canonical specimen: an h1-only intro stays a titled page with no
+    /// text, so 5 pages + Review.
+    func testH1OnlyIntroIsATitledPage() {
+        let plan = "# Lazy-load the markdown editor\n\n## Where we are\n\nCold start.\n\n## The markdown editor\n\nEager."
+        let questions = ["q-lazy", "q-devices"].map { ChatPlanQuestion(id: $0, prompt: $0, options: []) }
+        let row = ChatPlanRow(id: "m", sessionId: "s", plan: plan, questions: questions)
+        let pages = DecisionCard.pages(row)
+        XCTAssertEqual(pages.map(\.title), ["Lazy-load the markdown editor", "Where we are", "The markdown editor", nil, nil])
+        XCTAssertEqual(pages.first?.text, nil)
+        let steps = DecisionCard.steps(kind: .plan, pages: pages)
+        XCTAssertEqual(DecisionCard.counter(step: steps.count - 1, steps: steps.count), "6 / 6")
+    }
+
     func testPagedH1TitlesTheFirstPage() {
         let row = ChatPlanRow(
             id: "m", sessionId: "s", plan: "", pages: [ChatPlanPage(title: nil, text: "# Ship it\n\nIntro.")]
