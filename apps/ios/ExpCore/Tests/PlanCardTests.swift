@@ -176,6 +176,27 @@ final class PlanCardTests: XCTestCase {
         }
     }
 
+    /// #EXP-2294: `planPagesCases`, the WHOLE page list.
+    func testPlanPagesCases() throws {
+        let fixture = try fixture()
+        let spec = try XCTUnwrap(fixture["pages"] as? [String: Any])
+        XCTAssertEqual(spec["questionId"] as? String, PlanCard.pageQuestionId)
+        for testCase in try cases("planPagesCases") {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let card = try XCTUnwrap(testCase["card"] as? [String: Any])
+            let pictures = PlanCardPicture.list(card["pictures"])
+            let expected = try XCTUnwrap(testCase["expected"] as? [[String: Any]]).map { page in
+                PlanPage(
+                    title: page["title"] as? String,
+                    text: page["text"] as? String,
+                    pictures: (page["pictures"] as? [String]) ?? [],
+                    question: page["question"].flatMap { ChatPlanQuestion.list([$0], pictures: pictures).first }
+                )
+            }
+            XCTAssertEqual(PlanCard.pages(card), expected, name)
+        }
+    }
+
     func testOptionRowsCases() throws {
         for testCase in try cases("optionRowsCases") {
             let name = try XCTUnwrap(testCase["name"] as? String)
