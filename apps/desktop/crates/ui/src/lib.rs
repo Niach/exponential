@@ -124,7 +124,6 @@ mod icons;
 mod image_actions;
 mod image_preview;
 mod inbox;
-mod invite_link;
 pub mod issue_detail;
 mod issue_files;
 mod issue_graph;
@@ -178,6 +177,8 @@ mod native_dialog;
 mod navigation;
 mod oauth;
 mod onboarding;
+/// #EXP-2298: the team-setup flow (first run, New team, join).
+mod team_setup;
 pub mod os_notifications;
 /// NEW-57: the consent dialog and start/stop (the meeting host itself is
 /// `etalk_gpui::meeting`).

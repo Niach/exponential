@@ -40,8 +40,10 @@ use crate::queries;
 /// Register the App-global [`CreateTeam`] handler (call once from
 /// `ui::init`).
 pub fn init(cx: &mut App) {
+    // #EXP-2298 (team-setup.json): New team is the team-setup flow in the
+    // window (the wizard owns it), no longer this dialog.
     cx.on_action(|_: &CreateTeam, cx| {
-        crate::navigation::on_active_window(cx, |window, cx| open(window, cx));
+        crate::navigation::on_active_window(cx, |window, cx| crate::onboarding::start_new_team(window, cx));
     });
 }
 
