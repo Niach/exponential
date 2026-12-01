@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -60,6 +61,7 @@ import {
   useSurfaceDataRef,
 } from "./plan-card"
 import { Dock, DockSheetBody, DockSheetFooter, useDockSheetMeta } from "./dock"
+import { DecisionCard, foldedDecisionRow, type DecisionRow } from "./decision-card"
 import { ElicitationCard } from "./elicitation-card"
 import { Button } from "./button"
 import { cn } from "./cn"
@@ -1755,10 +1757,11 @@ const defaultAttachmentSrc = (attachmentId: string) => `/api/attachments/${attac
 
 /** N-12: THE Dock in a chat or a session (fixtures/dock.json): the
  *  host's `sources` (THE Queue, the queued messages, banners) and the open
- *  suggestions as DockCards above the composer. S-3: a
- *  waiting plan or question is never a DockCard, and nothing opens
- *  itself; `asks` (the specimens' legacy pile only) still docks them, each
- *  opening as its sheet (`ChatPlanSheet` / `ChatQuestionSheet`). */
+ *  suggestions as DockCards above the composer. #EXP-2293
+ *  (decision-card.json): with `asks`, the waiting plans and questions of
+ *  `rows` are THE band's too: the front one = THE decision card, open over
+ *  the composer; the rest (and a folded front) = folded DockCards, a press
+ *  making one the open front card. */
 export function ChatDock({
   rows,
   sessionName,
@@ -1767,6 +1770,8 @@ export function ChatDock({
   pending,
   onAnswer,
   onDecide,
+  onDismiss,
+  onOpenPlan,
   sources,
   renderSheet,
   renderAction,
@@ -1777,6 +1782,7 @@ export function ChatDock({
   onHeight,
   phoneClearance,
   asks: withAsks = false,
+  frontRequest = null,
   initialOpenId = null,
   initialExpanded,
   className,
@@ -1789,6 +1795,10 @@ export function ChatDock({
   pending?: ReadonlySet<string>
   onAnswer: (rowId: string, input: ChatQuestionAnswer) => void
   onDecide: (rowId: string, input: ChatPlanDecision) => void
+  /** #EXP-1561: dismiss a waiting card (a question card's Dismiss). */
+  onDismiss?: (rowId: string) => void
+  /** #EXP-2293: the card's open-full glyph = THE plan page. */
+  onOpenPlan?: (plan: { id: string; sessionId: string }) => void
   /** The host's other cards (THE Queue, the queued messages, banners). */
   sources?: readonly DockSource[]
   /** Those cards' sheets. */
@@ -1802,60 +1812,102 @@ export function ChatDock({
   composer?: ReactNode
   onHeight?: (height: number) => void
   phoneClearance?: boolean
-  /** S-3: dock the waiting plans/questions too (legacy; hosts never do). */
+  /** #EXP-2293: the waiting plans/questions of `rows` are the band's. */
   asks?: boolean
+  /** #EXP-2293 (waiting-cards.json targets): bring THIS card to the front,
+   *  unfolded (a new `nonce` = a new request). */
+  frontRequest?: { id: string; nonce: number } | null
   /** The sheet open on mount (the styleguide's open state). */
   initialOpenId?: string | null
   initialExpanded?: boolean
   className?: string
 }) {
+  const pendingAsks = useMemo(() => (withAsks ? chatPendingAsks(rows, sessionName) : []), [rows, sessionName, withAsks])
+  const askIds = useMemo(() => pendingAsks.map((ask) => ask.id), [pendingAsks])
+  const [frontId, setFrontId] = useState<string | null>(null)
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
+  // A newly arriving ask takes the front, unfolded.
+  const seen = useRef<ReadonlySet<string>>(new Set(askIds))
+  useEffect(() => {
+    const fresh = askIds.filter((id) => !seen.current.has(id))
+    seen.current = new Set(askIds)
+    if (fresh.length > 0) setFrontId(null)
+  }, [askIds])
+  useEffect(() => {
+    if (!frontRequest) return
+    setFrontId(frontRequest.id)
+    setFolded((prev) => {
+      const next = new Set(prev)
+      next.delete(frontRequest.id)
+      return next
+    })
+  }, [frontRequest?.id, frontRequest?.nonce])
+  const front = frontId !== null && askIds.includes(frontId) ? frontId : (askIds.at(-1) ?? null)
+  const frontOpen = front !== null && !folded.has(front)
+  const frontRow = frontOpen ? (rows.find((row) => row.id === front) as DecisionRow | undefined) : undefined
   const asks = useMemo<DockSource[]>(
     () =>
-      (withAsks ? chatPendingAsks(rows, sessionName) : []).map((ask) =>
-        ask.kind === `plan`
-          ? { kind: `plan`, id: ask.id, text: ask.text, sessionName: ask.sessionName, questions: ask.questions ?? 0, createdAt: ask.createdAt }
-          : { kind: `question`, id: ask.id, text: ask.text, sessionName: ask.sessionName, createdAt: ask.createdAt }
-      ),
-    [rows, sessionName, withAsks]
+      pendingAsks
+        .filter((ask) => !(frontOpen && ask.id === front))
+        .map((ask) =>
+          ask.kind === `plan`
+            ? { kind: `plan`, id: ask.id, text: ask.text, sessionName: ask.sessionName, questions: ask.questions ?? 0, createdAt: ask.createdAt }
+            : { kind: `question`, id: ask.id, text: ask.text, sessionName: ask.sessionName, createdAt: ask.createdAt }
+        ),
+    [pendingAsks, front, frontOpen]
   )
   const suggested = useMemo<DockSource[]>(() => (suggestions ? suggestionSources(rows) : []), [rows, suggestions])
-  const dockedRows = useMemo(() => dockRows([...asks, ...suggested, ...(sources ?? [])]), [asks, suggested, sources])
+  const dockedRows = useMemo(
+    () =>
+      dockRows([...asks, ...suggested, ...(sources ?? [])]).map((row) => {
+        if (row.kind !== `plan` && row.kind !== `question`) return row
+        const card = rows.find((r) => r.id === row.id)
+        return card && (card.type === `plan` || card.type === `question`) ? foldedDecisionRow(row, card) : row
+      }),
+    [asks, suggested, sources, rows]
+  )
   const [openId, setOpenId] = useState<string | null>(initialOpenId)
+  const unfold = (id: string) => {
+    setFrontId(id)
+    setFolded((prev) => {
+      const next = new Set(prev)
+      next.delete(id)
+      return next
+    })
+  }
   return (
     <Dock
       rows={dockedRows}
       openId={openId}
-      onOpenChange={setOpenId}
+      onOpenChange={(id) => {
+        if (id !== null && askIds.includes(id)) unfold(id)
+        else setOpenId(id)
+      }}
       className={className}
       composer={composer}
+      front={
+        frontRow ? (
+          <DecisionCard
+            key={frontRow.id}
+            row={frontRow}
+            sessionName={sessionName(frontRow.sessionId)}
+            renderText={renderText}
+            attachmentSrc={attachmentSrc}
+            busy={pending?.has(frontRow.id) ?? false}
+            onDecide={(input) => onDecide(frontRow.id, input)}
+            onAnswer={(input) => onAnswer(frontRow.id, input)}
+            onDismiss={onDismiss ? () => onDismiss(frontRow.id) : undefined}
+            onOpenFull={onOpenPlan ? () => onOpenPlan({ id: frontRow.id, sessionId: frontRow.sessionId }) : undefined}
+            onFold={() => setFolded((prev) => new Set(prev).add(frontRow.id))}
+          />
+        ) : undefined
+      }
       onHeight={onHeight}
       phoneClearance={phoneClearance}
       initialExpanded={initialExpanded}
       renderAction={renderAction}
       renderSheet={(dockRow, close) => {
         const row = rows.find((r) => r.id === dockRow.id)
-        if (row?.type === `plan`) {
-          return (
-            <ChatPlanSheet
-              row={row}
-              renderText={renderText}
-              attachmentSrc={attachmentSrc}
-              busy={pending?.has(row.id) ?? false}
-              onDecide={(input) => onDecide(row.id, input)}
-            />
-          )
-        }
-        if (row?.type === `question`) {
-          return (
-            <ChatQuestionSheet
-              row={row}
-              renderText={renderText}
-              attachmentSrc={attachmentSrc}
-              busy={pending?.has(row.id) ?? false}
-              onAnswer={(input) => onAnswer(row.id, input)}
-            />
-          )
-        }
         if (row?.type === `suggestions`) {
           return (
             <ChatSuggestionsSheet
