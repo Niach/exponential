@@ -2,6 +2,7 @@ package com.exponential.app.domain
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -72,6 +73,27 @@ class PlanCardTest {
         for (case in cases("optionRowsCases")) {
             val ids = case.getValue("options").jsonArray.map { it.jsonObject.str("attachmentId") }
             assertEquals(case.str("name"), case.str("expected"), PlanCard.optionRows(ids).wire)
+        }
+    }
+
+    /** #EXP-2294: `planPagesCases`, the WHOLE page list. */
+    @Test
+    fun `planPages matches every fixture case`() {
+        assertEquals(fixture.getValue("pages").jsonObject.str("questionId"), PlanCard.PAGE_QUESTION_ID)
+        for (case in cases("planPagesCases")) {
+            val card = case.getValue("card").jsonObject
+            val expected = case.getValue("expected").jsonArray.map { raw ->
+                val page = raw.jsonObject
+                val question = (page["question"] as? JsonObject)?.let { q ->
+                    val wrapped = buildMap<String, JsonElement> {
+                        put("questions", JsonArray(listOf(q)))
+                        card["pictures"]?.let { put("pictures", it) }
+                    }
+                    SessionTree.planQuestions(JsonObject(wrapped)).first()
+                }
+                PlanCard.Page(page.str("title"), page.str("text"), page.getValue("pictures").jsonArray.map { it.jsonPrimitive.content }, question)
+            }
+            assertEquals(case.str("name"), expected, PlanCard.pages(card))
         }
     }
 
