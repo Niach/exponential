@@ -12,7 +12,7 @@ import {
   reviewRows,
   type DecisionStep,
 } from "@exp/domain-contract/decision-card"
-import { answerIssue, joinAnswers, optionRows, PLAN_CARD_COPY } from "@exp/domain-contract/plan-card"
+import { answerIssue, joinAnswers, optionRows, PLAN_CARD_COPY, planPages } from "@exp/domain-contract/plan-card"
 import type { ChatPlanQuestion, ChatQuestionOption, SessionChatRow } from "@exp/domain-contract/session-tree"
 import { Button } from "./button"
 import { CheckboxMark } from "./checkbox"
@@ -43,13 +43,13 @@ export interface DecisionCardPage {
   question: ChatPlanQuestion | null
 }
 
-const H1 = /^#\s+(.+?)\s*#*\s*$/
-const H2 = /^##\s+(.+?)\s*#*\s*$/
-const FENCE = /^\s*(```|~~~)/
+const H1_LINE = /^#\s+(.+?)\s*#*\s*$/
 
-/** A card's pages (planPages, #EXP-2294): a legacy plan = its markdown cut
- *  at the `## ` headings (the h1 is the card's title), then one page per
- *  question; a question card = ONE page holding its question. */
+/** A card's pages = planPages(card) (#EXP-2294, plan-card.ts): a paged
+ *  card's stored pages (their pictures as markdown images), else the legacy
+ *  plan cut at its `## ` headings, then one page per question; a question
+ *  card = ONE page holding its question. decision-card.json: an untitled
+ *  FIRST page opening with an h1 takes it as its title. */
 export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
   if (row.type === `question`) {
     return [
@@ -61,36 +61,43 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
       },
     ]
   }
-  const pages: DecisionCardPage[] = []
-  let title: string | null = null
-  let lines: string[] = []
-  let fenced = false
-  const flush = () => {
-    const text = lines.join(`\n`).trim()
-    if (title !== null || text !== ``) pages.push({ title, text: text === `` ? null : text, question: null })
-    lines = []
-  }
-  for (const line of stripPendingUploads(row.plan).split(`\n`)) {
-    if (FENCE.test(line)) fenced = !fenced
-    const h2 = fenced ? null : H2.exec(line)
-    if (h2) {
-      flush()
-      title = h2[1]!.trim()
-      continue
+  const byId = new Map(row.questions.map((question) => [question.id, question]))
+  const raw: { title: string | null; text: string | null; questionId: string | null }[] = row.pages
+    ? row.pages.map((page) => {
+        const pictures = page.pictures
+          .filter((picture) => picture.attachmentId)
+          .map((picture) => `![${picture.label}](/api/attachments/${picture.attachmentId})`)
+        const text = [page.text, ...pictures].filter(Boolean).join(`\n\n`)
+        return { title: page.title, text: text === `` ? null : text, questionId: page.questionId }
+      })
+    : planPages({ kind: `plan`, plan: stripPendingUploads(row.plan), questions: [] }).map((page) => ({
+        title: page.title,
+        text: page.text,
+        questionId: null,
+      }))
+  const pages: DecisionCardPage[] = raw.map((page) => ({
+    title: page.title,
+    text: page.text,
+    question: page.questionId ? (byId.get(page.questionId) ?? null) : null,
+  }))
+  if (!row.pages) for (const question of row.questions) pages.push({ title: null, text: null, question })
+  const first = pages[0]
+  if (first && !first.title && first.text) {
+    const [head, ...rest] = first.text.split(`\n`)
+    const h1 = H1_LINE.exec(head ?? ``)
+    if (h1) {
+      const text = rest.join(`\n`).trim()
+      pages[0] = { ...first, title: h1[1]!.trim(), text: text === `` ? null : text }
     }
-    if (!fenced && pages.length === 0 && title === null && H1.test(line)) continue
-    lines.push(line)
   }
-  flush()
-  for (const question of row.questions) pages.push({ title: null, text: null, question })
-  return pages
+  return pages.filter((page) => page.title || page.text || page.question)
 }
 
 /** The card's title: the plan's title, or the question. */
 export function decisionTitle(row: DecisionRow, pages: readonly DecisionCardPage[]): string {
   if (row.type === `question`) return askDockTitle(row.question) || row.question
-  // The h1 names the plan; a page title only when there is none.
-  return askDockTitle(row.plan) || planTitle(pages, row.plan)
+  // The card's own title, else the plan's h1, else the first page's title.
+  return row.title?.trim() || askDockTitle(row.plan) || planTitle(pages, row.plan)
 }
 
 // ── THE draft: picks, free text and notes per card, shared by the band's
