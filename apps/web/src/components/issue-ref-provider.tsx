@@ -11,7 +11,7 @@ import type { IssueRefMenuTeam } from "@exp/domain-contract/issue-ref-menu"
 import type { StatusResolvable, StatusRowOption } from "@/lib/team-statuses"
 import { statusColorCssValue } from "@/components/issue-properties/status-dropdown"
 import { rankIssueSearch } from "@/lib/issue-search"
-import type { Board, Issue } from "@/db/schema"
+import type { Issue } from "@/db/schema"
 import type { IssueStatus } from "@/lib/domain"
 
 // Team-scoped issue-reference resolution, mounted once in the team
