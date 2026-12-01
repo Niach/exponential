@@ -494,7 +494,7 @@ describe(`icon call sites`, () => {
     expect(web).not.toMatch(/icon: [A-Z]\w+,/)
     // EXP-238: + the Personal group (Account, Notifications, API keys).
     // EXP-792: + MCP servers (Features), web-only for now.
-    // EXP-630: + Import (Team), web-only like Billing, and + Issues (Team),
+    // EXP-630: + Import (Team), web-only, and + Issues (Team),
     // the parent entry Labels and Statuses now nest under on both clients.
     // SLOP-4: − Helpdesk (the widget is the one Features entry).
     // NEW-2: + Prompts (Agents), web-only for now.
@@ -504,7 +504,8 @@ describe(`icon call sites`, () => {
     // shared pair below.
     // #EXP-1987: + Assistant (Personal, the Agents group's `@assistant` entry
     // moved there).
-    expect(webNav.size).toBe(18)
+    // #EXP-2251: − Plan & Billing (nothing is sold).
+    expect(webNav.size).toBe(17)
     // EXP-262: + About (desktop-only in the settings nav, like Tools/Agents).
     // EXP-500: + Archived boards (EXP-862: on both clients' navs now).
     // EXP-771: + Feedback widget (SLOP-4: labelled Widget; Helpdesk gone).

@@ -527,7 +527,7 @@ fn document(ink: &Ink, track: &str, list_hover: &str) -> Value {
     let meter = json!({"id": "meter", "component": "Box", "visible": path("/pane/hasMeter"), "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(0.25)},
         "children": [
             {"id": "meter_head", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "justifyContent": "space-between"},
-                "children": [ink.text("meter_label", json!("Attachment storage"), SM, &ink.foreground), ink.text("meter_amount", path("/pane/meter/amount"), XS, &ink.muted)]},
+                "children": [ink.text("meter_label", json!("Storage used"), SM, &ink.foreground), ink.text("meter_amount", path("/pane/meter/amount"), XS, &ink.muted)]},
             {"id": "meter_track", "component": "Box", "visible": path("/pane/meter/track"), "style": {"height": 6, "width": "100%", "borderRadius": 9999, "backgroundColor": track},
                 "children": [{"id": "meter_fill", "component": "Box", "style": {"height": "100%", "width": path("/pane/meter/width"), "borderRadius": 9999, "backgroundColor": ink.primary}}]},
         ]});
