@@ -35,6 +35,19 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Self-hosted**: unchanged, free and without limits.`,
   },
   {
+    id: `2026-12-01-desktop-cli-0-14-191-android`,
+    date: `2026-12-01`,
+    title: `A sandbox for shared devices, faster tab switches, and a calmer CI page`,
+    summary: `Desktop and CLI 0.14.191, Android 0.14.164 and iOS 0.14.150 (after App Store review): a sandbox for shared team devices, tab switches without waits, a calmer CI page, and code view on big repositories.`,
+    body: `- **A sandbox for shared team devices**: sessions that teammates start on a shared machine run in a sandbox.
+- **Tab switches without waits** on web and desktop; on Android the Assistant tab keeps its chat.
+- **A calmer CI page**: Overview, Needs you and Running now, and a CI badge that means something.
+- **Code view on big repositories**: every branch, slash-named branches open, the ref picker searches, and Go to file focuses its field.
+- **Issue chips** in chat show their preview on hover again.
+- **Apps**: an app's calls default to its own team, and app components draw on every platform.
+- **Long sessions**: a capped transcript trims its oldest lines instead of freezing.`,
+  },
+  {
     id: `2026-12-01-device-page-account-limits`,
     date: `2026-12-01`,
     title: `Device page: every account shows its Fable limit and reset`,
