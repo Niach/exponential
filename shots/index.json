@@ -7368,19 +7368,19 @@
       }
     },
     "session-details": {
-      "ios": {
-        "file": "shots/session-details/ios.webp",
-        "width": 828,
-        "height": 1800,
-        "bytes": 22052,
-        "sha256": "fc7d8b5feeaa28fbb00d2396c773bb4981a0df0400c7e902fd8c32c273726146"
-      },
       "android": {
         "file": "shots/session-details/android.webp",
         "width": 810,
         "height": 1800,
         "bytes": 21862,
         "sha256": "519544e4592711089cf1f29451750ce19f4cde5c09a1804974bf48a3d6d10226"
+      },
+      "ios": {
+        "file": "shots/session-details/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 22052,
+        "sha256": "fc7d8b5feeaa28fbb00d2396c773bb4981a0df0400c7e902fd8c32c273726146"
       }
     },
     "session-row": {

@@ -4579,6 +4579,8 @@ impl SessionChatScreenView {
                     .child(
                         div()
                             .id("session-details-pull-request")
+                            .role(gpui::Role::Button)
+                            .aria_label("Pull request")
                             .absolute()
                             .inset_0()
                             .on_click(move |_: &ClickEvent, window, cx| {

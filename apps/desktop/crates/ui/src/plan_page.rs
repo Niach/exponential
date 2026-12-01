@@ -361,6 +361,8 @@ fn stepper(message_id: &str, step: usize, steps: &[DecisionStep], collapsed: boo
         row = row.child(
             h_flex()
                 .id(SharedString::from(format!("plan-stepper-{message_id}-{at}")))
+                .role(gpui::Role::Button)
+                .aria_label(format!("Page {}", at + 1))
                 .flex_shrink(1.)
                 .min_w_0()
                 .gap_1p5()

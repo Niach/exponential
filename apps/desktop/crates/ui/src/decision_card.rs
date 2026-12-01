@@ -236,6 +236,7 @@ fn quiet_text(text: &str, cx: &App) -> gpui::Div {
 /// foreground ring around the SOLID `layout.radioDot` dot) or THE checkbox.
 fn leading_control(picked: bool, multi: bool, cx: &App) -> AnyElement {
     if multi {
+        // a11y: named by the caller
         return crate::controls::checkbox("decision-check", picked.into(), false, cx).into_any_element();
     }
     let layout = &DECISION_CARD.layout;
@@ -481,6 +482,8 @@ pub(crate) fn page_dots(message_id: &str, step: usize, steps: usize, cx: &App) -
         row = row.child(
             div()
                 .id(SharedString::from(format!("{}-{message_id}-{at}", DECISION_CARD.test_ids.dots)))
+                .role(gpui::Role::Button)
+                .aria_label(format!("Page {} of {steps}", at + 1))
                 .h(px(layout.page_dot))
                 .w(px(if current { layout.page_dot_current } else { layout.page_dot }))
                 .rounded_full()
