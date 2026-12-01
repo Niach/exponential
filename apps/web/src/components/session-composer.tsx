@@ -39,10 +39,15 @@ import {
   ComposerOptionsMenu,
   type ComposerMcpBinding,
   type ComposerRunnerBinding,
-  type ComposerTeamsBinding,
 } from "@/components/launch-dialog/composer-plus-menu"
 import { useMcpServersForTeams } from "@/hooks/use-mcp-servers"
-import { plainTeamsPick, TeamPickChips } from "@/components/launch-dialog/team-pick"
+import {
+  plainTeamsPick,
+  TeamPickChips,
+  teamPickShowsChips,
+  TeamScopePill,
+  type ComposerTeamsBinding,
+} from "@/components/launch-dialog/team-pick"
 import { useSession } from "@/hooks/use-session"
 import { useAgentRow } from "@/hooks/use-agent-row"
 import { useTeamMemberships, useTeamsUsers } from "@/hooks/use-team-data"
@@ -321,12 +326,6 @@ function useAgentMcpPick({
       setPicked(null)
     },
   }
-}
-
-function teamsPickChips(pick: ComposerTeamsBinding | null): boolean {
-  if (!pick || pick.picked === null) return false
-  const count = pick.teams.filter((team) => pick.picked!.includes(team.id)).length
-  return count > 0 && count < pick.teams.length
 }
 
 /** #EXP-1729: an app editor's Account › and Model › before its root runs,
@@ -706,7 +705,7 @@ export function SessionComposer({
         // card: `+` left, the context ring + send right, growing upward.
         flat
         strip={
-          files.length > 0 || teamsPickChips(teamsPick) ? (
+          files.length > 0 || (teamsPick && teamPickShowsChips(teamsPick.picked, teamsPick.teams)) ? (
             <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
               {teamsPick && <TeamPickChips {...teamsPick} disabled={sending} />}
               <ComposerAttachmentTiles attachments={files} onRemove={pending.remove} />
@@ -759,13 +758,13 @@ export function SessionComposer({
                   ),
               }}
               prompts={{ prompts, onPick: insertPrompt }}
-              teams={teamsPick ?? undefined}
               mcp={mcpPick?.binding}
               onAttach={(choice) => toolsRef.current?.attach(choice)}
               // #EXP-1729: an app editor's ENDED root revives on the next send.
               rowsDisabled={row !== null && ended && appId === undefined}
               highlighted={files.length > 0}
             />
+            {teamsPick && <TeamScopePill pick={teamsPick} disabled={sending || (row !== null && ended && appId === undefined)} />}
             <ComposerInlineTools ref={toolsRef} onFiles={addFiles} />
           </>
         }

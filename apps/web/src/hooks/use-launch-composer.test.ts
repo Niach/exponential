@@ -611,17 +611,48 @@ describe(`#EXP-2027 Home: the composer over every member team`, () => {
     { id: `t1`, name: `Beta`, iconUrl: null },
   ]
 
-  it(`plainChatTeamIds: the pick in team order, else the first team`, () => {
-    expect(plainChatTeamIds(null, teams, `t1`)).toEqual([`t2`])
+  it(`plainChatTeamIds: the pick in team order, else the resolver's, never silently the first`, () => {
+    expect(plainChatTeamIds(null, teams, `t1`)).toEqual([`t1`])
+    expect(plainChatTeamIds(null, teams, null)).toEqual([])
     expect(plainChatTeamIds([`t1`, `t2`], teams, `t1`)).toEqual([`t2`, `t1`])
-    expect(plainChatTeamIds([`gone`], teams, `t1`)).toEqual([`t2`])
-    expect(plainChatTeamIds(null, [], `t1`)).toEqual([`t1`])
+    expect(plainChatTeamIds([`gone`], teams, `t1`)).toEqual([`t1`])
+    expect(plainChatTeamIds(null, [], `t1`)).toEqual([])
   })
 
   it(`homeEffectiveTeamId: a team agent's team, the Assistant's as before, a plain chat's first pick`, () => {
     expect(homeEffectiveTeamId({ teamId: `t1`, recipient: null, toAssistant: false, plainTeamIds: [`t2`] })).toBe(`t2`)
     expect(homeEffectiveTeamId({ teamId: `t1`, recipient: { teamId: `t2` }, toAssistant: false, plainTeamIds: [`t1`] })).toBe(`t2`)
     expect(homeEffectiveTeamId({ teamId: `t1`, recipient: { teamId: `personal` }, toAssistant: true, plainTeamIds: [`t2`] })).toBe(`t1`)
+  })
+
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem(`scope-recent:v1:u-me:chat`, JSON.stringify([{ teamId: `t2`, boardId: null }]))
+  })
+
+  it(`#EXP-2249: no default = Choose team, the submit waits for a pick`, () => {
+    localStorage.clear()
+    const { result } = mountHome()
+    act(() => result.current.pickRecipient(TEMPORARY_PICK))
+    act(() => result.current.setText(`hi`))
+    expect(result.current.teams?.picked).toEqual([])
+    expect(result.current.blocked).toBe(true)
+    act(() => result.current.teams!.onChange([`t1`]))
+    expect(result.current.blocked).toBe(false)
+  })
+
+  it(`#EXP-2249: a started chat leads the chat recents; the default says why`, async () => {
+    const { result } = mountHome()
+    act(() => result.current.pickRecipient(TEMPORARY_PICK))
+    expect(result.current.teams?.single?.reason).toBe(`recent`)
+    act(() => result.current.teams!.onChange([`t1`]))
+    expect(result.current.teams?.single?.reason).toBeNull()
+    act(() => result.current.setText(`hi`))
+    await act(() => result.current.submit())
+    expect(JSON.parse(localStorage.getItem(`scope-recent:v1:u-me:chat`)!)).toEqual([
+      { teamId: `t1`, boardId: null },
+      { teamId: `t2`, boardId: null },
+    ])
   })
 
   function mountHome(seedTeam: { id: string } | null = null) {
@@ -638,7 +669,7 @@ describe(`#EXP-2027 Home: the composer over every member team`, () => {
     )
   }
 
-  it(`a plain chat carries the Teams pick (the first team by default), sends into its first team, the others as scopeTeamIds`, async () => {
+  it(`a plain chat carries the Teams pick (the resolver's team by default), sends into its first team, the others as scopeTeamIds`, async () => {
     const { result } = mountHome()
     act(() => result.current.pickRecipient(TEMPORARY_PICK))
     expect(result.current.recipient).toBeNull()

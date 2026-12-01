@@ -81,6 +81,9 @@ export interface IssueDraftEditorOptions {
    *  issue (as the page's own Create does); `discarded` = leave. The page
    *  has already stopped writing when this fires. */
   onConsumedElsewhere?: (consumed: DraftConsumedElsewhere) => void
+  /** #EXP-2249: no board is picked yet (the resolver had no default): nothing
+   *  is written and Create waits for a pick. */
+  unplaced?: boolean
 }
 
 export type DraftConsumedElsewhere =
@@ -108,6 +111,7 @@ export function useIssueDraftEditor({
   labels,
   users,
   onConsumedElsewhere,
+  unplaced = false,
 }: IssueDraftEditorOptions) {
   const { resolve: resolveStatus } = useTeamStatusesContext()
   // EXP-1231: the issue created from this draft, wherever that happened.
@@ -235,6 +239,8 @@ export function useIssueDraftEditor({
   // arrives first). Same as the natives: iOS keeps `finished` false, Android
   // never seals on it.
   const consumedRef = useRef(false)
+  const unplacedRef = useRef(unplaced)
+  unplacedRef.current = unplaced
   const onConsumedElsewhereRef = useRef(onConsumedElsewhere)
   onConsumedElsewhereRef.current = onConsumedElsewhere
 
@@ -257,7 +263,8 @@ export function useIssueDraftEditor({
       finalizedRef.current ||
       consumedRef.current ||
       creatingRef.current ||
-      holdRef.current
+      holdRef.current ||
+      unplacedRef.current
     )
       return
     const snapshot = snapshotRef.current
@@ -449,7 +456,7 @@ export function useIssueDraftEditor({
   const ensureDraft = (): Promise<string> => {
     // A discarded (or filed) page never brings its row back; neither does
     // one the server already called consumed.
-    if (finalizedRef.current || consumedRef.current) {
+    if (finalizedRef.current || consumedRef.current || unplacedRef.current) {
       return Promise.reject(new Error(`Draft discarded`))
     }
     if (rowExistsRef.current) return Promise.resolve(draftId)
@@ -478,7 +485,7 @@ export function useIssueDraftEditor({
   const create = async (): Promise<CreatedIssue | null> => {
     if (creatingRef.current || finalizedRef.current) return null
     if (uploadCountRef.current > 0) return null
-    if (!snapshotRef.current.title.trim()) return null
+    if (!snapshotRef.current.title.trim() || unplacedRef.current) return null
     createInFlightRef.current = true
     setCreating(true)
     await flush(`edit`)
@@ -572,6 +579,7 @@ export function useIssueDraftEditor({
     uploading: uploadCount > 0,
     canCreate:
       !moving &&
+      !unplaced &&
       canCreateDraft({
         title,
         creating,

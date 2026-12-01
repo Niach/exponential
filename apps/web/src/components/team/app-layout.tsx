@@ -44,7 +44,6 @@ import { useWebInstall } from "@/lib/enet/use-web-install"
 import { startChatStore, stopChatStore } from "@/lib/chat-store/client"
 import {
   useTeamBySlug,
-  useTeamBoards,
   useTeamMemberships,
   useBoardsForTeams,
 } from "@/hooks/use-team-data"
@@ -64,7 +63,6 @@ interface AppLayoutProps {
 // team-less `_app` layout.
 export function AppLayout({ teamSlug, user }: AppLayoutProps) {
   const team = useTeamBySlug(teamSlug)
-  const boards = useTeamBoards(team?.id)
   const [searchOpen, setSearchOpen] = useState(false)
   // EXP-548: ONE getting-started signal pass per team layout, shared by the
   // sidebar entry (which hides once complete) and the empty-board block.
@@ -212,7 +210,6 @@ export function AppLayout({ teamSlug, user }: AppLayoutProps) {
             <TeamSidebar
               teamSlug={teamSlug}
               team={team}
-              boards={boards}
               onOpenSearch={() => setSearchOpen(true)}
               workTabs={showWorkTabs}
             />
