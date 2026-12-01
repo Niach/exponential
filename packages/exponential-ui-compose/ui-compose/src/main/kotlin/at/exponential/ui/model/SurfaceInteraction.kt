@@ -146,6 +146,46 @@ fun SurfaceModel.composerPaste(index: Int, files: List<PickedFile>, uris: List<S
     return true
 }
 
+/**
+ * #EXP-2253 (interactions-round1.json composerDrop): whether Composer
+ * [index] is a drop target for a drag carrying files (`attachments: true`).
+ */
+fun SurfaceModel.composerDropTarget(index: Int): Boolean {
+    val n = node(index) ?: return false
+    return n.component == "Composer" && n.part == null && n.props["attachments"]?.bool == true
+}
+
+/**
+ * #EXP-2253 composerDrop: a drag [hovering] Composer [index] (or leaving
+ * it). One CARRYING FILES ([carriesFiles]) over a drop target paints the
+ * root's `dragover` state; leaving clears it. `true` = the Composer takes
+ * the drag (a target and files), `false` = the field's or platform's own.
+ */
+fun SurfaceModel.composerDragOver(index: Int, hovering: Boolean, carriesFiles: Boolean = true): Boolean {
+    val n = node(index) ?: return false
+    val takes = carriesFiles && composerDropTarget(index)
+    setInteraction(n.id) { it.copy(dragover = hovering && takes) }
+    return takes
+}
+
+/**
+ * #EXP-2253 composerDrop: [files] (with their content [uris], same order)
+ * dropped on Composer [index]: `dragover` clears; on a drop target EVERY
+ * file, in drop order (images and other files: a drag is an explicit
+ * attach, unlike [composerPaste]), goes to [HostPlugin.onUpload] (`name` =
+ * the Composer's id) and fires `attach` {files: [{name, size, type}]}; the
+ * field inserts nothing. `true` = taken; `false` = no target or no files.
+ */
+fun SurfaceModel.composerDrop(index: Int, files: List<PickedFile>, uris: List<String> = emptyList()): Boolean {
+    val n = node(index) ?: return false
+    setInteraction(n.id) { it.copy(dragover = false) }
+    if (files.isEmpty() || !composerDropTarget(index)) return false
+    host.onUpload(UploadEvent(id, n.id, n.id, files, uris.take(files.size)))
+    val list = JsonValue.Arr(files.map { JsonValue.Obj(mapOf("name" to JsonValue.Str(it.name), "size" to JsonValue.Num(it.size.toDouble()), "type" to JsonValue.Str(it.type))) })
+    fire(index, "attach", JsonValue.Obj(mapOf("files" to list)))
+    return true
+}
+
 /** Files the host picked (or dropped) for FileUpload `componentId`: the surface gets `upload {files}` (name, size, type). */
 fun SurfaceModel.filesPicked(componentId: String, files: List<PickedFile>) {
     val i = indexOf(componentId) ?: nodes.firstOrNull { it.owner == componentId && it.part == "dropzone" }?.index ?: return
