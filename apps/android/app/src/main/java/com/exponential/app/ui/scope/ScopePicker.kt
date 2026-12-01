@@ -120,6 +120,8 @@ fun ScopePickerSheet(
     resolved: ScopePicker.Default? = null,
     checked: List<String>? = null,
     onToggle: ((Set<String>) -> Unit)? = null,
+    /** The sheet's headline (a move must not read as a plain board switch). */
+    title: String = if (mode == ScopePicker.Mode.TEAM_BOARD) "Board" else "Team",
 ) {
     val multi = onToggle != null
     var query by remember { mutableStateOf("") }
@@ -161,7 +163,7 @@ fun ScopePickerSheet(
         query = query,
         onQueryChange = { query = it },
         filter = false,
-        title = if (mode == ScopePicker.Mode.TEAM_BOARD) "Board" else "Team",
+        title = title,
         emptyText = if (mode == ScopePicker.Mode.TEAM_BOARD) "No boards" else "No teams",
         open = true,
         onOpenChange = { open -> if (!open) onDismiss() },
