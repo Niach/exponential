@@ -54,17 +54,27 @@ public struct IssueRefCandidate: Identifiable, Sendable, Equatable {
     /// full-text hits by row id, so a candidate built without one falls back to
     /// its (team-unique) identifier as the merge key.
     public let issueId: String?
+    /// #EXP-2278 (issue-ref-menu.json): the issue's team (the `#` menu spans
+    /// every member team), nil when the host does not know it.
+    public let teamId: String?
+    /// #EXP-2278: the row's muted hint: another team's name (nil = the
+    /// surface's own team).
+    public let hint: String?
     public var id: String { identifier }
     public init(
         identifier: String,
         title: String,
         status: ResolvedIssueStatus? = nil,
-        issueId: String? = nil
+        issueId: String? = nil,
+        teamId: String? = nil,
+        hint: String? = nil
     ) {
         self.identifier = identifier
         self.title = title
         self.status = status
         self.issueId = issueId
+        self.teamId = teamId
+        self.hint = hint
     }
 }
 
