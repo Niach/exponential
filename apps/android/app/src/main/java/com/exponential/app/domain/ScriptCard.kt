@@ -26,6 +26,26 @@ object ScriptCardSpec {
     const val MORE_CALL = "more call"
     const val MORE_CALLS = "more calls"
 
+    /** #EXP-2285: fixture `localServer`: a script's built-ins log as `local.<tool>`. */
+    const val LOCAL_SERVER = "local"
+
+    /** Fixture `localLabels`. */
+    val LOCAL_LABELS: Map<String, String> = mapOf(
+        "sh" to "Ran command",
+        "read" to "Read file",
+        "write" to "Wrote file",
+        "edit" to "Edited file",
+        "glob" to "Listed files",
+        "grep" to "Searched code",
+    )
+
+    /** A built-in's label (`local.edit` → `Edited file`), or null. */
+    fun localLabel(tool: String): String? {
+        val prefix = "$LOCAL_SERVER."
+        if (!tool.startsWith(prefix)) return null
+        return LOCAL_LABELS[tool.removePrefix(prefix)]
+    }
+
     // fixture `testIds`
     const val TEST_ID_CARD = "script-card"
     const val TEST_ID_GROUP = "script-card-group"
@@ -119,7 +139,7 @@ object ScriptCards {
             ScriptCardGroup(
                 tool = tool,
                 exponential = display != null,
-                label = display?.caption ?: tool,
+                label = display?.caption ?: ScriptCardSpec.localLabel(tool) ?: tool,
                 subject = subject,
                 more = if (subject != null && members.size > 1) "+${members.size - 1}" else null,
                 count = if (failed == 0 && members.size > 1) "×${members.size}" else null,

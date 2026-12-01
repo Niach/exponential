@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-01-code-mode-built-ins`,
+    date: `2026-12-01`,
+    title: `Agents' scripts run commands and edit files`,
+    summary: `Code mode scripts in Claude and Codex sessions can now run shell commands and read, edit and search files in the session's worktree, not only call tools.`,
+    body: `- **Shell and files in one script**: an agent can batch shell commands, reads, edits, writes and searches in one script instead of one call each.
+- **Same limits**: everything stays inside the session's worktree, with the session's own permissions, sandbox and time limits.
+- **In the script card**: commands and file edits show as their own rows, like Ran command or Edited file.`,
+  },
+  {
     id: `2026-12-01-issue-refs-every-team`,
     date: `2026-12-01`,
     title: `Type # to find issues of all your teams`,

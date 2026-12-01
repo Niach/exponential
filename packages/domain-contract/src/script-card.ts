@@ -15,6 +15,17 @@ const tools = (contractJson as unknown as {
 }).expToolDisplay.tools
 
 export const SCRIPT_CARD_COPY = fixture.copy
+/** #EXP-2285: a script's built-ins log as `local.<tool>`. */
+export const SCRIPT_LOCAL_SERVER = fixture.localServer
+const LOCAL_LABELS: Record<string, string> = fixture.localLabels
+
+/** A built-in's label (`local.edit` → `Edited file`), or null. */
+export function scriptLocalLabel(tool: string): string | null {
+  const prefix = `${SCRIPT_LOCAL_SERVER}.`
+  if (!tool.startsWith(prefix)) return null
+  const name = tool.slice(prefix.length)
+  return Object.hasOwn(LOCAL_LABELS, name) ? LOCAL_LABELS[name] : null
+}
 export const SCRIPT_CARD_SEPARATOR = ` · `
 
 /** One entry of codemode's call log (`_meta["exponential/calls"]`). */
@@ -99,7 +110,7 @@ export function scriptCard(input: ScriptCardInput): ScriptCard {
     return {
       tool,
       exponential: index !== null,
-      label: index !== null ? tools[index].done : tool,
+      label: index !== null ? tools[index].done : (scriptLocalLabel(tool) ?? tool),
       subject,
       more: subject && members.length > 1 ? `+${members.length - 1}` : null,
       count: failed === 0 && members.length > 1 ? `×${members.length}` : null,
