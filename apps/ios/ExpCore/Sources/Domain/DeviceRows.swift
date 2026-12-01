@@ -105,7 +105,8 @@ public extension SteerDevice {
             // as "no report" — the readiness block simply doesn't render.
             doctor: DeviceDoctor.decode(json: entity.doctor),
             rowId: entity.id,
-            runner: RunnerSettings.Settings(json: entity.runner)
+            runner: RunnerSettings.Settings(json: entity.runner),
+            models: DeviceModels.Report.decode(json: entity.models)
         )
     }
 

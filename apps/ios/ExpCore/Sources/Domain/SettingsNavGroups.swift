@@ -57,7 +57,7 @@ public extension SettingsNav {
         ]),
         Group(id: "apps", label: "Apps", platforms: nil, items: [List.apps, List.newApp]),
         Group(id: "device", label: "This device", platforms: [.desktop], items: [
-            "tools", "coding-clis", "worktrees", "sessions",
+            "tools", "coding-clis", "worktrees", "sessions", "models",
         ]),
         Group(id: "personal", label: "Personal", platforms: nil, items: [
             "account", "assistant", "notifications", "security", "about",
@@ -75,6 +75,8 @@ public extension SettingsNav {
         "coding-clis": Page(label: "Coding CLIs", icon: "settings-agents", visible: .all, platforms: [.desktop]),
         "worktrees": Page(label: "Worktrees", icon: "settings-local-repos", visible: .all, platforms: [.desktop]),
         "sessions": Page(label: "Sessions", icon: "settings-sessions", visible: .all, platforms: [.desktop]),
+        // #EXP-2248: the IDE's own models (device-models.json).
+        "models": Page(label: "Models", icon: "settings-models", visible: .all, platforms: [.desktop]),
         "account": Page(label: "Account", icon: "settings-account", visible: .all, platforms: nil),
         // #EXP-1987: the viewer's ONE Assistant, an account page (drawn
         // with the brand mark; `icon` only names the concept).

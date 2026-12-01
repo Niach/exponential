@@ -137,7 +137,9 @@ import androidx.room.TypeConverters
     // v139 (#EXP-2231): devices.sandbox + sandbox_hosts and
     //      sessions.sandboxed (the sandbox for shared team devices), explicit
     //      [MIGRATION_138_139]; the devices and sessions shapes refetch.
-    version = 139,
+    // v140 (#EXP-2248): devices.models (the local models report), explicit
+    //      [MIGRATION_139_140]; only the devices shape refetches.
+    version = 140,
     exportSchema = false,
 )
 @TypeConverters(StringListConverters::class)
