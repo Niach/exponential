@@ -306,15 +306,13 @@ impl PillState {
     }
 }
 
-/// The fixture's chord for this platform: gpui's static parser refuses the
-/// `secondary-` alias.
-fn chord(mac: bool) -> String {
-    SCOPE_PICKER.shortcut.desktop.replace("secondary-", if mac { "cmd-" } else { "ctrl-" })
-}
-
 /// Bind the chord. Called once from [`crate::init`].
 pub(crate) fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new(&chord(cfg!(target_os = "macos")), OpenScopePicker, None)]);
+    // `load`, not `new`: the `secondary-` alias is the host's.
+    match KeyBinding::load(&SCOPE_PICKER.shortcut.desktop, Box::new(OpenScopePicker), None, false, None, cx) {
+        Ok(binding) => cx.bind_keys([binding]),
+        Err(error) => log::error!("scope picker chord: {error}"),
+    }
     // Global: the surface with the focus may be anywhere around the pill.
     cx.on_action(|_: &OpenScopePicker, cx| {
         cx.defer(|cx| {
@@ -631,8 +629,8 @@ mod tests {
     /// Ctrl+Shift+T).
     #[test]
     fn the_shortcut_parses() {
-        for mac in [true, false] {
-            let key = gpui::Keystroke::parse(&chord(mac)).unwrap();
+        for (os, mac) in [(gpui::OperatingSystem::Mac, true), (gpui::OperatingSystem::Linux, false)] {
+            let key = gpui::Keystroke::parse_with_os(&SCOPE_PICKER.shortcut.desktop, os).unwrap();
             assert_eq!(key.key, "e");
             assert!(key.modifiers.shift && key.modifiers.platform == mac && key.modifiers.control != mac);
         }
