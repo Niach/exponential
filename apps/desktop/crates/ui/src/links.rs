@@ -242,6 +242,13 @@ fn open_in_app(link: AppLink, url: Option<String>, window: &mut Window, cx: &mut
         }
         None => (true, None),
     };
+    // #EXP-2282 (app-link.json `sessionTeamCases`): a session or plan link
+    // lands in the session's own synced team (the link's team is the
+    // surface's guess: an Assistant card's `~/` = its chat's first team).
+    let team_id = match (member, session_landing_team(&link, team_id.as_deref(), cx)) {
+        (true, Some(landing)) => Some(landing),
+        _ => team_id,
+    };
     let target = resolve(&link, team_id.as_deref(), cx);
     // #EXP-2270 (issue-move.json OLD LINKS): a moved issue opens where it is
     // now, also under a team this viewer is not in.
@@ -276,6 +283,19 @@ fn open_in_app(link: AppLink, url: Option<String>, window: &mut Window, cx: &mut
         (LinkOpenOutcome::SwitchTeam, Target::Found(landing)) => land_held(team_id, landing, window, cx),
         (LinkOpenOutcome::Open | LinkOpenOutcome::SwitchTeam, _) => {}
     }
+}
+
+/// #EXP-2282: the team a session or plan link lands in
+/// ([`domain::app_link::session_link_team`]); `None` = not a session link,
+/// or not found (the link's own team then says so).
+fn session_landing_team(link: &AppLink, link_team: Option<&str>, cx: &App) -> Option<String> {
+    let (AppLink::Session { session_id, .. } | AppLink::Plan { session_id, .. }) = link else {
+        return None;
+    };
+    let row = crate::session_data::session(session_id, cx)?;
+    let me = crate::session_data::signed_in_user(cx);
+    let mine = me.is_some() && row.user_id == me;
+    domain::app_link::session_link_team(link_team?, Some((row.team_id.as_deref(), mine)), &crate::session_data::synced_team_ids(cx))
 }
 
 fn no_access(window: &mut Window, cx: &mut App) {

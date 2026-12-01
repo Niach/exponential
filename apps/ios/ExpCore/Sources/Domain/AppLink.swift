@@ -110,6 +110,20 @@ public enum AppLink: Equatable, Sendable {
         return activeTeam ? .open : .switchTeam
     }
 
+    /// #EXP-2282 (app-link.json `sessionTeamCases`): the team a `session` or
+    /// `plan` link lands in. A session id is global; the link's team is only
+    /// the surface's guess (`~/` = an Assistant chat's first team). `rowTeam`
+    /// / `mine` describe the synced row (`rowFound` false = none). Nil = not
+    /// found.
+    public static func sessionLinkTeam(
+        linkTeam: String, rowFound: Bool, rowTeam: String?, mine: Bool, synced: [String]
+    ) -> String? {
+        guard rowFound else { return nil }
+        if rowTeam == linkTeam { return linkTeam }
+        if let rowTeam, synced.contains(rowTeam) { return rowTeam }
+        return mine ? linkTeam : nil
+    }
+
     /// The team an in-app link lands in: its route's, or for an `app` path
     /// the `/t/<team>/…` it is written under. Nil = no team (`/admin`, the
     /// root) or not an in-app link.
