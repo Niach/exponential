@@ -127,12 +127,15 @@ struct IssueRefSearchSheet: View {
     }
 
     /// The picker row (status glyph, `IDENT Title`), keyed by identifier.
+    /// #EXP-2278: another team's row carries its team's name as the row's
+    /// muted hint (the ScopePicker's Suggested-row hint).
     static func item(_ candidate: IssueRefCandidate) -> PickerItem<String> {
         PickerItem(
             value: candidate.identifier,
             label: "\(candidate.identifier) \(candidate.title)",
             icon: candidate.status?.iconName,
             color: candidate.status?.color,
+            description: candidate.hint,
             keywords: [candidate.identifier, candidate.title],
             identifier: candidate.identifier
         )
