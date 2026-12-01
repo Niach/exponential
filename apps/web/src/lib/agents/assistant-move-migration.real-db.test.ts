@@ -133,6 +133,9 @@ afterAll(async () => {
   // Dropping two whole databases outlasts the default 10 s hook on a busy host.
 }, 120_000)
 
+// Named: a later migration's teams columns are not there before it.
+const TEAM_COLUMNS = { id: teams.id, name: teams.name, slug: teams.slug, kind: teams.kind, ownerId: teams.ownerId }
+
 describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzle's migrator (#EXP-1989)`, () => {
   it(`moves an install that never set the switch, leaves who already moved, then holds one Assistant per owner`, async () => {
     const journal = (JSON.parse(readFileSync(join(OUT, `meta`, `_journal.json`), `utf8`)) as { entries: Array<{ tag: string }> }).entries
@@ -160,7 +163,12 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
         return id
       }
       const team = async (members: string[]) => {
-        const [row] = await db.insert(teams).values({ name: `Move`, slug: `move-${id8()}` }).returning({ id: teams.id })
+        // Raw SQL: the release before has none of the teams columns added
+        // since (a drizzle insert names every column of today's schema).
+        const { rows: [row] } = await pool.query<{ id: string }>(
+          `INSERT INTO teams (id, name, slug, created_at, updated_at) VALUES (gen_random_uuid(), 'Move', $1, now(), now()) RETURNING id`,
+          [`move-${id8()}`]
+        )
         await db.insert(teamMembers).values(members.map((userId, i) => ({ teamId: row!.id, userId, role: i ? `member` : `owner` })) as never)
         return row!.id
       }
@@ -238,7 +246,10 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
       // (2) Already moved (the switch was on): the ONE, in their personal team.
       const solo = await user(`solo`)
       const soloTeam = await team([solo])
-      const [soloHome] = await db.insert(teams).values({ name: `Personal`, slug: `personal-${id8()}${id8()}`, kind: `personal`, ownerId: solo } as never).returning({ id: teams.id })
+      const { rows: [soloHome] } = await pool.query<{ id: string }>(
+        `INSERT INTO teams (id, name, slug, kind, owner_id, created_at, updated_at) VALUES (gen_random_uuid(), 'Personal', $1, 'personal', $2, now(), now()) RETURNING id`,
+        [`personal-${id8()}${id8()}`, solo]
+      )
       const soloSkill = await skill(soloTeam, `delta`)
       const asSolo = await assistant(soloHome!.id, solo, `dev-${id8()}`, `2026-10-03T09:00:00Z`, { skillIds: [soloSkill], mcpServerIds: [] })
       const rSolo = await root({ teamId: soloHome!.id, agentId: asSolo.id, userId: solo, deviceId: asSolo.deviceId, lastActivityAt: `2026-11-19T09:00:00Z`, skillIds: [soloSkill] })
@@ -250,7 +261,7 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
 
       const untouched = async () => ({
         agents: await db.select().from(agents).where(eq(agents.ownerId, solo)),
-        teams: await db.select().from(teams).where(eq(teams.ownerId, solo)),
+        teams: await db.select(TEAM_COLUMNS).from(teams).where(eq(teams.ownerId, solo)),
         // Named: a later migration's columns are not there before it.
         sessions: await db
           .select({ id: sessions.id, rootId: sessions.rootId, teamId: sessions.teamId, agentId: sessions.agentId, deviceId: sessions.deviceId, shared: sessions.shared, status: sessions.status, skillIds: sessions.skillIds, mcpServerIds: sessions.mcpServerIds, updatedAt: sessions.updatedAt })
@@ -258,7 +269,7 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
           .where(eq(sessions.userId, solo)),
         messages: await db.select().from(messages).where(eq(messages.sessionId, rSolo)),
         plain: await db.select().from(agents).where(eq(agents.ownerId, plain)),
-        plainHome: await db.select().from(teams).where(and(eq(teams.ownerId, plain), eq(teams.kind, `personal`))),
+        plainHome: await db.select(TEAM_COLUMNS).from(teams).where(and(eq(teams.ownerId, plain), eq(teams.kind, `personal`))),
       })
       const before = await untouched()
       expect(before.plainHome).toEqual([])
@@ -270,7 +281,7 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
       expect(await leftovers(pool)).toBe(0)
 
       // (1) One Assistant, in the personal team, with both teams' picks.
-      const [home] = await db.select().from(teams).where(and(eq(teams.ownerId, me), eq(teams.kind, `personal`)))
+      const [home] = await db.select(TEAM_COLUMNS).from(teams).where(and(eq(teams.ownerId, me), eq(teams.kind, `personal`)))
       expect(home).toBeDefined()
       const mine = await db.select().from(agents).where(and(eq(agents.ownerId, me), eq(agents.role, `assistant`)))
       expect(mine).toHaveLength(1)
