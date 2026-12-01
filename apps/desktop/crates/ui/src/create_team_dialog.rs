@@ -116,13 +116,6 @@ impl CreateTeamDialogView {
         }
     }
 
-    /// EXP-698 (embedded host only): give the footer a Back button that
-    /// returns the onboarding wizard to its choice page.
-    pub(crate) fn with_back(mut self, on_back: Rc<dyn Fn(&mut Window, &mut App)>) -> Self {
-        self.on_back = Some(on_back);
-        self
-    }
-
     fn submit(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
         let name = self.name.read(cx).value().trim().to_string();
         if name.is_empty() || self.submitting {
