@@ -571,7 +571,7 @@ impl Surface {
                 (None, side.as_str().to_string(), None, x, y)
             }
             LayerPlacement::Anchored { anchor, side, align } => {
-                let a = frames.get(anchor as usize).copied().unwrap_or_default();
+                let a = self.shown_frame(anchor, frames);
                 let side = if spec.mirror && rtl {
                     match side {
                         OverlaySide::Left => OverlaySide::Right,
@@ -629,6 +629,35 @@ impl Surface {
         };
         self.walk_frames(root, x, y, frames);
         (placement, position, anchor_frame, aligned, hosted)
+    }
+
+    /// #EXP-2276 (overlay-geometry.json `scrolled`): where the anchor
+    /// `anchor` SHOWS: its frame is a content position, painted moved up
+    /// (and left) by the offset of every scroll container it sits in, up to
+    /// its tree's root (a layer root: a submenu's row scrolls with its
+    /// menu's list only). Each offset is the one the painters take, clamped
+    /// to the content (a container whose content fits shows none).
+    fn shown_frame(&self, anchor: u32, frames: &[Frame]) -> Frame {
+        let mut a = frames.get(anchor as usize).copied().unwrap_or_default();
+        let mut cur = anchor;
+        while !self.layers.iter().any(|l| l.root == cur) {
+            let Some(p) = self.nodes.get(cur as usize).and_then(|n| n.parent) else { break };
+            cur = p;
+            let (sx, sy) = style::is_scroll_container(&self.node_state[p as usize].flat);
+            if !sx && !sy {
+                continue;
+            }
+            let Some(&(ox, oy)) = self.local.scroll.get(&self.scroll_key(p)) else { continue };
+            let f = frames.get(p as usize).copied().unwrap_or_default();
+            let content = self.engine.layout(p).content_size;
+            if sx {
+                a.x -= ox.clamp(0.0, (content.width.max(f.w) - f.w).max(0.0));
+            }
+            if sy {
+                a.y -= oy.clamp(0.0, (content.height.max(f.h) - f.h).max(0.0));
+            }
+        }
+        a
     }
 
     /// #EXP-1739 (overlayAnchor): an anchored overlay closes once its anchor
