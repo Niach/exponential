@@ -1,0 +1,150 @@
+import Foundation
+import XCTest
+@testable import ExpCore
+
+// #EXP-2293 THE decision card, locked ×4 against
+// `packages/domain-contract/fixtures/decision-card.json`: every `*Cases`
+// array, the WHOLE expected value. Read through `#filePath`.
+final class DecisionCardTests: XCTestCase {
+    private func fixture() throws -> [String: Any] {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()          // ExpCore/Tests/
+            .deletingLastPathComponent()          // ExpCore/
+            .deletingLastPathComponent()          // apps/ios/
+            .deletingLastPathComponent()          // apps/
+            .deletingLastPathComponent()          // the repo root
+            .appendingPathComponent("packages/domain-contract/fixtures/decision-card.json")
+        let json = try JSONSerialization.jsonObject(with: try Data(contentsOf: url))
+        return try XCTUnwrap(json as? [String: Any])
+    }
+
+    private func cases(_ key: String) throws -> [[String: Any]] {
+        let cases = try XCTUnwrap(try fixture()[key] as? [[String: Any]], key)
+        XCTAssertFalse(cases.isEmpty, key)
+        return cases
+    }
+
+    private func same(_ actual: Any, _ expected: Any?, _ name: String) {
+        XCTAssertTrue(
+            NSArray(array: [actual]).isEqual(to: [expected ?? NSNull()]),
+            "\(name)\nactual: \(actual)\nexpected: \(expected ?? "nil")"
+        )
+    }
+
+    private func pages(_ raw: Any?) -> [DecisionCard.Page] {
+        ((raw as? [[String: Any]]) ?? []).map { page in
+            let question = (page["question"] as? [String: Any]).map {
+                ChatPlanQuestion(id: $0["id"] as? String ?? "", prompt: $0["prompt"] as? String ?? "", options: [])
+            }
+            return DecisionCard.Page(title: page["title"] as? String, text: page["text"] as? String, question: question)
+        }
+    }
+
+    private func kind(_ raw: Any?) -> DecisionCard.Kind { DecisionCard.Kind(rawValue: raw as? String ?? "") ?? .plan }
+
+    private func orNull(_ value: Any?) -> Any { value ?? NSNull() }
+
+    func testConstantsMatchTheFixture() throws {
+        let f = try fixture()
+        let copy = try XCTUnwrap(f["copy"] as? [String: Any])
+        let ours: [String: Any] = [
+            "needsYou": DecisionCard.Copy.needsYou, "plan": DecisionCard.Copy.plan,
+            "question": DecisionCard.Copy.question, "separator": DecisionCard.Copy.separator,
+            "counter": DecisionCard.Copy.counter, "pageN": DecisionCard.Copy.pageN,
+            "review": DecisionCard.Copy.review, "notAnswered": DecisionCard.Copy.notAnswered,
+            "notes": DecisionCard.Copy.notes, "notesPlaceholder": DecisionCard.Copy.notesPlaceholder,
+            "back": DecisionCard.Copy.back, "next": DecisionCard.Copy.next, "approve": DecisionCard.Copy.approve,
+            "approveFresh": DecisionCard.Copy.approveFresh, "requestChanges": DecisionCard.Copy.requestChanges,
+            "answer": DecisionCard.Copy.answer, "dismiss": DecisionCard.Copy.dismiss,
+            "fold": DecisionCard.Copy.fold, "openFull": DecisionCard.Copy.openFull,
+            "counts": ["pages": DecisionCard.Copy.pages, "questions": DecisionCard.Copy.questions],
+        ]
+        same(ours, copy, "copy")
+        same([
+            "fold": DecisionCard.Icons.fold, "openFull": DecisionCard.Icons.openFull,
+            "answered": DecisionCard.Icons.answered, "unanswered": DecisionCard.Icons.unanswered,
+            "approveMenu": DecisionCard.Icons.approveMenu,
+        ], f["icons"], "icons")
+        typealias L = DecisionCard.Layout
+        same([
+            "radius": L.radius, "padding": L.padding, "gap": L.gap, "statusDot": L.statusDot,
+            "headerGap": L.headerGap, "optionRowRadius": L.optionRowRadius,
+            "optionRowPadding": [L.optionRowPaddingVertical, L.optionRowPaddingHorizontal],
+            "optionGap": L.optionGap, "radio": L.radio, "radioDot": L.radioDot, "pageDot": L.pageDot,
+            "pageDotCurrent": L.pageDotCurrent, "pageDotGap": L.pageDotGap, "maxBodyFraction": L.maxBodyFraction,
+        ], f["layout"], "layout")
+        typealias T = DecisionCard.TestIds
+        same([
+            "card": T.card, "step": T.step, "counter": T.counter, "dots": T.dots, "fold": T.fold,
+            "openFull": T.openFull, "back": T.back, "next": T.next, "approve": T.approve,
+            "requestChanges": T.requestChanges, "answer": T.answer, "dismiss": T.dismiss, "notes": T.notes,
+            "reviewRow": T.reviewRow, "option": T.option,
+        ], f["testIds"], "testIds")
+    }
+
+    func testSteps() throws {
+        for c in try cases("stepsCases") {
+            let actual = DecisionCard.steps(kind: kind(c["kind"]), pages: pages(c["pages"])).map {
+                ["kind": $0.kind.rawValue, "index": $0.index, "label": $0.label, "questionId": orNull($0.questionId)]
+                    as [String: Any]
+            }
+            same(actual, c["expected"], c["name"] as? String ?? "")
+        }
+    }
+
+    func testCounts() throws {
+        for c in try cases("countsCases") {
+            same(DecisionCard.countsLine(pages(c["pages"])), c["expected"], c["name"] as? String ?? "")
+        }
+    }
+
+    func testCounter() throws {
+        for c in try cases("counterCases") {
+            let step = (c["step"] as? NSNumber)?.intValue ?? 0
+            let steps = (c["steps"] as? NSNumber)?.intValue ?? 0
+            same(orNull(DecisionCard.counter(step: step, steps: steps)), c["expected"], "\(step)/\(steps)")
+        }
+    }
+
+    func testFooter() throws {
+        for c in try cases("footerCases") {
+            let footer = DecisionCard.footer(
+                kind: kind(c["kind"]),
+                step: (c["step"] as? NSNumber)?.intValue ?? 0,
+                steps: (c["steps"] as? NSNumber)?.intValue ?? 0
+            )
+            let actual: [String: Any] = [
+                "back": footer.back, "secondary": orNull(footer.secondary?.rawValue), "primary": footer.primary.rawValue,
+            ]
+            same(actual, c["expected"], c["name"] as? String ?? "")
+        }
+    }
+
+    func testReview() throws {
+        for c in try cases("reviewCases") {
+            let answers = (c["answers"] as? [String: [String]]) ?? [:]
+            let actual = DecisionCard.reviewRows(pages(c["pages"]), answers: answers).map {
+                ["questionId": $0.questionId, "step": $0.step, "prompt": $0.prompt, "answer": orNull($0.answer)]
+                    as [String: Any]
+            }
+            same(actual, c["expected"], c["name"] as? String ?? "")
+        }
+    }
+
+    func testTitle() throws {
+        for c in try cases("titleCases") {
+            same(
+                DecisionCard.planTitle(pages(c["pages"]), plan: c["plan"] as? String ?? ""),
+                c["expected"], c["name"] as? String ?? ""
+            )
+        }
+    }
+
+    func testLegacyPagesSplitAtSectionHeadings() {
+        let question = ChatPlanQuestion(id: "q1", prompt: "Ship it?", options: [])
+        let pages = DecisionCard.pages(plan: "# Plan\n\nIntro.\n\n## One\nA.\n\n## Two\nB.", questions: [question])
+        XCTAssertEqual(pages.map(\.title), ["Plan", "One", "Two", nil])
+        XCTAssertEqual(pages.map(\.text), ["Intro.", "A.", "B.", nil])
+        XCTAssertEqual(pages.last?.question?.id, "q1")
+    }
+}

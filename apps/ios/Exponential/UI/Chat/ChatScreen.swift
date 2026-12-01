@@ -88,10 +88,6 @@ struct ChatScreen: View {
     /// waiting-cards.json DEEP LINKS (plan-page.json): a held plan link
     /// waiting for its plan's message (older pages paging in).
     @State private var planLink: WaitingCards.DeepLink?
-    /// #EXP-1785: the waiting button's Menu sheet, its pick (run once the
-    /// sheet has dismissed).
-    @State private var waitingOpen = false
-    @State private var pendingWaitingPick: String?
     /// The question / plan answer in flight.
     @State private var answeringId: String?
     // The chat PR (`guidePullRequest`)
@@ -333,15 +329,6 @@ struct ChatScreen: View {
         }
         .background {
             Color.clear
-                .sheet(isPresented: $waitingOpen, onDismiss: runPendingWaitingPick) {
-                    ChatWaitingSheet(chips: waitingChips.chips) { id in
-                        pendingWaitingPick = id
-                        waitingOpen = false
-                    }
-                }
-        }
-        .background {
-            Color.clear
                 .sheet(item: $menuTarget, onDismiss: runPendingMenuAction) { target in
                     ChatIssueMenuSheet(
                         identifier: target.issueId.flatMap { rows?.issue(id: $0)?.identifier }
@@ -491,20 +478,8 @@ struct ChatScreen: View {
                 )
             }
         } trailing: {
-            // #EXP-1785: THE waiting button leads the trailing slot (not an
-            // app editor's).
-            if editor == nil, waitingChips.layout == .button {
-                let count = waitingChips.count
-                ChatWaitingButton(count: count, compact: headerFolded.contains(.status)) {
-                    UIApplication.endEditing()
-                    waitingOpen = true
-                }
-                .headerFoldable(.status) {
-                    ChatWaitingButton(count: count) {}
-                } compact: {
-                    ChatWaitingButton(count: count, compact: true) {}
-                }
-            }
+            // #EXP-2293 (waiting-cards.json): no waiting chips; every
+            // waiting plan and question is THE decision card in the band.
             headerMergePill
             if rows.root.isAgent, rows.root.appId == nil, let agentId = rows.root.agentId {
                 AgentCallButton(
@@ -582,35 +557,6 @@ struct ChatScreen: View {
         case .chat:
             opened = nil
             setTab(.chat)
-        }
-    }
-
-    private var waitingChips: WaitingCards.Chips {
-        WaitingCards.chips(waitingCards.map(\.card), phone: true)
-    }
-
-    /// #EXP-1785 `waitingTarget`: a plan = its plan page; the root's
-    /// question = the Chat tab scrolled to its card + the ring; a child's =
-    /// that session opened in place, scrolled to its card + the ring.
-    private func runPendingWaitingPick() {
-        guard let id = pendingWaitingPick else { return }
-        pendingWaitingPick = nil
-        guard let picked = waitingCards.first(where: { $0.card.id == id }) else { return }
-        let target = WaitingCards.waitingTarget(
-            card: WaitingCards.TargetCard(kind: picked.card.kind, sessionId: picked.sessionId),
-            rootId: rows?.root.id ?? rootId
-        )
-        pendingPage = nil
-        switch target.open {
-        case .plan:
-            land(on: .plan(id))
-        case .card:
-            opened = nil
-            setTab(.chat)
-            waitingFocus = WaitingFocus(id: id, at: Date())
-        case .session:
-            waitingFocus = WaitingFocus(id: id, at: Date())
-            openSession(target.sessionId)
         }
     }
 

@@ -475,6 +475,12 @@ struct AppNavigator: View {
         )) {
             ChatCardsScreen(kind: UITestingStyleguide.requested ?? "work-card")
         }
+        // #EXP-2293: THE decision card in the band (capture only).
+        .fullScreenCover(isPresented: .constant(
+            UITestingStyleguide.requested.map(DecisionCardSpecimens.kinds.contains) == true
+        )) {
+            DecisionCardSpecimens(kind: UITestingStyleguide.requested ?? "decision-card")
+        }
         // #EXP-1662: the `plan-page` specimen (capture only).
         .fullScreenCover(isPresented: .constant(
             UITestingStyleguide.requested.map(PlanPageSpecimenScreen.kinds.contains) == true
