@@ -312,7 +312,8 @@ class TeamSetupViewModel @Inject constructor(
     val slugPreview: String
         get() {
             val instance = auth.instanceUrl.value.orEmpty()
-            val host = runCatching { Uri.parse(instance).host }.getOrNull() ?: instance
+            // `{origin}/t/{slug}` without the scheme (host and any port).
+            val host = runCatching { Uri.parse(instance).authority }.getOrNull() ?: instance
             return "$host/t/${TeamSetup.slugPreview(teamName)}"
         }
 

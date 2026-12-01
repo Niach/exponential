@@ -133,6 +133,8 @@ fun TeamSetupFlow(
 ) {
     LaunchedEffect(accountId, start) { model.start(accountId, start) }
     FailedActionToast(model.failure, onShown = model::clearFailure)
+    // The system back = the flow's Back while there is one (else the host's).
+    androidx.activity.compose.BackHandler(enabled = model.canGoBack && !model.busy) { model.back() }
     val reduceMotion = LocalReduceMotion.current
 
     Box(

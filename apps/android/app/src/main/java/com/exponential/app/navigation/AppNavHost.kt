@@ -786,8 +786,10 @@ private fun AuthenticatedNav(
     ) {
         composable("onboarding") {
             OnboardingScreen(
-                onDone = {
+                onDone = { teamId ->
                     navController.navigate(MainTabs.CHATS) { popUpTo("onboarding") { inclusive = true } }
+                    // #EXP-2277: the done step's `Open {team}` lands on that team.
+                    teamId?.let { navController.openTeam(it, tabSwitch) }
                 },
             )
         }

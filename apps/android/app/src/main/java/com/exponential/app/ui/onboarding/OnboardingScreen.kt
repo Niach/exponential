@@ -32,7 +32,8 @@ import com.exponential.app.ui.components.SkeletonRows
  */
 @Composable
 fun OnboardingScreen(
-    onDone: () -> Unit,
+    /** [teamId] = the team the done step's Open names (null = none). */
+    onDone: (teamId: String?) -> Unit,
     viewModel: OnboardingViewModel = hiltViewModel(),
 ) {
     val accountId by viewModel.accountId.collectAsStateWithLifecycle()
@@ -46,7 +47,7 @@ fun OnboardingScreen(
     // Keyed on the account: signing in as someone else restarts the wizard.
     LaunchedEffect(accountId) { viewModel.start(accountId) }
     // Reconcile self-heal: an account that already onboarded elsewhere skips the wizard.
-    LaunchedEffect(done) { if (done) onDone() }
+    LaunchedEffect(done) { if (done) onDone(null) }
 
     val id = accountId
     val flow = start
@@ -54,7 +55,7 @@ fun OnboardingScreen(
         id != null && flow != null -> TeamSetupFlow(
             accountId = id,
             start = flow,
-            onFinish = { onDone() },
+            onFinish = onDone,
             userEmail = userEmail,
         )
         // FEED-79: the failure itself is the Retry's toast; the screen keeps
