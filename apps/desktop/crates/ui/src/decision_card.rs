@@ -954,7 +954,7 @@ mod tests {
         assert_eq!(dock.tint, DockTint::Muted);
         assert_eq!(dock.label, "Needs you · Plan · Child");
         assert_eq!(dock.title, "Reduce cold start");
-        assert_eq!(dock.meta.as_deref(), Some("3 pages · 1 question"), "two sections, the question (the h1 names the card)");
+        assert_eq!(dock.meta.as_deref(), Some("4 pages · 1 question"), "the h1 intro, two sections, the question");
     }
 
     #[gpui::test]
