@@ -41,7 +41,7 @@ const ready = await probeRealDb(`
 if (!ready.ok) console.info(`[issue-move.real-db] skipped: ${ready.reason}`)
 
 const { issuesRouter } = await import(`@/lib/trpc/issues`)
-const { resolveIssueReference } = await import(`@/lib/issue-resolver`)
+const { resolveIssueLink, resolveIssueReference } = await import(`@/lib/issue-resolver`)
 const { findIssueIdByIdentifier } = await import(`@/lib/integrations/pr-sync`)
 
 const id8 = () => crypto.randomUUID().slice(0, 8)
@@ -183,6 +183,43 @@ describe.skipIf(!ready.ok)(`issues.move across teams (#EXP-2255)`, () => {
     await expect(resolveIssueReference(w.outsider, subject.identifier)).rejects.toThrow(/not found/i)
     expect(await findIssueIdByIdentifier(fullName, subject.identifier)).toBe(subject.id)
     expect(await findIssueIdByIdentifier(fullName, `OLD-1`)).toBe(subject.id)
+  })
+
+  it(`old links open the moved issue, its people keep their names`, async () => {
+    const w = await world()
+    const subject = await w.issue(`Subject`, { creatorId: w.outsider })
+    const gone = await user()
+    await db.execute(sql`UPDATE users SET name = 'Ona Vale' WHERE id = ${w.outsider}`)
+    await db.execute(sql`UPDATE users SET name = '' WHERE id = ${gone}`)
+    await db.insert(issueEvents).values([
+      { issueId: subject.id, teamId: w.a.teamId, boardId: w.a.boardId, actorUserId: w.mover, type: `assignee_changed`, payload: { from: null, to: gone } },
+      { issueId: subject.id, teamId: w.a.teamId, boardId: w.a.boardId, actorUserId: w.mover, type: `board_moved`, payload: { fromIdentifier: `OLDER-1`, toIdentifier: subject.identifier } },
+    ])
+    const slugOf = async (id: string) => (await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, id)))[0]!.slug
+    const [aSlug, bSlug] = [await slugOf(w.a.teamId), await slugOf(w.b.teamId)]
+    const [boardB] = await db.select({ slug: boards.slug }).from(boards).where(eq(boards.id, w.b.boardId))
+    await caller(w.mover).move({ id: subject.id, boardId: w.b.boardId })
+
+    const now = { issueId: subject.id, identifier: `DST-1`, teamSlug: bSlug, boardSlug: boardB!.slug }
+    // The mover (both teams) and a mate of the new team alone; any case.
+    expect(await caller(w.mover).resolveLink({ teamSlug: aSlug, identifier: subject.identifier })).toEqual(now)
+    expect(await resolveIssueLink(w.mate, { teamSlug: aSlug, identifier: subject.identifier.toLowerCase() })).toEqual(now)
+    expect(await resolveIssueLink(w.mate, { teamSlug: aSlug, identifier: `OLDER-1` })).toEqual(now)
+    expect(await resolveIssueLink(w.mate, { teamSlug: bSlug, identifier: `DST-1` })).toEqual(now)
+    // Not the new team's member, another team's slug, never retired.
+    expect(await resolveIssueLink(w.outsider, { teamSlug: aSlug, identifier: subject.identifier })).toBeNull()
+    expect(await resolveIssueLink(w.mate, { teamSlug: bSlug, identifier: subject.identifier })).toBeNull()
+    expect(await resolveIssueLink(w.mate, { teamSlug: aSlug, identifier: `NOPE-9` })).toBeNull()
+
+    const moves = await db.select({ payload: issueEvents.payload }).from(issueEvents).where(and(eq(issueEvents.issueId, subject.id), eq(issueEvents.type, `board_moved`)))
+    const payloads = moves.map((row) => row.payload as Record<string, unknown>)
+    expect(payloads.find((p) => p.fromIdentifier === subject.identifier)).toMatchObject({ fromTeamSlug: aSlug, people: { [w.outsider]: `Ona Vale` } })
+    expect(payloads.find((p) => p.fromIdentifier === subject.identifier)!.people).not.toHaveProperty(gone)
+    expect(payloads.find((p) => p.fromIdentifier === `OLDER-1`)).toMatchObject({ fromTeamSlug: aSlug })
+
+    // A trashed issue answers nobody.
+    await db.update(issues).set({ deletedAt: new Date() }).where(eq(issues.id, subject.id))
+    expect(await resolveIssueLink(w.mate, { teamSlug: aSlug, identifier: subject.identifier })).toBeNull()
   })
 
   it(`same team keeps everything and renumbers`, async () => {

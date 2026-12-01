@@ -61,6 +61,23 @@ enum IssueRefLookup {
         }) ?? nil
     }
 
+    /// #EXP-2270 (issue-move.json OLD LINKS): the synced issue a move retired
+    /// the identifier for. `teamId` = the link's team, nil when this account
+    /// is not in it.
+    static func resolveMoved(
+        identifier: String, teamSlug: String, teamId: String?, pool: DatabasePool
+    ) async -> String? {
+        (try? await pool.read { db -> String? in
+            let moves = try IssueEventEntity.fetchAll(db, sql: """
+            SELECT e.* FROM issue_events e
+            JOIN issues i ON i.id = e.issue_id
+            JOIN boards p ON p.id = i.board_id
+            WHERE e.type = 'board_moved'
+            """)
+            return MovedIssue.issueId(teamSlug: teamSlug, teamId: teamId, identifier: identifier, events: moves)
+        }) ?? nil
+    }
+
     /// Issues offered by the #-autocomplete, ranked by the shared
     /// `IssueSearch` engine (EXP-892 — the ONE algorithm web, iOS, Android and
     /// desktop run: identifier before title before description, recency

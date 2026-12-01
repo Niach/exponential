@@ -1692,12 +1692,28 @@ impl Render for IssueTimeline {
         let reply_count: usize = replies_by_parent.values().map(Vec::len).sum();
         let MergedTimeline { items, raw_events } = self.merged_items(top_level, cx);
         let collections = Store::global(cx).collections();
-        let user_map: HashMap<String, User> = collections
+        let mut user_map: HashMap<String, User> = collections
             .users
             .read(cx)
             .iter()
             .map(|user| (user.id.clone(), user.clone()))
             .collect();
+        // #EXP-2270 (issue-move.json PEOPLE): someone who doesn't sync here
+        // reads by the name their move snapshotted (rows only, no picker).
+        let issue_id = self.issue_id.clone().unwrap_or_default();
+        let moved_people = domain::issue_move::moved_people(
+            collections.issue_events.read(cx).iter().filter(|event| event.issue_id == issue_id),
+        );
+        for (id, name) in moved_people {
+            user_map.entry(id.clone()).or_insert_with(|| User {
+                id,
+                name: Some(name),
+                email: None,
+                image: None,
+                created_at: None,
+                updated_at: None,
+            });
+        }
         let label_map: HashMap<String, Label> = collections
             .labels
             .read(cx)

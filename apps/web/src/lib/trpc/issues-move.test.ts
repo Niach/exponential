@@ -202,6 +202,8 @@ function seedHappyPath() {
   // current issue read → target board read.
   selectQueue.push([{ id: ISSUE_ID, identifier: `EXP-42`, boardId: PROJ_FROM, teamId: WS }])
   selectQueue.push([{ prefix: `ABC`, slug: `abc`, teamId: WS, deletedAt: null }])
+  // the source team's slug (#EXP-2270).
+  selectQueue.push([{ slug: `acme` }])
   h.loadIssueMove.mockResolvedValue({ plan: { refusal: null, crossTeam: false }, rows: {} })
   issueRowBase = {
     id: ISSUE_ID,
@@ -342,6 +344,7 @@ describe(`issues.move`, () => {
           fromIdentifier: `EXP-42`,
           toIdentifier: `ABC-17`,
           fromTeamId: WS,
+          fromTeamSlug: `acme`,
           toTeamId: WS,
         },
       })
@@ -368,7 +371,7 @@ describe(`issues.move`, () => {
     // SHARE on the target board conflicts with a concurrent trash's plain
     // UPDATE (FOR NO KEY UPDATE) — KEY SHARE would NOT — so the trashed-
     // target recheck below cannot be raced past.
-    expect(selectLocks).toEqual([`update`, `share`])
+    expect(selectLocks).toEqual([`update`, `share`, null])
   })
 
   it(`404s when the target board was trashed after the pre-tx check`, async () => {

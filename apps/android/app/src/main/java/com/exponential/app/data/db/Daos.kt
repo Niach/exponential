@@ -1267,6 +1267,14 @@ interface IssueEventDao {
     @Query("SELECT * FROM issue_events WHERE issue_id = :issueId ORDER BY created_at ASC")
     fun observeByIssue(issueId: String): Flow<List<IssueEventEntity>>
 
+    // #EXP-2270 (issue-move.json OLD LINKS): the moves of every issue that
+    // syncs here (its board too), for a link under a retired identifier.
+    @Query(
+        "SELECT e.* FROM issue_events e JOIN issues i ON i.id = e.issue_id " +
+            "JOIN boards b ON b.id = i.board_id WHERE e.type = 'board_moved'",
+    )
+    suspend fun boardMoves(): List<IssueEventEntity>
+
     // FEED-243: a team's timeline (the app host's `exp:issues?touched=`).
     @Query("SELECT * FROM issue_events WHERE team_id = :teamId ORDER BY created_at ASC, id")
     fun observeByTeam(teamId: String): Flow<List<IssueEventEntity>>

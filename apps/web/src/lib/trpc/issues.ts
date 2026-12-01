@@ -10,6 +10,7 @@ import {
   issueStatuses,
   labels,
   boards,
+  teams,
 } from "@/db/schema"
 import { and, eq, inArray } from "drizzle-orm"
 import {
@@ -28,11 +29,12 @@ import {
   restoreIssueInTx,
   trashIssuesInTx,
 } from "@/lib/issue-trash"
-import { resolveIssueReference } from "@/lib/issue-resolver"
+import { resolveIssueLink, resolveIssueReference } from "@/lib/issue-resolver"
 import {
   ISSUE_MOVE_REFUSALS,
   allocateIssueNumber,
   applyCrossTeamMove,
+  movedPeopleSnapshot,
   issueMovePreview,
   loadIssueMove,
   peekNextIssueNumber,
@@ -1262,6 +1264,15 @@ export const issuesRouter = router({
           throw new TRPCError({ code: `NOT_FOUND`, message: `Issue not found` })
         }
 
+        const [sourceTeam] = await tx
+          .select({ slug: teams.slug })
+          .from(teams)
+          .where(eq(teams.id, current.teamId))
+          .limit(1)
+        // #EXP-2270: the timeline's people the target team doesn't sync.
+        const people = crossTeam
+          ? await movedPeopleSnapshot(tx, input.id, loaded.rows.targetMemberIds)
+          : null
         if (crossTeam) await applyCrossTeamMove(tx, current, moveTarget, loaded)
         await repointIssueChildren(tx, input.id, moveTarget, crossTeam)
 
@@ -1277,13 +1288,22 @@ export const issuesRouter = router({
             fromIdentifier: current.identifier,
             toIdentifier: nextIdentifier,
             fromTeamId: current.teamId,
+            // #EXP-2270: an old link of a team its reader is not in.
+            ...(sourceTeam ? { fromTeamSlug: sourceTeam.slug } : {}),
             toTeamId: target.teamId,
+            ...(people ? { people } : {}),
           },
         })
 
         return { txId, issue: moved, boardSlug: target.slug, teamId: target.teamId }
       })
     }),
+
+  // #EXP-2270: where an issue link leads today (issue-move.json OLD LINKS);
+  // null = nothing the caller may see.
+  resolveLink: authedProcedure
+    .input(z.object({ teamSlug: z.string().min(1), identifier: z.string().min(1) }))
+    .query(({ ctx, input }) => resolveIssueLink(ctx.session.user.id, input)),
 
   // #EXP-2255: what a move would change (fixtures/issue-move.json), for the
   // move dialog: the new identifier, the status mapping, labels kept or
