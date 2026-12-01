@@ -17,4 +17,4 @@ Tuo omat agenttisi. Claude Code, Codex tai pi pyörii paikallisesti yhdistetyll�
 
 Asiakastuki samassa työtilassa. Käyttäjiesi tiketit saapuvat issueidesi viereen, vastaukset lähtevät sähköpostitse ja koko tiimi näkee keskustelun.
 
-Ilmainen enintään kolmen hengen tiimeille pilvipalvelussa, yksi maksullinen taso kun kasvatte. Exponential on avointa lähdekoodia Apache-2.0-lisenssillä, joten self-hostaus on ilmaista kaikenkokoisille yrityksille.
+Ilmainen pilvipalvelussa, 1 Gt tallennustilaa tiimiä kohden. Exponential on avointa lähdekoodia Apache-2.0-lisenssillä, joten self-hostaus on ilmaista kaikenkokoisille yrityksille.

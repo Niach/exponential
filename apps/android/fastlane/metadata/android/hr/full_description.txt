@@ -17,4 +17,4 @@ Dovedi vlastite agente. Claude Code, Codex ili pi rade lokalno na tvom povezanom
 
 Korisnička podrška u istom radnom prostoru. Tiketi tvojih korisnika stižu uz tvoje zadatke, odgovori idu e-mailom, a cijeli tim vidi razgovor.
 
-Besplatno za timove do troje ljudi u hostanom cloudu, jedan plan kad narastete. Exponential je open source pod licencom Apache-2.0, pa je self-hosting besplatan za tvrtke bilo koje veličine.
+Besplatno u hostanom cloudu, uz 500 MB prostora za pohranu po timu. Exponential je open source pod licencom Apache-2.0, pa je self-hosting besplatan za tvrtke bilo koje veličine.
