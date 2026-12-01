@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm"
+import { readCardNotificationsInTx } from "@/lib/notification-dismiss"
 import { ASSISTANT_SILENT_EVENTS, assistantAgentIds } from "@/lib/agents/assistant-chat"
 import type { CodingSessionBlocked, MessageCard, MessageEventKind, SessionVoiceCall } from "@exp/db-schema/domain"
 import { contract } from "@exp/domain-contract"
@@ -497,6 +498,8 @@ export async function closeAskMirrors(
   at: Date = new Date()
 ): Promise<void> {
   if (messageIds.length === 0) return
+  // #EXP-2292: its notification rows read and its pushes leave every phone.
+  await readCardNotificationsInTx(tx, messageIds, at)
   // #NEW-147: an answered card moves its tasks back to working (derived live).
   await touchSessionTasks(tx, childId, at)
   await tx
@@ -544,6 +547,8 @@ export async function expireWaitingCardsOf(
       .set({ card: card as unknown as MessageCard, answeredAt: at, consumedAt: at, updatedAt: at })
       .where(and(eq(messages.id, id), isNull(messages.answeredAt)))
   }
+  // #EXP-2292: an expired card's pushes leave every phone too.
+  await readCardNotificationsInTx(tx, expired.map((row) => row.id), at)
   return expired.map((row) => row.id)
 }
 
