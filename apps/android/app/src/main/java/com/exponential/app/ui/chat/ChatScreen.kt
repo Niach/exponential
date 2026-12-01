@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -49,6 +50,7 @@ import com.exponential.app.ui.session.SessionUsageSheet
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.data.db.IssueEntity
 import com.exponential.app.data.db.PullRequestEntity
+import kotlinx.coroutines.launch
 import com.exponential.app.domain.AskDock
 import com.exponential.app.domain.Chats
 import com.exponential.app.domain.PlanPage
@@ -130,7 +132,7 @@ fun ChatScreen(
     onOpenChat: (rootSessionId: String) -> Unit,
     /** The "+"'s New issue: the New issue page on [boardId], linked to this
      *  root on create. Null hides the row. */
-    onNewIssue: ((boardId: String, rootSessionId: String) -> Unit)? = null,
+    onNewIssue: ((boardId: String?, rootSessionId: String) -> Unit)? = null,
     /** #EXP-1849: the root is an app's: open the app (the editor) in place. */
     onOpenApp: (appId: String) -> Unit = {},
     /** #EXP-2119: THE not-found state's "Go to Agent". */
@@ -153,7 +155,7 @@ fun ChatScreen(
     val issues by viewModel.issues.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     val linkCandidates by viewModel.linkCandidates.collectAsStateWithLifecycle()
-    val newIssueBoardId by viewModel.newIssueBoardId.collectAsStateWithLifecycle()
+    val canFileIssue by viewModel.canFileIssue.collectAsStateWithLifecycle()
     val pullRequests by viewModel.pullRequests.collectAsStateWithLifecycle()
     val teamPullRequests by viewModel.teamPullRequests.collectAsStateWithLifecycle()
     val pullRequestIssues by viewModel.pullRequestIssues.collectAsStateWithLifecycle()
@@ -739,18 +741,18 @@ fun ChatScreen(
         }
     }
 
+    val newIssueScope = rememberCoroutineScope()
     menuFor?.let { target ->
         ChatTabMenuSheet(
             issue = target.issue,
-            canFile = onNewIssue != null && newIssueBoardId != null,
+            canFile = onNewIssue != null && canFileIssue,
             onLink = {
                 menuFor = null
                 linkPickerOpen = true
             },
             onNewIssue = {
                 menuFor = null
-                val board = newIssueBoardId
-                if (board != null) onNewIssue?.invoke(board, viewModel.rootId)
+                newIssueScope.launch { onNewIssue?.invoke(viewModel.newIssueBoardId(), viewModel.rootId) }
             },
             onUnlink = { issue ->
                 menuFor = null
