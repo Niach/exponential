@@ -21,9 +21,8 @@ use serde_json::{json, Value};
 use sync::Store;
 
 use domain::ci_page::{
-    self as model, CiFilter, CiPageInput, CiPageJob, CiPagePr, CiPageRepo, CiPageRun, CiPageRunner, CiPageSession, CiPageTrain,
-    CiPageTrainEvent, CiPageUser, CiQueueNow, CiQueueRepo, CiQueueRow, CiRunFilter, CiRunKind, CiRunListRow, CiSubjectGroup, CiSubjectRow,
-    CiTab,
+    self as model, CiFilter, CiLiveRow, CiNeedsRow, CiPageInput, CiPageJob, CiPagePr, CiPageRepo, CiPageRun, CiPageRunner, CiPageSession,
+    CiPageTrain, CiPageTrainEvent, CiPageUser, CiQueueNow, CiQueueRepo, CiQueueRow, CiRunFilter, CiRunKind, CiRunListRow, CiTab,
 };
 use domain::nav_badges::CountBadgeValue;
 
@@ -34,6 +33,9 @@ use domain::nav_badges::CountBadgeValue;
 /// The page's events (web `CI_PAGE_EVENTS`). Context keys: `run`, `job`,
 /// `pr`, `device`, `url`; the pickers, tabs and menus carry their `value`.
 pub(crate) const EVENT_TAB: &str = "ci-tab";
+/// #EXP-2247: the Kind picker (`value` = all | pull_request | train |
+/// release | branch).
+pub(crate) const EVENT_KIND: &str = "ci-filter-kind";
 pub(crate) const EVENT_STATUS: &str = "ci-filter-status";
 pub(crate) const EVENT_REPOSITORY: &str = "ci-filter-repo";
 pub(crate) const EVENT_OPEN_RUN: &str = "ci-open-run";
@@ -51,18 +53,9 @@ pub(crate) const EVENT_RESUME: &str = "ci-resume";
 pub(crate) struct PageState {
     pub tab: CiTab,
     pub filter: CiRunFilter,
+    /// #EXP-2247: the overview's Kind picker (None = all kinds).
+    pub kind: Option<CiRunKind>,
     pub phone: bool,
-}
-
-/// web `DOT`: a pill tone's dot colour.
-fn dot(tone: &str) -> &'static str {
-    match tone {
-        "info" => "$color.info",
-        "success" => "$color.success",
-        "danger" => "$color.destructive",
-        "warning" => "$color.warning",
-        _ => "$color.mutedForeground",
-    }
 }
 
 fn vstack(id: &str, gap: &str, children: Vec<Value>) -> Value {
@@ -71,6 +64,15 @@ fn vstack(id: &str, gap: &str, children: Vec<Value>) -> Value {
 
 fn hstack(id: &str, children: Vec<Value>) -> Value {
     json!({"id": id, "component": "Stack", "props": {"direction": "horizontal", "gap": "sm", "align": "center"}, "children": children})
+}
+
+/// One node, else an `hstack` of them (web's `trailing.length === 1 ? …`).
+fn one_or_row(id: &str, mut nodes: Vec<Value>) -> Option<Value> {
+    match nodes.len() {
+        0 => None,
+        1 => nodes.pop(),
+        _ => Some(hstack(id, nodes)),
+    }
 }
 
 fn relative(value: &str) -> Value {
@@ -89,17 +91,10 @@ fn glyph(id: &str, name: &str, tone: &str) -> Value {
     json!({"id": id, "component": "Icon", "props": {"name": name, "tone": tone, "size": "sm"}})
 }
 
-fn avatar(id: &str, user: &CiPageUser) -> Value {
-    let mut props = json!({"name": user.name, "seed": user.id, "size": "sm"});
-    if let Some(image) = &user.image {
-        props["src"] = json!(image);
-    }
-    json!({"id": id, "component": "Avatar", "props": props})
-}
-
 /// The filter bar (ci-page-view.json, #EXP-2169 "one look"): ONE Toolbar of
-/// `Select{button}` pickers, status and repository (#EXP-2214: the source
-/// picker is gone); wide adds the runner Chip at its end.
+/// `Select{button}` pickers. #EXP-2247: Kind, status (Any status, Failed,
+/// Mine: the live runs are Running now) and, wide, repository; wide adds the
+/// runner Chip at its end.
 fn filters(input: &CiPageInput, state: &PageState) -> Value {
     let id = model::test_id;
     let picker = |id: &str, label: &str, value: &str, options: Value, event: &str| {
@@ -110,19 +105,29 @@ fn filters(input: &CiPageInput, state: &PageState) -> Value {
             "on": {"change": {"event": {"name": event}}},
         })
     };
-    let statuses: Vec<Value> = [CiFilter::All, CiFilter::Running, CiFilter::Failed, CiFilter::Mine]
+    let kinds: Vec<Value> = model::CI_KIND_FILTERS
+        .iter()
+        .map(|kind| json!({"label": model::kind_filter_label(*kind), "value": model::kind_filter_id(*kind)}))
+        .collect();
+    let kind = picker(id("kindFilter"), model::copy("filterLabels.kind"), model::kind_filter_id(state.kind), json!(kinds), EVENT_KIND);
+    let statuses: Vec<Value> = [CiFilter::All, CiFilter::Failed, CiFilter::Mine]
         .iter()
         .map(|value| json!({"label": model::copy(&format!("filters.{}", value.id())), "value": value.id()}))
         .collect();
     let status = picker(id("statusFilter"), model::copy("filterLabels.status"), state.filter.status.id(), json!(statuses), EVENT_STATUS);
-    let repository = picker(
-        id("repoFilter"),
-        model::copy("filterLabels.repository"),
-        state.filter.repository_id.as_deref().unwrap_or("all"),
-        json!(model::ci_repo_options(input)),
-        EVENT_REPOSITORY,
-    );
-    let mut node = json!({"id": id("filters"), "component": "Toolbar", "children": [status, repository]});
+    let children = if state.phone {
+        vec![kind, status]
+    } else {
+        let repository = picker(
+            id("repoFilter"),
+            model::copy("filterLabels.repository"),
+            state.filter.repository_id.as_deref().unwrap_or("all"),
+            json!(model::ci_repo_options(input)),
+            EVENT_REPOSITORY,
+        );
+        vec![kind, status, repository]
+    };
+    let mut node = json!({"id": id("filters"), "component": "Toolbar", "children": children});
     if let Some((label, online)) = model::ci_runner_chip(input).filter(|_| !state.phone) {
         node["slots"] = json!({"trailing": {
             "id": id("runnerChip"),
@@ -134,7 +139,9 @@ fn filters(input: &CiPageInput, state: &PageState) -> Value {
     node
 }
 
-/// One run's row (web `runRow`).
+/// #EXP-2247: one finished run's row (web `runRow`): title, `#n · repo ·
+/// kind · workflow` and, wide, `duration · age` trailing; phones fold the
+/// duration into the subtitle and draw no trailing text.
 fn run_row(row: &CiRunListRow, phone: bool) -> Value {
     let id = format!("{}.{}", model::test_id("runRow"), row.id);
     let leading = glyph(&format!("{id}.glyph"), row.glyph, row.tone);
@@ -142,7 +149,7 @@ fn run_row(row: &CiRunListRow, phone: bool) -> Value {
         return json!({
             "id": id,
             "component": "Row",
-            "props": {"title": row.title, "subtitle": row.phone_subtitle, "meta": row.phone_meta, "pressable": true},
+            "props": {"title": row.title, "subtitle": row.phone_subtitle, "pressable": true},
             "slots": {"leading": leading},
             "on": open_run(&row.id),
         });
@@ -152,44 +159,29 @@ fn run_row(row: &CiRunListRow, phone: bool) -> Value {
         Some(duration) => json!({"@call": "fill", "args": {"template": "{duration} · {age}", "params": {"duration": duration, "age": age}}}),
         None => json!({"@call": "fill", "args": {"template": "{queued} · {age}", "params": {"queued": model::copy("waitingForRunner"), "age": age}}}),
     };
-    let mut trailing = vec![
-        json!({"id": format!("{id}.meta"), "component": "Text", "props": {"text": meta, "variant": "muted"}}),
-        json!({
-            "id": format!("{id}.source"),
-            "component": "Tooltip",
-            "props": {"content": row.source_label},
-            "children": [{"id": format!("{id}.source.icon"), "component": "Icon", "props": {"name": row.source_icon, "size": "sm", "tone": "neutral", "label": row.source_label}}],
-        }),
-    ];
-    if let Some(author) = &row.author {
-        trailing.push(avatar(&format!("{id}.author"), author));
-    }
     json!({
         "id": id,
         "component": "Row",
         "props": {"title": row.title, "subtitle": row.subtitle, "pressable": true},
-        "slots": {"leading": leading, "trailing": hstack(&format!("{id}.trailing"), trailing)},
+        "slots": {"leading": leading, "trailing": {"id": format!("{id}.meta"), "component": "Text", "props": {"text": meta, "variant": "muted"}}},
         "on": open_run(&row.id),
     })
 }
 
-/// Runs as day Sections (In progress first), or the EmptyState.
-fn run_sections(id: &str, input: &CiPageInput, filter: &CiRunFilter, kinds: &[CiRunKind], phone: bool, empty: &str) -> Value {
-    let groups = model::ci_run_groups(input, filter, Some(kinds));
+/// The finished runs as day Sections, or the EmptyState.
+fn run_sections(id: &str, input: &CiPageInput, filter: &CiRunFilter, kind: Option<CiRunKind>, phone: bool, empty: &str) -> Value {
+    let kinds = kind.map(|kind| [kind]);
+    let groups = model::ci_run_groups(input, filter, kinds.as_ref().map(|kinds| kinds.as_slice()));
     if groups.is_empty() {
         return json!({"id": id, "component": "EmptyState", "props": {"icon": "nav-ci", "title": empty, "size": "list"}});
     }
     let sections: Vec<Value> = groups
         .iter()
         .map(|group| {
-            let mut props = json!({"title": group.title});
-            if let Some(count) = group.count {
-                props["count"] = json!(count);
-            }
             json!({
                 "id": format!("{id}.{}", group.id),
                 "component": "Section",
-                "props": props,
+                "props": {"title": group.title, "count": group.rows.len()},
                 "children": group.rows.iter().map(|row| run_row(row, phone)).collect::<Vec<_>>(),
             })
         })
@@ -197,123 +189,205 @@ fn run_sections(id: &str, input: &CiPageInput, filter: &CiRunFilter, kinds: &[Ci
     vstack(id, "md", sections)
 }
 
-fn filtered(filter: &CiRunFilter) -> bool {
-    filter.status != CiFilter::All || filter.repository_id.is_some()
+fn filtered(state: &PageState) -> bool {
+    state.filter.status != CiFilter::All || state.filter.repository_id.is_some() || state.kind.is_some()
 }
 
-// ── Pull requests ─────────────────────────────────────────────────────────
-
-/// One PR (or branch): its rolled-up status, the deciding run's line and,
-/// wide, the merge queue pill; a press opens that run, and its runs fold
-/// under it as compact rows (#EXP-2216).
-fn subject_row(row: &CiSubjectRow, phone: bool) -> Value {
-    let id = format!("{}.{}", model::test_id("prRow"), row.id);
-    let mut props = json!({"title": row.title, "subtitle": if phone { &row.phone_subtitle } else { &row.subtitle }, "pressable": true, "open": false});
-    if let Some(identifier) = &row.identifier {
-        props["identifier"] = json!(identifier);
-    }
-    if phone {
-        props["meta"] = json!(row.meta);
-    }
-    let mut slots = json!({"leading": glyph(&format!("{id}.glyph"), row.glyph, row.tone)});
-    if !phone {
-        let mut trailing = vec![json!({"id": format!("{id}.meta"), "component": "Text", "props": {"text": row.meta, "variant": "muted"}})];
-        if let Some(pill) = &row.pill {
-            trailing.push(json!({"id": format!("{id}.pill"), "component": "Chip", "props": {"label": pill.text, "dot": dot(pill.tone)}}));
+/// A row's action button: Open log (our job, else the forge's page) or
+/// Resume; phones draw Open log as its icon alone.
+fn action_button(
+    id: &str,
+    action: Option<&str>,
+    run_id: Option<&str>,
+    job_id: Option<&str>,
+    url: Option<&str>,
+    pull_request_id: Option<&str>,
+    phone: bool,
+) -> Option<Value> {
+    let copy = |key: &str| model::copy(&format!("queue.{key}"));
+    match action {
+        Some("open-log") => {
+            let press = match job_id {
+                Some(job) => json!({"event": {"name": EVENT_OPEN_JOB, "context": {"run": run_id, "job": job}}}),
+                None => json!({"event": {"name": EVENT_OPEN_URL, "context": {"url": url}}}),
+            };
+            Some(json!({
+                "id": format!("{id}.log"),
+                "component": "Button",
+                "props": {"label": copy("openLog"), "icon": "file-text", "variant": "outline", "size": if phone { "icon-xs" } else { "sm" }},
+                "on": {"press": press},
+            }))
         }
-        slots["trailing"] = hstack(&format!("{id}.trailing"), trailing);
+        Some("resume") => Some(json!({
+            "id": format!("{id}.resume"),
+            "component": "Button",
+            "props": {"label": copy("resume"), "variant": "outline", "size": "sm"},
+            "on": {"press": {"event": {"name": EVENT_RESUME, "context": {"pr": pull_request_id}}}},
+        })),
+        _ => None,
     }
-    let runs: Vec<Value> = row
-        .runs
-        .iter()
-        .map(|run| {
-            json!({
-                "id": format!("{id}.run.{}", run.id),
-                "component": "Row",
-                "props": {"title": run.workflow, "meta": run.phone_meta, "density": "compact", "pressable": true},
-                "slots": {"leading": glyph(&format!("{id}.run.{}.glyph", run.id), run.glyph, run.tone)},
-                "on": open_run(&run.id),
-            })
-        })
-        .collect();
-    json!({"id": id, "component": "Row", "props": props, "slots": slots, "children": runs, "on": open_run(&row.run_id)})
 }
 
-fn subject_sections(id: &str, groups: &[CiSubjectGroup], phone: bool, empty: &str) -> Value {
-    if groups.is_empty() {
-        return json!({"id": id, "component": "EmptyState", "props": {"icon": "git-pull-request", "title": empty, "size": "list"}});
+// ── Overview ──────────────────────────────────────────────────────────────
+
+/// A Needs you row: glyph, title, `#n · repo · what`, its one action; a
+/// press opens the run, else the PR.
+fn needs_row(row: &CiNeedsRow, phone: bool) -> Value {
+    let id = format!("{}.{}", model::test_id("needsRow"), row.id);
+    let action = action_button(
+        &id,
+        row.action,
+        row.run_id.as_deref(),
+        row.job_id.as_deref(),
+        row.url.as_deref(),
+        row.pull_request_id.as_deref(),
+        phone,
+    );
+    let mut slots = json!({"leading": glyph(&format!("{id}.glyph"), row.glyph, row.tone)});
+    if let Some(action) = action {
+        slots["trailing"] = action;
     }
-    let sections: Vec<Value> = groups
-        .iter()
-        .map(|group| {
-            let mut props = json!({"title": group.title, "count": group.count});
-            if !group.open {
-                props["collapsible"] = json!(true);
-                props["open"] = json!(false);
-            }
-            json!({
-                "id": format!("{id}.{}", group.id),
-                "component": "Section",
-                "props": props,
-                "children": group.rows.iter().map(|row| subject_row(row, phone)).collect::<Vec<_>>(),
-            })
+    json!({
+        "id": id,
+        "component": "Row",
+        "props": {"title": row.title, "subtitle": if phone { &row.phone_subtitle } else { &row.subtitle }, "pressable": true},
+        "slots": slots,
+        "on": match &row.run_id {
+            Some(run) => open_run(run),
+            None => open_pr(row.pull_request_id.as_deref().unwrap_or_default()),
+        },
+    })
+}
+
+/// A Running now row: a merge queue batch (wide: its progress Ring and the
+/// ETA) or a live run (wide: its duration).
+fn live_row(row: &CiLiveRow, phone: bool) -> Value {
+    let id = format!("{}.{}", model::test_id("liveRow"), row.id);
+    let ring = row.progress.map(|progress| {
+        json!({"id": format!("{id}.ring"), "component": "Ring", "props": {"value": progress as f64 / 100.0, "size": "sm", "tone": "info"}})
+    });
+    let text = json!({"id": format!("{id}.meta"), "component": "Text", "props": {"text": row.meta, "variant": "muted"}});
+    let trailing = if phone {
+        ring
+    } else {
+        Some(match ring {
+            Some(ring) => hstack(&format!("{id}.trailing"), vec![ring, text]),
+            None => text,
         })
-        .collect();
-    vstack(id, "md", sections)
+    };
+    let mut slots = json!({"leading": glyph(&format!("{id}.glyph"), row.glyph, row.tone)});
+    if let Some(trailing) = trailing {
+        slots["trailing"] = trailing;
+    }
+    let mut node = json!({
+        "id": id,
+        "component": "Row",
+        "props": {"title": row.title, "subtitle": if phone { &row.phone_subtitle } else { &row.subtitle }, "pressable": true},
+        "slots": slots,
+    });
+    if let Some(run) = &row.run_id {
+        node["on"] = open_run(run);
+    }
+    node
+}
+
+/// The repository a Needs you row belongs to (its PR's, else its run's).
+fn needs_repo<'a>(input: &'a CiPageInput, row: &CiNeedsRow) -> Option<&'a str> {
+    match &row.pull_request_id {
+        Some(pr) => input.pull_requests.iter().find(|p| &p.id == pr).map(|p| p.repository_id.as_str()),
+        None => input.runs.iter().find(|run| row.run_id.as_deref() == Some(run.id.as_str())).map(|run| run.repository_id.as_str()),
+    }
+}
+
+/// Needs you (danger tint) and Running now, each only when it has rows.
+fn now_sections(input: &CiPageInput, repository_id: Option<&str>, phone: bool) -> Vec<Value> {
+    let needs: Vec<CiNeedsRow> =
+        model::ci_needs_you(input).into_iter().filter(|row| repository_id.is_none() || needs_repo(input, row) == repository_id).collect();
+    let live = model::ci_running_now(input, repository_id);
+    let mut out = Vec::new();
+    if !needs.is_empty() {
+        out.push(json!({
+            "id": model::test_id("needs"),
+            "component": "Section",
+            "props": {"title": model::copy("needsYou"), "count": needs.len(), "tint": "danger"},
+            "children": needs.iter().map(|row| needs_row(row, phone)).collect::<Vec<_>>(),
+        }));
+    }
+    if !live.is_empty() {
+        out.push(json!({
+            "id": model::test_id("running"),
+            "component": "Section",
+            "props": {"title": model::copy("runningNow"), "count": live.len()},
+            "children": live.iter().map(|row| live_row(row, phone)).collect::<Vec<_>>(),
+        }));
+    }
+    out
+}
+
+/// THE OVERVIEW: Needs you, Running now, the filter bar, the finished runs
+/// by day (the filters apply to these only).
+fn overview_panel(input: &CiPageInput, state: &PageState) -> Value {
+    let empty = if filtered(state) { model::copy("empty.filtered") } else { model::copy("empty.runs") };
+    let mut children = now_sections(input, None, state.phone);
+    children.push(filters(input, state));
+    children.push(run_sections(model::test_id("runs"), input, &state.filter, state.kind, state.phone, empty));
+    vstack(model::test_id("overview"), "lg", children)
 }
 
 // ── Merge queue ───────────────────────────────────────────────────────────
 
-fn now_card(now: &CiQueueNow, id: &str) -> Value {
-    let copy = |key: &str| model::copy(&format!("queue.{key}"));
-    let mut children = vec![match now.progress {
-        None => json!({"id": format!("{id}.elapsed"), "component": "Text", "props": {"text": now.elapsed, "variant": "muted"}}),
-        Some(progress) => json!({
-            "id": format!("{id}.progress"),
-            "component": "Progress",
-            "props": {"value": progress, "max": 100, "label": now.elapsed, "valueText": now.eta, "tone": "info"},
-        }),
-    }];
+/// #EXP-2247: the batch testing now, ONE foldable Row (no Card): glyph,
+/// title, `base @ sha …` (phones: the ETA, else the elapsed time), wide
+/// trailing the progress Ring, the ETA (else elapsed) and Open run; its PRs
+/// fold under it (compact rows, a press opens the PR).
+fn now_row(now: &CiQueueNow, id: &str, phone: bool) -> Value {
+    let (glyph_name, tone) = match now.status {
+        "failed" => ("ci-failed", "danger"),
+        "queued" => ("ci-queued", "neutral"),
+        _ => ("ci-running", "info"),
+    };
+    let mut trailing: Vec<Value> = Vec::new();
+    if let Some(progress) = now.progress {
+        trailing.push(json!({"id": format!("{id}.ring"), "component": "Ring", "props": {"value": progress as f64 / 100.0, "size": "sm", "tone": "info"}}));
+    }
+    if !phone {
+        trailing.push(json!({"id": format!("{id}.meta"), "component": "Text", "props": {"text": now.eta.as_ref().unwrap_or(&now.elapsed), "variant": "muted"}}));
+        if let Some(run_id) = &now.run_id {
+            trailing.push(json!({
+                "id": format!("{id}.open"),
+                "component": "Button",
+                "props": {"label": model::copy("queue.openRun"), "icon": "external-link", "variant": "ghost", "size": "sm"},
+                "on": open_run(run_id),
+            }));
+        }
+    }
+    let mut slots = json!({"leading": glyph(&format!("{id}.glyph"), glyph_name, tone)});
+    if let Some(trailing) = one_or_row(&format!("{id}.trailing"), trailing) {
+        slots["trailing"] = trailing;
+    }
     let members: Vec<Value> = now
         .members
         .iter()
-        .map(|member| {
-            let row_id = format!("{id}.member.{}", member.pull_request_id);
-            let mut node = json!({
-                "id": row_id,
+        .map(|m| {
+            json!({
+                "id": format!("{id}.member.{}", m.pull_request_id),
                 "component": "Row",
-                "props": {"identifier": member.identifier, "title": member.title, "pressable": true},
-                "on": open_pr(&member.pull_request_id),
-            });
-            if let Some(author) = &member.author {
-                node["slots"] = json!({"trailing": avatar(&format!("{row_id}.author"), author)});
-            }
-            node
+                "props": {"title": m.title, "subtitle": m.identifier, "density": "compact", "pressable": true},
+                "on": open_pr(&m.pull_request_id),
+            })
         })
         .collect();
-    children.push(json!({
-        "id": format!("{id}.members"),
-        "component": "Section",
-        "props": {"title": copy("batch"), "count": now.members.len()},
-        "children": members,
-    }));
-    if let Some(run_id) = &now.run_id {
-        children.push(hstack(
-            &format!("{id}.actions"),
-            vec![json!({
-                "id": format!("{id}.open"),
-                "component": "Button",
-                "props": {"label": copy("openRun"), "icon": "external-link", "variant": "outline", "size": "sm"},
-                "on": open_run(run_id),
-            })],
-        ));
-    }
-    json!({
+    let mut node = json!({
         "id": id,
-        "component": "Card",
-        "props": {"title": copy("testing"), "description": now.subtitle},
-        "children": [vstack(&format!("{id}.body"), "md", children)],
-    })
+        "component": "Row",
+        "props": {"title": now.title, "subtitle": if phone { now.eta.as_ref().unwrap_or(&now.elapsed) } else { &now.subtitle }, "pressable": true, "open": false},
+        "slots": slots,
+        "children": members,
+    });
+    if let Some(run_id) = &now.run_id {
+        node["on"] = open_run(run_id);
+    }
+    node
 }
 
 fn queue_row(row: &CiQueueRow, id: &str, phone: bool) -> Value {
@@ -322,28 +396,10 @@ fn queue_row(row: &CiQueueRow, id: &str, phone: bool) -> Value {
     if let Some(at) = row.at.as_deref().filter(|_| !phone) {
         trailing.push(json!({"id": format!("{id}.at"), "component": "Text", "props": {"text": relative(at), "variant": "muted"}}));
     }
-    if let Some(badge) = &row.badge {
-        trailing.push(json!({"id": format!("{id}.badge"), "component": "Chip", "props": {"label": badge.text, "dot": dot(badge.tone)}}));
-    }
-    if row.action == Some("open-log") {
-        let press = match &row.job_id {
-            Some(job) => json!({"event": {"name": EVENT_OPEN_JOB, "context": {"run": row.run_id, "job": job}}}),
-            None => json!({"event": {"name": EVENT_OPEN_URL, "context": {"url": row.url}}}),
-        };
-        trailing.push(json!({
-            "id": format!("{id}.log"),
-            "component": "Button",
-            "props": {"label": copy("openLog"), "icon": "file-text", "variant": "outline", "size": "sm"},
-            "on": {"press": press},
-        }));
-    }
-    if row.action == Some("resume") {
-        trailing.push(json!({
-            "id": format!("{id}.resume"),
-            "component": "Button",
-            "props": {"label": copy("resume"), "variant": "outline", "size": "sm"},
-            "on": {"press": {"event": {"name": EVENT_RESUME, "context": {"pr": row.pull_request_id}}}},
-        }));
+    if let Some(action) =
+        action_button(id, row.action, row.run_id.as_deref(), row.job_id.as_deref(), row.url.as_deref(), Some(&row.pull_request_id), phone)
+    {
+        trailing.push(action);
     }
     if row.menu {
         trailing.push(json!({
@@ -360,30 +416,34 @@ fn queue_row(row: &CiQueueRow, id: &str, phone: bool) -> Value {
             "on": {"select": {"event": {"name": EVENT_QUEUE_MENU, "context": {"pr": row.pull_request_id}}}},
         }));
     }
-    let mut props = json!({"identifier": row.identifier, "title": row.title, "pressable": true});
-    if let Some(subtitle) = &row.subtitle {
-        props["subtitle"] = json!(subtitle);
-    }
-    if let Some(at) = row.at.as_deref().filter(|_| phone && row.action.is_none()) {
-        props["meta"] = relative(at);
-    }
     let mut slots = json!({"leading": glyph(&format!("{id}.glyph"), row.glyph, row.tone)});
-    match trailing.len() {
-        0 => {}
-        1 => slots["trailing"] = trailing.remove(0),
-        _ => slots["trailing"] = hstack(&format!("{id}.trailing"), trailing),
+    if let Some(trailing) = one_or_row(&format!("{id}.trailing"), trailing) {
+        slots["trailing"] = trailing;
     }
-    json!({"id": id, "component": "Row", "props": props, "slots": slots, "on": open_pr(&row.pull_request_id)})
+    json!({
+        "id": id,
+        "component": "Row",
+        "props": {"title": row.title, "subtitle": row.subtitle, "pressable": true},
+        "slots": slots,
+        "on": open_pr(&row.pull_request_id),
+    })
 }
 
-fn queue_section(id: &str, title: &str, rows: &[CiQueueRow], phone: bool, fold: bool) -> Option<Value> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fold {
+    No,
+    Open,
+    Closed,
+}
+
+fn queue_section(id: &str, title: &str, rows: &[CiQueueRow], phone: bool, fold: Fold) -> Option<Value> {
     if rows.is_empty() {
         return None;
     }
     let mut props = json!({"title": title, "count": rows.len()});
-    if fold {
+    if fold != Fold::No {
         props["collapsible"] = json!(true);
-        props["open"] = json!(rows.len() <= 5);
+        props["open"] = json!(fold == Fold::Open && rows.len() <= 5);
     }
     let row_id = model::test_id("queueRow");
     Some(json!({
@@ -394,61 +454,71 @@ fn queue_section(id: &str, title: &str, rows: &[CiQueueRow], phone: bool, fold: 
     }))
 }
 
+/// One busy repository (web `queueRepo`): its Section (title = the
+/// repository, the caption) over the batch testing now and Up next; then
+/// Not ready yet (folded past 5), Sent back and Landed (folded). The repo
+/// page draws no repository Section title.
 fn queue_repo(repo: &CiQueueRepo, phone: bool, header: bool) -> Value {
     let copy = |key: &str| model::copy(&format!("queue.{key}"));
     let id = format!("{}.{}", model::test_id("queueRepo"), repo.repository_id);
+    let now_id = model::test_id("queueNow");
+    let row_id = model::test_id("queueRow");
+    let head: Vec<Value> = repo
+        .testing
+        .iter()
+        .map(|now| now_row(now, &format!("{now_id}.{}", now.train_id), phone))
+        .chain(repo.up_next.iter().map(|row| queue_row(row, &format!("{row_id}.{}", row.id), phone)))
+        .collect();
+    let caption = if phone { &repo.phone_caption } else { &repo.caption };
     let mut children: Vec<Value> = Vec::new();
-    if header {
-        children.push(hstack(
-            &format!("{id}.head"),
-            vec![
-                json!({"id": format!("{id}.title"), "component": "Heading", "props": {"text": repo.title, "level": "h3"}}),
-                json!({"id": format!("{id}.caption"), "component": "Text", "props": {"text": repo.caption, "variant": "muted"}}),
-            ],
-        ));
-    }
-    if !phone {
-        let stat = |key: &str, value: String| {
-            json!({"id": format!("{id}.stat.{key}"), "component": "StatTile", "props": {"label": copy(&format!("stats.{key}")), "value": value}})
-        };
+    if header || !head.is_empty() {
+        // A header with nothing testing or up next is the band alone.
+        let body = head;
         children.push(json!({
-            "id": format!("{}.{}", model::test_id("queueStats"), repo.repository_id),
-            "component": "Grid",
-            "props": {"columns": {"base": 2, "md": 4}, "gap": "sm"},
-            "children": [
-                stat("inQueue", repo.stats.in_queue.to_string()),
-                stat("landedToday", repo.stats.landed_today.to_string()),
-                stat("sentBackToday", repo.stats.sent_back_today.to_string()),
-                stat("typicalRun", repo.stats.typical_run.clone().unwrap_or_else(|| "—".to_string())),
-            ],
+            "id": format!("{id}.head"),
+            "component": "Section",
+            "props": {"title": if header { repo.title.as_str() } else { copy("upNext") }, "caption": caption},
+            "children": body,
         }));
     }
-    let now_id = model::test_id("queueNow");
-    for now in &repo.testing {
-        children.push(now_card(now, &format!("{now_id}.{}", now.train_id)));
+    children.extend(
+        [
+            queue_section(&format!("{id}.waiting"), copy("notReady"), &repo.waiting, phone, Fold::Open),
+            queue_section(&format!("{id}.sent"), copy("sentBack"), &repo.sent_back, phone, Fold::No),
+            queue_section(&format!("{id}.landed"), copy("landed"), &repo.landed, phone, Fold::Closed),
+        ]
+        .into_iter()
+        .flatten(),
+    );
+    vstack(&id, "md", children)
+}
+
+/// The quiet repositories (nothing testing, up next, not ready or sent
+/// back): ONE Section, a foldable Row each (`Nothing queued · n landed
+/// today`), its Landed rows under it.
+fn quiet_section(repos: &[&CiQueueRepo], phone: bool) -> Option<Value> {
+    if repos.is_empty() {
+        return None;
     }
-    let up_next = queue_section(&format!("{id}.next"), copy("upNext"), &repo.up_next, phone, false);
-    let waiting = queue_section(&format!("{id}.waiting"), copy("notReady"), &repo.waiting, phone, true);
-    let sent_back = queue_section(&format!("{id}.sent"), copy("sentBack"), &repo.sent_back, phone, false);
-    let landed = queue_section(&format!("{id}.landed"), copy("landed"), &repo.landed, phone, false);
-    if phone {
-        children.extend([up_next, sent_back, waiting, landed].into_iter().flatten());
-    } else {
-        let left: Vec<Value> = [up_next, waiting].into_iter().flatten().collect();
-        let right: Vec<Value> = [sent_back, landed].into_iter().flatten().collect();
-        if !left.is_empty() && !right.is_empty() {
-            children.push(json!({
-                "id": format!("{id}.columns"),
-                "component": "Grid",
-                "props": {"columns": {"base": 1, "lg": 2}, "gap": "lg"},
-                "children": [vstack(&format!("{id}.left"), "lg", left), vstack(&format!("{id}.right"), "lg", right)],
-            }));
-        } else {
-            children.extend(left);
-            children.extend(right);
-        }
-    }
-    vstack(&id, "lg", children)
+    let quiet = model::test_id("queueQuiet");
+    let children: Vec<Value> = repos
+        .iter()
+        .map(|repo| {
+            let id = format!("{quiet}.{}", repo.repository_id);
+            let mut node = json!({"id": id, "component": "Row", "props": {"title": repo.title, "subtitle": repo.quiet_caption}});
+            if !repo.landed.is_empty() {
+                node["props"]["open"] = json!(false);
+                node["children"] = json!(repo.landed.iter().map(|row| queue_row(row, &format!("{id}.{}", row.id), phone)).collect::<Vec<_>>());
+            }
+            node
+        })
+        .collect();
+    Some(json!({
+        "id": quiet,
+        "component": "Section",
+        "props": {"title": model::copy("queue.quietTitle"), "count": repos.len()},
+        "children": children,
+    }))
 }
 
 fn queue_panel(input: &CiPageInput, phone: bool, repository_id: Option<&str>) -> Value {
@@ -458,7 +528,13 @@ fn queue_panel(input: &CiPageInput, phone: bool, repository_id: Option<&str>) ->
     if repos.is_empty() {
         return json!({"id": id, "component": "EmptyState", "props": {"icon": "pr-batch", "title": model::copy("empty.train"), "size": "list"}});
     }
-    vstack(id, "xl", repos.iter().map(|repo| queue_repo(repo, phone, repository_id.is_none())).collect())
+    if repository_id.is_some() {
+        return vstack(id, "xl", repos.iter().map(|repo| queue_repo(repo, phone, false)).collect());
+    }
+    let quiet: Vec<&CiQueueRepo> = repos.iter().filter(|repo| repo.quiet).collect();
+    let mut children: Vec<Value> = repos.iter().filter(|repo| !repo.quiet).map(|repo| queue_repo(repo, phone, true)).collect();
+    children.extend(quiet_section(&quiet, phone));
+    vstack(id, "xl", children)
 }
 
 // ── Runners ───────────────────────────────────────────────────────────────
@@ -506,39 +582,31 @@ fn runners_panel(input: &CiPageInput) -> Value {
 /// switcher is the app's segmented capsule ([`crate::controls::page_tabs`],
 /// #EXP-2169 "one look"), drawn by the view above this tree.
 pub(crate) fn page_tree(input: &CiPageInput, state: &PageState) -> Value {
-    let id = model::test_id;
-    let empty = |key: &str| if filtered(&state.filter) { model::copy("empty.filtered") } else { model::copy(&format!("empty.{key}")) };
     match state.tab {
+        CiTab::Overview => overview_panel(input, state),
         CiTab::Train => queue_panel(input, state.phone, None),
-        CiTab::Prs => vstack(
-            &format!("{}.prs", id("page")),
-            "md",
-            vec![filters(input, state), subject_sections(id("prs"), &model::ci_pr_groups(input, &state.filter), state.phone, empty("prs"))],
-        ),
-        CiTab::Releases => vstack(
-            &format!("{}.releases", id("page")),
-            "md",
-            vec![filters(input, state), run_sections(id("releases"), input, &state.filter, &[CiRunKind::Release], state.phone, empty("releases"))],
-        ),
         CiTab::Runners => runners_panel(input),
     }
 }
 
-/// THE REPO PAGE'S RUNS TAB (#EXP-2214, web `ciRepoRunsTree`): a `Segmented`
-/// of Merge queue · Pull requests · Releases (copy.tabs, phones
-/// copy.phoneTabs; `ci-tab` carries the value), then that panel for ONE
-/// repository: no repository header, no filter bar. `tab` Runners reads as
-/// the merge queue.
+/// THE REPO PAGE'S RUNS TAB (#EXP-2247, web `ciRepoRunsTree`): a `Segmented`
+/// of Overview · Merge queue (copy.tabs, phones copy.phoneTabs; `ci-tab`
+/// carries the value), then that panel for ONE repository: its Needs you,
+/// Running now and finished runs (no filter bar), or its merge queue (no
+/// repository title). `tab` Runners reads as the overview.
 pub(crate) fn repo_runs_tree(input: &CiPageInput, repository_id: &str, tab: CiTab, phone: bool) -> Value {
     let id = model::test_id;
-    let tab = if tab == CiTab::Runners { CiTab::Train } else { tab };
+    let tab = if tab == CiTab::Runners { CiTab::Overview } else { tab };
     let filter = CiRunFilter { status: CiFilter::All, repository_id: Some(repository_id.to_string()), source: None };
     let panel = match tab {
-        CiTab::Prs => subject_sections(id("prs"), &model::ci_pr_groups(input, &filter), phone, model::copy("empty.prs")),
-        CiTab::Releases => run_sections(id("releases"), input, &filter, &[CiRunKind::Release], phone, model::copy("empty.releases")),
-        _ => queue_panel(input, phone, Some(repository_id)),
+        CiTab::Train => queue_panel(input, phone, Some(repository_id)),
+        _ => {
+            let mut children = now_sections(input, Some(repository_id), phone);
+            children.push(run_sections(&format!("{}.history", id("runs")), input, &filter, None, phone, model::copy("empty.runs")));
+            vstack(id("overview"), "lg", children)
+        }
     };
-    let items: Vec<Value> = [CiTab::Train, CiTab::Prs, CiTab::Releases].iter().map(|t| json!({"label": t.label(phone), "value": t.id()})).collect();
+    let items: Vec<Value> = [CiTab::Overview, CiTab::Train].iter().map(|t| json!({"label": t.label(phone), "value": t.id()})).collect();
     vstack(
         id("runs"),
         "md",
@@ -767,13 +835,15 @@ pub(crate) fn synced_input(repos: Vec<CiPageRepo>, cx: &App) -> Option<CiPageInp
 
 /// The sidebar row's badge (nav-badges.json destination `ci`).
 ///
+/// #EXP-2247: the CI page's Needs you rows (`ci_needs_you`).
 /// #PERF-19: the rail derives it on every store change: it is memoised per
-/// change of what it reads (the runs, their jobs, the PRs, the sessions)
-/// and folds only the viewer's root sessions and the PRs of those (a run
-/// is the viewer's by its starter or its PR's root: `ci_is_mine`), never
-/// a whole CI page's input.
+/// change of what it reads (the runs, their jobs, the PRs, the sessions,
+/// the repositories' default branches, the merge queue's history) and folds
+/// only the viewer's root sessions and the PRs of those (Needs you lists
+/// only the viewer's PRs; release pipelines need no PR), never a whole CI
+/// page's input.
 pub(crate) fn ci_badge(cx: &mut App) -> CountBadgeValue {
-    type Key = (String, [gpui::EntityId; 4], [u64; 4]);
+    type Key = (String, [gpui::EntityId; 6], [u64; 6]);
     thread_local! {
         static MEMO: std::cell::RefCell<Option<(Key, CountBadgeValue)>> = const { std::cell::RefCell::new(None) };
     }
@@ -797,8 +867,22 @@ pub(crate) fn ci_badge(cx: &mut App) -> CountBadgeValue {
     };
     let key: Key = (
         viewer_id.clone(),
-        [c.ci_runs.entity_id(), c.ci_jobs.entity_id(), c.pull_requests.entity_id(), c.sessions.entity_id()],
-        [c.ci_runs.read(cx).revision(), c.ci_jobs.read(cx).revision(), c.pull_requests.read(cx).revision(), roots],
+        [
+            c.ci_runs.entity_id(),
+            c.ci_jobs.entity_id(),
+            c.pull_requests.entity_id(),
+            c.sessions.entity_id(),
+            c.repositories.entity_id(),
+            c.merge_train_events.entity_id(),
+        ],
+        [
+            c.ci_runs.read(cx).revision(),
+            c.ci_jobs.read(cx).revision(),
+            c.pull_requests.read(cx).revision(),
+            roots,
+            c.repositories.read(cx).revision(),
+            c.merge_train_events.read(cx).revision(),
+        ],
     );
     if let Some(badge) = MEMO.with(|memo| memo.borrow().as_ref().filter(|(at, _)| *at == key).map(|(_, badge)| *badge)) {
         return badge;
@@ -812,16 +896,19 @@ pub(crate) fn ci_badge(cx: &mut App) -> CountBadgeValue {
         .filter(|pull| pull.root_session_id.as_deref().is_some_and(|root| mine.contains(root)))
         .map(page_pr)
         .collect();
+    let pr_ids: std::collections::HashSet<&str> = pull_requests.iter().map(|pr| pr.id.as_str()).collect();
+    let train_events: Vec<CiPageTrainEvent> =
+        c.merge_train_events.read(cx).iter().filter(|event| pr_ids.contains(event.pull_request_id.as_str())).map(page_train_event).collect();
     let input = CiPageInput {
         runs: c.ci_runs.read(cx).iter().map(page_run).collect(),
         jobs: c.ci_jobs.read(cx).iter().map(page_job).collect(),
-        repos: Vec::new(),
+        repos: page_repos(cx),
         pull_requests,
         sessions,
         runners: Vec::new(),
         users: Vec::new(),
         trains: Vec::new(),
-        train_events: Vec::new(),
+        train_events,
         viewer_id,
         now: String::new(),
         utc_offset_minutes: 0,
@@ -857,8 +944,8 @@ impl CiPageView {
         Self::build(Source::Live, window, cx)
     }
 
-    /// ci-page.json `scenario`, no server; on the Merge queue, DEV-ONLY
-    /// `EXP_DEV_CI_TAB=prs|releases|runners` on that tab (their pictures).
+    /// ci-page.json `scenario`, no server; on the Overview, DEV-ONLY
+    /// `EXP_DEV_CI_TAB=train|runners` on that tab (their pictures).
     pub(crate) fn specimen(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self::build(Source::Specimen, window, cx);
         if let Some(tab) = std::env::var("EXP_DEV_CI_TAB").ok().as_deref().and_then(CiTab::parse) {
@@ -892,6 +979,11 @@ impl CiPageView {
     fn on_action(&mut self, event: ActionEvent, cx: &mut Context<Self>) {
         match event.name.as_str() {
             // eUI Select fires `change {open}` on open/close: only a value moves it.
+            EVENT_KIND => {
+                if let Some(value) = event_value(&event) {
+                    self.state.kind = model::CiRunKind::parse(&value);
+                }
+            }
             EVENT_STATUS => {
                 if let Some(value) = event_value(&event) {
                     self.state.filter.status = CiFilter::parse(&value);
@@ -1080,11 +1172,22 @@ mod tests {
             input.trains.clear();
             input.train_events.clear();
         }
+        // #EXP-2247: nothing live in the merge queue: the finished trains,
+        // the open PRs without a queue state, the landed events only.
+        if name == "quiet" {
+            input.trains.retain(|train| train.finished_at.is_some());
+            for pr in input.pull_requests.iter_mut().filter(|pr| pr.state == "open") {
+                pr.merge_state = None;
+                pr.merge_wait = None;
+                pr.merge_hold = None;
+            }
+            input.train_events.retain(|event| event.kind == "landed");
+        }
         input
     }
 
-    /// #EXP-2172 / #EXP-2214: ci-page-view.json — the CI page node for node
-    /// as web builds it (the four tabs, the repo page's Runs tab).
+    /// #EXP-2172 / #EXP-2247: ci-page-view.json — the CI page node for node
+    /// as web builds it (the three tabs, the repo page's Runs tab).
     #[test]
     fn the_ci_page_replays_ci_page_view() {
         let fixture: Value = serde_json::from_str(VIEW_FIXTURE).unwrap();
@@ -1095,7 +1198,7 @@ mod tests {
             let world = world(case["world"].as_str().unwrap());
             let phone = case["phone"].as_bool() == Some(true);
             // #EXP-2169: a `repositoryId` case = the repo page's Runs tab
-            // (#EXP-2214: its inner tab, the merge queue first).
+            // (#EXP-2247: its inner tab, the overview first).
             if let Some(repository_id) = case["repositoryId"].as_str() {
                 let tab = case["tab"].as_str().and_then(CiTab::parse).unwrap_or_default();
                 let got = normalized(&repo_runs_tree(&world, repository_id, tab, phone));
@@ -1107,6 +1210,7 @@ mod tests {
             let state = PageState {
                 tab: CiTab::parse(case["tab"].as_str().unwrap()).unwrap(),
                 filter: serde_json::from_value(case["filter"].clone()).unwrap(),
+                kind: case["kind"].as_str().and_then(model::CiRunKind::parse),
                 phone,
             };
             let got = normalized(&page_tree(&world, &state));
