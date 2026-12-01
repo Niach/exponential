@@ -18,6 +18,7 @@ const mockState = vi.hoisted(() => ({
   send: vi.fn(),
   navigate: vi.fn(),
   awaitTxId: vi.fn(),
+  scopeBoards: [] as unknown[],
   toastError: vi.fn(),
 }))
 
@@ -49,11 +50,13 @@ vi.mock(`@/lib/collections`, () => ({
   teamCollection: {},
   promptCollection: {},
   skillCollection: {},
+  deviceWorktreeCollection: {},
   issueCollection: {},
   sessionCollection: { utils: { awaitTxId: mockState.awaitTxId } },
 }))
 vi.mock(`@/hooks/use-team-data`, () => ({
   useTeamBoards: () => mockState.boards,
+  useBoardsForTeams: () => ({ boards: mockState.scopeBoards, boardsReady: true }),
   useTeamById: () => ({ id: `t1`, slug: `acme` }),
   useTeamMemberships: () => ({ memberships: [], myTeams: [] }),
 }))
@@ -69,7 +72,12 @@ vi.mock(`@/lib/storage/issue-image-upload`, () => ({
   uploadTeamSessionImageFile: mockState.upload,
 }))
 vi.mock(`@/lib/trpc-client`, () => ({
-  trpc: { sessions: { send: { mutate: mockState.send } } },
+  trpc: {
+    sessions: { send: { mutate: mockState.send } },
+    repositories: {
+      list: { query: async ({ teamId }: { teamId: string }) => (teamId === `t1` ? [{ id: `r1`, fullName: `acme/beta` }] : []) },
+    },
+  },
 }))
 vi.mock(`@/components/agent-login-dialog`, () => ({ requestAgentLogin: vi.fn() }))
 vi.mock(`sonner`, async (importOriginal) => ({
@@ -611,17 +619,76 @@ describe(`#EXP-2027 Home: the composer over every member team`, () => {
     { id: `t1`, name: `Beta`, iconUrl: null },
   ]
 
-  it(`plainChatTeamIds: the pick in team order, else the first team`, () => {
-    expect(plainChatTeamIds(null, teams, `t1`)).toEqual([`t2`])
+  it(`plainChatTeamIds: the pick in team order, else the resolver's, never silently the first`, () => {
+    expect(plainChatTeamIds(null, teams, `t1`)).toEqual([`t1`])
+    expect(plainChatTeamIds(null, teams, null)).toEqual([])
     expect(plainChatTeamIds([`t1`, `t2`], teams, `t1`)).toEqual([`t2`, `t1`])
-    expect(plainChatTeamIds([`gone`], teams, `t1`)).toEqual([`t2`])
-    expect(plainChatTeamIds(null, [], `t1`)).toEqual([`t1`])
+    expect(plainChatTeamIds([`gone`], teams, `t1`)).toEqual([`t1`])
+    expect(plainChatTeamIds(null, [], `t1`)).toEqual([])
   })
 
   it(`homeEffectiveTeamId: a team agent's team, the Assistant's as before, a plain chat's first pick`, () => {
     expect(homeEffectiveTeamId({ teamId: `t1`, recipient: null, toAssistant: false, plainTeamIds: [`t2`] })).toBe(`t2`)
     expect(homeEffectiveTeamId({ teamId: `t1`, recipient: { teamId: `t2` }, toAssistant: false, plainTeamIds: [`t1`] })).toBe(`t2`)
     expect(homeEffectiveTeamId({ teamId: `t1`, recipient: { teamId: `personal` }, toAssistant: true, plainTeamIds: [`t2`] })).toBe(`t1`)
+  })
+
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem(`scope-recent:v1:u-me:chat`, JSON.stringify([{ teamId: `t2`, boardId: null }]))
+  })
+
+  it(`#EXP-2249: no default = Choose team, the submit waits for a pick`, () => {
+    localStorage.clear()
+    const { result } = mountHome()
+    act(() => result.current.pickRecipient(TEMPORARY_PICK))
+    act(() => result.current.setText(`hi`))
+    expect(result.current.teams?.picked).toEqual([])
+    expect(result.current.blocked).toBe(true)
+    act(() => result.current.teams!.onChange([`t1`]))
+    expect(result.current.blocked).toBe(false)
+  })
+
+  it(`#EXP-2273: what is written moves the team until it is picked by hand`, async () => {
+    mockState.scopeBoards = [{ id: `b1`, teamId: `t1`, name: `Beta`, prefix: `BETA`, sortOrder: 1, repositoryId: `r1` }]
+    const { result } = mountHome()
+    act(() => result.current.pickRecipient(TEMPORARY_PICK))
+    const single = () => result.current.teams?.single
+    expect([result.current.teamId, single()?.reason, single()?.flash]).toEqual([`t2`, `recent`, 0])
+    act(() => result.current.setText(`look at #beta-12`))
+    expect([result.current.teamId, single()?.reason, single()?.flash]).toEqual([`t1`, `cue:issue`, 1])
+    expect(result.current.text).toBe(`look at #beta-12`)
+    act(() => result.current.setText(`look at`))
+    expect([result.current.teamId, single()?.reason, single()?.flash]).toEqual([`t2`, `recent`, 1])
+    act(() => result.current.setText(`https://github.com/acme/beta/pull/4`))
+    await vi.waitFor(() => expect(single()?.reason).toBe(`cue:url`))
+    expect([result.current.teamId, single()?.flash]).toEqual([`t1`, 2])
+    act(() => result.current.setText(``))
+    act(() => result.current.launch.setDeviceId(`dev-1`))
+    expect(result.current.teamId).toBe(`t2`)
+    mockState.rows.scopeWorktrees = [{ repoFullName: `acme/beta` }]
+    act(() => result.current.setText(`hi`))
+    await vi.waitFor(() => expect(single()?.reason).toBe(`cue:repo`))
+    expect(result.current.teamId).toBe(`t1`)
+    act(() => result.current.teams!.onChange([`t2`]))
+    act(() => result.current.setText(`#BETA-1`))
+    expect([result.current.teamId, single()?.reason]).toEqual([`t2`, null])
+    mockState.scopeBoards = []
+    mockState.rows.scopeWorktrees = []
+  })
+
+  it(`#EXP-2249: a started chat leads the chat recents; the default says why`, async () => {
+    const { result } = mountHome()
+    act(() => result.current.pickRecipient(TEMPORARY_PICK))
+    expect(result.current.teams?.single?.reason).toBe(`recent`)
+    act(() => result.current.teams!.onChange([`t1`]))
+    expect(result.current.teams?.single?.reason).toBeNull()
+    act(() => result.current.setText(`hi`))
+    await act(() => result.current.submit())
+    expect(JSON.parse(localStorage.getItem(`scope-recent:v1:u-me:chat`)!)).toEqual([
+      { teamId: `t1`, boardId: null },
+      { teamId: `t2`, boardId: null },
+    ])
   })
 
   function mountHome(seedTeam: { id: string } | null = null) {
@@ -638,7 +705,7 @@ describe(`#EXP-2027 Home: the composer over every member team`, () => {
     )
   }
 
-  it(`a plain chat carries the Teams pick (the first team by default), sends into its first team, the others as scopeTeamIds`, async () => {
+  it(`a plain chat carries the Teams pick (the resolver's team by default), sends into its first team, the others as scopeTeamIds`, async () => {
     const { result } = mountHome()
     act(() => result.current.pickRecipient(TEMPORARY_PICK))
     expect(result.current.recipient).toBeNull()

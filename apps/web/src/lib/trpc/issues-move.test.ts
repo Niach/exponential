@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { TRPCError } from "@trpc/server"
 import { is, Param, SQL, StringChunk } from "drizzle-orm"
 
-// issues.move (EXP-57): same-team board move with Linear-style
-// renumbering. The target's next number is allocated inside the transaction
+// issues.move (EXP-57): board move with Linear-style renumbering (the
+// cross-team plan, #EXP-2255, is locked against the real DB in
+// lib/issue-move.real-db.test.ts; here the plan loader is stubbed). The target's next number is allocated inside the transaction
 // exactly like the INSERT-only generate_issue_number trigger (max read +
 // issue_number_counters upsert), the issue row gets board_id + number +
 // identifier in ONE update, every trigger-denormalized child board_id is
@@ -15,6 +16,8 @@ const h = vi.hoisted(() => ({
   assertIssueAccess: vi.fn(async (..._args: unknown[]) => ({}) as unknown),
   getBoardTeamId: vi.fn(async (..._args: unknown[]) => ({}) as unknown),
   recordIssueEvent: vi.fn(),
+  resolveTeamAccess: vi.fn(async (..._args: unknown[]) => ({}) as unknown),
+  loadIssueMove: vi.fn(async (..._args: unknown[]) => ({}) as unknown),
 }))
 
 // lib/trpc.ts + lib/admin.ts import db/auth at module scope; runtime here only
@@ -23,7 +26,7 @@ vi.mock(`@/db/connection`, () => ({ db: {} }))
 vi.mock(`@/lib/auth`, () => ({ auth: {} }))
 
 vi.mock(`@/lib/team-membership`, () => ({
-  resolveTeamAccess: vi.fn(),
+  resolveTeamAccess: h.resolveTeamAccess,
   assertAssigneeInTeam: vi.fn(),
   assertIssueAccess: h.assertIssueAccess,
   assertTeamMember: vi.fn(),
@@ -63,6 +66,11 @@ vi.mock(`@/lib/integrations/subscriptions`, () => ({
 }))
 vi.mock(`@/lib/integrations/activity`, () => ({
   recordIssueEvent: h.recordIssueEvent,
+}))
+
+vi.mock(`@/lib/issue-move`, async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/issue-move")>()),
+  loadIssueMove: h.loadIssueMove,
 }))
 
 import { issuesRouter } from "@/lib/trpc/issues"
@@ -192,8 +200,11 @@ function seedHappyPath() {
   // txid probe → target max read → counter upsert.
   executeQueue.push([{ txid: `77` }], [{ current_max: 16 }], [{ counter: 17 }])
   // current issue read → target board read.
-  selectQueue.push([{ identifier: `EXP-42`, boardId: PROJ_FROM }])
-  selectQueue.push([{ prefix: `ABC`, slug: `abc`, deletedAt: null }])
+  selectQueue.push([{ id: ISSUE_ID, identifier: `EXP-42`, boardId: PROJ_FROM, teamId: WS }])
+  selectQueue.push([{ prefix: `ABC`, slug: `abc`, teamId: WS, deletedAt: null }])
+  // the source team's slug (#EXP-2270).
+  selectQueue.push([{ slug: `acme` }])
+  h.loadIssueMove.mockResolvedValue({ plan: { refusal: null, crossTeam: false }, rows: {} })
   issueRowBase = {
     id: ISSUE_ID,
     boardId: PROJ_FROM,
@@ -218,6 +229,8 @@ beforeEach(() => {
   h.assertIssueAccess.mockReset()
   h.getBoardTeamId.mockReset()
   h.recordIssueEvent.mockClear()
+  h.resolveTeamAccess.mockReset()
+  h.loadIssueMove.mockReset()
 })
 
 describe(`issues.move`, () => {
@@ -245,7 +258,7 @@ describe(`issues.move`, () => {
     expect(fakeDb.transaction).not.toHaveBeenCalled()
   })
 
-  it(`rejects a cross-team target before any write`, async () => {
+  it(`refuses a cross-team target to a non-member of its team before any write`, async () => {
     h.assertIssueAccess.mockResolvedValue({
       issueId: ISSUE_ID,
       boardId: PROJ_FROM,
@@ -255,15 +268,19 @@ describe(`issues.move`, () => {
       id: PROJ_TO,
       teamId: WS_OTHER,
     })
+    h.resolveTeamAccess.mockRejectedValue(
+      new TRPCError({ code: `FORBIDDEN`, message: `Not a member of this team` })
+    )
 
     const error = await rejectionOf(
       caller.move({ id: ISSUE_ID, boardId: PROJ_TO })
     )
     expect(error).toBeInstanceOf(TRPCError)
-    expect((error as TRPCError).code).toBe(`BAD_REQUEST`)
+    expect((error as TRPCError).code).toBe(`FORBIDDEN`)
     expect((error as TRPCError).message).toBe(
-      `Issues can only move within their team`
+      `You need to be a member of both teams to move this issue`
     )
+    expect(h.resolveTeamAccess).toHaveBeenCalledWith(`actor`, WS_OTHER, `create_issue`)
     expect(fakeDb.transaction).not.toHaveBeenCalled()
     expect(updates).toHaveLength(0)
   })
@@ -286,6 +303,7 @@ describe(`issues.move`, () => {
     expect(issueUpdate).toBeDefined()
     expect(issueUpdate!.set).toEqual({
       boardId: PROJ_TO,
+      teamId: WS,
       number: 17,
       identifier: `ABC-17`,
     })
@@ -325,6 +343,9 @@ describe(`issues.move`, () => {
           toBoardId: PROJ_TO,
           fromIdentifier: `EXP-42`,
           toIdentifier: `ABC-17`,
+          fromTeamId: WS,
+          fromTeamSlug: `acme`,
+          toTeamId: WS,
         },
       })
     )
@@ -350,7 +371,7 @@ describe(`issues.move`, () => {
     // SHARE on the target board conflicts with a concurrent trash's plain
     // UPDATE (FOR NO KEY UPDATE) — KEY SHARE would NOT — so the trashed-
     // target recheck below cannot be raced past.
-    expect(selectLocks).toEqual([`update`, `share`])
+    expect(selectLocks).toEqual([`update`, `share`, null])
   })
 
   it(`404s when the target board was trashed after the pre-tx check`, async () => {
@@ -358,9 +379,9 @@ describe(`issues.move`, () => {
     // Overwrite the target-board read: trash landed first, the FOR SHARE
     // read sees its committed deleted_at.
     selectQueue.length = 0
-    selectQueue.push([{ identifier: `EXP-42`, boardId: PROJ_FROM }])
+    selectQueue.push([{ id: ISSUE_ID, identifier: `EXP-42`, boardId: PROJ_FROM, teamId: WS }])
     selectQueue.push([
-      { prefix: `ABC`, slug: `abc`, deletedAt: new Date(`2026-08-15`) },
+      { prefix: `ABC`, slug: `abc`, teamId: WS, deletedAt: new Date(`2026-08-15`) },
     ])
 
     const error = await rejectionOf(

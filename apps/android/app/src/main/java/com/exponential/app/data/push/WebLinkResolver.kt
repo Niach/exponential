@@ -6,6 +6,7 @@ import com.exponential.app.domain.AppLink
 import com.exponential.app.domain.ChatRowAction
 import com.exponential.app.domain.Chats
 import com.exponential.app.domain.InboxRoute
+import com.exponential.app.domain.IssueMove
 import com.exponential.app.domain.PlanPage
 import com.exponential.app.domain.SessionTree
 import com.exponential.app.domain.SettingsNav
@@ -98,7 +99,13 @@ class WebLinkResolver @Inject constructor(
                 val db = runCatching { dbHolder.database(account.id) }.getOrNull() ?: continue
                 val teams = runCatching { db.teamDao().observeAll().first() }.getOrNull().orEmpty()
                 if (teams.isNotEmpty()) teamsSynced = true
-                val team = teams.firstOrNull { it.slug == slug } ?: continue
+                val team = teams.firstOrNull { it.slug == slug }
+                if (team == null) {
+                    movedIssue(db, link, null)?.let { (issueId, teamId) ->
+                        return LinkResolution(true, found = true, webOnly = false, accountId = account.id, teamId = teamId, destination = LinkDestination.Issue(issueId))
+                    }
+                    continue
+                }
                 if (memberTeamId == null) {
                     memberAccountId = account.id
                     memberTeamId = team.id
@@ -107,6 +114,7 @@ class WebLinkResolver @Inject constructor(
                     return LinkResolution(true, found = true, webOnly = true, accountId = account.id, teamId = team.id)
                 }
                 val destination = runCatching { linkDestination(db, team.id, link, account.userId) }.getOrNull()
+                    ?: movedIssue(db, link, team.id)?.let { (issueId, _) -> LinkDestination.Issue(issueId) }
                 if (destination != null) {
                     return LinkResolution(true, found = true, webOnly = false, accountId = account.id, teamId = team.id, destination = destination)
                 }
@@ -122,6 +130,24 @@ class WebLinkResolver @Inject constructor(
         }
         return LinkResolution(true, found = false, webOnly = false, accountId = memberAccountId, teamId = memberTeamId, destination = notFoundScreen)
     }
+
+    /** #EXP-2270 (issue-move.json OLD LINKS): the synced issue a move retired
+     *  the link's identifier for, with its team today. [teamId] = the link's
+     *  team, null when this account is not in it. */
+    private suspend fun movedIssue(
+        db: com.exponential.app.data.db.ExponentialDatabase,
+        link: AppLink,
+        teamId: String?,
+    ): Pair<String, String?>? = runCatching {
+        val (slug, identifier) = when (link) {
+            is AppLink.Issue -> link.teamSlug to link.identifier
+            is AppLink.IssueRef -> link.teamSlug to link.identifier
+            else -> return@runCatching null
+        }
+        val moves = db.issueEventDao().boardMoves()
+        val id = IssueMove.movedIssueId(slug, teamId, identifier, moves) ?: return@runCatching null
+        id to moves.firstOrNull { it.issueId == id }?.teamId
+    }.getOrNull()
 
     /** A page this client has no screen for: any `app` path but the apps list,
      *  a settings section with no phone page. */

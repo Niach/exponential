@@ -148,6 +148,8 @@ internal fun AgentComposer(
                 )
                 attachMenu()
             }
+            // #EXP-2249: the scope pill, right of the "+".
+            ComposerScopePill(teams, enabled = !sending, modifier = Modifier.widthIn(max = 200.dp))
         },
         submit = {
             // EXP-827: the round send glyph, icon-only ×4 — the chips above the

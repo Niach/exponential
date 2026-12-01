@@ -25,7 +25,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import com.exponential.app.data.db.TeamEntity
 import com.exponential.app.domain.ComposerAddFileChoice
 import com.exponential.app.domain.ComposerAgentRow
 import com.exponential.app.domain.PendingAttachment
@@ -76,16 +75,10 @@ fun ShareToSpecimenScreen() {
         Box(Modifier.fillMaxSize().testTag(ShareToSpecimenTestId)) {
             ShareToScreen(
                 state = ShareToState(
-                    teams = listOf(
-                        TeamEntity(id = "t1", name = "Exponential", slug = "exp", createdAt = "", updatedAt = ""),
-                        TeamEntity(id = "t2", name = "Side project", slug = "side", createdAt = "", updatedAt = ""),
-                    ),
-                    teamId = "t1",
                     agents = specimenAgents,
                 ),
                 imageUris = images,
                 onBack = {},
-                onSelectTeam = {},
                 onNewIssue = {},
                 onPick = {},
             )

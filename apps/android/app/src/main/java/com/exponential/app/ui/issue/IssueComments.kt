@@ -242,7 +242,7 @@ fun IssueComments(
                     is TimelineItem.Created -> key(item.id) {
                         CreatedRow(
                             item = item,
-                            usersById = state.usersById,
+                            usersById = state.peopleById,
                             agents = state.agents,
                             appNames = state.appNames,
                             lineBelow = lineBelow,
@@ -251,7 +251,7 @@ fun IssueComments(
                     is TimelineItem.Event -> key(item.event.id) {
                         EventRow(
                             event = item.event,
-                            usersById = state.usersById,
+                            usersById = state.peopleById,
                             labelsById = state.labelsById,
                             statuses = state.statuses,
                             estimationType = state.estimationType,
@@ -274,7 +274,7 @@ fun IssueComments(
                                 replies = replies,
                                 lineAbove = lineAbove,
                                 lineBelow = lineBelow,
-                                usersById = state.usersById,
+                                usersById = state.peopleById,
                                 currentUserId = state.currentUserId,
                                 editingId = editingId,
                                 // One comment's edit/delete callbacks — the same
@@ -311,7 +311,7 @@ fun IssueComments(
                                             authorName = commentAuthorAgent(comment, state.agents)?.name
                                                 ?: commentAuthorName(
                                                     comment,
-                                                    comment.authorId?.let { state.usersById[it] },
+                                                    comment.authorId?.let { state.peopleById[it] },
                                                     reporterName,
                                                 ),
                                         ),

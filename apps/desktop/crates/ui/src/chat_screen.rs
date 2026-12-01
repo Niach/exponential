@@ -121,7 +121,6 @@ pub(crate) const MENU_IMPLEMENT_ISSUE: &str = "Issue";
 /// #EXP-1434: the team's prompts (the `/` menu's, also a "+" row).
 pub(crate) const MENU_PROMPTS: &str = "Prompts";
 /// #EXP-1715: the Assistant's Teams pick.
-pub(crate) const MENU_TEAMS: &str = "Teams";
 pub(crate) const MENU_ADD_FILE: &str = "Photo or file";
 pub(crate) const MENU_DEVICE: &str = "Device";
 pub(crate) const MENU_ACCOUNT: &str = "Account";
@@ -393,6 +392,19 @@ pub(crate) struct ChatScreenView {
     /// not the screen's: a team menu's New › Session, or a plain chat's
     /// Teams pick that left the screen's team out.
     team_override: Option<String>,
+    /// #EXP-2249: the resolved default team, and what it was resolved for
+    /// (the screen's team, the repo seed, how many teams, all synced).
+    scope: Option<domain::scope_picker::ScopeDefault>,
+    scope_key: Option<(Option<String>, usize, bool)>,
+    /// #EXP-2273 (LIVE CUES): the default the chat opened with, the cues
+    /// `scope` was last resolved for, how many moved it, whether the next
+    /// team change keeps what is written.
+    scope_opened: Option<domain::scope_picker::ScopeDefault>,
+    scope_cues: Option<(domain::scope_picker::ScopeCues, bool)>,
+    scope_flash: u32,
+    scope_carry: bool,
+    /// The repository picked by hand (a preselected one is no cue).
+    repo_picked: Option<String>,
     /// Stale-probe guard (old results must not land after a subject swap).
     probe_generation: u64,
     /// The team's saved prompts — live off the synced `prompts` shape;
@@ -598,6 +610,13 @@ impl ChatScreenView {
             agent_pick: None,
             teams_picked: None,
             team_override: None,
+            scope: None,
+            scope_key: None,
+            scope_opened: None,
+            scope_cues: None,
+            scope_flash: 0,
+            scope_carry: false,
+            repo_picked: None,
             probe_generation: 0,
             actions: Vec::new(),
             actions_ready: false,
@@ -830,17 +849,40 @@ impl ChatScreenView {
     /// Point every per-team read at the active team; a switch resets the
     /// subject and the picks (screens are team-scoped).
     fn sync_team(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        let team_id = self.team_override.clone().or_else(|| navigation::screen_team_id(&self.nav, cx));
+        // #EXP-2249 (scope-picker.json): the viewer's pick, else the resolved
+        // default; with none the lists still read a team, the send waits
+        // ([`Self::scope_open`]).
+        self.settle_scope(cx);
+        let carry = std::mem::take(&mut self.scope_carry);
+        let team_id = self
+            .team_override
+            .clone()
+            .or_else(|| self.scope.as_ref().and_then(|scope| scope.team_id.clone()))
+            .or_else(|| navigation::screen_team_id(&self.nav, cx));
         if team_id == self.team_id {
             return;
         }
+        // #EXP-2249: a pick (#EXP-2273: a cue) moves the destination alone: the
+        // text with its caret, the agent row and the device stay (a team's own
+        // draft never replaces what is being typed).
+        let written = self.input.read(cx).value().to_string();
+        let before = self.draft.clone();
+        let device = self.device.device_id.clone();
+        let agent_pick = self.agent_pick.clone();
         self.team_id = team_id.clone();
         // #FEED-219: each team keeps its own New chat draft.
         let target = team_id
             .clone()
             .map(|id| domain::composer_draft::Target::new(domain::composer_draft::Kind::NewChat, id));
         if self.draft.retarget(target, team_id.clone(), cx) {
-            crate::composer_drafts::apply_follow(&self.draft, &self.input, window, cx);
+            if carry && !written.trim().is_empty() {
+                if let (Some(key), Some(team)) = (before.key(), before.team_id()) {
+                    crate::composer_drafts::write_now(key, team, "", cx);
+                }
+                self.draft.edited(&written, cx);
+            } else {
+                crate::composer_drafts::apply_follow(&self.draft, &self.input, window, cx);
+            }
         }
         self.subject = Subject::None;
         // EXP-1551 (DEV-ONLY, `EXP_DEV_COMPOSER_MENU=temporary`): the page
@@ -870,6 +912,13 @@ impl ChatScreenView {
             // The new team's `enabled_by_default` servers seed afresh once
             // its list lands; the old team's ticks mean nothing here.
             launch.reset_mcp_seed();
+        }
+        if carry {
+            self.agent_pick = agent_pick;
+            if let Some(device) = device.filter(|device| self.device.devices.iter().any(|row| row.device_id == *device)) {
+                self.device.requested = Some(device);
+                self.settle_device(window, cx);
+            }
         }
     }
 
@@ -919,6 +968,18 @@ impl ChatScreenView {
             domain::composer_agent_row::seed_pick(!seed.issue_ids.is_empty(), false, seed.device_id.is_some())
         {
             self.agent_pick = Some(pick);
+        }
+        // #EXP-2249: a play subject's own team is the context.
+        let subject_team = seed.issue_ids.iter().find_map(|id| {
+            let collections = Store::try_global(cx)?.collections();
+            let board = collections.issues.read(cx).get(id)?.board_id.clone();
+            collections.boards.read(cx).get(&board).map(|board| board.team_id.clone())
+        });
+        if let Some(team) = subject_team.filter(|_| seed.team_id.is_none()) {
+            let pick = self.agent_pick.clone();
+            self.team_override = Some(team);
+            self.sync_team(window, cx);
+            self.agent_pick = pick;
         }
         if !seed.issue_ids.is_empty() {
             self.set_issue_subject(seed.issue_ids.into_iter().collect(), cx);
@@ -1281,53 +1342,138 @@ impl ChatScreenView {
         self.selected_agent(cx).is_some_and(|agent| crate::teams_pick::is_my_assistant(&agent, cx))
     }
 
-    /// #EXP-2027 (eagent tree.json): a plain chat (no agent) carries the
-    /// Teams pick too: its own team plus the picked others (`None` = its own
-    /// team only).
-    fn plain_chat(&self, cx: &App) -> bool {
-        !self.to_agent(cx)
+    /// #EXP-2249: the screen's own team (`context`): the team menu's New ›
+    /// Session, the team of what the window shows, the subject's.
+    fn scope_context(&self, cx: &App) -> crate::scope_pill::Open {
+        let screen = navigation::shown_team_id(&self.nav, cx);
+        crate::scope_pill::Open::team(screen.or_else(navigation::dev_team))
     }
 
-    /// #EXP-2027: the plain chat's pick as the picker shows it (its own team
-    /// at least).
-    fn plain_picked(&self) -> Option<Vec<String>> {
-        Some(self.teams_picked.clone().unwrap_or_else(|| self.team_id.clone().into_iter().collect()))
+    /// #EXP-2273: what the composer says about its team right now.
+    fn scope_cues(&self, cx: &App) -> domain::scope_picker::ScopeCues {
+        let mut cues = crate::scope_pill::text_cues(&self.input.read(cx).value());
+        let device = self.device.picked.as_deref().and_then(|id| self.device.devices.iter().find(|row| row.device_id == id));
+        cues.repository_id = crate::scope_pill::repository_cue(self.repo_picked.as_deref(), device.map(|row| row.row_id.as_str()), cx);
+        cues
     }
 
-    /// #EXP-2027: a plain chat's new pick (`None` from the picker = every
-    /// team); the primary team stays unless the pick left it out.
-    fn set_plain_pick(&mut self, next: crate::teams_pick::TeamsPick, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        let all: Vec<String> = crate::teams_pick::pick_teams(cx).into_iter().map(|team| team.id).collect();
-        let next = next.unwrap_or(all);
-        if let Some(first) = next.first().filter(|_| self.team_id.as_ref().is_none_or(|team| !next.contains(team))) {
-            self.team_override = Some(first.clone());
-            self.sync_team(window, cx);
+    /// #EXP-2249: the new chat's default team, resolved once per context (a
+    /// pick by hand outranks it). Again while the rows it reads still sync.
+    fn settle_scope(&mut self, cx: &mut gpui::Context<Self>) {
+        let Some(store) = Store::try_global(cx) else { return };
+        let collections = store.collections();
+        let settled = collections.issues.read(cx).is_ready() && collections.sessions.read(cx).is_ready();
+        let context = navigation::shown_team_id(&self.nav, cx);
+        let teams = collections.teams.read(cx).iter().count();
+        let key = (context, teams, settled);
+        if self.scope_opened.is_none() || self.scope_key.as_ref() != Some(&key) {
+            // Rows that sync later re-open the same default quietly.
+            let moved = self.scope_key.as_ref().map(|key| &key.0) != Some(&key.0);
+            self.scope_key = Some(key);
+            let open = self.scope_context(cx);
+            let opened = crate::scope_pill::resolve(crate::scope_pill::Surface::Chat, &open, cx);
+            if moved || self.scope.is_none() {
+                self.scope = Some(opened.clone());
+            }
+            self.scope_opened = Some(opened);
+            self.scope_cues = None;
         }
-        self.teams_picked = Some(next);
+        self.follow_scope(cx);
+    }
+
+    /// #EXP-2273 (`scopeFollow`): the cues are read again on every change,
+    /// until the viewer picks by hand.
+    fn follow_scope(&mut self, cx: &mut gpui::Context<Self>) {
+        let (Some(opened), Some(held)) = (self.scope_opened.clone(), self.scope.clone()) else { return };
+        let picked = self.team_override.is_some()
+            || !matches!(self.subject, Subject::None)
+            || self.sending
+            || self.starting.is_some()
+            || self.to_agent(cx);
+        let cues = self.scope_cues(cx);
+        if self.scope_cues.as_ref() == Some(&(cues.clone(), picked)) {
+            return;
+        }
+        let fresh = match cues == Default::default() {
+            true => opened.clone(),
+            false => {
+                let open = crate::scope_pill::Open { cues: cues.clone(), ..self.scope_context(cx) };
+                crate::scope_pill::resolve(crate::scope_pill::Surface::Chat, &open, cx)
+            }
+        };
+        let (next, flash) = domain::scope_picker::scope_follow(&opened, &held, &fresh, picked);
+        self.scope_cues = Some((cues, picked));
+        self.scope_carry = next.team_id != held.team_id;
+        self.scope = Some(next);
+        if flash {
+            self.scope_flash += 1;
+        }
+    }
+
+    /// #EXP-2249: nothing named the team and the viewer has not either: a
+    /// plain chat waits for a pick.
+    fn scope_open(&self) -> bool {
+        self.team_override.is_none() && self.scope.as_ref().is_some_and(|scope| scope.team_id.is_none())
+    }
+
+    /// #EXP-2249: the pill's pick of a plain chat's team. The text moves
+    /// along (a team's own draft never replaces what is being typed).
+    fn pick_scope(&mut self, team: String, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        self.team_override = Some(team);
+        // The pill is a plain chat's: the agent row stays on it.
+        self.agent_pick = Some("temporary".to_string());
+        self.follow_scope(cx);
+        self.scope_carry = true;
+        self.sync_team(window, cx);
         cx.notify();
     }
 
-    /// #EXP-2027 (#3194 `sessions.send`): a plain chat's `scopeTeamIds` = the
-    /// picked teams other than the primary one; omitted while none.
-    fn plain_scope(&self) -> Option<Vec<String>> {
-        let primary = self.team_id.as_deref()?;
-        let others: Vec<String> = self.teams_picked.iter().flatten().filter(|team| team.as_str() != primary).cloned().collect();
-        (!others.is_empty()).then_some(others)
-    }
-
-    /// #EXP-1715: the picked teams as the strip's chips (a subset only).
-    fn render_team_chips(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
-        if self.plain_chat(cx) {
-            let picked = self.plain_picked()?;
-            let teams = crate::teams_pick::pick_teams(cx);
-            let view = cx.entity().downgrade();
-            let on_change: crate::teams_pick::OnTeamsPick = Rc::new(move |next, window, cx| {
+    /// #EXP-2249 (composer-menu.json `scopePill`): the pill right of the +.
+    /// The Assistant's checkboxes, a plain chat's one team; a team agent's
+    /// chat has none, nor has a viewer with one team.
+    fn scope_pill(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
+        let view = cx.entity().downgrade();
+        if self.to_assistant(cx) {
+            let on_change: crate::teams_pick::OnTeamsPick = Rc::new(move |next, _window, cx| {
                 if let Some(view) = view.upgrade() {
-                    view.update(cx, |this, cx| this.set_plain_pick(next, window, cx));
+                    view.update(cx, |this, cx| {
+                        this.teams_picked = next;
+                        cx.notify();
+                    });
                 }
             });
-            return crate::teams_pick::chips_row("chat-chip", &teams, Some(&picked), crate::teams_pick::PickOwner::Home, self.sending, on_change, cx);
+            let pill = crate::teams_pick::multi_pill("chat", self.teams_picked.clone(), self.sending, on_change, cx)?;
+            let pill = crate::scope_pill::ScopePill { host: Some(self.focus_handle.clone()), ..pill };
+            return Some(pill.render(cx));
         }
+        if self.to_agent(cx) || !crate::teams_pick::several_teams(cx) {
+            return None;
+        }
+        let pill = crate::scope_pill::ScopePill {
+            id: "chat".into(),
+            surface: crate::scope_pill::Surface::Chat,
+            multi: false,
+            value: domain::scope_picker::ScopeValue {
+                team_id: self.team_id.clone().filter(|_| !self.scope_open()),
+                ..Default::default()
+            },
+            resolved: self.scope.clone().filter(|_| self.team_override.is_none()),
+            only: None,
+            disabled: self.sending,
+            flash: self.scope_flash,
+            host: Some(self.focus_handle.clone()),
+            on_pick: Rc::new(move |team, window, cx| {
+                if let Some(view) = view.upgrade() {
+                    view.update(cx, |this, cx| this.pick_scope(team, window, cx));
+                }
+            }),
+        };
+        Some(pill.render(cx))
+    }
+
+    /// #EXP-1715: the Assistant's picked teams as the strip's chips (several
+    /// of them: the pill names a single one).
+    fn render_team_chips(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
         if !self.to_assistant(cx) {
             return None;
         }
@@ -1363,6 +1509,7 @@ impl ChatScreenView {
         }
         self.team_repos = Vec::new();
         self.chat_repo = None;
+        self.repo_picked = None;
         // NEW-39: the marker lands only once the fetch can run, so a team
         // that syncs before the auth context retries on the next render.
         let (Some(team), Some(trpc)) = (self.team_id.clone(), queries::trpc_client(cx)) else {
@@ -1730,6 +1877,9 @@ impl ChatScreenView {
             return chat_launch::text_blocker(&SubjectKind::Agent, &text, self.images.len())
                 .map(Into::into);
         }
+        if self.scope_open() && crate::teams_pick::several_teams(cx) {
+            return Some(domain::scope_picker::SCOPE_PICKER.copy.choose_team.clone().into());
+        }
         let Some(launch) = self.launch.as_ref() else {
             return Some("Checking local tools…".into());
         };
@@ -1996,10 +2146,6 @@ impl ChatScreenView {
         );
         // #EXP-1660: the "+" › Skills pick, only while non-empty.
         input.skill_ids = self.launch_ref().skill_ids();
-        // #EXP-2027: the plain chat's other picked teams.
-        if let Some(scope) = self.plain_scope() {
-            input.scope_team_ids = Some(Some(scope));
-        }
         Ok((input, StartRoute::Root))
     }
 
@@ -2043,6 +2189,7 @@ impl ChatScreenView {
             return;
         }
         let generation = self.begin_starting(window, cx);
+        let team_id = self.team_id.clone().unwrap_or_default();
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -2050,6 +2197,7 @@ impl ChatScreenView {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(output) => {
+                    crate::scope_pill::record(crate::scope_pill::Surface::Chat, &team_id, None, cx);
                     // Read before `start_landed` closes a dialog composer.
                     let in_dialog = this.in_dialog();
                     if this.start_landed(generation, window, cx) {
@@ -2549,27 +2697,10 @@ impl ChatScreenView {
         // MCP servers row (web's capture hovers after the page settled).
         // N-6: `dialog-implement-issue` is the dialog's turn (its menu opens
         // in a menu window over the dialog, `composer-dialog-menu`).
-        // #EXP-1715 (`teams`): the open waits for the Teams row and lights it.
-        let teams_step = crate::screens::dev_composer_menu_teams()
-            .then(|| {
-                let conditions = ComposerMenuConditions {
-                    assistant: runner.teams.is_some(),
-                    teams: runner.teams.as_ref().is_some_and(|teams| teams.len() > 1),
-                    ..options.as_ref().map_or_else(ComposerMenuConditions::default, |options| {
-                        ComposerMenuConditions::launch(options, temporary, runner.repos.len(), !runner.prompts.is_empty())
-                    })
-                };
-                composer_menu_rows(ComposerSurface::Launch, conditions)
-                    .into_iter()
-                    .filter(|row| *row != ComposerMenuRow::Separator)
-                    .position(|row| row == ComposerMenuRow::Teams)
-                    .map(|at| at + 1)
-            });
         let dev_open = options.is_some()
             && bounds.size.width > px(0.)
             && crate::navigation::shapes_ready(cx)
             && self.mcp.is_some()
-            && teams_step.is_none_or(|step| step.is_some())
             && crate::screens::take_dev_composer_menu(
                 matches!(self.presentation, Presentation::Dialog),
                 bounds,
@@ -2592,9 +2723,7 @@ impl ChatScreenView {
         .dev_open(dev_open)
         // EXP-1551: `temporary` opens at the root, no row lit.
         .dev_steps(
-            teams_step
-                .flatten()
-                .unwrap_or_else(|| usize::from(!crate::screens::dev_composer_menu_temporary())),
+            usize::from(!crate::screens::dev_composer_menu_temporary()),
         );
 
         // The picker's anchor: as tall as the + (the fit measures the room
@@ -2667,8 +2796,6 @@ impl ChatScreenView {
             repos: self.team_repos.clone(),
             repo_picked: self.chat_repo.as_ref().map(|repo| repo.id.clone()),
             prompts: self.actions.iter().map(crate::slash_commands::SlashPrompt::from).collect(),
-            // #EXP-2027: the Assistant's pick, and a plain chat's.
-            teams: (self.to_assistant(cx) || self.plain_chat(cx)).then(|| crate::teams_pick::pick_teams(cx)),
             ..RunnerMenu::default()
         };
         if let Some(launch) = self.launch.as_ref() {
@@ -2850,6 +2977,12 @@ impl ChatScreenView {
         .strip(strip)
         // EXP-1249: the ONE tool — the "+" menu (the `ui-add` plus ×4).
         .tool(self.plus_tool(window, cx))
+        .row_host("chat-controls");
+        // #EXP-2249: THE scope pill, right of the +.
+        let composer = match self.scope_pill(cx) {
+            Some(pill) => composer.tool(pill),
+            None => composer,
+        }
         .submit(submit)
         // #EXP-1841: a drop stages like a pick or a paste; #EXP-2253: the
         // card paints the drop look while files hover it.
@@ -3135,8 +3268,6 @@ pub(crate) enum ComposerMenuRow {
     AddFile,
     ImplementIssue,
     Prompts,
-    /// #EXP-1715 (`teamsPick`): the Assistant's Teams pick, after Prompts.
-    Teams,
     Separator,
     Device,
     Account,
@@ -3157,7 +3288,6 @@ impl ComposerMenuRow {
             Self::AddFile => registry::UI_ATTACH,
             Self::ImplementIssue => registry::EDITOR_ISSUE_REF,
             Self::Prompts => registry::CODING_COMMAND,
-            Self::Teams => registry::UI_TEAM,
             Self::Separator => return None,
             Self::Device => registry::NAV_DEVICES,
             Self::Account => registry::SETTINGS_ACCOUNT,
@@ -3182,7 +3312,6 @@ impl ComposerMenuRow {
             Self::AddFile => MENU_ADD_FILE,
             Self::ImplementIssue => MENU_IMPLEMENT_ISSUE,
             Self::Prompts => MENU_PROMPTS,
-            Self::Teams => MENU_TEAMS,
             Self::Separator => "",
             Self::Device => MENU_DEVICE,
             Self::Account => MENU_ACCOUNT,
@@ -3209,8 +3338,6 @@ impl ComposerMenuRow {
             | Self::Model => {
                 &[Launch, Session, Agent]
             }
-            // #EXP-2122: a plain root picks its teams too.
-            Self::Teams => &[Launch, Session, Agent],
             // #EXP-1793: an agent chat picks its conversation's servers too.
             Self::McpServers => &[Launch, Agent],
             _ => &[Launch],
@@ -3222,7 +3349,6 @@ impl ComposerMenuRow {
         match self {
             Self::AddFile | Self::ImplementIssue | Self::Separator => true,
             Self::Prompts => c.prompts,
-            Self::Teams => c.assistant && c.teams,
             Self::Device => c.device,
             Self::Account => c.account,
             Self::Model => c.model,
@@ -3264,11 +3390,6 @@ pub(crate) struct ComposerMenuConditions {
     pub(crate) computer_use: bool,
     /// #EXP-1434: the team has at least one prompt.
     pub(crate) prompts: bool,
-    /// #EXP-1715: the message goes to the viewer's Assistant; #EXP-2027:
-    /// or starts a plain chat (both carry the Teams pick).
-    pub(crate) assistant: bool,
-    /// #EXP-1715: the viewer belongs to more than one team.
-    pub(crate) teams: bool,
 }
 
 impl ComposerMenuConditions {
@@ -3292,8 +3413,6 @@ impl ComposerMenuConditions {
             skills: options.skills_count > 0,
             computer_use: options.computer_use.is_some(),
             prompts,
-            assistant: false,
-            teams: false,
         }
     }
 }
@@ -3303,11 +3422,10 @@ impl ComposerMenuConditions {
 /// the separators TIDIED (never leading, trailing or doubled). Pure.
 pub(crate) fn composer_menu_rows(surface: ComposerSurface, conditions: ComposerMenuConditions) -> Vec<ComposerMenuRow> {
     use ComposerMenuRow::*;
-    const ALL: [ComposerMenuRow; 17] = [
+    const ALL: [ComposerMenuRow; 16] = [
         AddFile,
         ImplementIssue,
         Prompts,
-        Teams,
         Separator,
         Device,
         Account,
@@ -3353,9 +3471,6 @@ pub(crate) struct RunnerMenu {
     pub(crate) repo_picked: Option<String>,
     /// #EXP-1434: the team's prompts (the `/` menu's, in its order).
     pub(crate) prompts: Vec<crate::slash_commands::SlashPrompt>,
-    /// #EXP-1715: the viewer's teams while the row picks their Assistant
-    /// (`None` = another recipient: no Teams row).
-    pub(crate) teams: Option<Vec<crate::teams_pick::PickTeam>>,
 }
 
 impl RunnerMenu {
@@ -3506,47 +3621,10 @@ pub(crate) fn plus_menu(
         }
         None => ComposerMenuConditions { prompts: !runner.prompts.is_empty(), ..ComposerMenuConditions::default() },
     };
-    // #EXP-1715: the Assistant picked, in more than one team = Teams ›.
-    let conditions = ComposerMenuConditions {
-        assistant: runner.teams.is_some(),
-        teams: runner.teams.as_ref().is_some_and(|teams| teams.len() > 1),
-        ..conditions
-    };
     let rows = composer_menu_rows(ComposerSurface::Launch, conditions);
     for row in rows {
         menu = match (row, options) {
             (ComposerMenuRow::Separator, _) => menu.separator(),
-            // #EXP-1715: THE multi picker rows over the viewer's teams.
-            (ComposerMenuRow::Teams, _) => {
-                let state_view = view.clone();
-                let change_view = view.clone();
-                crate::teams_pick::teams_submenu(
-                    menu,
-                    "chat-teams",
-                    Rc::new(move |cx: &App| {
-                        let picked = state_view.upgrade().and_then(|view| {
-                            let view = view.read(cx);
-                            if view.plain_chat(cx) { view.plain_picked() } else { view.teams_picked.clone() }
-                        });
-                        (crate::teams_pick::pick_teams(cx), picked)
-                    }),
-                    Rc::new(move |next, window, cx| {
-                        if let Some(view) = change_view.upgrade() {
-                            view.update(cx, |this, cx| {
-                                if this.plain_chat(cx) {
-                                    this.set_plain_pick(next, window, cx);
-                                } else {
-                                    this.teams_picked = next;
-                                    cx.notify();
-                                }
-                            });
-                        }
-                    }),
-                    root.clone(),
-                    window,
-                    cx,
-                )
-            }
             // SLOP-28 (EXP-1259 D5): THE search list as a submenu — hover
             // or Right opens it, Left/Escape hand the keys back.
             (ComposerMenuRow::ImplementIssue, _) => {
@@ -3703,6 +3781,7 @@ pub(crate) fn plus_menu(
                                 let repo = repo.clone();
                                 if let Some(view) = view.upgrade() {
                                     view.update(cx, |this, cx| {
+                                        this.repo_picked = Some(repo.id.clone());
                                         this.chat_repo = Some(repo);
                                         cx.notify();
                                     });
@@ -4036,7 +4115,6 @@ mod tests {
             "add-file" => R::AddFile,
             "implement-issue" => R::ImplementIssue,
             "prompts" => R::Prompts,
-            "teams" => R::Teams,
             "device" => R::Device,
             "account" => R::Account,
             "model" => R::Model,
@@ -4062,6 +4140,11 @@ mod tests {
                 continue;
             }
             let id = row["id"].as_str().unwrap();
+            // #EXP-2262: the scope pill replaced it here (`scopePill`); the
+            // row goes ×4 once no client draws it.
+            if id == "teams" {
+                continue;
+            }
             let menu_row = row_of(id);
             assert_eq!(row["label"], menu_row.label(), "{id} label");
             use gpui_component::IconNamed as _;
@@ -4096,8 +4179,6 @@ mod tests {
             skills: true,
             computer_use: true,
             prompts: true,
-            assistant: true,
-            teams: true,
         };
         assert_eq!(composer_menu_rows(ComposerSurface::Launch, all), every, "rows order");
         for case in fixture["cases"].as_array().unwrap() {
@@ -4116,18 +4197,17 @@ mod tests {
                 skills: flag("skills"),
                 computer_use: flag("computerUse"),
                 prompts: flag("prompts"),
-                assistant: flag("assistant"),
-                teams: flag("teams"),
             };
             let expected: Vec<ComposerMenuRow> = case["expected"]
                 .as_array()
                 .unwrap()
                 .iter()
+                .filter(|id| **id != "teams")
                 .map(|id| row_of(id.as_str().unwrap()))
                 .collect();
             let surface = surface_of(case["surface"].as_str().unwrap());
             assert_eq!(composer_menu_rows(surface, conditions), expected, "{}", case["name"]);
-            if surface != ComposerSurface::Launch || conditions.assistant {
+            if surface != ComposerSurface::Launch || flag("assistant") {
                 continue;
             }
             // The same launch case off a REAL launch-menu state.

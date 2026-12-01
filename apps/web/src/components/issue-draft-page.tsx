@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useBlocker, useNavigate } from "@tanstack/react-router"
 import {
   FAB_CLEARANCE_CLASS,
   Button,
   CollapsedTitle,
+  GlassGroup,
+  GlassSectionHeader,
+
   Pill,
+  PickerTrigger,
   Prompt,
   toast,
   useIsMobile,
@@ -13,8 +17,25 @@ import {
   WorkHeader,
   WorkStickyTray,
 } from "@exp/ui"
-import type { OfferedBoard } from "@/components/issue-properties/board-picker"
+import {
+  scopeOptions,
+  SCOPE_PICKER_COPY,
+  scopePillLabel,
+  scopeTextCues,
+  type ScopeDefault,
+  type ScopeEntry,
+  type ScopeRepository,
+  type ScopeTextCues,
+} from "@exp/domain-contract/scope-picker"
+import { SHARE_TARGETS } from "@exp/domain-contract/share-targets"
 import type { Board, Issue, IssueDraft, User } from "@/db/schema"
+import { ScopePicker } from "@/components/scope-picker"
+import { SharePreview } from "@/components/share-preview"
+import { useLiveScope } from "@/hooks/use-live-scope"
+import { useScopeRepositories } from "@/hooks/use-scope-repositories"
+import { useNextIssueIdentifier } from "@/hooks/use-next-issue-identifier"
+import { writeScopeUse } from "@/lib/scope-recents"
+import { scopeWorld, type ScopeTeamRow } from "@/lib/scope-world"
 import { useMeasuredSize, useTitleCollapsed } from "@/hooks/use-detail-chrome"
 import {
   useIssueDraftEditor,
@@ -29,6 +50,7 @@ import {
 import {
   draftExitPrompt,
   draftLandingNavigation,
+  createIssueLabel,
   ISSUE_DRAFT_COPY,
 } from "@/lib/issue-draft-page"
 import { uploadDraftAttachment } from "@/lib/storage/issue-image-upload"
@@ -86,9 +108,21 @@ export interface IssueDraftPageProps {
   teamSlug: string
   /** #EXP-2125: every board the picker offers, in order; the draft's own
    *  team's and the others'. */
-  boards: OfferedBoard[]
-  /** A pick moved the draft to another team's board: the URL follows. */
-  onTeamChange?: (board: Board) => void
+  boards: Board[]
+  /** #EXP-2249: the teams of those boards, in sidebar order, what the
+   *  resolver said when the page opened and the surface's last uses. */
+  scope?: {
+    teams: readonly ScopeTeamRow[]
+    resolved: ScopeDefault
+    recents: readonly ScopeEntry[]
+    /** #EXP-2273: the resolve over the cues of what is written. */
+    resolve?: (cues: ScopeTextCues, repositories: ScopeRepository[]) => ScopeDefault
+  }
+  /** The viewer (last used is stored per account). */
+  me?: string | null
+  /** A pick (or a cue) moved the draft to another team's board: the URL
+   *  follows. */
+  onTeamChange?: (board: Board, cue: boolean) => void
   users: User[]
   labels: readonly { id: string }[]
   /** The synced row present on open (a reopened draft), else undefined. */
@@ -115,6 +149,8 @@ export function IssueDraftPage({
   users,
   labels,
   draft,
+  scope,
+  me = null,
   initialBoardId,
   initialStatusId,
   from,
@@ -161,6 +197,11 @@ export function IssueDraftPage({
     goBackRef.current(true)
   }
   const [prefill] = useState(() => (share && !draft ? shareIssuePrefill(share) : null))
+  // #EXP-2249: a fresh draft the resolver found no board for files nowhere
+  // until one is picked; `handPicked` drops the default's reason.
+  const [handPicked, setHandPicked] = useState(false)
+  const [cuePlaced, setCuePlaced] = useState(false)
+  const unplaced = Boolean(scope && !scope.resolved.boardId && !draft && !handPicked && !cuePlaced)
   const editor = useIssueDraftEditor({
     draftId,
     teamId,
@@ -174,6 +215,7 @@ export function IssueDraftPage({
     labels,
     users,
     onConsumedElsewhere,
+    unplaced,
   })
   chatIdRef.current = editor.chatId
   const board =
@@ -184,8 +226,52 @@ export function IssueDraftPage({
   const pickBoard = (boardId: string) => {
     const picked = boards.find((row) => row.id === boardId)
     if (!picked) return
+    setHandPicked(true)
     editor.setBoard(picked)
-    if (picked.teamId !== teamId) onTeamChange?.(picked)
+    if (picked.teamId !== teamId) onTeamChange?.(picked, false)
+  }
+
+  // #EXP-2273 (LIVE CUES): what is written moves the board of a fresh issue
+  // until the viewer picks one.
+  const cueText = `${editor.title}\n${editor.description}${share?.url ? `\n${share.url}` : ``}`
+  const cues = useMemo(() => scopeTextCues(cueText), [cueText])
+  const scopeTeamIds = useMemo(() => (scope?.teams ?? []).map((team) => team.id), [scope?.teams])
+  const cueRepositories = useScopeRepositories(scopeTeamIds, cues.url !== null)
+  const opened = scope?.resolved ?? null
+  const cueKey = JSON.stringify(cues)
+  const fresh = useMemo(() => {
+    const cued = cues.issueRefs.length > 0 || cues.url !== null
+    return cued && scope?.resolve ? scope.resolve(cues, cueRepositories ?? []) : opened
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cueKey, opened, boards, cueRepositories])
+  const live = useLiveScope({
+    opened,
+    fresh,
+    picked: handPicked || editor.reopened || editor.creating,
+  })
+  const liveBoardId = live.scope?.boardId ?? null
+  useEffect(() => {
+    if (!scope || handPicked || editor.reopened || editor.creating || !liveBoardId) return
+    const target = boards.find((row) => row.id === liveBoardId)
+    if (!target) return
+    if (!scope.resolved.boardId) setCuePlaced(true)
+    if (editor.boardId === target.id) return
+    editor.setBoard(target)
+    if (target.teamId !== teamId) onTeamChange?.(target, true)
+    // Only a cue's move runs it (never a board the page was opened on).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveBoardId])
+
+  const nextIdentifier = useNextIssueIdentifier(unplaced ? undefined : board)
+  const createLabel = createIssueLabel(unplaced ? null : board?.prefix)
+  // LAST USED (scope-picker.json): a filed issue's board leads its surface.
+  const createIssue = async () => {
+    const target = board
+    const created = await editor.create()
+    if (created && target) {
+      writeScopeUse(me, fromShare ? `share` : `issue`, { teamId: target.teamId, boardId: target.id })
+    }
+    return created
   }
 
   const [uploadStatusText, setUploadStatusText] = useState<string | null>(null)
@@ -237,7 +323,7 @@ export function IssueDraftPage({
 
   const handleCreate = async () => {
     if (!editor.canCreate) return
-    const created = await editor.create()
+    const created = await createIssue()
     if (!created) return
     land(
       draftLandingNavigation({
@@ -344,7 +430,7 @@ export function IssueDraftPage({
     proceed()
   }
   const leaveCreate = () =>
-    resolveLeave(async () => (await editor.create()) !== null, true)
+    resolveLeave(async () => (await createIssue()) !== null, true)
   const leaveKeep = () => resolveLeave(() => editor.leave())
   const leaveDiscard = () => resolveLeave(() => editor.discard(), true)
   // R5: the dialog opens on its default "Create issue" (or "Save draft"
@@ -469,15 +555,16 @@ export function IssueDraftPage({
   // like anything typed.
   const sharePrefilled = useRef(false)
   useEffect(() => {
-    if (!prefill || !share || sharePrefilled.current) return
+    // Uploads need the draft row, the row a board (#EXP-2249).
+    if (!prefill || !share || unplaced || sharePrefilled.current) return
     sharePrefilled.current = true
-    if (prefill.title) editor.setTitle(prefill.title)
+    if (prefill.title && !editor.title) editor.setTitle(prefill.title)
     const { images, media, others } = partitionUploadFiles(share.files)
     if (images.length > 0) void handleImageFiles(images)
     if (media.length > 0) void handleMediaFiles(media)
     if (others.length > 0) void handlePlainFiles(others)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [unplaced])
 
   const disabled = editor.creating
 
@@ -488,7 +575,7 @@ export function IssueDraftPage({
       disabled={!editor.canCreate}
       data-testid="issue-draft-create"
     >
-      {ISSUE_DRAFT_COPY.create}
+      {createLabel}
     </Button>
   )
 
@@ -522,6 +609,121 @@ export function IssueDraftPage({
     />
   )
 
+  // #EXP-2249: where the issue goes: the draft's first line; a share leads
+  // with share-targets.json `issuePage`'s Create in group instead.
+  const scopeValue = {
+    teamId: unplaced ? null : (board?.teamId ?? null),
+    boardId: unplaced ? null : (board?.id ?? null),
+    teamIds: null,
+  }
+  const reason =
+    !handPicked && !editor.reopened && live.scope && live.scope.boardId === board?.id ? live.scope.reason : null
+  const scopeTeams = scope?.teams ?? []
+  const picker = {
+    mode: `teamBoard` as const,
+    teams: scopeTeams,
+    boards,
+    value: scopeValue,
+    resolved: live.scope,
+    recents: scope?.recents,
+    reason,
+    flash: live.flash,
+    disabled,
+    onPick: (option: { board: string | null }) => {
+      if (option.board) pickBoard(option.board)
+    },
+  }
+  const scopeLine = (
+    <div className="flex min-w-0 items-center gap-2 px-5 pt-3">
+      <ScopePicker {...picker} />
+      {nextIdentifier && (
+        <span className="shrink-0 font-mono text-xs text-muted-foreground" data-testid="issue-draft-next-identifier">
+          {nextIdentifier}
+        </span>
+      )}
+    </div>
+  )
+  const { copy: issuePageCopy, recentChips } = SHARE_TARGETS.issuePage
+  const world = scopeWorld(scopeTeams, boards)
+  const chips = fromShare
+    ? (
+        scopeOptions({
+          ...world,
+          mode: `teamBoard`,
+          recents: [...(scope?.recents ?? [])],
+          resolved: live.scope,
+        }).find((section) => section.id === `suggested`)?.options ?? []
+      ).slice(0, recentChips)
+    : []
+  const shareScope = (
+    <div className="flex flex-col gap-3 px-4 pt-3" data-testid="share-issue-scope">
+      <div>
+        <GlassSectionHeader label={issuePageCopy.createIn} />
+        <GlassGroup>
+          <ScopePicker
+            {...picker}
+            trigger={
+              <PickerTrigger
+                variant="row"
+                label={issuePageCopy.team}
+                value={scopeTeams.find((team) => team.id === scopeValue.teamId)?.name}
+                placeholder={SCOPE_PICKER_COPY.chooseTeam}
+                disabled={disabled}
+                data-testid="share-issue-team"
+              />
+            }
+          />
+          <ScopePicker
+            {...picker}
+            trigger={
+              <PickerTrigger
+                variant="row"
+                label={issuePageCopy.board}
+                value={unplaced || !board ? undefined : `${board.name} · ${board.prefix}`}
+                placeholder={SCOPE_PICKER_COPY.chooseBoard}
+                disabled={disabled}
+                data-testid="share-issue-board"
+              />
+            }
+          />
+        </GlassGroup>
+      </div>
+      {chips.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {chips.map((option) => (
+            <Pill
+              key={option.id}
+              mode="select"
+              selected={option.board === scopeValue.boardId}
+              disabled={disabled}
+              data-testid={`share-issue-recent-${option.id}`}
+              onClick={() => picker.onPick(option)}
+            >
+              {scopePillLabel({
+                ...world,
+                mode: `teamBoard`,
+                value: { teamId: option.team, boardId: option.board, teamIds: null },
+              })}
+            </Pill>
+          ))}
+        </div>
+      )}
+      {share && <SharePreview share={share} />}
+    </div>
+  )
+  const shareSubmit = (
+    <div className="px-4 pt-4">
+      <Button
+        className="w-full"
+        onClick={() => void handleCreate()}
+        disabled={!editor.canCreate}
+        data-testid="issue-draft-create"
+      >
+        {createLabel}
+      </Button>
+    </div>
+  )
+
   const tray = (
     <PropertiesTrayCard>
       <div className="min-w-0 flex-1">
@@ -542,14 +744,7 @@ export function IssueDraftPage({
           onDueDateSelect={editor.setDueDate}
           boardColor={board?.color ?? `#71717a`}
           boardPrefix={board?.prefix ?? ``}
-          boardName={board?.name}
-          boardIcon={board?.icon}
-          boardRepositoryId={board?.repositoryId}
-          boardId={editor.boardId}
-          boards={boards}
-          onBoardChange={pickBoard}
-          boardConfirm={false}
-          hideBoard={boards.length <= 1}
+          hideBoard
           creatableOnly
           disabled={disabled}
         />
@@ -614,6 +809,8 @@ export function IssueDraftPage({
         },
         {
           label: ISSUE_DRAFT_COPY.leave.keep,
+          // No board yet: there is nowhere to keep it.
+          disabled: unplaced,
           autoFocus: !editor.canCreate,
           onSelect: () => void leaveKeep(),
         },
@@ -647,6 +844,7 @@ export function IssueDraftPage({
           backLabel="Back"
           onBack={handleBack}
           menu={
+            fromShare ? undefined : (
             <Pill
               size="md"
               mode="action"
@@ -655,8 +853,9 @@ export function IssueDraftPage({
               disabled={!editor.canCreate}
               data-testid="issue-draft-create"
             >
-              {ISSUE_DRAFT_COPY.create}
+              {createLabel}
             </Pill>
+            )
           }
         />
         <div
@@ -664,11 +863,13 @@ export function IssueDraftPage({
           className={`flex-1 overflow-y-auto pb-[max(2rem,env(safe-area-inset-bottom))] ${FAB_CLEARANCE_CLASS}`}
           style={{ paddingTop: mobileHeaderSize.height }}
         >
+          {fromShare ? shareScope : scopeLine}
           <div ref={titleRef}>{titleInput}</div>
           {chatRow}
-          {tray}
+          {!fromShare && tray}
           <div className="pt-2">{descriptionEditor}</div>
           {filesSection}
+          {fromShare && shareSubmit}
         </div>
         {leaveDialog}
       </div>
@@ -695,27 +896,25 @@ export function IssueDraftPage({
               collapsed={titleCollapsed}
               title={collapsedTitle(`start`)}
               trailingRef={clusterRef}
-              trailing={createButton}
+              trailing={fromShare ? undefined : createButton}
             />
             <div className={WORK_COLUMN_CLASS}>
-              {/* EXP-1191: a little air above the title — with no parent
-                  line or identifier above it, it hugged the card's top. */}
-              <div
-                ref={titleRef}
-                className="pt-4"
-                style={{ paddingRight: clusterSize.width }}
-              >
+              <div style={{ paddingRight: clusterSize.width }}>{fromShare ? shareScope : scopeLine}</div>
+              <div ref={titleRef} className="pt-2">
                 {titleInput}
               </div>
               {chatRow}
             </div>
             {/* EXP-1191: the tray stays in view, like the issue's. */}
-            <WorkStickyTray ref={trayRef} collapsed={titleCollapsed}>
-              {tray}
-            </WorkStickyTray>
+            {!fromShare && (
+              <WorkStickyTray ref={trayRef} collapsed={titleCollapsed}>
+                {tray}
+              </WorkStickyTray>
+            )}
             <div className={cn(WORK_COLUMN_CLASS, `pb-8`)}>
               {descriptionEditor}
               {filesSection}
+              {fromShare && shareSubmit}
             </div>
           </div>
         </div>

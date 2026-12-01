@@ -144,15 +144,10 @@ describe(`ShareTargetsPage`, () => {
   })
 
   describe(`the team`, () => {
-    it(`one team: no selector`, () => {
-      draw()
-      expect(screen.queryByTestId(`share-targets-team`)).toBeNull()
-    })
-
-    it(`more than one: the selector`, () => {
+    it(`more than one: none either, the New issue page and the composer pick (#EXP-2249)`, () => {
       mocks.teams = [team(`other`), team(`acme`)]
       draw()
-      expect(screen.getByTestId(`share-targets-team`).textContent).toContain(`acme`)
+      expect(screen.queryByTestId(`share-targets-team`)).toBeNull()
     })
 
     it(`last visited wins, then the default, then the first`, () => {

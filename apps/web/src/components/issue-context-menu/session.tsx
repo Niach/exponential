@@ -10,10 +10,11 @@ import { useSession } from "@/hooks/use-session"
 import { trpc } from "@/lib/trpc-client"
 import { deleteIssuePrompt, promptActions } from "@/lib/prompts"
 import {
-  useTeamBoards,
   useTeamLabels,
   useTeamUsers,
 } from "@/hooks/use-team-data"
+import { useMoveIssue } from "@/hooks/use-move-issue"
+import { useMoveTargets } from "@/hooks/use-move-targets"
 import { useTeamStatusesContext } from "@/hooks/use-team-statuses"
 import { useDuplicateInterception } from "@/hooks/use-duplicate-interception"
 import { statusUpdatePayload } from "@/lib/team-statuses"
@@ -86,7 +87,8 @@ export function IssueMenuSession({
     )
     return labels.filter((label) => ids.has(label.id))
   }, [issueLabelRows, labels])
-  const boards = useTeamBoards(team?.id)
+  const { teams, boards } = useMoveTargets()
+  const moveIssue = useMoveIssue()
   const { users, userMap } = useTeamUsers(team?.id)
   // #EXP-1383: the team's agents follow the members in the assignee rows.
   const agents = useAgentRows(team?.id)
@@ -241,14 +243,13 @@ export function IssueMenuSession({
                 void updateIssue({ dueDate: formatDateForMutation(date) }),
             }),
             "move-board": boardSlot({
-              boardId: issue.boardId,
+              issue,
+              teams,
               boards,
-              onSelect: (boardId) => {
-                const next = boards.find((board) => board.id === boardId)
-                // Defer past the menu close + focus restore so the dialog's
-                // focus trap doesn't fight Radix.
-                if (next) setTimeout(() => setPendingBoard(next), 0)
-              },
+              // Deferred past the menu close + focus restore so the dialog's
+              // focus trap doesn't fight Radix.
+              onSelect: (board) => setTimeout(() => setPendingBoard(board), 0),
+              close: () => onOpenChange(false),
             }),
             // EXP-760: the same six sides the issue header's `…` offers.
             "add-relation": {
@@ -290,10 +291,14 @@ export function IssueMenuSession({
 
       <MoveBoardConfirmDialog
         board={pendingBoard}
+        issueId={issueId}
+        teamId={issue?.teamId ?? ``}
         issueIdentifier={issue?.identifier ?? ``}
         onCancel={() => setPendingBoard(null)}
         onConfirm={(board) => {
           if (board.id === issue?.boardId) return
+          // Another team's issue leaves this list: follow it (#EXP-2269).
+          if (board.teamId !== issue?.teamId) return moveIssue(issueId, board.id)
           void trpc.issues.move.mutate({ id: issueId, boardId: board.id })
         }}
       />

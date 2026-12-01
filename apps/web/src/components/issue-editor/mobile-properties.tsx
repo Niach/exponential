@@ -104,6 +104,7 @@ export interface IssueEditorMobilePropertiesProps {
   board?: {
     boardId: string
     teamId: string
+    issueId: string
     issueIdentifier?: string | null
     onBoardChange: (boardId: string) => void | Promise<void>
   }
@@ -362,6 +363,7 @@ export function IssueEditorMobileProperties({
             disabled={disabled}
             teamId={board.teamId}
             selectedBoardId={board.boardId}
+            issueId={board.issueId}
             issueIdentifier={board.issueIdentifier}
             onSelect={board.onBoardChange}
             trigger={

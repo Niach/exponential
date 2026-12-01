@@ -134,6 +134,9 @@ vi.mock(`@/components/issue-files-section`, () => ({
 vi.mock(`@/components/issue-properties-panel`, () => ({
   IssuePropertiesPanel: () => null,
 }))
+vi.mock(`@/hooks/use-next-issue-identifier`, () => ({
+  useNextIssueIdentifier: (board?: { prefix: string }) => (board ? `${board.prefix}-8` : null),
+}))
 vi.mock(`@/lib/storage/issue-image-upload`, () => uploads)
 vi.mock(`@/lib/share/pending-share`, async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -145,7 +148,7 @@ vi.mock(`@/lib/storage/media-upload`, () => ({
   uploadDraftMediaFile: vi.fn(),
 }))
 
-const board = { id: `b1`, slug: `web`, prefix: `WEB` } as Board
+const board = { id: `b1`, slug: `web`, name: `Web`, prefix: `WEB`, teamId: `t1`, sortOrder: 1 } as Board
 
 function renderPage(props: Partial<ComponentProps<typeof IssueDraftPage>> = {}) {
   return render(
@@ -240,6 +243,70 @@ describe(`IssueDraftPage chrome`, () => {
     renderPage()
     expect(screen.getByTestId(`issue-draft-create`)).toBeTruthy()
     expect(screen.queryByTestId(`issue-draft-discard`)).toBeNull()
+  })
+})
+
+// #EXP-2249: the scope line, and a share's Create in group.
+describe(`IssueDraftPage scope`, () => {
+  const teams = [
+    { id: `t1`, name: `Acme`, iconUrl: null },
+    { id: `t2`, name: `Globex`, iconUrl: null },
+  ]
+  const ios = { id: `b2`, slug: `ios`, name: `iOS`, prefix: `IOS`, teamId: `t2`, sortOrder: 1 } as Board
+  const at = { teamId: `t1`, boardId: `b1`, teamIds: null, reason: `recent` as const }
+  const nowhere = { teamId: null, boardId: null, teamIds: null, reason: null }
+
+  it(`Team › Board leads, the next identifier beside it, Create names the board`, () => {
+    renderPage({ boards: [board, ios], scope: { teams, resolved: at, recents: [] } })
+    const pill = screen.getByTestId(`scope-pill`)
+    expect(pill.textContent).toBe(`Acme › Web`)
+    expect(pill.title).toBe(`Last used`)
+    expect(screen.getByTestId(`issue-draft-next-identifier`).textContent).toBe(`WEB-8`)
+    expect(screen.getByTestId(`issue-draft-create`).textContent).toBe(`Create WEB issue`)
+  })
+
+  it(`no default: Choose board, nothing written until a pick`, () => {
+    renderPage({ boards: [board, ios], scope: { teams, resolved: nowhere, recents: [] } })
+    expect(screen.getByTestId(`scope-pill`).textContent).toBe(`Choose board`)
+    expect(editor.options).toMatchObject({ unplaced: true })
+  })
+
+  it(`#EXP-2273: a cue in what is written moves the board of a fresh draft, never a reopened one`, () => {
+    const cue = { teamId: `t2`, boardId: `b2`, teamIds: null, reason: `cue:issue` as const }
+    const scope = { teams, resolved: at, recents: [], resolve: () => cue }
+    const onTeamChange = vi.fn()
+    const write = editor as typeof editor & { description?: string; setBoard?: unknown }
+    write.description = `see #IOS-4`
+    write.setBoard = vi.fn()
+    const { unmount } = renderPage({ boards: [board, ios], scope, onTeamChange })
+    expect(write.setBoard).toHaveBeenCalledExactlyOnceWith(ios)
+    expect(onTeamChange).toHaveBeenCalledExactlyOnceWith(ios, true)
+    unmount()
+    write.reopened = true
+    renderPage({ boards: [board, ios], scope, onTeamChange })
+    expect(write.setBoard).toHaveBeenCalledOnce()
+    delete write.description
+    delete write.setBoard
+  })
+
+  it(`a share: Team and Board rows, the recent chips, the full-width submit; filing records the share`, async () => {
+    localStorage.clear()
+    editor.create.mockResolvedValue({ id: `i1`, identifier: `WEB-1`, boardSlug: `web` })
+    renderPage({
+      me: `u1`,
+      fromShare: true,
+      share: { title: ``, text: `Crash`, url: ``, files: [] },
+      boards: [board, ios],
+      scope: { teams, resolved: at, recents: [{ teamId: `t1`, boardId: `b1` }, { teamId: `t2`, boardId: `b2` }] },
+    })
+    expect(screen.getByTestId(`share-issue-team`).textContent).toContain(`Acme`)
+    expect(screen.getByTestId(`share-issue-board`).textContent).toContain(`Web · WEB`)
+    expect(screen.getByTestId(`share-issue-recent-b1`).getAttribute(`data-selected`)).toBe(`true`)
+    expect(screen.getByTestId(`share-issue-recent-b2`).textContent).toBe(`Globex › iOS`)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId(`issue-draft-create`))
+    })
+    expect(JSON.parse(localStorage.getItem(`scope-recent:v1:u1:share`)!)).toEqual([{ teamId: `t1`, boardId: `b1` }])
   })
 })
 

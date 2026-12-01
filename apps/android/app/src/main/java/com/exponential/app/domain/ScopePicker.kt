@@ -1,0 +1,304 @@
+package com.exponential.app.domain
+
+/**
+ * #EXP-2249 / #EXP-2254: THE ScopePicker's pure model, the Android mirror of
+ * `packages/domain-contract/src/scope-picker.ts`, locked by
+ * `fixtures/scope-picker.json` (`ScopePickerTest`; its `$comment` is the
+ * spec). Team mode picks a team (multi = the Assistant's checkboxes),
+ * TEAM_BOARD a team › board; the default is never silently the first team.
+ */
+object ScopePicker {
+    const val COPY_SUGGESTED = "Suggested"
+    const val COPY_TEAMS = "Teams"
+    const val COPY_ALL = "All teams"
+    const val COPY_MORE = "{name} +{n}"
+    const val COPY_PAIR = "{team} › {board}"
+    const val COPY_CHOOSE_TEAM = "Choose team"
+    const val COPY_CHOOSE_BOARD = "Choose board"
+    const val RECENT_MAX = 3
+    const val STORAGE_KEY = "scope-recent:v1:{account}:{surface}"
+    const val LEGACY_KEY = "last_board_id_{account}"
+
+    /** How long the pill flashes when a cue moved it (fixture `flash`). */
+    const val FLASH_MS = 2400L
+
+    const val TEST_ID_PILL = "scope-pill"
+    fun optionTestId(id: String): String = "scope-option-$id"
+    fun sectionTestId(id: String): String = "scope-section-$id"
+
+    /** Fixture `reasonHints`: the pill's hint per reason (null = none). */
+    val REASON_HINTS: Map<String, String?> = mapOf(
+        "context" to null,
+        "cue:issue" to "Mentioned issue",
+        "cue:repo" to "This chat's repo",
+        "cue:url" to "Shared link's repo",
+        "recent" to "Last used",
+        "activity" to "Most active",
+        "only" to null,
+        "all" to null,
+    )
+
+    /** The storage key of a surface's (`chat` | `issue` | `share`) recents for one account. */
+    fun recentKey(account: String, surface: String): String =
+        STORAGE_KEY.replace("{account}", account).replace("{surface}", surface)
+
+    enum class Mode { TEAM, TEAM_BOARD }
+
+    data class Team(val id: String, val name: String, val lastActivityAt: String? = null)
+    data class Board(
+        val id: String,
+        val teamId: String,
+        val name: String,
+        val prefix: String,
+        val sortOrder: Double,
+        val icon: String? = null,
+        val repositoryId: String? = null,
+    )
+    data class Repository(val id: String, val teamId: String, val fullName: String)
+    data class Issue(val identifier: String, val boardId: String)
+    data class Entry(val teamId: String, val boardId: String? = null)
+
+    /** The viewer's world: teams in sidebar order. */
+    data class World(
+        val teams: List<Team>,
+        val boards: List<Board>,
+        val repositories: List<Repository> = emptyList(),
+        val issues: List<Issue> = emptyList(),
+    )
+
+    data class Context(val boardId: String? = null, val teamId: String? = null, val teamIds: List<String>? = null)
+    data class Cues(val issueRefs: List<String> = emptyList(), val repositoryId: String? = null, val url: String? = null)
+
+    /** `reason`: context | cue:issue | cue:repo | cue:url | recent | activity | only | all; null = no default. */
+    data class Default(
+        val teamId: String? = null,
+        val boardId: String? = null,
+        val teamIds: List<String>? = null,
+        val reason: String? = null,
+    )
+
+    data class Value(val teamId: String? = null, val boardId: String? = null, val teamIds: List<String>? = null)
+
+    data class Option(
+        val id: String,
+        val team: String,
+        val board: String?,
+        val label: String,
+        val prefix: String?,
+        val icon: String?,
+        val hint: String?,
+    )
+
+    data class Section(val id: String, val title: String, val options: List<Option>)
+
+    private class Index(world: World) {
+        val teams = world.teams
+        val teamById = world.teams.associateBy { it.id }
+        val boardsByTeam: Map<String, List<Board>> = world.boards
+            .filter { it.teamId in teamById }
+            .groupBy { it.teamId }
+            .mapValues { (_, boards) -> boards.sortedBy { it.sortOrder } }
+        val boardById: Map<String, Board> = boardsByTeam.values.flatten().associateBy { it.id }
+        fun boardsOf(teamId: String): List<Board> = boardsByTeam[teamId].orEmpty()
+        fun orderedBoards(): List<Board> = teams.flatMap { boardsOf(it.id) }
+    }
+
+    private fun githubRepo(url: String): String? {
+        val rest = url.trim().replace(Regex("^https?://", RegexOption.IGNORE_CASE), "")
+        val parts = rest.split('?', '#').first().split('/')
+        val host = parts.first().lowercase().removePrefix("www.")
+        if (host != "github.com" || parts.size < 3 || parts[1].isEmpty() || parts[2].isEmpty()) return null
+        return "${parts[1]}/${parts[2].replace(Regex("\\.git$", RegexOption.IGNORE_CASE), "")}".lowercase()
+    }
+
+    fun resolveDefault(
+        world: World,
+        mode: Mode,
+        multi: Boolean = false,
+        context: Context = Context(),
+        cues: Cues = Cues(),
+        recents: List<Entry> = emptyList(),
+    ): Default {
+        val ix = Index(world)
+        if (multi) {
+            val stored = context.teamIds.orEmpty().toSet()
+            val picked = ix.teams.filter { it.id in stored }.map { it.id }
+            if (picked.isEmpty() || picked.size == ix.teams.size) return Default(reason = "all")
+            return Default(teamIds = picked, reason = "context")
+        }
+        val boardMode = mode == Mode.TEAM_BOARD
+        fun usable(teamId: String) = teamId in ix.teamById && (!boardMode || ix.boardsOf(teamId).isNotEmpty())
+        fun boardIn(teamId: String): String? {
+            if (!boardMode) return null
+            val recent = recents.firstOrNull { e ->
+                e.teamId == teamId && e.boardId != null && ix.boardById[e.boardId]?.teamId == teamId
+            }
+            return recent?.boardId ?: ix.boardsOf(teamId).firstOrNull()?.id
+        }
+        fun atBoard(board: Board, reason: String) =
+            Default(teamId = board.teamId, boardId = if (boardMode) board.id else null, reason = reason)
+        fun atTeam(teamId: String, reason: String) = Default(teamId = teamId, boardId = boardIn(teamId), reason = reason)
+        fun viaRepo(repositoryId: String, reason: String): Default? {
+            ix.orderedBoards().firstOrNull { it.repositoryId == repositoryId }?.let { return atBoard(it, reason) }
+            val repo = world.repositories.firstOrNull { it.id == repositoryId } ?: return null
+            return if (usable(repo.teamId)) atTeam(repo.teamId, reason) else null
+        }
+
+        // 1 context
+        context.boardId?.let { ix.boardById[it] }?.let { return atBoard(it, "context") }
+        context.teamId?.takeIf { usable(it) }?.let { return atTeam(it, "context") }
+
+        // 2 cue:issue
+        for (reference in cues.issueRefs) {
+            val wanted = reference.trim().uppercase()
+            val synced = world.issues.firstOrNull { it.identifier.uppercase() == wanted }
+            synced?.let { ix.boardById[it.boardId] }?.let { return atBoard(it, "cue:issue") }
+            val dash = wanted.lastIndexOf('-')
+            if (dash <= 0) continue
+            val prefix = wanted.substring(0, dash)
+            val matches = ix.orderedBoards().filter { it.prefix.uppercase() == prefix }
+            if (matches.size == 1) return atBoard(matches[0], "cue:issue")
+        }
+
+        // 3 cue:repo
+        cues.repositoryId?.let { viaRepo(it, "cue:repo") }?.let { return it }
+
+        // 4 cue:url
+        cues.url?.let(::githubRepo)?.let { linked ->
+            world.repositories.firstOrNull { it.fullName.lowercase() == linked }
+                ?.let { viaRepo(it.id, "cue:url") }
+                ?.let { return it }
+        }
+
+        // 5 recent
+        for (entry in recents) {
+            if (!usable(entry.teamId)) continue
+            val board = entry.boardId?.let { ix.boardById[it] }?.takeIf { it.teamId == entry.teamId }
+            return if (board != null) atBoard(board, "recent") else atTeam(entry.teamId, "recent")
+        }
+
+        // 6 activity
+        var active: Team? = null
+        for (team in ix.teams) {
+            val at = team.lastActivityAt ?: continue
+            if (!usable(team.id)) continue
+            if (active == null || at > active.lastActivityAt.orEmpty()) active = team
+        }
+        active?.let { return atTeam(it.id, "activity") }
+
+        // 7 only
+        val candidates = ix.teams.filter { usable(it.id) }
+        if (candidates.size == 1) return atTeam(candidates[0].id, "only")
+        return Default()
+    }
+
+    private fun teamOption(team: Team) = Option(team.id, team.id, null, team.name, null, null, null)
+    private fun boardOption(board: Board, hint: String?) =
+        Option(board.id, board.teamId, board.id, board.name, board.prefix, board.icon, hint)
+
+    fun options(
+        world: World,
+        mode: Mode,
+        multi: Boolean = false,
+        recents: List<Entry> = emptyList(),
+        resolved: Default? = null,
+        query: String = "",
+    ): List<Section> {
+        val ix = Index(world)
+        val boardMode = mode == Mode.TEAM_BOARD
+        val q = query.trim().lowercase()
+        val sections = mutableListOf<Section>()
+
+        if (q.isEmpty() && !multi) {
+            val entries = mutableListOf<Entry>()
+            val leadReason = resolved?.reason
+            if (resolved?.teamId != null && leadReason != null && (leadReason == "context" || leadReason.startsWith("cue:"))) {
+                entries += Entry(resolved.teamId, resolved.boardId)
+            }
+            entries += recents
+            val seen = mutableSetOf<String>()
+            val options = mutableListOf<Option>()
+            for (entry in entries) {
+                if (options.size >= RECENT_MAX) break
+                val team = ix.teamById[entry.teamId] ?: continue
+                val option = if (boardMode) {
+                    val board = entry.boardId?.let { ix.boardById[it] }?.takeIf { it.teamId == team.id } ?: continue
+                    boardOption(board, team.name)
+                } else {
+                    teamOption(team)
+                }
+                if (seen.add(option.id)) options += option
+            }
+            if (options.isNotEmpty()) sections += Section("suggested", COPY_SUGGESTED, options)
+        }
+
+        fun hit(text: String) = q.isEmpty() || text.lowercase().contains(q)
+        if (boardMode) {
+            for (team in ix.teams) {
+                val teamHit = hit(team.name)
+                val options = ix.boardsOf(team.id)
+                    .filter { teamHit || hit(it.name) || hit(it.prefix) }
+                    .map { boardOption(it, null) }
+                if (options.isNotEmpty()) sections += Section(team.id, team.name, options)
+            }
+        } else {
+            val options = ix.teams.filter { hit(it.name) }.map(::teamOption)
+            if (options.isNotEmpty()) sections += Section("teams", COPY_TEAMS, options)
+        }
+        return sections
+    }
+
+    fun pillLabel(world: World, mode: Mode, value: Value, multi: Boolean = false): String {
+        val ix = Index(world)
+        if (multi) {
+            val picked = value.teamIds.orEmpty().toSet()
+            val teams = ix.teams.filter { it.id in picked }
+            return when {
+                teams.isEmpty() || teams.size == ix.teams.size -> COPY_ALL
+                teams.size == 1 -> teams[0].name
+                else -> COPY_MORE.replace("{name}", teams[0].name).replace("{n}", (teams.size - 1).toString())
+            }
+        }
+        if (mode == Mode.TEAM_BOARD) {
+            val board = value.boardId?.let { ix.boardById[it] } ?: return COPY_CHOOSE_BOARD
+            return COPY_PAIR.replace("{team}", ix.teamById.getValue(board.teamId).name).replace("{board}", board.name)
+        }
+        return value.teamId?.let { ix.teamById[it] }?.name ?: COPY_CHOOSE_TEAM
+    }
+
+    // ── Live cues (#EXP-2273 / #EXP-2275) ───────────────────────────────────
+
+    private val ISSUE_REF =
+        Regex("(?:(?<![A-Za-z0-9_#])#|/issues/)([A-Za-z][A-Za-z0-9]*-[0-9]+)(?![A-Za-z0-9_-])")
+    private val GITHUB_URL =
+        Regex("https?://(?:www\\.)?github\\.com/[^\\s<>()\\[\\]\"'`]*", RegexOption.IGNORE_CASE)
+
+    /** What a text says about where it goes: its issue refs and links, its first GitHub link. */
+    fun textCues(text: String): Cues = Cues(
+        issueRefs = ISSUE_REF.findAll(text).map { it.groupValues[1] }.distinctBy { it.uppercase() }.toList(),
+        url = GITHUB_URL.find(text)?.value?.trimEnd('.', ',', ';', ':', '!', '?'),
+    )
+
+    /** A new chat's `cues.repositoryId`: the repository [picked] by hand, else
+     *  the one every worktree of the device picked by hand belongs to. */
+    fun repositoryCue(picked: String?, deviceRepositories: List<String>, repositories: List<Repository>): String? {
+        if (!picked.isNullOrEmpty()) return picked
+        val name = deviceRepositories.map { it.lowercase() }.distinct().singleOrNull() ?: return null
+        return repositories.firstOrNull { it.fullName.lowercase() == name }?.id
+    }
+
+    data class Follow(val scope: Default, val flash: Boolean)
+
+    /** What the pill shows after a [fresh] resolve; [picked] = a hand pick, a
+     *  picked subject or a send in flight. */
+    fun follow(opened: Default, held: Default, fresh: Default, picked: Boolean): Follow = when {
+        picked -> Follow(held, false)
+        fresh.reason?.startsWith("cue:") == true ->
+            Follow(fresh, fresh.teamId != held.teamId || fresh.boardId != held.boardId)
+        else -> Follow(if (opened.teamId == null) held else opened, false)
+    }
+
+    /** A successful create's destination leads the surface's recents. */
+    fun recordUse(recents: List<Entry>, entry: Entry): List<Entry> =
+        (listOf(entry) + recents.filter { it != entry }).take(RECENT_MAX)
+}

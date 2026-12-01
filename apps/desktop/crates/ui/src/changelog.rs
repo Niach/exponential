@@ -46,6 +46,21 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-team-picker-and-move",
+    date: "2026-12-01",
+    title: "One team picker, and issues move between teams",
+    summary: "Every place that picks a team or a board now uses the same picker with a smart default, and an issue can move to a board of another team.",
+    body: r#"- **One picker**: the chat composer, New issue and Share to show where things go in one pill. Open it to search every team and board; your recent ones come first.
+- **Smart default**: it starts on the board or team you are looking at, then where you last were.
+- **It reads along**: mention an issue (#EXP-12 or its link) or paste a GitHub repository link in a new chat or a new issue, and the pill moves to that team or board, flashes and says why. A pick by hand stays.
+- **Keyboard**: ⌘⇧E (Ctrl+Shift+E) opens the picker where you are typing.
+- **Move to another team**: Move to board lists the boards of all your teams. A dialog first shows what changes: the new identifier, status, labels, assignee, subscribers and relations.
+- **What blocks a move**: an issue with a live session or an open pull request stays in its team until those are done."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_408: ChangelogEntry = ChangelogEntry {
     id: "2026-12-01-free-for-everyone",
     date: "2026-12-01",
     title: "Exponential is free, with 500 MB per team",

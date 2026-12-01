@@ -32,6 +32,10 @@ pub(crate) const COMPOSER: &str = "chat_composer";
 pub(crate) const PLUS: &str = "chat_plus";
 /// The context ring's Embed in its `trailing` slot.
 pub(crate) const RING: &str = "chat_ring";
+/// #EXP-2249: THE scope pill's Embed, right of the "+".
+pub(crate) const SCOPE: &str = "chat_scope";
+/// The pill's height (THE small glass pill).
+const SCOPE_HEIGHT: f32 = 24.;
 /// The ring's box (THE ring button, `web_icon_xs`).
 const RING_SIZE: f32 = 24.;
 /// A chip's picture is the image itself up to this size (a `data:` url).
@@ -210,8 +214,6 @@ pub(crate) enum PlusAction {
     Issue(String),
     /// The prompt's body at the caret.
     Prompt(String),
-    /// A team toggled in the Assistant's pick.
-    Team(String),
     /// An app editor's device.
     Device(String),
     /// A login (a session's switch, or an editor's next send).
@@ -229,7 +231,6 @@ pub(crate) fn plus_action(value: &str) -> Option<PlusAction> {
         (d::PLUS_ADD_FILE, None) => PlusAction::AddFile,
         (d::PLUS_ISSUE, Some(id)) => PlusAction::Issue(id.to_string()),
         (d::PLUS_PROMPTS, Some(id)) => PlusAction::Prompt(id.to_string()),
-        (d::PLUS_TEAMS, Some(id)) => PlusAction::Team(id.to_string()),
         (d::PLUS_DEVICE, Some(id)) => PlusAction::Device(id.to_string()),
         (d::PLUS_ACCOUNT, Some(id)) => PlusAction::Account(id.to_string()),
         (d::PLUS_MODEL, Some(id)) => PlusAction::Model(id.to_string()),
@@ -289,10 +290,31 @@ pub(crate) fn strip_key(key: &str) -> Option<StripKey> {
 /// The chat document narrowed to its footer, in THE Dock band's box: no
 /// column, gutter or padding of its own (the band has them).
 pub(crate) fn document() -> uicore_gpui::inline::Document {
+    scoped_document(None)
+}
+
+/// [`document`] with #EXP-2249's scope pill right of the "+": an Embed this
+/// host claims, `width` = the pill's own (its label's).
+fn scoped_document(width: Option<f32>) -> uicore_gpui::inline::Document {
     let mut doc = uicore_gpui::inline::document(uicore_docs::doc("chat").expect("the factory chat"));
     uicore_gpui::inline::only(&mut doc, "chat_footer");
     for (key, value) in [("maxWidth", Value::Null), ("alignSelf", Value::Null), ("paddingLeft", json!(0)), ("paddingRight", json!(0)), ("paddingBottom", json!(0))] {
         uicore_gpui::inline::set_style(&mut doc, "chat_footer", key, value);
+    }
+    if let Some(width) = width {
+        // The row centres the "+" on the pill.
+        uicore_gpui::inline::set_style(&mut doc, "chat_plus_button", "marginTop", json!(0));
+        uicore_gpui::inline::wrap_slot(&mut doc, COMPOSER, "leading", |plus| {
+            json!({
+                "id": "chat_tools", "component": "Box",
+                "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "flexShrink": 0, "marginBottom": 4},
+                "children": [plus, {
+                    "id": SCOPE, "component": "Embed",
+                    "props": {"surface": {"@path": "/chatScope"}},
+                    "style": {"width": width, "height": SCOPE_HEIGHT, "flexShrink": 0},
+                }],
+            })
+        });
     }
     doc
 }
@@ -318,6 +340,8 @@ pub(crate) struct ComposerDoc {
     /// was built with.
     props: Value,
     chatting: Value,
+    /// #EXP-2249: the scope pill's width the document was built with.
+    shown_scope: Option<f32>,
     /// #PERF-4: the input (and placeholder) `props` + `chatting` were
     /// derived from.
     shown_input: Option<(uicore_model::chat::ChatInput, String)>,
@@ -458,6 +482,8 @@ pub(crate) struct ComposerFrame {
     pub files: Value,
     pub draft: String,
     pub submits_empty: bool,
+    /// What THE scope pill reads (`None` = this composer has none).
+    pub scope: Option<String>,
 }
 
 impl ComposerDoc {
@@ -470,17 +496,19 @@ impl ComposerDoc {
         // a frame with the same input (every animation frame) skips the
         // view model and its JSON (the "+" rows carry every open issue).
         let shown = (&frame.input, &frame.placeholder);
-        if self.shown_input.as_ref().map(|(input, placeholder)| (input, placeholder)) != Some(shown) {
+        let scope_width = frame.scope.as_ref().map(|label| crate::scope_pill::ScopePill::width(label, window));
+        if self.shown_input.as_ref().map(|(input, placeholder)| (input, placeholder)) != Some(shown) || self.shown_scope != scope_width {
+            self.shown_scope = scope_width;
             let _span = tracing::trace_span!("composer.view").entered();
             #[cfg(test)]
             COMPOSER_VIEWS.with(|n| n.set(n.get() + 1));
             self.shown_input = Some((frame.input.clone(), frame.placeholder.clone()));
             let mut composer = uicore_model::chat::chat_view(&frame.input).composer;
             composer.placeholder = frame.placeholder.clone();
-            let props = json!({"placeholder": composer.placeholder, "busy": composer.busy, "items": composer.menu});
+            let props = json!({"placeholder": composer.placeholder, "busy": composer.busy, "items": composer.menu, "scope": scope_width});
             if props != self.props {
                 self.props = props;
-                let mut doc = document();
+                let mut doc = scoped_document(scope_width);
                 uicore_gpui::inline::set_prop(&mut doc, COMPOSER, "placeholder", json!(composer.placeholder));
                 uicore_gpui::inline::set_prop(&mut doc, COMPOSER, "busy", json!(composer.busy));
                 uicore_gpui::inline::set_prop(&mut doc, PLUS, "items", Value::Array(composer.menu.clone()));
@@ -509,6 +537,9 @@ impl ComposerDoc {
         let ring = frame.input.ring;
         if ring {
             view.update(cx, |view, cx| view.host_leaf_resized(RING, cx));
+        }
+        if frame.scope.is_some() {
+            view.update(cx, |view, cx| view.host_leaf_resized(SCOPE, cx));
         }
         Some(gpui::div().w_full().min_w_0().child(view).into_any_element())
     }
@@ -572,14 +603,21 @@ impl HostPlugin for FooterHost {
     }
 
     fn host_leaf_height(&self, component_id: &str, _width: f32, _window: &mut Window, _cx: &mut App) -> Option<f32> {
-        (component_id == RING).then_some(RING_SIZE)
+        match component_id {
+            RING => Some(RING_SIZE),
+            SCOPE => Some(SCOPE_HEIGHT),
+            _ => None,
+        }
     }
 
     fn host_leaf(&self, component_id: &str, _window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-        if component_id != RING {
+        if component_id != RING && component_id != SCOPE {
             return None;
         }
         let steer = self.state.borrow().steer.clone()?.upgrade()?;
+        if component_id == SCOPE {
+            return steer.update(cx, |this, cx| Some(this.scope_pill(cx)?.render(cx)));
+        }
         steer.update(cx, |this, cx| this.render_context_ring(cx))
     }
 
@@ -747,7 +785,20 @@ impl SteerSessionView {
             ring,
             ..Default::default()
         };
-        ComposerFrame { input, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message }
+        let scope = self.scope_pill(cx).map(|pill| pill.label(cx));
+        ComposerFrame { input, scope, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message }
+    }
+
+    /// #EXP-2249 (composer-menu.json `scopePill`): the Assistant's and a plain
+    /// root's teams, in the controls row.
+    pub(crate) fn scope_pill(&self, cx: &mut gpui::Context<Self>) -> Option<crate::scope_pill::ScopePill> {
+        let teams = crate::teams_pick::pick_teams(cx);
+        let picked = self.teams_shown(&teams, cx)?;
+        let view = cx.entity().downgrade();
+        let on_change: crate::teams_pick::OnTeamsPick = Rc::new(move |next, _window, cx| {
+            let _ = view.update(cx, |this, cx| this.set_teams(next, cx));
+        });
+        crate::teams_pick::multi_pill("steer", picked, self.sending, on_change, cx)
     }
 
     /// `/chatMenu`: the `@`/`#`/`:` typeahead over the draft's last token,
@@ -843,9 +894,6 @@ impl SteerSessionView {
             .unwrap_or_default();
         let account_switch = self.composer_account_switch(cx);
         let editor_runner = self.editor_runner.as_ref().filter(|_| !self.configurable());
-        // composer-menu.json `teams`: the Assistant's and a plain root's.
-        let pick_teams = crate::teams_pick::pick_teams(cx);
-        let teams_shown = self.teams_shown(&pick_teams, cx);
         // #EXP-1793: an agent chat's MCP servers (the conversation's pick).
         let mcp_servers = self.mcp.as_ref().map(|mcp| mcp.servers.as_slice()).unwrap_or_default();
         let rows = composer_menu_rows(
@@ -857,8 +905,6 @@ impl SteerSessionView {
                 account: account_switch.is_some() || editor_runner.is_some(),
                 model: self.configurable() || editor_runner.is_some(),
                 prompts: !prompts.is_empty(),
-                assistant: teams_shown.is_some(),
-                teams: teams_shown.is_some() && pick_teams.len() > 1,
                 ..ComposerMenuConditions::default()
             },
         );
@@ -885,19 +931,6 @@ impl SteerSessionView {
                         .collect(),
                     true,
                 ),
-                Row::Teams => {
-                    let picked = teams_shown.as_ref().and_then(|picked| picked.as_deref());
-                    let items = pick_teams
-                        .iter()
-                        .map(|team| ChatPlusItem {
-                            label: team.name.clone(),
-                            value: team.id.clone(),
-                            checked: Some(picked.is_none_or(|picked| picked.contains(&team.id))),
-                            ..Default::default()
-                        })
-                        .collect();
-                    submenu(d::PLUS_TEAMS, items, false)
-                }
                 Row::Device => {
                     let Some(device) = self.editor_device.as_ref() else { continue };
                     let items = device
@@ -1187,12 +1220,6 @@ impl SteerSessionView {
                 });
                 crate::picker::search_list::insert_prompt_body(prompt, at_caret, window, cx);
             }
-            PlusAction::Team(id) => {
-                let teams = crate::teams_pick::pick_teams(cx);
-                if let Some(next) = crate::teams_pick::toggle_team(self.teams_shown(&teams, cx).flatten().as_deref(), &teams, &id) {
-                    self.set_teams(next, cx);
-                }
-            }
             PlusAction::Device(id) => {
                 if let Some(device) = self.editor_device.as_ref() {
                     let on_pick = device.on_pick.clone();
@@ -1319,7 +1346,7 @@ mod tests {
         assert_eq!(plus_action("add-file"), Some(PlusAction::AddFile));
         assert_eq!(plus_action("implement-issue:EXP-12"), Some(PlusAction::Issue("EXP-12".into())));
         assert_eq!(plus_action("prompts:p1"), Some(PlusAction::Prompt("p1".into())));
-        assert_eq!(plus_action("teams:t1"), Some(PlusAction::Team("t1".into())));
+        assert_eq!(plus_action("teams:t1"), None, "the scope pill picks the teams (#EXP-2249)");
         assert_eq!(plus_action("device:d1"), Some(PlusAction::Device("d1".into())));
         assert_eq!(plus_action("account:claude:work"), Some(PlusAction::Account("claude:work".into())), "only the first : splits");
         assert_eq!(plus_action("model:opus"), Some(PlusAction::Model("opus".into())));

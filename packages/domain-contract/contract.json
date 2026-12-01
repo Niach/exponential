@@ -674,7 +674,7 @@
       {
         "name": "issues_move",
         "title": "Move issue",
-        "blurb": "Moves an issue to another board of its team under a new identifier.",
+        "blurb": "Moves an issue to another board, of its team or another, under a new identifier.",
         "progressive": "Moving issue",
         "done": "Moved issue",
         "progressiveMany": "Moving {n} issues",

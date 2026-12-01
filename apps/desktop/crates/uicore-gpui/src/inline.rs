@@ -127,6 +127,23 @@ pub fn set_style(doc: &mut Document, id: &str, key: &str, value: serde_json::Val
     }
 }
 
+/// #EXP-2249: node `id`'s slot `slot` becomes what `wrap` makes of it (a host
+/// that puts a node of its own beside a slot's).
+pub fn wrap_slot(doc: &mut Document, id: &str, slot: &str, wrap: impl FnOnce(serde_json::Value) -> serde_json::Value) {
+    fn find<'a>(node: &'a mut eui_core::types::NestedNode, id: &str, slot: &str) -> Option<&'a mut eui_core::types::NestedNode> {
+        if node.id == id {
+            return node.slots.as_mut()?.get_mut(slot);
+        }
+        node.children.iter_mut().flatten().chain(node.slots.iter_mut().flat_map(|slots| slots.values_mut())).find_map(|c| find(c, id, slot))
+    }
+    let Body::Nested(tree) = &mut doc.body else { return };
+    let Some(node) = find(tree, id, slot) else { return };
+    let Ok(value) = serde_json::to_value(&*node) else { return };
+    if let Ok(wrapped) = serde_json::from_value(wrap(value)) {
+        *node = wrapped;
+    }
+}
+
 /// The theme a host window draws its regions in: the regions sit on the
 /// host's one ground, so the Sidebar paints no fill of its own.
 pub fn theme(base: &ResolvedTheme) -> Arc<ResolvedTheme> {

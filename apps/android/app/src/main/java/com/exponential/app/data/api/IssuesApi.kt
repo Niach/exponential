@@ -2,6 +2,7 @@ package com.exponential.app.data.api
 
 import com.exponential.app.data.db.IssueEntity
 import com.exponential.app.domain.AgentSettings
+import com.exponential.app.domain.IssueMovePreview
 import com.exponential.app.domain.IssueSearch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -75,8 +76,8 @@ data class UpdateIssueInput(
 data class DeleteIssueInput(val id: String)
 
 /**
- * `issues.move` (EXP-57): same-team board move. The server renumbers
- * the issue in the target board (EXP-42 → ABC-17) and re-points the
+ * `issues.move` (EXP-57) and `issues.movePreview`: a move to another board,
+ * in its team or (#EXP-2255) across teams. The server renumbers the issue in the target board (EXP-42 → ABC-17) and re-points the
  * denormalized children; the response's extra keys (txId, boardSlug) are
  * ignored by the shared Json.
  */
@@ -183,7 +184,7 @@ class IssuesApi @Inject constructor(private val trpc: TrpcClient) {
         ).issue
 
     /**
-     * Move an issue to another board in the SAME team (EXP-57). The
+     * Move an issue to another board (EXP-57; #EXP-2255 across teams). The
      * returned entity already carries the new boardId + identifier.
      */
     suspend fun move(accountId: String, issueId: String, boardId: String): IssueEntity =
@@ -194,6 +195,19 @@ class IssuesApi @Inject constructor(private val trpc: TrpcClient) {
             inputSerializer = MoveIssueInput.serializer(),
             outputSerializer = IssueResult.serializer(),
         ).issue
+
+    /**
+     * #EXP-2274 (issue-move.json): what moving the issue to [boardId] would
+     * change and, when the server would refuse, why. A query: nothing moves.
+     */
+    suspend fun movePreview(accountId: String, issueId: String, boardId: String): IssueMovePreview =
+        trpc.query(
+            accountId,
+            path = "issues.movePreview",
+            input = MoveIssueInput(id = issueId, boardId = boardId),
+            inputSerializer = MoveIssueInput.serializer(),
+            outputSerializer = IssueMovePreview.serializer(),
+        )
 
     suspend fun delete(accountId: String, id: String) {
         trpc.mutationUnit(

@@ -6900,7 +6900,7 @@
         "ios": "#EXP-1715: no styleguide capture wired yet (the Teams page needs a demo user in more than one team; the seed has one).",
         "android": "#EXP-1715: no styleguide capture wired yet (the Teams page needs a demo user in more than one team; the seed has one).",
         "web": "`openComposerTeamsMenu`: the agent row keeps the viewer's Assistant, + › Teams opens (to the side at md+, a pushed page on phones) and the last team is unchecked, so two of three stay picked and their chips show. Needs a demo user in more than one team.",
-        "desktop": "#EXP-1715: `EXP_DEV_COMPOSER_MENU=teams` opens Home's + with Teams › open (the agent row on the viewer's Assistant), once the Teams row shows (the viewer in more than one team)."
+        "desktop": "#EXP-2262: `EXP_DEV_COMPOSER_MENU=teams` opens the scope pill of Home's composer (the agent row on the viewer's Assistant: checkboxes), once it painted (the viewer in more than one team)."
       }
     },
     {

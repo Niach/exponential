@@ -26,10 +26,11 @@ struct IssueDraftPageView: View {
 
     init(
         draftId: String,
-        boardId: String,
+        boardId: String?,
         statusId: String? = nil,
         parentId: String? = nil,
         chatId: String? = nil,
+        resolved: Bool = false,
         onCreated: @escaping (String) -> Void,
         onClose: @escaping () -> Void
     ) {
@@ -38,7 +39,7 @@ struct IssueDraftPageView: View {
         self.draftId = draftId
         _vm = State(initialValue: IssueDraftViewModel(
             draftId: draftId, boardId: boardId, statusId: statusId, parentId: parentId,
-            chatId: chatId
+            chatId: chatId, resolved: resolved
         ))
     }
 
@@ -110,6 +111,8 @@ struct IssueDraftPageView: View {
             leaveGuard.unregister(draftId: draftId)
             vm.leave()
         }
+        // #EXP-2275: what is written may move a fresh draft's board.
+        .task(id: cueKey) { await vm.followCues(ScopePicker.textCues("\(vm.title)\n\(vm.draftDescription)")) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { vm.saveNow() }
         }
@@ -219,7 +222,9 @@ struct IssueDraftPageView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Button(IssueDraftPage.create) {
+            // #EXP-2263: the submit names the board ("Create FEED issue");
+            // #EXP-2267: no board yet = "Choose board", disabled (the share page's).
+            Button(vm.board.map { ShareTargets.IssuePage.submit(prefix: $0.prefix) } ?? ScopePicker.Copy.chooseBoard) {
                 Task {
                     UIApplication.endEditing()
                     if let id = await vm.create() { onCreated(id) }
@@ -273,7 +278,8 @@ struct IssueDraftPageView: View {
     /// default answer; disabled, it hands Return to Save draft.
     private var leaveActions: [GlassAlertAction] {
         let choices = vm.leaveChoices
-        let createEnabled = IssueDraftPage.leaveCreateEnabled(title: vm.title, creating: vm.creating)
+        // #EXP-2267: an unboarded draft has nowhere to file it yet.
+        let createEnabled = IssueDraftPage.leaveCreateEnabled(title: vm.title, creating: vm.creating) && vm.boardId != nil
         let defaultChoice = IssueDraftPage.leaveDefault(
             canKeep: choices.contains(.keep),
             createEnabled: createEnabled
@@ -361,6 +367,7 @@ struct IssueDraftPageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
+                    scopeLine
                     // Parent mode (EXP-1097): the line the face draws.
                     if let parent = vm.parentIssue {
                         IssueParentLine(
@@ -417,7 +424,8 @@ struct IssueDraftPageView: View {
                     hidesAssignee: vm.hidesAssignee,
                     estimationType: DomainContract.issueEstimationNone,
                     isModerator: vm.permissions.isModerator,
-                    board: vm.showsBoardChip ? vm.board : nil,
+                    // #EXP-2263: the board is the scope pill's (first line).
+                    board: nil,
                     showsUnsetDueDate: true,
                     backgroundOpensProperties: false,
                     onTapProperty: { child = $0 },
@@ -459,6 +467,51 @@ struct IssueDraftPageView: View {
                     .padding(.horizontal, 20)
                     .padding(.bottom, 8)
             }
+        }
+    }
+
+    /// #EXP-2263 (scope-picker.json, mode `teamBoard`, surface `issue`):
+    /// the first line, THE scope pill "Team › Board" and the board's next
+    /// identifier muted after it. A chat's or a parent's draft offers its
+    /// team's boards only (`vm.boards`).
+    /// The cues of the title and description (and whether the default is in).
+    private var cueKey: String {
+        guard vm.openedScope != nil else { return "" }
+        let cues = ScopePicker.textCues("\(vm.title)\n\(vm.draftDescription)")
+        return "\(cues.issueRefs)|\(cues.url ?? "")"
+    }
+
+    private var scopeLine: some View {
+        HStack(spacing: 8) {
+            ScopePickerControl(
+                world: ScopeWorld.world(teams: vm.teams, boards: vm.boards),
+                mode: .teamBoard,
+                value: ScopePicker.Value(teamId: vm.board?.teamId, boardId: vm.board?.id),
+                recents: vm.issueRecents,
+                resolved: vm.liveScope.scope,
+                hint: vm.scopeReason.flatMap { ScopePicker.reasonHints[$0] ?? nil },
+                teamIcons: Dictionary(
+                    vm.teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
+                    uniquingKeysWith: { first, _ in first }
+                ),
+                boardColors: Dictionary(
+                    vm.boards.compactMap { board in board.color.map { (board.id, $0) } },
+                    uniquingKeysWith: { first, _ in first }
+                ),
+                // #EXP-2267: an unboarded draft always offers its pick.
+                disabled: vm.creating || (vm.board != nil && vm.boards.count < 2),
+                flash: vm.liveScope.flash
+            ) { picked in
+                if let boardId = picked.boardId { vm.setBoard(boardId) }
+            }
+            if let next = vm.nextIdentifier {
+                Text(next)
+                    .font(.expMono(.caption))
+                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .lineLimit(1)
+                    .accessibilityIdentifier("issue-draft-next-identifier")
+            }
+            Spacer(minLength: 0)
         }
     }
 

@@ -279,6 +279,69 @@ pub struct IssuesMoveOutput {
     pub board_slug: Option<String>,
 }
 
+/// `issues.movePreview` (#EXP-2268, issue-move.json): what a move would
+/// change, computed in full even when the server refuses it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueMovePreview {
+    pub allowed: bool,
+    /// The refusal's words, shown inline.
+    #[serde(default)]
+    pub message: Option<String>,
+    pub from_identifier: String,
+    pub identifier: String,
+    pub status: MoveStatus,
+    pub labels: MoveLabels,
+    pub assignee: MoveAssignee,
+    pub agent: MoveAgent,
+    #[serde(default)]
+    pub dropped_subscribers: Vec<serde::de::IgnoredAny>,
+    #[serde(default)]
+    pub dropped_relations: Vec<serde::de::IgnoredAny>,
+    #[serde(default)]
+    pub clears_duplicate_of: Option<serde::de::IgnoredAny>,
+    #[serde(default)]
+    pub cleared_duplicates: Vec<serde::de::IgnoredAny>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MoveNamed {
+    pub name: String,
+}
+
+/// `to` `None` = the target has no row for the anchor (clients render it).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MoveStatus {
+    #[serde(default)]
+    pub from: Option<MoveNamed>,
+    #[serde(default)]
+    pub to: Option<MoveNamed>,
+    pub anchor: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MoveLabels {
+    pub kept: Vec<MoveNamed>,
+    pub created: Vec<MoveNamed>,
+}
+
+/// `change`: `kept`, `cleared` or `none`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveAssignee {
+    #[serde(default)]
+    pub user_id: Option<String>,
+    pub change: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveAgent {
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    pub change: String,
+}
+
 /// `issues.create` — mutation. Blocking; background executor only (§3.5).
 pub fn issues_create(
     trpc: &TrpcClient,
@@ -370,23 +433,36 @@ pub fn issues_purge(trpc: &TrpcClient, id: &str) -> Result<IssueTrashOutput, Api
     trpc.mutation("issues.purge", &Input { id })
 }
 
-/// `issues.move` — same-team board move (EXP-57). The server
-/// renumbers the issue in the target board (EXP-42 → ABC-17), re-points
-/// the denormalized child rows and records a `board_moved` timeline event;
-/// moving to the current board or across teams is a BAD_REQUEST.
+/// `issues.move` — board move (EXP-57), within the team or across teams
+/// (#EXP-2255, fixtures/issue-move.json). The server renumbers the issue in
+/// the target board (EXP-42 → ABC-17), re-points the denormalized child rows
+/// and records a `board_moved` timeline event; moving to the current board
+/// is a BAD_REQUEST, a cross-team move with a live session or open PR a
+/// CONFLICT.
 /// Blocking; background executor only (§3.5).
 pub fn issues_move(
     trpc: &TrpcClient,
     id: &str,
     board_id: &str,
 ) -> Result<IssuesMoveOutput, ApiError> {
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Input<'a> {
-        id: &'a str,
-        board_id: &'a str,
-    }
-    trpc.mutation("issues.move", &Input { id, board_id })
+    trpc.mutation("issues.move", &MoveInput { id, board_id })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MoveInput<'a> {
+    id: &'a str,
+    board_id: &'a str,
+}
+
+/// `issues.movePreview` — query, the move dialog's source. Blocking;
+/// background executor only (§3.5).
+pub fn issues_move_preview(
+    trpc: &TrpcClient,
+    id: &str,
+    board_id: &str,
+) -> Result<IssueMovePreview, ApiError> {
+    trpc.query_with_input("issues.movePreview", &MoveInput { id, board_id })
 }
 
 // ---------------------------------------------------------------------------
@@ -1026,4 +1102,19 @@ mod tests {
         assert!(request.ends_with(r#"{"id":"i-1","boardId":"p-2"}"#));
     }
 
+    #[test]
+    fn the_move_preview_is_a_query_and_decodes() {
+        let (base, captured) = one_shot_server(
+            200,
+            r##"{"result":{"data":{"issueId":"i-1","allowed":false,"refusal":"openPr","message":"Close it","crossTeam":true,"fromIdentifier":"EXP-12","identifier":"OPS-3","status":{"mapped":"builtin","from":{"id":"s1","name":"In Review"},"to":null,"anchor":"in_review"},"labels":{"kept":[{"fromId":"l1","toId":"l9","name":"Bug"}],"created":[{"name":"Design","color":"#00ff00"}]},"assignee":{"userId":"u2","change":"kept"},"agent":{"agentId":null,"change":"none"},"droppedSubscribers":[{"userId":"u3","name":"Cleo"}],"droppedRelations":[],"clearsDuplicateOf":null,"clearedDuplicates":[]}}}"##,
+        );
+        let preview = issues_move_preview(&client(&base), "i-1", "p-2").unwrap();
+        assert!(!preview.allowed);
+        assert_eq!(preview.message.as_deref(), Some("Close it"));
+        assert_eq!(preview.labels.created[0].name, "Design");
+        assert_eq!(preview.dropped_subscribers.len(), 1);
+        assert!(preview.clears_duplicate_of.is_none());
+        let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(request.starts_with("GET /api/trpc/issues.movePreview?input="));
+    }
 }

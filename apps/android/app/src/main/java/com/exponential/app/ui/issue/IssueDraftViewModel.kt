@@ -17,8 +17,13 @@ import com.exponential.app.data.api.UpdateIssueInput
 import com.exponential.app.data.api.UpsertIssueDraftInput
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.auth.AuthRepository
+import com.exponential.app.data.scope.ScopeSource
+import com.exponential.app.data.scope.ScopeStore
+import com.exponential.app.data.scope.ScopeSurface
+import com.exponential.app.domain.ScopePicker
 import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.DatabaseHolder
+import com.exponential.app.data.db.ExponentialDatabase
 import com.exponential.app.data.db.IssueEntity
 import com.exponential.app.data.db.IssueLabelEntity
 import com.exponential.app.data.db.LabelEntity
@@ -39,8 +44,6 @@ import com.exponential.app.domain.TeamPermissions
 import com.exponential.app.domain.canonicalContentType
 import com.exponential.app.domain.sanitizeFilename
 import com.exponential.app.ui.components.FailedAction
-import com.exponential.app.ui.components.picker.BoardPickerBoard
-import com.exponential.app.ui.components.toPickerBoard
 import com.exponential.app.ui.markdown.IssueRefTarget
 import com.exponential.app.ui.markdown.issueRefTarget
 import com.exponential.app.ui.markdown.markdownEmbedUrls
@@ -69,6 +72,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -145,6 +149,7 @@ class IssueDraftViewModel @Inject constructor(
     private val issueImagesApi: IssueImagesApi,
     private val issueDraftsApi: IssueDraftsApi,
     private val attachmentsApi: AttachmentsApi,
+    private val scopes: ScopeStore,
     @ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
 
@@ -214,25 +219,83 @@ class IssueDraftViewModel @Inject constructor(
         if (team == null) emptyList() else boards.filter { it.teamId == team }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** #EXP-2125 (`boards`): what the board chip offers, shown with 2+; a
-     *  chat's and a sub-issue's stay in their team. */
-    val pickerBoards: StateFlow<List<BoardPickerBoard>> = combine(
-        allBoards,
-        dbFlow.scopedQuery(emptyList<TeamEntity>()) { it.teamDao().observeAll() },
+    // ── #EXP-2249 (scope-picker.json, mode `teamBoard`) ─────────────────────
+    private val surface = if (shareMode) ScopeSurface.Share else ScopeSurface.Issue
+
+    /** What the team › board picker offers; a chat's and a sub-issue's stay in
+     *  their team (#EXP-2125 `boards`). */
+    val scopeSource: StateFlow<ScopeSource> = combine(
+        dbFlow.flatMapLatest { db -> if (db == null) flowOf(ScopeSource()) else ScopeSource.flow(db) },
         teamId,
         _state.map { it.chatId != null || parentId != null }.distinctUntilChanged(),
-    ) { boards, teams, team, held ->
-        val offered = IssueDraftPage.boards(
-            teams = teams.map { SidebarTree.Team(it.id, it.name) },
-            boards = boards.map { IssueDraftPage.Board(it.id, it.teamId, it.sortOrder) },
-            only = team.takeIf { held },
-        )
-        val rows = boards.associateBy { it.id }
-        val names = teams.associate { it.id to it.name }
-        offered.boards.mapNotNull { row ->
-            rows[row.id]?.toPickerBoard()?.copy(teamName = names[row.teamId].takeIf { offered.showTeam })
+    ) { source, team, held -> if (held && team != null) source.only(team) else source }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ScopeSource())
+
+    val scopeRecents: StateFlow<List<ScopePicker.Entry>> = combine(
+        auth.activeAccountId,
+        scopeSource,
+        scopes.version,
+    ) { account, source, _ -> scopes.recents(account, surface, source.world) }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The default on show and why ([ScopePicker.REASON_HINTS]): the one the
+     *  page opened on, else what a cue moved it to. */
+    private val _scopeDefault = MutableStateFlow<ScopePicker.Default?>(null)
+    val scopeDefault: StateFlow<ScopePicker.Default?> = _scopeDefault
+
+    private val _scopeFlash = MutableStateFlow(0)
+    /** Counts the cues that moved [scopeDefault] (the pill flashes on each). */
+    val scopeFlash: StateFlow<Int> = _scopeFlash
+
+    // The default the page opened on (null = not resolved yet).
+    private val scopeOpened = MutableStateFlow<ScopePicker.Default?>(null)
+
+    // A hand pick is final for the draft.
+    @Volatile private var scopePicked = false
+
+    /** The viewer's own team › board pick. */
+    fun pickBoard(boardId: String) {
+        scopePicked = true
+        setBoard(boardId)
+    }
+
+    private suspend fun resolveScope(db: ExponentialDatabase, cues: ScopePicker.Cues): ScopePicker.Default? {
+        val account = auth.activeAccountId.value ?: return null
+        return scopes.resolve(db, account, auth.userId.value, ScopePicker.Mode.TEAM_BOARD, surface, cues = cues)
+    }
+
+    /** #EXP-2275 (scope-picker.json LIVE CUES): what is written moves the board
+     *  of a FRESH issue until the viewer picks one. */
+    private suspend fun followScope() {
+        val cues = _state.map { ScopePicker.textCues("${it.title}\n${it.description}") }.distinctUntilChanged()
+        val live = _state.map { it.seeded && !it.reopened && !it.creating && it.chatId == null }.distinctUntilChanged()
+        // The world rides along: its rows may sync after the cue was typed.
+        val world = dbFlow.flatMapLatest { db -> if (db == null) flowOf(ScopeSource()) else ScopeSource.flow(db) }
+            .distinctUntilChanged()
+        combine(dbFlow.filterNotNull(), scopeOpened.filterNotNull(), cues, live, world) { db, opened, cue, on, _ ->
+            (if (on) db else null) to (opened to cue)
+        }.collectLatest { (db, state) ->
+            if (db == null || scopePicked) return@collectLatest
+            val (opened, cue) = state
+            val fresh = if (cue == ScopePicker.Cues()) opened else resolveScope(db, cue) ?: return@collectLatest
+            if (scopePicked || _state.value.creating || sealed) return@collectLatest
+            val held = _scopeDefault.value ?: opened
+            val next = ScopePicker.follow(opened, held, fresh, picked = false)
+            if (next.scope == held) return@collectLatest
+            _scopeDefault.value = next.scope
+            if (next.flash) _scopeFlash.value += 1
+            if (next.scope.boardId != held.boardId) next.scope.boardId?.let(::setBoard)
         }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
+
+    /** The next identifier on the board ("FEED-307"): the highest synced
+     *  number + 1, a preview only. */
+    val nextIdentifier: StateFlow<String?> = combine(dbFlow, board) { db, row -> db to row }
+        .flatMapLatest { (db, row) ->
+            if (db == null || row == null) flowOf(null)
+            else db.issueDao().observeMaxNumber(row.id).map { max -> "${row.prefix}-${(max ?: 0) + 1}" }
+        }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val labels: StateFlow<List<LabelEntity>> = teamQuery(emptyList()) { db, team -> db.labelDao().observeByTeam(team) }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -321,6 +384,9 @@ class IssueDraftViewModel @Inject constructor(
     /** The viewer typed into the page (the share prefill alone is not an edit). */
     val editedShare: Boolean get() = userEdited
 
+    // The share's own text, its content cues (null = not prefilled yet).
+    private val shareText = MutableStateFlow<String?>(null)
+
     // Declared before `init`, which starts the debounce collector.
     private val textEdits = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val saveMutex = Mutex()
@@ -376,6 +442,37 @@ class IssueDraftViewModel @Inject constructor(
     @Volatile private var lastFate: IssueDraftPage.Fate? = null
 
     init {
+        val reason = savedStateHandle.get<String>("reason")?.takeIf { it.isNotBlank() }
+        val opened = _state.value.boardId
+        if (opened != null) {
+            viewModelScope.launch {
+                val team = allBoards.map { rows -> rows.firstOrNull { it.id == opened }?.teamId }.filterNotNull().first()
+                val default = ScopePicker.Default(teamId = team, boardId = opened, reason = reason ?: "context")
+                if (reason != null) _scopeDefault.value = default
+                scopeOpened.value = default
+            }
+        } else if (!shareMode) {
+            scopeOpened.value = ScopePicker.Default()
+        }
+        if (shareMode) {
+            // The share's destination (surface `share`), until the viewer picks;
+            // a board found is the one it opened on.
+            viewModelScope.launch {
+                combine(dbFlow.filterNotNull(), shareText.filterNotNull(), allBoards) { db, text, _ -> db to text }
+                    .collectLatest { (db, text) ->
+                        if (scopeOpened.value?.boardId != null) return@collectLatest
+                        val default = resolveScope(db, ScopePicker.textCues(text)) ?: return@collectLatest
+                        if (scopePicked || _state.value.creating) return@collectLatest
+                        _scopeDefault.value = default
+                        default.boardId?.let(::setBoard)
+                        scopeOpened.value = default
+                    }
+            }
+        }
+        // A context (a board's own New issue, a chat's, a sub-issue) has no cues.
+        if (chatArg == null && parentId == null && (shareMode || opened == null || (reason != null && reason != "context"))) {
+            viewModelScope.launch { followScope() }
+        }
         if (!deferUploads) {
             viewModelScope.launch {
                 val db = dbFlow.filterNotNull().first()
@@ -587,8 +684,12 @@ class IssueDraftViewModel @Inject constructor(
         onChipChange { it.copy(status = status) }
     }
 
+    // A move to another team's board in flight: the next pick replaces it.
+    private var boardMove: Job? = null
+
     /** Re-point the page at another board (the board chip / share mode). */
     fun setBoard(boardId: String) {
+        boardMove?.cancel()
         val from = _state.value.boardId
         if (boardId == from) return
         val team = teamOf(boardId)
@@ -598,7 +699,7 @@ class IssueDraftViewModel @Inject constructor(
             return
         }
         // #EXP-2125 (`picks`): another team's board moves the draft there.
-        viewModelScope.launch {
+        boardMove = viewModelScope.launch {
             val sole = dbFlow.first()?.teamMemberDao()?.observeByTeam(team)?.first()?.singleOrNull()?.userId
             pendingStatusId = null
             onChipChange { s ->
@@ -624,6 +725,7 @@ class IssueDraftViewModel @Inject constructor(
 
     fun applySharePrefill(prefill: SharePrefill) {
         if (!shareMode || userEdited) return
+        shareText.value = "${prefill.title} ${prefill.description}"
         pendingImages.putAll(prefill.pendingImages)
         if (prefill.oversizeFiles && !oversizeReported) {
             oversizeReported = true
@@ -1100,6 +1202,8 @@ class IssueDraftViewModel @Inject constructor(
                 ),
             )
             upsertCreatedLocally(accountId, created, labelIds)
+            // #EXP-2249 LAST USED: a share writes its recents like the page.
+            teamOf(boardId)?.let { scopes.record(accountId, surface, ScopePicker.Entry(it, boardId), scopeSource.value.world) }
 
             if (rawDescription != null && (referencedImages.isNotEmpty() || referencedMedia.isNotEmpty())) {
                 val urlByPlaceholder = uploadPendingImages(accountId, created.id, referencedImages) +

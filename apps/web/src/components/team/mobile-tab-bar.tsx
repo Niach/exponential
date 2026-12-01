@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Link, useNavigate, useParams, useRouterState, useSearch } from "@tanstack/react-router"
 import { CHATS_COPY, CHATS_SHELL, CHATS_TEST_IDS } from "@exp/domain-contract/chats"
 import {
@@ -12,13 +12,12 @@ import {
   Menu,
   type PhoneNewItem,
 } from "@exp/ui"
-import type { Board } from "@/db/schema"
 import { useMemberTeams } from "@/components/home/use-member-teams"
 import { useSession } from "@/hooks/use-session"
 import { useBoardsForTeams } from "@/hooks/use-team-data"
 import { sidebarLayoutCollection } from "@/lib/collections"
-import { readLastVisited } from "@/lib/last-visited"
-import { draftOriginFrom, newDraftNavigation } from "@/lib/issue-draft-page"
+import { draftOriginFrom } from "@/lib/issue-draft-page"
+import { newIssueNavigation } from "@/lib/scope-world"
 import { phonePagePlace } from "@/lib/phone-page"
 import { useChromeHeightVar } from "@/hooks/use-chrome-height-var"
 import { useMobileChrome } from "@/hooks/use-mobile-chrome"
@@ -76,46 +75,6 @@ export function useMobileChromeVisible(): boolean {
   const { dev } = useSearch({ strict: false }) as { dev?: unknown }
   if (pathname === `/home` && dev === `chat-list`) return true
   return phonePagePlace(pathname).bar
-}
-
-// The board a team's New issue targets: the
-// active board, else this device's last-used board in the team (EXP-69,
-// same resolution as the team index route), else the first board.
-export function resolveBoardTarget(
-  teamSlug: string,
-  boards: Board[] | undefined,
-  activeBoardSlug: string | undefined
-): Board | undefined {
-  if (!boards || boards.length === 0) return undefined
-  if (activeBoardSlug) {
-    const active = boards.find((board) => board.slug === activeBoardSlug)
-    if (active) return active
-  }
-  const last = readLastVisited()
-  if (last?.teamSlug === teamSlug && last.boardSlug) {
-    const remembered = boards.find((board) => board.slug === last.boardSlug)
-    if (remembered) return remembered
-  }
-  return boards[0]
-}
-
-/** chats.json `shell.newMenu` Issue: the board on screen, else the last used
- *  board, else the first board of the first team; null = no board at all. */
-export function newIssueBoard(input: {
-  /** Every member team's boards, in team order. */
-  boards: readonly Board[]
-  teams: readonly { id: string; slug: string }[]
-  onScreen: { teamSlug: string; boardSlug: string } | null
-  last: { teamSlug: string; boardSlug?: string } | null
-}): { board: Board; teamSlug: string } | null {
-  const slugOf = new Map(input.teams.map((team) => [team.id, team.slug]))
-  const find = (at: { teamSlug: string; boardSlug?: string } | null) =>
-    at?.boardSlug
-      ? input.boards.find((board) => board.slug === at.boardSlug && slugOf.get(board.teamId) === at.teamSlug)
-      : undefined
-  const board = find(input.onScreen) ?? find(input.last) ?? input.boards[0]
-  const teamSlug = board ? slugOf.get(board.teamId) : undefined
-  return board && teamSlug ? { board, teamSlug } : null
 }
 
 /** A text field inside the page has the keyboard (the Assistant tab's bar
@@ -194,28 +153,21 @@ export function MobileTabBar() {
       root.style.removeProperty(`--phone-composer-bottom`)
     }
   }, [onAssistant, visible])
-  const target = useMemo(
-    () =>
-      newIssueBoard({
-        boards,
-        teams,
-        onScreen: teamSlug && boardSlug ? { teamSlug, boardSlug } : null,
-        last: readLastVisited(),
-      }),
-    // `pathname`: the last visited board moves with navigation.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [boards, teams, teamSlug, boardSlug, pathname]
-  )
-
   if (!visible) return null
 
   const pick = (item: PhoneNewItem) => {
     if (item === `chat`) void navigate({ to: `/home` })
     // EXP-1170: a fresh draft id at TAP time, then the New issue page.
-    else if (target) {
-      void navigate(
-        newDraftNavigation({ teamSlug: target.teamSlug, boardId: target.board.id, from: draftOriginFrom(pathname, null) })
-      )
+    // #EXP-2249: the board on screen, else the resolver's.
+    else {
+      const target = newIssueNavigation({
+        me,
+        teams,
+        boards,
+        onScreen: { teamSlug, boardSlug },
+        from: draftOriginFrom(pathname, null),
+      })
+      if (target) void navigate(target)
     }
   }
 
@@ -224,7 +176,7 @@ export function MobileTabBar() {
       ref={publish}
       className="pointer-events-none fixed inset-x-0 bottom-0 z-[36] md:hidden"
     >
-      <PhoneNewMenu open={open} onOpenChange={setOpen} onSelect={pick} disabled={{ issue: target === null }} />
+      <PhoneNewMenu open={open} onOpenChange={setOpen} onSelect={pick} disabled={{ issue: boards.length === 0 }} />
       <PhoneDock>
         <PhoneDockTab
           asChild

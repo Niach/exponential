@@ -610,17 +610,31 @@ final class IssueDetailViewModel {
         )
     }
 
-    /// Same-team boards the issue can move to (EXP-57): the current board is
-    /// excluded; name-sorted. Empty on a single-board team — the "Move to
-    /// board" action hides then.
+    /// The boards the issue can move to (EXP-57): every synced board of
+    /// every team (#EXP-2265: across teams too), the current one excluded.
+    /// Empty when the viewer sees only this board — the "Move to board"
+    /// action hides then.
     var moveTargetBoards: [BoardEntity] {
-        guard let issue, let teamId = board?.teamId else { return [] }
-        return boards
-            .filter { $0.teamId == teamId && $0.id != issue.boardId }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        guard let issue else { return [] }
+        return boards.filter { $0.id != issue.boardId }
     }
 
-    /// Move the issue to another board in the same team (EXP-57). The
+    /// #EXP-2265: what a move to `boardId` would change, and why the server
+    /// would refuse it (`issues.movePreview`, issue-move.json).
+    func movePreview(boardId: String) async throws -> IssueMovePreview {
+        try await issuesApi.movePreview(accountId: accountId, id: issueId, boardId: boardId)
+    }
+
+    /// The move dialog's names: a member and an agent of the issue's team.
+    func userName(_ id: String) -> String? {
+        users.first { $0.id == id }.map { $0.name ?? $0.email }
+    }
+
+    func agentName(_ id: String) -> String? {
+        teamAgents.first { $0.id == id }?.name
+    }
+
+    /// Move the issue to another board (EXP-57; #EXP-2265 across teams). The
     /// issue keeps its id — the detail view's by-id observation stays valid —
     /// but the server renumbers it in the target board; the new
     /// boardId/identifier arrive via Electric sync (standard mutation

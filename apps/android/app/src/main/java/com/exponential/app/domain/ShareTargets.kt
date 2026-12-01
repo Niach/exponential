@@ -16,6 +16,17 @@ object ShareTargets {
     const val IMAGES_ONE = "1 image"
     const val IMAGES_MANY = "{n} images"
 
+    // #EXP-2249 (`issuePage`): the share's New issue page.
+    const val CREATE_IN = "Create in"
+    const val ISSUE_TEAM = "Team"
+    const val ISSUE_BOARD = "Board"
+    const val ISSUE_SUBMIT = "Create {prefix} issue"
+    const val RECENT_CHIPS = 3
+    const val ISSUE_SURFACE = "share"
+
+    /** The submit names the board it files on. */
+    fun issueSubmit(prefix: String): String = ISSUE_SUBMIT.replace("{prefix}", prefix)
+
     const val NEW_ISSUE = "new-issue"
     const val NEW_CHAT = "new-chat"
     const val NEW_ISSUE_ICON = "nav-create-issue"

@@ -243,7 +243,7 @@ export function IssueDetailView({
   // EXP-877: ONE definition per property mutation, shared with the session
   // route's issue face (`use-issue-property-handlers.ts`); the hook also owns
   // the issue's label ids and the duplicate-status picker.
-  const handlers = useIssuePropertyHandlers({ issue, teamSlug, readOnly })
+  const handlers = useIssuePropertyHandlers({ issue, readOnly })
   const { issueLabelIds, duplicatePicker } = handlers
 
   // Destructive replace of the local editor content with a synced value —
@@ -503,6 +503,7 @@ export function IssueDetailView({
       board={{
         boardId: issue.boardId,
         teamId,
+        issueId: issue.id,
         issueIdentifier: issue.identifier,
         onBoardChange: handlers.handleBoardChange,
       }}

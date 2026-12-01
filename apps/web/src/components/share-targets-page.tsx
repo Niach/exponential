@@ -1,18 +1,14 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { useLiveQuery } from "@tanstack/react-db"
 import {
   FAB_CLEARANCE_CLASS,
   AgentAvatar,
-  Button,
   GlassSectionHeader,
   ListRow,
-  Menu,
   SETTINGS_LIST_CLASS,
   SkeletonRows,
-  TeamAvatar,
   conceptIcon,
-  type MenuEntry,
 } from "@exp/ui"
 import type { IconConcept } from "@exp/icons"
 import { agentsInTeam, isAssistant } from "@exp/domain-contract/agent-settings"
@@ -24,7 +20,8 @@ import { useTeamMemberships } from "@/hooks/use-team-data"
 import { agentCollection, teamCollection } from "@/lib/collections"
 import { newDraftNavigation } from "@/lib/issue-draft-page"
 import { readLastVisited } from "@/lib/last-visited"
-import { shareImages, type PendingShare } from "@/lib/share/pending-share"
+import type { PendingShare } from "@/lib/share/pending-share"
+import { SharePreview } from "@/components/share-preview"
 
 // EXP-1635 (share-targets.json): step 1 of a share into the app, the page the
 // manifest's `share_target` lands on. A preview line, New issue + New chat,
@@ -37,9 +34,6 @@ const { copy, icons, ids, testIds } = SHARE_TARGETS
 const NewIssueIcon = conceptIcon(icons.newIssue as IconConcept)
 const NewChatIcon = conceptIcon(icons.newChat as IconConcept)
 const ChevronIcon = conceptIcon(`ui-chevron-right`)
-const TeamSwitcherIcon = conceptIcon(`nav-team-switcher`)
-
-const MAX_PREVIEW_THUMBS = 4
 
 interface ShareAgent {
   id: string
@@ -79,10 +73,9 @@ export function ShareTargetsPage({
   me: string
 }) {
   const { myTeams } = useTeamMemberships(me)
-  const [pickedTeamId, setPickedTeamId] = useState<string | null>(null)
-  const team =
-    myTeams.find((row) => row.id === pickedTeamId) ??
-    shareTeam(myTeams, readLastVisited()?.teamSlug, defaultTeamSlug)
+  // #EXP-2249: the page asks for no team. A chat opens on this one (its
+  // composer has the scope pill), the New issue page resolves its own board.
+  const team = shareTeam(myTeams, readLastVisited()?.teamSlug, defaultTeamSlug)
 
   return (
     <div className="h-full overflow-y-auto">
@@ -91,70 +84,9 @@ export function ShareTargetsPage({
         className={`mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pb-6 pt-[max(1.5rem,env(safe-area-inset-top))] ${FAB_CLEARANCE_CLASS}`}
       >
         <h1 className="text-lg font-semibold">{copy.title}</h1>
-        {myTeams.length > 1 && team && (
-          <ShareTeamSelector teams={myTeams} team={team} onPick={setPickedTeamId} />
-        )}
         <SharePreview share={share} />
         {team ? <ShareRows key={team.id} team={team} me={me} /> : <SkeletonRows />}
       </div>
-    </div>
-  )
-}
-
-function ShareTeamSelector({
-  teams,
-  team,
-  onPick,
-}: {
-  teams: readonly Team[]
-  team: Team
-  onPick: (teamId: string) => void
-}) {
-  const entries: MenuEntry[] = teams.map((row) => ({
-    id: row.id,
-    kind: `item`,
-    label: row.name,
-    icon: <TeamAvatar iconUrl={row.iconUrl} size={20} />,
-    checked: row.id === team.id,
-    onSelect: () => onPick(row.id),
-  }))
-  return (
-    <Menu
-      title="Team"
-      entries={entries}
-      trigger={
-        <Button variant="ghost" size="sm" className="-ml-2 self-start" data-testid="share-targets-team">
-          <TeamAvatar iconUrl={team.iconUrl} size={20} />
-          {team.name}
-          <TeamSwitcherIcon className="size-4 text-muted-foreground" />
-        </Button>
-      }
-    />
-  )
-}
-
-/** The shared images' thumbnails + their count; no line without images. */
-function SharePreview({ share }: { share: PendingShare }) {
-  const images = useMemo(() => shareImages(share), [share])
-  const [urls, setUrls] = useState<string[]>([])
-  useEffect(() => {
-    const created = images.slice(0, MAX_PREVIEW_THUMBS).map((file) => URL.createObjectURL(file))
-    setUrls(created)
-    return () => {
-      for (const url of created) URL.revokeObjectURL(url)
-    }
-  }, [images])
-  if (images.length === 0) return null
-  return (
-    <div data-testid={testIds.preview} className="flex items-center gap-2">
-      {urls.map((url) => (
-        <img key={url} src={url} alt="" className="size-10 rounded-md object-cover" />
-      ))}
-      <span className="text-sm text-muted-foreground">
-        {images.length === 1
-          ? copy.imagesOne
-          : copy.imagesMany.replace(`{n}`, String(images.length))}
-      </span>
     </div>
   )
 }
