@@ -7,7 +7,7 @@ use gpui::{Entity, VisualTestContext};
 use serde_json::json;
 use sync::Store;
 
-use super::{ComposerEvent, PlusAction, SteerSessionView};
+use super::{ComposerEvent, SteerSessionView};
 
 const SESSION: &str = "c81d4e2e-bcf2-11e6-869b-7df92533d2db";
 
@@ -72,11 +72,21 @@ impl Harness<'_> {
         files["items"].as_array().unwrap().iter().map(|item| item["key"].as_str().unwrap().to_string()).collect()
     }
 
-    /// The "+" › Teams row's checked teams (`None` = no row).
+    /// The scope pill's checked teams (`None` = no pill).
     fn row(&mut self) -> Option<Vec<String>> {
-        let rows = self.steer.update(self.cx, |steer, cx| steer.composer_frame(cx).input.plus);
-        let row = rows.into_iter().find(|row| row.id == domain::chat_document::PLUS_TEAMS)?;
-        Some(row.items.unwrap().into_iter().filter(|item| item.checked == Some(true)).map(|item| item.value).collect())
+        self.steer.update(self.cx, |steer, cx| steer.scope_pill(cx)).map(|pill| pill.value.team_ids.unwrap_or_default())
+    }
+
+    /// What the pill reads.
+    fn label(&mut self) -> Option<String> {
+        self.steer.update(self.cx, |steer, cx| steer.composer_frame(cx).scope)
+    }
+
+    /// A row of the pill's popup, pressed.
+    fn toggle(&mut self, team: &str) {
+        let pill = self.steer.update(self.cx, |steer, cx| steer.scope_pill(cx)).expect("the pill");
+        self.cx.update(|window, cx| (pill.on_pick)(team.into(), window, cx));
+        self.cx.run_until_parked();
     }
 
     fn event(&mut self, event: ComposerEvent) {
@@ -97,13 +107,15 @@ impl Harness<'_> {
 #[gpui::test]
 fn a_plain_roots_composer_carries_its_teams_pick(cx: &mut gpui::TestAppContext) {
     let mut h = harness(json!({}), cx);
-    // Untouched: its own team's chip, checked in the row, and no key on a send.
-    assert_eq!(h.chips(), ["team:t1"]);
+    // Untouched: the pill names its own team (no chip for one), and no key on a send.
+    assert_eq!(h.chips(), Vec::<String>::new());
+    assert_eq!(h.label().as_deref(), Some("One"));
     assert_eq!(h.row(), Some(vec!["t1".to_string()]));
     assert_eq!(h.send("untouched"), None);
 
     // A toggle: both chips, and the next send names the OTHER team.
-    h.event(ComposerEvent::Plus(PlusAction::Team("t2".into())));
+    h.toggle("t2");
+    assert_eq!(h.label().as_deref(), Some("One +1"));
     let mut chips = h.chips();
     chips.sort();
     assert_eq!(chips, ["team:t1", "team:t2"]);
@@ -111,11 +123,11 @@ fn a_plain_roots_composer_carries_its_teams_pick(cx: &mut gpui::TestAppContext) 
 
     // Toggled back: what is stored again, so the key goes out no more.
     h.event(ComposerEvent::Unattach("team:t2".into()));
-    assert_eq!(h.chips(), ["team:t1"]);
+    assert_eq!(h.chips(), Vec::<String>::new());
     assert_eq!(h.send("back"), None);
 
     // Its own team stays, whatever is taken off.
-    h.event(ComposerEvent::Unattach("team:t1".into()));
+    h.toggle("t1");
     assert!(h.row().unwrap().contains(&"t1".to_string()));
 }
 
@@ -127,7 +139,7 @@ fn a_plain_roots_stored_pick_shows_and_clears(cx: &mut gpui::TestAppContext) {
     assert_eq!(chips, ["team:t1", "team:t2"]);
     assert_eq!(h.send("stored"), None, "the stored pick is never sent again");
     h.event(ComposerEvent::Unattach("team:t2".into()));
-    assert_eq!(h.chips(), ["team:t1"]);
+    assert_eq!(h.chips(), Vec::<String>::new());
     assert_eq!(h.send("cleared"), Some(serde_json::Value::Null), "its own team only");
 }
 

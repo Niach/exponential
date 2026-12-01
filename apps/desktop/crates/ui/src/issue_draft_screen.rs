@@ -206,6 +206,8 @@ struct PendingDraft {
 /// The per-draft half of the view, rebuilt for every draft id.
 struct DraftParts {
     target: DraftTarget,
+    /// #EXP-2249: the default as it was resolved, until the viewer picks.
+    scope: Option<domain::scope_picker::ScopeDefault>,
     description: Entity<WysiwygDescription>,
     props: Entity<IssueDraft>,
     editor: Entity<DraftEditor>,
@@ -486,12 +488,30 @@ impl IssueDraftView {
             .as_ref()
             .and_then(|row| row.board_id.clone())
             .filter(|id| !id.is_empty())
-            .or_else(|| (!board_id.is_empty()).then(|| board_id.clone()))
-            .or_else(|| crate::navigation::active_board_id(&self.nav, cx));
+            .or_else(|| (!board_id.is_empty()).then(|| board_id.clone()));
+        // #EXP-2249 (scope-picker.json): else the resolver's default (a chat's
+        // new issue = the chat's team); none = the viewer picks the board.
+        let mut scope = None;
+        let board_id = board_id.or_else(|| {
+            let chat_team = row
+                .as_ref()
+                .and_then(|row| row.session_id.clone())
+                .or_else(|| crate::session_chat::draft_chat(&draft_id, cx))
+                .and_then(|chat| crate::session_data::session(&chat, cx))
+                .and_then(|session| session.team_id);
+            let mut open = crate::scope_pill::Open::team(chat_team.or_else(crate::navigation::dev_team));
+            open.context.board_id = std::env::var("EXP_DEV_BOARD_ID").ok();
+            let resolved = crate::scope_pill::resolve(crate::scope_pill::Surface::Issue, &open, cx);
+            let board = resolved.board_id.clone();
+            scope = Some(resolved);
+            board
+        });
         let board = board_id
             .as_deref()
             .and_then(|id| collections.boards.read(cx).get(id).cloned());
-        let Some(board) = board else {
+        // No default: the page is up with no board until one is picked.
+        let unscoped = board_id.is_none() && collections.boards.read(cx).is_ready() && collections.boards.read(cx).iter().next().is_some();
+        if board.is_none() && !unscoped {
             if collections.boards.read(cx).is_ready() {
                 // The boards have synced and this one is not among them
                 // (deleted, or no board in scope at all): there is no page to
@@ -522,10 +542,10 @@ impl IssueDraftView {
             self.active = true;
             cx.notify();
             return;
-        };
+        }
         self.pending = None;
         let seed = row.as_ref().map(|row| crate::drafts::seed_from_row(row, cx));
-        let team_id = board.team_id.clone();
+        let team_id = board.as_ref().map(|board| board.team_id.clone()).unwrap_or_default();
         // EXP-1284: the stored chat (a reopened draft), else the chat
         // that opened this fresh draft.
         let chat_id = row
@@ -554,7 +574,7 @@ impl IssueDraftView {
             })
         };
         let description = crate::description_editor::build_wysiwyg_editor(
-            Some(team_id.clone()),
+            (!team_id.is_empty()).then(|| team_id.clone()),
             None,
             copy::DESCRIPTION_PLACEHOLDER,
             seed.as_ref()
@@ -622,10 +642,11 @@ impl IssueDraftView {
         self.parts = Some(DraftParts {
             target: DraftTarget {
                 draft_id,
-                board_id: board.id.clone(),
+                board_id: board.map(|board| board.id).unwrap_or_default(),
                 team_id,
                 chat_id,
             },
+            scope,
             description,
             props,
             editor,
@@ -724,7 +745,8 @@ impl IssueDraftView {
 
     /// The full row as it stands — what every write sends.
     fn snapshot(&self, cx: &App) -> Option<DraftSave> {
-        let parts = self.parts.as_ref()?;
+        // #EXP-2249: nothing is written before a board is picked.
+        let parts = self.parts.as_ref().filter(|parts| !parts.target.board_id.is_empty())?;
         Some(build_snapshot(
             &parts.target,
             &self.title.read(cx).value(),
@@ -935,6 +957,7 @@ impl IssueDraftView {
         // Create waits for uploads (web, iOS and Android do the same): a
         // file still going up would land on a draft the create deleted.
         !self.creating
+            && !parts.target.board_id.is_empty()
             && !parts.editor.read(cx).uploads_busy()
             && copy::leave_create_enabled(&self.title.read(cx).value())
     }
@@ -1021,12 +1044,16 @@ impl IssueDraftView {
             window,
             cx,
             move |result, window, cx| match result {
-                Ok(issue_id) => match view.upgrade() {
+                Ok(issue_id) => {
+                    let target = &capture.target;
+                    crate::scope_pill::record(crate::scope_pill::Surface::Issue, &target.team_id, Some(&target.board_id), cx);
+                    match view.upgrade() {
                     Some(view) => view.update(cx, |this, cx| {
                         this.on_created(issue_id, &capture, window, cx);
                     }),
                     None => capture.editor.update(cx, |editor, _| editor.mark_filed()),
-                },
+                    }
+                }
                 Err(message) => {
                     crate::toast::show(
                         crate::action_error::failed_toast("create", "the issue", Some(message.to_string())),
@@ -1461,7 +1488,7 @@ impl IssueDraftView {
         let create = Button::new("draft-create")
             .primary()
             .web_sm()
-            .label(copy::CREATE)
+            .label(self.create_label(cx))
             .disabled(!enabled)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.create(Vec::new(), window, cx)
@@ -1469,9 +1496,66 @@ impl IssueDraftView {
         vec![create.into_any_element()]
     }
 
-    /// The board chip's pick; the draft it moved.
+    /// #EXP-2249: the submit names the board ("Create FEED issue").
+    fn create_label(&self, cx: &App) -> SharedString {
+        self.target_board(cx)
+            .and_then(|board| board.prefix)
+            .map_or(SharedString::from(copy::CREATE), |prefix| crate::scope_pill::submit_label(&prefix).into())
+    }
+
+    fn target_board(&self, cx: &App) -> Option<domain::rows::Board> {
+        let parts = self.parts.as_ref()?;
+        Store::global(cx).collections().boards.read(cx).get(&parts.target.board_id).cloned()
+    }
+
+    /// #EXP-2249: the page's first line: THE scope pill (Team › Board) and the
+    /// next identifier. A chat's new issue keeps to the chat's team.
+    fn scope_row(&self, parts: &DraftParts, cx: &mut gpui::Context<Self>) -> AnyElement {
+        let board = self.target_board(cx);
+        let next = board.as_ref().map(|board| crate::scope_pill::next_identifier(board, cx));
+        let view = cx.entity().downgrade();
+        let pill = crate::scope_pill::ScopePill {
+            id: "draft".into(),
+            surface: crate::scope_pill::Surface::Issue,
+            multi: false,
+            value: domain::scope_picker::ScopeValue {
+                team_id: board.as_ref().map(|board| board.team_id.clone()),
+                board_id: board.as_ref().map(|board| board.id.clone()),
+                team_ids: None,
+            },
+            resolved: parts.scope.clone(),
+            only: parts.target.chat_id.as_ref().and(board).map(|board| board.team_id),
+            disabled: self.creating,
+            on_pick: Rc::new(move |board_id, window, cx| {
+                let draft_id = view.update(cx, |this, cx| this.pick_board(board_id.clone(), cx)).ok().flatten();
+                // The screen follows the pick, so `active_board_id` does.
+                if let Some(draft_id) = draft_id {
+                    crate::navigation::set_draft_board(window, cx, &draft_id, &board_id);
+                }
+            }),
+        };
+        h_flex()
+            .px(px(WORK_GUTTER))
+            // Centred on the floating bar's Create.
+            .mt(px(20.))
+            .gap_2()
+            .items_center()
+            .child(pill.render(cx))
+            .children(next.map(|next| {
+                div()
+                    .flex_shrink_0()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(SharedString::from(next))
+            }))
+            .into_any_element()
+    }
+
+    /// The scope pill's pick; the draft it moved.
     fn pick_board(&mut self, board_id: String, cx: &mut gpui::Context<Self>) -> Option<String> {
         let parts = self.parts.as_mut()?;
+        let first = parts.target.board_id.is_empty();
+        parts.scope = None;
         parts.target.board_id = board_id.clone();
         let draft_id = parts.target.draft_id.clone();
         // #EXP-2125: a board of another team moves the draft there, in place.
@@ -1483,31 +1567,17 @@ impl IssueDraftView {
             props.update(cx, |props, cx| props.move_team(team_id, cx));
         }
         self.save_now(cx);
+        if first {
+            // What was pasted before there was a board goes up now.
+            self.on_description_change(cx);
+        }
         cx.notify();
         Some(draft_id)
     }
 
-    /// The property tray: the [`IssueDraft`] chips plus the board chip.
+    /// The property tray: the [`IssueDraft`] chips.
     fn tray(&self, parts: &DraftParts, cx: &mut gpui::Context<Self>) -> AnyElement {
         let mut chips = parts.props.update(cx, |props, cx| props.chips("draft", cx));
-        let board = Store::global(cx)
-            .collections()
-            .boards
-            .read(cx)
-            .get(&parts.target.board_id)
-            .cloned();
-        if let Some(board) = board {
-            let view = cx.entity().downgrade();
-            let on_pick: Rc<dyn Fn(String, &mut Window, &mut App)> =
-                Rc::new(move |board_id, window, cx| {
-                    let draft_id = view.update(cx, |this, cx| this.pick_board(board_id.clone(), cx)).ok().flatten();
-                    // The screen follows the pick, so `active_board_id` does.
-                    if let Some(draft_id) = draft_id {
-                        crate::navigation::set_draft_board(window, cx, &draft_id, &board_id);
-                    }
-                });
-            chips.extend(IssueDraft::board_chip("draft", &board, parts.target.chat_id.is_some().then(|| board.team_id.clone()), on_pick, cx));
-        }
         // EXP-1284: the chat this issue files into, "In <chat>".
         if let Some(chat_id) = parts.target.chat_id.as_deref() {
             chips.push(crate::session_chat::draft_chat_chip(chat_id, cx));
@@ -1690,10 +1760,8 @@ impl Render for IssueDraftView {
                 true
             }
         })
-        // EXP-1191: a little air above the title (web `pt-4`) — with no
-        // parent line or identifier above it, it hugged the pane's top.
-        .mt(px(16.))
         .into_any_element();
+        let scope_row = self.scope_row(parts, cx);
         let pinned = crate::work_header::tray_pinned(&self.body_scroll, &self.tray_top);
         let (header, rows) = crate::work_header::scrolling_title_rows(
             crate::work_header::TitleChrome {
@@ -1705,7 +1773,7 @@ impl Render for IssueDraftView {
                 entity_id: cx.entity_id(),
             },
             collapsed,
-            vec![title_row],
+            vec![scope_row, title_row],
             tray,
             Vec::new(),
             compact,

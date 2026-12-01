@@ -996,7 +996,7 @@ fn dev_trigger_steady(trigger: gpui::Bounds<gpui::Pixels>, view: gpui::EntityId,
 fn dev_composer_menu_wanted(value: Option<&str>, dialog: bool) -> bool {
     match value {
         Some("dialog-implement-issue") => dialog,
-        Some("implement-issue" | "temporary" | "teams") => !dialog,
+        Some("implement-issue" | "temporary") => !dialog,
         _ => false,
     }
 }
@@ -1011,12 +1011,16 @@ pub(crate) fn dev_composer_menu_temporary() -> bool {
     })
 }
 
-/// #EXP-1715 — `EXP_DEV_COMPOSER_MENU=teams`: Home's "+" opens once with
-/// Teams › open (the agent row on the viewer's Assistant, the default), the
-/// `composer-teams-menu` capture. Read once.
-pub(crate) fn dev_composer_menu_teams() -> bool {
-    static TEAMS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *TEAMS.get_or_init(|| std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref() == Some("teams"))
+/// #EXP-2249 — DEV-ONLY: the scope pill's popup starts open: on a composer
+/// `EXP_DEV_COMPOSER_MENU=teams` (the `composer-teams-menu` capture), on the
+/// New issue page `EXP_DEV_SCOPE_PICKER=issue`.
+pub(crate) fn dev_scope_picker(chat: bool) -> bool {
+    static OPEN: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
+    let (chats, issue) = OPEN.get_or_init(|| {
+        let is = |key: &str, value: &str| std::env::var(key).ok().as_deref() == Some(value);
+        (is("EXP_DEV_COMPOSER_MENU", "teams"), is("EXP_DEV_SCOPE_PICKER", "issue"))
+    });
+    if chat { *chats } else { *issue }
 }
 
 /// #EXP-1660 — `EXP_DEV_COMPOSER_MENU=skills`: Home starts on Temporary

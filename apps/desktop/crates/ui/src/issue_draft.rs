@@ -440,64 +440,6 @@ impl IssueDraft {
     }
 }
 
-impl IssueDraft {
-    /// EXP-1170: the board chip of the New issue page (lifted from the
-    /// retired dialog's titlebar select, EXP-449): the board's own glyph
-    /// tinted with its color plus its name, opening THE searchable board
-    /// picker over every member team's boards (#EXP-2125; `only` = a chat's
-    /// team alone). `None` when there is nowhere else to go. A pick lands at
-    /// once, no confirm.
-    pub(crate) fn board_chip(
-        prefix: &'static str,
-        board: &domain::rows::Board,
-        only: Option<String>,
-        on_pick: Rc<dyn Fn(String, &mut Window, &mut App)>,
-        cx: &App,
-    ) -> Option<AnyElement> {
-        if offered_boards(only.as_deref(), cx).len() < 2 {
-            return None;
-        }
-        let tint = board
-            .color
-            .as_deref()
-            .and_then(crate::issue_header::parse_hex_color)
-            .unwrap_or(cx.theme().muted_foreground);
-        let icon = crate::icons::board_icon(board).xsmall().text_color(tint);
-        // ×4: the board NAME, no chevron (the issue face's board chip).
-        let label = SharedString::from(board.name.clone());
-        let trigger = chip_button(SharedString::from(format!("{prefix}-board-chip")), cx)
-            .accessibility_label(label.clone())
-            .icon(icon)
-            .child(crate::pickers::chip_label(label, false, cx))
-            .into_any_element();
-        let current_id = board.id.clone();
-        Some(
-            crate::picker::deferred(move |window, cx| {
-                let (boards, teams): (Vec<_>, Vec<_>) = offered_boards(only.as_deref(), cx).into_iter().unzip();
-                crate::picker::board_picker::team_board_picker(
-                    &boards,
-                    &teams,
-                    Some(current_id.clone()),
-                    trigger,
-                    Rc::new(move |picked, window, cx| {
-                        let Some(board_id) = picked
-                            .into_iter()
-                            .next()
-                            .filter(|board_id| board_id != &current_id)
-                        else {
-                            return;
-                        };
-                        on_pick(board_id, window, cx);
-                    }),
-                )
-                .id(SharedString::from(format!("{prefix}-board-picker")))
-                .render(window, cx)
-            })
-            .into_any_element(),
-        )
-    }
-}
-
 /// The entity never paints itself — the host arranges [`Self::chips`].
 impl Render for IssueDraft {
     fn render(&mut self, _window: &mut Window, _cx: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -513,30 +455,6 @@ fn solo_member(team_id: &str, cx: &App) -> Option<String> {
         [only] => Some(only.id.clone()),
         _ => None,
     }
-}
-
-/// #EXP-2125: the boards New issue offers, each with its team's name while
-/// they span more than one team; `only` holds them to a chat's team.
-fn offered_boards(only: Option<&str>, cx: &App) -> Vec<(domain::rows::Board, Option<String>)> {
-    let Some(store) = sync::Store::try_global(cx) else {
-        return Vec::new();
-    };
-    let collections = store.collections();
-    let teams = collections.teams_sorted(cx);
-    let inputs: Vec<_> = teams
-        .iter()
-        .map(|team| domain::sidebar_tree::SidebarTeamInput { id: team.id.clone(), name: team.name.clone(), kind: "team".into() })
-        .collect();
-    let boards: Vec<_> = teams.iter().flat_map(|team| collections.boards_in_team(&team.id, cx)).collect();
-    let rows: Vec<_> = boards.iter().map(|board| (board.id.as_str(), board.team_id.as_str(), board.sort_order)).collect();
-    let (ids, show_team) = domain::issue_draft::draft_boards(&inputs, &rows, only);
-    ids.into_iter()
-        .filter_map(|id| boards.iter().find(|board| board.id == id).cloned())
-        .map(|board| {
-            let team = teams.iter().find(|team| show_team && team.id == board.team_id).map(|team| team.name.clone());
-            (board, team)
-        })
-        .collect()
 }
 
 /// EXP-314: a new issue starts in the team's BACKLOG BUILTIN row (web
