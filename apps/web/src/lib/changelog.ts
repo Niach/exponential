@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-01-drop-files-into-composers`,
+    date: `2026-12-01`,
+    title: `Drop files into any composer`,
+    summary: `Drag files from your computer onto the Assistant, a chat or a comment box: the box lights up while you hover and the files attach like a pick.`,
+    body: `- **Everywhere you attach**: the Assistant home, a new chat, every chat and an issue's comment box take dropped files, on the web, the desktop app, iPad and Android.
+- **You see where they land**: while files hover a composer its border and fill light up; dropped images get their [Image #N] placeholder like a pasted one.
+- **Same rules as the picker**: several files at once, the same size and count limits, the same messages when a file is refused.
+- **No lost page**: on the web a file dropped beside the composer no longer opens in the tab.`,
+  },
+  {
     id: `2026-12-01-desktop-cli-0-14-191-android`,
     date: `2026-12-01`,
     title: `A sandbox for shared devices, faster tab switches, and a calmer CI page`,

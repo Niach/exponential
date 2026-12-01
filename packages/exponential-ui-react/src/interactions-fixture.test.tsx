@@ -1076,6 +1076,56 @@ describe(`fixtures/interactions-round1.json composerPaste`, () => {
   }
 })
 
+// #EXP-2253 composerDrop: a file drag over a Composer with `attachments`
+// paints the root's `dragover`; a drop attaches EVERY file (drop order) and
+// hands them to onUpload; leaving fires nothing; no attachments = no target.
+interface ComposerDropCase {
+  name: string
+  props: Record<string, unknown>
+  data: Record<string, unknown>
+  files: { name: string; size: number; type: string }[]
+  leave: boolean
+  dragover: boolean
+  events: { name: string; context: Record<string, unknown> }[]
+  uploads: string[]
+  draft: string | null
+}
+const composerDropFixture = (fixture as unknown as { composerDrop: { surface: NestedNode; cases: ComposerDropCase[] } }).composerDrop
+
+function ComposerDropSurface({ c, onState, host }: { c: ComposerDropCase; onState: (s: SurfaceState) => void; host: Record<string, unknown> }) {
+  const initial = { ...composerDropFixture.surface, props: { ...(composerDropFixture.surface as { props: Record<string, unknown> }).props, ...c.props } } as NestedNode
+  const surface = useSurface({ surfaceId: `cd`, data: structuredClone(c.data), initial })
+  useEffect(() => {
+    onState(surface)
+  })
+  return <ExponentialSurface surface={surface} theme="neutral" id="cd" host={host} />
+}
+
+describe(`fixtures/interactions-round1.json composerDrop`, () => {
+  for (const c of composerDropFixture.cases) {
+    it(`composerDrop: ${c.name}`, () => {
+      let state!: SurfaceState
+      const actions: SurfaceActionEvent[] = []
+      const uploads: [string[], unknown][] = []
+      const host = { onAction: (e: SurfaceActionEvent) => void actions.push(e), onUpload: (files: File[], t: unknown) => void uploads.push([files.map((f) => f.name), t]) }
+      const { container } = render(<ComposerDropSurface c={c} onState={(s) => (state = s)} host={host} />)
+      const root = container.querySelector(`[data-xui-id="c"]`) as HTMLElement
+      const files = c.files.map((f) => new File([`x`.repeat(f.size)], f.name, { type: f.type }))
+      const dataTransfer = { files, types: files.length ? [`Files`] : [`text/plain`], dropEffect: `none` }
+      fireEvent.dragEnter(root, { dataTransfer })
+      fireEvent.dragOver(root, { dataTransfer })
+      expect(root.hasAttribute(`data-dragover`)).toBe(c.dragover)
+      if (c.leave) fireEvent.dragLeave(root, { dataTransfer, relatedTarget: null })
+      else fireEvent.drop(root, { dataTransfer })
+      expect(root.hasAttribute(`data-dragover`)).toBe(false)
+      expect(actions.map((a) => ({ name: a.name, context: a.context }))).toEqual(c.events)
+      expect(uploads.flatMap((u) => u[0])).toEqual(c.uploads)
+      for (const u of uploads) expect((u[1] as { name: string }).name).toBe(`c`)
+      expect((state.data as Record<string, unknown>).draft ?? null).toBe(c.draft)
+    })
+  }
+})
+
 // #EXP-1629 menuRows: an item's `identifier` sits between its icon and its
 // label, its `detail` after the label (a submenu parent's too).
 interface MenuRowCase {

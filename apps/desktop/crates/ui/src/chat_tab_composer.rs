@@ -657,13 +657,33 @@ impl SteerSessionView {
         }
         let element = element.unwrap_or_else(|| gpui::div().into_any_element());
         // #EXP-1841: a drop stages like a pick or a paste (the launch
-        // composer's).
+        // composer's). #EXP-2253: the document's Composer (`attachments`
+        // off: the "+" is its attach) paints genUI's `dragover` look while
+        // files hover it, set from here; a drag gone from the window clears it.
+        let doc_view = self.composer_doc.view.clone();
+        if !cx.has_active_drag() {
+            if let Some(view) = &doc_view {
+                view.update(cx, |view, cx| view.set_dragover(COMPOSER, false, cx));
+            }
+        }
+        let (over_view, drop_view) = (doc_view.clone(), doc_view);
         let element = gpui::div()
             .w_full()
             .min_w_0()
             .child(element)
-            .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
-                this.stage_images(crate::composer_images::dropped_files(paths), window, cx)
+            .on_drag_move::<gpui::ExternalPaths>(move |ev, _, cx| {
+                let inside = ev.bounds.contains(&ev.event.position) && !ev.drag(cx).paths().is_empty();
+                if let Some(view) = &over_view {
+                    view.update(cx, |view, cx| view.set_dragover(COMPOSER, inside, cx));
+                }
+            })
+            .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, window, cx| {
+                if let Some(view) = &drop_view {
+                    view.update(cx, |view, cx| view.set_dragover(COMPOSER, false, cx));
+                }
+                if !paths.paths().is_empty() {
+                    this.stage_images(crate::composer_images::dropped_files(paths), window, cx)
+                }
             }))
             .into_any_element();
         match self.mcp_picker(window, cx) {

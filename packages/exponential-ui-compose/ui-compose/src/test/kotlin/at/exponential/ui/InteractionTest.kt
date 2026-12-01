@@ -3,6 +3,7 @@ package at.exponential.ui
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import at.exponential.ui.compose.dragCarriesFiles
 import at.exponential.ui.compose.fieldCaretInk
 import at.exponential.ui.compose.flatComposerField
 import at.exponential.ui.compose.handleKey
@@ -29,6 +30,8 @@ import at.exponential.ui.model.keyRecorderRecording
 import at.exponential.ui.model.checked
 import at.exponential.ui.model.composerKey
 import at.exponential.ui.model.composerMenuKey
+import at.exponential.ui.model.composerDragOver
+import at.exponential.ui.model.composerDrop
 import at.exponential.ui.model.composerPaste
 import at.exponential.ui.model.composerSubmit
 import at.exponential.ui.model.escape
@@ -1085,6 +1088,57 @@ class InteractionTest {
             assertTrue("$name: the upload names the Composer", host.uploads.all { it.componentId == "c" && it.name == "c" && it.uris.size == it.files.size })
             assertEquals("$name: /draft", c["draft"] ?: JsonValue.Null, m.data["draft"] ?: JsonValue.Null)
         }
+    }
+
+    /**
+     * fixtures/interactions-round1.json `composerDrop` (#EXP-2253): through
+     * the MODEL, the drag hovers Composer `c` ([composerDragOver], what the
+     * view's DragAndDropTarget reports: `dragover` = whether the root holds
+     * the state while it does), then leaves or drops ([composerDrop] with
+     * the clip's files); the fired actions, the uploads (named by the
+     * Composer), /draft, and `dragover` gone either way.
+     */
+    @Test
+    fun composerDropCasesAttachEveryFile() = runTest {
+        val f = Fixtures.json("interactions-round1.json")["composerDrop"]!!
+        val cases = f["cases"]?.array.orEmpty()
+        assertEquals(5, cases.size)
+        for (c in cases) {
+            val name = c["name"]?.string ?: "?"
+            val host = RecordingHost()
+            val m = SurfaceModel("composer_drop", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, backgroundScope, noShaper)
+            m.fixedMeasure = true
+            val surface = f["surface"]!!
+            val props = (surface["props"]?.obj.orEmpty()) + c["props"]?.obj.orEmpty()
+            m.setNested(JsonValue.Obj(surface.obj.orEmpty() + ("props" to JsonValue.Obj(props))).json)
+            for ((k, v) in c["data"]?.obj.orEmpty()) m.setData("/$k", v)
+            m.setViewport(390f, 800f)
+            val field = m.idx("c")
+            val files = c["files"]?.array.orEmpty().map { PickedFile(it["name"]!!.string!!, it["size"]!!.number!!.toLong(), it["type"]!!.string!!) }
+            m.composerDragOver(field, hovering = true, carriesFiles = files.isNotEmpty())
+            assertEquals("$name: dragover while hovering", c["dragover"]?.bool == true, "dragover" in m.statesOf("c"))
+            if (c["leave"]?.bool == true) m.composerDragOver(field, hovering = false) else m.composerDrop(field, files, files.map { "content://drop/${it.name}" })
+            assertFalse("$name: dragover gone", "dragover" in m.statesOf("c"))
+            advanceTimeBy(INPUT_DEBOUNCE_MS + 10)
+            runCurrent()
+            val want = c["events"]?.array.orEmpty()
+            assertEquals("$name: names", want.map { it["name"]?.string }, host.actions.map { it.name })
+            assertEquals("$name: contexts", want.map { it["context"] ?: JsonValue.Obj(emptyMap()) }, host.actions.map { it.context })
+            assertEquals("$name: uploads", c["uploads"]?.array.orEmpty().map { it.string }, host.uploads.flatMap { u -> u.files.map { it.name } })
+            assertTrue("$name: the upload names the Composer", host.uploads.all { it.componentId == "c" && it.name == "c" && it.uris.size == it.files.size })
+            assertEquals("$name: /draft", c["draft"] ?: JsonValue.Null, m.data["draft"] ?: JsonValue.Null)
+        }
+    }
+
+    /** #EXP-2253: a drag of text is the field's; any other type carries files. */
+    @Test
+    fun composerDragCarriesFilesByMimeType() {
+        assertFalse(dragCarriesFiles(listOf("text/plain")))
+        assertFalse(dragCarriesFiles(listOf("text/plain", "text/html")))
+        assertFalse(dragCarriesFiles(emptyList()))
+        assertTrue(dragCarriesFiles(listOf("image/png")))
+        assertTrue(dragCarriesFiles(listOf("text/plain", "application/pdf")))
+        assertTrue(dragCarriesFiles(listOf("text/uri-list")))
     }
 
     /** #EDE-65: the five menu keys pass unmodified; a held modifier or another key is the field's. */

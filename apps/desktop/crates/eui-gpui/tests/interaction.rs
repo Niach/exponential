@@ -1858,6 +1858,95 @@ fn a_composer_attaches_a_pasted_image_like_the_fixture(cx: &mut TestAppContext) 
     }
 }
 
+/// #EXP-2253 (interactions-round1.json composerDrop): through the window,
+/// an OS file drag over a Composer with `attachments` sets its root's
+/// `dragover` (and the theme's ring-over-accent look); leaving clears it,
+/// a drop fires `attach` {files} with every file in drop order and uploads
+/// them all; no `attachments` or no files = no drop target.
+#[gpui::test]
+fn a_composer_takes_dropped_files_like_the_fixture(cx: &mut TestAppContext) {
+    let f = interactions_fixture();
+    let k = &f["composerDrop"];
+    let dir = std::env::temp_dir().join(format!("eui-gpui-drop-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for c in k["cases"].as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        let mut composer = k["surface"].clone();
+        for (p, v) in c["props"].as_object().unwrap() {
+            composer["props"][p] = v.clone();
+        }
+        let (view, log, vcx) = surface(cx, json!({"id": "root", "component": "Box", "style": {"padding": 40, "width": 480}, "children": [composer]}), false);
+        view.update(vcx, |v, cx| {
+            v.record_bounds(true);
+            for (path, value) in c["data"].as_object().unwrap() {
+                v.set_data(&format!("/{path}"), Some(value.clone()), cx).unwrap();
+            }
+        });
+        draw(vcx);
+        let rest = view.read_with(vcx, |v, _| v.painted_style("c")).unwrap();
+        let b = view.read_with(vcx, |v, _| v.painted_bounds("c")).unwrap();
+        let center = gpui::point(b.origin.x + b.size.width / 2.0, b.origin.y + b.size.height / 2.0);
+        let paths: Vec<std::path::PathBuf> = c["files"].as_array().unwrap().iter().map(|f| {
+            let p = dir.join(f["name"].as_str().unwrap());
+            std::fs::write(&p, vec![b'x'; f["size"].as_u64().unwrap() as usize]).unwrap();
+            p
+        }).collect();
+        vcx.simulate_event(gpui::FileDropEvent::Entered { position: center, paths: gpui::ExternalPaths(paths.into()) });
+        draw(vcx);
+        vcx.simulate_event(gpui::FileDropEvent::Pending { position: center });
+        vcx.executor().advance_clock(Duration::from_millis(400));
+        draw(vcx);
+        let over = view.read_with(vcx, |v, _| v.node_states("c")).contains(&"dragover".to_string());
+        assert_eq!(json!(over), c["dragover"], "{name}: dragover while the files hover");
+        if over {
+            let hovered = view.read_with(vcx, |v, _| v.painted_style("c")).unwrap();
+            assert!(hovered.bg != rest.bg && hovered.border_color != rest.border_color, "{name}: the drop look paints (ring over accent)");
+        }
+        if c["leave"] == true {
+            vcx.simulate_event(gpui::FileDropEvent::Pending { position: gpui::point(px(5.0), px(5.0)) });
+            draw(vcx);
+            assert!(!view.read_with(vcx, |v, _| v.node_states("c")).contains(&"dragover".to_string()), "{name}: leaving the card clears dragover");
+            vcx.simulate_event(gpui::FileDropEvent::Exited);
+        } else {
+            vcx.simulate_event(gpui::FileDropEvent::Submit { position: center });
+        }
+        vcx.executor().advance_clock(Duration::from_millis(400));
+        draw(vcx);
+        draw(vcx);
+        assert!(!view.read_with(vcx, |v, _| v.node_states("c")).contains(&"dragover".to_string()), "{name}: dragover gone");
+        let fired: Vec<Value> = log.0.borrow().actions.iter().map(|a| json!({"name": a.name, "context": a.context})).collect();
+        assert_eq!(fired, c["events"].as_array().unwrap().clone(), "{name}: events");
+        let uploads: Vec<String> = log.0.borrow().uploads.iter().flat_map(|u| u.paths.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned())).collect();
+        assert_eq!(json!(uploads), c["uploads"], "{name}: uploads");
+        assert!(log.0.borrow().uploads.iter().all(|u| u.component_id == "c" && u.name == "c"), "{name}: the upload names the Composer");
+        let draft = view.read_with(vcx, |v, _| v.surface().get_data("/draft").cloned()).unwrap_or(Value::Null);
+        assert_eq!(draft, c["draft"], "{name}: /draft");
+    }
+}
+
+/// #EXP-2253: a file drag that leaves the window (no move over the card
+/// says so) clears the Composer's `dragover` on the next frame.
+#[gpui::test]
+fn a_composer_drag_that_leaves_the_window_clears_dragover(cx: &mut TestAppContext) {
+    let f = interactions_fixture();
+    let (view, log, vcx) = surface(cx, json!({"id": "root", "component": "Box", "style": {"padding": 40, "width": 480}, "children": [f["composerDrop"]["surface"].clone()]}), false);
+    view.update(vcx, |v, _| v.record_bounds(true));
+    draw(vcx);
+    let b = view.read_with(vcx, |v, _| v.painted_bounds("c")).unwrap();
+    let center = gpui::point(b.origin.x + b.size.width / 2.0, b.origin.y + b.size.height / 2.0);
+    let p = std::env::temp_dir().join(format!("eui-gpui-drop-exit-{}.png", std::process::id()));
+    std::fs::write(&p, b"abc").unwrap();
+    vcx.simulate_event(gpui::FileDropEvent::Entered { position: center, paths: gpui::ExternalPaths(vec![p].into()) });
+    draw(vcx);
+    assert!(view.read_with(vcx, |v, _| v.node_states("c")).contains(&"dragover".to_string()));
+    vcx.simulate_event(gpui::FileDropEvent::Exited);
+    draw(vcx);
+    draw(vcx);
+    let states = view.read_with(vcx, |v, _| v.node_states("c"));
+    assert!(!states.contains(&"dragover".to_string()), "the window exit clears dragover: {states:?}");
+    assert!(log.0.borrow().actions.iter().all(|a| a.name != "attach"));
+}
+
 /// The laid-out height of a 400 px surface holding one 360 px wide Textarea
 /// (`props`; a width-less one measures its hard lines only).
 fn textarea_height(cx: &mut TestAppContext, mut props: Value) -> f32 {

@@ -83,7 +83,7 @@ export { embedHost, embedDenied, embedBoxStyle } from "./embed-host"
 // #EDE-65: the Composer's `menuKeys` (React + Solid Composer).
 export { composerMenuKey } from "./composer-keys"
 export type { ComposerMenuKey, ComposerKeyEvent } from "./composer-keys"
-export { composerPaste } from "./composer-paste"
+export { composerDrop, composerPaste, dragHasFiles } from "./composer-paste"
 export { fitMiddle, watchMiddleTruncate } from "./text-truncate"
 export { HIGHLIGHT_NAMES, highlightPieces, markdownHighlightCount, markdownHighlightTexts, nodeHighlightCount, paintHighlights } from "./highlight"
 export { MARKDOWN_CELL_TEXT, fitMarkdownTable, watchMarkdownTable } from "./table-fit"
