@@ -229,7 +229,7 @@ function CreateTeamStep({
     try {
       const { team } = await trpc.teams.create.mutate(
         { name: name.trim() },
-        // The plan-limit case renders inline, anything else is this site's
+        // The owned-team cap renders inline, anything else is this site's
         // own toast: the global mutation-error toast would double it.
         SKIP_ERROR_TOAST
       )
@@ -363,8 +363,6 @@ function BoardStep({
   const [showRepo, setShowRepo] = useState(false)
   const [repo, setRepo] = useState<PickerRepo | null>(null)
   const [saving, setSaving] = useState(false)
-  // Plan-cap failures render as a softer nudge; anything else is a toast.
-  const [limitError, setLimitError] = useState<string | null>(null)
   const connectShortcut = useGithubConnectShortcut(teamId)
 
   const handleNameChange = (value: string) => {
@@ -377,7 +375,6 @@ function BoardStep({
   const handleCreate = async () => {
     if (!name.trim() || !prefix.trim()) return
     setSaving(true)
-    setLimitError(null)
     const result = await createBoard({
       teamId,
       name,
@@ -399,11 +396,7 @@ function BoardStep({
       onCreated()
       return
     }
-    if (result.error.kind === `planLimit`) {
-      setLimitError(result.error.message)
-    } else {
-      failedAction(`create`, `the board`, result.error.message)
-    }
+    failedAction(`create`, `the board`, result.error.message)
     setSaving(false)
   }
 
@@ -463,13 +456,6 @@ function BoardStep({
             </Button>
           )}
         </div>
-
-        {limitError && (
-          <div className="flex items-start gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
-            <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-            <span className="min-w-0 flex-1">{limitError}</span>
-          </div>
-        )}
 
         <div className="flex justify-end">
           <Button

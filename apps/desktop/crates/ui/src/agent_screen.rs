@@ -1153,7 +1153,12 @@ impl AgentScreenView {
             .strip(strip)
             // S-3: THE "+" (composer-menu.json, `agent` surface: Photo or
             // file, Issue ›), never an inline paperclip.
-            .tool(self.render_first_plus(cx));
+            .tool(self.render_first_plus(cx))
+            // #EXP-1841: a drop stages like the "+" pick; #EXP-2253:
+            // the card paints the drop look while files hover it.
+            .on_files(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
+                this.stage_first_files(composer_images::dropped_files(paths), window, cx)
+            }));
         // #EXP-2249: THE scope pill, right of the +.
         let pill = self
             .to_assistant(cx)
@@ -1163,16 +1168,13 @@ impl AgentScreenView {
             card = card.tool(pill.render(cx));
         }
         let composer = crate::composer::session_composer_card(card, cx);
-        // #EXP-1841: a paste or a drop stages like the "+" pick (Home's
-        // launch composer's handlers).
+        // #EXP-1841: a paste stages like the "+" pick (Home's launch
+        // composer's handlers; the drop is the card's own, above).
         let composer = div()
             .w_full()
             .min_w_0()
             .child(composer)
             .capture_action(cx.listener(Self::on_first_paste))
-            .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
-                this.stage_first_files(composer_images::dropped_files(paths), window, cx)
-            }))
             .into_any_element();
         match notice {
             Some(notice) => v_flex()

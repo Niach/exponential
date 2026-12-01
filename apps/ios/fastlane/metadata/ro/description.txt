@@ -17,4 +17,4 @@ Vino cu agenții tăi. Claude Code, Codex sau pi rulează local pe desktopul tă
 
 Suport pentru clienți în același loc. Tichetele de la utilizatori ajung lângă taskurile tale, răspunsurile pleacă pe email și toată echipa vede conversația.
 
-Gratuit pentru echipe de până la trei persoane pe cloudul găzduit, un singur plan când creșteți. Exponential este open source sub Apache-2.0, așa că self-hostingul este gratuit la orice dimensiune de companie.
+Gratuit pe cloudul găzduit, cu 500 MB de spațiu de stocare per echipă. Exponential este open source sub Apache-2.0, așa că self-hostingul este gratuit la orice dimensiune de companie.

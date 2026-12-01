@@ -37,11 +37,10 @@ import { escapeLikePattern } from "@/lib/like-pattern"
 import {
   getTeamPlan,
   getTeamUsage,
-  planFromSubscription,
   parseCompTier,
-  resolveEffectiveTier,
   type PlanTier,
 } from "@/lib/billing"
+import { MAX_STORAGE_BONUS_GB } from "@/lib/plan-limits"
 import { deleteStorageObjects } from "@/lib/storage/issue-attachment-cleanup"
 import { collectTeamStorageKeys } from "@/lib/storage/team-storage-keys"
 import {
@@ -77,20 +76,16 @@ function bytesToMb(bytes: number): number {
   return Math.round((bytes / (1024 * 1024)) * 10) / 10
 }
 
-// The team's effective plan for admin read surfaces: comp floor over the
-// Creem-derived tier, mirroring getTeamPlan (self-hosted → unlimited).
+// The team's plan for admin read surfaces, mirroring getTeamPlan: free on
+// the cloud unless an admin override (comp_tier `unlimited`) lifts it,
+// unlimited self-hosted (#EXP-2251).
 function effectivePlanForAdmin(
   cloud: boolean,
-  sub: { productId: string; seats: number } | null,
   rawCompTier: string | null
-): { plan: PlanTier; creemTier: PlanTier; compTier: PlanTier | null; compApplied: boolean } {
+): { plan: PlanTier; compTier: PlanTier | null; compApplied: boolean } {
   const compTier = parseCompTier(rawCompTier)
-  if (!cloud) {
-    return { plan: `unlimited`, creemTier: `unlimited`, compTier, compApplied: false }
-  }
-  const creemTier = planFromSubscription(sub).plan
-  const plan = resolveEffectiveTier(creemTier, compTier)
-  return { plan, creemTier, compTier, compApplied: plan !== creemTier }
+  if (!cloud) return { plan: `unlimited`, compTier, compApplied: false }
+  return { plan: compTier ?? `free`, compTier, compApplied: compTier !== null }
 }
 
 // email_deliveries.kind values (documented varchar — schema.ts). `notification`
@@ -475,7 +470,6 @@ export const adminRouter = router({
       const sub = subByWs.get(w.id) ?? null
       const { plan, compTier, compApplied } = effectivePlanForAdmin(
         cloud,
-        sub,
         w.compTier
       )
       return {
@@ -488,7 +482,6 @@ export const adminRouter = router({
         compApplied,
         subscription: sub
           ? {
-              tier: planFromSubscription(sub).plan,
               seats: sub.seats,
               status: sub.status,
               periodEnd: sub.periodEnd,
@@ -513,6 +506,7 @@ export const adminRouter = router({
           slug: teams.slug,
           iconUrl: teams.iconUrl,
           compTier: teams.compTier,
+          storageBonusGb: teams.storageBonusGb,
           createdAt: teams.createdAt,
         })
         .from(teams)
@@ -622,11 +616,6 @@ export const adminRouter = router({
         .limit(50)
 
       const compTier = parseCompTier(ws.compTier)
-      const creemTier = planFromSubscription(
-        subscription
-          ? { productId: subscription.productId, seats: subscription.seats }
-          : null
-      ).plan
 
       return {
         team: {
@@ -643,15 +632,13 @@ export const adminRouter = router({
           widgetConfigs: planData.limits.widgetConfigs,
         },
         compTier,
-        // True when the comp floor (not the subscription) determines the plan.
-        compApplied:
-          isCloudInstance() &&
-          compTier !== null &&
-          resolveEffectiveTier(creemTier, compTier) !== creemTier,
+        // True when the admin override determines the plan.
+        compApplied: isCloudInstance() && compTier !== null,
+        // #EXP-2251: the extra free GB on top of the free 500 MB (the slider).
+        storageBonusGb: ws.storageBonusGb,
         subscription: subscription
           ? {
               id: subscription.id,
-              tier: creemTier,
               productId: subscription.productId,
               seats: subscription.seats,
               status: subscription.status,
@@ -845,7 +832,6 @@ export const adminRouter = router({
         teams: membershipRows.map((m) => {
           const { plan, compApplied } = effectivePlanForAdmin(
             cloud,
-            subByWs.get(m.teamId) ?? null,
             m.compTier
           )
           return {
@@ -876,15 +862,36 @@ export const adminRouter = router({
     .input(
       z.object({
         teamId: z.string().uuid(),
-        // null clears the comp back to the pure Creem-derived plan. `free` is
-        // deliberately not grantable — a floor of free is a no-op.
-        compTier: z.enum([`team`, `unlimited`]).nullable(),
+        // The admin override (#EXP-2251): `unlimited` lifts every limit,
+        // null clears it back to the free cloud plan.
+        compTier: z.enum([`unlimited`]).nullable(),
       })
     )
     .mutation(async ({ ctx, input }) => {
       const updated = await ctx.db
         .update(teams)
         .set({ compTier: input.compTier, updatedAt: new Date() })
+        .where(eq(teams.id, input.teamId))
+        .returning({ id: teams.id })
+      if (updated.length === 0) {
+        throw new TRPCError({ code: `NOT_FOUND`, message: `Team not found` })
+      }
+      return { ok: true }
+    }),
+
+  // #EXP-2251: extra free storage an admin grants a team, in whole GB on
+  // top of the cloud's free 500 MB (the admin team page's slider).
+  setTeamStorageBonus: adminProcedure
+    .input(
+      z.object({
+        teamId: z.string().uuid(),
+        storageBonusGb: z.number().int().min(0).max(MAX_STORAGE_BONUS_GB),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const updated = await ctx.db
+        .update(teams)
+        .set({ storageBonusGb: input.storageBonusGb, updatedAt: new Date() })
         .where(eq(teams.id, input.teamId))
         .returning({ id: teams.id })
       if (updated.length === 0) {
@@ -956,23 +963,6 @@ export const adminRouter = router({
         .from(users),
     ])
 
-    // Naive monthly revenue in EUR: Team monthly €15/seat/mo, Team yearly
-    // €12/seat/mo (billed annually — normalized to its monthly-equivalent
-    // rate here). This is an MRR-style estimate, not this month's actual
-    // cash collection.
-    let estimatedMrr = 0
-    let seatTotal = 0
-    for (const sub of subRows) {
-      const tier = planFromSubscription(sub).plan
-      const seats = Number.isInteger(sub.seats) && sub.seats > 0 ? sub.seats : 1
-      seatTotal += seats
-      if (tier === `team`) {
-        const monthlyRate =
-          sub.productId === process.env.CREEM_TEAM_YEARLY_PRODUCT_ID ? 12 : 15
-        estimatedMrr += monthlyRate * seats
-      }
-    }
-
     return {
       totals: {
         users: userCount.count,
@@ -980,9 +970,9 @@ export const adminRouter = router({
         boards: boardCount.count,
         issues: issueCount.count,
         storageMb: bytesToMb(Number(storageSum.totalBytes)),
+        // Paid-era subscriptions still live in Creem (#EXP-2251: zero once
+        // every one is cancelled; Creem stays for future paid storage).
         activeSubscriptions: subRows.length,
-        seats: seatTotal,
-        estimatedMrr,
       },
       signupsByDay: signupRows,
       teamsByDay: wsCreatedRows,

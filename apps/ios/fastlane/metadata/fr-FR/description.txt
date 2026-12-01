@@ -17,4 +17,4 @@ Amenez vos propres agents. Claude Code, Codex ou pi tournent en local sur votre 
 
 Le support client dans le même espace de travail. Les tickets de vos utilisateurs arrivent à côté de vos issues, les réponses partent par email et toute l'équipe voit la conversation.
 
-Gratuit jusqu'à trois personnes sur le cloud hébergé, un seul plan quand vous grandissez. Exponential est open source sous licence Apache-2.0, l'auto-hébergement est donc gratuit quelle que soit la taille de votre entreprise.
+Gratuit sur le cloud hébergé, avec 500 Mo de stockage par équipe. Exponential est open source sous licence Apache-2.0, l'auto-hébergement est donc gratuit quelle que soit la taille de votre entreprise.

@@ -2,7 +2,7 @@
 //! owners, members, the three placeholder pills, a name-less email row and
 //! a row with no synced user, plus the pending invites; a member's view;
 //! the invite form typed, sending, adding, with its own notices; the link
-//! path's seat-cap notice, generated link and generating; no team; a row's
+//! path's generated link and generating; no team; a row's
 //! ⋯ under the pointer).
 use super::*;
 use crate::settings::members::{MembersPane, MembersShot};
@@ -62,11 +62,9 @@ fn shot() -> MembersShot {
         email: String::new(),
         sending: false,
         adding: false,
-        form_out_of_seats: false,
         form_link: None,
         email_error: None,
         link: None,
-        out_of_seats: false,
         generating: false,
     }
 }
@@ -126,12 +124,6 @@ fn settings_members_adding() {
 
 #[test]
 #[ignore]
-fn settings_members_out_of_seats() {
-    members_shot("members-out-of-seats", MembersShot { out_of_seats: true, ..shot() });
-}
-
-#[test]
-#[ignore]
 fn settings_members_link() {
     members_shot("members-link", MembersShot { link: Some(LINK.into()), ..shot() });
 }
@@ -145,7 +137,7 @@ fn settings_members_generating() {
 #[test]
 #[ignore]
 fn settings_members_form_notices() {
-    members_shot("members-form-notices", MembersShot { form_out_of_seats: true, form_link: Some(LINK.into()), email_error: Some("Enter a full email address".into()), ..typed() });
+    members_shot("members-form-notices", MembersShot { form_link: Some(LINK.into()), email_error: Some("Enter a full email address".into()), ..typed() });
 }
 
 #[test]

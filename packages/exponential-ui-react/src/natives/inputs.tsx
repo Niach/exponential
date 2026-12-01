@@ -7,10 +7,10 @@
 // (`useField`: all failing checks under the field, `<id>.error` linked by
 // aria-describedby, the `invalid` recipe state, Enter submits the Form).
 
-import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react"
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from "react"
 import { Checkbox as CheckboxPrimitive, RadioGroup as RadioPrimitive, Slider as SliderPrimitive, Switch as SwitchPrimitive } from "radix-ui"
 import { resolveContextOf, useSurfaceContext } from "../context"
-import { boundPath, composerMenuKey, composerPaste, hostPath, resolveVisible, switchTravel } from "@exponential_app/eui/web"
+import { boundPath, composerDrop, composerMenuKey, composerPaste, dragHasFiles, hostPath, resolveVisible, switchTravel } from "@exponential_app/eui/web"
 import { FieldErrors, joinIds, useField } from "../form"
 import { CHROME, IconGlyph } from "../icons"
 import { useHostOwnedValue, useWriteEpoch } from "../inputs"
@@ -562,8 +562,51 @@ export function ComposerNative({ node, props, rootProps, emit, slots, scope, dom
   // hidden child = no slot at all (no wrapper, so no root gap).
   const aboveNode = node.slots?.above
   const above = aboveNode && resolveVisible(aboveNode.visible, resolveContextOf(ctx, scope)) ? <div className="xui-composer-above">{slots.above}</div> : null
+  // #EXP-2253 composerDrop: with `attachments`, a drag carrying files paints
+  // the root's `dragover` and a drop attaches every file. The depth counter
+  // keeps the state across the card's own children (each fires enter/leave).
+  const attachments = bool(props.attachments)
+  const [drag, setDrag] = useState(false)
+  const depth = useRef(0)
+  const dragOn = (e: DragEvent) => {
+    if (!attachments || !dragHasFiles(e.dataTransfer)) return false
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = `copy`
+    return true
+  }
   return (
-    <div {...(rootProps as Record<string, unknown>)} data-busy={busy ? `true` : undefined} data-above={above ? `true` : undefined}>
+    <div
+      {...(rootProps as Record<string, unknown>)}
+      data-busy={busy ? `true` : undefined}
+      data-above={above ? `true` : undefined}
+      data-dragover={drag ? `` : undefined}
+      onDragEnter={(e) => {
+        if (!dragOn(e)) return
+        depth.current += 1
+        setDrag(true)
+      }}
+      onDragOver={(e) => {
+        if (dragOn(e) && !drag) setDrag(true)
+      }}
+      onDragLeave={(e) => {
+        if (!drag) return
+        depth.current = Math.max(0, depth.current - 1)
+        if (depth.current === 0 || (e.relatedTarget instanceof Node && !(e.currentTarget as HTMLElement).contains(e.relatedTarget))) {
+          depth.current = 0
+          setDrag(false)
+        }
+      }}
+      onDrop={(e) => {
+        depth.current = 0
+        setDrag(false)
+        if (!attachments) return
+        const dropped = composerDrop(e.dataTransfer)
+        if (dropped.files.length === 0) return
+        e.preventDefault()
+        void ctx.host.onUpload?.(dropped.files, { nodeId: domId, name: node.id })
+        void emit(`attach`, { files: dropped.meta })
+      }}
+    >
       {above}
       {flat && leading ? <div className="xui-composer-bar">{leading}</div> : null}
       <textarea

@@ -15,10 +15,9 @@
 //! re-detects. Submit → `boards.create` (then a fire-and-forget
 //! `onboarding.complete`); the close is gated on the new board appearing in
 //! the synced collection (§4.1 create flows), so the sidebar row is there the
-//! moment the dialog is gone. A plan-cap FORBIDDEN surfaces as the neutral
-//! "Upgrade on the web" notification (§4.9) — never an in-app purchase UI;
-//! the grant-model FORBIDDEN (403 + the server's "reconnect GitHub" hint) is
-//! detected first and surfaces a reconnect prompt instead.
+//! moment the dialog is gone. The
+//! grant-model FORBIDDEN (403 + the server's "reconnect GitHub" hint)
+//! surfaces a reconnect prompt.
 //!
 //! Opened by the sidebar's Boards `+` via the [`NewBoard`]
 //! action; [`init`] owns the handler.
@@ -210,7 +209,7 @@ pub struct CreateBoardDialogView {
     field_error: Option<SharedString>,
     /// EXP-367: hosted inside the onboarding wizard instead of a native
     /// dialog window — success EMITS [`BoardCreated`] instead of closing a
-    /// dialog, and the plan-limit hand-off renders inline.
+    /// dialog.
     embedded: bool,
     focused_once: bool,
     /// EXP-369: the scrolling form pane, so the footer can stay pinned.
@@ -517,30 +516,6 @@ impl CreateBoardDialogView {
                             });
                             crate::toast::show(toast, window, cx);
                             cx.notify();
-                            return;
-                        }
-                        if is_plan_limit(&err) {
-                            if this.embedded {
-                                // Wizard host: no dialog to close — the same
-                                // §4.9 neutral hand-off, in this window.
-                                crate::toast::warning(
-                                    "Board limit reached. Upgrade on the web to create more.",
-                                    window,
-                                    cx,
-                                );
-                                cx.notify();
-                                return;
-                            }
-                            // §4.9: neutral hand-off, never an upgrade dialog.
-                            // The notification lands on the OPENER — this
-                            // window is about to be gone.
-                            native_dialog::close_then(window, cx, |window, cx| {
-                                crate::toast::warning(
-                                    "Board limit reached. Upgrade on the web to create more.",
-                                    window,
-                                    cx,
-                                );
-                            });
                             return;
                         }
                         // A taken name/prefix or an invalid prefix stays
@@ -1225,28 +1200,9 @@ pub(crate) fn derive_prefix(name: &str) -> String {
         .collect()
 }
 
-/// Every plan-cap throw in the server's lib/billing.ts is PRECONDITION_FAILED
-/// (HTTP 412) with a message starting with this prefix — the client contract
-/// of `apps/web/src/lib/plan-limit-error.ts`. Keep byte-identical.
-pub(crate) const PLAN_LIMIT_MESSAGE_PREFIX: &str = "Your plan allows";
-
-/// The web `isPlanLimitError` analog: HTTP 412 AND the plan-limit message
-/// prefix. Matching the prefix — never the bare status — keeps the
-/// GitHub-connect 412s ("No GitHub account is connected…", "GitHub suspended
-/// the Exponential app…") out of the upsell path: they used to render as
-/// "Repository limit reached — upgrade" (EXP-365).
-pub(crate) fn is_plan_limit(err: &api::ApiError) -> bool {
-    matches!(
-        err,
-        api::ApiError::Http { status: 412, message } if message.starts_with(PLAN_LIMIT_MESSAGE_PREFIX)
-    )
-}
-
 /// The grant-model FORBIDDEN from `boards.create`'s inline `{fullName}`
 /// arm: HTTP 403 whose message carries the server's "reconnect GitHub" hint
-/// (`apps/web/src/lib/trpc/integrations.ts`). Check this BEFORE
-/// [`is_plan_limit`] — that helper matches ANY 403, so this error would
-/// otherwise be misread as a plan cap.
+/// (`apps/web/src/lib/trpc/integrations.ts`).
 pub(crate) fn is_grant_forbidden(err: &api::ApiError) -> bool {
     matches!(
         err,
@@ -1279,7 +1235,7 @@ mod tests {
     }
 
     #[test]
-    fn grant_forbidden_detected_and_plan_limit_needs_prefix() {
+    fn grant_forbidden_detected() {
         let grant = api::ApiError::Http {
             status: 403,
             message: "You don't have access to acme/repo on GitHub, or your connection is \
@@ -1288,30 +1244,6 @@ mod tests {
                 .into(),
         };
         assert!(is_grant_forbidden(&grant));
-        assert!(!is_plan_limit(&grant));
-
-        // The real plan-cap shape: 412 + the lib/plan-limit-error.ts prefix.
-        let plan_cap = api::ApiError::Http {
-            status: 412,
-            message: "Your plan allows 3 seats. Upgrade to invite more members.".into(),
-        };
-        assert!(!is_grant_forbidden(&plan_cap));
-        assert!(is_plan_limit(&plan_cap));
-
-        // GitHub-connect 412s must NEVER read as an upsell (EXP-365): these
-        // used to render "Repository limit reached — upgrade on the web".
-        for message in [
-            "No GitHub account is connected to this team. Connect one in team settings \
-             → Repositories, then try again.",
-            "GitHub suspended the Exponential app for acme. Unsuspend it on GitHub \
-             (team settings → Repositories → Manage), then try again.",
-        ] {
-            let err = api::ApiError::Http {
-                status: 412,
-                message: message.into(),
-            };
-            assert!(!is_plan_limit(&err), "misclassified as plan cap: {message}");
-        }
     }
 
     #[test]

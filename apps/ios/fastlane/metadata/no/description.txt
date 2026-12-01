@@ -17,4 +17,4 @@ Ta med dine egne agenter. Claude Code, Codex eller pi kjører lokalt på den til
 
 Kundesupport i samme arbeidsrom. Henvendelser fra brukerne dine lander ved siden av sakene dine, svarene går ut på e-post, og hele teamet ser samtalen.
 
-Gratis for team på opptil tre i skyversjonen, én plan når dere vokser. Exponential er åpen kildekode under Apache-2.0, så det er gratis å hoste selv uansett hvor stort selskapet er.
+Gratis i skyversjonen, med 500 MB lagringsplass per team. Exponential er åpen kildekode under Apache-2.0, så det er gratis å hoste selv uansett hvor stort selskapet er.

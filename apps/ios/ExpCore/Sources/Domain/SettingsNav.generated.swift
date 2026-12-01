@@ -29,7 +29,6 @@ public enum SettingsNav {
         case repositories = "repositories"
         case prompts = "prompts"
         case widget = "widget"
-        case billing = "billing"
         case boards = "boards"
         case agents = "agents"
         case mcp = "mcp"
@@ -46,7 +45,6 @@ public enum SettingsNav {
         Row(id: "repositories", label: "Repositories", icon: "settings-repositories", group: "team", visible: .all, phone: true, count: nil),
         Row(id: "prompts", label: "Prompts", icon: "nav-actions", group: "team", visible: .all, phone: true, count: nil),
         Row(id: "widget", label: "Widget", icon: "settings-widget", group: "team", visible: .owner, phone: false, count: nil),
-        Row(id: "billing", label: "Plan & Billing", icon: "settings-billing", group: "team", visible: .ownerCloud, phone: false, count: nil),
         Row(id: "boards", label: "Boards", icon: "settings-boards", group: "boards", visible: .all, phone: true, count: .boards),
         Row(id: "agents", label: "Agents", icon: "settings-agents", group: "agents", visible: .all, phone: true, count: .agents),
         Row(id: "mcp", label: "MCP", icon: "settings-mcp", group: "agents", visible: .all, phone: true, count: nil),

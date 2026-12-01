@@ -899,8 +899,6 @@ class TeamSettingsViewModel @Inject constructor(
         val emailError: String? = null,
         /** A mail that could not go out: the link to share by hand. */
         val inviteUrl: String? = null,
-        /** EXP-725: the team is at its seat cap — the form is gone. */
-        val capped: Boolean = false,
         /** Bumped on a success: the form clears its fields. */
         val sent: Int = 0,
     )
@@ -952,7 +950,6 @@ class TeamSettingsViewModel @Inject constructor(
         if (error is CancellationException) throw error
         val form = _inviteForm.value.copy(sending = false, adding = false)
         _inviteForm.value = when {
-            com.exponential.app.data.api.isPlanLimitError(error) -> form.copy(capped = true)
             (error as? com.exponential.app.data.api.TrpcException)?.code == "BAD_REQUEST" ->
                 form.copy(emailError = trpcErrorMessage(error, INVALID_EMAIL))
             else -> {

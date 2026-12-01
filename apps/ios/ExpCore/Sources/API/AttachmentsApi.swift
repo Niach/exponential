@@ -418,10 +418,8 @@ public final class AttachmentsApi: Sendable {
     }
 }
 
-/// Neutral storage-cap copy shown instead of the upload route's HTTP 412 body,
-/// which carries purchase language ("Upgrade to upload more.") that must never
-/// render in the iOS app (App Store 3.1.1 — EXP-216). Mirrors the failed-tile
-/// wording in the main editor.
+/// Storage-full copy shown instead of the upload route's HTTP 412 body (the
+/// team's 500 MB, EXP-2259). Mirrors the failed-tile wording in the main editor.
 public let storageFullNeutralMessage = "Team storage is full."
 
 public enum AttachmentsError: Error, LocalizedError, Sendable {
@@ -433,10 +431,8 @@ public enum AttachmentsError: Error, LocalizedError, Sendable {
         switch self {
         case .noInstanceUrl: "No instance URL configured"
         case .invalidUrl: "Invalid attachment URL"
-        // The 412 body carries the team storage cap's purchase language
-        // ("Upgrade to upload more."), which must never render on iOS
-        // (App Store 3.1.1 — EXP-216). Keep the raw body on the case for
-        // debugging and show the neutral copy instead.
+        // A 412 is the team's storage being full. Keep the raw body on the
+        // case for debugging and show the short sentence instead.
         case let .httpError(code, message):
             code == 412 ? storageFullNeutralMessage : "File transfer failed: HTTP \(code) \(message)"
         }

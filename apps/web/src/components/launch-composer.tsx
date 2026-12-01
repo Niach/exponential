@@ -279,14 +279,8 @@ export function LaunchComposer({
             </ComposerSubmit>
           )
         }
-        onDrop={(event) => {
-          if (event.dataTransfer.files.length === 0) return
-          event.preventDefault()
-          addFiles(Array.from(event.dataTransfer.files))
-        }}
-        onDragOver={(event) => {
-          if (event.dataTransfer.types.includes(`Files`)) event.preventDefault()
-        }}
+        // #EXP-2253: the card is the drop target (drop state while files hover).
+        onFiles={addFiles}
       >
         <div className="relative">
           <MentionTextarea

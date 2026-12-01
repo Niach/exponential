@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test"
-import { composerPaste } from "./composer-paste"
+import { composerDrop, composerPaste, dragHasFiles } from "./composer-paste"
 
 const file = (name: string, size: number, type: string) => new File([`x`.repeat(size)], name, { type })
 
@@ -17,5 +17,18 @@ describe(`composerPaste (#EDE-65 R)`, () => {
   it(`text alone is the field's own`, () => {
     expect(composerPaste({ files: [] as unknown as FileList })).toMatchObject({ take: false, files: [] })
     expect(composerPaste(null).take).toBe(false)
+  })
+})
+
+describe(`composerDrop (#EXP-2253)`, () => {
+  it(`takes every file, in drop order`, () => {
+    const d = composerDrop({ files: [file(`a.png`, 3, `image/png`), file(`s.pdf`, 7, `application/pdf`)] as unknown as FileList })
+    expect(d.meta).toEqual([{ name: `a.png`, size: 3, type: `image/png` }, { name: `s.pdf`, size: 7, type: `application/pdf` }])
+    expect(d.files.map((f) => f.name)).toEqual([`a.png`, `s.pdf`])
+  })
+  it(`a drag carries files only when its types name Files`, () => {
+    expect(dragHasFiles({ types: [`Files`] })).toBe(true)
+    expect(dragHasFiles({ types: [`text/plain`] })).toBe(false)
+    expect(dragHasFiles(null)).toBe(false)
   })
 })

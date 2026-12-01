@@ -46,9 +46,9 @@ function SettingsGeneral() {
       // allowed (EXP-188): the root redirect then lands on /onboarding.
       window.location.assign(`/`)
     } catch (err) {
-      // The server refuses a team with a live subscription (REV2-55) — that
-      // message tells the owner to cancel in Billing first, so it must be
-      // shown rather than swallowed (the toast's description).
+      // The server can refuse the delete (a paid-era subscription still
+      // live, REV2-55); its message must be shown rather than swallowed
+      // (the toast's description).
       failedAction(`delete`, `the team`, err)
       setDeletingTeam(false)
     }

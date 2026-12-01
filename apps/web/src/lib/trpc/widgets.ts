@@ -26,7 +26,6 @@ import {
   widgetLauncherModes,
   widgetLauncherPositions,
 } from "@/lib/widget/service"
-import { assertCanCreateWidget } from "@/lib/billing"
 
 const widgetNameSchema = z.string().trim().min(1).max(255)
 // Hostname[:port] patterns, optionally `*.`-prefixed. Kept permissive on
@@ -210,8 +209,6 @@ export const widgetsRouter = router({
     .mutation(async ({ ctx, input }) => {
       // Owner-only: creating a public write path is privacy-significant.
       await assertTeamOwner(ctx.session.user.id, input.teamId)
-      // Widget count is capped per tier (1 on Free).
-      await assertCanCreateWidget(input.teamId)
 
       const board = await getBoardTeamId(input.boardId)
       if (board.teamId !== input.teamId) {

@@ -7,7 +7,7 @@ import {
   teams,
   users,
 } from "@/db/schema"
-import { and, count, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm"
+import { and, count, eq, gt, isNull, ne, sql } from "drizzle-orm"
 import { randomBytes } from "crypto"
 import { TRPCError } from "@trpc/server"
 import { db } from "@/db/connection"
@@ -26,7 +26,6 @@ import {
 } from "@/lib/placeholder-members"
 import { isUniqueViolation } from "@/lib/trpc/db-errors"
 import { recordConversionEvent } from "@/lib/conversion/events"
-import { assertCanInviteMember } from "@/lib/billing"
 import { deliveryStatus, sendTeamInviteEmail } from "@/lib/email"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 
@@ -100,33 +99,6 @@ async function deleteSupersededInvitesFor(
         isNull(teamInvites.acceptedAt)
       )
     )
-}
-
-// EXP-1076: does this placeholder already hold a link that WAS issued and is
-// still alive? A resend of a live link re-sends what the owner already paid a
-// seat for, so it is never seat-gated; a first send (the import's roster rows,
-// `sent_at` NULL) and a send after the link lapsed both are. Must run BEFORE
-// deleteSupersededInvitesFor — that drops the very rows this reads.
-async function hasLiveSentInvite(
-  tx: Pick<typeof db, `select`>,
-  teamId: string,
-  placeholderUserId: string,
-  now: Date
-): Promise<boolean> {
-  const [row] = await tx
-    .select({ id: teamInvites.id })
-    .from(teamInvites)
-    .where(
-      and(
-        eq(teamInvites.teamId, teamId),
-        eq(teamInvites.placeholderUserId, placeholderUserId),
-        isNull(teamInvites.acceptedAt),
-        isNotNull(teamInvites.sentAt),
-        gt(teamInvites.expiresAt, now)
-      )
-    )
-    .limit(1)
-  return Boolean(row)
 }
 
 // Whether an invited person could ever sign in AS the placeholder row: a
@@ -252,11 +224,6 @@ export const teamInvitesRouter = router({
                 })
               }
             }
-            // Seat gate: skipped only while a live SENT link exists (a plain
-            // resend). Read before the supersede delete below erases it.
-            if (!(await hasLiveSentInvite(tx, input.teamId, target.id, now))) {
-              await assertCanInviteMember(input.teamId)
-            }
             const identity = resolvePlaceholderIdentity({
               email,
               name: input.name,
@@ -315,13 +282,6 @@ export const teamInvitesRouter = router({
                 })
               }
               // An unclaimed placeholder already on the roster: a fresh link.
-              // The first send for an imported (never-invited) row takes a
-              // seat; re-sending a live link does not. Read before the delete.
-              if (
-                !(await hasLiveSentInvite(tx, input.teamId, existing.id, now))
-              ) {
-                await assertCanInviteMember(input.teamId)
-              }
               await deleteSupersededInvitesFor(tx, input.teamId, existing.id)
               placeholderUserId = existing.id
             } else if (existing && seatless) {
@@ -330,9 +290,7 @@ export const teamInvitesRouter = router({
               // another account merges its attributions here and takes a
               // fresh seat (mergePlaceholderIntoUser inserts one when the
               // placeholder holds none), signing in through its mailbox
-              // claims the row and joins from the invite page. The seat is
-              // taken on accept, so every send is gated like a first one.
-              await assertCanInviteMember(input.teamId)
+              // claims the row and joins from the invite page.
               await deleteSupersededInvitesFor(tx, input.teamId, existing.id)
               placeholderUserId = existing.id
             } else if (existing) {
@@ -341,9 +299,7 @@ export const teamInvitesRouter = router({
               // proves nothing, so it is never seated here; the person joins
               // by accepting, and the invite stays unbound (no placeholder
               // id), leaving the other team's row theirs.
-              await assertCanInviteMember(input.teamId)
             } else if (placeholderClaimable()) {
-              await assertCanInviteMember(input.teamId)
               const created = await createPlaceholderMember(tx, {
                 teamId: input.teamId,
                 role: input.role,
@@ -358,10 +314,7 @@ export const teamInvitesRouter = router({
             } else {
               // No way to ever sign in as the placeholder on this instance
               // (password-only, no mail): the plain token invite instead.
-              await assertCanInviteMember(input.teamId)
             }
-          } else {
-            await assertCanInviteMember(input.teamId)
           }
 
           const [invite] = await tx
@@ -606,19 +559,7 @@ export const teamInvitesRouter = router({
             await claimPlaceholder(tx, ctx.session.user.id, now)
             joinedFresh = true
           } else {
-            // The seat: the placeholder's, handed over. Only when it was
-            // removed meanwhile does the accepter take a NEW one.
-            const [seated] = await tx
-              .select({ id: teamMembers.id })
-              .from(teamMembers)
-              .where(
-                and(
-                  eq(teamMembers.teamId, invite.teamId),
-                  eq(teamMembers.userId, invite.placeholderUserId)
-                )
-              )
-              .limit(1)
-            if (!seated) await assertCanInviteMember(invite.teamId)
+            // The placeholder's membership, handed over.
             const { merged } = await mergePlaceholderIntoUser(tx, {
               placeholderId: invite.placeholderUserId,
               userId: ctx.session.user.id,
@@ -631,7 +572,6 @@ export const teamInvitesRouter = router({
             if (!merged) joinedFresh = true
           }
           if (joinedFresh) {
-            await assertCanInviteMember(invite.teamId)
             await tx.insert(teamMembers).values({
               teamId: invite.teamId,
               userId: ctx.session.user.id,
@@ -658,13 +598,6 @@ export const teamInvitesRouter = router({
             message: `Invite has already been used`,
           })
         }
-
-        // Seat gate applies to the FRESH-JOIN path only, and only once the
-        // invite is validated + claimed (REV2-71): an over-seat team must
-        // never lock existing members out, so the alreadyMember no-op above
-        // and the used/expired errors win over the plan-limit error. A throw
-        // here rolls the claim back, leaving the invite pending.
-        await assertCanInviteMember(invite.teamId)
 
         const txId = await generateTxId(tx)
 

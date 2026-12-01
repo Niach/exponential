@@ -7,12 +7,11 @@ import {
   type RateLimitResult,
 } from "@/lib/widget/rate-limit"
 
-// Plan-aware widget submit gate (EXP-459). Self-hosted keeps the classic
-// env-tunable per-key bucket untouched (no billing code runs — EXP-364: plan
-// limits exist only on cloud). Cloud replaces it with a per-TEAM bucket sized
-// by the team's plan: the team is the billing boundary, and paid tiers are
-// simply unlimited on this axis. The per-IP abuse bucket in the submit route
-// stays global and plan-independent either way.
+// Widget submit gate (EXP-459). Self-hosted keeps the classic env-tunable
+// per-key bucket untouched (EXP-364: limits exist only on cloud). Cloud
+// replaces it with a per-TEAM bucket (60/h, an abuse guard since #EXP-2251;
+// an admin `unlimited` override lifts it). The per-IP abuse bucket in the
+// submit route stays global either way.
 //
 // Lives in its own module so rate-limit.ts stays pure (billing.ts pulls in
 // the db connection at import time).

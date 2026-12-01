@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import type { BoardIcon } from "@exp/db-schema/domain"
 import type { Team } from "@/db/schema"
 import {
@@ -18,8 +18,6 @@ import {
 } from "@/components/board-form-fields"
 import { type PickerRepo } from "@/components/github-repo-picker"
 import { BoardRepoField } from "@/components/board-repo-field"
-import { UpgradeDialog } from "@/components/upgrade-dialog"
-import { getRuntimeConfig } from "@/lib/runtime-config"
 import { derivePrefix } from "@/lib/board"
 import { useCreateBoard } from "@/hooks/use-create-board"
 import { failedAction } from "@/lib/action-error"
@@ -57,14 +55,11 @@ export function CreateBoardForm({
   team,
   layout = `dialog`,
   onCreated,
-  onPlanLimit,
 }: {
   team: Team
   layout?: `dialog` | `page`
   /** The board exists (its slug + the write's txid). */
   onCreated: (board: { slug: string; txId: number }) => void
-  /** The plan's board cap refused it: the host opens the upgrade dialog. */
-  onPlanLimit: () => void
 }) {
   const teamId = team.id
   const { createBoard } = useCreateBoard()
@@ -130,14 +125,10 @@ export function CreateBoardForm({
       onCreated({ slug: result.slug, txId: result.txId })
       return
     }
-    if (result.error.kind === `planLimit`) {
-      onPlanLimit()
-    } else {
-      const invalid = boardCreateFieldError(result.error.message)
-      if (invalid) setFieldError(invalid)
-      // A create can duplicate, so no Retry; the form stays.
-      else failedAction(`create`, `the board`, result.error.message)
-    }
+    const invalid = boardCreateFieldError(result.error.message)
+    if (invalid) setFieldError(invalid)
+    // A create can duplicate, so no Retry; the form stays.
+    else failedAction(`create`, `the board`, result.error.message)
   }
 
   // EXP-862: one grouped form — identity (icon, colour, name) in ONE row,
@@ -216,43 +207,6 @@ export function CreateBoardForm({
   )
 }
 
-/** The plan-cap nudge a refused create opens (both hosts). */
-export function BoardLimitUpgradeDialog({
-  open,
-  onOpenChange,
-  teamId,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  teamId: string
-}) {
-  const [productIds, setProductIds] = useState<{
-    team: string | null
-    teamYearly: string | null
-  }>({ team: null, teamYearly: null })
-
-  useEffect(() => {
-    void getRuntimeConfig().then((config) => {
-      setProductIds({
-        team: config.creemTeamProductId,
-        teamYearly: config.creemTeamYearlyProductId,
-      })
-    })
-  }, [])
-
-  return (
-    <UpgradeDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Board limit reached"
-      description="You've reached the maximum number of boards for your plan. Upgrade to create more."
-      teamProductId={productIds.team}
-      teamYearlyProductId={productIds.teamYearly}
-      teamId={teamId}
-    />
-  )
-}
-
 export function CreateBoardDialog({
   open,
   onOpenChange,
@@ -262,32 +216,16 @@ export function CreateBoardDialog({
   onOpenChange: (open: boolean) => void
   team: Team
 }) {
-  const [upgradeOpen, setUpgradeOpen] = useState(false)
   // The form lives inside DialogContent, which unmounts on close: a reopened
   // dialog starts blank.
   return (
-    <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Create board</DialogTitle>
-          </DialogHeader>
-          <CreateBoardForm
-            team={team}
-            onCreated={() => onOpenChange(false)}
-            onPlanLimit={() => {
-              onOpenChange(false)
-              setUpgradeOpen(true)
-            }}
-          />
-        </DialogContent>
-      </Dialog>
-
-      <BoardLimitUpgradeDialog
-        open={upgradeOpen}
-        onOpenChange={setUpgradeOpen}
-        teamId={team.id}
-      />
-    </>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Create board</DialogTitle>
+        </DialogHeader>
+        <CreateBoardForm team={team} onCreated={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
   )
 }

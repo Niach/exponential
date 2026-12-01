@@ -34,7 +34,7 @@ import { assertCanCreateAppRecord } from "@/lib/billing"
 import { packageBytes, recordKindSchema } from "@/lib/apps/package"
 import { generateTxId } from "@/lib/trpc"
 import { assertRecordAttachments } from "@/lib/apps/app-files"
-import { PLAN_LIMITS } from "@/lib/plan-limits"
+import { FREE_APP_RECORDS } from "@/lib/plan-limits"
 import type { Db, Tx } from "@/lib/sessions/tx"
 
 /** The role a records statement runs as (custom SQL: `eapps` + its policy). */
@@ -837,9 +837,9 @@ export async function getAppRecord(app: { id: string; teamId: string }, kind: st
 // policy + RLS first, an optional jsonb containment prefilter) are handed to
 // the eUI evaluator (`@exponential_app/eui/host/query`) the web host runs.
 
-/** The server row read under one query: the Team plan's record quota (every
+/** The server row read under one query: the cloud record quota (every
  *  row a capped team can hold), newest first beyond it. */
-export const RECORDS_SERVER_READ_MAX = PLAN_LIMITS.team.appRecords
+export const RECORDS_SERVER_READ_MAX = FREE_APP_RECORDS
 
 /** The keys of a JSON query a tool may not set: the kind is the tool's, and
  *  a tool reads only its own app. */

@@ -74,6 +74,46 @@ impl SurfaceView {
         self.fire(i, "attach", Some(json!({"files": files})), cx);
         true
     }
+
+    /// #EXP-2253: a HOST-owned file drop target over node `id` (a Composer
+    /// whose host stages drops itself) paints the `dragover` look while a
+    /// drag carrying files hovers it: the host's drag handlers set it and
+    /// clear it on leave or drop. `true` = it changed.
+    pub fn set_dragover(&mut self, id: &str, over: bool, cx: &mut Context<Self>) -> bool {
+        if self.interaction.get(id).map_or(false, |s| s.dragover) == over {
+            return false;
+        }
+        let changed = self.set_interaction(id, |s| s.dragover = over);
+        if changed {
+            cx.notify();
+        }
+        changed
+    }
+
+    /// #EXP-2253 (interactions-round1.json composerDrop): files dropped on
+    /// Composer `id` (with `attachments`): `attach` {files} fires with EVERY
+    /// file in drop order (images and other files: a drop is an explicit
+    /// attach) and the host's `on_upload` gets them all (`name` = the
+    /// Composer's id); the field inserts nothing. `false` = no drop target
+    /// (no files, or a Composer without `attachments`). Public for
+    /// automation and tests.
+    pub fn composer_drop(&mut self, id: &str, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> bool {
+        self.set_interaction(id, |s| s.dragover = false);
+        if paths.is_empty() {
+            return false;
+        }
+        let Some(i) = self.cache.index_of(id) else { return false };
+        if self.cache.node(i).and_then(|n| n.props.get("attachments")).and_then(Value::as_bool) != Some(true) {
+            return false;
+        }
+        let files: Vec<Value> = paths
+            .iter()
+            .map(|p| json!({"name": p.file_name().and_then(|n| n.to_str()).unwrap_or(""), "size": std::fs::metadata(p).map(|m| m.len()).unwrap_or(0), "type": mime_of(p)}))
+            .collect();
+        self.host.on_upload(&UploadEvent { surface_id: self.surface.id.clone(), component_id: id.to_string(), name: id.to_string(), paths }, cx);
+        self.fire(i, "attach", Some(json!({"files": files})), cx);
+        true
+    }
 }
 
 #[cfg(test)]

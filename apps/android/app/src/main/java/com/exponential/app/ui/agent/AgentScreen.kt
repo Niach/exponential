@@ -721,6 +721,7 @@ fun AgentScreen(
                             canSubmit = canSubmit,
                             onSubmit = { viewModel.submit(resumeCandidate != null) },
                             teams = teamsPick,
+                            onDrop = attach::drop,
                         )
                       }
                     }

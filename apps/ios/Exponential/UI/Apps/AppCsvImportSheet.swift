@@ -24,7 +24,7 @@ struct AppCsvImportTarget: Identifiable {
 /// + eUI `validateRecord` on a row with none), then ONE
 /// `apps.records.batch` (`via: import`) of the ready rows; the toast's Undo
 /// deletes them again. A BAD_REQUEST = the server's message inline; anything
-/// else (the plan limit) = the failed-action toast.
+/// else = the failed-action toast.
 struct AppCsvImportSheet: View {
     let appId: String
     let target: AppCsvImportTarget
@@ -391,7 +391,7 @@ struct AppCsvImportSheet: View {
                     title: csvFill(AppRecords.CsvImport.Copy.imported, "{n}", String(result.ids.count))
                 )
             } catch {
-                if error.trpcErrorCode == "BAD_REQUEST", !error.isPlanLimitError {
+                if error.trpcErrorCode == "BAD_REQUEST" {
                     self.error = error.trpcUserMessage
                 } else {
                     toaster.error(

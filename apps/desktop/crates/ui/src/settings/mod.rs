@@ -19,11 +19,8 @@
 //! (see `sidebar.rs` + `navigation::init`); this module only provides the
 //! screens.
 //!
-//! Billing (EXP-288): General carries a READ-ONLY plan/usage summary with a
-//! "Manage on the web" hand-off — still no in-app purchase/pricing UI and no
-//! admin surface. Plan-cap failures (HTTP 412 from `lib/billing.ts`) render
-//! as a neutral "Upgrade on the web" notice. The GitHub App *install* is a
-//! browser hand-off (§7.9).
+//! No billing surface, no admin surface. The GitHub App *install* is a browser
+//! hand-off (§7.9).
 //!
 //! EXP-771: the widget settings are NO LONGER web-only. The
 //! Features group carries a READ-ONLY widget list with a "Manage on the web"
@@ -287,8 +284,8 @@ fn flat_nav_items() -> impl Iterator<Item = &'static NavItem> {
 
 /// #EXP-1674: the section a `settings/<section>` link names: a nav page's id
 /// (`settings-nav.json`), a This device page's ([`DEVICE_PAGES`]) or a web
-/// route the desktop folds into one. `None` = no such page here (Billing,
-/// Import): the browser's. Which nav it opens in = [`section_scope`]
+/// route the desktop folds into one. `None` = no such page here
+/// (Import): the browser's. Which nav it opens in = [`section_scope`]
 /// ([`open_settings_section`]).
 pub(crate) fn section_for_link(section: &str) -> Option<SettingsSection> {
     match section {
@@ -313,7 +310,7 @@ struct NavGroup {
 /// #EXP-2027 THE SPLIT (`settings-nav.json` `nav.desktopNavs`, the test
 /// replays `desktopNavCases`): there is no current team, so Settings is TWO
 /// navs. [`TEAM_NAV`] = a team row's menu › Settings (`settings_team` =
-/// Some): that team's pages only (Plan & Billing and Import are web-only);
+/// Some): that team's pages only (Import is web-only);
 /// [`PERSONAL_NAV`] = the gear next to the member's name (`settings_team` =
 /// None): only what is theirs. The Boards, Agents and Apps groups LEFT
 /// Settings (a board's, agent's or app's own settings open from its sidebar
@@ -645,7 +642,7 @@ fn effective_selection(
 // ---------------------------------------------------------------------------
 
 /// The team-settings screen (`Screen::Settings`) — the web settings
-/// pages' grouped master-detail layout (billing/widget/danger-zone
+/// pages' grouped master-detail layout (widget/danger-zone
 /// skipped: web-only, §4.9).
 pub struct SettingsView {
     nav: Entity<Navigation>,
@@ -1440,8 +1437,8 @@ pub(crate) fn row_stroke(_cx: &App) -> gpui::Hsla {
     theme::tokens::glass::STROKE_ROW.to_hsla()
 }
 
-/// Web `formatStorage`: MB under a GB, one-decimal GB above. Shared by the
-/// General billing summary and the Storage pane's usage meter (EXP-297).
+/// Web `formatStorage`: MB under a GB, one-decimal GB above (the Storage
+/// pane's usage meter, EXP-297).
 pub(super) fn format_storage(mb: f64) -> String {
     if mb >= 1024. {
         let gb = mb / 1024.;
@@ -1546,41 +1543,11 @@ pub(crate) fn form_error(err: &api::ApiError, fallback: &str) -> String {
     }
 }
 
-/// A plan-cap rejection (`planLimitError` → PRECONDITION_FAILED / HTTP 412
-/// with the "Your plan allows" prefix). Drives the §4.9 "Upgrade on the web"
-/// notice. Delegates to the ONE prefix-checking classifier — a bare-412 match
-/// here once rendered "GitHub suspended…"/"No GitHub account connected" as a
-/// plan-limit upsell (EXP-365).
-pub(crate) fn is_plan_limit(err: &api::ApiError) -> bool {
-    crate::create_board_dialog::is_plan_limit(err)
-}
-
-/// Leading clause of the server's team-delete billing gate (REV2-55):
-/// `teams.delete` refuses a team whose subscription is still live. Kept in
-/// sync with `TEAM_DELETE_ACTIVE_SUBSCRIPTION_MESSAGE`
-/// (apps/web/src/lib/billing/billing-handover.ts) — only this stable clause is
-/// matched, because the server's trailing pointer names a web-only screen.
-pub(crate) const TEAM_DELETE_SUBSCRIPTION_PREFIX: &str = "This team has an active subscription";
-
-/// Desktop copy for that gate. The server sends the owner to "team settings →
-/// Billing"; this app's Plan & Billing card is READ-ONLY and hands off to the
-/// browser (no in-app purchase/cancel UI), so the refusal names the web —
-/// pairing with the "Manage billing on the web" button right above the
-/// Danger Zone.
-pub(crate) const TEAM_DELETE_SUBSCRIPTION_MESSAGE: &str =
-    "This team has an active subscription. Cancel the subscription on the web before deleting the team.";
-
 /// Sanitizer for a failed `teams.delete`: the server's message is
-/// user-presentable and rendered verbatim (web parity), except the billing
-/// gate, whose web-only wording is swapped for the desktop twin. Non-HTTP
-/// failures (transport/decode) get a generic prefix instead of a raw dump.
+/// user-presentable and rendered verbatim (web parity). Non-HTTP failures
+/// (transport/decode) get a generic prefix instead of a raw dump.
 pub(crate) fn team_delete_error_message(err: &api::ApiError) -> SharedString {
     match err {
-        api::ApiError::Http { status: 412, message }
-            if message.starts_with(TEAM_DELETE_SUBSCRIPTION_PREFIX) =>
-        {
-            TEAM_DELETE_SUBSCRIPTION_MESSAGE.into()
-        }
         api::ApiError::Http { message, .. } => message.clone().into(),
         // EXP-533: a plain sentence (offline says so), never a reqwest dump.
         other => format!("Couldn't delete the team: {}", other.user_message()).into(),
@@ -1703,34 +1670,8 @@ mod tests {
         );
     }
 
-    /// REV2-55: the billing gate's web-only wording ("team settings →
-    /// Billing") never reaches the Danger Zone — desktop billing is a
-    /// read-only hand-off to the browser.
     #[test]
-    fn team_delete_billing_gate_is_rewritten_for_desktop() {
-        let err = api::ApiError::Http {
-            status: 412,
-            message: "This team has an active subscription. Cancel the subscription in \
-                      team settings → Billing before deleting the team."
-                .to_string(),
-        };
-        let message = team_delete_error_message(&err);
-        assert_eq!(message.as_ref(), TEAM_DELETE_SUBSCRIPTION_MESSAGE);
-        assert!(!message.contains("team settings"));
-    }
-
-    #[test]
-    fn other_delete_failures_keep_the_server_message() {
-        // billing.cancelSubscription's "has NO active subscription" is a
-        // different precondition — the prefix must not swallow it.
-        let err = api::ApiError::Http {
-            status: 412,
-            message: "This team has no active subscription".to_string(),
-        };
-        assert_eq!(
-            team_delete_error_message(&err).as_ref(),
-            "This team has no active subscription"
-        );
+    fn delete_failures_keep_the_server_message() {
         let err = api::ApiError::Http {
             status: 403,
             message: "Only team owners can delete a team".to_string(),
@@ -1833,8 +1774,7 @@ mod tests {
                 continue;
             }
             replayed += 1;
-            // No desktop case sits on a cloud instance: the cloud-only
-            // pages (Plan & Billing) are web-only anyway.
+            // No desktop case sits on a cloud instance.
             assert_eq!(case["cloud"], false, "{}", case["name"]);
             let (personal, team, device) = desktop_nav_model(case["role"] == "owner");
             let got = serde_json::json!({"personal": personal, "team": team, "device": device});

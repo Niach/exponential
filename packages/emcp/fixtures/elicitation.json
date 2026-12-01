@@ -824,7 +824,7 @@
       "upstream_oauth": "Connect {name} to continue.",
       "install_approval": "Approve installing {name} to continue.",
       "github_app": "Install or reauthorize the Exponential GitHub App to continue.",
-      "billing_checkout": "Upgrade the team's plan to continue."
+      "storage_full": "Free up the team's storage to continue."
     }
   },
   "urlCases": [
@@ -918,8 +918,8 @@
       }
     },
     {
-      "name": "billing, form-only client: today's link as text",
-      "purpose": "billing_checkout",
+      "name": "storage full, form-only client: today's link as text",
+      "purpose": "storage_full",
       "subject": null,
       "modes": {
         "form": true,

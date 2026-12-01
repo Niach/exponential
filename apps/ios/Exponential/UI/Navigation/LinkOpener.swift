@@ -427,7 +427,7 @@ enum LinkOpener {
             if section == "devices" {
                 return Target(teamId: teamId, destination: .tab(.devices))
             }
-            // A category with no phone page (billing, statuses…) is web-only.
+            // A category with no phone page (statuses…) is web-only.
             guard let page = TeamSettingsSection(rawValue: section) else {
                 return Target(webOnly: true, teamId: teamId)
             }

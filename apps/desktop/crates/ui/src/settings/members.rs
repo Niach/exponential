@@ -27,8 +27,7 @@
 //! (the web reads the same shapes); role/remove/revoke are §4.1 un-gated
 //! mutations reflected by the Electric echo, except remove/leave — those
 //! confirm first, in the web's words. Invite creation is stateful (spinner +
-//! the generated URL); its seat-cap failure surfaces as the web's "Out of
-//! seats" copy, rendered as a §4.9 inline notice — never an upgrade dialog.
+//! the generated URL); every failure is the error toast.
 //!
 //! #EXP-1629: the pane is a document on the native binding (projection at
 //! `/pane`): the bands, the roster rows (avatar, name + "(you)", the role
@@ -63,8 +62,8 @@ use crate::navigation::{screen_team_id, Navigation};
 use crate::queries;
 
 use super::doc::{and, empty_state, hex, mount_with, not, path, IdeToasts, Ink, SM, VALUE_ALPHA, XS};
-use super::invite_form::{invite_outcome, InviteOutcome, ResendTarget, INVALID_EMAIL, OUT_OF_SEATS_MESSAGE, OUT_OF_SEATS_NOTE, OUT_OF_SEATS_TITLE};
-use super::{is_owner, is_plan_limit, spawn_trpc};
+use super::invite_form::{invite_outcome, InviteOutcome, ResendTarget, INVALID_EMAIL};
+use super::{is_owner, spawn_trpc};
 use crate::icons::registry;
 
 /// The data-model path the pane's projection is written at.
@@ -101,16 +100,13 @@ pub struct MembersPane {
     /// under the field until the address changes; every other failure is a
     /// toast.
     email_error: Option<String>,
-    /// The form's seat-cap notice and its minted link (the manual fallback
+    /// The form's minted link (the manual fallback
     /// when delivery failed).
-    form_out_of_seats: bool,
     form_url: Option<String>,
     /// The link minted by the OUTLINE "Generate invite link".
     invite_url: Option<String>,
     /// Web `generating` — the OUTLINE "Generate invite link" is in flight.
     generating: bool,
-    /// The seat cap rejected the link — the web's "Out of seats" notice.
-    out_of_seats: bool,
     /// The copy button that shows its check (for two seconds after a copy).
     copied: Option<LinkSlot>,
     copy_generation: u64,
@@ -141,13 +137,11 @@ pub(crate) struct MembersShot {
     /// "Send invite" / "Add without inviting" in flight.
     pub sending: bool,
     pub adding: bool,
-    /// The form's own seat-cap notice, fallback link and refused address.
-    pub form_out_of_seats: bool,
+    /// The form's own fallback link and refused address.
     pub form_link: Option<String>,
     pub email_error: Option<String>,
-    /// The link path: the generated link, its seat-cap notice, in flight.
+    /// The link path: the generated link, in flight.
     pub link: Option<String>,
-    pub out_of_seats: bool,
     pub generating: bool,
 }
 
@@ -163,9 +157,7 @@ impl MembersPane {
                 // Team switch: the minted links belong to the old one, and so
                 // does everything the form has on screen.
                 this.invite_url = None;
-                this.out_of_seats = false;
                 this.form_url = None;
-                this.form_out_of_seats = false;
                 this.email_error = None;
                 cx.notify();
             }),
@@ -208,11 +200,9 @@ impl MembersPane {
             pending: crate::feedback::Pending::default(),
             adding: false,
             email_error: None,
-            form_out_of_seats: false,
             form_url: None,
             invite_url: None,
             generating: false,
-            out_of_seats: false,
             copied: None,
             copy_generation: 0,
             #[cfg(test)]
@@ -233,7 +223,6 @@ impl MembersPane {
     #[cfg(test)]
     pub(crate) fn show(&mut self, shot: MembersShot, cx: &mut gpui::Context<Self>) {
         self.invite_url = shot.link.clone();
-        self.out_of_seats = shot.out_of_seats;
         self.generating = shot.generating;
         self.shot = Some(shot);
         cx.notify();
@@ -262,7 +251,6 @@ impl MembersPane {
             self.pending.start(cx);
         }
         self.adding = shot.adding;
-        self.form_out_of_seats = shot.form_out_of_seats;
         self.form_url = shot.form_link.clone();
         self.email_error = shot.email_error.clone();
         cx.notify();
@@ -465,7 +453,6 @@ impl MembersPane {
         self.sending = true;
         self.pending.start(cx);
         self.email_error = None;
-        self.form_out_of_seats = false;
         cx.notify();
 
         cx.spawn_in(window, async move |this, window| {
@@ -495,7 +482,6 @@ impl MembersPane {
                         this.email.clear();
                     }
                     InviteOutcome::Undelivered(url) => this.form_url = Some(url),
-                    InviteOutcome::OutOfSeats => this.form_out_of_seats = true,
                     InviteOutcome::Refused(message) => this.email_error = Some(message),
                     InviteOutcome::Failed => {}
                 }
@@ -525,7 +511,6 @@ impl MembersPane {
 
         self.adding = true;
         self.email_error = None;
-        self.form_out_of_seats = false;
         cx.notify();
 
         cx.spawn_in(window, async move |this, window| {
@@ -586,7 +571,6 @@ impl MembersPane {
         let base = account.instance_url;
 
         self.generating = true;
-        self.out_of_seats = false;
         cx.notify();
         let retry_team = team_id.clone();
 
@@ -608,9 +592,6 @@ impl MembersPane {
                 match result {
                     Ok(out) => {
                         this.invite_url = Some(format!("{base}/invite/{}", out.token));
-                    }
-                    Err(err) if is_plan_limit(&err) => {
-                        this.out_of_seats = true;
                     }
                     // FEED-79: the error toast; Retry mints again.
                     Err(err) => {
@@ -765,12 +746,10 @@ impl MembersPane {
                 "adding": self.adding,
                 "hasError": self.email_error.is_some(),
                 "error": self.email_error.clone().unwrap_or_default(),
-                "outOfSeats": self.form_out_of_seats,
                 "hasLink": self.form_url.is_some(),
                 "link": self.form_url.clone().unwrap_or_default(),
                 "copyIcon": copy_icon(self.copied == Some(LinkSlot::Form)),
             },
-            "outOfSeats": self.out_of_seats,
             "hasLink": self.invite_url.is_some(),
             "link": self.invite_url.clone().unwrap_or_default(),
             "copyIcon": copy_icon(self.copied == Some(LinkSlot::Pane)),
@@ -1000,9 +979,6 @@ pub(super) struct Tints {
     pub(super) danger: String,
     /// The link box's hairline (`row_stroke`).
     stroke: String,
-    /// The seat notice's 40% primary stroke over its 5% primary wash.
-    notice_stroke: String,
-    notice_wash: String,
     /// gpui-component's outline `Button`: the input wash and stroke, the
     /// button ink; disabled = half of each, the half-muted ink.
     outline_fill: String,
@@ -1029,8 +1005,6 @@ impl Tints {
             radius: 6.,
             danger: c("#f87171ff"),
             stroke: c("#ffffff14"),
-            notice_stroke: c("#fafafa66"),
-            notice_wash: c("#fafafa0d"),
             outline_fill: c("#ffffff08"),
             outline_stroke: c("#ffffff26"),
             outline_fg: c("#fafafaff"),
@@ -1051,8 +1025,6 @@ impl Tints {
             radius: f32::from(theme.radius),
             danger: hex(theme.danger),
             stroke: hex(super::row_stroke(cx)),
-            notice_stroke: premultiplied_hex(theme.primary.opacity(0.4)),
-            notice_wash: premultiplied_hex(theme.primary.opacity(0.05)),
             outline_fill: hex(theme.input_background()),
             outline_stroke: hex(theme.input),
             outline_fg: hex(theme.button_foreground),
@@ -1288,21 +1260,6 @@ pub(super) fn text_button(ink: &Ink, tints: &Tints, id: &str, paint: ButtonPaint
     json!({"id": format!("{id}_slot"), "component": "Box", "style": {"display": "flex", "flexDirection": "column", "flexShrink": 0}, "children": faces})
 }
 
-/// The web's seat-cap `UpgradeDialog`,
-/// inline (`px_3` / `py_2`, `gap_1`, the theme radius in a 40% primary
-/// stroke over a 5% primary wash).
-pub(super) fn seats_notice(ink: &Ink, tints: &Tints, id: &str, visible: Value) -> Value {
-    let mut title = ink.text(&format!("{id}_title"), json!(OUT_OF_SEATS_TITLE), SM, &ink.foreground);
-    title["style"]["fontWeight"] = json!(500);
-    json!({"id": id, "component": "Box", "visible": visible,
-        "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(0.25), "paddingHorizontal": ink.r(0.75), "paddingVertical": ink.r(0.5), "borderRadius": tints.radius, "borderWidth": 1, "borderColor": tints.notice_stroke, "backgroundColor": tints.notice_wash},
-        "children": [
-            title,
-            ink.text(&format!("{id}_message"), json!(OUT_OF_SEATS_MESSAGE), SM, &ink.foreground),
-            ink.text(&format!("{id}_note"), json!(OUT_OF_SEATS_NOTE), XS, &ink.muted),
-        ]})
-}
-
 /// Web `InviteLinkRow`: the minted link, read-only (`px_2` /
 /// `py_1`, the theme radius, the row hairline, `text_xs` mono, one line),
 /// with gpui-component's `Clipboard` (a ghost `XSmall` icon button: 20
@@ -1330,7 +1287,7 @@ pub(super) fn link_row(ink: &Ink, tints: &Tints, id: &str, base: &str, link: &st
 /// Name and the address (genUI `box` Inputs at `sm`, the IDE's
 /// `glass_input(..).web_input_sm()`) beside "Send invite" and "Add without
 /// inviting" (`gap_2`), the refused address under them, then the form's
-/// own seat notice and fallback link.
+/// own fallback link.
 fn form(ink: &Ink, tints: &Tints) -> Value {
     let input = |id: &str, label: &str, placeholder: &str, style: Value, submit: bool| {
         let mut node = json!({"id": id, "component": "Input", "props": {"label": label, "name": id, "variant": "box", "size": "sm", "placeholder": placeholder, "value": path(&format!("/pane/form/{id}"))},
@@ -1353,14 +1310,13 @@ fn form(ink: &Ink, tints: &Tints) -> Value {
                     {"id": "form_buttons", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": ink.r(0.5), "flexShrink": 0}, "children": [send, add]},
                 ]},
             error,
-            seats_notice(ink, tints, "form_seats", path("/pane/form/outOfSeats")),
             link_row(ink, tints, "form_link", "/pane/form", "form", path("/pane/form/hasLink")),
         ]})
 }
 
 /// The pane's tree: the Members band over the roster; for an owner the
 /// invite section (`gap_3`, `pt_3`): its band, the form, the link path's
-/// notice and link, "Generate invite link", the pending invites under their
+/// link, "Generate invite link", the pending invites under their
 /// band. No team = its empty state alone.
 fn document(ink: &Ink, tints: &Tints) -> Value {
     let list = |id: &str, template: &str, data: &str, row: Value| json!({"id": id, "component": "List", "props": {"gap": "none"},
@@ -1373,7 +1329,6 @@ fn document(ink: &Ink, tints: &Tints) -> Value {
         "children": [
             ink.band("invite_band", "Invite members", None),
             form(ink, tints),
-            seats_notice(ink, tints, "seats", path("/pane/outOfSeats")),
             link_row(ink, tints, "link", "/pane", "pane", path("/pane/hasLink")),
             {"id": "generate_row", "component": "Box", "style": {"display": "flex", "flexDirection": "row"}, "children": [generate]},
             pending,

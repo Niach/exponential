@@ -7032,6 +7032,8 @@ private fun ExpandedSteerComposer(
         // The composer floats over the scrolling activity feed.
         opaque = true,
         modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
+        // #EXP-2253: dropped files stage like a pick.
+        onDrop = attach::drop,
         strip = {
             // #EXP-1715: the Assistant's picked teams (a subset only).
             menu.teams?.let {

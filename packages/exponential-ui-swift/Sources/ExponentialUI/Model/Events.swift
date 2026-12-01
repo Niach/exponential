@@ -993,6 +993,36 @@ extension SurfaceModel {
         return true
     }
 
+    /// #EXP-2253 (interactions-round1.json composerDrop): is Composer
+    /// `index` a drop target (it has `attachments`)?
+    public func composerTakesDrops(_ index: Int) -> Bool {
+        guard let n = node(index), n.component == "Composer", n.part == nil else { return false }
+        return n.props.flag("attachments")
+    }
+
+    /// A drag CARRYING FILES entered (`true`) or left (`false`) Composer
+    /// `index`: its root reports `dragover` meanwhile. No target = nothing.
+    public func composerDragover(_ index: Int, _ over: Bool) {
+        guard let n = node(index), composerTakesDrops(index) || !over else { return }
+        setInteraction(n.id) { $0.dragover = over }
+    }
+
+    /// A drop onto Composer `index` carrying `files` (drop order): `dragover`
+    /// clears, EVERY file (images and the rest) goes to the host's `onUpload`
+    /// (`name` = the Composer's id) and fires `attach` {files: [{name, size,
+    /// type}]}; the field inserts nothing. `true` = taken; `false` = no
+    /// target (no `attachments`) or no files (the field's own drop).
+    @discardableResult
+    public func composerDrop(_ index: Int, files: [SurfaceUploadFile]) -> Bool {
+        guard let n = node(index), n.component == "Composer" else { return false }
+        setInteraction(n.id) { $0.dragover = false }
+        guard composerTakesDrops(index), !files.isEmpty else { return false }
+        host.onUpload(SurfaceUploadEvent(surfaceId: id, componentId: n.id, name: n.id, files: files))
+        let meta: [JSONValue] = files.map { .object(["name": .string($0.name), "size": .number(Double($0.size)), "type": .string($0.type)]) }
+        fire(index, "attach", payload: .object(["files": .array(meta)]))
+        return true
+    }
+
     /// The UTTypes a FileUpload's `accept` allows (`image/*`, `.pdf`…; empty = any).
     public static func contentTypes(accept: String?) -> [UTType] {
         guard let accept, !accept.trimmingCharacters(in: .whitespaces).isEmpty else { return [.item] }

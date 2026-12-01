@@ -7987,7 +7987,7 @@
           "bindable": false,
           "responsive": false,
           "default": false,
-          "description": "Attach control; fires `attach` {files}."
+          "description": "Attach control and file drops; fire `attach` {files}."
         },
         {
           "name": "busy",

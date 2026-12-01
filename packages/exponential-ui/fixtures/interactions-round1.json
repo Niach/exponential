@@ -4826,6 +4826,177 @@
       }
     ]
   },
+  "composerDrop": {
+    "$comment": "#EXP-2253: files dragged onto a Composer with `attachments: true` (the host attaches files). While a drag CARRYING FILES hovers the card, its `root` part reports the `dragover` state (the theme paints it: FileUpload's dropzone look, the `ring` hairline over the `accent` fill); leaving or dropping clears it. A DROP fires `attach` {files: [{name, size, type}]} with EVERY dropped file in drop order (images AND other files: a drag is an explicit attach, unlike a paste, which takes only images) and hands them all to the host's `onUpload` (`name` = the Composer's id); the field inserts nothing (no path, no text). Classifying, capping and refusing (size, type, the four-per-kind cap) stay the host's (composer-attachments.json `toasts`). A Composer WITHOUT `attachments` is no drop target (no dragover, a drop is the platform's own); a drag without files (text) is the field's own. Natives: desktop = an OS file drop over the card (gpui ExternalPaths), iOS = a drop session onto the card (iPad, Stage Manager, split screen), Android = a drag from another app (DragAndDropTarget, the dropped URIs read under the drag's permissions). Each case: `files` hover the card (`dragover` = whether the root reports it while they do), then `leave` (true) or a drop; `events`, `uploads` and `draft` after it, `dragover` gone either way.",
+    "surface": {
+      "id": "c",
+      "component": "Composer",
+      "props": {
+        "placeholder": "Message",
+        "attachments": true,
+        "value": {
+          "@path": "/draft"
+        }
+      },
+      "on": {
+        "attach": {
+          "event": {
+            "name": "attach"
+          }
+        },
+        "change": {
+          "event": {
+            "name": "change"
+          }
+        }
+      }
+    },
+    "cases": [
+      {
+        "name": "a drop fires attach with every file, in drop order",
+        "props": {},
+        "data": {
+          "draft": "hi"
+        },
+        "files": [
+          {
+            "name": "shot.png",
+            "size": 3,
+            "type": "image/png"
+          },
+          {
+            "name": "spec.pdf",
+            "size": 7,
+            "type": "application/pdf"
+          },
+          {
+            "name": "photo.jpg",
+            "size": 5,
+            "type": "image/jpeg"
+          }
+        ],
+        "leave": false,
+        "dragover": true,
+        "events": [
+          {
+            "name": "attach",
+            "context": {
+              "files": [
+                {
+                  "name": "shot.png",
+                  "size": 3,
+                  "type": "image/png"
+                },
+                {
+                  "name": "spec.pdf",
+                  "size": 7,
+                  "type": "application/pdf"
+                },
+                {
+                  "name": "photo.jpg",
+                  "size": 5,
+                  "type": "image/jpeg"
+                }
+              ]
+            }
+          }
+        ],
+        "uploads": [
+          "shot.png",
+          "spec.pdf",
+          "photo.jpg"
+        ],
+        "draft": "hi"
+      },
+      {
+        "name": "one file that is no image still attaches",
+        "props": {},
+        "data": {
+          "draft": ""
+        },
+        "files": [
+          {
+            "name": "clip.mov",
+            "size": 9,
+            "type": "video/quicktime"
+          }
+        ],
+        "leave": false,
+        "dragover": true,
+        "events": [
+          {
+            "name": "attach",
+            "context": {
+              "files": [
+                {
+                  "name": "clip.mov",
+                  "size": 9,
+                  "type": "video/quicktime"
+                }
+              ]
+            }
+          }
+        ],
+        "uploads": [
+          "clip.mov"
+        ],
+        "draft": ""
+      },
+      {
+        "name": "leaving without a drop fires nothing",
+        "props": {},
+        "data": {
+          "draft": "hi"
+        },
+        "files": [
+          {
+            "name": "shot.png",
+            "size": 3,
+            "type": "image/png"
+          }
+        ],
+        "leave": true,
+        "dragover": true,
+        "events": [],
+        "uploads": [],
+        "draft": "hi"
+      },
+      {
+        "name": "a Composer without attachments is no drop target",
+        "props": {
+          "attachments": false
+        },
+        "data": {
+          "draft": "hi"
+        },
+        "files": [
+          {
+            "name": "shot.png",
+            "size": 3,
+            "type": "image/png"
+          }
+        ],
+        "leave": false,
+        "dragover": false,
+        "events": [],
+        "uploads": [],
+        "draft": "hi"
+      },
+      {
+        "name": "a drag without files is the field's own",
+        "props": {},
+        "data": {
+          "draft": "hi"
+        },
+        "files": [],
+        "leave": false,
+        "dragover": false,
+        "events": [],
+        "uploads": [],
+        "draft": "hi"
+      }
+    ]
+  },
   "pickerPick": {
     "surfaces": {
       "icon": {

@@ -1926,6 +1926,10 @@ impl Render for WysiwygDescription {
         v_flex()
             .w_full()
             .flex_1()
+            // #EXP-2253: the composers' drop look while files hover the
+            // editor (its own `ExternalFilesDropped` takes the drop).
+            .rounded(px(theme::tokens::radius::MD))
+            .drag_over::<gpui::ExternalPaths>(|style, paths, _, _| crate::composer::file_drop_look(style, paths))
             .track_focus(&self.focus_handle)
             .capture_key_down(cx.listener(Self::on_key_down_capture))
             .capture_action(cx.listener(Self::on_editor_newline))

@@ -368,6 +368,8 @@ struct IssueDetailBottomBar: View {
                 Task { await submit() }
             }
         }
+        // #EXP-2253: files dropped on the card attach like a Files pick.
+        .composerFileDrop { urls in await ingestFiles(urls) }
     }
 
     // MARK: - Expand / collapse

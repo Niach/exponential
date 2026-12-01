@@ -17,4 +17,4 @@ Hozd a saját ügynökeidet. A Claude Code, a Codex vagy a pi helyben fut a csat
 
 Ügyfélszolgálat ugyanabban a munkatérben. A felhasználóid jegyei a feladataid mellé érkeznek, a válaszok e-mailben mennek ki, és az egész csapat látja a beszélgetést.
 
-Ingyenes legfeljebb háromfős csapatoknak a felhős verzióban, egyetlen csomag, ha növekedtek. Az Exponential nyílt forráskódú, Apache-2.0 licenc alatt, így a self-hosting bármekkora cégnél ingyenes.
+Ingyenes a felhős verzióban, csapatonként 500 MB tárhellyel. Az Exponential nyílt forráskódú, Apache-2.0 licenc alatt, így a self-hosting bármekkora cégnél ingyenes.

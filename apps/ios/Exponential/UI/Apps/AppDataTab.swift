@@ -388,7 +388,7 @@ struct AppDataRowMenuSheet: View {
 /// `formInput`. SAVE turns the inputs into data with `formData` (create
 /// omits the nulls, edit keeps them) and calls `apps.records.upsert`. A
 /// BAD_REQUEST (the schema's issues) = the server's message INLINE under
-/// the form; anything else (the plan limit included) = the toast.
+/// the form; anything else = the toast.
 /// VAPP-188: `author` (owners only, nil = none) = the FIRST field, the same
 /// select control (required, no None) over the members by name, defaulting
 /// to `formAuthor(...).defaultAuthor`; Save sends `author` only when
@@ -754,7 +754,7 @@ struct AppRecordFormSheet: View {
                     via: "editor", accountId: account, api: api, toaster: toaster
                 )
             } catch {
-                if error.trpcErrorCode == "BAD_REQUEST", !error.isPlanLimitError {
+                if error.trpcErrorCode == "BAD_REQUEST" {
                     self.error = error.trpcUserMessage
                 } else {
                     toaster.error(

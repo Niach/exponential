@@ -6,9 +6,7 @@ import javax.inject.Singleton
 import kotlinx.serialization.Serializable
 
 // Invite links: mint (EXP-725), preview and accept. Creating one is owner-only
-// server-side and the app only OFFERS it while the team has free seats — at
-// the cap the control is removed entirely, so a store build never renders the
-// seat-cap billing copy (EXP-216).
+// server-side.
 
 @Serializable
 data class AcceptInviteInput(val token: String)

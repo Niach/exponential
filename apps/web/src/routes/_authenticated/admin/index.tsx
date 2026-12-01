@@ -71,16 +71,15 @@ function AdminOverview() {
           hint={`${totals.boards} boards`}
         />
         <StatCard label="Storage" value={formatStorageMb(totals.storageMb)} />
-        <StatCard
-          label="Active subscriptions"
-          value={String(totals.activeSubscriptions)}
-          hint={`${totals.seats} paid seats`}
-        />
-        <StatCard
-          label="Est. MRR"
-          value={`€${totals.estimatedMrr}`}
-          hint="yearly plans normalized to /mo"
-        />
+        {/* #EXP-2251: nothing is sold; paid-era Creem subscriptions still
+            running show until every one is cancelled. */}
+        {(totals.activeSubscriptions ?? 0) > 0 && (
+          <StatCard
+            label="Legacy subscriptions"
+            value={String(totals.activeSubscriptions)}
+            hint="paid-era, still running in Creem"
+          />
+        )}
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">

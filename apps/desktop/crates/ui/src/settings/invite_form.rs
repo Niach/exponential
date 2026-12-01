@@ -22,19 +22,9 @@ use gpui::{App, Window};
 /// description under `Couldn't email the invite`.
 const EMAIL_FALLBACK_MESSAGE: &str = "Copy the link below and share it instead.";
 
-/// EXP-771: the seat cap is not "some plan limit" — it is the web's
-/// `UpgradeDialog` on the invite controls, rendered inline here (the desktop
-/// never shows pricing, §4.9). Title + body byte-identical to the web.
 /// feedback-states.json's invalid-email input case: the field's line when
 /// the server refused the address without a sentence of its own.
 pub(super) const INVALID_EMAIL: &str = "Enter a full email address";
-
-pub(super) const OUT_OF_SEATS_TITLE: &str = "Out of seats";
-pub(super) const OUT_OF_SEATS_MESSAGE: &str =
-    "Everyone on your plan's seats is already in this team. Add seats to \
-     invite more teammates.";
-/// The desktop's one billing hand-off under the notice (§4.9).
-pub(super) const OUT_OF_SEATS_NOTE: &str = "Add seats on the web.";
 
 /// The placeholder member a "Resend invite" is bound to (web `resendTarget`).
 #[derive(Clone, Debug)]
@@ -55,8 +45,6 @@ pub(super) enum InviteOutcome {
     Delivered(String),
     /// The invite exists but its mail did not go out: the link to share.
     Undelivered(String),
-    /// The seat cap refused it — the web's "Out of seats" notice.
-    OutOfSeats,
     /// The address the server refused: the line under the field
     /// (feedback-states.json's invalid-email case).
     Refused(String),
@@ -67,7 +55,7 @@ pub(super) enum InviteOutcome {
 /// Reads a send's `result` and raises its toasts: "Invite sent to …"
 /// (EXP-1031: landing in the window that outlives a resend dialog closing on
 /// it), the failed-delivery toast pointing at the link (FEED-79), the
-/// failed-action toast for anything but a seat cap or a refused address.
+/// failed-action toast for anything but a refused address.
 pub(super) fn invite_outcome(result: Result<api::teams::InviteCreateOutput, api::ApiError>, base: &str, email: &str, window: &mut Window, cx: &mut App) -> InviteOutcome {
     match result {
         Ok(out) => {
@@ -89,7 +77,6 @@ pub(super) fn invite_outcome(result: Result<api::teams::InviteCreateOutput, api:
                 InviteOutcome::Undelivered(url)
             }
         }
-        Err(err) if super::is_plan_limit(&err) => InviteOutcome::OutOfSeats,
         Err(api::ApiError::Http { status: 400, message }) => {
             InviteOutcome::Refused(crate::action_error::description_of(&message).unwrap_or_else(|| INVALID_EMAIL.to_string()))
         }

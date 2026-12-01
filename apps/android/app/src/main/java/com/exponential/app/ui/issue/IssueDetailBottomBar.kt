@@ -544,6 +544,8 @@ private fun ExpandedCommentComposer(
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         // The composer floats over the issue's own scrolling content.
         opaque = true,
+        // #EXP-2253: dropped files queue like a pick (comment attachments).
+        onDrop = { uris -> uris.forEach(onAddAttachment) },
         leading = leading,
         strip = {
             PendingAttachmentStrip(

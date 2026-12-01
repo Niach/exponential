@@ -25,7 +25,7 @@ object SettingsNavGroups {
     data class Group(val id: String, val label: String, val platforms: List<String>? = null, val items: List<String>)
 
     val GROUPS: List<Group> = listOf(
-        Group("team", "Team", items = listOf("general", "members", "issues", "repositories", "prompts", "widget", "storage", "billing", "import")),
+        Group("team", "Team", items = listOf("general", "members", "issues", "repositories", "prompts", "widget", "storage", "import")),
         Group("boards", "Boards", items = listOf(BOARDS, NEW_BOARD, "all-boards")),
         Group("agents", "Agents", items = listOf(AGENTS, NEW_AGENT, "mcp", "skills")),
         Group("apps", "Apps", items = listOf(APPS, NEW_APP)),
@@ -51,7 +51,6 @@ object SettingsNavGroups {
     )
 
     val ROW_PLATFORMS: Map<String, List<String>> = mapOf(
-        "billing" to listOf("web"),
         "devices" to listOf("ios", "android", "web-mobile"),
     )
 

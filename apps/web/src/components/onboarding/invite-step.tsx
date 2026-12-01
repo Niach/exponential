@@ -1,9 +1,7 @@
-import { useEffect, useState } from "react"
-import { Sparkles } from "lucide-react"
+import { useState } from "react"
 import { conceptIcon, Button, Input } from "@exp/ui"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { trpc } from "@/lib/trpc-client"
-import { isPlanLimitError } from "@/lib/plan-limit-error"
 import { ONBOARDING_COPY } from "@/components/onboarding/onboarding-copy"
 import { StepCard, stepAdvanceLabel } from "@/components/onboarding/step-card"
 
@@ -16,12 +14,9 @@ const CheckIcon = conceptIcon(`ui-check`)
 // the first board, or skip. LINK-ONLY on every client (email invites stay in
 // team settings), so the four steps read the same everywhere.
 //
-// Capacity comes from `teams.inviteCapacity` (members + PENDING invites vs
-// seats; null = unlimited): at zero the button is disabled and, web only, the
-// plan nudge explains why — the phones REMOVE the control instead (App Store
-// 3.1.1). Nothing here reads the `team-invites` Electric shape: the team was
-// created seconds ago, so every shape identity just rotated and the old
-// long-poll lags; tRPC is the truth for this screen.
+// Nothing here reads the `team-invites` Electric shape: the team was created
+// seconds ago, so every shape identity just rotated and the old long-poll
+// lags; tRPC is the truth for this screen.
 export function InviteStep({
   teamId,
   onNext,
@@ -32,48 +27,20 @@ export function InviteStep({
   const [inviteUrl, setInviteUrl] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [remaining, setRemaining] = useState<number | null | undefined>(
-    undefined
-  )
-  const [limitError, setLimitError] = useState<string | null>(null)
-
-  const refreshCapacity = async () => {
-    try {
-      const { remaining } = await trpc.teams.inviteCapacity.query({ teamId })
-      setRemaining(remaining)
-    } catch {
-      // The server still gates the mint; an unknown capacity keeps the
-      // button usable rather than hiding it on a transient failure.
-      setRemaining(null)
-    }
-  }
-
-  useEffect(() => {
-    void refreshCapacity()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [teamId])
 
   const handleGenerate = async () => {
     setGenerating(true)
-    setLimitError(null)
     try {
       const { token } = await trpc.teamInvites.create.mutate(
         { teamId },
-        // The plan-limit case renders inline, anything else is this site's
-        // own toast: the global mutation-error toast would double it.
+        // A failure is this site's own toast: the global mutation-error
+        // toast would double it.
         SKIP_ERROR_TOAST
       )
       setInviteUrl(`${window.location.origin}/invite/${token}`)
       setCopied(false)
-      void refreshCapacity()
     } catch (err) {
-      if (isPlanLimitError(err)) {
-        // Web keeps its billing copy (the server's "Your plan allows…").
-        setLimitError(err instanceof Error ? err.message : `Plan limit reached`)
-        setRemaining(0)
-      } else {
-        failedAction(`create`, `the invite`, err)
-      }
+      failedAction(`create`, `the invite`, err)
     } finally {
       setGenerating(false)
     }
@@ -85,8 +52,6 @@ export function InviteStep({
     setCopied(true)
     window.setTimeout(() => setCopied(false), 2_000)
   }
-
-  const atCapacity = remaining === 0
 
   return (
     <StepCard
@@ -125,19 +90,11 @@ export function InviteStep({
           variant="outline"
           onClick={() => void handleGenerate()}
           pending={generating}
-          disabled={atCapacity}
           data-testid="invite-generate"
         >
           <LinkIcon className="mr-2 h-4 w-4" />
           {ONBOARDING_COPY.invite.generate}
         </Button>
-
-        {limitError && (
-          <div className="flex items-start gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
-            <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-            <span className="min-w-0 flex-1">{limitError}</span>
-          </div>
-        )}
 
         <div className="flex justify-end">
           <Button

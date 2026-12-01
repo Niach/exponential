@@ -1,7 +1,6 @@
 import fixture from "@exp/domain-contract/fixtures/prompts.json"
 import { MEMBER_SPACE_COPY } from "@exp/domain-contract/member-space"
 import type { PromptAction, PromptActionRole } from "@exp/ui"
-import { PLAN_LIMITS } from "@/lib/plan-limits"
 
 // EXP-1215: the wording of every confirm/choice prompt, locked ×3 (iOS
 // ExpUI GlassAlert, Android GlassAlert) against the ONE contract fixture
@@ -350,8 +349,6 @@ export const memberSpacePickPrompt = (device: string, owner: string) =>
     MEMBER_SPACE_COPY.pickConfirm
   )
 
-const FREE = PLAN_LIMITS.free
-
 export const WEB_PROMPTS = {
   updateDevice: (name: string) =>
     primaryConfirm(
@@ -390,15 +387,6 @@ export const WEB_PROMPTS = {
       `delete`,
       `Delete`
     ),
-  /** `date` null = the period end is unknown. */
-  cancelSubscription: (plan: string, date: string | null): PromptCopy => ({
-    title: `Cancel the subscription?`,
-    body: `The team keeps ${plan} until ${date ?? `the end of the paid period`}, then drops to Free: ${FREE.seats} seats, ${FREE.storageMb} MB, ${FREE.widgetConfigs} widget. You can resume before then.`,
-    actions: [
-      { id: `keep`, label: `Keep subscription`, role: `cancel`, autoFocus: true },
-      { id: `cancel-subscription`, label: `Cancel subscription`, role: `destructive` },
-    ],
-  }),
   removeMcpServer: (name: string) =>
     destructiveConfirm(
       `Remove "${name}"?`,
@@ -429,8 +417,8 @@ export const WEB_PROMPTS = {
     ),
   adminCompTier: (name: string, tier: string) =>
     primaryConfirm(
-      `Give "${name}" the ${tier} tier for free?`,
-      `A paid subscription of a higher tier still wins.`,
+      `Give "${name}" the ${tier} tier?`,
+      `Its storage, app records and widget submissions are no longer limited.`,
       `comp`,
       `Give`
     ),

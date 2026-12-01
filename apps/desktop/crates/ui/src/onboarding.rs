@@ -13,7 +13,7 @@
 //!    [`CreateBoardDialogView`] (repo picker + inline GitHub App connect ride
 //!    along untouched).
 //! 3. **Invite** — mint one invite link for the team ([`InviteLinkPanel`]);
-//!    skippable, and REMOVED entirely when the plan has no seat left.
+//!    skippable.
 //! 4. **Devices** — "Set up this device" (EXP-1196): the shared
 //!    [`crate::settings::doctor_section::DoctorPanel`], THIS device's
 //!    readiness block, alone; the footer (Skip for now, or a filled Continue

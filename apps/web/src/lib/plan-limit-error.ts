@@ -1,10 +1,11 @@
 import { TRPCClientError } from "@trpc/client"
 
-// Single source of truth for how plan-limit errors travel from server to
-// client: every limit throw in lib/billing.ts uses tRPC code
-// `PRECONDITION_FAILED` and a message starting with this prefix. Clients use
-// isPlanLimitError() to distinguish "you hit a plan cap → show an upgrade
-// nudge" from other precondition failures (e.g. "GitHub App not installed").
+// Single source of truth for how limit errors travel from server to client:
+// every limit throw in lib/billing.ts (storage full, the owned-teams cap, app
+// records) uses tRPC code `PRECONDITION_FAILED` and a message starting with
+// this prefix; older native builds match it. Clients use isPlanLimitError()
+// to tell a limit from other precondition failures (e.g. "GitHub App not
+// installed"). Nothing is sold since #EXP-2251: never an upgrade nudge.
 export const PLAN_LIMIT_MESSAGE_PREFIX = `Your plan allows`
 
 export function isPlanLimitError(err: unknown): boolean {

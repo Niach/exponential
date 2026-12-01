@@ -164,7 +164,7 @@ function errorText(result: ToolResult): string {
   return typeof first?.text === `string` ? first.text : ``
 }
 
-/** The page a failed call's person fixes it on, or null. Billing is the
+/** The page a failed call's person fixes it on, or null. Storage is the
  *  team's (`teamId` = the call's team, else the member's personal one). */
 export async function urlPurposeOf(
   result: ToolResult,
@@ -173,10 +173,10 @@ export async function urlPurposeOf(
 ): Promise<{ purpose: UrlPurpose; target: string } | null> {
   if (!result.isError) return null
   const text = errorText(result)
-  if (text.includes(PLAN_LIMIT_MESSAGE_PREFIX) && process.env.CLOUD_INSTANCE === `true`) {
+  if (text.includes(PLAN_LIMIT_MESSAGE_PREFIX) && text.includes(`of storage`) && process.env.CLOUD_INSTANCE === `true`) {
     const id = teamId ?? (await getPersonalTeamId(userId))
     const [team] = id ? await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, id)).limit(1) : []
-    return team ? { purpose: `billing_checkout`, target: `/t/${team.slug}/settings/billing` } : null
+    return team ? { purpose: `storage_full`, target: `/t/${team.slug}/settings/storage` } : null
   }
   const install = GITHUB_APP_FAILURE.test(text) ? githubAppInstallUrl() : null
   if (install) return { purpose: `github_app`, target: install }

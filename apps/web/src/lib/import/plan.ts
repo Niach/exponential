@@ -66,8 +66,6 @@ export interface TeamState {
   statuses: TeamStateStatus[]
   labels: TeamStateLabel[]
   members: TeamStateMember[]
-  // Free seats (members + pending invites against the plan); null = no cap.
-  seatsLeft: number | null
   // Cloud storage limit; null = unlimited.
   storage: { limitBytes: number | null; usedBytes: number }
   // Bundle issue keys the entity map already holds (a resume / re-run).
@@ -550,12 +548,6 @@ export function evaluatePlan(
   }
   const members = placeholderEmails.size
   const invites = plannedInviteEmails(plan, state.members).length
-  if (state.seatsLeft !== null && invites > state.seatsLeft) {
-    const missing = invites - state.seatsLeft
-    blockers.push(
-      `Inviting ${invites} ${invites === 1 ? `person` : `people`} needs ${missing} more ${missing === 1 ? `seat` : `seats`}. Add seats or skip some people.`
-    )
-  }
 
   // --- issues -------------------------------------------------------------
   let issues = 0

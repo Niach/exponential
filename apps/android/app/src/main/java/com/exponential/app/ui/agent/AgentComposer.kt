@@ -104,6 +104,8 @@ internal fun AgentComposer(
     modifier: Modifier = Modifier,
     /** #EXP-1715: the Assistant's Teams pick (its chips lead the strip). */
     teams: TeamsPickBinding? = null,
+    /** #EXP-2253: files dropped on the card (staged like a pick); null = no drop target. */
+    onDrop: ((List<android.net.Uri>) -> Unit)? = null,
 ) {
     // Each newly picked image inserts its own `[Image #k]` marker at the
     // caret, so the writer can say "crop [Image #2]" without typing the
@@ -114,6 +116,7 @@ internal fun AgentComposer(
     com.exponential.app.ui.agent.ComposerImageMarkers(pendingImages, value, onValueRewrite)
     GlassComposer(
         modifier = modifier.testTag("agent-composer"),
+        onDrop = onDrop,
         // EXP-1038: the subject chips are NOT in the card any more — they head
         // the page beside the contract verb ([AgentComposerHeadline], mounted
         // by the page above this card). NEW-2: prompts carry no typed pick

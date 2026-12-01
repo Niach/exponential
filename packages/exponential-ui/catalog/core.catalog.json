@@ -6635,7 +6635,7 @@
         "attachments": {
           "type": "boolean",
           "default": false,
-          "description": "Attach control; fires `attach` {files}."
+          "description": "Attach control and file drops; fire `attach` {files}."
         },
         "busy": {
           "type": "boolean",

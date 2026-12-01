@@ -60,6 +60,49 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
 
 /// An earlier head entry, kept so the mirror's history reads in place.
 #[allow(dead_code)]
+const PREVIOUS_408: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-free-for-everyone",
+    date: "2026-12-01",
+    title: "Exponential is free, with 500 MB per team",
+    summary: "There is no paid plan any more: every team on the cloud gets unlimited members and widgets, 25,000 app records and 500 MB of storage.",
+    body: r#"- **No seats**: invite as many people as you like. The Team plan and its seat billing are gone.
+- **500 MB per team**: attachments, session results, hosted repositories and CI logs share it. Settings → Storage shows the use and lets owners delete files.
+- **Over 500 MB**: nothing is deleted. Everything stays readable; new uploads wait until the team is under its budget again.
+- **More storage**: coming soon.
+- **Self-hosted**: unchanged, free and without limits."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_407: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-drop-files-into-composers",
+    date: "2026-12-01",
+    title: "Drop files into any composer",
+    summary: "Drag files from your computer onto the Assistant, a chat or a comment box: the box lights up while you hover and the files attach like a pick.",
+    body: r#"- **Everywhere you attach**: the Assistant home, a new chat, every chat and an issue's comment box take dropped files, on the web, the desktop app, iPad and Android.
+- **You see where they land**: while files hover a composer its border and fill light up; dropped images get their [Image #N] placeholder like a pasted one.
+- **Same rules as the picker**: several files at once, the same size and count limits, the same messages when a file is refused.
+- **No lost page**: on the web a file dropped beside the composer no longer opens in the tab."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_406: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-desktop-cli-0-14-191-android",
+    date: "2026-12-01",
+    title: "A sandbox for shared devices, faster tab switches, and a calmer CI page",
+    summary: "Desktop and CLI 0.14.191, Android 0.14.164 and iOS 0.14.150 (after App Store review): a sandbox for shared team devices, tab switches without waits, a calmer CI page, and code view on big repositories.",
+    body: r##"- **A sandbox for shared team devices**: sessions that teammates start on a shared machine run in a sandbox.
+- **Tab switches without waits** on web and desktop; on Android the Assistant tab keeps its chat.
+- **A calmer CI page**: Overview, Needs you and Running now, and a CI badge that means something.
+- **Code view on big repositories**: every branch, slash-named branches open, the ref picker searches, and Go to file focuses its field.
+- **Issue chips** in chat show their preview on hover again.
+- **Apps**: an app's calls default to its own team, and app components draw on every platform.
+- **Long sessions**: a capped transcript trims its oldest lines instead of freezing."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
 const PREVIOUS_405: ChangelogEntry = ChangelogEntry {
     id: "2026-12-01-device-page-account-limits",
     date: "2026-12-01",

@@ -1,18 +1,12 @@
-/* The plans (from apps/marketing/src/lib/plans.ts, which mirrors
-   apps/web/src/lib/billing.ts PLAN_LIMITS and the in-app comparison;
-   keep the three in sync when prices or limits change). */
+/* The two ways to run Exponential, both free: the cloud (limits mirror
+   apps/web/src/lib/billing.ts PLAN_LIMITS) and self-hosted. */
 import { LINKS } from "./links.ts"
 
 export interface Plan {
-  id: `free` | `team` | `selfhost`
+  id: `cloud` | `selfhost`
   name: string
   amount: string
-  /** Set only for self-serve cloud tiers: drives the schema.org offers. */
-  priceNumber?: number
-  priceDescription?: string
   cadence: string
-  /** The monthly-billed price next to the yearly headline price. */
-  monthly?: string
   highlight?: boolean
   features: string[]
   /** A technical limitation, drawn with a warning glyph. */
@@ -20,36 +14,24 @@ export interface Plan {
   cta: { label: string; href: string }
 }
 
-export const EVERY_PLAN_INCLUDES = `Every plan includes unlimited boards, repos and coding sessions, all native apps, real-time sync, and email & remote steer.`
+export const EVERY_PLAN_INCLUDES = `Both include unlimited boards, repos and coding sessions, all native apps, real-time sync, and email & remote steer.`
 
 export const PLANS: Plan[] = [
   {
-    id: `free`,
-    name: `Free`,
-    amount: `€0`,
-    priceNumber: 0,
-    cadence: `forever`,
-    features: [`3 seats`, `250 MB attachment storage`, `1 feedback widget`, `Mobile push notifications`],
-    cta: { label: `Sign up free`, href: LINKS.app.login },
-  },
-  {
-    id: `team`,
-    name: `Team`,
-    amount: `€12`,
-    priceNumber: 12,
-    priceDescription: `Per seat, per month, billed yearly. €15 billed monthly.`,
-    cadence: `/seat/mo, yearly`,
-    monthly: `€15 monthly`,
+    id: `cloud`,
+    name: `Cloud`,
+    amount: `Free`,
+    cadence: `hosted by us`,
     highlight: true,
-    features: [`Everything in Free`, `10 GB attachment storage`, `Unlimited feedback widgets`, `Priority support`],
-    cta: { label: `Start with Team`, href: LINKS.app.login },
+    features: [`Unlimited members`, `500 MB storage per team`, `Unlimited feedback widgets`, `25,000 app records per team`, `Mobile push notifications`],
+    cta: { label: `Sign up free`, href: LINKS.app.login },
   },
   {
     id: `selfhost`,
     name: `Self-hosted`,
     amount: `Free`,
     cadence: `your hardware`,
-    features: [`Unlimited users`, `No plan limits`, `Unlimited storage`, `One docker compose`, `Open source (Apache-2.0)`],
+    features: [`Unlimited members`, `No limits`, `Unlimited storage`, `One docker compose`, `Open source (Apache-2.0)`],
     caveat: `No mobile push`,
     cta: { label: `Self-host`, href: `/docs/get-started/self-host/` },
   },

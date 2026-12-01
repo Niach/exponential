@@ -88,7 +88,7 @@ shots/           committed screenshots of every view on every platform
 
 ### Use it
 
-- **Cloud:** [app.exponential.at](https://app.exponential.at/?ref=github), free for up to three people.
+- **Cloud:** [app.exponential.at](https://app.exponential.at/?ref=github), free, with 500 MB of storage per team.
 - **Desktop app:** [exponential.at/download](https://exponential.at/download/?ref=github) (macOS, Windows, Linux AppImage).
 - **A server as an agent machine:** `curl -fsSL https://exponential.at/install.sh | sh` installs the CLI daemon (Linux x86_64/arm64, macOS Apple Silicon).
 - **Phones:** [App Store](https://apps.apple.com/app/exponential-vibecode-together/id6788189402) · [Google Play](https://play.google.com/store/apps/details?id=at.exponential).
@@ -122,7 +122,7 @@ curl -fsSL https://raw.githubusercontent.com/Niach/exponential/master/selfhost/.
 docker compose up -d
 ```
 
-The app is on `http://localhost`; migrations run on boot. No seat caps or licence gate. A GitHub App is only needed for GitHub repositories. Domains, optional subsystems, upgrades and backups: [`INSTALL.md`](./INSTALL.md). Mobile push is the one cloud-only feature (the store apps use the first-party Firebase project). Devices connect with the same desktop app or `install.sh` plus `EXP_INSTANCE=https://your.host`.
+The app is on `http://localhost`; migrations run on boot. No limits or licence gate. A GitHub App is only needed for GitHub repositories. Domains, optional subsystems, upgrades and backups: [`INSTALL.md`](./INSTALL.md). Mobile push is the one cloud-only feature (the store apps use the first-party Firebase project). Devices connect with the same desktop app or `install.sh` plus `EXP_INSTANCE=https://your.host`.
 
 ## Status
 

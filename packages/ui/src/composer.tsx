@@ -44,6 +44,67 @@ interface ComposerProps extends React.ComponentProps<`div`> {
    *  the field's row, so the card starts as one line and grows upward with
    *  the input. */
   flat?: boolean
+  /** #EXP-2253 (composer-attachments.json DROP STATE): files dropped on the
+   *  card, in drop order. Set = the card is a drop target: while a drag
+   *  carrying files hovers it, it paints the drop state (the `ring` hairline
+   *  over the `accent` fill, genUI Composer `dragover`); text drags stay the
+   *  field's own. */
+  onFiles?: (files: File[]) => void
+}
+
+const dragHasFiles = (event: React.DragEvent) =>
+  Array.from(event.dataTransfer?.types ?? []).includes(`Files`)
+
+/** #EXP-2253: the card's drop target. The depth counter keeps the state
+ *  while the drag crosses the card's own children (each fires enter/leave). */
+function useFileDrop(
+  onFiles: ((files: File[]) => void) | undefined,
+  handlers: Pick<React.ComponentProps<`div`>, `onDragEnter` | `onDragOver` | `onDragLeave` | `onDrop`>
+) {
+  const [over, setOver] = React.useState(false)
+  const depth = React.useRef(0)
+  if (!onFiles) return { over: false, props: handlers }
+  const take = (event: React.DragEvent) => {
+    if (!dragHasFiles(event)) return false
+    event.preventDefault()
+    event.dataTransfer.dropEffect = `copy`
+    return true
+  }
+  return {
+    over,
+    props: {
+      onDragEnter: (event: React.DragEvent<HTMLDivElement>) => {
+        handlers.onDragEnter?.(event)
+        if (!take(event)) return
+        depth.current += 1
+        setOver(true)
+      },
+      onDragOver: (event: React.DragEvent<HTMLDivElement>) => {
+        handlers.onDragOver?.(event)
+        if (take(event) && !over) setOver(true)
+      },
+      onDragLeave: (event: React.DragEvent<HTMLDivElement>) => {
+        handlers.onDragLeave?.(event)
+        if (!over) return
+        depth.current = Math.max(0, depth.current - 1)
+        const next = event.relatedTarget
+        // Safari reports no relatedTarget: then the depth alone decides.
+        if (depth.current === 0 || (next instanceof Node && !event.currentTarget.contains(next))) {
+          depth.current = 0
+          setOver(false)
+        }
+      },
+      onDrop: (event: React.DragEvent<HTMLDivElement>) => {
+        handlers.onDrop?.(event)
+        depth.current = 0
+        setOver(false)
+        const files = Array.from(event.dataTransfer?.files ?? [])
+        if (files.length === 0) return
+        event.preventDefault()
+        onFiles(files)
+      },
+    },
+  }
 }
 
 function Composer({
@@ -54,18 +115,30 @@ function Composer({
   submit,
   inline = false,
   flat = false,
+  onFiles,
   className,
   children,
+  onDragEnter,
+  onDragOver,
+  onDragLeave,
+  onDrop,
   ...props
 }: ComposerProps) {
+  const drop = useFileDrop(onFiles, { onDragEnter, onDragOver, onDragLeave, onDrop })
   return (
     <div
       data-slot="composer"
       // N-12: ONE gray ×4: the card composite under the card hairline,
       // floating or not (`opaque` keeps its API; the look is one).
       data-opaque={opaque || undefined}
-      className={cn(`flex flex-col rounded-xl border border-glass-stroke-card bg-glass-card-opaque`, className)}
+      data-dragover={drop.over || undefined}
+      className={cn(
+        `flex flex-col rounded-xl border border-glass-stroke-card bg-glass-card-opaque transition-colors`,
+        `data-[dragover]:border-ring data-[dragover]:bg-accent`,
+        className
+      )}
       {...props}
+      {...drop.props}
     >
       {leading && (
         <div className="flex flex-wrap items-center gap-1 px-1.5 pt-1.5">

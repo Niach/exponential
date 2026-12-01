@@ -14,11 +14,11 @@
 //! uploader (widget-filed screenshots have none) fall back to a dash,
 //! exactly like the web table.
 //!
-//! The plan usage meter mirrors the web section's `UsageBar` off
-//! `billing.teamPlan`, fetched alongside the list (and re-fetched with it
-//! after every mutation). It is DISPLAY-only — no upgrade/purchase
-//! affordances (billing UI stays web-only, §4.9) — and best-effort: a failed
-//! billing probe (self-hosted quirks) just drops the bar, the
+//! The storage meter (`x / 500 MB` on the cloud, plus any extra GB an
+//! admin granted; "Need more storage? Coming soon." under it) mirrors the web section's
+//! `UsageBar` off `billing.teamPlan`, fetched alongside the list (and
+//! re-fetched with it after every mutation). It is best-effort: a failed
+//! usage query (self-hosted quirks) just drops the bar, the
 //! table never blocks on it, and the self-hosted `unlimited` plan renders no
 //! bar at all (web parity: `plan !== 'unlimited'`).
 
@@ -35,6 +35,9 @@ use sync::Store;
 use api::attachments::{AttachmentsListForTeamOutput, TeamAttachmentRow};
 use api::billing::TeamPlanOut;
 
+/// #EXP-2251: the line under the meter (web `usage-bar.tsx` `STORAGE_MORE_SOON`).
+pub const STORAGE_MORE_SOON: &str = "Need more storage? Coming soon.";
+
 use crate::icons::ExpIcon;
 use crate::attachment_markdown_preview::{open_markdown_preview, MarkdownPreviewTarget};
 use crate::issue_files::{format_bytes, icon_for_content_type, is_markdown_attachment};
@@ -46,7 +49,7 @@ use super::doc::{and, empty_state, failed_state, hex, mount, not, path, skeleton
 
 struct Loaded {
     list: Result<AttachmentsListForTeamOutput, String>,
-    /// `None` = the billing probe failed or hasn't landed (best-effort —
+    /// `None` = the usage query failed or hasn't landed (best-effort —
     /// the usage bar just stays away; web parity: the table renders either
     /// way).
     plan: Option<TeamPlanOut>,
@@ -175,7 +178,7 @@ impl StoragePane {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    // Billing first and best-effort (`.ok()`): the usage bar
+                    // Usage first and best-effort (`.ok()`): the usage bar
                     // is decoration, the list carries its own error state.
                     let plan = api::billing::billing_team_plan(&trpc, &team_id)
                         .map_err(|err| {
@@ -388,10 +391,10 @@ impl StoragePane {
             Load::Ready(Loaded { list: Err(_), .. }) => out["failed"] = json!(true),
             Load::Ready(Loaded { list: Ok(list), plan }) => {
                 out["ready"] = json!(true);
-                // Web `UsageBar`: shown for every billed plan (`plan !==
+                // Web `UsageBar`: shown on the cloud (`plan !==
                 // 'unlimited'`); a null storage limit reads "… / unlimited"
                 // with no track. Self-hosted (`unlimited`) and a failed
-                // billing probe render no meter at all — the totalBytes
+                // usage query render no meter at all — the totalBytes
                 // summary below always carries the usage.
                 if let Some(plan) = plan.as_ref().filter(|plan| plan.plan != "unlimited") {
                     let current = super::format_storage(plan.usage.storage_mb);
@@ -528,9 +531,11 @@ fn document(ink: &Ink, track: &str, list_hover: &str) -> Value {
     let meter = json!({"id": "meter", "component": "Box", "visible": path("/pane/hasMeter"), "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(0.25)},
         "children": [
             {"id": "meter_head", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "justifyContent": "space-between"},
-                "children": [ink.text("meter_label", json!("Attachment storage"), SM, &ink.foreground), ink.text("meter_amount", path("/pane/meter/amount"), XS, &ink.muted)]},
+                "children": [ink.text("meter_label", json!("Storage used"), SM, &ink.foreground), ink.text("meter_amount", path("/pane/meter/amount"), XS, &ink.muted)]},
             {"id": "meter_track", "component": "Box", "visible": path("/pane/meter/track"), "style": {"height": 6, "width": "100%", "borderRadius": 9999, "backgroundColor": track},
                 "children": [{"id": "meter_fill", "component": "Box", "style": {"height": "100%", "width": path("/pane/meter/width"), "borderRadius": 9999, "backgroundColor": ink.primary}}]},
+            // #EXP-2251: paid storage comes later (web `STORAGE_MORE_SOON`).
+            ink.text("meter_more", json!(STORAGE_MORE_SOON), XS, &ink.muted),
         ]});
     let mut summary = ink.text("summary", path("/pane/summary"), SM, &ink.muted);
     summary["visible"] = path("/pane/ready");

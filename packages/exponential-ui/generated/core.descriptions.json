@@ -2856,7 +2856,7 @@
           "description": "Submit button's a11y label."
         },
         "attachments": {
-          "description": "Attach control; fires `attach` {files}."
+          "description": "Attach control and file drops; fire `attach` {files}."
         },
         "busy": {
           "description": "Turns submit into a stop while a reply streams."
