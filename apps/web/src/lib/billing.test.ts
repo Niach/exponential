@@ -44,16 +44,6 @@ function flattenSqlChunks(node: unknown): unknown[] {
   return chunks.flatMap(flattenSqlChunks)
 }
 
-/** The raw SQL text of already-flattened chunks (columns render empty). */
-function sqlText(chunks: unknown[]): string {
-  return chunks
-    .map((chunk) => {
-      const value = (chunk as { value?: unknown }).value
-      return Array.isArray(value) ? value.join(``) : ``
-    })
-    .join(` `)
-}
-
 vi.mock(`@/db/connection`, () => ({
   db: { select: () => chain() },
 }))

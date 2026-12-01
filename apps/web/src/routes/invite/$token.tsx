@@ -137,7 +137,7 @@ function InviteAcceptPage() {
     }
     if (autoAccepted.current || readPendingInvite() !== token) return
     autoAccepted.current = true
-    // Consumed on the attempt: a failed accept (seat limit, ...) shows its
+    // Consumed on the attempt: a failed accept (an expired link, ...) shows its
     // error here once and never bounces onboarding back to this page.
     clearPendingInviteFor(token)
     void handleAccept()

@@ -38,11 +38,6 @@ const permissionsFor = (role: `owner` | `member`): TeamPermissions => {
     canDeleteBoard: isOwner,
     canManageMembers: isOwner,
     canManageWidgets: isOwner,
-    plan: null,
-    billingPlan: null,
-    canAddMoreMembers: true,
-    canAddMoreBoards: true,
-    canAddMoreStorage: true,
   }
 }
 
@@ -111,7 +106,7 @@ describe(`SETTINGS_NAV follows settings-nav.json nav (S-3)`, () => {
       ])
     )
     expect(entries).toEqual({
-      team: [`general`, `members`, `issues`, `repositories`, `prompts`, `widget`, `storage`, `billing`, `import`],
+      team: [`general`, `members`, `issues`, `repositories`, `prompts`, `widget`, `storage`, `import`],
       boards: [`@boards`, `@new-board`, `all-boards`],
       agents: [`@agents`, `@new-agent`, `mcp`, `skills`],
       apps: [`@apps`, `@new-app`],
@@ -151,7 +146,7 @@ describe(`SETTINGS_NAV follows settings-nav.json nav (S-3)`, () => {
 
   it(`keeps the owner-only pages and New entries from members`, () => {
     const team: SettingsNavContext = { isCloud: true }
-    for (const id of [`general`, `widget`, `storage`, `import`, `billing`]) {
+    for (const id of [`general`, `widget`, `storage`, `import`]) {
       const item = items.find((entry) => entry.id === id)!
       expect(item.visible(permissionsFor(`owner`), team), id).toBe(true)
       expect(item.visible(permissionsFor(`member`), team), id).toBe(false)

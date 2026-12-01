@@ -1,11 +1,8 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { Button, FEEDBACK_WORDS, FieldError, Input, conceptIcon, toast } from "@exp/ui"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { trpcErrorCode, trpcErrorMessage } from "@/lib/trpc-error"
-import { isPlanLimitError } from "@/lib/plan-limit-error"
-import { getRuntimeConfig } from "@/lib/runtime-config"
-import { UpgradeDialog } from "@/components/upgrade-dialog"
 
 // EXP-630: THE invite-by-email form — Members settings, the Linear import's
 // member mapping and the "Resend invite" dialog all render this one
@@ -18,7 +15,7 @@ import { UpgradeDialog } from "@/components/upgrade-dialog"
 //
 // FEED-108: `allowAddWithoutInvite` adds the OUTLINE "Add without inviting"
 // beside "Send invite" (Members settings only): the same placeholder member,
-// but no mail goes out and no seat is spent — what the Linear import does for
+// but no mail goes out — what the Linear import does for
 // the people it finds. The row reads "Not invited" until Send invite.
 const UiMailIcon = conceptIcon(`ui-mail`)
 const UiInviteIcon = conceptIcon(`ui-invite`)
@@ -66,20 +63,6 @@ export function InviteMemberForm({
   // Invalid input (the address the server refused) stays under the field.
   const [emailError, setEmailError] = useState<string | null>(null)
   const [inviteUrl, setInviteUrl] = useState<string | null>(null)
-  const [upgradeOpen, setUpgradeOpen] = useState(false)
-  const [productIds, setProductIds] = useState<{
-    team: string | null
-    teamYearly: string | null
-  }>({ team: null, teamYearly: null })
-
-  useEffect(() => {
-    void getRuntimeConfig().then((config) => {
-      setProductIds({
-        team: config.creemTeamProductId,
-        teamYearly: config.creemTeamYearlyProductId,
-      })
-    })
-  }, [])
 
   // The server persists the address on the invite and mails the link itself.
   // Delivery is best-effort — when no transport is configured (or the send
@@ -98,9 +81,8 @@ export function InviteMemberForm({
             name: name.trim() || undefined,
             placeholderUserId,
           },
-          // The plan-limit (PRECONDITION_FAILED) case opens the upgrade
-          // dialog, a refused address stays under its field, the rest toasts
-          // here; the global mutation-error toast would be redundant noise.
+          // A refused address stays under its field, the rest toasts here;
+          // the global mutation-error toast would be redundant noise.
           SKIP_ERROR_TOAST
         )
       if (emailDelivered) {
@@ -124,9 +106,7 @@ export function InviteMemberForm({
         emailDelivered,
       })
     } catch (err) {
-      if (isPlanLimitError(err)) {
-        setUpgradeOpen(true)
-      } else if (trpcErrorCode(err) === `BAD_REQUEST`) {
+      if (trpcErrorCode(err) === `BAD_REQUEST`) {
         setEmailError(trpcErrorMessage(err, INVALID_EMAIL))
       } else {
         failedAction(`send`, `the invite`, err)
@@ -195,61 +175,49 @@ export function InviteMemberForm({
   )
 
   return (
-    <>
-      <div className="space-y-2">
-        <div
-          className={
-            layout === `stack`
-              ? `flex flex-col gap-2`
-              : `flex flex-col gap-2 sm:flex-row sm:items-center`
-          }
-        >
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Name"
-            autoComplete="off"
-            aria-label="Invite name"
-            autoFocus={autoFocus === `name`}
-            className={layout === `stack` ? undefined : `sm:w-44`}
-          />
-          <Input
-            type="email"
-            value={email}
-            onChange={(e) => {
-              setEmail(e.target.value)
-              setEmailError(null)
-            }}
-            placeholder="teammate@example.com"
-            aria-label="Invite email address"
-            aria-invalid={emailError ? true : undefined}
-            autoFocus={autoFocus === `email`}
-            onKeyDown={(e) => {
-              if (e.key === `Enter` && !busy) void handleSend()
-            }}
-          />
-          {/* Stack: the buttons trail on their own line (a dialog column is
-              too narrow for the fields and two buttons abreast). */}
-          {layout === `stack` ? (
-            <div className="flex justify-end gap-2">{buttons}</div>
-          ) : (
-            buttons
-          )}
-        </div>
-        <FieldError>{emailError}</FieldError>
-        {inviteUrl && <InviteLinkRow url={inviteUrl} />}
+    <div className="space-y-2">
+      <div
+        className={
+          layout === `stack`
+            ? `flex flex-col gap-2`
+            : `flex flex-col gap-2 sm:flex-row sm:items-center`
+        }
+      >
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Name"
+          autoComplete="off"
+          aria-label="Invite name"
+          autoFocus={autoFocus === `name`}
+          className={layout === `stack` ? undefined : `sm:w-44`}
+        />
+        <Input
+          type="email"
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value)
+            setEmailError(null)
+          }}
+          placeholder="teammate@example.com"
+          aria-label="Invite email address"
+          aria-invalid={emailError ? true : undefined}
+          autoFocus={autoFocus === `email`}
+          onKeyDown={(e) => {
+            if (e.key === `Enter` && !busy) void handleSend()
+          }}
+        />
+        {/* Stack: the buttons trail on their own line (a dialog column is
+            too narrow for the fields and two buttons abreast). */}
+        {layout === `stack` ? (
+          <div className="flex justify-end gap-2">{buttons}</div>
+        ) : (
+          buttons
+        )}
       </div>
-
-      <UpgradeDialog
-        open={upgradeOpen}
-        onOpenChange={setUpgradeOpen}
-        title="Out of seats"
-        description="Everyone on your plan's seats is already in this team. Add seats to invite more teammates."
-        teamProductId={productIds.team}
-        teamYearlyProductId={productIds.teamYearly}
-        teamId={teamId}
-      />
-    </>
+      <FieldError>{emailError}</FieldError>
+      {inviteUrl && <InviteLinkRow url={inviteUrl} />}
+    </div>
   )
 }
 

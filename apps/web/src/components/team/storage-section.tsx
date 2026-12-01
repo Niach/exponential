@@ -18,7 +18,7 @@ import {
 import { AttachmentMarkdownPreviewDialog } from "@/components/attachment-markdown-preview"
 import { buildAttachmentPosterUrl } from "@/lib/storage/issue-attachments"
 import { formatDuration } from "@/lib/storage/video-metadata"
-import { formatStorage, UsageBar } from "@/components/team/billing-section"
+import { formatStorage, UsageBar } from "@/components/team/usage-bar"
 import {
   ImagePreviewDialog,
   Pill,
@@ -48,7 +48,7 @@ function formatDate(value: Date | string) {
 }
 
 /**
- * EXP-297 team file manager (web-only, like billing): what the team's
+ * EXP-297 team file manager (web-only): what the team's
  * attachments cost, which images no markdown references any more, per-file
  * delete, and the bulk sweep of unreferenced images.
  */
@@ -181,9 +181,11 @@ export function TeamStorageSection({
           }
         />
         <div className="space-y-3">
+          {/* The cloud's 1 GB per team (attachments + CI logs + hosted
+              repos); an unlimited team (self-hosted, comp) shows no meter. */}
           {billingPlan && billingPlan.plan !== `unlimited` && (
             <UsageBar
-              label="Attachment storage"
+              label="Storage used"
               current={billingPlan.usage.storageMb}
               max={billingPlan.limits.storageMb}
               formatValue={formatStorage}

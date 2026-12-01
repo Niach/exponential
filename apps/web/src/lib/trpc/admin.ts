@@ -828,7 +828,6 @@ export const adminRouter = router({
         teams: membershipRows.map((m) => {
           const { plan, compApplied } = effectivePlanForAdmin(
             cloud,
-            subByWs.get(m.teamId) ?? null,
             m.compTier
           )
           return {

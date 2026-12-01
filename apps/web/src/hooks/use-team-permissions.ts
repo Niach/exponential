@@ -2,8 +2,6 @@ import { useMemo } from "react"
 import { useSession } from "@/hooks/use-session"
 import { isAdminUser } from "@/lib/auth/app-user"
 import { useTeamUsers } from "@/hooks/use-team-data"
-import { useBillingPlan, type BillingPlan } from "@/hooks/use-billing"
-import type { PlanTier } from "@/lib/billing"
 import type { Issue, Team } from "@/db/schema"
 
 export interface TeamPermissions {
@@ -29,11 +27,6 @@ export interface TeamPermissions {
   canDeleteBoard: boolean
   canManageMembers: boolean
   canManageWidgets: boolean
-  plan: PlanTier | null
-  billingPlan: BillingPlan | null
-  canAddMoreMembers: boolean
-  canAddMoreBoards: boolean
-  canAddMoreStorage: boolean
 }
 
 export function useTeamPermissions(
@@ -41,7 +34,6 @@ export function useTeamPermissions(
 ): TeamPermissions {
   const { data: session } = useSession()
   const { members } = useTeamUsers(team?.id)
-  const billingPlan = useBillingPlan(team?.id)
 
   const currentUserId = session?.user?.id
   const isAuthed = Boolean(currentUserId)
@@ -67,17 +59,6 @@ export function useTeamPermissions(
     const canManageMembers = isOwner
     const canManageWidgets = isOwner
 
-    // Seats replaced the old member cap (per-seat model, §3.2); a non-agent
-    // member can be added while usage is below the purchased seat count.
-    const canAddMoreMembers = billingPlan
-      ? billingPlan.usage.members < billingPlan.limits.seats
-      : true
-    // Boards are unlimited on every tier now — no cap to hit.
-    const canAddMoreBoards = true
-    const canAddMoreStorage = billingPlan
-      ? billingPlan.limits.storageMb === Infinity ||
-        billingPlan.usage.storageMb < billingPlan.limits.storageMb
-      : true
     return {
       isAuthed,
       isMember,
@@ -90,11 +71,6 @@ export function useTeamPermissions(
       canDeleteBoard,
       canManageMembers,
       canManageWidgets,
-      plan: billingPlan?.plan ?? null,
-      billingPlan,
-      canAddMoreMembers,
-      canAddMoreBoards,
-      canAddMoreStorage,
     }
-  }, [currentUserId, isAdmin, isAuthed, members, billingPlan])
+  }, [currentUserId, isAdmin, isAuthed, members])
 }

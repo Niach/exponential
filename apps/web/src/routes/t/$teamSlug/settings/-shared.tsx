@@ -38,7 +38,6 @@ export type SettingsSectionPath =
   | `/t/$teamSlug/settings/issues`
   | `/t/$teamSlug/settings/labels`
   | `/t/$teamSlug/settings/statuses`
-  | `/t/$teamSlug/settings/billing`
   | `/t/$teamSlug/settings/storage`
   | `/t/$teamSlug/settings/import`
   | `/t/$teamSlug/settings/repositories`
@@ -73,8 +72,7 @@ export function flattenSettingsNav(items: SettingsNavItem[]): SettingsNavItem[] 
 }
 
 /** S-3: the web's viewer for settings-nav.json `visible` (General, Widget,
- *  Storage, Import, All boards = owners; Plan & Billing = owners on a
- *  cloud instance; the rest every member). */
+ *  Storage, Import, All boards = owners; the rest every member). */
 function fixtureVisible(id: string): SettingsNavItem[`visible`] {
   return (permissions, context) =>
     settingsNavItemVisible(id, `web`, { isOwner: permissions.isOwner, isCloud: context.isCloud })
@@ -142,13 +140,7 @@ const SETTINGS_PAGES: Record<string, Omit<SettingsNavItem, `visible` | `children
     to: `/t/$teamSlug/settings/storage`,
     icon: conceptIcon(`settings-storage`),
   },
-  billing: {
-    id: `billing`,
-    label: `Plan & Billing`,
-    to: `/t/$teamSlug/settings/billing`,
-    icon: conceptIcon(`settings-billing`),
-  },
-  // EXP-630: the tracker-import wizard, web-only like Billing.
+  // EXP-630: the tracker-import wizard, web-only.
   import: {
     id: `import`,
     label: `Import`,

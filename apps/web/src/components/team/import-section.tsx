@@ -10,8 +10,6 @@ import {
   useTeamUsers,
 } from "@/hooks/use-team-data"
 import { useTeamStatuses } from "@/hooks/use-team-statuses"
-import { UpgradeDialog } from "@/components/upgrade-dialog"
-import { getRuntimeConfig } from "@/lib/runtime-config"
 import {
   BOARD_PREFIX_PATTERN,
   IMPORT_TERMINAL_STATUSES,
@@ -23,7 +21,6 @@ import {
   type StatusPlan,
   type UserPlan,
 } from "@/lib/import/bundle"
-import { plannedInviteEmails } from "@/lib/import/plan"
 import {
   groupPreviewStatuses,
   visibleBoardKeys,
@@ -62,31 +59,8 @@ const POLL_MS = 1_500
 
 // EXP-1076: the three ways a source person reaches the roster. `skip` is
 // gone — an unmatched person becomes a PLACEHOLDER member (seated now, no
-// mail, no seat) so their issues and comments carry their own name.
+// mail) so their issues and comments carry their own name.
 type MemberChoice = `member` | `placeholder` | `invite`
-
-// The Members step's seat count on the cloud: free seats minus the invites
-// planned so far; below zero it names what is missing and offers seats.
-function SeatCapsule({ left, onAddSeats }: { left: number; onAddSeats: () => void }) {
-  if (left >= 0) {
-    return (
-      <Pill className="text-muted-foreground">
-        {left} {left === 1 ? `seat` : `seats`} left
-      </Pill>
-    )
-  }
-  const missing = -left
-  return (
-    <span className="flex items-center gap-2">
-      <Pill className="text-destructive">
-        Needs {missing} more {missing === 1 ? `seat` : `seats`}
-      </Pill>
-      <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={onAddSeats}>
-        Add seats
-      </Button>
-    </span>
-  )
-}
 
 const PHASE_LABELS: Record<string, string> = {
   discovering: `Reading the workspace`,
@@ -158,7 +132,7 @@ function WarningList({ warnings }: { warnings: readonly string[] }) {
 }
 
 /**
- * EXP-630 tracker-import wizard (web-only, owner-only, like Billing). One
+ * EXP-630 tracker-import wizard (web-only, owner-only). One
  * component whose step is the job's status: Connect → (previewing) →
  * Map + Dry run (`draft`) → Run (`ready`/`running`) → a terminal card. Reads
  * the team's boards/statuses/labels/members from the live collections and
@@ -489,33 +463,6 @@ function MapStep({
   const [dryRun, setDryRun] = useState<DryRunResult | null>(null)
   const [checking, setChecking] = useState(false)
   const [starting, setStarting] = useState(false)
-  // Free seats on the cloud (members + pending invites against the plan);
-  // null = no cap; undefined = not loaded yet. The Members step counts its
-  // planned invites against it.
-  const [seatsLeft, setSeatsLeft] = useState<number | null | undefined>(undefined)
-  const [upgradeOpen, setUpgradeOpen] = useState(false)
-  const [productIds, setProductIds] = useState<{ team: string | null; teamYearly: string | null }>({
-    team: null,
-    teamYearly: null,
-  })
-  useEffect(() => {
-    let cancelled = false
-    void trpc.teams.inviteCapacity
-      .query({ teamId: team.id })
-      .then(({ remaining }) => {
-        if (!cancelled) setSeatsLeft(remaining)
-      })
-      .catch(() => {
-        if (!cancelled) setSeatsLeft(null)
-      })
-    void getRuntimeConfig().then((config) => {
-      if (cancelled) return
-      setProductIds({ team: config.creemTeamProductId, teamYearly: config.creemTeamYearlyProductId })
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [team.id])
   const checkedPlanRef = useRef<string | null>(null)
 
   const boards = useTeamBoards(team.id)
@@ -527,10 +474,6 @@ function MapStep({
     if (!plan && job.plan) setPlan(job.plan)
   }, [job.plan, plan])
 
-  const teamMembersForPlan = useMemo(
-    () => users.map((row) => ({ userId: row.id, email: row.email, name: row.name })),
-    [users]
-  )
   // The source team behind a preview key — the hint of a status several teams
   // share names them all (EXP-1076).
   const teamNameByKey = useMemo(
@@ -939,17 +882,7 @@ function MapStep({
       </section>
 
       <section>
-        <GlassSectionHeader
-          label="Members"
-          trailing={
-            seatsLeft !== undefined && seatsLeft !== null ? (
-              <SeatCapsule
-                left={seatsLeft - plannedInviteEmails(plan, teamMembersForPlan).length}
-                onAddSeats={() => setUpgradeOpen(true)}
-              />
-            ) : undefined
-          }
-        />
+        <GlassSectionHeader label="Members" />
         <div className={SETTINGS_LIST_CLASS}>
           {visibleUsers.map((user) => (
             <MemberRow
@@ -965,15 +898,6 @@ function MapStep({
         <p className="mt-2 px-3 text-xs text-muted-foreground">
           Placeholders join the roster now; invite them later from Members.
         </p>
-        <UpgradeDialog
-          open={upgradeOpen}
-          onOpenChange={setUpgradeOpen}
-          title="Out of seats"
-          description="Add seats to invite everyone in this import."
-          teamProductId={productIds.team}
-          teamYearlyProductId={productIds.teamYearly}
-          teamId={team.id}
-        />
       </section>
 
       <section className="space-y-3">
@@ -1032,8 +956,8 @@ function MapStep({
 
 /**
  * ONE source person, mapped. EXP-1076: the default for anyone the roster does
- * not already know is a PLACEHOLDER — seated with their own name, no mail, no
- * seat — and nobody is ever silently attributed to the importer: picking
+ * not already know is a PLACEHOLDER — seated with their own name, no mail —
+ * and nobody is ever silently attributed to the importer: picking
  * "Member" without an address match leaves the roster Select unanswered and
  * writes nothing until it is.
  */
