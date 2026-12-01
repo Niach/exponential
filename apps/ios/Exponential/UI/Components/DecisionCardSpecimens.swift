@@ -5,34 +5,56 @@ import SwiftUI
 /// #EXP-2293 `decision-card` / `decision-card-question` / `decision-card-folded`
 /// (capture only, decision-card.json): a phone chat whose waiting plan (or
 /// question) is THE decision card in THE Dock band over the composer, drawn
-/// by the real `DockView` + `DecisionCardView`; folded = THE folded DockCard.
+/// by the real `DockView` + `DecisionCardView`; folded = THE folded DockCard;
+/// paged = the plan on its first page (its picture).
 struct DecisionCardSpecimens: View {
-    static let kinds: Set<String> = ["decision-card", "decision-card-question", "decision-card-folded"]
+    static let kinds: Set<String> = [
+        "decision-card", "decision-card-question", "decision-card-folded", "decision-card-paged",
+    ]
 
     let kind: String
 
-    static let plan = ChatPlanRow(
-        id: "sg-decision-plan",
-        sessionId: "sg-root",
-        plan: [
-            "## Lazy-load the markdown editor",
-            "Deferred the shape subscribe and added a board snapshot cache: cold start is **740 ms** on the Pixel 6a.",
-            "",
-            "## The markdown editor",
-            "It loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point.",
-        ].joined(separator: "\n"),
-        questions: [
-            ChatPlanQuestion(id: "q1", prompt: "Lazy-load the markdown editor in this PR?", options: [
-                TreeQuestionOption(label: "Yes, in this PR"),
-                TreeQuestionOption(label: "Separate PR"),
-            ]),
-            ChatPlanQuestion(id: "q2", prompt: "Which devices before merge?", multi: true, custom: false, options: [
-                TreeQuestionOption(label: "Pixel 6a"),
-                TreeQuestionOption(label: "Galaxy A54"),
-                TreeQuestionOption(label: "iPhone 13"),
-            ]),
+    /// A PAGED card (#EXP-2294) read through THE card path
+    /// (`SessionChatRow.askCard`): the stored title + pages, page 1's picture
+    /// resolved through `pictures`; the legacy `plan` is never drawn.
+    static let plan: ChatPlanRow = {
+        let q1: [String: Any] = [
+            "id": "q1", "prompt": "Lazy-load the markdown editor in this PR?",
+            "options": [["label": "Yes, in this PR"], ["label": "Separate PR"]],
         ]
-    )
+        let q2: [String: Any] = [
+            "id": "q2", "prompt": "Which devices before merge?", "multi": true, "custom": false,
+            "options": [["label": "Pixel 6a"], ["label": "Galaxy A54"], ["label": "iPhone 13"]],
+        ]
+        let card = TreeMessageCard(object: [
+            "kind": "plan",
+            "title": "Lazy-load the markdown editor",
+            "plan": "## Where we are\n\nDeferred the shape subscribe.\n\n![editor](upload:editor)",
+            "pages": [
+                [
+                    "title": "Where we are",
+                    "text": "Deferred the shape subscribe and added a board snapshot cache: cold start is **740 ms** on the Pixel 6a.",
+                    "pictures": ["editor"],
+                ],
+                [
+                    "title": "The markdown editor",
+                    "text": "It loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point.",
+                ],
+                ["question": q1],
+                ["question": q2],
+            ],
+            "questions": [q1, q2],
+            "pictures": [["label": "editor", "attachmentId": "sg-1", "width": 1440, "height": 900]],
+        ])
+        let message = TreeMessage(
+            id: "sg-decision-plan", sessionId: "sg-root", authorKind: "agent", authorId: nil, body: "",
+            card: card, answeredAt: nil, consumedAt: nil, createdAt: "2027-01-15T07:36:00.000Z"
+        )
+        guard case let .plan(row) = SessionChatRow.askCard(message) else {
+            return ChatPlanRow(id: "sg-decision-plan", sessionId: "sg-root", plan: "")
+        }
+        return row
+    }()
 
     static let question = ChatQuestionRow(
         id: "sg-decision-question",
@@ -88,9 +110,9 @@ struct DecisionCardSpecimens: View {
         }
         .preferredColorScheme(.dark)
         .onAppear {
-            // The plan on its second page with the first answer picked.
+            // The plan on its third page with the first answer picked.
             let drafts = DecisionDrafts.shared
-            if case .plan = row, drafts.steps[Self.plan.id] == nil {
+            if case .plan = row, kind != "decision-card-paged", drafts.steps[Self.plan.id] == nil {
                 drafts.steps[Self.plan.id] = 2
                 drafts.draft(Self.plan.id).toggle("q1", label: "Yes, in this PR", multi: false, order: ["Yes, in this PR", "Separate PR"])
             }
