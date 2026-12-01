@@ -78,7 +78,7 @@ pub fn demo_sharing() -> Option<Value> {
     Some(match state.as_str() {
         "running" => json!({"state": "running", "accounts": accounts, "summary": "", "progress": 62, "label": "Uploading 3 of 5 files", "teamName": "", "error": ""}),
         "done" => json!({"state": "done", "accounts": accounts, "summary": "", "progress": 100, "label": "", "teamName": "Local", "error": ""}),
-        "failed" => json!({"state": "failed", "accounts": accounts, "summary": "", "progress": 0, "label": "", "teamName": "", "error": "Your plan allows up to 250 MB of attachment storage. Upgrade to upload more."}),
+        "failed" => json!({"state": "failed", "accounts": accounts, "summary": "", "progress": 0, "label": "", "teamName": "", "error": "Your plan allows up to 1 GB of storage. An owner deletes files in Settings → Storage."}),
         _ => json!({"state": "picking", "accounts": accounts, "summary": "12 issues, 31 comments, 4 sessions and 5 files (2.1 MB)", "progress": 0, "label": "", "teamName": "", "error": ""}),
     })
 }

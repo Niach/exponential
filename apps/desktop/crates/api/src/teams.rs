@@ -8,7 +8,6 @@
 //! - `teams.update({teamId, name?, iconUrl?, estimationType?, agentPrompt?, yoloMode?, mergeMode?})` → `{team, txId}` (EXP-707, EXP-1025, EXP-1105, EXP-1710)
 //! - `teams.getAgentPrompt({teamId})` → `{agentPrompt, agentPromptUpdatedAt, maxBytes}` (query, EXP-1025)
 //! - `teams.delete({teamId})` → `{ok, txId}`
-//! - `teams.inviteCapacity({teamId})` → `{remaining}` (query, EXP-725)
 //! - `teamMembers.updateRole({memberId, role})` → `{member}`
 //! - `teamMembers.remove({memberId})` → `{ok}` (also "Leave team")
 //! - `teamInvites.create({teamId, role, email?, name?, placeholderUserId?})` →
@@ -53,8 +52,8 @@ pub struct TeamTxOutput {
     pub tx_id: Option<i64>,
 }
 
-/// `teams.create` — mutation. Plan-cap failures surface as
-/// `ApiError::Http` (FORBIDDEN) → the §4.9 "Upgrade on the web" notification.
+/// `teams.create` — mutation. Failures (the owned-teams cap) surface as
+/// `ApiError::Http` with the server's sentence.
 pub fn teams_create(
     trpc: &TrpcClient,
     name: &str,
@@ -168,30 +167,6 @@ pub fn teams_delete(trpc: &TrpcClient, team_id: &str) -> Result<OkTxOutput, ApiE
     trpc.mutation("teams.delete", &Input { team_id })
 }
 
-/// `teams.inviteCapacity` — query (EXP-725, the onboarding invite step). How
-/// many MORE people the team may invite on its plan, PENDING invites already
-/// counted; `None` = unlimited (self-hosted, paid, comped). Any member may
-/// ask — the wizard uses it to REMOVE the invite control on a full free tier
-/// rather than let the mint fail.
-pub fn teams_invite_capacity(
-    trpc: &TrpcClient,
-    team_id: &str,
-) -> Result<Option<u32>, ApiError> {
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Input<'a> {
-        team_id: &'a str,
-    }
-    #[derive(Deserialize)]
-    struct Output {
-        /// An ABSENT key reads the same as an explicit `null`: unlimited.
-        #[serde(default)]
-        remaining: Option<u32>,
-    }
-    let out: Output = trpc.query_with_input("teams.inviteCapacity", &Input { team_id })?;
-    Ok(out.remaining)
-}
-
 // ---------------------------------------------------------------------------
 // teamMembers.* (Settings → Members)
 // ---------------------------------------------------------------------------
@@ -263,8 +238,8 @@ pub struct AddedPlaceholder {
 
 /// `teamMembers.addPlaceholder` — mutation (owner-only). FEED-108 "Add
 /// without inviting": puts the person on the roster as a PLACEHOLDER member
-/// (web `InviteMemberForm`'s outline button) — assignable at once, no mail, no
-/// seat; the row reads "Not invited" until Send invite. `name` empty/absent =
+/// (web `InviteMemberForm`'s outline button) — assignable at once, no mail;
+/// the row reads "Not invited" until Send invite. `name` empty/absent =
 /// the mailbox local part. A 400 carries the refusal (already a member, or an
 /// address that has an account and must be invited).
 pub fn team_members_add_placeholder(
@@ -359,7 +334,7 @@ pub struct InviteExtras<'a> {
     pub placeholder_user_id: Option<&'a str>,
 }
 
-/// `teamInvites.create` — mutation (owner-only; plan-cap gated). `email`
+/// `teamInvites.create` — mutation (owner-only). `email`
 /// is optional (EXP-188): when set, the server mails the invite link, puts the
 /// invitee on the roster as a placeholder member (EXP-630, see
 /// [`InviteExtras`]) and reports the outcome via `email_delivered`.
@@ -636,35 +611,6 @@ mod tests {
         .unwrap();
         let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(request.ends_with(r#"{"teamId":"w-1","role":"member","email":"jo@example.com"}"#));
-    }
-
-    /// EXP-725: the wizard's invite step asks BEFORE offering the control —
-    /// `null` (or a missing key) is unlimited, a number is what is left after
-    /// pending invites, and the call is a plain GET query.
-    #[test]
-    fn invite_capacity_decodes_unlimited_and_a_remainder() {
-        let (base, captured) =
-            one_shot_server(200, r#"{"result":{"data":{"remaining":null}}}"#);
-        assert_eq!(teams_invite_capacity(&client(&base), "w-1").unwrap(), None);
-        let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(
-            request.starts_with(
-                "GET /api/trpc/teams.inviteCapacity?input=%7B%22teamId%22%3A%22w-1%22%7D HTTP/1.1"
-            ),
-            "unexpected request line: {}",
-            request.lines().next().unwrap_or_default()
-        );
-
-        let (base, _captured) =
-            one_shot_server(200, r#"{"result":{"data":{"remaining":2}}}"#);
-        assert_eq!(
-            teams_invite_capacity(&client(&base), "w-1").unwrap(),
-            Some(2)
-        );
-
-        // A server that omits the key entirely still means unlimited.
-        let (base, _captured) = one_shot_server(200, r#"{"result":{"data":{}}}"#);
-        assert_eq!(teams_invite_capacity(&client(&base), "w-1").unwrap(), None);
     }
 
     #[test]

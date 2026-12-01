@@ -9,10 +9,6 @@ fn team(icon: bool, zone: Option<&str>) -> domain::rows::Team {
     .expect("a team")
 }
 
-fn team_plan(plan: &str) -> api::billing::TeamPlanOut {
-    serde_json::from_value(serde_json::json!({"plan": plan, "limits": {"seats": 10.0, "storageMb": 10240.0, "widgetConfigs": null}, "usage": {"members": 4.0, "storageMb": 2355.2, "widgetConfigs": 2.0}})).expect("a plan")
-}
-
 const TEAM_PROMPT: &str = "# Rules\n\n- Keep PRs small: one concern each.\n- Run `bun run typecheck` before you push.\n- Never touch `apps/web/src/db/out` by hand.\n";
 
 fn general_shot() -> GeneralShot {
@@ -23,7 +19,6 @@ fn general_shot() -> GeneralShot {
         name_draft: None,
         saving: false,
         prompt: PromptShot::Ready(TEAM_PROMPT.into(), None, false),
-        billing: Some(team_plan("team")),
     }
 }
 
@@ -45,7 +40,6 @@ fn settings_general_plain() {
         picture: None,
         name_draft: Some("Acme Labs".into()),
         prompt: PromptShot::Ready(TEAM_PROMPT.into(), Some("2020-01-01T00:00:00.000Z".into()), true),
-        billing: None,
         ..general_shot()
     };
     general("general-plain", shot);
@@ -54,7 +48,7 @@ fn settings_general_plain() {
 #[test]
 #[ignore]
 fn settings_general_edited() {
-    let shot = GeneralShot { prompt: PromptShot::Ready(String::new(), Some("2020-01-01T00:00:00.000Z".into()), false), billing: Some(team_plan("free")), ..general_shot() };
+    let shot = GeneralShot { prompt: PromptShot::Ready(String::new(), Some("2020-01-01T00:00:00.000Z".into()), false), ..general_shot() };
     general("general-edited", shot);
 }
 
@@ -67,14 +61,14 @@ fn settings_general_loading() {
 #[test]
 #[ignore]
 fn settings_general_failed() {
-    general("general-failed", GeneralShot { prompt: PromptShot::Failed, billing: Some(team_plan("unlimited")), ..general_shot() });
+    general("general-failed", GeneralShot { prompt: PromptShot::Failed, ..general_shot() });
 }
 
 #[test]
 #[ignore]
 fn settings_general_over_cap() {
     let text = "x".repeat(domain::contract::TEAM_AGENT_PROMPT_MAX_BYTES + 5);
-    general("general-over-cap", GeneralShot { prompt: PromptShot::Ready(text, None, false), billing: None, ..general_shot() });
+    general("general-over-cap", GeneralShot { prompt: PromptShot::Ready(text, None, false), ..general_shot() });
 }
 
 #[test]

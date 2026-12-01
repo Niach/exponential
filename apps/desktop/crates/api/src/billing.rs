@@ -1,13 +1,8 @@
-//! Typed `billing.teamPlan` tRPC helper (EXP-288 — the desktop's READ-ONLY
-//! plan/usage summary in Settings → General; checkout/portal/seat changes
-//! stay a browser hand-off to the web settings).
-//!
-//! Verified against `apps/web/src/lib/trpc/billing.ts` `teamPlan`:
-//! `{plan, limits{seats,storageMb,widgetConfigs}, usage{members,storageMb,
-//! widgetConfigs}, subscription|null}`. The responses are plain JSON (no
-//! superjson), so the web's `Infinity` limits serialize as `null` —
-//! modeled as `Option<f64>` (`None` = unlimited). `subscription` is
-//! deliberately not modeled (read-only surface).
+//! Typed `billing.teamPlan` tRPC helper: the team's usage query (the Storage
+//! pane's meter, the app page's records quota). Cloud = `free`, self-hosted =
+//! `unlimited`. Plain JSON (no superjson), so an `Infinity` limit serializes
+//! as `null` — modeled as `Option<f64>` (`None` = unlimited). The rest of the
+//! answer (seats, widgets, subscription) is not modeled.
 
 use serde::{Deserialize, Serialize};
 
@@ -19,11 +14,7 @@ use crate::trpc::TrpcClient;
 pub struct PlanLimits {
     /// `None` = unlimited (`Infinity` → JSON `null`).
     #[serde(default)]
-    pub seats: Option<f64>,
-    #[serde(default)]
     pub storage_mb: Option<f64>,
-    #[serde(default)]
-    pub widget_configs: Option<f64>,
     /// VAPP-122: the team's app records quota (`None` = unlimited).
     #[serde(default)]
     pub app_records: Option<f64>,
@@ -32,20 +23,15 @@ pub struct PlanLimits {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanUsage {
-    #[serde(default)]
-    pub members: f64,
     /// Fractional — the server rounds to 0.1 MB.
     #[serde(default)]
     pub storage_mb: f64,
-    #[serde(default)]
-    pub widget_configs: f64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TeamPlanOut {
-    /// `free` / `pro` / `business` / `unlimited` (self-hosted — the UI hides
-    /// the whole billing section then, like the web).
+    /// `free` (cloud) / `unlimited` (self-hosted: no storage meter).
     pub plan: String,
     pub limits: PlanLimits,
     pub usage: PlanUsage,
@@ -77,13 +63,12 @@ mod tests {
     fn team_plan_gets_input_and_decodes_null_limits() {
         let (base, captured) = one_shot_server(
             200,
-            r#"{"result":{"data":{"plan":"business","limits":{"seats":25,"storageMb":10240,"widgetConfigs":null},"usage":{"members":3,"storageMb":120.4,"widgetConfigs":1},"subscription":{"productId":"prod_x","seats":25,"periodEnd":null,"cancelAtPeriodEnd":false}}}}"#,
+            r#"{"result":{"data":{"plan":"free","limits":{"seats":null,"storageMb":1024,"widgetConfigs":null,"appRecords":25000},"usage":{"members":3,"storageMb":120.4,"widgetConfigs":1},"subscription":null}}}"#,
         );
         let out = billing_team_plan(&client(&base), "w-1").unwrap();
-        assert_eq!(out.plan, "business");
-        assert_eq!(out.limits.seats, Some(25.));
-        assert_eq!(out.limits.widget_configs, None, "Infinity → null → None");
-        assert_eq!(out.usage.members, 3.);
+        assert_eq!(out.plan, "free");
+        assert_eq!(out.limits.storage_mb, Some(1024.));
+        assert_eq!(out.limits.app_records, Some(25_000.));
         assert_eq!(out.usage.storage_mb, 120.4);
         let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(
@@ -101,6 +86,6 @@ mod tests {
         );
         let out = billing_team_plan(&client(&base), "w-1").unwrap();
         assert_eq!(out.plan, "unlimited");
-        assert_eq!(out.limits.seats, None);
+        assert_eq!(out.limits.storage_mb, None, "Infinity → null → None");
     }
 }

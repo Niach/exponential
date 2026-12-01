@@ -55,7 +55,7 @@ fn ready() -> GithubReposResult {
 }
 
 fn shot(load: Option<Option<GithubReposResult>>) -> AddRepoShot {
-    AddRepoShot { load, query: "", lookup: "", lookup_busy: false, lookup_error: None, plan_limited: None }
+    AddRepoShot { load, query: "", lookup: "", lookup_busy: false, lookup_error: None }
 }
 
 fn add_repo(name: &str, shot: AddRepoShot) {
@@ -192,12 +192,6 @@ fn settings_add_repo_lookup_busy() {
 #[ignore]
 fn settings_add_repo_lookup_error() {
     add_repo("lookup-error", AddRepoShot { lookup: "acme/private-repo", lookup_error: Some("The GitHub App isn't installed on acme."), ..shot(Some(Some(ready()))) });
-}
-
-#[test]
-#[ignore]
-fn settings_add_repo_plan_limit() {
-    add_repo("plan-limit", AddRepoShot { plan_limited: Some("Your plan allows 3 repositories."), ..shot(Some(Some(ready()))) });
 }
 
 /// #EXP-1616: Exponential picked, the form filled, the mirror on.
