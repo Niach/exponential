@@ -126,11 +126,14 @@ final class CiPageTests: XCTestCase {
         XCTAssertEqual(copy["filterLabels"] as? [String: String], c.filterLabels)
         XCTAssertEqual(copy["repositories"] as? [String: String], ["all": c.allRepositories])
         XCTAssertEqual(copy["sources"] as? [String: String], c.sources)
-        XCTAssertEqual(copy["columns"] as? [String: String], c.columns)
+        XCTAssertEqual(copy["kindFilters"] as? [String: String], c.kindFilters)
+        XCTAssertEqual(copy["kindWords"] as? [String: String], c.kindWords)
+        XCTAssertEqual(copy["needsYou"] as? String, c.needsYou)
+        XCTAssertEqual(copy["runningNow"] as? String, c.runningNow)
+        XCTAssertEqual(copy["queueRun"] as? String, c.queueRun)
         XCTAssertEqual(copy["pullRequest"] as? String, c.pullRequest)
         XCTAssertEqual(copy["triggers"] as? [String: String], c.triggers)
         XCTAssertEqual(copy["unknownRepository"] as? String, c.unknownRepository)
-        XCTAssertEqual(copy["inProgress"] as? String, c.inProgress)
         XCTAssertEqual(copy["today"] as? String, c.today)
         XCTAssertEqual(copy["yesterday"] as? String, c.yesterday)
         XCTAssertEqual(copy["months"] as? [String], c.months)
@@ -140,49 +143,46 @@ final class CiPageTests: XCTestCase {
         XCTAssertEqual(copy["runnerChip"] as? String, c.runnerChip)
         XCTAssertEqual(copy["waitingForRunner"] as? String, c.waitingForRunner)
         XCTAssertEqual(copy["kinds"] as? [String: String], c.kinds)
-        XCTAssertEqual(copy["prs"] as? [String: String], ["open": c.Prs.open, "branches": c.Prs.branches, "closed": c.Prs.closed])
-        XCTAssertEqual(Set(copy.keys).count, 25)
+        XCTAssertEqual(Set(copy.keys).count, 27)
         let q = c.Queue.self
         let queue = try XCTUnwrap(copy["queue"] as? [String: Any])
         let strings: [String: String] = [
-            "testing": q.testing, "base": q.base, "rerun": q.rerun, "split": q.split, "untested": q.untested,
-            "runningFor": q.runningFor, "left": q.left, "almostDone": q.almostDone, "batch": q.batch, "openRun": q.openRun,
+            "base": q.base, "rerun": q.rerun, "split": q.split, "untested": q.untested,
+            "runningFor": q.runningFor, "left": q.left, "almostDone": q.almostDone, "openRun": q.openRun,
             "upNext": q.upNext, "position": q.position, "mergeNow": q.mergeNow, "notReady": q.notReady, "sentBack": q.sentBack,
             "failedIn": q.failedIn, "conflictIn": q.conflictIn, "tries": q.tries, "landed": q.landed, "landedWith": q.landedWith,
             "mergedNow": q.mergedNow, "openLog": q.openLog, "resume": q.resume, "more": q.more, "into": q.into,
-            "whatHappened": q.whatHappened,
+            "whatHappened": q.whatHappened, "landedToday": q.landedToday, "typicalRun": q.typicalRun,
+            "quiet": q.quiet, "quietTitle": q.quietTitle,
         ]
         for (key, value) in strings { XCTAssertEqual(queue[key] as? String, value, key) }
         XCTAssertEqual(queue["menu"] as? [String: String], q.menu)
-        XCTAssertEqual(queue["stats"] as? [String: String], q.stats)
         XCTAssertEqual(queue["waits"] as? [String: String], q.waits)
         XCTAssertEqual(queue["holds"] as? [String: String], q.holds)
         XCTAssertEqual(queue["outcome"] as? [String: String], q.outcome)
-        XCTAssertEqual(Set(queue.keys).count, strings.count + 5)
+        XCTAssertEqual(Set(queue.keys).count, strings.count + 4)
         XCTAssertEqual(copy["runners"] as? [String: String], [
             "busy": c.Runners.busy, "queue": c.Runners.queue,
             "offlineSince": c.Runners.offlineSince, "noLabels": c.Runners.noLabels,
         ])
         XCTAssertEqual(copy["empty"] as? [String: String], [
-            "runs": c.Empty.runs, "filtered": c.Empty.filtered, "train": c.Empty.train,
-            "prs": c.Empty.prs, "releases": c.Empty.releases, "runners": c.Empty.runners,
+            "runs": c.Empty.runs, "filtered": c.Empty.filtered, "train": c.Empty.train, "runners": c.Empty.runners,
         ])
         let limits = try XCTUnwrap(f["limits"] as? [String: Any])
         XCTAssertEqual(limits["runs"] as? Int, CiPage.Limits.runs)
         XCTAssertEqual((limits["runnerOnlineMs"] as? NSNumber)?.doubleValue, CiPage.Limits.runnerOnlineMs)
-        XCTAssertEqual(limits["subjects"] as? Int, CiPage.Limits.subjects)
-        XCTAssertEqual(limits["subjectRuns"] as? Int, CiPage.Limits.subjectRuns)
         XCTAssertEqual(limits["history"] as? Int, CiPage.Limits.history)
         XCTAssertEqual((limits["historyHours"] as? NSNumber)?.doubleValue, CiPage.Limits.historyHours)
         XCTAssertEqual(limits["etaSamples"] as? Int, CiPage.Limits.etaSamples)
-        XCTAssertEqual(limits.count, 7)
+        XCTAssertEqual(limits.count, 5)
         let i = CiPage.TestIds.self
         XCTAssertEqual(f["testIds"] as? [String: String], [
             "page": i.page, "tabs": i.tabs, "filters": i.filters, "statusFilter": i.statusFilter,
-            "repoFilter": i.repoFilter, "sourceFilter": i.sourceFilter, "runs": i.runs, "runRow": i.runRow,
+            "repoFilter": i.repoFilter, "runs": i.runs, "runRow": i.runRow,
             "runners": i.runners, "runnerRow": i.runnerRow, "runnerChip": i.runnerChip, "queue": i.queue,
-            "queueRepo": i.queueRepo, "queueStats": i.queueStats, "queueNow": i.queueNow, "queueRow": i.queueRow,
-            "prs": i.prs, "prRow": i.prRow, "releases": i.releases,
+            "queueRepo": i.queueRepo, "queueNow": i.queueNow, "queueRow": i.queueRow,
+            "overview": i.overview, "needs": i.needs, "needsRow": i.needsRow, "running": i.running,
+            "liveRow": i.liveRow, "kindFilter": i.kindFilter, "queueQuiet": i.queueQuiet,
         ])
         let tones = try XCTUnwrap(f["statusTones"] as? [String: [String: String]])
         for status in [CiRun.Status.passed, .failed, .running, .queued, .cancelled] {
@@ -199,10 +199,6 @@ final class CiPageTests: XCTestCase {
         u.map { ["id": $0.id, "name": $0.name, "image": opt($0.image)] as [String: Any] } ?? NSNull()
     }
 
-    private static func pillJSON(_ p: CiPage.Pill?) -> Any {
-        p.map { ["text": $0.text, "tone": $0.tone] as [String: Any] } ?? NSNull()
-    }
-
     private static func rowJSON(_ r: CiPage.RunListRow) -> [String: Any] {
         [
             "id": r.id, "status": r.status.rawValue, "statusLabel": r.statusLabel, "glyph": r.glyph.rawValue, "tone": r.tone,
@@ -210,20 +206,21 @@ final class CiPageTests: XCTestCase {
             "repo": r.repo, "ref": r.ref, "sha": r.sha, "trigger": r.trigger, "source": r.source.rawValue,
             "sourceLabel": r.sourceLabel, "sourceIcon": r.sourceIcon, "duration": opt(r.duration), "at": r.at,
             "author": userJSON(r.author),
-            "subtitle": r.subtitle, "phoneSubtitle": r.phoneSubtitle, "phoneMeta": r.phoneMeta,
+            "kind": r.kind.rawValue, "identifier": opt(r.identifier),
+            "subtitle": r.subtitle, "phoneSubtitle": r.phoneSubtitle,
         ]
     }
 
     private static func groupsJSON(_ groups: [CiPage.RunGroup]) -> NSArray {
         groups.map { g -> [String: Any] in
-            ["id": g.id, "title": g.title, "count": g.count.map { $0 as Any } ?? NSNull(), "rows": g.rows.map(rowJSON)]
+            ["id": g.id, "title": g.title, "rows": g.rows.map(rowJSON)]
         } as NSArray
     }
 
     private static func queueRowJSON(_ r: CiPage.QueueRow) -> [String: Any] {
         [
             "id": r.id, "pullRequestId": r.pullRequestId, "identifier": r.identifier, "title": r.title,
-            "subtitle": opt(r.subtitle), "glyph": r.glyph, "tone": r.tone, "badge": pillJSON(r.badge), "at": opt(r.at),
+            "subtitle": r.subtitle, "glyph": r.glyph, "tone": r.tone, "at": opt(r.at),
             "action": opt(r.action?.rawValue), "runId": opt(r.runId), "jobId": opt(r.jobId), "url": opt(r.url), "menu": r.menu,
         ]
     }
@@ -232,10 +229,7 @@ final class CiPageTests: XCTestCase {
         repos.map { repo -> [String: Any] in
             [
                 "repositoryId": repo.repositoryId, "title": repo.title, "caption": repo.caption,
-                "stats": [
-                    "inQueue": repo.stats.inQueue, "landedToday": repo.stats.landedToday,
-                    "sentBackToday": repo.stats.sentBackToday, "typicalRun": opt(repo.stats.typicalRun),
-                ] as [String: Any],
+                "phoneCaption": repo.phoneCaption, "inQueue": repo.inQueue, "quiet": repo.quiet, "quietCaption": repo.quietCaption,
                 "testing": repo.testing.map { n -> [String: Any] in
                     [
                         "trainId": n.trainId, "title": n.title, "subtitle": n.subtitle, "status": n.status.rawValue,
@@ -252,18 +246,22 @@ final class CiPageTests: XCTestCase {
         } as NSArray
     }
 
-    private static func subjectsJSON(_ groups: [CiPage.SubjectGroup]) -> NSArray {
-        groups.map { g -> [String: Any] in
+    private static func needsJSON(_ rows: [CiPage.NeedsRow]) -> NSArray {
+        rows.map { r -> [String: Any] in
             [
-                "id": g.id.rawValue, "title": g.title, "count": g.count, "open": g.open,
-                "rows": g.rows.map { r -> [String: Any] in
-                    [
-                        "id": r.id, "pullRequestId": opt(r.pullRequestId), "identifier": opt(r.identifier), "title": r.title,
-                        "status": r.status.rawValue, "glyph": r.glyph.rawValue, "tone": r.tone, "subtitle": r.subtitle,
-                        "phoneSubtitle": r.phoneSubtitle, "meta": r.meta, "pill": pillJSON(r.pill), "runId": r.runId,
-                        "runs": r.runs.map(rowJSON),
-                    ]
-                },
+                "id": r.id, "pullRequestId": opt(r.pullRequestId), "runId": opt(r.runId), "title": r.title,
+                "subtitle": r.subtitle, "phoneSubtitle": r.phoneSubtitle, "glyph": r.glyph, "tone": r.tone,
+                "action": opt(r.action?.rawValue), "jobId": opt(r.jobId), "url": opt(r.url), "at": r.at,
+            ]
+        } as NSArray
+    }
+
+    private static func liveJSON(_ rows: [CiPage.LiveRow]) -> NSArray {
+        rows.map { r -> [String: Any] in
+            [
+                "id": r.id, "title": r.title, "subtitle": r.subtitle, "phoneSubtitle": r.phoneSubtitle,
+                "glyph": r.glyph.rawValue, "tone": r.tone, "meta": r.meta,
+                "progress": r.progress.map { $0 as Any } ?? NSNull(), "runId": opt(r.runId),
             ]
         } as NSArray
     }
@@ -271,22 +269,24 @@ final class CiPageTests: XCTestCase {
     func testRunGroups() throws {
         let input = try scenario()
         for c in try cases("runGroupsCases") {
-            XCTAssertEqual(Self.groupsJSON(CiPage.runGroups(input, filter: try ciPageFilter(c["filter"]))), c["expected"] as? NSArray, c["name"] as? String ?? "")
-        }
-    }
-
-    func testReleaseGroups() throws {
-        let input = try scenario()
-        for c in try cases("releaseGroupsCases") {
-            let got = CiPage.runGroups(input, filter: try ciPageFilter(c["filter"]), kinds: [.release])
+            let kinds = (c["kinds"] as? [String])?.compactMap(CiPage.RunKind.init(rawValue:))
+            let got = CiPage.runGroups(input, filter: try ciPageFilter(c["filter"]), kinds: kinds)
             XCTAssertEqual(Self.groupsJSON(got), c["expected"] as? NSArray, c["name"] as? String ?? "")
         }
     }
 
-    func testPrGroups() throws {
+    func testRunningNow() throws {
         let input = try scenario()
-        for c in try cases("prGroupsCases") {
-            XCTAssertEqual(Self.subjectsJSON(CiPage.prGroups(input, filter: try ciPageFilter(c["filter"]))), c["expected"] as? NSArray, c["name"] as? String ?? "")
+        for c in try cases("runningCases") {
+            XCTAssertEqual(Self.liveJSON(CiPage.runningNow(input, repositoryId: str(c["repositoryId"]))), c["expected"] as? NSArray, c["name"] as? String ?? "")
+        }
+    }
+
+    func testNeedsYou() throws {
+        for c in try cases("needsCases") {
+            var raw = try XCTUnwrap(c["input"] as? [String: Any])
+            raw["now"] = ""
+            XCTAssertEqual(Self.needsJSON(CiPage.needsYou(try ciPageInput(raw))), c["expected"] as? NSArray, c["name"] as? String ?? "")
         }
     }
 
@@ -395,20 +395,36 @@ final class CiPageTests: XCTestCase {
         empty.runners = []
         empty.trains = []
         empty.trainEvents = []
+        // #EXP-2247: `quiet` = nothing live in the merge queue.
+        var quiet = scenario
+        quiet.trains = scenario.trains.filter { $0.finishedAt != nil }
+        quiet.pullRequests = scenario.pullRequests.map { pr in
+            pr.state != "open" ? pr : CiPage.Pr(
+                id: pr.id, number: pr.number, title: pr.title, repositoryId: pr.repositoryId, rootSessionId: pr.rootSessionId,
+                base: pr.base, state: pr.state, mergeState: nil, mergeWait: nil, mergeHold: nil, mergeNow: pr.mergeNow,
+                mergeAttempts: pr.mergeAttempts, mergePosition: pr.mergePosition, mergeTrainId: pr.mergeTrainId
+            )
+        }
+        quiet.trainEvents = scenario.trainEvents.filter { $0.kind == "landed" }
         let list = try XCTUnwrap(try ciFixture("ci-page-view.json")["cases"] as? [[String: Any]])
         XCTAssertFalse(list.isEmpty)
         for c in list {
-            let input = str(c["world"]) == "empty" ? empty : scenario
+            let input = switch str(c["world"]) {
+            case "empty": empty
+            case "quiet": quiet
+            default: scenario
+            }
             // A `repositoryId` case is the repo page's Runs tab (#EXP-2214: with its `tab`).
             let tree: CardJSON
             if let repositoryId = str(c["repositoryId"]) {
                 tree = CiPageView.ciRepoRunsTree(
-                    input, repositoryId: repositoryId, tab: str(c["tab"]).flatMap(CiPage.Tab.init(rawValue:)) ?? .train,
+                    input, repositoryId: repositoryId, tab: str(c["tab"]).flatMap(CiPage.Tab.init(rawValue:)) ?? .overview,
                     phone: c["phone"] as? Bool == true
                 )
             } else { tree = CiPageView.ciPageTree(input, state: CiPageView.State(
                 tab: try XCTUnwrap(CiPage.Tab(rawValue: try XCTUnwrap(str(c["tab"])))),
                 filter: try ciPageFilter(c["filter"]),
+                kind: str(c["kind"]).flatMap(CiPage.KindFilter.init(rawValue:)) ?? .all,
                 phone: c["phone"] as? Bool == true
             )) }
             let expected = try XCTUnwrap(CardJSON(any: c["tree"]))
@@ -427,8 +443,10 @@ final class CiPageTests: XCTestCase {
 
     func testStateEvents() {
         let state = CiPageView.State(phone: true)
-        XCTAssertEqual(state.tab, .train, "the merge queue opens first")
-        XCTAssertEqual(CiPageView.stateAfter(state, event: CiPageView.Events.tab, payload: ["value": .string("releases")])?.tab, .releases)
+        XCTAssertEqual(state.tab, .overview, "the overview opens first")
+        XCTAssertEqual(CiPageView.stateAfter(state, event: CiPageView.Events.tab, payload: ["value": .string("train")])?.tab, .train)
+        XCTAssertNil(CiPageView.stateAfter(state, event: CiPageView.Events.tab, payload: ["value": .string("releases")]))
+        XCTAssertEqual(CiPageView.stateAfter(state, event: CiPageView.Events.kind, payload: ["value": .string("pull_request")])?.kind, .pullRequest)
         XCTAssertEqual(CiPageView.stateAfter(state, event: CiPageView.Events.status, payload: ["value": .string("mine")])?.filter.status, .mine)
         let repo = CiPageView.stateAfter(state, event: CiPageView.Events.repository, payload: ["value": .string("repo-site")])
         XCTAssertEqual(repo?.filter.repositoryId, "repo-site")
