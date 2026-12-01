@@ -349,7 +349,7 @@ object Prompts {
             "make-owner",
             mapOf(
                 "title" to "Make {name} an owner?",
-                "body" to "Owners can manage members and billing, delete boards and delete the team.",
+                "body" to "Owners can manage members and team settings, delete boards and delete the team.",
             ),
             listOf("name"),
             "make-owner",

@@ -456,7 +456,7 @@
     },
     "make-owner": {
       "title": "Make {name} an owner?",
-      "body": "Owners can manage members and billing, delete boards and delete the team.",
+      "body": "Owners can manage members and team settings, delete boards and delete the team.",
       "params": [
         {
           "name": "name",
@@ -592,7 +592,7 @@
       "titleOnServer": "Delete your account on {server}?",
       "body": "Teams where you are the only member are deleted with all their issues. In shared teams your issues stay and your comments are deleted.",
       "variants": "titleOnServer on the clients that can hold several servers (iOS, Android).",
-      "slot": "web: the consequences list (it adds the subscription facts, billing is web-only) and the type-your-email field (it takes focus; Delete stays disabled until the email matches). Web shows that list IN PLACE of `body`.",
+      "slot": "web: the consequences list (the teams that are deleted) and the type-your-email field (it takes focus; Delete stays disabled until the email matches). Web shows that list IN PLACE of `body`.",
       "params": [
         {
           "name": "server",

@@ -67,14 +67,6 @@
       "phone": false
     },
     {
-      "id": "billing",
-      "label": "Plan & Billing",
-      "icon": "settings-billing",
-      "group": "team",
-      "visible": "ownerCloud",
-      "phone": false
-    },
-    {
       "id": "boards",
       "label": "Boards",
       "icon": "settings-boards",
@@ -147,7 +139,6 @@
         "repositories",
         "prompts",
         "widget",
-        "billing",
         "boards",
         "agents",
         "mcp",
@@ -272,7 +263,6 @@
           "prompts",
           "widget",
           "storage",
-          "billing",
           "import"
         ]
       },
@@ -417,9 +407,6 @@
       }
     },
     "rowPlatforms": {
-      "billing": [
-        "web"
-      ],
       "devices": [
         "ios",
         "android",
@@ -441,7 +428,6 @@
             "prompts",
             "widget",
             "storage",
-            "billing",
             "import"
           ],
           "boards": [
@@ -619,7 +605,6 @@
             "skills",
             "widget",
             "storage",
-            "billing",
             "import",
             "all-boards"
           ]
@@ -655,7 +640,6 @@
             "skills",
             "widget",
             "storage",
-            "billing",
             "import",
             "all-boards"
           ],
