@@ -52,4 +52,58 @@ class IssueMoveTest {
             assertEquals(case.str("name"), expected, IssueMove.movedPeople(events(case.getValue("events").jsonArray)))
         }
     }
+
+    // #EXP-2274: `issues.movePreview` decodes, and the dialog's rows read it
+    // in the fixed order (iOS `IssueMoveTests`).
+    private val crossTeam = """
+        {"issueId":"i1","allowed":false,"refusal":"openPr","message":"Close or merge this issue's open pull requests before moving it to another team",
+         "crossTeam":true,"fromIdentifier":"EXP-12","identifier":"OPS-3",
+         "status":{"mapped":"builtin","from":{"id":"s1","name":"In Review"},"to":{"id":"s2","name":"In Review"},"anchor":"in_review"},
+         "labels":{"kept":[{"fromId":"l1","toId":"l9","name":"Bug"}],"created":[{"name":"Design","color":"#00ff00"}]},
+         "assignee":{"userId":"u2","change":"kept"},"agent":{"agentId":"a1","change":"cleared"},
+         "droppedSubscribers":[{"userId":"u3","name":"Cleo"}],
+         "droppedRelations":[{"id":"r1","type":"blocks","direction":"outgoing","issueId":"i2","identifier":"EXP-2","title":"x"}],
+         "clearsDuplicateOf":{"issueId":"i9","identifier":"EXP-9"},"clearedDuplicates":[{"id":"i8"}],
+         "blockers":{"sessions":[],"pullRequests":[{"id":"p1"}]}}
+    """.trimIndent()
+
+    private val lenient = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun previewListsEveryChange() {
+        val preview = lenient.decodeFromString<IssueMovePreview>(crossTeam)
+        assertEquals("openPr", preview.refusal)
+        val rows = IssueMove.rows(preview, { if (it == "u2") "Ada" else null }, { "Reviewer" })
+        assertEquals(listOf("identifier", "status", "labels", "assignee", "agent", "subscribers", "relations"), rows.map { it.id })
+        assertEquals(
+            listOf("EXP-12 → OPS-3", "In Review", "Bug, Design (new)", "Ada", "Reviewer → Unassigned", "1 dropped", "3 dropped"),
+            rows.map { it.value },
+        )
+    }
+
+    @Test
+    fun missingTargetStatusFallsBackToTheAnchor() {
+        val preview = lenient.decodeFromString<IssueMovePreview>(
+            crossTeam
+                .replace(""""to":{"id":"s2","name":"In Review"}""", """"to":null""")
+                .replace(""""from":{"id":"s1","name":"In Review"}""", """"from":{"id":"s1","name":"QA"}"""),
+        )
+        assertEquals("QA → In Review", IssueMove.rows(preview).first { it.id == "status" }.value)
+    }
+
+    @Test
+    fun quietRowsAreLeftOut() {
+        val preview = lenient.decodeFromString<IssueMovePreview>(
+            """
+            {"allowed":true,"refusal":null,"message":null,"crossTeam":true,"fromIdentifier":"EXP-1","identifier":"OPS-1",
+             "status":{"mapped":"builtin","from":null,"to":null,"anchor":"backlog"},"labels":{"kept":[],"created":[]},
+             "assignee":{"userId":"u1","change":"cleared"},"agent":{"agentId":null,"change":"none"},
+             "droppedSubscribers":[],"droppedRelations":[],"clearsDuplicateOf":null,"clearedDuplicates":[]}
+            """.trimIndent(),
+        )
+        val rows = IssueMove.rows(preview)
+        assertEquals(listOf("identifier", "status", "assignee"), rows.map { it.id })
+        assertEquals("Cleared", rows.last().value)
+        assertEquals("Move to Ops", IssueMove.submit("Ops"))
+    }
 }
