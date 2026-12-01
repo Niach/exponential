@@ -14,8 +14,8 @@ import Foundation
 public let planLimitMessagePrefix = "Your plan allows"
 
 /// Neutral copy for a limit refusal that is not about storage (the owned-teams
-/// cap). The server's message may still carry upgrade wording.
-public let planLimitNeutralMessage = "You've reached the team limit."
+/// cap). Byte-identical with Android. The server's message may still carry upgrade wording.
+public let planLimitNeutralMessage = "You've reached the limit."
 
 /// The ONE sentence every client shows when a request never reached the
 /// server (EXP-533). Byte-identical on web, iOS, Android and desktop: a
@@ -65,7 +65,7 @@ struct TrpcErrorBody {
 
     /// The storage limit, the one limit with its own sentence.
     var isStorageLimit: Bool {
-        isPlanLimit && message.contains("of storage")
+        isPlanLimit && message.contains("storage")
     }
 
     /// The one place that decides which server messages render verbatim and

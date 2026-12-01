@@ -32,6 +32,7 @@ final class TrpcErrorInfoTests: XCTestCase {
         let error = TrpcError.httpError(412, body)
         XCTAssertTrue(error.isPlanLimitError)
         XCTAssertEqual(error.trpcUserMessage, planLimitNeutralMessage)
+        XCTAssertEqual(planLimitNeutralMessage, "You've reached the limit.")
         XCTAssertFalse(error.trpcUserMessage.localizedCaseInsensitiveContains("upgrade"))
         XCTAssertFalse(error.trpcUserMessage.localizedCaseInsensitiveContains("plan"))
     }
