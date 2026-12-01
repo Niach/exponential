@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 import type { SurfaceActionEvent } from "@exponential_app/eui-react"
-import { CI_PAGE_COPY, CI_PAGE_TEST_IDS, CI_TABS, ciTabCounts, type CiPageInput, type CiRunFilter, type CiTab } from "@exp/domain-contract/ci-page"
+import { CI_KIND_FILTERS, CI_PAGE_COPY, CI_PAGE_TEST_IDS, CI_TABS, ciTabCounts, type CiKindFilter, type CiPageInput, type CiRunFilter, type CiTab } from "@exp/domain-contract/ci-page"
 import pageFixture from "@exp/domain-contract/fixtures/ci-page.json"
 import { conceptIcon, SegmentedControl, useIsMobile } from "@exp/ui"
 import { CiSurface } from "@/components/ci/ci-surface"
@@ -19,6 +19,7 @@ export const ALL_RUNS: CiRunFilter = { status: `all`, repositoryId: null, source
 
 const TABS = new Set<CiTab>(CI_TABS)
 const STATUSES = new Set<CiRunFilter[`status`]>([`all`, `running`, `failed`, `mine`])
+const KINDS = new Set<CiKindFilter>(CI_KIND_FILTERS)
 
 /** The value a Tabs / Segmented / Select change carries. */
 function valueOf(event: SurfaceActionEvent): string | null {
@@ -30,8 +31,10 @@ export function CiPageView({
   input,
   tab,
   filter,
+  kind,
   onTab,
   onFilter,
+  onKind,
   onOpenRun,
   onOpenJob,
   onOpenPullRequest,
@@ -40,21 +43,26 @@ export function CiPageView({
   input: CiPageInput
   tab: CiTab
   filter: CiRunFilter
+  kind: CiKindFilter
   onTab: (tab: CiTab) => void
   onFilter: (filter: CiRunFilter) => void
+  onKind: (kind: CiKindFilter) => void
   onOpenRun: (runId: string) => void
   onOpenJob: (runId: string, jobId: string) => void
   onOpenPullRequest: (pullRequestId: string) => void
   onOpenRunner: (deviceId: string) => void
 }) {
   const phone = useIsMobile()
-  const tree = useMemo(() => ciPageTree(input, { tab, filter, phone }), [input, tab, filter, phone])
+  const tree = useMemo(() => ciPageTree(input, { tab, filter, kind, phone }), [input, tab, filter, kind, phone])
   const onAction = (event: SurfaceActionEvent) => {
     const value = valueOf(event)
     const context = (key: string) => (typeof event.context[key] === `string` ? (event.context[key] as string) : null)
     switch (event.name) {
       case CI_PAGE_EVENTS.tab:
         if (value && TABS.has(value as CiTab)) onTab(value as CiTab)
+        return
+      case CI_PAGE_EVENTS.kind:
+        if (value && KINDS.has(value as CiKindFilter)) onKind(value as CiKindFilter)
         return
       case CI_PAGE_EVENTS.status:
         if (value && STATUSES.has(value as CiRunFilter[`status`])) onFilter({ ...filter, status: value as CiRunFilter[`status`] })
@@ -136,10 +144,11 @@ export function CiPageView({
 }
 
 /** DEV-ONLY `?dev=ci`: the page over ci-page.json's `scenario`, no server. */
-export function CiPageSpecimen({ initialTab = `train` }: { initialTab?: CiTab } = {}) {
+export function CiPageSpecimen({ initialTab = `overview` }: { initialTab?: CiTab } = {}) {
   const input = pageFixture.scenario as unknown as CiPageInput
   const [tab, setTab] = useState<CiTab>(initialTab)
   const [filter, setFilter] = useState<CiRunFilter>(ALL_RUNS)
+  const [kind, setKind] = useState<CiKindFilter>(`all`)
   const phone = useIsMobile()
   // The /ci route's wide chrome (#EXP-2169): the entity heading in the
   // device page's column.
@@ -150,8 +159,10 @@ export function CiPageSpecimen({ initialTab = `train` }: { initialTab?: CiTab } 
         input={input}
         tab={tab}
         filter={filter}
+        kind={kind}
         onTab={setTab}
         onFilter={setFilter}
+        onKind={setKind}
         onOpenRun={() => undefined}
         onOpenJob={() => undefined}
         onOpenPullRequest={() => undefined}
