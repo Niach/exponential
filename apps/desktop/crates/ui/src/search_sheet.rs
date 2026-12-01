@@ -30,7 +30,7 @@
 //! Searching itself is the ONE engine (`domain::issue_search`): an instant
 //! local rank over the synced rows, then the server's full-text pass
 //! (`api::issues::search`, debounced 250 ms) spliced in behind them
-//! ([`search_list::local_issue_hits`], [`search_list::splice_server_hits`]).
+//! ([`search_list::local_issue_hits`], [`search_list::splice_server_hits_teams`]).
 //! Every async result is applied only when its query is still current
 //! (stale-drop), and each keystroke drops the previous pass (the debounce).
 //!

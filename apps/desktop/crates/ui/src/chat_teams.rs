@@ -193,4 +193,28 @@ mod tests {
             assert_eq!(idents.get("EXP-2").map(String::as_str), Some("i-b2"));
         });
     }
+
+    /// #EXP-2278 (issue-ref-menu.json): the `#` menu and the pills read EVERY
+    /// member team, the surface's team first, the others badged by name.
+    #[gpui::test]
+    fn the_issue_ref_menu_reads_every_member_team(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            world(cx);
+            use crate::picker::search_list::{issue_ref_hits, issue_ref_pool_key};
+            assert_eq!(issue_ref_pool_key("t-b", cx), "t-b+t-a");
+            assert_eq!(issue_ref_pool_key("t-b+t-a", cx), "t-b+t-a");
+            assert_eq!(issue_ref_pool_key("", cx), "t-a+t-b");
+            let rows = issue_ref_hits("t-b", "", &[], cx);
+            let got: Vec<(&str, Option<&str>)> =
+                rows.iter().map(|row| (row.hit.issue_id.as_str(), row.badge.as_deref())).collect();
+            assert_eq!(got.len(), 3);
+            assert!(got[..2].iter().all(|(id, badge)| id.starts_with("i-b") && badge.is_none()), "{got:?}");
+            assert_eq!(got[2], ("i-a1", Some("alpha")));
+            // Another team's issue resolves from a one-team surface; a shared
+            // identifier is the surface's team's.
+            assert_eq!(crate::description_editor::issue_id_by_identifier("t-a", "EXP-2", cx).as_deref(), Some("i-b2"));
+            assert_eq!(crate::description_editor::issue_id_by_identifier("t-b", "EXP-1", cx).as_deref(), Some("i-b1"));
+            assert_eq!(crate::description_editor::issue_id_by_identifier("t-a", "EXP-1", cx).as_deref(), Some("i-a1"));
+        });
+    }
 }

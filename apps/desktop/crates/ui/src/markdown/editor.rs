@@ -135,11 +135,14 @@ impl RefResolver {
                 let boards = collections.boards.read(cx);
                 // #EXP-2079 (`assistant.chatTeams` (1)): `ws_issues` may be
                 // a chat teams key; an identifier found in several teams is
-                // the first team's in the key's order.
+                // the first team's in the key's order. #EXP-2278
+                // (issue-ref-menu.json): the pool is EVERY member team, the
+                // surface's first, then sidebar order.
+                let pool = crate::picker::search_list::issue_ref_pool_key(&ws_issues, cx);
                 let board_rank: HashMap<&str, usize> = boards
                     .iter()
                     .filter_map(|board| {
-                        Some((board.id.as_str(), domain::agent_settings::chat_teams_rank(&ws_issues, &board.team_id)?))
+                        Some((board.id.as_str(), domain::agent_settings::chat_teams_rank(&pool, &board.team_id)?))
                     })
                     .collect();
                 collections
