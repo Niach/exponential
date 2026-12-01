@@ -1,0 +1,5 @@
+- The Assistant tab keeps its chat when you switch tabs
+- A calmer CI page: Overview, Needs you and Running now
+- Code view on big repositories: every branch, and a ref picker that searches
+- Go to file focuses its field right away
+- Agent chats: New conversation sits in the … menu
