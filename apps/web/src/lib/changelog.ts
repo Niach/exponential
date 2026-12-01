@@ -25,6 +25,14 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-01-card-links-open-chats`,
+    date: `2026-12-01`,
+    title: `Links in agent cards open where they point`,
+    summary: `A row, link or button in an agent's card that points at a chat of another of your teams now opens that chat.`,
+    body: `- **Cards that link**: an agent's card (like the Assistant's Needs you list) opens the chat a row, link or button points at, also when that chat is in another of your teams.
+- **Everywhere**: the same on the web, the desktop app, iPhone and Android.`,
+  },
+  {
     id: `2026-12-01-issue-refs-every-team`,
     date: `2026-12-01`,
     title: `Type # to find issues of all your teams`,
