@@ -1716,6 +1716,15 @@
             "paddingHorizontal": 5.25,
             "gap": 3.5
           }
+        },
+        {
+          "when": {
+            "state": "dragover"
+          },
+          "style": {
+            "borderColor": "$color.ring",
+            "backgroundColor": "$color.accent"
+          }
         }
       ],
       "field": [
