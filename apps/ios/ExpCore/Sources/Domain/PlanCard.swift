@@ -290,7 +290,7 @@ public enum PlanCard {
 
 /// #EXP-2294 (plan-card.json `pages`): one page of a plan as `PlanCard.pages`
 /// reads it; `pictures` = labels in the card's `pictures` (`pictureFor`).
-public struct PlanPage: Equatable, Sendable {
+public struct PlanCardPage: Equatable, Sendable {
     public let title: String?
     public let text: String?
     public let pictures: [String]
@@ -325,7 +325,7 @@ extension PlanCard {
     /// The card as pages (web `planPages`): stored `pages`, else the legacy
     /// `plan` split at its `## ` headings then one page per question; a
     /// question card = one page with its text, pictures and the question.
-    public static func pages(_ card: [String: Any]) -> [PlanPage] {
+    public static func pages(_ card: [String: Any]) -> [PlanCardPage] {
         let pictures = PlanCardPicture.list(card["pictures"])
         if card["kind"] as? String == "question" {
             let descriptions = (card["optionDescriptions"] as? [Any]) ?? []
@@ -343,13 +343,13 @@ extension PlanCard {
                 custom: !CardJSON.isFalse(card["custom"]),
                 options: options
             )
-            return [PlanPage(text: trimmedOrNil(card["text"]), pictures: labels(card["textPictures"]), question: question)]
+            return [PlanCardPage(text: trimmedOrNil(card["text"]), pictures: labels(card["textPictures"]), question: question)]
         }
         if let stored = card["pages"] as? [Any], !stored.isEmpty {
-            return stored.compactMap { raw -> PlanPage? in
+            return stored.compactMap { raw -> PlanCardPage? in
                 guard let page = raw as? [String: Any] else { return nil }
                 let question = page["question"].flatMap { ChatPlanQuestion.list([$0], pictures: pictures).first }
-                let built = PlanPage(
+                let built = PlanCardPage(
                     title: trimmedOrNil(page["title"]),
                     text: trimmedOrNil(page["text"]),
                     pictures: labels(page["pictures"]),
@@ -359,14 +359,14 @@ extension PlanCard {
                 return empty ? nil : built
             }
         }
-        var pages: [PlanPage] = []
+        var pages: [PlanCardPage] = []
         var title: String?
         var lines: [String] = []
         var headed = false
         var fenced = false
         func flush() {
             let text = trimmedOrNil(lines.joined(separator: "\n"))
-            if headed || text != nil { pages.append(PlanPage(title: title, text: text)) }
+            if headed || text != nil { pages.append(PlanCardPage(title: title, text: text)) }
         }
         for line in ((card["plan"] as? String) ?? "").components(separatedBy: "\n") {
             if isFence(line) { fenced.toggle() }
@@ -381,7 +381,7 @@ extension PlanCard {
         }
         flush()
         for question in ChatPlanQuestion.list(card["questions"], pictures: pictures) {
-            pages.append(PlanPage(question: question))
+            pages.append(PlanCardPage(question: question))
         }
         return pages
     }
