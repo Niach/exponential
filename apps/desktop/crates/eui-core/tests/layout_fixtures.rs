@@ -762,3 +762,69 @@ fn hosted_popups_leave_the_surface_unclipped_and_still_route_events() {
     s.event(cal.root, "dismiss", None);
     assert!(s.layout(&mut measure).layers.iter().all(|l| l.owner != "calendar"));
 }
+
+/// #EXP-2276 (overlay-geometry.json `scrolled`): an anchor inside a scrolled
+/// container is placed against where it shows (its content frame moved by
+/// the container's offset), never against its unscrolled content frame.
+#[test]
+fn overlay_geometry_scrolled_anchors_place_where_they_show() {
+    let fx = fixture("overlay-geometry.json");
+    let sc = &fx["scrolled"];
+    let vp = &sc["viewport"];
+    let cases = sc["cases"].as_array().unwrap();
+    assert!(cases.len() >= 2);
+    for c in cases {
+        let name = c["name"].as_str().unwrap();
+        let mut s = Surface::new("scrolled", SurfaceOptions { theme: None, ..SurfaceOptions::default() });
+        assert!(s.set_nested(serde_json::from_value::<NestedNode>(sc["surface"].clone()).unwrap()).issues.is_empty());
+        s.set_viewport(vp["width"].as_f64().unwrap() as f32, vp["height"].as_f64().unwrap() as f32, None);
+        let mut m = FixedMeasure::default();
+        s.layout(&mut m);
+        s.scroll("list", c["scroll"].as_f64().unwrap() as f32);
+        s.layout(&mut m);
+        s.set_open("pop", true);
+        let out = s.layout(&mut m);
+        let layer = out.layers.iter().find(|l| l.owner == "pop").unwrap_or_else(|| panic!("{name}: open"));
+        let a = layer.anchor_frame.unwrap();
+        let want = &c["anchor"];
+        assert_eq!((a.x as f64, a.y as f64, a.w as f64, a.h as f64), (want["x"].as_f64().unwrap(), want["y"].as_f64().unwrap(), want["width"].as_f64().unwrap(), want["height"].as_f64().unwrap()), "{name}: the anchor where it shows");
+        let root = layer.frames[0];
+        let e = &c["expected"];
+        assert_eq!((root.x as f64, root.y as f64), (e["x"].as_f64().unwrap(), e["y"].as_f64().unwrap()), "{name}: the popup");
+        assert_eq!(layer.placement.unwrap().side.as_str(), e["side"].as_str().unwrap(), "{name}: side");
+    }
+}
+
+/// #EXP-2276: a scrolled Menu list's submenu hangs off its row where the row
+/// shows in the MENU (the menu's own scroll, not the page's under it).
+#[test]
+fn a_menu_anchored_in_a_scrolled_sidebar_opens_at_its_button() {
+    let tree: NestedNode = serde_json::from_value(json!({
+        "id": "side", "component": "Stack", "style": {"width": 280, "height": 300, "overflowY": "auto"},
+        "children": [
+            {"id": "spacer", "component": "Box", "style": {"height": 400, "flexShrink": 0}},
+            {"id": "row", "component": "Box", "style": {"height": 32, "flexShrink": 0, "display": "flex", "flexDirection": "row", "justifyContent": "flex-end"},
+             "children": [{"id": "more", "component": "Menu", "props": {"items": [{"label": "New folder", "value": "new-folder"}, {"label": "Settings", "value": "settings"}]},
+                           "children": [{"id": "dots", "component": "Button", "props": {"icon": "ellipsis", "size": "icon-xs", "variant": "ghost"}}]}]},
+            {"id": "tail", "component": "Box", "style": {"height": 900, "flexShrink": 0}}
+        ]
+    }))
+    .unwrap();
+    let mut s = Surface::new("sidebar", SurfaceOptions { theme: None, ..SurfaceOptions::default() });
+    assert!(s.set_nested(tree).issues.is_empty());
+    s.set_viewport(280.0, 300.0, None);
+    let mut m = FixedMeasure::default();
+    s.layout(&mut m);
+    s.scroll("side", 340.0);
+    let out = s.layout(&mut m);
+    let nodes = s.nodes();
+    let dots = nodes.iter().position(|n| n.id == "dots").unwrap() as u32;
+    let content = out.frames.iter().find(|f| f.index == dots).copied().unwrap();
+    let shows = content.y - 340.0;
+    let _ = s.set_open("more", true);
+    let out = s.layout(&mut m);
+    let layer = out.layers.iter().find(|l| l.owner == "more").expect("open");
+    let a = layer.anchor_frame.unwrap();
+    assert_eq!(a.y, shows, "the anchor is the button where it shows");
+    assert!((layer.frames[0].y - (shows + content.h + OVERLAY_OFFSET as f32)).abs() < 0.01, "right under the button: {} vs {}", layer.frames[0].y, shows + content.h);
+}
