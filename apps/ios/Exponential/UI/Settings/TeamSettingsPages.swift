@@ -99,6 +99,13 @@ private func observePage<T: Equatable & Sendable>(
 /// image, the icon-only Remove.
 struct TeamImageRow: View {
     let iconUrl: String?
+    /// #EXP-2277: a picked image not uploaded yet (the team setup's Team
+    /// step uploads it once the team exists).
+    var preview: UIImage? = nil
+    /// The team setup draws the mark at `TeamSetup.markSize`.
+    var markSize = CGFloat(TeamImage.Row.markSize)
+    /// The team setup's card owns the row's inset.
+    var inset: CGFloat = 16
     var busy = false
     var enabled = true
     var onPick: (PendingCommentAttachment) -> Void = { _ in }
@@ -114,6 +121,7 @@ struct TeamImageRow: View {
     private var canAct: Bool { enabled && !busy }
 
     private var hasImage: Bool {
+        if preview != nil { return true }
         if case .image = TeamImage.mark(iconUrl: iconUrl) { return true }
         return false
     }
@@ -124,8 +132,17 @@ struct TeamImageRow: View {
                 .foregroundStyle(.white.opacity(TextOpacity.primary))
                 .lineLimit(1)
             Spacer(minLength: 8)
-            TeamAvatar(iconUrl: iconUrl, size: CGFloat(TeamImage.Row.markSize))
-                .foregroundStyle(.white)
+            if let preview {
+                let size = markSize
+                Image(uiImage: preview)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * CGFloat(TeamImage.MarkStyle.radiusFraction), style: .continuous))
+            } else {
+                TeamAvatar(iconUrl: iconUrl, size: markSize)
+                    .foregroundStyle(.white)
+            }
             uploadPill
             if hasImage {
                 Button(action: onRemove) {
@@ -140,7 +157,7 @@ struct TeamImageRow: View {
                 .accessibilityIdentifier(TeamImage.TestIds.remove)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, inset)
         .padding(.vertical, 12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(TeamImage.TestIds.row)

@@ -2,304 +2,157 @@ import ExpCore
 import ExpUI
 import SwiftUI
 
-/// First-run wizard (shared onboarding spec, EXP-8 + EXP-188 + EXP-725): the
-/// SAME four steps in the SAME order on all four clients, closed on mobile by
-/// a done page.
+/// First-run wizard (EXP-8 + EXP-188 + EXP-725), since #EXP-2277 THE team
+/// setup flow (`TeamSetupFlow`, team-setup.json) on its `first` or `join`
+/// entry: welcome → team → board → people → devices → done, or join →
+/// devices → done for an invitee.
 ///
-///   1 team     — web's choice page ("Welcome to Exponential" under the mark,
-///                outline Create a team / Join a team pushing their pages):
-///                create-or-join (signups get NO auto-created team; create →
-///                owner, join → paste an invite link and exit the wizard,
-///                via step 4 first when the joiner owns no machine, EXP-1169)
-///   2 board    — name + optional repository with inline GitHub connect
-///   3 invite   — mint ONE invite link, or skip (`InviteLinkCreator`)
-///   4 devices  — where coding sessions run, or skip. LAST because acting on
-///                it means leaving for another machine.
-///   5 done     — drops into the app
-///
-/// `onboarding.complete` is called as soon as the first BOARD exists (steps 3
-/// and 4 are both skippable, so the account must not stay half-onboarded if
-/// the user quits on one of them); the final page only flips the local
-/// `needsOnboarding` flag so the nav gate in AppNavigator stops showing this
-/// screen. The join path is flipped by `teamInvites.accept` server-side
-/// (mirrored locally). The server also backfills onboardingCompletedAt on
-/// session reads for users who already have a board in a team
-/// (lib/auth/onboarding.ts), so a stale account self-heals via
-/// reconcileWithServer before the user ever creates anything.
-///
-/// Copy for steps 2-4 lives in `OnboardingCopy` and is byte-identical across
-/// the four clients; step 1's words live in `TeamSetupCopy`.
+/// The entry is `TeamSetup.entry`: a pending invite link = join; no team =
+/// first; a team the person OWNS = a resumed first; a team they only belong
+/// to (a claimed email invite, EXP-630) = join. A wizard opened on an
+/// existing team starts at `TeamSetup.resumeStep`. `onboarding.complete` is
+/// stamped by the first board (the rest is skippable) and again by the done
+/// step's Open, which also flips the local `needsOnboarding` flag that swaps
+/// this screen out (AppNavigator). The server also backfills
+/// onboardingCompletedAt for users who already have a board in a team
+/// (lib/auth/onboarding.ts); `reconcileWithServer` picks that up on appear.
 struct OnboardingView: View {
     @Environment(AppDependencies.self) private var deps
-    @Environment(\.motion) private var motion
 
-    private static let teamPage = 1
-    private static let boardPage = 2
-    private static let invitePage = 3
-    private static let devicesPage = 4
-    private static let donePage = 5
-
-    // Polish round ×4: the team step's choice page IS the welcome ("Welcome
-    // to Exponential" under the mark), so the wizard opens on it.
-    @State private var page = OnboardingView.teamPage
-    @State private var teamId: String?
-    @State private var resolvingTeam = true
+    @State private var model: TeamSetupModel?
     /// FEED-79: the team lookup runs on appear, so a failure is quiet (the
-    /// step's Retry); only a failed Retry tap toasts.
-    @State private var teamLoadFailed = false
+    /// Retry); only a failed Retry tap toasts.
+    @State private var loadFailed = false
     @Environment(\.toaster) private var toaster
-    /// Step 3: a link was minted, so the trailing button reads "Continue".
-    @State private var invitedSomeone = false
-    /// EXP-1169: the user JOINED a team and owns no machine, so step 4 is
-    /// the join step and its advance exits the wizard.
-    @State private var joined = false
     // Deliberately sticky once set: flipping needsOnboarding swaps this view out.
     @State private var finishing = false
-    /// #EXP-1632: an invite link opened before the wizard was finished (the
-    /// main navigator, which normally routes it, is not mounted yet).
-    @State private var invite: PendingInvite?
 
     var body: some View {
         ZStack {
             AppBackground()
-
-            // EXP-1554: every step sits centred vertically (web), scrolling
-            // only once it outgrows the screen.
-            GeometryReader { proxy in
-            ScrollView {
-                VStack(spacing: 0) {
-                    // EXP-523: steps push in from the trailing edge and leave
-                    // to the leading one, the same direction the app's own
-                    // navigation pushes — the wizard used to cut between
-                    // pages with no indication it had moved forward.
-                    // `.id(page)` is what makes SwiftUI treat each step as a
-                    // distinct view so the transition has something to run on.
-                    Group {
-                        switch page {
-                        case Self.teamPage: teamStep
-                        case Self.boardPage: boardStep
-                        case Self.invitePage: inviteStep
-                        case Self.devicesPage: devicesStep
-                        default: doneStep
-                        }
+            if let model {
+                TeamSetupFlow(model: model) { _ in finish() }
+                    .id(ObjectIdentifier(model))
+            } else if loadFailed {
+                VStack(spacing: 24) {
+                    GlassSubmitButton(OnboardingCopy.retry) {
+                        Task { await resolve(retried: true) }
                     }
-                    .id(page)
-                    .transition(
-                        .asymmetric(
-                            insertion: .move(edge: .trailing).combined(with: .opacity),
-                            removal: .move(edge: .leading).combined(with: .opacity)
-                        )
-                    )
-
-                    // The wizard is the FIRST authed surface, so a session the
-                    // server has invalidated (deleted account, revoked session)
-                    // strands the user on whichever page they reached — the
-                    // escape is persistent rather than bolted onto the team
-                    // step's error state.
-                    Spacer().frame(height: 32)
                     OnboardingSignedInFooter(email: deps.auth.userEmail) { signOut() }
                 }
-                .padding(.horizontal, 32)
-                .padding(.vertical, 48)
-                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
-                .animation(motion.standard, value: page)
-            }
+                .padding(32)
+            } else {
+                SkeletonRows(dot: false)
+                    .frame(maxWidth: CGFloat(TeamSetup.maxWidth))
+                    .padding(CGFloat(TeamSetup.phonePadding))
+                    .frame(maxHeight: .infinity, alignment: .top)
             }
         }
         .task { await reconcileWithServer() }
-        .task { openInviteFromCaptureHook() }
-        .onChange(of: deps.deepLinkBus.pendingInviteToken, initial: true) { _, token in
-            guard let token else { return }
-            _ = deps.deepLinkBus.consumeInvite()
-            invite = PendingInvite(token: token)
+        .task {
+            openInviteFromCaptureHook()
+            await resolve()
         }
-        .fullScreenCover(item: $invite) { pending in
-            NavigationStack {
-                InviteAcceptView(token: pending.token) {
-                    // teamInvites.accept stamps onboardingCompletedAt
-                    // server-side; mirroring it swaps the wizard out.
-                    invite = nil
-                    deps.auth.markOnboardingCompleted(ISO8601DateFormatter().string(from: Date()))
-                }
-                .environment(\.accountId, deps.auth.activeAccountId ?? "")
-                .toolbar {
-                    // #EXP-2168: THE round back.
-                    HeaderToolbarItem(placement: .topBarLeading) {
-                        HeaderCircleButton(icon: AppIcons.uiBack, label: "Back") { invite = nil }
-                    }
-                }
-            }
+        .onChange(of: deps.deepLinkBus.pendingInviteToken) { _, token in
+            // #EXP-1632: an invite link opened mid-wizard (the main
+            // navigator, which normally routes it, is not mounted yet).
+            guard let token, let accountId = deps.auth.activeAccountId else { return }
+            _ = deps.deepLinkBus.consumeInvite()
+            model = TeamSetupModel(deps: deps, accountId: accountId, entry: .join, inviteToken: token)
         }
     }
 
     /// Screenshot hook (capture only, #EXP-1632): under `-uiTesting`, the
     /// launch argument `-uiTestingOpenInvite <token>` opens that invite's
-    /// landing card, as an invite link tapped mid-wizard would.
+    /// join step, as an invite link tapped mid-wizard would.
     private func openInviteFromCaptureHook() {
+        guard let token = Self.captureArgument("-uiTestingOpenInvite") else { return }
+        deps.deepLinkBus.navigateToInvite(token)
+    }
+
+    /// The value after `key` in the launch arguments, under `-uiTesting` only.
+    private static func captureArgument(_ key: String) -> String? {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-uiTesting"),
-              let keyIndex = arguments.firstIndex(of: "-uiTestingOpenInvite"),
+              let keyIndex = arguments.firstIndex(of: key),
               arguments.index(after: keyIndex) < arguments.endIndex
-        else { return }
-        deps.deepLinkBus.navigateToInvite(arguments[arguments.index(after: keyIndex)])
+        else { return nil }
+        return arguments[arguments.index(after: keyIndex)]
     }
 
-    // MARK: - Step headers
+    // MARK: - Entry
 
-    private func stepHeader(_ title: String, _ subtitle: String) -> some View {
-        OnboardingStepHeader(title: title, subtitle: subtitle)
-    }
-
-    private func advanceButton(done: Bool, action: @escaping () -> Void) -> some View {
-        OnboardingAdvanceButton(done: done, action: action)
-    }
-
-    // MARK: - Step 1: Create or join a team
-
-    private var teamStep: some View {
-        Group {
-            if resolvingTeam {
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small).tint(.white.opacity(0.6))
-                    Text("Checking your teams…")
-                        .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                }
-                .padding(.vertical, 32)
-            } else if teamLoadFailed {
-                VStack(spacing: 12) {
-                    GlassSubmitButton(OnboardingCopy.retry) {
-                        Task { await resolveTeam(retried: true) }
-                    }
-                }
-            } else {
-                // Web's choice page: the mark over "Welcome to Exponential",
-                // outline Create a team / Join a team pushing their pages.
-                TeamSetupView(
-                    onCreated: { team in
-                        teamId = team.id
-                        withAnimation(motion.standard) { page = Self.boardPage }
-                    },
-                    onJoined: {
-                        Task { await enterJoinedTeam() }
-                    },
-                    showsBrandHeading: true
-                )
-            }
+    /// Which flow runs, and where (`TeamSetup.entry` + `resumeStep`).
+    private func resolve(retried: Bool = false) async {
+        guard let accountId = deps.auth.activeAccountId else { return }
+        if let token = deps.deepLinkBus.consumeInvite() {
+            model = TeamSetupModel(deps: deps, accountId: accountId, entry: .join, inviteToken: token)
+            return
         }
-        .padding(.top, 48)
-        .task { await resolveTeam() }
-    }
-
-    // MARK: - Step 2: Create your first board
-
-    private var boardStep: some View {
-        VStack(spacing: 0) {
-            stepHeader(OnboardingCopy.boardTitle, OnboardingCopy.boardSubtitle)
-
-            if let teamId {
-                CreateBoardForm(
-                    accountId: deps.auth.activeAccountId ?? "",
-                    teamId: teamId,
-                    minimal: true,
-                    onCreated: { _ in
-                        // The account is onboarded the moment a board exists:
-                        // both remaining steps are skippable, and quitting on
-                        // one of them must not re-open the wizard.
-                        Task { await completeOnboarding() }
-                        withAnimation(motion.standard) { page = Self.invitePage }
-                    }
-                )
-                .padding(24)
-                .glassCard()
-            } else {
-                // Unreachable in practice — the team step always sets teamId
-                // before advancing here.
-                ProgressView().tint(.white.opacity(0.6)).padding(.vertical, 32)
+        guard model == nil else { return }
+        loadFailed = false
+        do {
+            guard let team = try await deps.teamsApi.getDefault(accountId: accountId) else {
+                model = TeamSetupModel(deps: deps, accountId: accountId, entry: .first, step: captureStep())
+                return
+            }
+            let signals = await resumeSignals(accountId: accountId, teamId: team.id)
+            let decided = TeamSetup.entry(pendingInvite: false, hasTeam: true, ownsTeam: signals.owns, onboarded: false)
+            guard case let .entry(entry) = decided else { return }
+            let step = TeamSetup.resumeStep(
+                entry,
+                hasBoard: signals.board,
+                hasPeople: signals.people,
+                hasDevices: signals.devices || (entry == .first && signals.ownsDevice)
+            )
+            model = TeamSetupModel(
+                deps: deps, accountId: accountId, entry: entry, step: captureStep() ?? step, team: (team.id, team.name)
+            )
+        } catch {
+            loadFailed = true
+            if retried {
+                toaster.error(FeedbackStates.Errors.title(verb: "load", thing: "your teams"), description: error.trpcUserMessage)
             }
         }
     }
 
-    // MARK: - Step 3: Invite your teammates
-
-    private var inviteStep: some View {
-        // EXP-1554: web's card: the icon disc over the title (no
-        // subtitle), the small outline Generate, a small right-aligned Skip.
-        OnboardingStepCard(icon: AppIcons.uiInvite, title: OnboardingCopy.inviteTitle) {
-            if let teamId {
-                InviteLinkCreator(
-                    accountId: deps.auth.activeAccountId ?? "",
-                    teamId: teamId,
-                    embedded: true,
-                    onMinted: { invitedSomeone = true }
-                )
-            }
-
-            advanceButton(done: invitedSomeone) {
-                withAnimation(motion.standard) { page = Self.devicesPage }
-            }
-        }
-        // `contain` keeps the creator's own controls queryable inside the
-        // page container the capture lane waits on.
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("onboarding-invite-step")
+    private struct ResumeSignals {
+        var owns = false
+        var board = false
+        var people = false
+        var devices = false
+        var ownsDevice = false
     }
 
-    // MARK: - Step 4: Set up your devices
-
-    private var devicesStep: some View {
-        DevicesStepView(accountId: deps.auth.activeAccountId ?? "") {
-            // EXP-1169: a joiner has no first board, so the done page (its
-            // copy is about that board) is skipped and the wizard exits here.
-            if joined {
-                Task { await finish() }
-            } else {
-                withAnimation(motion.standard) { page = Self.donePage }
-            }
-        }
+    private func resumeSignals(accountId: String, teamId: String) async -> ResumeSignals {
+        guard let pool = try? deps.db.pool(forAccountId: accountId) else { return ResumeSignals() }
+        let userId = deps.auth.userId
+        return (try? await pool.read { db in
+            let members = try TeamMemberEntity.fetchAll(db).filter { $0.teamId == teamId }
+            let invites = try TeamInviteEntity.fetchAll(db).filter { $0.teamId == teamId && $0.acceptedAt == nil }
+            let mine = DeviceEntity.listed(try DeviceEntity.fetchAll(db)).filter { $0.userId == userId }
+            return ResumeSignals(
+                owns: members.contains { $0.userId == userId && $0.role == "owner" },
+                board: try BoardEntity.fetchAll(db).contains { $0.teamId == teamId },
+                people: !invites.isEmpty || members.contains { $0.userId != userId },
+                devices: mine.contains { $0.sharedTeamIds.contains(teamId) },
+                ownsDevice: !mine.isEmpty
+            )
+        }) ?? ResumeSignals()
     }
 
-    // MARK: - Done
-
-    private var doneStep: some View {
-        VStack(spacing: 0) {
-            Spacer().frame(height: 64)
-
-            AppIcon(AppIcons.uiSuccess, size: AppIcon.Size.xlarge)
-                .foregroundStyle(DesignTokens.Semantic.green)
-
-            Spacer().frame(height: 20)
-
-            Text(OnboardingCopy.doneTitle)
-                .font(.exp(size: 28, weight: .bold))
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-
-            Spacer().frame(height: 12)
-
-            Text(OnboardingCopy.doneBody)
-                .font(.expBody)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                .multilineTextAlignment(.center)
-
-            Spacer().frame(height: 48)
-
-            GlassSubmitButton(
-                finishing ? "Opening…" : OnboardingCopy.doneButton,
-                enabled: !finishing
-            ) {
-                Task { await finish() }
-            }
-        }
+    /// Screenshot hook (capture only, EXP-725): `-uiTestingOnboardingStep
+    /// <step>` parks the wizard on that step once the entry resolved
+    /// (`invite` = the people step, the lanes' older name).
+    private func captureStep() -> TeamSetup.Step? {
+        let value = Self.captureArgument("-uiTestingOnboardingStep")
+        return (value == "invite" ? "people" : value).flatMap(TeamSetup.Step.init(rawValue:))
     }
 
     // MARK: - Actions
 
     /// Local-only sign-out of the active account — the same teardown the
-    /// dead-session gate performs (SessionGate → SyncManager): drop the token,
-    /// stop this account's sync, keep the record and its cache. No server-side
-    /// revocation: the session this escapes from may be one the server already
-    /// refuses, so the call would only 401.
+    /// dead-session gate performs (SessionGate → SyncManager).
     private func signOut() {
         guard let accountId = deps.auth.activeAccountId else { return }
         Task {
@@ -313,11 +166,8 @@ struct OnboardingView: View {
         }
     }
 
-    /// The server backfills onboardingCompletedAt on session reads for users
-    /// who already have a board in a team (the unified rule in
-    /// lib/auth/onboarding.ts). Re-read the session on appear so an account
-    /// whose flag was still null at login self-heals here instead of showing
-    /// this screen again.
+    /// Re-read the session on appear so an account the server already
+    /// counts as onboarded leaves this screen.
     private func reconcileWithServer() async {
         guard let accountId = deps.auth.activeAccountId,
               let user = await deps.authApi.fetchSession(accountId: accountId),
@@ -326,182 +176,15 @@ struct OnboardingView: View {
         deps.auth.markOnboardingCompleted(completedAt)
     }
 
-    /// Resolve an existing default team (teams.getDefault NEVER creates —
-    /// EXP-188). A user who already has a membership (e.g. re-running a
-    /// half-finished wizard) skips straight to the board step; a fresh signup
-    /// gets the create-or-join choice.
-    private func resolveTeam(retried: Bool = false) async {
-        guard teamId == nil, let accountId = deps.auth.activeAccountId else {
-            resolvingTeam = false
-            return
-        }
-        resolvingTeam = true
-        teamLoadFailed = false
-        do {
-            if let team = try await deps.teamsApi.getDefault(accountId: accountId) {
-                teamId = team.id
-                withAnimation(motion.standard) { page = capturePage() ?? Self.boardPage }
-            }
-        } catch {
-            teamLoadFailed = true
-            if retried {
-                toaster.error(
-                    FeedbackStates.Errors.title(verb: "load", thing: "your teams"),
-                    description: error.trpcUserMessage
-                )
-            }
-        }
-        resolvingTeam = false
-    }
-
-    /// Screenshot hook (capture only, EXP-725): under `-uiTesting`, the launch
-    /// argument `-uiTestingOnboardingStep invite|devices` parks the wizard on
-    /// step 3 or 4 once a team has resolved, so the two capture suites can
-    /// photograph them without creating a team and burning the seeded invite.
-    /// The VALUE follows the key in `ProcessInfo.arguments`.
-    private func capturePage() -> Int? {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard arguments.contains("-uiTesting"),
-              let keyIndex = arguments.firstIndex(of: "-uiTestingOnboardingStep"),
-              arguments.index(after: keyIndex) < arguments.endIndex
-        else { return nil }
-        switch arguments[arguments.index(after: keyIndex)] {
-        case "invite": return Self.invitePage
-        case "devices": return Self.devicesPage
-        default: return nil
-        }
-    }
-
-    /// Flips the SERVER flag. Called once the first board exists, not on the
-    /// done page — everything after the board is skippable.
-    private func completeOnboarding() async {
-        guard let accountId = deps.auth.activeAccountId else { return }
-        try? await deps.onboardingApi.complete(accountId: accountId)
-    }
-
-    /// teamInvites.accept stamps onboardingCompletedAt server-side; mirroring
-    /// it locally makes the nav gate exit the wizard, so joiners land in the
-    /// team they just joined, no board step. EXP-1169: a joiner who owns no
-    /// machine sees the join step first, and the local flip waits for its
-    /// advance (it swaps this view out).
-    private func enterJoinedTeam() async {
-        var owns = await DeviceQueries.ownsDevice(
-            db: deps.db,
-            accountId: deps.auth.activeAccountId ?? "",
-            userId: deps.auth.userId
-        )
-        // A fresh install may not have its devices rows yet: give the
-        // shape up to 2s before offering the join step (web waits 4s).
-        var waited = 0
-        while !owns && waited < 8 {
-            try? await Task.sleep(for: .milliseconds(250))
-            waited += 1
-            owns = await DeviceQueries.ownsDevice(
-                db: deps.db,
-                accountId: deps.auth.activeAccountId ?? "",
-                userId: deps.auth.userId
-            )
-        }
-        if owns {
-            deps.auth.markOnboardingCompleted(ISO8601DateFormatter().string(from: Date()))
-        } else {
-            joined = true
-            withAnimation(motion.standard) { page = Self.devicesPage }
-        }
-    }
-
-    private func finish() async {
-        guard !finishing else { return }
+    /// The done step's Open: the server flag (a skipped board never stamped
+    /// it), then the local flip that swaps the wizard out.
+    private func finish() {
+        guard !finishing, let accountId = deps.auth.activeAccountId else { return }
         finishing = true
-        deps.auth.markOnboardingCompleted(ISO8601DateFormatter().string(from: Date()))
-    }
-}
-
-/// A wizard step's title + subtitle. Shared with `DevicesStepView`, which
-/// also renders outside the wizard (the join surfaces, EXP-1169).
-struct OnboardingStepHeader: View {
-    let title: String
-    /// Nil = the title alone (the devices step: no subtitle, EXP-1196).
-    var subtitle: String? = nil
-    /// EXP-1554: the glyph disc over the title (web's step card header).
-    var icon: String? = nil
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if let icon {
-                Circle()
-                    .fill(GlassTokens.fillCard)
-                    .frame(width: 40, height: 40)
-                    .overlay {
-                        AppIcon(icon, size: AppIcon.Size.medium)
-                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                    }
-                    .accessibilityHidden(true)
-                Spacer().frame(height: 12)
-            }
-            Text(title)
-                .font(.exp(size: 24, weight: .bold))
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-
-            if let subtitle {
-                Spacer().frame(height: 8)
-
-                Text(subtitle)
-                    .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                    .multilineTextAlignment(.center)
-            }
-
-            Spacer().frame(height: 24)
+        Task {
+            try? await deps.onboardingApi.complete(accountId: accountId)
+            deps.auth.markOnboardingCompleted(ISO8601DateFormatter().string(from: Date()))
         }
-    }
-}
-
-/// The ONE trailing control the two skippable steps share: "Skip for now"
-/// as the SECONDARY (outline) button until the step was actually used, the
-/// primary "Continue" after (polish round ×4). EXP-1554: right-aligned at
-/// the card's foot (web), never full width; the `.md` rung = web's
-/// standard button height, not the 24pt chip.
-struct OnboardingAdvanceButton: View {
-    let done: Bool
-    let action: () -> Void
-
-    var body: some View {
-        HStack {
-            Spacer(minLength: 0)
-            if done {
-                GlassPill(OnboardingCopy.continueLabel, size: .md, mode: .action(action), primary: true)
-            } else {
-                GlassPill(OnboardingCopy.skip, size: .md, mode: .action(action))
-            }
-        }
-        .padding(.top, 16)
-    }
-}
-
-/// EXP-1554: a wizard step as web's card: the icon disc + title header over
-/// a hairline, then the step's content.
-struct OnboardingStepCard<Content: View>: View {
-    let icon: String
-    let title: String
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        VStack(spacing: 0) {
-            OnboardingStepHeader(title: title, icon: icon)
-            // Web's `border-t` is a full point: the 0.5pt `GlassDivider`
-            // vanished into the card in the phone shots.
-            Rectangle()
-                .fill(GlassTokens.strokeRow)
-                .frame(height: 1)
-                .padding(.horizontal, -16)
-                .padding(.bottom, 16)
-            content()
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity)
-        .glassCard()
     }
 }
 
@@ -529,10 +212,4 @@ struct OnboardingSignedInFooter: View {
         .foregroundStyle(.white.opacity(TextOpacity.tertiary))
         .frame(maxWidth: .infinity)
     }
-}
-
-/// #EXP-1632: the invite token the wizard presents (`fullScreenCover(item:)`).
-private struct PendingInvite: Identifiable {
-    let token: String
-    var id: String { token }
 }

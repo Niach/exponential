@@ -11,7 +11,7 @@ import Foundation
 /// literal below is a PLAIN double-quoted single-line string — no
 /// interpolation, no concatenation, no escapes, no ellipsis.
 ///
-/// Step 1 (name the team / join) keeps its own mobile wording (`TeamSetupView`,
+/// Step 1 (name the team / join) lives in ExpCore `TeamSetup.Copy` (EXP-698,
 /// EXP-698) and stays out of the shared table. The devices step's two
 /// sub-cards REUSE `GettingStartedCopy.desktop*` / `.server*` — the same
 /// entries the getting-started checklist already gates — so they are not
