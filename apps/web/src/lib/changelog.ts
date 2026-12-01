@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-01-team-picker-and-move`,
+    date: `2026-12-01`,
+    title: `One team picker, and issues move between teams`,
+    summary: `Every place that picks a team or a board now uses the same picker with a smart default, and an issue can move to a board of another team.`,
+    body: `- **One picker**: the chat composer, New issue and Share to show where things go in one pill. Open it to search every team and board; your recent ones come first.
+- **Smart default**: it starts on the board or team you are looking at, then where you last were.
+- **Move to another team**: Move to board lists the boards of all your teams. A dialog first shows what changes: the new identifier, status, labels, assignee, subscribers and relations.
+- **What blocks a move**: an issue with a live session or an open pull request stays in its team until those are done.`,
+  },
+  {
     id: `2026-12-01-device-page-account-limits`,
     date: `2026-12-01`,
     title: `Device page: every account shows its Fable limit and reset`,

@@ -60,6 +60,7 @@ export function IssuePropertiesTray({
           boardIcon={board.icon}
           boardRepositoryId={board.repositoryId}
           boardId={issue.boardId}
+          issueId={issue.id}
           issueIdentifier={issue.identifier}
           onBoardChange={handlers.handleBoardChange}
           disabled={readOnly}
