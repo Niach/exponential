@@ -120,6 +120,14 @@ final class IssueDraftViewModel {
     /// #EXP-2125: what the board picker offers (`IssueDraftPage.boards`):
     /// every member team's boards, or the chat's / the parent's team's alone.
     private(set) var boards: [BoardEntity] = []
+    /// #EXP-2263: the teams those boards belong to (the scope pill's world).
+    private(set) var teams: [TeamEntity] = []
+    /// #EXP-2263 (scope-picker.json): the issue surface's recents.
+    private(set) var issueRecents: [ScopePicker.Entry] = []
+    /// #EXP-2263: the picked board's next identifier (`FEED-307`), read per
+    /// board (a cross-team pick moves `boardId` only once its team loaded).
+    private var nextIdentifiers: [String: String] = [:]
+    var nextIdentifier: String? { nextIdentifiers[boardId] }
     private(set) var teamId: String?
     private(set) var singleMemberTeam = false
     /// #EXP-1383: the team's agents in the assignee picker's order.
@@ -439,7 +447,13 @@ final class IssueDraftViewModel {
             (try TeamEntity.fetchAll(db), try BoardEntity.fetchAll(db))
         }) {
             boards = IssueDraftPage.boards(teams: teams, boards: rows, only: only).boards
+            let offered = Set(boards.map(\.teamId))
+            self.teams = teams.filter { offered.contains($0.id) }
+            issueRecents = ScopeRecents.read(accountId: accountId, surface: .issue) { id in
+                rows.first { $0.id == id }?.teamId
+            }
         }
+        await loadNextIdentifier()
     }
 
     /// One team's vocabulary: what the chips and the pickers read.
@@ -547,9 +561,21 @@ final class IssueDraftViewModel {
         noteChipChange()
     }
 
+    /// #EXP-2263: the picked board's next identifier: its highest synced
+    /// issue number + 1.
+    private func loadNextIdentifier(_ id: String? = nil) async {
+        let id = id ?? boardId
+        guard let deps, let board = boards.first(where: { $0.id == id }) else { return }
+        let next = try? await deps.db.pool(forAccountId: accountId).read { db in
+            try ScopeWorld.nextIdentifier(db, board: board)
+        }
+        nextIdentifiers[id] = next
+    }
+
     func setBoard(_ id: String) {
         guard id != boardId, let board = boards.first(where: { $0.id == id }) else { return }
         boardPicks += 1
+        Task { await loadNextIdentifier(id) }
         guard board.teamId != teamId else {
             boardId = id
             noteChipChange()
@@ -1009,8 +1035,13 @@ final class IssueDraftViewModel {
                 if let patched = media.patched { finalDescription = patched }
                 await uploadDeferredFiles(issueId: created.id)
             }
-            // The Share Extension defaults its picker to the last board used.
-            SharedBoardMirror.writeLastUsed(accountId: accountId, boardId: boardId)
+            // #EXP-2263: a created issue = the issue surface's recent pick
+            // (the New issue default, the intents').
+            if let board {
+                ScopeRecents.record(
+                    ScopePicker.Entry(teamId: board.teamId, boardId: board.id), accountId: accountId, surface: .issue
+                )
+            }
             await mirrorCreatedIssue(
                 created,
                 description: finalDescription.isEmpty ? nil : finalDescription,

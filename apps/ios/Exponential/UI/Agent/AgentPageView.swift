@@ -1,5 +1,6 @@
 import ExpCore
 import ExpUI
+import GRDB
 import SwiftUI
 
 /// EXP-825/EXP-1291: THE COMPOSER PAGE — the ONE launcher on every client.
@@ -36,8 +37,11 @@ struct AgentPageView: View {
     /// EXP-1270: Getting started's signals for the composer's team (the block
     /// follows the composer while the team has no board).
     @State private var gettingStarted = GettingStartedProgress()
-    /// #EXP-2109: a plain chat's Teams pick (nil = the first team).
+    /// #EXP-2109: a plain chat's Teams pick (nil = the resolved default).
     @State private var plainPick: [String]?
+    /// #EXP-2263: the chat surface's recents and resolved default.
+    @State private var chatRecents: [ScopePicker.Entry] = []
+    @State private var scopeDefault: ScopePicker.Default?
     /// EXP-1196: the not-ready row's Sign in pill → the remote sign-in.
     @State private var loginTarget: AgentLoginTarget?
     /// EXP-1196: the not-ready row's Update while `agent_update` is out.
@@ -53,11 +57,29 @@ struct AgentPageView: View {
     /// The New chat page (no subject): it spans every team.
     private var crossTeam: Bool { seed == .empty }
 
-    /// The plain chat's teams in team order, at least one.
+    /// #EXP-2263: Home's plain chat = ONE primary team: the scope pill's
+    /// pick, else the resolved default (`resolveScopeDefault`, surface
+    /// `chat`); none = no team yet (never silently the first one).
     private var plainTeamIds: [String] {
         let ids = teamState.orderedTeams.map(\.id)
-        let kept = ids.filter { plainPick?.contains($0) == true }
-        return kept.isEmpty ? Array(ids.prefix(1)) : kept
+        if let picked = ids.first(where: { plainPick?.contains($0) == true }) { return [picked] }
+        if let teamId = scopeDefault?.teamId, ids.contains(teamId) { return [teamId] }
+        return []
+    }
+
+    /// The chat surface's recents and the default resolved from them, the
+    /// viewer's activity and their teams, once per account + teams.
+    private func resolveScope() async {
+        let recents = ScopeRecents.read(accountId: accountId, surface: .chat)
+        let me = deps.auth.userId
+        let activity = (try? await deps.db.pool(forAccountId: accountId).read { db in
+            try ScopeWorld.activity(db, userId: me)
+        }) ?? [:]
+        let world = ScopeWorld.world(teams: teamState.teams, boards: [], activity: activity)
+        chatRecents = recents
+        scopeDefault = ScopePicker.resolveDefault(world: world, mode: .team, recents: recents)
+        composer?.chatRecents = recents
+        composer?.scopeDefault = scopeDefault
     }
 
     /// The team the composer starts in: a play button's subject team, a
@@ -207,6 +229,9 @@ struct AgentPageView: View {
             }
         }
         .onChange(of: plainTeamIds) { _, ids in composer?.plainPicked = ids }
+        .task(id: "\(accountId)/\(teamState.teams.map(\.id))") {
+            if crossTeam { await resolveScope() }
+        }
         .onChange(of: composerTeamId) { _, teamId in
             devicesModel?.teamId = teamId
             rebindComposer(to: teamId)
@@ -402,6 +427,8 @@ struct AgentPageView: View {
         // never seed (`onChange(of: deviceId)` only fires on a change).
         model.crossTeam = crossTeam
         model.plainPicked = plainTeamIds
+        model.chatRecents = chatRecents
+        model.scopeDefault = scopeDefault
         model.onPlainPick = { plainPick = $0 }
         model.reconcileDevice()
         Task { await model.load() }

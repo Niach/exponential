@@ -219,7 +219,8 @@ struct IssueDraftPageView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Button(IssueDraftPage.create) {
+            // #EXP-2263: the submit names the board ("Create FEED issue").
+            Button(vm.board.map { ShareTargets.IssuePage.submit(prefix: $0.prefix) } ?? IssueDraftPage.create) {
                 Task {
                     UIApplication.endEditing()
                     if let id = await vm.create() { onCreated(id) }
@@ -361,6 +362,7 @@ struct IssueDraftPageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
+                    scopeLine
                     // Parent mode (EXP-1097): the line the face draws.
                     if let parent = vm.parentIssue {
                         IssueParentLine(
@@ -417,7 +419,8 @@ struct IssueDraftPageView: View {
                     hidesAssignee: vm.hidesAssignee,
                     estimationType: DomainContract.issueEstimationNone,
                     isModerator: vm.permissions.isModerator,
-                    board: vm.showsBoardChip ? vm.board : nil,
+                    // #EXP-2263: the board is the scope pill's (first line).
+                    board: nil,
                     showsUnsetDueDate: true,
                     backgroundOpensProperties: false,
                     onTapProperty: { child = $0 },
@@ -459,6 +462,40 @@ struct IssueDraftPageView: View {
                     .padding(.horizontal, 20)
                     .padding(.bottom, 8)
             }
+        }
+    }
+
+    /// #EXP-2263 (scope-picker.json, mode `teamBoard`, surface `issue`):
+    /// the first line, THE scope pill "Team › Board" and the board's next
+    /// identifier muted after it. A chat's or a parent's draft offers its
+    /// team's boards only (`vm.boards`).
+    private var scopeLine: some View {
+        HStack(spacing: 8) {
+            ScopePickerControl(
+                world: ScopeWorld.world(teams: vm.teams, boards: vm.boards),
+                mode: .teamBoard,
+                value: ScopePicker.Value(teamId: vm.board?.teamId, boardId: vm.board?.id),
+                recents: vm.issueRecents,
+                teamIcons: Dictionary(
+                    vm.teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
+                    uniquingKeysWith: { first, _ in first }
+                ),
+                boardColors: Dictionary(
+                    vm.boards.compactMap { board in board.color.map { (board.id, $0) } },
+                    uniquingKeysWith: { first, _ in first }
+                ),
+                disabled: vm.creating || vm.boards.count < 2
+            ) { picked in
+                if let boardId = picked.boardId { vm.setBoard(boardId) }
+            }
+            if let next = vm.nextIdentifier {
+                Text(next)
+                    .font(.expMono(.caption))
+                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .lineLimit(1)
+                    .accessibilityIdentifier("issue-draft-next-identifier")
+            }
+            Spacer(minLength: 0)
         }
     }
 

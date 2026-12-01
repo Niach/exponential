@@ -1,0 +1,242 @@
+import ExpCore
+import SwiftUI
+
+/// #EXP-2249 / #EXP-2263 (scope-picker.json): THE ScopePicker on iOS, the
+/// one control every place a team or a team › board is picked (the
+/// composer's controls row, the New issue page). Not a genUI primitive: an
+/// Exponential control on THE picker (`GlassPicker`: the bottom sheet, its
+/// search field, sectioned rows) driven by the pure `ScopePicker` model.
+/// The trigger = THE small glass pill always showing its value
+/// (`ScopePicker.pillLabel`) with the trailing chevron; the sheet = search +
+/// Suggested + a section per team (team mode one Teams section). Rows: the
+/// team avatar (team mode) or the board's glyph in its colour, the label, the
+/// option's hint as the muted second line, the board prefix muted trailing,
+/// the check trailing (multi: a check per picked team). The resolver's reason
+/// hint (`ScopePicker.reasonHints`) is the sheet's caption.
+public struct ScopePickerControl: View {
+    public let world: ScopePicker.World
+    public let mode: ScopePicker.Mode
+    /// The Assistant's (and an existing plain chat's) checkboxes.
+    public let multi: Bool
+    public let value: ScopePicker.Value
+    /// The surface's recents (Suggested).
+    public let recents: [ScopePicker.Entry]
+    /// The resolved default: a context or cue default leads Suggested.
+    public let resolved: ScopePicker.Default?
+    /// The reason hint the sheet captions (nil = none).
+    public let hint: String?
+    /// The teams' images (`teams.icon_url`).
+    public let teamIcons: [String: String]
+    /// The boards' hex colours.
+    public let boardColors: [String: String]
+    /// Multi: the team that always stays checked (a plain root's own).
+    public let lockedTeamId: String?
+    public let disabled: Bool
+    public let open: Binding<Bool>?
+    public let hideTrigger: Bool
+    /// Single: the picked {teamId, boardId}; multi: `teamIds` in sidebar
+    /// order (every team = nil).
+    public let onPick: (ScopePicker.Value) -> Void
+
+    @State private var query = ""
+
+    public init(
+        world: ScopePicker.World,
+        mode: ScopePicker.Mode,
+        multi: Bool = false,
+        value: ScopePicker.Value,
+        recents: [ScopePicker.Entry] = [],
+        resolved: ScopePicker.Default? = nil,
+        hint: String? = nil,
+        teamIcons: [String: String] = [:],
+        boardColors: [String: String] = [:],
+        lockedTeamId: String? = nil,
+        disabled: Bool = false,
+        open: Binding<Bool>? = nil,
+        hideTrigger: Bool = false,
+        onPick: @escaping (ScopePicker.Value) -> Void
+    ) {
+        self.world = world
+        self.mode = mode
+        self.multi = multi
+        self.value = value
+        self.recents = recents
+        self.resolved = resolved
+        self.hint = hint
+        self.teamIcons = teamIcons
+        self.boardColors = boardColors
+        self.lockedTeamId = lockedTeamId
+        self.disabled = disabled
+        self.open = open
+        self.hideTrigger = hideTrigger
+        self.onPick = onPick
+    }
+
+    /// A row's picker value: its section and option (a Suggested board is
+    /// also in its team's section).
+    nonisolated static func rowValue(section: String, option: String) -> String { "\(section)|\(option)" }
+
+    nonisolated static func optionId(_ rowValue: String) -> String {
+        rowValue.split(separator: "|", maxSplits: 1).last.map(String.init) ?? rowValue
+    }
+
+    private var sections: [ScopePicker.Section] {
+        ScopePicker.options(world: world, mode: mode, multi: multi, recents: recents, resolved: resolved, query: query)
+    }
+
+    /// The picked option ids: the board (teamBoard), the team, or every
+    /// checked team (multi; nil = every team).
+    private var pickedIds: Set<String> {
+        if multi { return Set(value.teamIds ?? world.teams.map(\.id)) }
+        if mode == .teamBoard { return Set([value.boardId].compactMap { $0 }) }
+        return Set([value.teamId].compactMap { $0 })
+    }
+
+    private var items: [PickerItem<String>] {
+        sections.flatMap { section in
+            section.options.map { option in
+                PickerItem(
+                    value: Self.rowValue(section: section.id, option: option.id),
+                    label: option.label,
+                    icon: option.board == nil ? nil : (BoardTypeDisplay.iconName(for: option.icon)
+                        ?? (world.boards.first { $0.id == option.board }?.repositoryId != nil ? "code" : "square-kanban")),
+                    color: option.board.flatMap { boardColors[$0] }.flatMap { Color(hex: $0) },
+                    description: option.hint,
+                    keywords: [option.label],
+                    identifier: option.prefix,
+                    section: section.title
+                )
+            }
+        }
+    }
+
+    private var selection: Set<String> {
+        let picked = pickedIds
+        return Set(items.filter { picked.contains(Self.optionId($0.value)) }.map(\.value))
+    }
+
+    public var label: String { ScopePicker.pillLabel(world: world, mode: mode, value: value, multi: multi) }
+
+    public var body: some View {
+        GlassPicker(
+            items: items,
+            mode: multi ? .multi : .single,
+            value: selection,
+            onChange: pick,
+            search: true,
+            emptyText: "No results",
+            title: hint,
+            disabled: disabled,
+            searchPlaceholder: mode == .teamBoard ? "Search boards" : "Search teams",
+            query: $query,
+            open: open,
+            hideTrigger: hideTrigger,
+            onDismiss: { query = "" },
+            renderMark: { item in
+                guard mode == .team else { return nil }
+                let id = Self.optionId(item.value)
+                return AnyView(TeamAvatar(iconUrl: teamIcons[id], size: 20).foregroundStyle(.white))
+            },
+            renderItem: { item in AnyView(ScopePickerRowBody(item: item)) },
+            sheetIdentifier: "scope-picker",
+            trigger: { pill }
+        )
+        .pickerCheckMarks()
+        // The fixture's test id on the trigger (over the picker's own).
+        .accessibilityIdentifier(ScopePicker.TestIds.pill)
+    }
+
+    private func pick(_ next: Set<String>) {
+        if !multi {
+            // Single: the row tapped is the one not picked before.
+            guard let row = next.first(where: { !selection.contains($0) }) ?? next.first else { return }
+            let id = Self.optionId(row)
+            if mode == .teamBoard, let board = world.boards.first(where: { $0.id == id }) {
+                onPick(ScopePicker.Value(teamId: board.teamId, boardId: board.id))
+            } else {
+                onPick(ScopePicker.Value(teamId: id))
+            }
+            return
+        }
+        // Multi (composer-menu.json `teamsPick`): the tapped team toggles;
+        // the last checked team (and a locked one) stays checked; every team
+        // checked = nil.
+        let before = pickedIds
+        let picked = Set(next.map(Self.optionId))
+        guard let tapped = before.symmetricDifference(picked).first else { return }
+        var after = before
+        if after.contains(tapped) {
+            guard tapped != lockedTeamId, after.count > 1 else { return }
+            after.remove(tapped)
+        } else {
+            after.insert(tapped)
+        }
+        let ordered = world.teams.map(\.id).filter { after.contains($0) }
+        onPick(ScopePicker.Value(teamIds: ordered.count == world.teams.count ? nil : ordered))
+    }
+
+    private var pill: some View {
+        GlassPill(
+            label,
+            mode: .readonly,
+            enabled: !disabled,
+            leading: { leading },
+            trailing: {
+                AppIcon(AppIcons.uiChevronDown, size: 10)
+                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            }
+        )
+        // A readonly pill takes no hits: the trigger's tap lands on this.
+        .background { Color.clear.contentShape(Capsule()) }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(hint.map { "\(label), \($0)" } ?? label)
+    }
+
+    @ViewBuilder
+    private var leading: some View {
+        if mode == .teamBoard, let id = value.boardId, let board = world.boards.first(where: { $0.id == id }) {
+            AppIcon(
+                BoardTypeDisplay.iconName(for: board.icon) ?? (board.repositoryId != nil ? "code" : "square-kanban"),
+                size: 12
+            )
+            .foregroundStyle(boardColors[id].flatMap { Color(hex: $0) } ?? .white.opacity(TextOpacity.secondary))
+        } else if !multi, let id = value.teamId {
+            TeamAvatar(iconUrl: teamIcons[id], size: 14).foregroundStyle(.white)
+        } else if multi, let first = (value.teamIds ?? []).first, value.teamIds?.count == 1 {
+            TeamAvatar(iconUrl: teamIcons[first], size: 14).foregroundStyle(.white)
+        }
+    }
+}
+
+/// A ScopePicker row's body: the label over the muted hint, the board
+/// prefix muted trailing (THE picker row's type).
+private struct ScopePickerRowBody: View {
+    let item: PickerItem<String>
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.label)
+                    .font(.expSubheadline)
+                    .foregroundStyle(.white.opacity(TextOpacity.primary))
+                    .lineLimit(1)
+                if let hint = item.description, !hint.isEmpty {
+                    Text(hint)
+                        .font(.expCaption)
+                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            if let prefix = item.identifier {
+                Text(prefix)
+                    .font(.expMono(.caption))
+                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(ScopePicker.TestIds.option(ScopePickerControl.optionId(item.value)))
+    }
+}

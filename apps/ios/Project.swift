@@ -9,6 +9,8 @@ let sharedSources: SourceFilesList = [
     "ShareExtension/ShareModels.swift",
     "ShareExtension/ShareToPage.swift",
     "ShareExtension/ShareChatComposerPage.swift",
+    // #EXP-2263: the share's New issue page (the `share-issue` specimen).
+    "ShareExtension/ShareIssuePage.swift",
     // #EXP-1639: the Live Activity's attributes (the app starts nothing, it
     // observes the pushed ones) and its drawing (the `os-live-activity`
     // capture specimen).
@@ -229,6 +231,8 @@ let shareExtensionSources: SourceFilesList = [
     "ExpCore/Sources/Domain/DomainContract.generated.swift",
     "ExpCore/Sources/Domain/AgentOrdering.swift",
     "ExpCore/Sources/Domain/ShareTargets.swift",
+    // #EXP-2263: THE ScopePicker model (the New issue page's Create in).
+    "ExpCore/Sources/Domain/ScopePicker.swift",
     // SendSealing (#EXP-1683) classifies a file line.
     "ExpCore/Sources/Domain/AttachmentFiles.swift",
     "ExpCore/Sources/Domain/ComposerAgentRow.swift",
