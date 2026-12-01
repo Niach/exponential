@@ -355,6 +355,26 @@ pub fn card_pages(plan: &str, questions: &[PlanQuestion]) -> Vec<DecisionPage> {
     pages
 }
 
+/// THE counts line of a synced plan card (`{plan, questions}`): Needs you,
+/// the inbox and eDE's rows; anything but a plan = empty.
+pub fn card_counts_line(card: &serde_json::Value) -> String {
+    if card.get("kind").and_then(serde_json::Value::as_str) != Some("plan") {
+        return String::new();
+    }
+    let plan = card.get("plan").and_then(serde_json::Value::as_str).unwrap_or_default();
+    decision_counts_line(&card_pages(plan, &crate::session_tree::plan_questions(card)))
+}
+
+/// #EXP-2293 (needs-you.json): a `plan` row's meta = the counts line of its
+/// card (`messages` = the fold's input); question and PR rows keep theirs.
+pub fn with_plan_counts(rows: &mut [crate::needs_you::NeedsYouRow], messages: &[crate::needs_you::NeedsYouMessageInput]) {
+    for row in rows.iter_mut().filter(|row| row.kind == crate::needs_you::NeedsYouKind::Plan) {
+        if let Some(card) = messages.iter().find(|message| message.id == row.message_id).and_then(|message| message.card.as_ref()) {
+            row.meta = card_counts_line(card);
+        }
+    }
+}
+
 /// A question card's ONE page holding its question (`question_id` = the
 /// host's key for it).
 pub fn question_pages(question_id: &str, prompt: &str) -> Vec<DecisionPage> {
@@ -455,5 +475,12 @@ mod tests {
         assert_eq!(plan_title(&pages, plan), "Reduce cold start");
         // A title alone: no untitled page.
         assert_eq!(card_pages("# Only a title", &[]).len(), 0);
+    }
+
+    #[test]
+    fn a_synced_plan_card_reads_its_counts() {
+        let card = serde_json::json!({"kind": "plan", "plan": "# T\n\n## One\n\n## Two", "questions": [{"id": "q", "prompt": "?", "options": [{"label": "a"}]}]});
+        assert_eq!(card_counts_line(&card), "3 pages · 1 question");
+        assert_eq!(card_counts_line(&serde_json::json!({"kind": "question", "question": "?"})), "");
     }
 }

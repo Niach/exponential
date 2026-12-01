@@ -492,7 +492,12 @@ pub(crate) fn rows_in_all_teams(cx: &mut App) -> Rc<NeedsYouRows> {
         }
     }
     let _span = tracing::trace_span!("needs_you.fold").entered();
-    let rows = Rc::new(with_input(now, cx, |input| with_stuck_rows(needs_you(input), stuck_rows(&key.owners, input, cx))));
+    let rows = Rc::new(with_input(now, cx, |input| {
+        // #EXP-2293 (needs-you.json): a plan row's meta = its counts line.
+        let mut base = needs_you(input);
+        domain::decision_card::with_plan_counts(&mut base, &input.messages);
+        with_stuck_rows(base, stuck_rows(&key.owners, input, cx))
+    }));
     cx.global_mut::<RowsMemo>().0 = Some((key, rows.clone()));
     rows
 }

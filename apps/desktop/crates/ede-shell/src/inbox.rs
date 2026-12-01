@@ -284,7 +284,10 @@ impl NeedsYouItem {
             domain::needs_you::NeedsYouKind::Question => domain::waiting_cards::WAITING_CARDS.icons.question.clone(),
             domain::needs_you::NeedsYouKind::Pr => "pr-open".to_string(),
         };
-        json!({"id": self.key(), "title": self.row.title, "subtitle": chat, "meta": self.row.age, "icon": icon})
+        // #EXP-2293: a plan row's meta = its counts line (`4 pages · 2
+        // questions`), else (nothing to count, a question, a PR) its age.
+        let meta = if self.row.meta.is_empty() || self.row.kind != domain::needs_you::NeedsYouKind::Plan { &self.row.age } else { &self.row.meta };
+        json!({"id": self.key(), "title": self.row.title, "subtitle": chat, "meta": meta, "icon": icon})
     }
 }
 
@@ -423,6 +426,8 @@ pub fn needs_you_items(rows: &AccountRows, now_ms: i64) -> Vec<NeedsYouItem> {
     let ids: HashSet<&str> = held.iter().map(|row| row.message_id.as_str()).collect();
     let mut out: Vec<NeedsYouRow> = needs_you(&input).into_iter().filter(|row| !ids.contains(row.message_id.as_str())).collect();
     out.extend(held.iter().cloned());
+    // #EXP-2293 (needs-you.json): a plan row's meta = its counts line.
+    domain::decision_card::with_plan_counts(&mut out, &input.messages);
     // needs-you.json: plans and questions on top, each group newest first.
     out.sort_by_key(|row| (row.kind == domain::needs_you::NeedsYouKind::Pr, std::cmp::Reverse(ms(Some(&row.created_at)))));
     let team_of: HashMap<&str, &str> = rows.sessions.iter().filter_map(|s| Some((s.id.as_str(), teams.get(s.team_id.as_deref()?)?.name.as_str()))).collect();

@@ -561,6 +561,10 @@ fn session_card_row(
             .xsmall()
             .label(domain::chat_row_action::copy().open_chat.clone())
             .on_click(move |_, window, cx| open_session_card(&open_id, window, cx));
+            // #EXP-2293: a waiting card is the band's (THE decision card).
+            if waiting.as_ref().is_some_and(crate::decision_card::is_band_ask) {
+                return header;
+            }
             let body = match &waiting {
                 Some(row) => ask_row_card_with(row, text, images, Some(open_chat.into_any_element()), window, cx),
                 None => None,
@@ -1640,7 +1644,7 @@ fn card_column(body: MarkdownView, content: Vec<AnyElement>, controls: AnyElemen
 /// EXP-1316 → EXP-1280 — a question card IN THE CONVERSATION = THE card ×4:
 /// the question, the inline surface, its options; once answered, CLOSED
 /// (the picks highlighted, the answer line). N-12: a pending card the
-/// viewer may answer lives in THE Dock ([`ask_row_sheet`]); FEED-140: it
+/// viewer may answer lives in THE Dock (THE decision card); FEED-140: it
 /// stays inline too, with its Answer when `answer` (the reader may reply).
 pub(crate) fn question_card(
     question: MarkdownView,
@@ -1782,20 +1786,17 @@ fn label_meta(meta: Option<AnyElement>) -> Option<AnyElement> {
 
 pub(crate) fn plan_facts<'a>(row: &'a SessionChatRow) -> Option<(&'a str, &'a str, crate::plan_card::PlanFacts<'a>)> {
     match row {
-        SessionChatRow::Plan { id, session_id, plan, questions, surface, decision, fresh, answers, feedback, surface_data } => Some((
+        SessionChatRow::Plan { id, plan, surface, decision, fresh, answers, feedback, surface_data, .. } => Some((
             id,
             plan,
             crate::plan_card::PlanFacts {
                 message_id: id,
-                session_id,
-                questions,
                 surface: surface.as_ref(),
                 decision: decision.as_deref(),
                 fresh: *fresh,
                 answers: answers.as_ref(),
                 feedback: feedback.as_deref(),
                 surface_data: surface_data.as_ref(),
-                on_tab: false,
             },
         )),
         _ => None,
@@ -1882,32 +1883,6 @@ pub(crate) fn ask_row_card_with(
     Some(question_card(markdown, facts, text.answers(), meta, dismiss, images, window, cx))
 }
 
-/// N-12: a waiting `question` / `plan` row's sheet (plan-card.json
-/// `stepper`): the plan's pages and the footer decision, or the question
-/// and its Answer.
-pub(crate) fn ask_row_sheet(
-    row: &SessionChatRow,
-    text: &ChatText,
-    images: &Entity<ImageCache>,
-    window: &Window,
-    cx: &mut App,
-) -> Option<crate::dock::SheetContent> {
-    if let Some((id, plan, facts)) = plan_facts(row) {
-        let markdown = message_markdown(
-            SharedString::from(format!("chat-plan-sheet-{id}")),
-            &crate::plan_card::strip_pending_uploads(plan),
-            text,
-            images,
-        );
-        let body = crate::steer_viewer::ask_body_text(cx).child(markdown).into_any_element();
-        return Some(crate::plan_card::plan_sheet(&facts, body, images, window, cx));
-    }
-    let (id, question, facts) = question_facts(row)?;
-    let markdown = message_markdown(SharedString::from(format!("chat-question-sheet-{id}")), question, text, images);
-    let body = crate::steer_viewer::ask_body_text(cx).child(markdown).into_any_element();
-    Some(crate::plan_card::question_sheet(&facts, body, images, window, cx))
-}
-
 /// N-12: the suggestions rows with an OPEN item as Dock sources
 /// (`suggestionSources` ×4): the row leaves the Conversation and opens as
 /// [`suggestions_sheet`].
@@ -1937,6 +1912,23 @@ pub(crate) fn suggestion_sources(rows: &[SessionChatRow]) -> Vec<DockSource> {
         })
         .collect();
     domain::dock::suggestion_sources(&rows)
+}
+
+/// #EXP-2293: a chat's band asks: every waiting plan and question of the
+/// tree in Conversation order, a child's with its session tab's name.
+pub(crate) fn chat_tree_asks(view: &domain::session_tree::SessionChatView, root_id: &str) -> Vec<(SessionChatRow, Option<String>)> {
+    let names = domain::ask_dock::chat_session_names(&view.tabs);
+    view.rows
+        .iter()
+        .filter(|row| crate::decision_card::is_band_ask(row))
+        .map(|row| {
+            let session_id = match row {
+                SessionChatRow::Plan { session_id, .. } | SessionChatRow::Question { session_id, .. } => session_id.as_str(),
+                _ => root_id,
+            };
+            (row.clone(), (session_id != root_id).then(|| names(session_id)).flatten())
+        })
+        .collect()
 }
 
 /// N-12: the Conversation rows THE Dock holds (web `chatDockedIds`): the
@@ -4038,21 +4030,13 @@ impl SessionChatScreenView {
         let on_settings: OnPress = Rc::new(move |window, cx| {
             let _ = this.update(cx, |this, cx| this.open_item(ChatOpened::Settings, window, cx));
         });
-        // #EXP-1785 (waiting-cards.json): the tree's WAITING plans and
-        // questions, at the START of the trailing slot (after the tabs).
-        let this = cx.entity().downgrade();
-        let on_waiting: crate::waiting_cards::OnWaitingPick = Rc::new(move |card, window, cx| {
-            let _ = this.update(cx, |this, cx| this.pick_waiting(card, window, cx));
-        });
         let cards = crate::waiting_cards::chat_waiting_cards(&model.view.rows);
         // #FEED-257: the status word reads `needsInput` only through what
         // waits: the cards, else a flagged session.
         let asks = chat_screen_asks(&cards);
         let waiting_item = tree_waiting(Some(&model.root), &model.tree, &asks);
-        let waiting = {
-            let _span = tracing::trace_span!("header.waiting").entered();
-            crate::waiting_cards::header_chips(&cards, on_waiting, cx)
-        };
+        // #EXP-2293 (waiting-cards.json): the header's waiting chips are
+        // GONE; the band above the composer holds every waiting card.
         // #EXP-2231 (device-sandbox.json): a sandboxed root says so, with its device.
         let sandbox_chip = crate::device_sandbox::row_session_chip(Some(&model.root), crate::device_sandbox::narrow(window), cx);
         let lead_span = tracing::trace_span!("header.lead").entered();
@@ -4093,7 +4077,7 @@ impl SessionChatScreenView {
         drop(subtitle_span);
         let _span = tracing::trace_span!("header.build").entered();
         let subtitle_color = Some(tone_color(tone, cx));
-        let trailing = waiting.into_iter().chain(trailing).collect();
+        let trailing = trailing.into_iter().collect();
         screen_header(ScreenHeader { avatar, title, subtitle, subtitle_color, on_subtitle, trailing, menu, back, tabs }, cx)
     }
 
@@ -4423,7 +4407,6 @@ impl SessionChatScreenView {
                 text: &self.text,
                 images: &self.images,
                 state: &self.plan_state,
-                active: None,
                 answer: self.text.answers(),
             },
             window,
@@ -4682,9 +4665,13 @@ impl Render for SessionChatScreenView {
         // session view: its raw work, its cards inline, THE Dock and THE
         // composer posting to the root. #EXP-1736: its origin = the sender
         // of the prompt that started it.
+        let inner = self.root_view.read(cx).inner().clone();
+        // #EXP-2293 (decision-card.json): THE TREE's waiting plans and
+        // questions ride the root's band (a child's with its name).
+        let tree_asks = chat_tree_asks(&model.view, &self.root_id);
+        inner.update(cx, |inner, _| inner.set_tree_asks(Some(tree_asks)));
         self.take_reveal(cx);
         self.take_waiting_reveal(cx);
-        let inner = self.root_view.read(cx).inner().clone();
         let origin = model.view.origin.clone();
         if inner.read(cx).transcript_origin_xref() != origin.as_ref() {
             inner.update(cx, |inner, cx| inner.set_transcript_origin(origin, cx));

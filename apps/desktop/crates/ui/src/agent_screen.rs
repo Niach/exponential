@@ -1553,7 +1553,7 @@ impl Render for AgentScreenView {
         let card = self.render_first_composer(cx);
         let band = crate::dock::band(
             &self.dock,
-            crate::dock::Band { id: "agent".into(), rows: Vec::new(), actions: Vec::new(), composer: Some(card) },
+            crate::dock::Band { id: "agent".into(), rows: Vec::new(), actions: Vec::new(), composer: Some(card), decision: None, on_ask: None },
             window,
             cx,
         );

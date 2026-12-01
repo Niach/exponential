@@ -12,12 +12,10 @@
 //!   `chooseAny`, the options as THE option rows (text only) or as picture
 //!   TILES ([`crate::controls::choice_tiles`], `plan-card.json` `tiles`),
 //!   and the `custom` free-text row (`copy.custom`);
-//! - N-12: a PENDING card the viewer may answer opens as THE Dock's sheet
-//!   ([`plan_sheet`] / [`question_sheet`]): the plan's pages (with
-//!   `stepper.minQuestions`+ questions one page per question, "Question n
-//!   of m" in the header), Back / Next in the footer, the last page's
-//!   footer THE decision (No, keep planning · Yes ▾ fresh; the feedback
-//!   field above it once rejecting), a question's footer Answer;
+//! - #EXP-2293: a WAITING card is THE decision card's
+//!   ([`crate::decision_card`], the band above the composer, and THE plan
+//!   page): this file keeps the draft store, the answer path and the
+//!   pieces it reuses;
 //! - ANSWERED = closed: the picked options highlighted, the rest inert, the
 //!   decision label + the feedback.
 //!
@@ -38,11 +36,11 @@ use eui_gpui::view::{SurfaceView, SurfaceViewOptions};
 use gpui::{
     div, img, prelude::FluentBuilder as _, px, AnyElement, App, AppContext as _, Entity, FontWeight,
     InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window,
+    Styled as _, StyledImage as _, Subscription, Window,
 };
 use gpui_component::{
-    button::{Button, ButtonVariant, ButtonVariants as _},
-    input::{InputEvent, InputState, Textarea, TextareaState},
+    button::{Button, ButtonVariants as _},
+    input::{InputEvent, InputState, TextareaState},
     h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
 };
 use serde_json::{json, Value};
@@ -52,7 +50,7 @@ use crate::icons::registry;
 use crate::markdown::{ImageCache, ImageSlot};
 
 /// The question card's one "question" in the draft store.
-const QUESTION_KEY: &str = "";
+pub(crate) const QUESTION_KEY: &str = "";
 
 // ---------------------------------------------------------------------------
 // Pure helpers (tested)
@@ -192,23 +190,22 @@ pub(crate) fn closed_picks(options: &[QuestionOption], answer: Option<&str>, ans
 
 /// One card's answer in progress.
 #[derive(Default)]
-struct CardDraft {
+pub(crate) struct CardDraft {
     /// Question id ([`QUESTION_KEY`] on a question card) → picked labels.
     picks: BTreeMap<String, Vec<String>>,
     /// Question id → its free-text field.
     custom: HashMap<String, Entity<InputState>>,
     /// THE feedback field (multi-line, `card.fieldMinHeight`).
-    feedback: Option<Entity<TextareaState>>,
+    pub(crate) feedback: Option<Entity<TextareaState>>,
     surface: Option<Entity<SurfaceView>>,
     /// A `Window::defer` creating the missing pieces is on its way.
     building: bool,
     /// The surface view was attempted (a surface that does not parse is
     /// never retried).
     surface_tried: bool,
-    /// N-12: the plan sheet's page (0 = the plan; local, never synced).
+    /// #EXP-2293: the decision card's step (shared with THE plan page;
+    /// local, never synced).
     step: usize,
-    /// N-12: the reject button was picked: the feedback field shows.
-    rejecting: bool,
     /// #NEW-146: the surface view is watched ([`watch_surface`]).
     watched: bool,
     _subscriptions: Vec<Subscription>,
@@ -219,7 +216,7 @@ struct CardDrafts(HashMap<String, CardDraft>);
 
 impl gpui::Global for CardDrafts {}
 
-fn draft<'a>(message_id: &str, cx: &'a App) -> Option<&'a CardDraft> {
+pub(crate) fn draft<'a>(message_id: &str, cx: &'a App) -> Option<&'a CardDraft> {
     cx.try_global::<CardDrafts>()?.0.get(message_id)
 }
 
@@ -238,28 +235,41 @@ pub(crate) fn drop_draft(message_id: &str, cx: &mut App) {
     }
 }
 
-fn picks(message_id: &str, key: &str, cx: &App) -> Vec<String> {
+pub(crate) fn picks(message_id: &str, key: &str, cx: &App) -> Vec<String> {
     draft(message_id, cx).and_then(|draft| draft.picks.get(key).cloned()).unwrap_or_default()
 }
 
-fn custom_text(message_id: &str, key: &str, cx: &App) -> String {
+pub(crate) fn custom_text(message_id: &str, key: &str, cx: &App) -> String {
     draft(message_id, cx)
         .and_then(|draft| draft.custom.get(key))
         .map(|state| state.read(cx).value().to_string())
         .unwrap_or_default()
 }
 
-/// N-12: the plan sheet's page (0 = the plan).
-fn current_step(message_id: &str, cx: &App) -> usize {
+/// #EXP-2293: the decision card's step.
+pub(crate) fn current_step(message_id: &str, cx: &App) -> usize {
     draft(message_id, cx).map(|draft| draft.step).unwrap_or_default()
 }
 
-fn set_step(message_id: &str, step: usize, cx: &mut App) {
+/// A specimen's draft at rest (the step, the picks), seeded once: never
+/// over a draft the person already touched, never a repaint.
+pub(crate) fn seed_draft(message_id: &str, step: usize, picks: &[(&str, &[&str])], cx: &mut App) {
+    if draft(message_id, cx).is_some() {
+        return;
+    }
+    let draft = draft_mut(message_id, cx);
+    draft.step = step;
+    for (key, labels) in picks {
+        draft.picks.insert(key.to_string(), labels.iter().map(|label| label.to_string()).collect());
+    }
+}
+
+pub(crate) fn set_step(message_id: &str, step: usize, cx: &mut App) {
     draft_mut(message_id, cx).step = step;
     cx.refresh_windows();
 }
 
-fn feedback_text(message_id: &str, cx: &App) -> String {
+pub(crate) fn feedback_text(message_id: &str, cx: &App) -> String {
     draft(message_id, cx)
         .and_then(|draft| draft.feedback.as_ref())
         .map(|state| state.read(cx).value().trim().to_string())
@@ -267,7 +277,7 @@ fn feedback_text(message_id: &str, cx: &App) -> String {
 }
 
 /// The surface's data model now (else the card's own `data`).
-fn surface_data(message_id: &str, surface: Option<&CardSurface>, cx: &App) -> Option<Value> {
+pub(crate) fn surface_data(message_id: &str, surface: Option<&CardSurface>, cx: &App) -> Option<Value> {
     let surface = surface?;
     if let Some(view) = draft(message_id, cx).and_then(|draft| draft.surface.as_ref()) {
         return Some(view.read(cx).surface().data().clone());
@@ -276,15 +286,15 @@ fn surface_data(message_id: &str, surface: Option<&CardSurface>, cx: &App) -> Op
 }
 
 /// What a card needs built (fields, the surface view).
-struct Needs {
+pub(crate) struct Needs {
     /// `(question key, single choice)` per free-text field.
-    custom: Vec<(String, bool)>,
-    feedback: bool,
-    surface: Option<CardSurface>,
+    pub custom: Vec<(String, bool)>,
+    pub feedback: bool,
+    pub surface: Option<CardSurface>,
 }
 
 /// Create what `needs` lists and is missing, on the next frame.
-fn ensure(message_id: &str, needs: Needs, window: &Window, cx: &mut App) {
+pub(crate) fn ensure(message_id: &str, needs: Needs, window: &Window, cx: &mut App) {
     let missing = {
         let draft = draft(message_id, cx);
         let has_custom = |key: &str| draft.is_some_and(|draft| draft.custom.contains_key(key));
@@ -325,8 +335,9 @@ fn build(message_id: &str, needs: Needs, window: &mut Window, cx: &mut App) {
         draft._subscriptions.push(subscription);
     }
     if needs.feedback && draft(message_id, cx).is_none_or(|draft| draft.feedback.is_none()) {
-        let placeholder = domain::ask_dock::ASK_DOCK.copy.feedback_placeholder.clone();
-        let state = cx.new(|cx| crate::controls::web_textarea(1, 6, window, cx).placeholder(placeholder));
+        // #EXP-2293 (decision-card.json): THE notes field of Review.
+        let placeholder = domain::decision_card::DECISION_CARD.copy.notes_placeholder.clone();
+        let state = cx.new(|cx| crate::controls::web_textarea(2, 6, window, cx).placeholder(placeholder));
         draft_mut(message_id, cx).feedback = Some(state);
     }
     if let Some(surface) = needs.surface {
@@ -342,7 +353,7 @@ fn build(message_id: &str, needs: Needs, window: &mut Window, cx: &mut App) {
 
 /// A closed card's surface shows what the person answered: its data model
 /// = the stamped `surfaceData` (else the card's own `data`).
-fn ensure_closed_surface(message_id: &str, surface: Option<&CardSurface>, surface_data: Option<&Value>, window: &Window, cx: &mut App) {
+pub(crate) fn ensure_closed_surface(message_id: &str, surface: Option<&CardSurface>, surface_data: Option<&Value>, window: &Window, cx: &mut App) {
     let Some(surface) = surface else { return };
     let surface = CardSurface {
         version: surface.version.clone(),
@@ -680,7 +691,7 @@ pub(crate) fn live_surface_data(message_id: &str, surface: Option<&CardSurface>,
 // Pieces
 // ---------------------------------------------------------------------------
 
-fn caption(text: &str, cx: &App) -> gpui::Div {
+pub(crate) fn caption(text: &str, cx: &App) -> gpui::Div {
     div()
         .text_2xs()
         .text_color(cx.theme().muted_foreground)
@@ -715,7 +726,7 @@ fn geometry() -> ChoiceTilesGeometry {
 }
 
 /// A pick toggled on `key`: a single choice's pick clears its free text.
-fn pick(message_id: &str, key: &str, label: &str, multi: bool, order: &[String], window: &mut Window, cx: &mut App) {
+pub(crate) fn pick(message_id: &str, key: &str, label: &str, multi: bool, order: &[String], window: &mut Window, cx: &mut App) {
     let current = picks(message_id, key, cx);
     let next = toggle_pick(&current, label, multi, order);
     let draft = draft_mut(message_id, cx);
@@ -731,7 +742,7 @@ fn pick(message_id: &str, key: &str, label: &str, multi: bool, order: &[String],
 /// The options of one question: THE option rows or the tiles; `None`
 /// interactive = closed (picked highlighted, the rest inert).
 #[allow(clippy::too_many_arguments)] // one question's facts
-fn options_block(
+pub(crate) fn options_block(
     message_id: &str,
     key: &str,
     options: &[QuestionOption],
@@ -835,7 +846,7 @@ fn closed_option(option: &QuestionOption, picked: bool, cx: &App) -> AnyElement 
 }
 
 /// The free-text row (`copy.custom`) under a question's options.
-fn custom_field(message_id: &str, key: &str, window: &Window, cx: &App) -> Option<AnyElement> {
+pub(crate) fn custom_field(message_id: &str, key: &str, window: &Window, cx: &App) -> Option<AnyElement> {
     let state = draft(message_id, cx)?.custom.get(key)?.clone();
     Some(
         div()
@@ -854,56 +865,8 @@ fn custom_field(message_id: &str, key: &str, window: &Window, cx: &App) -> Optio
     )
 }
 
-/// One plan question: prompt (strong), the choose caption, its options,
-/// the free-text row.
-#[allow(clippy::too_many_arguments)] // one question's facts
-fn question_block(
-    message_id: &str,
-    question: &PlanQuestion,
-    picked: &[String],
-    interactive: bool,
-    top: f32,
-    images: &Entity<ImageCache>,
-    window: &Window,
-    cx: &mut App,
-) -> AnyElement {
-    let copy = model::copy();
-    let choose = if question.multi { &copy.choose_any } else { &copy.choose_one };
-    let options = options_block(message_id, &question.id, &question.options, question.multi, picked, interactive, images, cx);
-    // A closed card's free-text answer (not an option) reads as a line.
-    let free: Vec<String> = picked
-        .iter()
-        .filter(|pick| !question.options.iter().any(|option| option.label == **pick))
-        .cloned()
-        .collect();
-    let card = model::card();
-    v_flex()
-        .id(SharedString::from(format!("{}-{message_id}-{}", model::test_ids().question, question.id)))
-        .mt(px(top))
-        .w_full()
-        .min_w_0()
-        .child(
-            div()
-                .w_full()
-                .min_w_0()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(cx.theme().foreground)
-                .child(SharedString::from(question.prompt.clone())),
-        )
-        .child(caption(choose, cx).mt(px(card.block_inner_gap)))
-        .child(options)
-        .when(interactive && question.custom, |block| {
-            block.children(custom_field(message_id, &question.id, window, cx))
-        })
-        .when(!interactive && !free.is_empty(), |block| {
-            block.child(crate::steer_viewer::ask_resolved_line(Some(&free.join(&model::PLAN_CARD.answer_text.joiner)), false, cx))
-        })
-        .into_any_element()
-}
-
 /// A plan draft's answers: picks + free text per question, answered only.
-fn plan_answers(message_id: &str, questions: &[PlanQuestion], cx: &App) -> BTreeMap<String, Vec<String>> {
+pub(crate) fn plan_answers(message_id: &str, questions: &[PlanQuestion], cx: &App) -> BTreeMap<String, Vec<String>> {
     questions
         .iter()
         .filter_map(|question| {
@@ -920,10 +883,6 @@ fn plan_answers(message_id: &str, questions: &[PlanQuestion], cx: &App) -> BTree
 /// A plan row's facts.
 pub(crate) struct PlanFacts<'a> {
     pub message_id: &'a str,
-    /// The session that posted the card (#EXP-1493: THE plan page opens
-    /// for `(session_id, message_id)`).
-    pub session_id: &'a str,
-    pub questions: &'a [PlanQuestion],
     pub surface: Option<&'a CardSurface>,
     pub decision: Option<&'a str>,
     pub fresh: bool,
@@ -931,40 +890,10 @@ pub(crate) struct PlanFacts<'a> {
     pub feedback: Option<&'a str>,
     /// The surface's data model as the person answered it.
     pub surface_data: Option<&'a Value>,
-    /// #FEED-191 (plan-page.json): shown ON the plan tab: a decision taken here
-    /// returns its chat to the Conversation once the answer lands.
-    pub on_tab: bool,
-}
-
-/// Builds what a plan card's form needs (the free-text fields, the
-/// feedback field, the surface view), or a closed card's surface.
-fn prepare_plan(facts: &PlanFacts, window: &Window, cx: &mut App) {
-    if facts.decision.is_none() {
-        ensure(
-            facts.message_id,
-            Needs {
-                custom: facts.questions.iter().filter(|q| q.custom).map(|q| (q.id.clone(), !q.multi)).collect(),
-                feedback: true,
-                surface: facts.surface.cloned(),
-            },
-            window,
-            cx,
-        );
-    } else {
-        ensure_closed_surface(facts.message_id, facts.surface, facts.surface_data, window, cx);
-    }
-}
-
-fn plan_picked(facts: &PlanFacts, question: &PlanQuestion, cx: &App) -> Vec<String> {
-    if facts.decision.is_some() {
-        facts.answers.and_then(|answers| answers.get(&question.id).cloned()).unwrap_or_default()
-    } else {
-        question_answer(&picks(facts.message_id, &question.id, cx), "", question.multi)
-    }
 }
 
 /// A decided card's lines: `planDecisionLabel`, then the feedback.
-fn closed_decision(facts: &PlanFacts, decision: &str, cx: &App) -> AnyElement {
+pub(crate) fn closed_decision(facts: &PlanFacts, decision: &str, cx: &App) -> AnyElement {
     let label = domain::ask_dock::plan_decision_label(decision, facts.fresh);
     v_flex()
         .w_full()
@@ -986,439 +915,13 @@ fn closed_decision(facts: &PlanFacts, decision: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// N-12: THE plan sheet (a DockCard opened, plan-card.json `stepper`): page
-/// 0 = the plan, the surface and (below `minQuestions` questions) the
-/// questions; else one page per question, "Question n of m" as the header's
-/// meta; the footer = Back / Next, the last page THE decision
-/// ([`plan_footer`]). The page is local (the draft), never synced.
-pub(crate) fn plan_sheet(
-    facts: &PlanFacts,
-    plan: AnyElement,
-    images: &Entity<ImageCache>,
-    window: &Window,
-    cx: &mut App,
-) -> crate::dock::SheetContent {
-    let message_id = facts.message_id;
-    let decided = facts.decision.is_some();
-    let answering = crate::session_chat::answering(message_id, cx);
-    let interactive = !decided && !answering;
-    prepare_plan(facts, window, cx);
-    let count = facts.questions.len();
-    let stepped = !decided && model::stepper().steps(count);
-    let pages = if stepped { 1 + count } else { 1 };
-    let page = current_step(message_id, cx).min(pages - 1);
-    let last = page + 1 == pages;
-    let question = (stepped && page > 0).then(|| &facts.questions[page - 1]);
-    let mut body = v_flex()
-        .id(SharedString::from(format!("{}-{message_id}", model::test_ids().card)))
-        .w_full()
-        .min_w_0();
-    match question {
-        Some(question) => {
-            let picked = plan_picked(facts, question, cx);
-            body = body.child(question_block(message_id, question, &picked, interactive, 0., images, window, cx));
-        }
-        None => {
-            body = body.child(plan);
-            if let Some(surface) = facts.surface {
-                body = body.child(surface_block(message_id, surface, cx));
-            }
-            if !stepped {
-                for question in facts.questions {
-                    let picked = plan_picked(facts, question, cx);
-                    body = body.child(question_block(message_id, question, &picked, interactive, model::card().block_gap, images, window, cx));
-                }
-            }
-        }
-    }
-    let mut footer = v_flex().w_full().min_w_0().gap_2();
-    if interactive && last {
-        footer = footer.child(plan_footer(facts, page, window, cx));
-    } else {
-        footer = footer.children(step_buttons(message_id, page, pages));
-    }
-    if answering {
-        footer = footer.child(crate::session_chat::card_answering(cx));
-    } else if let Some(decision) = facts.decision {
-        footer = footer.child(closed_decision(facts, decision, cx));
-    }
-    // #EXP-1493 (plan-page.json WAYS IN): the Dock sheet's header glyph
-    // `ui-fullscreen` (`copy.openFull`) opens THE plan page.
-    let action = Some(open_full_glyph(facts.session_id, message_id, cx));
-    crate::dock::SheetContent {
-        meta: question.map(|_| SharedString::from(model::copy().step_label(page, count))),
-        action,
-        body: crate::dock::sheet_body(SharedString::from(format!("{}-{message_id}", domain::dock::DOCK.test_ids.sheet_body)), body),
-        footer: Some(crate::dock::sheet_footer(footer)),
-    }
-}
-
-/// #EXP-1493: the Dock sheet header's `ui-fullscreen` glyph
-/// (plan-page.json `copy.openFull`): opens THE plan page.
-fn open_full_glyph(session_id: &str, message_id: &str, cx: &App) -> AnyElement {
-    let page = &domain::plan_page::PLAN_PAGE;
-    let (session_id, id) = (session_id.to_string(), message_id.to_string());
-    crate::controls::ghost_icon_button(
-        SharedString::from(format!("{}-full-{message_id}", page.test_ids.open_plan)),
-        Icon::new(registry::UI_FULLSCREEN).xsmall(),
-        cx,
-    )
-    .tooltip(page.copy.open_full.clone())
-    .on_click(move |_, window, cx| {
-        cx.stop_propagation();
-        crate::plan_page::open(&session_id, &id, window, cx);
-    })
-    .into_any_element()
-}
-
-/// What THE questions rail draws, split so its footer pins.
-pub(crate) struct PlanParts {
-    /// "Question n of m" while stepping through two or more.
-    pub step: Option<SharedString>,
-    /// One question, or (decided) the closed card; `None` = nothing to read.
-    pub body: Option<AnyElement>,
-    /// Back / Next, the decision on the last step, the answering line.
-    pub footer: Option<AnyElement>,
-}
-
-/// The plan's form under its document (plan-card.json `stepper`, web
-/// `PlanRail`): ONE question at a time with Back / Next and, on the last
-/// step, THE decision ([`plan_footer`]); no question = the decision alone;
-/// decided = THE closed card (every question's picks, `planDecisionLabel`, the
-/// feedback). `answer` = the reader may decide (else they only step through).
-/// The step is the card's draft step (the Dock sheet's page = 1 + the
-/// question), so the sheet and the panel stay on the same question.
-pub(crate) fn plan_parts(facts: &PlanFacts, answer: bool, images: &Entity<ImageCache>, window: &Window, cx: &mut App) -> PlanParts {
-    let message_id = facts.message_id;
-    let decided = facts.decision.is_some();
-    let answering = crate::session_chat::answering(message_id, cx);
-    let interactive = answer && !decided && !answering;
-    prepare_plan(facts, window, cx);
-    let count = facts.questions.len();
-    let ids = model::test_ids();
-    let copy = model::copy();
-    let at = current_step(message_id, cx).max(1).min(count.max(1)) - 1;
-    let question = (!decided).then(|| facts.questions.get(at)).flatten();
-    let last = at + 1 >= count;
-    let step = (question.is_some() && count > 1).then(|| SharedString::from(copy.step_label(at + 1, count)));
-    let body = v_flex().id(SharedString::from(format!("{}-rail-{message_id}", ids.card))).w_full().min_w_0();
-    let body = match (question, facts.decision) {
-        (Some(question), _) => {
-            let picked = plan_picked(facts, question, cx);
-            Some(body.child(question_block(message_id, question, &picked, interactive, 0., images, window, cx)))
-        }
-        (None, Some(decision)) => {
-            let mut body = body;
-            for (index, question) in facts.questions.iter().enumerate() {
-                let picked = plan_picked(facts, question, cx);
-                let top = if index == 0 { 0. } else { model::card().block_gap };
-                body = body.child(question_block(message_id, question, &picked, false, top, images, window, cx));
-            }
-            Some(body.child(div().mt_2().w_full().child(closed_decision(facts, decision, cx))))
-        }
-        (None, None) => None,
-    };
-    // Back / Next in the sheet's page numbers (page = 1 + the question).
-    let back = at > 0;
-    let mut footer: Vec<AnyElement> = Vec::new();
-    if interactive && last {
-        // The decision's own Back (page 0 = none).
-        footer.push(plan_footer(facts, if back { at + 1 } else { 0 }, window, cx));
-    } else if !decided && (back || !last) {
-        footer.push(
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap(px(model::stepper().button_gap))
-                .when(back, |row| row.child(step_button(message_id, &ids.step_back, &copy.back, at)))
-                .child(div().flex_1())
-                .when(!last, |row| row.child(step_button(message_id, &ids.step_next, &copy.next, at + 2)))
-                .into_any_element(),
-        );
-    }
-    if answering && !decided {
-        footer.push(crate::session_chat::card_answering(cx));
-    }
-    PlanParts {
-        step,
-        body: body.map(IntoElement::into_any_element),
-        // #EXP-1872: THE pinned foot: beside the Assistant FAB where the
-        // rail (or the floating panel) runs into its corner.
-        footer: (!footer.is_empty()).then(|| {
-            crate::assistant_fab::foot(format!("plan-foot-{message_id}"), px(0.), window, cx)
-                .child(v_flex().w_full().min_w_0().gap_2().children(footer))
-                .into_any_element()
-        }),
-    }
-}
-
-/// #EXP-1662 / #FEED-191: THE questions rail's content (plan-page.json, the wide RAIL;
-/// web `PlanRail`): the step label top right, the body hugging its content and
-/// scrolling inside past the panel's cap, the footer pinned; `None` = nothing
-/// to draw (a reader who may not decide a plan without questions). `heading`
-/// = THE rail's `copy.questions` heading (#EXP-1786: the floating panel has
-/// none, as web's).
-pub(crate) fn plan_rail(
-    facts: &PlanFacts,
-    answer: bool,
-    heading: bool,
-    images: &Entity<ImageCache>,
-    window: &Window,
-    cx: &mut App,
-) -> Option<AnyElement> {
-    let message_id = facts.message_id;
-    let parts = plan_parts(facts, answer, images, window, cx);
-    if parts.body.is_none() && parts.footer.is_none() {
-        return None;
-    }
-    let (muted, foreground) = (cx.theme().muted_foreground, cx.theme().foreground);
-    let ids = model::test_ids();
-    let step = parts.step.map(|step| {
-        div()
-            .id(SharedString::from(format!("{}-rail-{message_id}", ids.step)))
-            .ml_auto()
-            .text_xs()
-            .text_color(muted)
-            .child(step)
-    });
-    // #FEED-191 (plan-page.json, the wide RAIL): the `copy.questions` heading
-    // with the step label trailing.
-    let heading = (heading && !facts.questions.is_empty()).then(|| {
-        div()
-            .text_sm()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(foreground)
-            .child(SharedString::from(domain::plan_page::PLAN_PAGE.copy.questions.clone()))
-    });
-    let top = (heading.is_some() || step.is_some())
-        .then(|| h_flex().flex_shrink_0().w_full().items_center().gap_2().children(heading).children(step));
-    Some(
-        v_flex()
-            .id(SharedString::from(domain::plan_page::PLAN_PAGE.test_ids.rail.clone()))
-            .relative()
-            .flex_auto()
-            .w_full()
-            .min_w_0()
-            .min_h_0()
-            .gap_3()
-            .children(top)
-            .when_some(parts.body, |rail, body| {
-                rail.child(
-                    div()
-                        .id(SharedString::from(format!("plan-rail-scroll-{message_id}")))
-                        .flex_auto()
-                        .w_full()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .child(body),
-                )
-            })
-            .children(parts.footer)
-            .into_any_element(),
-    )
-}
-
-/// A footer button (small secondary, or the primary).
-fn footer_button(id: String, label: &str, primary: bool) -> Button {
-    // The id doubles as the debug selector (#EXP-1872: the live test reads
-    // where Next paints beside the Assistant FAB).
-    let selector = id.clone();
-    let button = Button::new(SharedString::from(id))
-        .debug_selector(move || selector)
-        .small()
-        .cursor_pointer()
-        .label(label.to_string());
-    if primary {
-        button.primary()
-    } else {
-        button.with_variant(ButtonVariant::Secondary)
-    }
-}
-
-/// N-12: Back / Next in the sheet's footer: small secondary buttons,
-/// `stepper.buttonGap` apart; Back leads the row, Next trails it; Back
-/// hidden on the first page, Next on the last.
-fn step_buttons(message_id: &str, page: usize, pages: usize) -> Option<AnyElement> {
-    let back = page > 0;
-    let next = page + 1 < pages;
-    if !back && !next {
-        return None;
-    }
-    let ids = model::test_ids();
-    let copy = model::copy();
-    Some(
-        h_flex()
-            .w_full()
-            .items_center()
-            .gap(px(model::stepper().button_gap))
-            .when(back, |row| row.child(step_button(message_id, &ids.step_back, &copy.back, page - 1)))
-            .child(div().flex_1())
-            .when(next, |row| row.child(step_button(message_id, &ids.step_next, &copy.next, page + 1)))
-            .into_any_element(),
-    )
-}
-
-fn step_button(message_id: &str, test_id: &str, label: &str, to: usize) -> Button {
-    let id = message_id.to_string();
-    footer_button(format!("{test_id}-{message_id}"), label, false).on_click(move |_, _, cx| {
-        cx.stop_propagation();
-        set_step(&id, to, cx);
-    })
-}
-
-/// N-12 (web `PlanCardFooter`): the LAST page's footer = THE decision:
-/// Back (when there are pages) leading; `reject` ("No, keep planning") as a
-/// small secondary button, then `approve` ("Yes") as the small primary with
-/// a trailing chevron menu holding `approve-fresh`; the primary is disabled
-/// while a required answer is missing (the issue line under the row).
-/// Picking the reject opens the feedback field above the row and the row
-/// reads Cancel + the reject label as the primary.
-fn plan_footer(facts: &PlanFacts, page: usize, window: &Window, cx: &mut App) -> AnyElement {
-    let message_id = facts.message_id;
-    let ids = model::test_ids();
-    let copy = model::copy();
-    let options = domain::ask_dock::plan_options();
-    let find = |key: &str| options.iter().find(|option| option.key == key);
-    let (Some(approve), Some(reject)) = (find("approve"), find("reject")) else {
-        return div().into_any_element();
-    };
-    let fresh = find("approve-fresh");
-    let (approve_label, change_label) = (approve.label.as_str(), reject.label.as_str());
-    let rejecting = draft(message_id, cx).is_some_and(|draft| draft.rejecting);
-    let answers = plan_answers(message_id, facts.questions, cx);
-    let blocked = (!rejecting).then(|| approve_issue(facts.questions, &answers)).flatten();
-    let questions: Rc<Vec<PlanQuestion>> = Rc::new(facts.questions.to_vec());
-    let surface = facts.surface.cloned();
-    let decide = {
-        let (id, questions, surface) = (message_id.to_string(), questions.clone(), surface.clone());
-        let on_tab = facts.on_tab.then(|| facts.session_id.to_string());
-        Rc::new(move |decision: &str, fresh: bool, cx: &mut App| {
-            if let Some(session_id) = &on_tab {
-                crate::session_chat::decide_on_plan_tab(&id, session_id, cx);
-            }
-            send_plan(&id, decision, fresh, &questions, surface.as_ref(), cx);
-        })
-    };
-    let set_rejecting = |on: bool| {
-        let id = message_id.to_string();
-        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-            cx.stop_propagation();
-            draft_mut(&id, cx).rejecting = on;
-            cx.refresh_windows();
-        }
-    };
-    let mut trailing = h_flex().items_center().gap(px(model::stepper().button_gap));
-    if rejecting {
-        let decide = decide.clone();
-        trailing = trailing
-            .child(footer_button(format!("chat-plan-{message_id}-cancel"), &copy.cancel, false).on_click(set_rejecting(false)))
-            .child(
-                footer_button(format!("chat-plan-{message_id}-decide"), change_label, true).on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    decide("rejected", false, cx);
-                }),
-            );
-    } else {
-        let approve_decide = decide.clone();
-        let mut split = h_flex().id(SharedString::from(format!("{}-{message_id}", ids.decision))).items_center().child(
-            footer_button(format!("chat-plan-{message_id}-decide"), approve_label, true)
-                .rounded_r_none()
-                .disabled(blocked.is_some())
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    approve_decide("approved", false, cx);
-                }),
-        );
-        if let Some(fresh) = fresh {
-            let (label, fresh_decide) = (fresh.label.clone(), decide.clone());
-            // THE IDE menu (in-window: the Dock sheet is a layer of the
-            // window, a sheet host), opening above the footer.
-            use crate::controls::PointerMenuButtonExt as _;
-            split = split.child(
-                Button::new(SharedString::from(format!("chat-plan-{message_id}-fresh")))
-                    .primary()
-                    .small()
-                    .cursor_pointer()
-                    .rounded_l_none()
-                    .border_l_1()
-                    .border_color(cx.theme().primary_foreground.opacity(0.2))
-                    .icon(Icon::new(registry::UI_CHEVRON_DOWN).with_size(px(14.)))
-                    .tooltip(label.clone())
-                    .disabled(blocked.is_some())
-                    .pointer_menu(move |menu, _, _| {
-                        let fresh_decide = fresh_decide.clone();
-                        menu.item(crate::controls::pointer_label_item(label.clone(), false).on_click(move |_, _, cx| {
-                            fresh_decide("approved", true, cx);
-                        }))
-                    })
-                    .anchor(gpui::Anchor::BottomRight),
-            );
-        }
-        trailing = trailing
-            .child(footer_button(format!("chat-plan-{message_id}-reject"), change_label, false).on_click(set_rejecting(true)))
-            .child(split);
-    }
-    let row = h_flex()
-        .w_full()
-        .items_center()
-        .gap(px(model::stepper().button_gap))
-        .when(page > 0, |row| row.child(step_button(message_id, &ids.step_back, &copy.back, page - 1)))
-        .child(div().flex_1())
-        .child(trailing);
-    let mut column = v_flex().w_full().min_w_0().gap_2();
-    if rejecting {
-        if let Some(state) = draft(message_id, cx).and_then(|draft| draft.feedback.clone()) {
-            column = column.child(
-                div()
-                    .id(SharedString::from(format!("{}-{message_id}", ids.feedback)))
-                    .w_full()
-                    .min_w_0()
-                    .child(feedback_field(&state, window, cx)),
-            );
-        }
-    }
-    column = column.child(row);
-    if let Some(issue) = &blocked {
-        column = column.child(
-            div()
-                .id(SharedString::from(format!("{}-{message_id}", ids.issue)))
-                .text_2xs()
-                .text_color(theme::tokens::YELLOW.to_hsla())
-                .child(SharedString::from(issue.copy().to_string())),
-        );
-    }
-    column.into_any_element()
-}
-
-/// THE feedback field (web `PlanCardFooter`): the multi-line field inside
-/// the composer card (radius xl, the card fill and hairline), borderless,
-/// `card.fieldMinHeight` tall, `sm` text, the ask-dock placeholder.
-fn feedback_field(state: &Entity<TextareaState>, _window: &Window, _cx: &App) -> AnyElement {
-    div()
-        .w_full()
-        .min_w_0()
-        .p_2()
-        .rounded(px(theme::tokens::radius::XL))
-        .border_1()
-        .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
-        .bg(crate::dock::card_fill())
-        .child(
-            Textarea::new(state)
-                .appearance(false)
-                .w_full()
-                .min_h(px(model::card().field_min_height))
-                .text_sm(),
-        )
-        .into_any_element()
-}
-
-fn send_plan(message_id: &str, decision: &str, fresh: bool, questions: &[PlanQuestion], surface: Option<&CardSurface>, cx: &mut App) {
+pub(crate) fn send_plan(message_id: &str, decision: &str, fresh: bool, questions: &[PlanQuestion], surface: Option<&CardSurface>, cx: &mut App) {
     let answers = plan_answers(message_id, questions, cx);
     if decision == "approved" && approve_issue(questions, &answers).is_some() {
         return;
     }
-    // NEW-6: the feedback field shows only for a reject; only then is it sent.
-    let feedback = if decision == "rejected" { feedback_text(message_id, cx) } else { String::new() };
+    // #EXP-2293 (decision-card.json Review): the notes go with either decision.
+    let feedback = feedback_text(message_id, cx);
     let input = api::sessions::AnswerInput {
         message_id: message_id.to_string(),
         decision: Some(decision.to_string()),
@@ -1449,7 +952,7 @@ pub(crate) struct QuestionFacts<'a> {
 }
 
 /// Builds what a question card's form needs, or a closed card's surface.
-fn prepare_question(facts: &QuestionFacts, window: &Window, cx: &mut App) {
+pub(crate) fn prepare_question(facts: &QuestionFacts, window: &Window, cx: &mut App) {
     if !facts.answered {
         ensure(
             facts.message_id,
@@ -1467,7 +970,7 @@ fn prepare_question(facts: &QuestionFacts, window: &Window, cx: &mut App) {
 }
 
 /// The question's surface, choose caption, options and free-text row.
-fn question_content(facts: &QuestionFacts, interactive: bool, images: &Entity<ImageCache>, window: &Window, cx: &mut App) -> (Vec<AnyElement>, Vec<String>) {
+pub(crate) fn question_content(facts: &QuestionFacts, interactive: bool, images: &Entity<ImageCache>, window: &Window, cx: &mut App) -> (Vec<AnyElement>, Vec<String>) {
     let message_id = facts.message_id;
     let mut content: Vec<AnyElement> = Vec::new();
     if let Some(surface) = facts.surface {
@@ -1520,7 +1023,7 @@ pub(crate) fn question_parts(facts: &QuestionFacts, answer: bool, images: &Entit
 /// An answered card's line: the picks are highlighted above; a free-text
 /// answer (or a legacy card's answer naming no option) reads as THE closed
 /// line.
-fn closed_answer(facts: &QuestionFacts, picked: &[String], cx: &App) -> AnyElement {
+pub(crate) fn closed_answer(facts: &QuestionFacts, picked: &[String], cx: &App) -> AnyElement {
     let free: Vec<&String> = picked
         .iter()
         .filter(|pick| !facts.options.iter().any(|option| option.label == **pick))
@@ -1535,45 +1038,8 @@ fn closed_answer(facts: &QuestionFacts, picked: &[String], cx: &App) -> AnyEleme
     }
 }
 
-/// N-12: THE question sheet (a DockCard opened): the question, the inline
-/// surface, the options and the free-text row in the body; the footer =
-/// Answer (the small primary, right-aligned, disabled until an answer).
-pub(crate) fn question_sheet(
-    facts: &QuestionFacts,
-    question: AnyElement,
-    images: &Entity<ImageCache>,
-    window: &Window,
-    cx: &mut App,
-) -> crate::dock::SheetContent {
-    let message_id = facts.message_id;
-    let answering = crate::session_chat::answering(message_id, cx);
-    let interactive = !facts.answered && !answering;
-    prepare_question(facts, window, cx);
-    let (content, picked) = question_content(facts, interactive, images, window, cx);
-    let body = v_flex()
-        .id(SharedString::from(format!("{}-{message_id}", model::test_ids().card)))
-        .w_full()
-        .min_w_0()
-        .child(question)
-        .children(content);
-    let action = if answering {
-        crate::session_chat::card_answering(cx)
-    } else if facts.answered {
-        closed_answer(facts, &picked, cx)
-    } else {
-        h_flex().w_full().justify_end().child(answer_button(facts, cx)).into_any_element()
-    };
-    let footer = crate::dock::sheet_footer(action);
-    crate::dock::SheetContent {
-        meta: None,
-        action: None,
-        body: crate::dock::sheet_body(SharedString::from(format!("{}-{message_id}", domain::dock::DOCK.test_ids.sheet_body)), body),
-        footer: Some(footer),
-    }
-}
-
 /// The question card's labels now: picks + free text.
-fn question_labels(facts: &QuestionFacts, cx: &App) -> Vec<String> {
+pub(crate) fn question_labels(facts: &QuestionFacts, cx: &App) -> Vec<String> {
     question_answer(&picks(facts.message_id, QUESTION_KEY, cx), &custom_text(facts.message_id, QUESTION_KEY, cx), facts.multi)
 }
 

@@ -16,9 +16,6 @@ use crate::navigation::{nav_for_window, resolved_screen, Navigation, Screen};
 /// The content card the FAB sits in (the Shell's `relative` content area).
 struct Scene {
     fab: Entity<AssistantFab>,
-    /// #EXP-1872: a right pane pinned to the card's corner holding THE plan
-    /// rail (its Back / Next foot), as the plan tab draws it.
-    rail: Option<Entity<crate::markdown::ImageCache>>,
     /// #EXP-1872: THE bulk bar's dock over the pane's foot, a bar too wide
     /// to stay clear of the corner by centring alone.
     bulk: bool,
@@ -33,51 +30,9 @@ const PHONE_FRAME: &str = "test-phone-frame";
 /// The test bulk bar's selector.
 const BULK_BAR: &str = "test-bulk-bar";
 
-/// The plan the rail shows: three questions, so its foot reads Next.
-const PLAN_ID: &str = "plan1";
-
 impl Render for Scene {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "Scene").entered();
-        let rail = self.rail.clone().map(|images| {
-            let option = |label: &str| domain::session_tree::QuestionOption {
-                label: label.into(),
-                description: None,
-                attachment_id: None,
-            };
-            let questions: Vec<domain::session_tree::PlanQuestion> = (1..=3)
-                .map(|n| domain::session_tree::PlanQuestion {
-                    id: format!("q{n}"),
-                    prompt: format!("Question {n}?"),
-                    multi: false,
-                    custom: false,
-                    options: vec![option("One"), option("Two")],
-                })
-                .collect();
-            let facts = crate::plan_card::PlanFacts {
-                message_id: PLAN_ID,
-                session_id: "s1",
-                questions: &questions,
-                surface: None,
-                decision: None,
-                fresh: false,
-                answers: None,
-                feedback: None,
-                surface_data: None,
-                on_tab: true,
-            };
-            let body = crate::plan_card::plan_rail(&facts, true, true, &images, window, cx);
-            gpui::div()
-                .absolute()
-                .top_0()
-                .right_0()
-                .bottom_0()
-                .w(px(domain::plan_page::PLAN_PAGE.layout.rail_width))
-                .flex()
-                .flex_col()
-                .p(px(domain::plan_page::PLAN_PAGE.panel.padding))
-                .children(body)
-        });
         let bulk = self.bulk.then(|| {
             let bar = div().debug_selector(|| BULK_BAR.into()).w(px(700.)).h(px(40.)).into_any_element();
             crate::issue_list::bulk_bar_dock("test-bulk-dock", bar, window, cx)
@@ -101,7 +56,7 @@ impl Render for Scene {
                 .p_4()
                 .child(crate::app_screen::frame_row(frame, true, window, cx))
         });
-        div().relative().size_full().children(rail).children(bulk).children(phone).child(self.fab.clone())
+        div().relative().size_full().children(bulk).children(phone).child(self.fab.clone())
     }
 }
 
@@ -124,11 +79,11 @@ struct Harness<'a> {
 
 /// A signed-in viewer (`u1`) in team `t1` whose Assistant is `as1`.
 fn harness(cx: &mut gpui::TestAppContext) -> Harness<'_> {
-    harness_with(cx, false, false, None)
+    harness_with(cx, false, None)
 }
 
-/// [`harness`] with THE plan rail pinned to the card's right edge.
-fn harness_with(cx: &mut gpui::TestAppContext, rail: bool, bulk: bool, phone_pane: Option<f32>) -> Harness<'_> {
+/// [`harness`] with the bulk bar or the Phone frame pinned to the card.
+fn harness_with(cx: &mut gpui::TestAppContext, bulk: bool, phone_pane: Option<f32>) -> Harness<'_> {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("accounts.json"),
@@ -160,8 +115,7 @@ fn harness_with(cx: &mut gpui::TestAppContext, rail: bool, bulk: bool, phone_pan
             let _ = &nav;
             let fab = cx.new(|cx| AssistantFab::new(nav.clone(), cx));
             *slot.borrow_mut() = Some((nav, fab.clone()));
-            let rail = rail.then(|| cx.new(|_| crate::markdown::ImageCache::new(None)));
-            let scene = cx.new(|_| Scene { fab, rail, bulk, phone_pane });
+            let scene = cx.new(|_| Scene { fab, bulk, phone_pane });
             gpui_component::Root::new(scene, window, cx)
         }
     });
@@ -304,31 +258,12 @@ fn nothing_hides_under_the_fab(cx: &mut gpui::TestAppContext) {
 
 #[gpui::test]
 #[cfg_attr(not(debug_assertions), ignore = "debug_bounds reads gpui debug selectors (debug_assertions only)")]
-fn a_pinned_foot_sits_beside_the_fab(cx: &mut gpui::TestAppContext) {
-    use domain::agent_settings::ASSISTANT_FAB;
-    // #EXP-1872: THE plan rail pinned to the card's right edge: its foot
-    // (Back / Next, the decision) is THE `foot`, so Next paints beside the
-    // circle, `inset` px clear of it, never under it.
-    let mut h = harness_with(cx, true, false, None);
-    let next = format!("{}-{PLAN_ID}", domain::plan_card::test_ids().step_next);
-    let next: &'static str = Box::leak(next.into_boxed_str());
-    let circle = h.cx.debug_bounds(TEST_IDS.0).expect("the FAB paints");
-    let button = h.cx.debug_bounds(next).expect("Next paints");
-    assert!(button.bottom() > circle.top(), "the foot sits at the card's foot: {button:?} {circle:?}");
-    assert!(
-        button.right() + px(ASSISTANT_FAB.inset) <= circle.left(),
-        "Next ends `inset` left of the FAB, never under it: {button:?} {circle:?}"
-    );
-}
-
-#[gpui::test]
-#[cfg_attr(not(debug_assertions), ignore = "debug_bounds reads gpui debug selectors (debug_assertions only)")]
 fn the_bulk_bar_centres_beside_the_fab(cx: &mut gpui::TestAppContext) {
     use domain::agent_settings::ASSISTANT_FAB;
     // #EXP-1872: THE bulk bar's dock is THE pinned foot: in a pane whose
     // width leaves the centred bar under the circle, it centres in what the
     // corner leaves and ends `inset` px left of the FAB.
-    let mut h = harness_with(cx, false, true, None);
+    let mut h = harness_with(cx, true, None);
     h.cx.simulate_resize(gpui::size(px(800.), px(600.)));
     h.settle();
     let circle = h.cx.debug_bounds(TEST_IDS.0).expect("the FAB paints");
@@ -346,7 +281,7 @@ fn the_phone_frame_centres_beside_the_fab(cx: &mut gpui::TestAppContext) {
     // narrow to centre the frame clear of the corner, the frame centres in
     // what the corner leaves and ends `inset` px left of the FAB.
     for pane in [420., 540.] {
-        let mut h = harness_with(cx, false, false, Some(pane));
+        let mut h = harness_with(cx, false, Some(pane));
         let circle = h.cx.debug_bounds(TEST_IDS.0).expect("the FAB paints");
         let frame = h.cx.debug_bounds(PHONE_FRAME).expect("the frame paints");
         assert!(frame.bottom() > circle.top(), "the frame's foot sits at the pane's foot: {frame:?} {circle:?}");
@@ -379,7 +314,7 @@ fn nothing_pins_to_a_foot_without_the_fab_foot() {
         ("outline.rs", 1, "the active row's bar"),
         ("picker/mod.rs", 1, "a picker popover's fade"),
         ("picker/search_list.rs", 1, "a popover's fade"),
-        ("plan_page.rs", 2, "the floating panel's overlay (its foot = THE pinned foot), the scrollbar"),
+        ("plan_page.rs", 1, "the scrollbar"),
         ("pr_rows.rs", 1, "a tree guide line"),
         ("resize_edge.rs", 1, "a resize handle"),
         ("screens.rs", 1, "a resize handle"),

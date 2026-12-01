@@ -957,6 +957,14 @@ pub(crate) struct SteerSessionView {
     /// #EXP-1545: the Live child whose Queue THE Dock shows (its view, its
     /// name), set by the chat ([`Self::set_queue_from`]).
     queue_from: Option<(Entity<SteerSessionView>, String)>,
+    /// #EXP-2293 (decision-card.json): this session's WAITING plans and
+    /// questions: the band's, never the transcript's.
+    own_asks: Vec<domain::session_tree::SessionChatRow>,
+    /// How many of the memoised cards `conv_cards` keeps (the asks left).
+    conv_base: usize,
+    /// #EXP-2293: a ROOT's band holds THE TREE's waiting asks (with the
+    /// asking child's name), set by the chat ([`Self::set_tree_asks`]).
+    tree_asks: Option<Vec<(domain::session_tree::SessionChatRow, Option<String>)>>,
     /// N-12: THE Dock's state (the fan, the open sheet, the band height).
     dock: Entity<crate::dock::DockState>,
     /// EXP-1211: this session's open quick replies (its newest synced
@@ -1275,6 +1283,9 @@ impl SteerSessionView {
             offline_line: None,
             conv_memo: None,
             queue_from: None,
+            own_asks: Vec::new(),
+            conv_base: 0,
+            tree_asks: None,
             dock: cx.new(|_| crate::dock::DockState::default()),
             replies: None,
             working: false,
@@ -3583,6 +3594,13 @@ impl SteerSessionView {
     /// a notification): jump to the card `message_id` once it is loaded and
     /// laid out, then ring it ([`Self::deep_link_tick`] steps every frame).
     pub(crate) fn open_deep_link(&mut self, message_id: &str, cx: &mut gpui::Context<Self>) {
+        // #EXP-2293 (waiting-cards.json): a waiting card is the band's: THAT
+        // card becomes its front, unfolded; nothing to scroll to.
+        if self.band_asks().iter().any(|(row, _)| row.id() == message_id) {
+            crate::decision_card::bring_front(message_id, cx);
+            cx.notify();
+            return;
+        }
         self.deep_link = Some((message_id.to_string(), Instant::now()));
         self.deep_link_mark = None;
         self.chat.pin(true);
@@ -4216,6 +4234,8 @@ impl SteerSessionView {
         // the session's messages).
         self.elicitation_cards = main.then(|| crate::session_data::elicitation_cards(&self.session_id, cx));
         if !main {
+            self.own_asks.clear();
+            self.conv_base = 0;
             self.conv_cards.clear();
             self.conv_prints.clear();
             self.conv_anchors.clear();
@@ -4246,9 +4266,14 @@ impl SteerSessionView {
         });
         if same {
             // Last frame's trailing suggestions come off again below.
-            self.conv_cards.truncate(cards.len());
+            self.conv_cards.truncate(self.conv_base);
         } else {
-            self.conv_cards = cards.to_vec();
+            // #EXP-2293: a waiting plan / question is the band's (THE
+            // decision card), never the transcript's.
+            let (asks, rest): (Vec<_>, Vec<_>) = cards.iter().cloned().partition(crate::decision_card::is_band_ask);
+            self.own_asks = asks;
+            self.conv_base = rest.len();
+            self.conv_cards = rest;
             crate::surface_card::sync_rows(cx.entity_id(), &self.conv_cards, cx);
             self.tree_suggestions = suggestions.as_deref().cloned().unwrap_or_default();
             self.conv_memo = Some((cards, suggestions));
@@ -9962,6 +9987,21 @@ impl SteerSessionView {
         self.queue_from = from;
     }
 
+    /// #EXP-2293: a root's band = THE TREE's waiting asks (ask-dock
+    /// `chatPendingAsks`), handed in by its chat.
+    pub(crate) fn set_tree_asks(&mut self, asks: Option<Vec<(domain::session_tree::SessionChatRow, Option<String>)>>) {
+        self.tree_asks = asks;
+    }
+
+    /// #EXP-2293: the asks THE band holds, Conversation order, each with the
+    /// asking child's name (`None` = this session's own).
+    pub(crate) fn band_asks(&self) -> Vec<(domain::session_tree::SessionChatRow, Option<String>)> {
+        match (&self.tree_asks, self.tree_scope) {
+            (Some(asks), true) => asks.clone(),
+            _ => self.own_asks.iter().cloned().map(|row| (row, None)).collect(),
+        }
+    }
+
     pub(crate) fn dock_queue(&self) -> Option<domain::dock::DockQueue> {
         use domain::dock::{DockQueue, DockQueueCompleted, DockQueueItem, DockQueueTodo};
         // #EXP-1538: a session that is over shows none of the stream's slots.
@@ -10010,6 +10050,23 @@ impl SteerSessionView {
             out.push(domain::dock::watch_source(&row.watching));
         }
         out.extend(self.dock_banners(cx));
+        // #EXP-2293: the waiting plans and questions (the front one OPEN as
+        // THE decision card, the rest folded), oldest first.
+        for (at, (row, name)) in self.band_asks().into_iter().enumerate() {
+            match row {
+                domain::session_tree::SessionChatRow::Plan { id, plan, questions, .. } => out.push(DockSource::Plan {
+                    id,
+                    text: plan,
+                    session_name: name,
+                    questions: questions.len(),
+                    created_at: at as i64,
+                }),
+                domain::session_tree::SessionChatRow::Question { id, question, .. } => {
+                    out.push(DockSource::Question { id, text: question, session_name: name, created_at: at as i64 })
+                }
+                _ => {}
+            }
+        }
         out
     }
 
@@ -10196,12 +10253,31 @@ impl SteerSessionView {
             let _span = tracing::trace_span!("dock.sources").entered();
             self.session_dock_sources(cx)
         };
-        let rows = domain::dock::dock_rows(&sources);
+        let mut rows = domain::dock::dock_rows(&sources);
         let dock = self.dock.clone();
-        // The relay replays its history after the first frame: cards in it
-        // were already waiting.
-        let loaded = matches!(self.phase, ViewerPhase::Live | ViewerPhase::Ended { .. }) || self.source.read_only();
-        dock.update(cx, |state, _| state.auto_open(&rows, true, loaded));
+        // #EXP-2293 (decision-card.json): the front ask is THE decision card,
+        // OPEN above the composer; every other ask is its FOLDED DockCard.
+        let asks = self.band_asks();
+        let ask_ids: Vec<&str> = rows
+            .iter()
+            .filter(|row| matches!(row.kind, domain::dock::DockKind::Plan | domain::dock::DockKind::Question))
+            .map(|row| row.id.as_str())
+            .collect();
+        let front = crate::decision_card::open_front(&ask_ids, cx);
+        for row in rows.iter_mut() {
+            if let Some((ask, name)) = asks.iter().find(|(ask, _)| ask.id() == row.id) {
+                crate::decision_card::fold_row(row, ask, name.as_deref());
+            }
+        }
+        let decision = front.as_deref().and_then(|front| asks.iter().find(|(ask, _)| ask.id() == front)).map(|(ask, name)| {
+            let team_id = self.ref_team_id(cx);
+            let text = crate::session_chat::ChatText::team(team_id.as_deref()).answering(self.may_message);
+            crate::dock::sheet_host(|| crate::decision_card::decision_card(ask, name.as_deref(), &text, self.may_message, &self.images, window, cx))
+        });
+        if let Some(front) = &front {
+            rows.retain(|row| row.id != *front);
+        }
+        let on_ask: Rc<dyn Fn(&str, &mut App)> = Rc::new(|id: &str, cx: &mut App| crate::decision_card::bring_front(id, cx));
         let sheet = self.render_dock_sheet(&rows, window, cx);
         let actions = {
             let _span = tracing::trace_span!("dock.actions").entered();
@@ -10214,7 +10290,7 @@ impl SteerSessionView {
         let _span = tracing::trace_span!("dock.band").entered();
         let band = crate::dock::band(
             &dock,
-            crate::dock::Band { id: "steer".into(), rows, actions, composer },
+            crate::dock::Band { id: "steer".into(), rows, actions, composer, decision, on_ask: Some(on_ask) },
             window,
             cx,
         );
