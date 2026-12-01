@@ -1581,13 +1581,13 @@ export function registerExponentialTools(
     }
   )
 
-  // #FEED-326: the UI's board move (issues.move) — same team only; the issue
-  // gets the target board's next number, keeps its comments, attachments,
-  // relations and links, and records board_moved.
+  // #FEED-326 / #EXP-2255 (issue-move.json): the UI's board move
+  // (issues.move), within the team or across teams; the token needs grants
+  // on both boards, the person membership of both teams.
   server.registerTool(
     `exponential_issues_move`,
     {
-      description: `Move an issue (UUID or identifier) to another board of its team: it gets a new identifier there and keeps its comments, attachments, labels, relations and links.`,
+      description: `Move an issue (UUID or identifier) to another board, of its team or another (you must be in both): it gets a new identifier there, the old one keeps resolving. Across teams: status by builtin key, labels by name (missing ones created), a non-member assignee or subscriber dropped, all relations dropped; refused while a live session or open PR links it.`,
       inputSchema: strictInput({ id: z.string().min(1), boardId: uuidString }),
     },
     async ({ id: idOrIdentifier, boardId }) => {

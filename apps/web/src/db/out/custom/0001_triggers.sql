@@ -305,7 +305,9 @@ CREATE OR REPLACE TRIGGER populate_issue_label_team_id
 --    (stable). issues have no direct team_id, so resolve it via
 --    issues → boards (NOT the issue_labels template which reads
 --    labels.team_id). A wrong source leaves team_id NULL → NOT NULL
---    violation. Guarded on issue_id for the nullable-issue consumers
+--    violation. INSERT-ONLY on purpose (#EXP-2255, issue-move.json): a
+--    cross-team issues.move writes the target's team_id on every child row
+--    EXPLICITLY in its transaction, so no UPDATE trigger re-derives it. Guarded on issue_id for the nullable-issue consumers
 --    (notifications): an unguarded SELECT-with-no-row would overwrite an
 --    explicitly-written team_id with NULL.
 CREATE OR REPLACE FUNCTION populate_issue_child_team_id()
@@ -848,9 +850,8 @@ DROP FUNCTION IF EXISTS refresh_thread_visibility_of(uuid);
 --    team_id they already resolved for
 --    auth (the column is NOT NULL), but this trigger overwrites with
 --    board-derived truth, and re-derives both columns when issues.move
---    re-points board_id (moves never cross teams, so team_id is effectively
---    invariant — deriving it anyway keeps the trigger the single source of
---    truth). The boards read takes FOR SHARE (REV-49) — unlike #7's
+--    re-points board_id (#EXP-2255: a cross-team move changes team_id here
+--    too; the move rewrites its child rows' team_id itself). The boards read takes FOR SHARE (REV-49) — unlike #7's
 --    child-only unlocked read — so an issue insert/move serializes against a
 --    concurrent board trash (a plain UPDATE's FOR NO KEY UPDATE lock; KEY
 --    SHARE would NOT conflict with it): without the lock, a create racing a
@@ -1188,9 +1189,9 @@ ON CONFLICT DO NOTHING;
 --     the current anchor (old client "picking" the status it already sees)
 --     deliberately leaves a custom status in place. Fires AFTER
 --     populate_issue_board_context (BEFORE triggers run alphabetically:
---     'populate_issue_b…' < 'populate_issue_s…'), so NEW.team_id is settled;
---     issues never move across teams (issues.move rejects), so no team-change
---     clause is needed. A missing builtin row (pre-seed race) leaves
+--     'populate_issue_b…' < 'populate_issue_s…'), so NEW.team_id is settled.
+--     #EXP-2255: a cross-team move that leaves status_id untouched gets the
+--     new team's builtin row for its anchor (issues.move writes it anyway). A missing builtin row (pre-seed race) leaves
 --     status_id NULL — clients render the anchor fallback; never an error.
 CREATE OR REPLACE FUNCTION populate_issue_status_id()
 RETURNS TRIGGER AS $$
@@ -1201,7 +1202,8 @@ BEGIN
         WHERE team_id = NEW.team_id AND builtin_key = NEW.status;
     END IF;
   ELSE
-    IF NEW.status IS DISTINCT FROM OLD.status
+    IF (NEW.status IS DISTINCT FROM OLD.status
+        OR NEW.team_id IS DISTINCT FROM OLD.team_id)
        AND NEW.status_id IS NOT DISTINCT FROM OLD.status_id THEN
       SELECT id INTO NEW.status_id FROM issue_statuses
         WHERE team_id = NEW.team_id AND builtin_key = NEW.status;

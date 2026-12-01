@@ -142,6 +142,30 @@ pub fn issue_identifier(prefix: &str, number: i64) -> String {
     format!("{prefix}-{number}")
 }
 
+/// #EXP-2255: fixtures/issue-move.json (the TS reference is
+/// `issueMovePlan`). A Local desktop is ONE team, so it replays the
+/// same-team half: every move renumbers on the target board and keeps
+/// status, labels, assignee, subscribers, relations and links; moving onto
+/// the issue's own board is refused. A board of another team never reaches
+/// its store; the executor refuses one with `notMember`'s words.
+pub const ISSUE_MOVE_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/issue-move.json");
+
+static ISSUE_MOVE_REFUSALS: std::sync::LazyLock<std::collections::HashMap<String, String>> = std::sync::LazyLock::new(|| {
+    let v: Value = serde_json::from_str(ISSUE_MOVE_JSON).expect("issue-move.json");
+    v["refusals"].as_object().expect("refusals").iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string())).collect()
+});
+
+/// The fixture's words for a refusal key (`sameBoard`, `notMember`, ...).
+pub fn issue_move_refusal_words(key: &str) -> String {
+    ISSUE_MOVE_REFUSALS.get(key).cloned().unwrap_or_default()
+}
+
+/// The same-team plan: the refusal key (or none) and the new identifier.
+pub fn issue_move_same_team(from_board: &str, to_board: &str, prefix: &str, next_number: i64) -> (Option<&'static str>, String) {
+    let refusal = (from_board == to_board).then_some("sameBoard");
+    (refusal, issue_identifier(prefix, next_number))
+}
+
 pub fn anchor_for_category(category: &str) -> String {
     SPEC.issues.anchor_by_category.get(category).cloned().unwrap_or_else(|| "backlog".to_string())
 }
