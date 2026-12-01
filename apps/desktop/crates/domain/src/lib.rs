@@ -126,6 +126,8 @@ pub mod apps;
 pub mod team_zone;
 /// #EXP-1645: the team mark + team image.
 pub mod team_image;
+/// #EXP-2298: the team-setup flow (first run, New team, join), fixture-locked ×4.
+pub mod team_setup;
 /// #EXP-1947: Copy image + which picture sources load, fixture-locked ×4.
 pub mod held_gone;
 pub mod image_actions;
