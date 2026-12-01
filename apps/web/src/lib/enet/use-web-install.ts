@@ -38,8 +38,7 @@ export function useWebInstall(userId: string | undefined) {
     (q) =>
       userId
         ? q.from({ m: teamMemberCollection }).where(({ m }) => eq(m.userId, userId))
-        : undefined,
-    [userId]
+        : undefined
   )
   const teamKey = useMemo(
     () => [...new Set((memberships ?? []).map((m) => m.teamId))].sort().join(`,`),

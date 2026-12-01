@@ -156,8 +156,7 @@ export function InboxView({
         ? query
             .from({ issues: issueCollection })
             .where(({ issues }) => inArray(issues.id, notifiedIssueIds))
-        : undefined,
-    [notifiedIssueIds.join(`,`)]
+        : undefined
   )
   const { data: boards } = useLiveQuery((query) =>
     query.from({ boards: boardCollection })

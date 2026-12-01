@@ -71,8 +71,7 @@ export function useCrossTeamChatList(
         ? query
             .from({ a: appCollection })
             .where(({ a }) => and(inArray(a.teamId, [...teamIds]), isNull(a.deletedAt)))
-        : undefined,
-    [key]
+        : undefined
   )
   const apps = useMemo(() => sortApps(((appData ?? []) as App[]).map(toListEntry)), [appData])
   const reads = useSessionReads()

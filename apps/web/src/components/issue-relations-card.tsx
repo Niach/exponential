@@ -212,8 +212,7 @@ export function useIssueRelations(issueId: string): IssueRelationRow[] {
             eq(relations.issueId, issueId),
             eq(relations.relatedIssueId, issueId)
           )
-        ),
-    [issueId]
+        )
   )
 
   const resolveById = issueRefs?.resolveById
@@ -369,8 +368,7 @@ export function useIssueRelationsView(issueId: string) {
         ? query
             .from({ issues: issueCollection })
             .where(({ issues }) => inArray(issues.id, otherIds))
-        : undefined,
-    [otherIds.join(`,`)]
+        : undefined
   )
   const assigneeById = useMemo(
     () =>

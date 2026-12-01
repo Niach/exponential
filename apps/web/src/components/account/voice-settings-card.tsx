@@ -516,7 +516,7 @@ export function VoiceSettingsCard({
 export function useVoiceDeviceRows(): VoiceDeviceRow[] {
   const { data: session } = useSession()
   const userId = session?.user?.id
-  const { data: deviceRows } = useLiveQuery((query) => query.from({ d: deviceCollection }), [])
+  const { data: deviceRows } = useLiveQuery((query) => query.from({ d: deviceCollection }))
   const now = useNow(15_000)
   return useMemo<VoiceDeviceRow[]>(
     () =>
@@ -550,8 +550,8 @@ export function VoiceSettingsSection({
   memberRowsOnly?: boolean
 }) {
   const devices = useVoiceDeviceRows()
-  const { data: agentRows } = useLiveQuery((query) => query.from({ a: agentCollection }), [])
-  const { data: teamRows } = useLiveQuery((query) => query.from({ t: teamCollection }), [])
+  const { data: agentRows } = useLiveQuery((query) => query.from({ a: agentCollection }))
+  const { data: teamRows } = useLiveQuery((query) => query.from({ t: teamCollection }))
   const agents = useMemo<VoiceAgentRow[]>(() => {
     const teamNames = new Map((teamRows ?? []).map((team) => [team.id, team.name] as const))
     return (agentRows ?? []).map((agent) => ({

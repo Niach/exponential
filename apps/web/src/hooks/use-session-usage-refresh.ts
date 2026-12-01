@@ -83,8 +83,7 @@ export function useSessionUsageRefreshOnOpen(
         ? query
             .from({ d: deviceCollection })
             .where(({ d }) => eq(d.deviceId, deviceId))
-        : undefined,
-    [deviceId]
+        : undefined
   )
   const profileId = row?.profileId ?? null
   const usage = row?.usage ?? null

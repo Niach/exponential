@@ -333,8 +333,7 @@ export function AppEditor({
     (query) => {
       const agentId = app.row?.agentId
       return agentId ? query.from({ agents: agentCollection }).where(({ agents }) => eq(agents.id, agentId)) : undefined
-    },
-    [app.row?.agentId]
+    }
   )
   const slot = ((slotRows?.[0] as { deviceId?: string } | undefined)?.deviceId || null) as string | null
   const device = editorDevice(root ? { status: root.status, deviceId: root.deviceId } : null, candidates, remembered, slot)

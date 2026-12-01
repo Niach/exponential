@@ -8,6 +8,8 @@ import { disposeAllSteerSessions } from "@/lib/steer-session-store"
 import { signOutWebInstall } from "@/lib/enet/use-web-install"
 import { clearPendingShare } from "@/lib/share/pending-share"
 import { signOutChatStore } from "@/lib/chat-store/client"
+import { signOutSyncStore, syncStorePlanned } from "@/lib/sync-store/account"
+import { forgetGateMemory } from "@/lib/team-route-gate"
 
 /** Sign out and return to the login page. Shared by the sidebar and mobile topbar menus.
  *  EXP-1275: behind the blocking overlay ("Signing out") until the login page
@@ -33,6 +35,21 @@ export function useSignOut() {
       // fetchSessionOnce's 30s cache would let the signed-out user back
       // through the auth guard.
       invalidateSessionCache()
+      // #EXP-2245: nor does the next cold load pass on this account's word.
+      forgetGateMemory()
+      // #EXP-2245: the synced rows on disk are the account's: the store
+      // closes and every account's files go (no row of this person is left
+      // for whoever signs in next on this browser), and so do the pages the
+      // service worker keeps for an offline load.
+      await signOutSyncStore().catch(() => {})
+      navigator.serviceWorker?.controller?.postMessage({ t: `signed-out` })
+      if (syncStorePlanned()) {
+        // This page's collections are bound to the store that just went:
+        // the login page is a full page load (the overlay stays until it
+        // is up; the other tabs follow through the session they share).
+        window.location.assign(`/auth/login`)
+        await new Promise(() => {})
+      }
       // #EXP-2241: the page-life answers are the account's too.
       clearCachedQueries()
       await navigate({ to: `/auth/login`, search: { redirect: undefined } })

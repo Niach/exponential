@@ -92,8 +92,8 @@ export function useSpaceRows(boundId: string | null, enabled = true) {
   const { data: auth } = useSession()
   const me = auth?.user?.id ?? ``
   const { teams } = useMemberTeams(enabled && me ? me : null)
-  const { data } = useLiveQuery((query) => (enabled ? query.from({ d: deviceCollection }) : undefined), [enabled])
-  const { data: userRows } = useLiveQuery((query) => (enabled ? query.from({ u: userCollection }) : undefined), [enabled])
+  const { data } = useLiveQuery((query) => (enabled ? query.from({ d: deviceCollection }) : undefined))
+  const { data: userRows } = useLiveQuery((query) => (enabled ? query.from({ u: userCollection }) : undefined))
   const now = useNow(30_000)
   return useMemo(() => {
     const rows = (data ?? []) as Device[]

@@ -53,8 +53,7 @@ export function IssuePreviewCard({ issueId }: { issueId: string }) {
     (query) =>
       query
         .from({ issues: issueCollection })
-        .where(({ issues }) => eq(issues.id, issueId)),
-    [issueId]
+        .where(({ issues }) => eq(issues.id, issueId))
   )
   const issue = (issueRows?.[0] ?? null) as Issue | null
 
@@ -62,8 +61,7 @@ export function IssuePreviewCard({ issueId }: { issueId: string }) {
     (query) =>
       query
         .from({ issueLabels: issueLabelCollection })
-        .where(({ issueLabels }) => eq(issueLabels.issueId, issueId)),
-    [issueId]
+        .where(({ issueLabels }) => eq(issueLabels.issueId, issueId))
   )
   // Sorted: the id list is a live-query dependency, and an unstable order
   // would re-run the labels query on every unrelated row change.
@@ -82,8 +80,7 @@ export function IssuePreviewCard({ issueId }: { issueId: string }) {
         ? query
             .from({ labels: labelCollection })
             .where(({ labels }) => inArray(labels.id, labelIds))
-        : undefined,
-    [labelIds.join(`,`)]
+        : undefined
   )
 
   const assigneeId = issue?.assigneeId ?? null
@@ -93,8 +90,7 @@ export function IssuePreviewCard({ issueId }: { issueId: string }) {
         ? query
             .from({ users: userCollection })
             .where(({ users }) => eq(users.id, assigneeId))
-        : undefined,
-    [assigneeId]
+        : undefined
   )
   const assignee = (userRows?.[0] ?? null) as User | null
   // #EXP-1383: an agent assignee reads as THE AGENT MARK + its name.

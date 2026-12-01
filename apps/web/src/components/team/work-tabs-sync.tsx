@@ -160,8 +160,7 @@ export function WorkTabsSync({
         ? query
             .from({ a: appCollection })
             .where(({ a }) => and(eq(a.teamId, teamId), eq(a.slug, routeAppSlug), isNull(a.deletedAt)))
-        : undefined,
-    [teamId, routeAppSlug]
+        : undefined
   )
   // #EXP-2171: a repository's page names the route team's repository by slug.
   const routeRepoSlug = path?.kind === `repository` ? path.repoSlug : null
@@ -171,8 +170,7 @@ export function WorkTabsSync({
         ? query
             .from({ r: repositoryCollection })
             .where(({ r }) => and(eq(r.teamId, teamId), eq(r.slug, routeRepoSlug)))
-        : undefined,
-    [teamId, routeRepoSlug]
+        : undefined
   )
   // A device page's param is the LOGICAL id (the row id still resolves).
   const routeDeviceId = path?.kind === `device` ? path.deviceId : null
@@ -182,8 +180,7 @@ export function WorkTabsSync({
         ? query
             .from({ d: deviceCollection })
             .where(({ d }) => or(eq(d.deviceId, routeDeviceId), eq(d.id, routeDeviceId)))
-        : undefined,
-    [routeDeviceId]
+        : undefined
   )
   const issueBoard =
     path?.kind === `issue` && teamId
@@ -198,8 +195,7 @@ export function WorkTabsSync({
             .where(({ i }) =>
               and(eq(i.boardId, issueBoard.id), eq(i.identifier, issueIdentifier))
             )
-        : undefined,
-    [issueBoard?.id, issueIdentifier]
+        : undefined
   )
   const routeSessionId = path?.kind === `session` ? path.sessionId : null
   const { row: sessionRow } = useSessionRow(routeSessionId)

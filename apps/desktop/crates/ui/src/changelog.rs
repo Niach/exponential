@@ -46,6 +46,19 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-web-opens-from-disk",
+    date: "2026-12-01",
+    title: "The web app opens from your browser's own copy",
+    summary: "Reloading the web app shows your boards, chats and issues at once from a copy kept in the browser, and it opens and reads without a connection.",
+    body: r#"- **Opens at once**: a reload or a new visit paints your teams, boards, issues and chat list from a copy in the browser, then catches up with the server.
+- **Reads offline**: with the server out of reach the app still opens and shows what it last synced, under the "Can't reach the server" banner. Changes still need a connection.
+- **One tab keeps the copy**: other tabs of the same browser load from the server as before.
+- **Signing out removes it**: the copy is per account, and a sign-out or another account signing in deletes it from the browser. Sealed chat content is stored sealed."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_403: ChangelogEntry = ChangelogEntry {
     id: "2026-12-01-ci-overview",
     date: "2026-12-01",
     title: "A calmer CI page",
@@ -54,6 +67,17 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
 - **One list, one filter bar**: finished runs are grouped by day, with a Kind filter (pull requests, merge queue, releases, branches) in place of the old Pull requests and Releases tabs.
 - **Merge queue**: one caption per repository instead of four number tiles; repositories with nothing queued fold into Quiet.
 - **The CI badge**: it counts only what needs you, and shows nothing otherwise. It no longer counts old branches whose last run failed."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_402: ChangelogEntry = ChangelogEntry {
+    id: "2026-11-30-apps-team-default",
+    date: "2026-11-30",
+    title: "Apps start sessions in their own team",
+    summary: "An app's button that starts a session or calls an Exponential operation now runs in the app's team without naming it.",
+    body: r#"- **Team by default**: an app's Exponential operations that take a team (starting a new session, team events, devices, apps) use the app's own team when the package names none, so a package works in any team it is installed in.
+- **The app's team in packages**: the new `exp:team` source gives a package its team's id, slug and name, read in an action as `data.team.id`."#,
 };
 
 /// An earlier head entry, kept so the mirror's history reads in place.

@@ -49,8 +49,7 @@ export function IssueFilesSection({
     (query) =>
       query
         .from({ attachments: attachmentCollection })
-        .where(({ attachments }) => eq(attachments.issueId, issueId)),
-    [issueId]
+        .where(({ attachments }) => eq(attachments.issueId, issueId))
   )
 
   const { data: commentRows } = useLiveQuery(
@@ -58,8 +57,7 @@ export function IssueFilesSection({
       query
         .from({ comments: commentCollection })
         .where(({ comments }) => eq(comments.issueId, issueId))
-        .select(({ comments }) => ({ body: comments.body })),
-    [issueId]
+        .select(({ comments }) => ({ body: comments.body }))
   )
 
   const files = useMemo(() => {

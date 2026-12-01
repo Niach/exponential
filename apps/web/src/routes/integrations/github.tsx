@@ -139,8 +139,7 @@ function GithubConnectPage() {
         ? query
             .from({ b: boardCollection })
             .where(({ b }) => eq(b.id, search.board!))
-        : undefined,
-    [signedIn, search.board]
+        : undefined
   )
   const board = (boardRows?.[0] ?? null) as Board | null
 

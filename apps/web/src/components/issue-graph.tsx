@@ -163,15 +163,13 @@ export function TeamIssueGraph({
   // another team than the URL.
   const { data: teamRows } = useLiveQuery(
     (query) =>
-      query.from({ t: teamCollection }).where(({ t }) => eq(t.id, teamId)),
-    [teamId]
+      query.from({ t: teamCollection }).where(({ t }) => eq(t.id, teamId))
   )
   const teamSlug = ((teamRows ?? []) as Team[])[0]?.slug
   const { relations, issues } = useTeamIssueGraph(teamId)
   const { data: boardRows } = useLiveQuery(
     (query) =>
-      query.from({ b: boardCollection }).where(({ b }) => eq(b.teamId, teamId)),
-    [teamId]
+      query.from({ b: boardCollection }).where(({ b }) => eq(b.teamId, teamId))
   )
   const boardSlugById = useMemo(
     () => new Map(((boardRows ?? []) as Board[]).map((row) => [row.id, row.slug])),

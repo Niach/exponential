@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-01-web-opens-from-disk`,
+    date: `2026-12-01`,
+    title: `The web app opens from your browser's own copy`,
+    summary: `Reloading the web app shows your boards, chats and issues at once from a copy kept in the browser, and it opens and reads without a connection.`,
+    body: `- **Opens at once**: a reload or a new visit paints your teams, boards, issues and chat list from a copy in the browser, then catches up with the server.
+- **Reads offline**: with the server out of reach the app still opens and shows what it last synced, under the "Can't reach the server" banner. Changes still need a connection.
+- **One tab keeps the copy**: other tabs of the same browser load from the server as before.
+- **Signing out removes it**: the copy is per account, and a sign-out or another account signing in deletes it from the browser. Sealed chat content is stored sealed.`,
+  },
+  {
     id: `2026-12-01-ci-overview`,
     date: `2026-12-01`,
     title: `A calmer CI page`,

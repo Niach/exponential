@@ -61,8 +61,7 @@ export function useMyIssuesData({
             .orderBy(({ issues }) => issues.createdAt)
             // Equal timestamps must not reorder between syncs (EXP-668).
             .orderBy(({ issues }) => issues.id)
-        : undefined,
-    [assignee, boardIds.join(`,`)]
+        : undefined
   )
 
   const labelList = useTeamLabels(team?.id)
@@ -75,8 +74,7 @@ export function useMyIssuesData({
             .where(({ issueLabels }) =>
               eq(issueLabels.teamId, team.id)
             )
-        : undefined,
-    [team?.id]
+        : undefined
   )
 
   const { userMap, users } = useTeamUsers(team?.id)

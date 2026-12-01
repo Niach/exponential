@@ -15,8 +15,7 @@ export function useAgentRow(agentId: string | null | undefined): {
     (query) =>
       agentId
         ? query.from({ agents: agentCollection }).where(({ agents }) => eq(agents.id, agentId))
-        : undefined,
-    [agentId]
+        : undefined
   )
   const agent = ((data ?? []) as SyncedAgent[])[0] ?? null
   return { agent, isReady: Boolean(agentId) && isReady }
@@ -29,8 +28,7 @@ export function useAgentRows(teamId: string | null | undefined): SyncedAgent[] {
     (query) =>
       teamId
         ? query.from({ agents: agentCollection }).where(({ agents }) => eq(agents.teamId, teamId))
-        : undefined,
-    [teamId ?? null]
+        : undefined
   )
   return useMemo(() => (data ?? []) as SyncedAgent[], [data])
 }
@@ -81,8 +79,7 @@ export function useMyAgentConversation(agentId: string | null | undefined, me: s
           ? query
               .from({ sessions: sessionCollection })
               .where(({ sessions }) => and(eq(sessions.agentId, agentId), eq(sessions.userId, me)))
-          : undefined,
-    [agentId ?? null, me ?? null, groupChatId]
+          : undefined
   )
   return useMemo(
     () =>

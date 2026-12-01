@@ -23,8 +23,7 @@ export function usePullRequestChecks(pullRequestId: string | null | undefined): 
         ? query
             .from({ checks: pullRequestCheckCollection })
             .where(({ checks }) => eq(checks.pullRequestId, pullRequestId))
-        : undefined,
-    [pullRequestId]
+        : undefined
   )
   return useMemo(
     () =>

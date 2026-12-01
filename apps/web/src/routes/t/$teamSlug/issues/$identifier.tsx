@@ -24,8 +24,7 @@ function IssueRefPage() {
             .innerJoin({ boards: boardCollection }, ({ issues, boards }) => eq(issues.boardId, boards.id))
             .where(({ issues, boards }) => and(eq(boards.teamId, teamId), eq(issues.identifier, identifier)))
             .select(({ boards }) => ({ boardSlug: boards.slug }))
-        : undefined,
-    [teamId, identifier]
+        : undefined
   )
   const boardSlug = rows?.[0]?.boardSlug
   if (boardSlug) {

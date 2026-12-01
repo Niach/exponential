@@ -32,8 +32,7 @@ export function AppEventsTab({
 }) {
   const { data: agentRows } = useLiveQuery(
     (query) =>
-      app.agentId ? query.from({ agents: agentCollection }).where(({ agents }) => eq(agents.id, app.agentId!)) : undefined,
-    [app.agentId]
+      app.agentId ? query.from({ agents: agentCollection }).where(({ agents }) => eq(agents.id, app.agentId!)) : undefined
   )
   const agent = agentRows?.[0] as { id: string; triggers: unknown } | undefined
   const triggers: AgentTrigger[] = readTriggers(agent?.triggers)

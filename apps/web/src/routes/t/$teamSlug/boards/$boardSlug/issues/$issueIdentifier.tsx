@@ -67,8 +67,7 @@ function IssueDetailPage() {
                 eq(issues.identifier, issueIdentifier)
               )
             )
-        : undefined,
-    [board?.id, issueIdentifier]
+        : undefined
   )
   const issue = (issues?.[0] ?? null) as Issue | null
   usePageTitle(

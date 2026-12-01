@@ -130,6 +130,12 @@ export function startChatStore(userId: string): void {
   else setTimeout(warm, 1_000)
 }
 
+/** #EXP-2245: start the worker now (a cold load into a chat: the chat waits
+ *  for its stored tail, so the worker comes up beside the app's own start). */
+export function warmChatStore(): void {
+  void ensure()
+}
+
 /** #EDE-120: a DELIBERATE sign-out: every tab's worker stops, then the
  *  account's files go (best-effort, bounded: never holds the sign-out up). */
 export async function signOutChatStore(): Promise<void> {

@@ -114,8 +114,7 @@ export function DuplicateOfBanner({
     (query) =>
       query
         .from({ issues: issueCollection })
-        .where(({ issues }) => eq(issues.id, duplicateOfId)),
-    [duplicateOfId]
+        .where(({ issues }) => eq(issues.id, duplicateOfId))
   )
   const canonical = (data?.[0] ?? null) as Issue | null
   if (!canonical) return null

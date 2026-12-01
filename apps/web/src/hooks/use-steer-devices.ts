@@ -54,12 +54,10 @@ export function useSteerDevices(
   )
 
   const { data: deviceRows } = useLiveQuery(
-    (query) => (enabled ? query.from({ d: deviceCollection }) : undefined),
-    [enabled]
+    (query) => (enabled ? query.from({ d: deviceCollection }) : undefined)
   )
   const { data: userRows } = useLiveQuery(
-    (query) => (enabled ? query.from({ u: userCollection }) : undefined),
-    [enabled]
+    (query) => (enabled ? query.from({ u: userCollection }) : undefined)
   )
   // 30s tick against the online window (the EXP-153 staleness idiom).
   const now = useNow(30_000)

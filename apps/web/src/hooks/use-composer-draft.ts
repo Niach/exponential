@@ -45,8 +45,7 @@ function useSyncedComposerDraft(key: string | null): string | null {
         ? query
             .from({ d: composerDraftCollection })
             .where(({ d }) => eq(d.key, key))
-        : undefined,
-    [key]
+        : undefined
   )
   return useMemo(() => {
     const row = (data ?? [])[0] as { text: string } | undefined
@@ -56,7 +55,7 @@ function useSyncedComposerDraft(key: string | null): string | null {
 
 /** Every key the caller holds a synced draft for. */
 export function useComposerDraftKeys(): ReadonlySet<string> {
-  const { data } = useLiveQuery((query) => query.from({ d: composerDraftCollection }), [])
+  const { data } = useLiveQuery((query) => query.from({ d: composerDraftCollection }))
   return useMemo(
     () => new Set(((data ?? []) as Array<{ key: string }>).map((row) => row.key)),
     [data]

@@ -92,13 +92,11 @@ export function RunnerSectionView({
 /** The device's runner jobs with their run number and repository. */
 function useRunnerJobs(deviceRowId: string | null): RunnerJobInput[] {
   const { data: jobs } = useLiveQuery(
-    (query) => (deviceRowId ? query.from({ j: ciJobCollection }).where(({ j }) => eq(j.runnerDeviceId, deviceRowId)) : undefined),
-    [deviceRowId]
+    (query) => (deviceRowId ? query.from({ j: ciJobCollection }).where(({ j }) => eq(j.runnerDeviceId, deviceRowId)) : undefined)
   )
   const runIds = useMemo(() => [...new Set((jobs ?? []).map((job) => job.runId))], [jobs])
   const { data: runs } = useLiveQuery(
-    (query) => (runIds.length > 0 ? query.from({ r: ciRunCollection }).where(({ r }) => inArray(r.id, runIds)) : undefined),
-    [runIds.join(`,`)]
+    (query) => (runIds.length > 0 ? query.from({ r: ciRunCollection }).where(({ r }) => inArray(r.id, runIds)) : undefined)
   )
   const teamIds = useMemo(() => [...new Set((runs ?? []).map((run) => run.teamId))].sort(), [runs])
   const [repoNames, setRepoNames] = useState<Map<string, string>>(new Map())

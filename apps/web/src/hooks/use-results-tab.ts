@@ -55,8 +55,7 @@ export function useResultsTab(teamId: string | null | undefined, rootId: string 
                 and(eq(messages.rootId, rootId), not(isNull(messages.authorSessionId)), not(isNull(messages.card)))
               )
           )
-        : undefined,
-    [rootId]
+        : undefined
   )
   const keyVersion = useKeyVersion()
   const messages = useMemo(() => {

@@ -56,8 +56,7 @@ export function useSessionChatTeams(
     (query) =>
       rootId && rootId !== session?.id
         ? query.from({ s: sessionCollection }).where(({ s }) => eq(s.id, rootId))
-        : undefined,
-    [rootId, session?.id]
+        : undefined
   )
   const root = (data?.[0] as ChatSession | undefined) ?? session ?? null
   return useChatTeams(session?.teamId ?? ownTeamId ?? null, draftPick !== undefined ? draftPick : (root?.scopeTeamIds ?? null))

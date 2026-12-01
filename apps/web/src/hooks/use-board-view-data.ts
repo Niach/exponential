@@ -40,8 +40,7 @@ export function useBoardViewData({
                 eq(boards.slug, boardSlug)
               )
             )
-        : undefined,
-    [boardSlug, team?.id]
+        : undefined
   )
 
   const board = (boards?.[0] ?? null) as Board | null
@@ -59,8 +58,7 @@ export function useBoardViewData({
             .orderBy(({ issues }) => issues.createdAt)
             // Equal timestamps must not reorder between syncs (EXP-668).
             .orderBy(({ issues }) => issues.id)
-        : undefined,
-    [board?.id]
+        : undefined
   )
 
   const issuesReady = Boolean(board) && issuesQueryReady
@@ -71,8 +69,7 @@ export function useBoardViewData({
         ? query
             .from({ labels: labelCollection })
             .where(({ labels }) => eq(labels.teamId, team.id))
-        : undefined,
-    [team?.id]
+        : undefined
   )
 
   const { data: issueLabels } = useLiveQuery(
@@ -81,8 +78,7 @@ export function useBoardViewData({
         ? query
             .from({ issueLabels: issueLabelCollection })
             .where(({ issueLabels }) => eq(issueLabels.boardId, board.id))
-        : undefined,
-    [board?.id]
+        : undefined
   )
 
   const { userMap, users } = useTeamUsers(team?.id)

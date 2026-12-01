@@ -549,8 +549,7 @@ export function useLaunchComposer({
         ? query
             .from({ issues: issueCollection })
             .where(({ issues }) => inArray(issues.boardId, teamBoardIds))
-        : undefined,
-    [teamBoardIds.join(`,`)]
+        : undefined
   )
   const allById = useMemo(
     () => new Map(((issueRows ?? []) as Issue[]).map((issue) => [issue.id, issue])),

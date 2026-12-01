@@ -114,8 +114,7 @@ function useIssueRefValue({
         ? query
             .from({ issues: issueCollection })
             .where(({ issues }) => inArray(issues.boardId, boardIds))
-        : undefined,
-    [boardIds.join(`,`)]
+        : undefined
   )
 
   // The team's status rows are already live-queried one level up (the layout

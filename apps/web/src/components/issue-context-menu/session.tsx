@@ -68,16 +68,14 @@ export function IssueMenuSession({
     (query) =>
       query
         .from({ issues: issueCollection })
-        .where(({ issues }) => eq(issues.id, issueId)),
-    [issueId]
+        .where(({ issues }) => eq(issues.id, issueId))
   )
   const issue = (issueRows?.[0] ?? null) as Issue | null
   const { data: issueLabelRows } = useLiveQuery(
     (query) =>
       query
         .from({ issueLabels: issueLabelCollection })
-        .where(({ issueLabels }) => eq(issueLabels.issueId, issueId)),
-    [issueId]
+        .where(({ issueLabels }) => eq(issueLabels.issueId, issueId))
   )
   const labels = useTeamLabels(team?.id)
   const issueLabels = useMemo(() => {

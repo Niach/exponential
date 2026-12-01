@@ -91,8 +91,7 @@ function MarkdownImageNodeView({
         ? query
             .from({ a: attachmentCollection })
             .where(({ a }) => eq(a.id, attachmentId))
-        : undefined,
-    [attachmentId]
+        : undefined
   )
   const attachment = attachments?.[0]
   const width =

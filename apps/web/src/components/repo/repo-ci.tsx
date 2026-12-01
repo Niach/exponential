@@ -30,13 +30,11 @@ import { trpc } from "@/lib/trpc-client"
 /** The repository's synced runs (reference inputs) and their jobs. */
 function useRepoRuns(repositoryId: string) {
   const { data: runs, isReady } = useLiveQuery(
-    (q) => q.from({ r: ciRunCollection }).where(({ r }) => eq(r.repositoryId, repositoryId)),
-    [repositoryId]
+    (q) => q.from({ r: ciRunCollection }).where(({ r }) => eq(r.repositoryId, repositoryId))
   )
   const runIds = useMemo(() => (runs ?? []).map((run) => run.id).sort(), [runs])
   const { data: jobs } = useLiveQuery(
-    (q) => (runIds.length > 0 ? q.from({ j: ciJobCollection }).where(({ j }) => inArray(j.runId, runIds)) : undefined),
-    [runIds.join(`,`)]
+    (q) => (runIds.length > 0 ? q.from({ j: ciJobCollection }).where(({ j }) => inArray(j.runId, runIds)) : undefined)
   )
   return useMemo(
     () => ({

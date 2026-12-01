@@ -124,8 +124,7 @@ export function PrAutomationCard({
     (query) =>
       query
         .from({ teams: teamCollection })
-        .where(({ teams }) => eq(teams.id, teamId)),
-    [teamId]
+        .where(({ teams }) => eq(teams.id, teamId))
   )
   const team = teamRows?.[0]
 
