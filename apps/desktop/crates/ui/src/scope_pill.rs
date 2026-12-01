@@ -35,6 +35,8 @@ pub(crate) const PILL_LABEL_MAX_W: f32 = 180.;
 pub(crate) enum Surface {
     Chat,
     Issue,
+    /// Moving an issue (#EXP-2268): team › board, no recents, never recorded.
+    Move,
 }
 
 impl Surface {
@@ -42,6 +44,7 @@ impl Surface {
         match self {
             Self::Chat => "chat",
             Self::Issue => "issue",
+            Self::Move => "move",
         }
     }
 }
@@ -149,7 +152,7 @@ pub(crate) fn resolve(surface: Surface, open: &Open, cx: &mut App) -> ScopeDefau
         world: resolve_world(None, &open.cues.issue_refs, cx),
         mode: match surface {
             Surface::Chat => ScopeMode::Team,
-            Surface::Issue => ScopeMode::TeamBoard,
+            Surface::Issue | Surface::Move => ScopeMode::TeamBoard,
         },
         surface: Some(surface.id().into()),
         multi: false,
@@ -188,6 +191,9 @@ struct Recents(HashMap<String, Vec<ScopeEntry>>);
 impl Global for Recents {}
 
 fn storage_key(surface: Surface, cx: &App) -> Option<String> {
+    if surface == Surface::Move {
+        return None;
+    }
     sync::Store::try_global(cx)?;
     crate::queries::active_account(cx).map(|account| scope_recent_key(&account.id, surface.id()))
 }
@@ -260,7 +266,7 @@ impl ScopePill {
     fn mode(&self) -> ScopeMode {
         match self.surface {
             Surface::Chat => ScopeMode::Team,
-            Surface::Issue => ScopeMode::TeamBoard,
+            Surface::Issue | Surface::Move => ScopeMode::TeamBoard,
         }
     }
 
@@ -291,7 +297,7 @@ impl ScopePill {
             .accessibility_label(SharedString::from(label.clone()))
             .child(crate::pickers::chip_label(SharedString::from(label), !chosen, cx).max_w(px(match self.surface {
                 Surface::Chat => PILL_LABEL_MAX_W,
-                Surface::Issue => crate::pickers::CHIP_LABEL_MAX_W,
+                Surface::Issue | Surface::Move => crate::pickers::CHIP_LABEL_MAX_W,
             })))
             .child(Icon::new(crate::icons::registry::UI_CHEVRON_DOWN).size(px(12.)).text_color(cx.theme().muted_foreground))
             .disabled(self.disabled)
@@ -307,7 +313,7 @@ impl ScopePill {
         let view = window.current_view();
         let measured = slot.get().size.height > px(0.);
         let mut picker = self.picker(trigger.into_any_element(), cx).fit(fit);
-        if measured && crate::screens::dev_scope_picker(self.surface == Surface::Chat) {
+        if measured && self.surface != Surface::Move && crate::screens::dev_scope_picker(self.surface == Surface::Chat) {
             picker = picker.open(Rc::new(|_, _| {}));
         }
         let picker = picker.render(window, cx);
@@ -322,7 +328,8 @@ impl ScopePill {
             .into_any_element()
     }
 
-    fn picker(&self, trigger: AnyElement, cx: &mut App) -> Picker<String> {
+    /// THE popup on a trigger of the host's own ([`crate::issue_move`]).
+    pub(crate) fn picker(&self, trigger: AnyElement, cx: &mut App) -> Picker<String> {
         let mode = self.mode();
         let world = world(self.only.as_deref(), cx);
         let recents = if self.multi { Vec::new() } else { recents(self.surface, cx) };

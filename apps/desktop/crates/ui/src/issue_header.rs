@@ -784,7 +784,7 @@ impl IssueHeader {
         let icon = crate::icons::board_icon(&board).text_color(tint);
         let name = SharedString::from(board.name.clone());
 
-        if crate::issue_list::move_target_boards(cx, &issue.board_id).is_empty() {
+        if !crate::issue_move::can_move(&issue.board_id, cx) {
             return Some(
                 glass_pill("prop-board", PillSize::Sm, PillMode::Readonly, cx)
                     .child(icon.with_size(px(PillSize::Sm.glyph())))
@@ -793,52 +793,25 @@ impl IssueHeader {
             );
         }
 
-        // EXP-316: the web `BoardPicker` recipe — a searchable "Move to
-        // board..." popover — replaced the plain dropdown menu.
-        let issue_id = issue.id.clone();
-        let identifier = issue.identifier.clone();
-        let boards = crate::issue_list::move_target_boards(cx, &issue.board_id);
-        let current_board_id = issue.board_id.clone();
+        // #EXP-2268: THE ScopePicker over every team's boards.
         let trigger = chip_button("prop-board", cx)
             .accessibility_label(name.clone())
             .icon(icon.xsmall())
             .child(crate::pickers::chip_label(name, false, cx))
             .into_any_element();
+        let issue = issue.clone();
         Some(
             crate::picker::deferred(move |window, cx| {
-                crate::picker::board_picker::board_picker(
-                    &boards,
-                    Some(current_board_id.clone()),
+                let from = issue.board_id.clone();
+                crate::issue_move::picker(
+                    "prop-board",
+                    &from,
                     trigger,
-                    // EXP-426: the pick confirms before moving — the canonical
-                    // cross-client wording (web/iOS/Android share it). Picking
-                    // the issue's OWN board is a no-op, as it always was.
-                    Rc::new(move |picked, window, cx| {
-                        let Some(board_id) = picked
-                            .into_iter()
-                            .next()
-                            .filter(|board_id| board_id != &current_board_id)
-                        else {
-                            return;
-                        };
-                        let target_name = Store::global(cx)
-                            .collections()
-                            .boards
-                            .read(cx)
-                            .get(&board_id)
-                            .map(|board| board.name.clone())
-                            .unwrap_or_else(|| "that board".to_string());
-                        crate::issue_list::confirm_issue_move(
-                            window,
-                            cx,
-                            issue_id.clone(),
-                            identifier.clone(),
-                            board_id,
-                            target_name,
-                        );
+                    Rc::new(move |board_id, window, cx| {
+                        crate::issue_move::confirm(&issue, board_id, window, cx);
                     }),
+                    cx,
                 )
-                .id("prop-board-picker")
                 .render(window, cx)
             })
             .into_any_element(),

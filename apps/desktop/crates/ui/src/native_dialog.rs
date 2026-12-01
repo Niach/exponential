@@ -741,6 +741,9 @@ pub(crate) struct AlertSpec {
     /// EXP-980: the OK button is SHOWN but not pressable: the answer stays
     /// visible (with a caption saying why it is off) instead of vanishing.
     ok_disabled: bool,
+    /// #EXP-2268: the OK button follows this instead of [`Self::ok_disabled`]
+    /// (an answer that waits for its content to load).
+    ok_enabled: Option<Rc<dyn Fn(&App) -> bool>>,
     /// EXP-1650: drawn as web's prompt CARD (`PromptLayout`): no title band
     /// and no ✕, the question leads (Escape and the scrim still dismiss).
     card: bool,
@@ -775,6 +778,7 @@ impl AlertSpec {
             destructive: None,
             on_closed: None,
             ok_disabled: false,
+            ok_enabled: None,
             card: false,
             enter: AlertEnter::Ok,
             on_ok: Rc::new(|_, _| true),
@@ -941,6 +945,20 @@ impl AlertSpec {
         self
     }
 
+    /// #EXP-2268: see [`AlertSpec::ok_enabled`]. The content's own view must
+    /// notify when the answer changes.
+    pub(crate) fn ok_enabled(mut self, enabled: impl Fn(&App) -> bool + 'static) -> Self {
+        self.ok_enabled = Some(Rc::new(enabled));
+        self
+    }
+
+    fn ok_off(&self, cx: &App) -> bool {
+        match &self.ok_enabled {
+            Some(enabled) => !enabled(cx),
+            None => self.ok_disabled,
+        }
+    }
+
     /// EXP-897: the optional middle button (see [`AlertSpec::secondary`]).
     /// Same contract as [`Self::on_ok`]: `true` closes the window.
     pub(crate) fn secondary(
@@ -1031,7 +1049,7 @@ impl AlertView {
 
     /// The OK button's click (and Enter, for [`AlertEnter::Ok`]).
     fn confirm(view: &Entity<Self>, window: &mut Window, cx: &mut App) {
-        if view.read(cx).spec.ok_disabled {
+        if view.read(cx).spec.ok_off(cx) {
             return;
         }
         let on_ok = view.read(cx).spec.on_ok.clone();
@@ -1168,7 +1186,7 @@ impl Render for AlertView {
                                 button.icon(Icon::new(icon))
                             })
                             .label(self.spec.ok_text.clone())
-                            .disabled(self.spec.ok_disabled)
+                            .disabled(self.spec.ok_off(cx))
                             .on_click(move |_, window, cx| {
                                 Self::confirm(&view, window, cx);
                             }),
