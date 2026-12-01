@@ -1,10 +1,19 @@
 {
-  "$comment": "EXP-1279 (EXP-1259 D13): the code-mode card x4. crates/codemode records every tool call a script makes as `{tool: '<server>.<tool>', subject, ok, ms}` (subject = the call's contract `subjectKey` argument for an Exponential tool, else the first string argument, trimmed to 80 chars), capped at `logCap` entries, and returns the log in the CallToolResult `_meta` under `metaKey` with the total under `metaCountKey` and the script's wall time under `metaElapsedKey` (never in the text content: the model never pays for it). The engine maps a tool call whose name ends in `codemode__exec` to contract toolKind `script` and, when its result arrives, attaches the log to the settled tool item as `script: {count, elapsedMs, calls}` (relay wire + every client's feed). Model = pure `scriptCard(input)` (TS reference packages/domain-contract/src/script-card.ts; mirrors desktop steer::script_card, iOS ExpCore ScriptCard.swift, Android domain/ScriptCard.kt), every mirror replays `cases`. Paint: the tool card shell; header = the `{ }` glyph (concept `tool-script`), `title` (medium) and the muted `meta`, trailing a `Script` disclosure (copy.script) that reveals the script source (the exec input's `script`) in a mono block; then one row per group: the brand mark (Exponential tools) or the coding-tool glyph, the label, the muted subject + `more`, trailing `count` (muted) or `failed` (rose); `overflow` = a final muted row. Groups keep first-call order. While running: the title alone with the run's spinner. Review #15: under a minute the duration is tenths = round-half-up(ms / 100) as an INTEGER, printed `{tenths / 10}.{tenths % 10} s` (1250 ms = `1.3 s`, 1249 ms = `1.2 s`), never a float formatter.",
+  "$comment": "EXP-1279 (EXP-1259 D13): the code-mode card x4. crates/codemode records every tool call a script makes as `{tool: '<server>.<tool>', subject, ok, ms}` (subject = the call's contract `subjectKey` argument for an Exponential tool, else the first string argument, trimmed to 80 chars), capped at `logCap` entries, and returns the log in the CallToolResult `_meta` under `metaKey` with the total under `metaCountKey` and the script's wall time under `metaElapsedKey` (never in the text content: the model never pays for it). The engine maps a tool call whose name ends in `codemode__exec` to contract toolKind `script` and, when its result arrives, attaches the log to the settled tool item as `script: {count, elapsedMs, calls}` (relay wire + every client's feed). Model = pure `scriptCard(input)` (TS reference packages/domain-contract/src/script-card.ts; mirrors desktop steer::script_card, iOS ExpCore ScriptCard.swift, Android domain/ScriptCard.kt), every mirror replays `cases`. Paint: the tool card shell; header = the `{ }` glyph (concept `tool-script`), `title` (medium) and the muted `meta`, trailing a `Script` disclosure (copy.script) that reveals the script source (the exec input's `script`) in a mono block; then one row per group: the brand mark (Exponential tools) or the coding-tool glyph, the label, the muted subject + `more`, trailing `count` (muted) or `failed` (rose); `overflow` = a final muted row. Groups keep first-call order. While running: the title alone with the run's spinner. Review #15: under a minute the duration is tenths = round-half-up(ms / 100) as an INTEGER, printed `{tenths / 10}.{tenths % 10} s` (1250 ms = `1.3 s`, 1249 ms = `1.2 s`), never a float formatter. #EXP-2285: a script's built-ins (`tools.local.<tool>`: shell and file work the host runs in the session's worktree) log as `local.<tool>` (`localServer`), subject = the shell call's `description` else the command's FIRST WORD (never the command line), a file tool's path, glob's or grep's pattern; a group whose tool is `local.<tool>` with a `localLabels` entry is labelled by that entry (the generic tool glyph, never the brand mark), any other `local.*` keeps its raw name.",
   "logCap": 200,
   "metaKey": "exponential/calls",
   "metaCountKey": "exponential/callCount",
   "metaElapsedKey": "exponential/elapsedMs",
   "toolNameSuffix": "codemode__exec",
+  "localServer": "local",
+  "localLabels": {
+    "sh": "Ran command",
+    "read": "Read file",
+    "write": "Wrote file",
+    "edit": "Edited file",
+    "glob": "Listed files",
+    "grep": "Searched code"
+  },
   "copy": {
     "running": "Running a script",
     "done": "Ran a script",
@@ -165,6 +174,104 @@
             "tool": "linear.list_issues",
             "exponential": false,
             "label": "linear.list_issues",
+            "subject": null,
+            "more": null,
+            "count": null,
+            "failed": null
+          }
+        ],
+        "overflow": null
+      }
+    },
+    {
+      "name": "built-ins group by tool under their own labels",
+      "input": {
+        "running": false,
+        "count": 6,
+        "elapsedMs": 1250,
+        "calls": [
+          {
+            "tool": "local.read",
+            "subject": "src/lib.rs",
+            "ok": true,
+            "ms": 2
+          },
+          {
+            "tool": "local.edit",
+            "subject": "src/lib.rs",
+            "ok": true,
+            "ms": 3
+          },
+          {
+            "tool": "local.edit",
+            "subject": "src/main.rs",
+            "ok": false,
+            "ms": 1
+          },
+          {
+            "tool": "local.sh",
+            "subject": "Run tests",
+            "ok": true,
+            "ms": 1200
+          },
+          {
+            "tool": "local.grep",
+            "subject": "TODO",
+            "ok": true,
+            "ms": 20
+          },
+          {
+            "tool": "local.spawn",
+            "subject": null,
+            "ok": true,
+            "ms": 1
+          }
+        ]
+      },
+      "expected": {
+        "title": "Ran a script",
+        "meta": "6 calls · 1.3 s",
+        "groups": [
+          {
+            "tool": "local.read",
+            "exponential": false,
+            "label": "Read file",
+            "subject": "src/lib.rs",
+            "more": null,
+            "count": null,
+            "failed": null
+          },
+          {
+            "tool": "local.edit",
+            "exponential": false,
+            "label": "Edited file",
+            "subject": "src/lib.rs",
+            "more": "+1",
+            "count": null,
+            "failed": "1 failed"
+          },
+          {
+            "tool": "local.sh",
+            "exponential": false,
+            "label": "Ran command",
+            "subject": "Run tests",
+            "more": null,
+            "count": null,
+            "failed": null
+          },
+          {
+            "tool": "local.grep",
+            "exponential": false,
+            "label": "Searched code",
+            "subject": "TODO",
+            "more": null,
+            "count": null,
+            "failed": null
+          },
+          {
+            "tool": "local.spawn",
+            "exponential": false,
+            "label": "local.spawn",
             "subject": null,
             "more": null,
             "count": null,
