@@ -179,9 +179,16 @@ pub fn handle_open_urls(urls: Vec<String>, cx: &mut App) {
         if let Some(token) = crate::join_team::parse_invite_deep_link(&url) {
             // Open the accept card directly (§4.2 path 1). Requires a signed
             // in session — the dialog itself renders the sign-in nudge.
+            // #EXP-2298: signed in, a pending invite is the team-setup
+            // flow's `join` (the wizard owns the window).
             if let Some(window) = crate::navigation::active_or_primary_window(cx) {
+                let signed_in = crate::queries::active_account(cx).is_some();
                 let _ = window.update(cx, |_, window, cx| {
-                    crate::join_team::open(window, cx, Some(token));
+                    if signed_in {
+                        crate::onboarding::start_join(window, cx, token);
+                    } else {
+                        crate::join_team::open(window, cx, Some(token));
+                    }
                 });
             }
             continue;

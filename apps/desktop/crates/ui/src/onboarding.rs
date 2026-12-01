@@ -154,20 +154,36 @@ fn dev_onboarding() -> Option<SetupStep> {
     }
 }
 
-/// #EXP-2298: a New team asked for in a window (team switcher, team picker,
-/// the zero-team empty state): the window's wizard opens `newTeam` with the
-/// team the person came from as the copy-from source.
+/// #EXP-2298: a run asked for in a window — New team (the team switcher,
+/// the team picker, the zero-team empty state; the team the person came
+/// from is the copy-from source) or a pending invite (the
+/// `exponential://invite/<token>` deep link = `join`).
+#[derive(Clone, Debug)]
+enum SetupRequest {
+    NewTeam(Option<String>),
+    Join(String),
+}
+
 #[derive(Default)]
-struct NewTeamRequests(Vec<(gpui::WindowId, Option<String>)>);
-impl gpui::Global for NewTeamRequests {}
+struct SetupRequests(Vec<(gpui::WindowId, SetupRequest)>);
+impl gpui::Global for SetupRequests {}
+
+fn request(window: &mut Window, cx: &mut App, request: SetupRequest) {
+    let window_id = window.window_handle().window_id();
+    cx.default_global::<SetupRequests>().0.push((window_id, request));
+    cx.refresh_windows();
+}
 
 /// Open New team in `window` (the `CreateTeam` action's handler).
 pub(crate) fn start_new_team(window: &mut Window, cx: &mut App) {
     let nav = crate::navigation::nav_for_window(window, cx);
     let source = crate::navigation::screen_team_id(&nav, cx);
-    let window_id = window.window_handle().window_id();
-    cx.default_global::<NewTeamRequests>().0.push((window_id, source));
-    cx.refresh_windows();
+    request(window, cx, SetupRequest::NewTeam(source));
+}
+
+/// Open the join flow on a pending invite `token` in `window`.
+pub(crate) fn start_join(window: &mut Window, cx: &mut App, token: String) {
+    request(window, cx, SetupRequest::Join(token));
 }
 
 pub struct OnboardingView {
@@ -201,8 +217,8 @@ impl OnboardingView {
         // Settings/doctor changes (tools_setup_seen, report landing).
         let hub = CodingHub::global(cx);
         subscriptions.push(cx.observe(&hub, |_, _, cx| cx.notify()));
-        cx.default_global::<NewTeamRequests>();
-        subscriptions.push(cx.observe_global::<NewTeamRequests>(|_, cx| cx.notify()));
+        cx.default_global::<SetupRequests>();
+        subscriptions.push(cx.observe_global::<SetupRequests>(|_, cx| cx.notify()));
 
         let mut this = Self {
             account_id: None,
@@ -246,7 +262,7 @@ impl OnboardingView {
     }
 
     fn new_team_requested(&self, cx: &App) -> bool {
-        cx.try_global::<NewTeamRequests>().is_some_and(|requests| requests.0.iter().any(|(id, _)| *id == self.window_id))
+        cx.try_global::<SetupRequests>().is_some_and(|requests| requests.0.iter().any(|(id, _)| *id == self.window_id))
     }
 
     fn account_pending(&self, cx: &App) -> bool {
@@ -317,17 +333,18 @@ impl OnboardingView {
     }
 
     /// Open the run for `entry` (on its existing team when resumed).
-    fn start_run(&mut self, entry: SetupEntry, source: Option<String>, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    fn start_run(&mut self, entry: SetupEntry, source: Option<String>, token: Option<String>, window: &mut Window, cx: &mut gpui::Context<Self>) {
         let (signals, owned, oldest) = self.entry_signals(cx);
         let team_id = match entry {
             SetupEntry::NewTeam => None,
+            SetupEntry::Join if token.is_some() => None,
             SetupEntry::First if signals.has_team => owned.or(oldest),
             SetupEntry::Join if signals.has_team => oldest,
             _ => None,
         };
         let dev = self.dev.take();
         let view = cx.new(|cx| {
-            let mut view = TeamSetupView::new(entry, team_id, None, source, window, cx);
+            let mut view = TeamSetupView::new(entry, team_id, token, source, window, cx);
             if let Some(step) = dev {
                 view.jump(step, cx);
             }
@@ -485,12 +502,15 @@ impl Render for OnboardingView {
         let _span = tracing::trace_span!("render", view = "OnboardingView").entered();
         self.sync_account(cx);
 
-        // A New team asked for in this window opens its run (one at a time).
-        let request = cx.try_global::<NewTeamRequests>().and_then(|requests| requests.0.iter().position(|(id, _)| *id == self.window_id));
+        // A run asked for in this window opens (one at a time).
+        let request = cx.try_global::<SetupRequests>().and_then(|requests| requests.0.iter().position(|(id, _)| *id == self.window_id));
         if let Some(at) = request {
-            let (_, source) = cx.global_mut::<NewTeamRequests>().0.remove(at);
+            let (_, request) = cx.global_mut::<SetupRequests>().0.remove(at);
             if self.run.is_none() {
-                self.start_run(SetupEntry::NewTeam, source, window, cx);
+                match request {
+                    SetupRequest::NewTeam(source) => self.start_run(SetupEntry::NewTeam, source, None, window, cx),
+                    SetupRequest::Join(token) => self.start_run(SetupEntry::Join, None, Some(token), window, cx),
+                }
             }
         }
 
@@ -520,7 +540,7 @@ impl Render for OnboardingView {
             WizardStep::Devices => self.render_devices_gate(window, cx),
             WizardStep::Setup(entry) => {
                 if self.run.is_none() {
-                    self.start_run(entry, None, window, cx);
+                    self.start_run(entry, None, None, window, cx);
                 }
                 let run = self.run.as_ref().map(|(_, view)| view.clone()).expect("started above");
                 // FRAME: the centred column (the wizard owns the window like
