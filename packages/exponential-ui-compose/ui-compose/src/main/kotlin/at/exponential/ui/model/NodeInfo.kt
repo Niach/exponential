@@ -262,7 +262,7 @@ class BenchCounters {
 }
 
 /** The interaction states of one node (reported to the core as `states`). */
-internal data class InteractionState(val hover: Boolean = false, val pressed: Boolean = false, val focus: Boolean = false, val focusVisible: Boolean = false) {
+internal data class InteractionState(val hover: Boolean = false, val pressed: Boolean = false, val focus: Boolean = false, val focusVisible: Boolean = false, val dragover: Boolean = false) {
     val states: List<String>
         get() = buildList {
             if (hover) add("hover")
@@ -270,6 +270,8 @@ internal data class InteractionState(val hover: Boolean = false, val pressed: Bo
             if (focus) add("focus")
             // Focus from the keyboard (`:focus-visible`, the focus ring).
             if (focusVisible) add("focus-visible")
+            // #EXP-2253: a drag carrying files hovers a Composer (composerDrop).
+            if (dragover) add("dragover")
         }
 }
 
