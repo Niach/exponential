@@ -158,6 +158,7 @@ mod machines;
 mod member_spaces;
 mod media_tile;
 mod tall_image;
+mod scope_pill;
 mod teams_pick;
 #[cfg(target_os = "macos")]
 pub mod macos_blur;

@@ -1555,7 +1555,7 @@ impl SteerSessionView {
         (row.is_root() && row.agent_id.is_none() && row.app_id.is_none() && me.is_some() && row.user_id == me).then(|| row.team_id.clone()).flatten()
     }
 
-    /// The Teams pick as the "+" row and the chips hold it; `None` = this
+    /// The Teams pick as the scope pill and the chips hold it; `None` = this
     /// composer has none.
     fn teams_shown(&self, teams: &[crate::teams_pick::PickTeam], cx: &App) -> Option<crate::teams_pick::TeamsPick> {
         if self.to_assistant(cx) {
@@ -4893,6 +4893,10 @@ impl SteerSessionView {
             }
             if let Some(ids) = input.mcp_server_ids.clone() {
                 self.mcp_sent(ids);
+            }
+            // #EXP-2249: a chat sent leads the chat recents.
+            if let Some(team) = self.plain_team(cx) {
+                crate::scope_pill::record(crate::scope_pill::Surface::Chat, &team, None, cx);
             }
             let jobs = self.pending_images.jobs();
             self.pending_images.retain_keys(&[]);

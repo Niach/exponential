@@ -1149,14 +1149,20 @@ impl AgentScreenView {
             }
         };
         let notice = self.first.notice.clone();
-        let composer = crate::composer::session_composer_card(
-            crate::composer::SessionComposerBox::new(self.first.mention.clone(), submit)
-                .strip(strip)
-                // S-3: THE "+" (composer-menu.json, `agent` surface: Photo or
-                // file, Issue ›), never an inline paperclip.
-                .tool(self.render_first_plus(cx)),
-            cx,
-        );
+        let mut card = crate::composer::SessionComposerBox::new(self.first.mention.clone(), submit)
+            .strip(strip)
+            // S-3: THE "+" (composer-menu.json, `agent` surface: Photo or
+            // file, Issue ›), never an inline paperclip.
+            .tool(self.render_first_plus(cx));
+        // #EXP-2249: THE scope pill, right of the +.
+        let pill = self
+            .to_assistant(cx)
+            .then(|| crate::teams_pick::multi_pill("agent", self.first.teams_picked.clone(), self.first.sending, self.teams_change(cx), cx))
+            .flatten();
+        if let Some(pill) = pill {
+            card = card.tool(pill.render(cx));
+        }
+        let composer = crate::composer::session_composer_card(card, cx);
         // #EXP-1841: a paste or a drop stages like the "+" pick (Home's
         // launch composer's handlers).
         let composer = div()
@@ -1204,7 +1210,6 @@ impl AgentScreenView {
                     .collect()
             })
             .unwrap_or_default();
-        let assistant = self.to_assistant(cx);
         let editor_device = self.editor_device.clone();
         // #EXP-1729: and its Account and Model, always.
         let editor_runner = self.editor_runner.clone().filter(|_| editor_device.is_some());
@@ -1218,9 +1223,6 @@ impl AgentScreenView {
             account: editor_runner.is_some(),
             model: editor_runner.is_some(),
             prompts: !prompts.is_empty(),
-            // #EXP-1715: the viewer's Assistant in more than one team.
-            assistant,
-            teams: assistant && crate::teams_pick::several_teams(cx),
             ..ComposerMenuConditions::default()
         };
         // #EXP-1752: the open menu follows the editor's devices live.
@@ -1231,12 +1233,10 @@ impl AgentScreenView {
                 device.device_id.hash(&mut hasher);
                 device.rows.hash(&mut hasher);
             }
-            (editor_runner.is_some(), prompts.len(), assistant, conditions.teams).hash(&mut hasher);
+            (editor_runner.is_some(), prompts.len()).hash(&mut hasher);
             (&mcp_servers, &mcp_picked).hash(&mut hasher);
             hasher.finish()
         };
-        let teams_view = view.clone();
-        let teams_change = self.teams_change(cx);
         let mcp_view = view.clone();
         let trigger = crate::composer::composer_tool("agent-plus", registry::UI_ADD, cx)
             .tooltip(crate::chat_screen::PLUS_TOOLTIP)
@@ -1247,23 +1247,6 @@ impl AgentScreenView {
             for row in composer_menu_rows(ComposerSurface::Agent, conditions) {
                 menu = match row {
                     Row::Separator => menu.separator(),
-                    // #EXP-1715: THE multi picker rows over the viewer's teams.
-                    Row::Teams => {
-                        let state_view = teams_view.clone();
-                        crate::teams_pick::teams_submenu(
-                            menu,
-                            "agent-teams",
-                            std::rc::Rc::new(move |cx: &App| {
-                                let picked =
-                                    state_view.upgrade().and_then(|view| view.read(cx).first.teams_picked.clone());
-                                (crate::teams_pick::pick_teams(cx), picked)
-                            }),
-                            teams_change.clone(),
-                            root.clone(),
-                            window,
-                            cx,
-                        )
-                    }
                     // #FEED-204 (apps.json EDITOR DEVICE).
                     Row::Device => match &editor_device {
                         Some(device) => device.menu_row(menu, row, window, cx),
