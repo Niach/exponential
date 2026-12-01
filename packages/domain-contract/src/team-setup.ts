@@ -95,7 +95,7 @@ export type SetupDevice = {
 
 export type SetupDeviceRow = { deviceId: string; checked: boolean; badge: SandboxBadge | null }
 
-/** The devices step's rows. `ticked` = the person's current choice (null =
+/** The devices step's rows (servers only: devices.setShared shares nothing else). `ticked` = the person's current choice (null =
  * the defaults: shared with this team, or with the copy-from source). */
 export function deviceRows(input: {
   teamId: string
@@ -104,7 +104,7 @@ export function deviceRows(input: {
   ticked?: string[] | null
 }): SetupDeviceRow[] {
   return input.devices
-    .filter((d) => d.kind === `desktop` || d.kind === `server`)
+    .filter((d) => d.kind === `server`)
     .sort((a, b) => Number(b.online) - Number(a.online) || a.label.toLowerCase().localeCompare(b.label.toLowerCase()))
     .map((d) => {
       const checked = input.ticked

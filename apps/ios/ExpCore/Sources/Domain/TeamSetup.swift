@@ -298,7 +298,7 @@ public enum TeamSetup {
     /// the defaults: shared with this team, or with the copy-from source).
     public static func deviceRows(teamId: String, sourceTeamId: String?, devices: [Device], ticked: [String]? = nil) -> [DeviceRow] {
         devices
-            .filter { $0.kind == "desktop" || $0.kind == "server" }
+            .filter { $0.kind == "server" }
             .sorted { a, b in
                 if a.online != b.online { return a.online }
                 return a.label.lowercased().localizedCompare(b.label.lowercased()) == .orderedAscending
