@@ -419,7 +419,7 @@ public final class AttachmentsApi: Sendable {
 }
 
 /// Storage-full copy shown instead of the upload route's HTTP 412 body (the
-/// team's 1 GB, EXP-2259). Mirrors the failed-tile wording in the main editor.
+/// team's 500 MB, EXP-2259). Mirrors the failed-tile wording in the main editor.
 public let storageFullNeutralMessage = "Team storage is full."
 
 public enum AttachmentsError: Error, LocalizedError, Sendable {

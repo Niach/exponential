@@ -6,8 +6,8 @@ import { withCurrentAuthPath } from "@/lib/auth/legacy-auth-paths"
 import { legacyProtectedResourceResponse } from "@/lib/auth/mcp-oauth-config"
 
 // The Creem plugin registers session-facing endpoints we never call (nothing
-// is sold since #EXP-2251; the plugin stays only for the paid-era
-// subscriptions' cancellation webhooks until #EXP-2260). Several of them are also unsafe to leave reachable: they act on
+// is sold since #EXP-2251; the plugin stays for the paid-era
+// subscriptions' webhooks and future paid add-ons such as storage). Several of them are also unsafe to leave reachable: they act on
 // an arbitrary body-supplied Creem id for any signed-in user
 // (`create-portal` mints another customer's portal link,
 // `cancel-subscription` cancels any subscription id). Only the webhook —

@@ -14,7 +14,7 @@ final class TrpcErrorInfoTests: XCTestCase {
     }
 
     private static let storageMessage =
-        "Your plan allows up to 1 GB of storage (attachments, session results, repositories and CI logs). The team uses 1 GB and this upload adds 2 MB."
+        "Your plan allows up to 500 MB of storage (attachments, session results, repositories and CI logs). The team uses 499.5 MB and this upload adds 2 MB."
 
     func testStorageLimitReadsAsStorageFull() {
         let error = TrpcError.httpError(412, envelope(message: Self.storageMessage, code: "PRECONDITION_FAILED"))

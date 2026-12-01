@@ -14,7 +14,8 @@
 //! uploader (widget-filed screenshots have none) fall back to a dash,
 //! exactly like the web table.
 //!
-//! The storage meter (`x / 1 GB` on the cloud) mirrors the web section's
+//! The storage meter (`x / 500 MB` on the cloud, plus any extra GB an
+//! admin granted; "Need more storage? Coming soon." under it) mirrors the web section's
 //! `UsageBar` off `billing.teamPlan`, fetched alongside the list (and
 //! re-fetched with it after every mutation). It is best-effort: a failed
 //! usage query (self-hosted quirks) just drops the bar, the
@@ -33,6 +34,9 @@ use sync::Store;
 
 use api::attachments::{AttachmentsListForTeamOutput, TeamAttachmentRow};
 use api::billing::TeamPlanOut;
+
+/// #EXP-2251: the line under the meter (web `usage-bar.tsx` `STORAGE_MORE_SOON`).
+pub const STORAGE_MORE_SOON: &str = "Need more storage? Coming soon.";
 
 use crate::icons::ExpIcon;
 use crate::attachment_markdown_preview::{open_markdown_preview, MarkdownPreviewTarget};
@@ -530,6 +534,8 @@ fn document(ink: &Ink, track: &str, list_hover: &str) -> Value {
                 "children": [ink.text("meter_label", json!("Storage used"), SM, &ink.foreground), ink.text("meter_amount", path("/pane/meter/amount"), XS, &ink.muted)]},
             {"id": "meter_track", "component": "Box", "visible": path("/pane/meter/track"), "style": {"height": 6, "width": "100%", "borderRadius": 9999, "backgroundColor": track},
                 "children": [{"id": "meter_fill", "component": "Box", "style": {"height": "100%", "width": path("/pane/meter/width"), "borderRadius": 9999, "backgroundColor": ink.primary}}]},
+            // #EXP-2251: paid storage comes later (web `STORAGE_MORE_SOON`).
+            ink.text("meter_more", json!(STORAGE_MORE_SOON), XS, &ink.muted),
         ]});
     let mut summary = ink.text("summary", path("/pane/summary"), SM, &ink.muted);
     summary["visible"] = path("/pane/ready");

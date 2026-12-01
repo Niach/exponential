@@ -16,6 +16,7 @@ import { isCloudInstance } from "@/lib/bootstrap-cloud"
 import { PLAN_LIMIT_MESSAGE_PREFIX } from "@/lib/plan-limit-error"
 import {
   PLAN_LIMITS,
+  storageBudgetMb,
   type PlanLimits,
   type PlanTier,
 } from "@/lib/plan-limits"
@@ -63,12 +64,17 @@ export async function getTeamPlan(
     return { plan: `unlimited`, limits: PLAN_LIMITS.unlimited }
   }
   const [row] = await executor
-    .select({ compTier: teams.compTier })
+    .select({ compTier: teams.compTier, storageBonusGb: teams.storageBonusGb })
     .from(teams)
     .where(eq(teams.id, teamId))
     .limit(1)
   const plan: PlanTier = parseCompTier(row?.compTier) ?? `free`
-  return { plan, limits: PLAN_LIMITS[plan] }
+  if (plan === `unlimited`) return { plan, limits: PLAN_LIMITS.unlimited }
+  // The free 500 MB plus the extra GB an admin granted (the admin slider).
+  return {
+    plan,
+    limits: { ...PLAN_LIMITS.free, storageMb: storageBudgetMb(row?.storageBonusGb ?? 0) },
+  }
 }
 
 // Number of teams the user OWNS.

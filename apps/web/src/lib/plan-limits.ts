@@ -3,10 +3,11 @@
 // restating them.
 //
 // #EXP-2251 (Danny 2026-12-01): there is no paid tier. Every cloud team is
-// `free`: unlimited members and widgets, 1 GB storage, 25,000 app records.
+// `free`: unlimited members and widgets, 500 MB storage, 25,000 app records.
 // `unlimited` = a self-hosted instance or an admin override
-// (teams.comp_tier). Future paid add-ons plug in where `getTeamPlan` resolves
-// the limits, never as a new seat or storage tier here.
+// (teams.comp_tier). Extra storage (an admin's free GB today, paid storage
+// later) adds to `storageMb` where `getTeamPlan` resolves the limits, never as
+// a new seat or storage tier here.
 
 export type PlanTier = `free` | `unlimited`
 
@@ -29,8 +30,15 @@ export type PlanLimits = {
   appRecords: number
 }
 
-// The cloud's one storage budget per team.
-export const FREE_STORAGE_MB = 1024
+// The cloud's free storage budget per team (Danny 2026-12-01: 500 MB).
+export const FREE_STORAGE_MB = 500
+// The admin slider's range for extra free storage, in whole GB.
+export const MAX_STORAGE_BONUS_GB = 100
+
+// A team's storage budget: the free 500 MB plus the GB an admin granted.
+export function storageBudgetMb(storageBonusGb: number): number {
+  return FREE_STORAGE_MB + Math.max(0, Math.floor(storageBonusGb)) * 1024
+}
 // The cloud's app-record ceiling per team; also the server read window.
 export const FREE_APP_RECORDS = 25000
 

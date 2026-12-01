@@ -40,6 +40,7 @@ import {
   parseCompTier,
   type PlanTier,
 } from "@/lib/billing"
+import { MAX_STORAGE_BONUS_GB } from "@/lib/plan-limits"
 import { deleteStorageObjects } from "@/lib/storage/issue-attachment-cleanup"
 import { collectTeamStorageKeys } from "@/lib/storage/team-storage-keys"
 import {
@@ -505,6 +506,7 @@ export const adminRouter = router({
           slug: teams.slug,
           iconUrl: teams.iconUrl,
           compTier: teams.compTier,
+          storageBonusGb: teams.storageBonusGb,
           createdAt: teams.createdAt,
         })
         .from(teams)
@@ -632,6 +634,8 @@ export const adminRouter = router({
         compTier,
         // True when the admin override determines the plan.
         compApplied: isCloudInstance() && compTier !== null,
+        // #EXP-2251: the extra free GB on top of the free 500 MB (the slider).
+        storageBonusGb: ws.storageBonusGb,
         subscription: subscription
           ? {
               id: subscription.id,
@@ -875,6 +879,27 @@ export const adminRouter = router({
       return { ok: true }
     }),
 
+  // #EXP-2251: extra free storage an admin grants a team, in whole GB on
+  // top of the cloud's free 500 MB (the admin team page's slider).
+  setTeamStorageBonus: adminProcedure
+    .input(
+      z.object({
+        teamId: z.string().uuid(),
+        storageBonusGb: z.number().int().min(0).max(MAX_STORAGE_BONUS_GB),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const updated = await ctx.db
+        .update(teams)
+        .set({ storageBonusGb: input.storageBonusGb, updatedAt: new Date() })
+        .where(eq(teams.id, input.teamId))
+        .returning({ id: teams.id })
+      if (updated.length === 0) {
+        throw new TRPCError({ code: `NOT_FOUND`, message: `Team not found` })
+      }
+      return { ok: true }
+    }),
+
   overview: adminProcedure.query(async ({ ctx }) => {
     const signupDay = sql<string>`to_char(date_trunc('day', ${users.createdAt}), 'YYYY-MM-DD')`
     const wsDay = sql<string>`to_char(date_trunc('day', ${teams.createdAt}), 'YYYY-MM-DD')`
@@ -946,7 +971,7 @@ export const adminRouter = router({
         issues: issueCount.count,
         storageMb: bytesToMb(Number(storageSum.totalBytes)),
         // Paid-era subscriptions still live in Creem (#EXP-2251: zero once
-        // every one is cancelled; the table goes with #EXP-2260).
+        // every one is cancelled; Creem stays for future paid storage).
         activeSubscriptions: subRows.length,
       },
       signupsByDay: signupRows,

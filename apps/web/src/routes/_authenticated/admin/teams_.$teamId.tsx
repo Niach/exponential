@@ -27,6 +27,10 @@ import {
   formatStorageMb,
 } from "./-shared"
 import { pageTitle } from "@/lib/page-title"
+import type { NestedNode } from "@exponential_app/eui"
+import type { SurfaceActionEvent } from "@exponential_app/eui-react"
+import { CiSurface } from "@/components/ci/ci-surface"
+import { FREE_STORAGE_MB, MAX_STORAGE_BONUS_GB } from "@/lib/plan-limits"
 
 // Spelled out from the tRPC client, not inferred through `Route`: TanStack
 // Router's loader-data inference via the route tree gives up (falls to `any`)
@@ -53,6 +57,17 @@ export const Route = createFileRoute(
 })
 
 type CompChoice = `none` | `unlimited`
+
+// #EXP-2251: the extra free storage an admin grants, in whole GB on top of
+// the free 500 MB: the genUI Slider (no web-only control); a release saves.
+function storageBonusSlider(storageBonusGb: number): NestedNode {
+  return {
+    id: `storage-bonus`,
+    component: `Slider`,
+    props: { label: `Extra free storage (GB)`, min: 0, max: MAX_STORAGE_BONUS_GB, step: 1, value: storageBonusGb },
+    on: { change: { event: { name: `storage_bonus` } } },
+  }
+}
 
 function AdminTeamDetail() {
   const router = useRouter()
@@ -86,6 +101,20 @@ function AdminTeamDetail() {
       })
     } finally {
       setBusy(false)
+    }
+  }
+
+  const handleStorageBonus = async (event: SurfaceActionEvent) => {
+    const storageBonusGb = Number(event.context.value)
+    if (event.name !== `storage_bonus` || !Number.isInteger(storageBonusGb)) return
+    if (storageBonusGb === detail.storageBonusGb) return
+    try {
+      await trpc.admin.setTeamStorageBonus.mutate({ teamId: ws.id, storageBonusGb }, SKIP_ERROR_TOAST)
+      await router.invalidate()
+    } catch (err) {
+      failedAction(`update`, `the extra storage`, err, {
+        retry: () => void handleStorageBonus(event),
+      })
     }
   }
 
@@ -180,6 +209,26 @@ function AdminTeamDetail() {
                 mobileTitle="Override"
               />
             </div>
+          </div>
+        </AdminCard>
+
+        {/* Storage (#EXP-2251): the free 500 MB plus the GB granted here. */}
+        <AdminCard
+          title="Storage"
+          description={`${formatStorageMb(FREE_STORAGE_MB)} free plus the extra GB granted here.`}
+          contentClassName="space-y-3"
+        >
+          <CiSurface
+            surfaceId={`admin-storage-bonus-${ws.id}`}
+            tree={storageBonusSlider(detail.storageBonusGb)}
+            onAction={(event) => void handleStorageBonus(event)}
+          />
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-muted-foreground">Budget</span>
+            <span className="tabular-nums">
+              {formatStorageMb(detail.usage.storageMb)} /{` `}
+              {formatStorageMb(detail.limits.storageMb)}
+            </span>
           </div>
         </AdminCard>
 

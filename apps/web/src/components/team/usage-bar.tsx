@@ -1,6 +1,10 @@
 import { Meter } from "@exp/ui"
 
 // The Storage settings page's usage meter and its one size vocabulary.
+
+// #EXP-2251: paid storage comes later; the meter's line says so (desktop
+// `settings/storage.rs` prints the same sentence).
+export const STORAGE_MORE_SOON = `Need more storage? Coming soon.`
 export function formatStorage(mb: number): string {
   if (mb >= 1024) return `${(mb / 1024).toFixed(1).replace(/\.0$/, ``)} GB`
   return `${Math.round(mb)} MB`

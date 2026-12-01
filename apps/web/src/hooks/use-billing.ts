@@ -4,7 +4,7 @@ import { getRuntimeConfig } from "@/lib/runtime-config"
 import type { PlanTier } from "@/lib/billing"
 
 // EXP-2256: nothing is sold. `billing.teamPlan` is the team's limits and
-// usage: on the cloud `free` (1 GB storage, 25,000 app records, everything
+// usage: on the cloud `free` (500 MB storage plus any extra GB an admin granted, 25,000 app records, everything
 // else unlimited), `unlimited` on self-hosted and admin-comped teams. The
 // Storage page draws its meter from it.
 export type BillingPlan = {

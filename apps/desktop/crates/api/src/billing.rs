@@ -63,11 +63,11 @@ mod tests {
     fn team_plan_gets_input_and_decodes_null_limits() {
         let (base, captured) = one_shot_server(
             200,
-            r#"{"result":{"data":{"plan":"free","limits":{"seats":null,"storageMb":1024,"widgetConfigs":null,"appRecords":25000},"usage":{"members":3,"storageMb":120.4,"widgetConfigs":1},"subscription":null}}}"#,
+            r#"{"result":{"data":{"plan":"free","limits":{"seats":null,"storageMb":500,"widgetConfigs":null,"appRecords":25000},"usage":{"members":3,"storageMb":120.4,"widgetConfigs":1},"subscription":null}}}"#,
         );
         let out = billing_team_plan(&client(&base), "w-1").unwrap();
         assert_eq!(out.plan, "free");
-        assert_eq!(out.limits.storage_mb, Some(1024.));
+        assert_eq!(out.limits.storage_mb, Some(500.));
         assert_eq!(out.limits.app_records, Some(25_000.));
         assert_eq!(out.usage.storage_mb, 120.4);
         let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();

@@ -1058,14 +1058,14 @@ mod tests {
     fn upload_failures_also_read_the_nested_envelope_fallback() {
         let (base, _captured) = one_shot_server(
             412,
-            r#"{"error":{"message":"Your plan allows up to 1 GB of storage. An owner deletes files in Settings → Storage."}}"#,
+            r#"{"error":{"message":"Your plan allows up to 500 MB of storage. An owner deletes files in Settings → Storage."}}"#,
         );
         let transport = HttpAttachmentTransport::new(&base, Arc::new(NullToken));
         let error = transport
             .upload("issue-1", "big.zip", "application/zip", b"Z")
             .unwrap_err()
             .to_string();
-        assert!(error.contains("Your plan allows up to 1 GB of storage. An owner deletes files in Settings → Storage."), "{error}");
+        assert!(error.contains("Your plan allows up to 500 MB of storage. An owner deletes files in Settings → Storage."), "{error}");
     }
 
     /// EXP-1003: a 404 surfaces as the typed status (the markdown preview's

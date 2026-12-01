@@ -18,7 +18,7 @@ class TrpcErrorMessageTest {
 
     @Test
     fun storageCapReadsStorageFull() {
-        val body = trpcBody("Your plan allows up to 1 GB of storage (attachments, session results, repositories and CI logs).")
+        val body = trpcBody("Your plan allows up to 500 MB of storage (attachments, session results, repositories and CI logs).")
         assertEquals("Team storage is full.", trpcUserMessageFromBody(body))
     }
 

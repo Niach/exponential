@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 import { TRPCError } from "@trpc/server"
 
-// #EXP-2251: one free cloud plan (1 GB, 25,000 records, unlimited members
+// #EXP-2251: one free cloud plan (500 MB + an admin's extra GB, 25,000 records, unlimited members
 // and widgets), `unlimited` self-hosted or by admin override. The db-backed
 // helpers query drizzle chains and read isCloudInstance(); both are
 // mocked so the resolution/gating logic can be exercised without Postgres.
@@ -81,10 +81,10 @@ beforeEach(() => {
 })
 
 describe(`getPlanLimits — the limit table (#EXP-2251)`, () => {
-  it(`free = 1 GB, 25,000 records, 60 submissions per hour, unlimited members and widgets`, () => {
+  it(`free = 500 MB, 25,000 records, 60 submissions per hour, unlimited members and widgets`, () => {
     expect(getPlanLimits(`free`)).toEqual({
       seats: Infinity,
-      storageMb: 1024,
+      storageMb: 500,
       widgetConfigs: Infinity,
       widgetSubmissionsPerHour: 60,
       appRecords: 25000,
@@ -123,6 +123,10 @@ describe(`getTeamPlan — free unless overridden`, () => {
   it(`a stale paid-era comp of team is free too`, async () => {
     selectResults.push([{ compTier: `team` }])
     expect((await getTeamPlan(WS)).plan).toBe(`free`)
+  })
+  it(`an admin's extra GB add to the free 500 MB`, async () => {
+    selectResults.push([{ compTier: null, storageBonusGb: 10 }])
+    expect(await getTeamPlan(WS)).toEqual({ plan: `free`, limits: { ...getPlanLimits(`free`), storageMb: 500 + 10 * 1024 } })
   })
   it(`the admin override lifts every limit`, async () => {
     selectResults.push([{ compTier: `unlimited` }])
@@ -213,26 +217,26 @@ describe(`countTeamMembers — an uninvited placeholder holds no seat (EXP-1076)
   })
 })
 
-describe(`assertWithinStorageLimit — 1 GB per team`, () => {
-  function seed(usedMb: number, compTier: string | null = null) {
-    selectResults.push([{ compTier }]) // getTeamPlan comp-tier lookup
+describe(`assertWithinStorageLimit — 500 MB per team plus an admin's extra GB`, () => {
+  function seed(usedMb: number, compTier: string | null = null, storageBonusGb = 0) {
+    selectResults.push([{ compTier, storageBonusGb }]) // getTeamPlan comp-tier lookup
     selectResults.push([{ count: 1 }]) // usage members
     selectResults.push([{ totalBytes: `${usedMb * 1024 * 1024}` }]) // attachments
     selectResults.push([{ count: 0 }]) // widgets
   }
 
-  it(`a team is blocked once an upload would exceed 1 GB`, async () => {
-    seed(1024)
+  it(`a team is blocked once an upload would exceed 500 MB`, async () => {
+    seed(500)
     await expect(assertWithinStorageLimit(WS, 1)).rejects.toThrow(TRPCError)
   })
 
   // #FEED-279: a session at the wall reports it instead of a failed upload.
   it(`the refusal names the limit, the team's use, the upload and where an owner sees it`, async () => {
-    seed(1023.5)
+    seed(499.5)
     const error = await assertWithinStorageLimit(WS, 2 * 1024 * 1024).catch((caught) => caught)
     expect(error).toBeInstanceOf(TRPCError)
     expect(error.message).toBe(
-      `${PLAN_LIMIT_MESSAGE_PREFIX} up to 1 GB of storage (attachments, session results, repositories and CI logs). The team uses 1023.5 MB and this upload adds 2 MB. An owner sees the use and deletes files in Settings → Storage.`
+      `${PLAN_LIMIT_MESSAGE_PREFIX} up to 500 MB of storage (attachments, session results, repositories and CI logs). The team uses 499.5 MB and this upload adds 2 MB. An owner sees the use and deletes files in Settings → Storage.`
     )
     expect(error.message).not.toMatch(/upgrade/i)
   })
@@ -240,6 +244,11 @@ describe(`assertWithinStorageLimit — 1 GB per team`, () => {
   it(`a small upload and a zero-byte probe read honestly`, () => {
     expect(storageLimitMessage(1024, 1024, 1)).toContain(`The team uses 1 GB and this upload adds 0.1 MB.`)
     expect(storageLimitMessage(1024, 1300.3, 0)).toContain(`The team uses 1.3 GB. An owner`)
+  })
+
+  it(`an admin's extra GB lift the budget`, async () => {
+    seed(2700, null, 10)
+    await expect(assertWithinStorageLimit(WS, 1024)).resolves.toBeUndefined()
   })
 
   it(`the admin override lifts the budget`, async () => {

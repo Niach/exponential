@@ -20,7 +20,7 @@ vi.mock(`@/lib/billing`, async () => {
   return {
     countTeamWidgetSubmissionsLastHour: vi.fn(async () => 2),
     getTeamPlan: vi.fn(async () => ({ plan: `free`, limits: PLAN_LIMITS.free })),
-    getTeamUsage: vi.fn(async () => ({ members: 7, storageMb: 512, widgetConfigs: 3 })),
+    getTeamUsage: vi.fn(async () => ({ members: 7, storageMb: 312, widgetConfigs: 3 })),
   }
 })
 
@@ -41,18 +41,18 @@ beforeEach(() => {
 })
 
 describe(`billing.teamPlan — limits and usage`, () => {
-  it(`a cloud team reads free with 1 GB and its usage; no subscription`, async () => {
+  it(`a cloud team reads free with 500 MB and its usage; no subscription`, async () => {
     const result = await caller().teamPlan({ teamId: WS })
     expect(result).toEqual({
       plan: `free`,
       limits: {
         seats: Infinity,
-        storageMb: 1024,
+        storageMb: 500,
         widgetConfigs: Infinity,
         widgetSubmissionsPerHour: 60,
         appRecords: 25000,
       },
-      usage: { members: 7, storageMb: 512, widgetConfigs: 3, widgetSubmissionsLastHour: 2 },
+      usage: { members: 7, storageMb: 312, widgetConfigs: 3, widgetSubmissionsLastHour: 2 },
       subscription: null,
     })
     expect(mocks.access).toHaveBeenCalledOnce()

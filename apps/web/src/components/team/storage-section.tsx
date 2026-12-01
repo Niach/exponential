@@ -18,7 +18,7 @@ import {
 import { AttachmentMarkdownPreviewDialog } from "@/components/attachment-markdown-preview"
 import { buildAttachmentPosterUrl } from "@/lib/storage/issue-attachments"
 import { formatDuration } from "@/lib/storage/video-metadata"
-import { formatStorage, UsageBar } from "@/components/team/usage-bar"
+import { formatStorage, STORAGE_MORE_SOON, UsageBar } from "@/components/team/usage-bar"
 import {
   ImagePreviewDialog,
   Pill,
@@ -181,15 +181,20 @@ export function TeamStorageSection({
           }
         />
         <div className="space-y-3">
-          {/* The cloud's 1 GB per team (attachments + CI logs + hosted
-              repos); an unlimited team (self-hosted, comp) shows no meter. */}
+          {/* The cloud's 500 MB per team (attachments + CI logs + hosted
+              repos) plus any extra GB an admin granted; an unlimited team
+              (self-hosted, override) shows no meter. Paid storage is not
+              sold yet (#EXP-2251): the line under the meter says so. */}
           {billingPlan && billingPlan.plan !== `unlimited` && (
-            <UsageBar
-              label="Storage used"
-              current={billingPlan.usage.storageMb}
-              max={billingPlan.limits.storageMb}
-              formatValue={formatStorage}
-            />
+            <div className="space-y-1">
+              <UsageBar
+                label="Storage used"
+                current={billingPlan.usage.storageMb}
+                max={billingPlan.limits.storageMb}
+                formatValue={formatStorage}
+              />
+              <p className="text-xs text-muted-foreground">{STORAGE_MORE_SOON}</p>
+            </div>
           )}
           {list && (
             <p className="text-sm text-muted-foreground">

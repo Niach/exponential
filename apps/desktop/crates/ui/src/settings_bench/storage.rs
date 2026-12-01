@@ -31,7 +31,7 @@ fn settings_storage_rows() {
 #[ignore]
 fn settings_storage_meter() {
     storage("storage-meter", || {
-        let plan = serde_json::from_value(serde_json::json!({"plan": "free", "limits": {"storageMb": 1024.0}, "usage": {"storageMb": 23.8}})).expect("a plan");
+        let plan = serde_json::from_value(serde_json::json!({"plan": "free", "limits": {"storageMb": 500.0}, "usage": {"storageMb": 23.8}})).expect("a plan");
         StorageLoad::Ready(storage_list(storage_rows(), 24_920_290), Some(plan))
     });
 }
