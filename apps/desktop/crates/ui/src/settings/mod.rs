@@ -896,7 +896,8 @@ impl SettingsView {
     /// EXP-369 (re-homed by EXP-238): the Personal panes hold server-only
     /// reads (timezone, email prefs, API keys) that would otherwise show the
     /// first visit's snapshot forever — every transition INTO the settings
-    /// screen drops their caches; each pane refetches on its next render.
+    /// screen marks them stale; each pane refetches on its next render,
+    /// behind what it already shows (#EXP-2242).
     pub fn mark_personal_stale(&mut self, cx: &mut gpui::Context<Self>) {
         self.account.update(cx, |pane, cx| pane.mark_stale(cx));
         self.notifications.update(cx, |pane, cx| pane.mark_stale(cx));
