@@ -105,7 +105,7 @@ final class SettingsNavTests: XCTestCase {
         for item in SettingsNav.groups.flatMap(\.items) + SettingsNav.children.values.flatMap({ $0 }) where !item.hasPrefix("@") {
             XCTAssertNotNil(SettingsNav.page(item), item)
         }
-        XCTAssertEqual(SettingsNav.page("billing")?.platforms, [.web])
+        XCTAssertNil(SettingsNav.page("billing"))
         XCTAssertEqual(SettingsNav.page("labels")?.label, "Labels")
     }
 
@@ -136,8 +136,8 @@ final class SettingsNavTests: XCTestCase {
         }
     }
 
-    /// The iOS nav (the phones' Settings): no This device group, no Import,
-    /// no Plan & Billing; About stays; Voice is gone from Personal;
+    /// The iOS nav (the phones' Settings): no This device group, no Import;
+    /// About stays; Voice is gone from Personal;
     /// #EXP-1987: the Assistant is a Personal page after Account.
     func testIosNavForAnOwnerAndAMember() {
         let owner = SettingsNav.visibleGroups(platform: .ios, isOwner: true)

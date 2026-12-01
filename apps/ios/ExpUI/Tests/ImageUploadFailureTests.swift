@@ -3,10 +3,10 @@ import XCTest
 import ExpCore
 import ExpUI
 
-// EXP-216: a storage-cap upload failure (HTTP 412 from the upload route) must
-// surface as `.failed(.storageFull)` so the editor can explain the failure
-// with neutral copy instead of a bare retry state; any other error stays
-// `.failed(.other)`, and a successful retry clears back to `.idle`.
+// A full team storage (HTTP 412 from the upload route) must surface as
+// `.failed(.storageFull)` so the editor can say "Team storage is full."
+// instead of a bare retry state; any other error stays `.failed(.other)`,
+// and a successful retry clears back to `.idle`.
 @MainActor
 final class ImageUploadFailureTests: XCTestCase {
     /// Thread-safe fail-once switch, `@Sendable`-closure friendly.

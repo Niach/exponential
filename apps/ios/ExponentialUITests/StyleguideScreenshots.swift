@@ -1188,13 +1188,11 @@ final class StyleguideScreenshots: XCTestCase {
             within: Wait.firstSync,
             "The wizard never parked on its invite step — is -uiTestingOnboardingStep wired?"
         )
-        // Gate on the real control, not just the container: at the seat cap
-        // the creator renders NOTHING (App Store 3.1.1) and the shot would be
-        // a blank styleguide page.
+        // Gate on the real control, not just the container.
         expect(
             app.buttons["invite-generate"],
             within: Wait.sync,
-            "The invite step never rendered its Generate button — is the starter team over its seat cap?"
+            "The invite step never rendered its Generate button"
         )
         snapshot("sg_onboarding-invite", settle: 2)
 

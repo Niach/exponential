@@ -49,7 +49,7 @@ public extension SettingsNav {
 
     static let groups: [Group] = [
         Group(id: "team", label: "Team", platforms: nil, items: [
-            "general", "members", "issues", "repositories", "prompts", "widget", "storage", "billing", "import",
+            "general", "members", "issues", "repositories", "prompts", "widget", "storage", "import",
         ]),
         Group(id: "boards", label: "Boards", platforms: nil, items: [List.boards, List.newBoard, "all-boards"]),
         Group(id: "agents", label: "Agents", platforms: nil, items: [
@@ -99,7 +99,6 @@ public extension SettingsNav {
 
     /// `rows` rows that exist on some platforms only.
     static let rowPlatforms: [String: [Platform]] = [
-        "billing": [.web],
         "devices": [.ios, .android, .webMobile],
     ]
 
