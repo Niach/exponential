@@ -17,4 +17,4 @@ Přineste si vlastní agenty. Claude Code, Codex nebo pi běží lokálně na va
 
 Zákaznická podpora ve stejném prostoru. Tikety od uživatelů přistávají vedle vašich úkolů, odpovědi odcházejí e-mailem a celý tým vidí konverzaci.
 
-Zdarma pro týmy do tří lidí v hostovaném cloudu, jeden plán, když porostete. Exponential je open source pod licencí Apache-2.0, takže self-hosting je zdarma pro firmy jakékoli velikosti.
+Zdarma v hostovaném cloudu, s 1 GB úložiště na tým. Exponential je open source pod licencí Apache-2.0, takže self-hosting je zdarma pro firmy jakékoli velikosti.

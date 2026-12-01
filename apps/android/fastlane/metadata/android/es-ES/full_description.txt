@@ -17,4 +17,4 @@ Trae tus propios agentes. Claude Code, Codex o pi corren en local en tu ordenado
 
 Soporte al cliente en el mismo espacio. Los tickets de tus usuarios llegan junto a tus issues, las respuestas salen por email y todo el equipo ve la conversación.
 
-Gratis para equipos de hasta tres personas en la nube alojada, un único plan cuando creces. Exponential es open source bajo Apache-2.0, así que el self-hosting es gratis para empresas de cualquier tamaño.
+Gratis en la nube alojada, con 1 GB de almacenamiento por equipo. Exponential es open source bajo Apache-2.0, así que el self-hosting es gratis para empresas de cualquier tamaño.

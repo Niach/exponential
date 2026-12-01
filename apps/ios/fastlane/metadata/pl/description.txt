@@ -17,4 +17,4 @@ Przynieś własnych agentów. Claude Code, Codex lub pi działają lokalnie na T
 
 Wsparcie klientów w tym samym miejscu. Zgłoszenia od użytkowników lądują obok Twoich zadań, odpowiedzi wychodzą mailem, a cały zespół widzi rozmowę.
 
-Za darmo dla zespołów do trzech osób w wersji chmurowej, jeden plan, gdy urośniecie. Exponential jest open source na licencji Apache-2.0, więc self-hosting jest darmowy niezależnie od wielkości firmy.
+Za darmo w wersji chmurowej, z 1 GB miejsca na dane na zespół. Exponential jest open source na licencji Apache-2.0, więc self-hosting jest darmowy niezależnie od wielkości firmy.

@@ -273,7 +273,7 @@ Proposed:
 - one shape, member-only (web on demand per app, natives get the full shape);
 - tRPC `apps.records.{list, upsert, delete}`;
 - shallow patch inside `FOR UPDATE`;
-- quota under an advisory lock: free 1,000 / team 25,000 / unlimited (`lib/plan-limits.ts`);
+- quota under an advisory lock: cloud 25,000 / self-hosted unlimited (`lib/plan-limits.ts`);
 - a purge after retention (#VAPP-159).
 
 Schemas are flat JSON Schema:
@@ -687,7 +687,7 @@ The contract is `packages/emcp/fixtures/automations.json` (TS `@exp/emcp/automat
 - **view:** a frozen query rendered read-only, as the link's `template` (#VAPP-246), else as a `RecordTable`. It is a snapshot computed by the server at view time, with no shape and no live sync to the guest, carrying only the named fields, no member data and no `exp:` source.
   - A template reaches a guest as a one-template package with the narrowed kind, no queries, actions or functions, and every binding reading the snapshot. Install refuses a template that could not run that way (`package-format.md`), and the server re-checks per request, so a refused template is the dead link's page.
 - URL: `/s/<token>`, a random token. An owner turns a link on and off in the app's Settings tab, and can rotate its token. Expiry starts from the package's `expires`; an owner can change a live link's expiry from its row's `…` menu (#VAPP-247: 7, 30 or 90 days from now, or never) until the next enable.
-- Billing: counts as one link, not a seat.
+- Limits: counts as one link; a guest is never a member.
 
 ---
 
@@ -911,7 +911,7 @@ The web stays online-only. Issue and comment writes have their own NEW-13.
 |---|---|---|
 | Package | 128 KB, 500 components per template, 16 kinds | ✅ |
 | Record | 16 KB | ✅ |
-| Records per team | 1,000 / 25,000 / unlimited | ✅ |
+| Records per team | 25,000 (cloud) / unlimited (self-hosted) | ✅ |
 | Rows per binding result | 500 (cursor for more) | ✅ (no cursor) |
 | Local query | p95 ≤ 16 ms over 25k rows on a mid phone (eui-core), gated in the genUI bench | 🟡 #VAPP-202: measured 2026-11-03 at 1–16 ms p95 on a desktop CPU (eui-core release, `examples/records_query_25k.rs`), so a phone missed it on grouped/sorted queries. Now each row's sort keys are read once (numbers kept, texts ranked), field values are borrowed instead of stringified, filter bounds parse once per query, and group keys are computed once per row (eui-core and the TS twin; Swift and Compose call eui-core over the FFI). Results are byte-identical and `records-query.json` is green ×4. Gated in the genUI bench as `records-25k` (core + web, the `matched` count gates; core timings are budgeted at 5 ms p95 = the phone line ÷ 3). The CI bench numbers and a mid-Android run are still owed. #VAPP-212: the phones keep the rows on the Rust side (eui-core `MemoryRecordStore`, the FFI `RecordStore` handle, SDK `RecordsStore`, one per app): a host diffs what it reads and pushes only changed rows, a query crosses with the query and the unsynced writes as an overlay. Compose runs `records-25k` through the handle, so a mid-Android number comes from `compose-android` on a real device |
 | Server query (web on-demand, broker) | ≤ 200 ms p95, `statement_timeout` 2 s | ✅ measured: 15–27 ms p95 over 25k rows (records service on Postgres 17); the 2 s timeout is the RLS scope's |

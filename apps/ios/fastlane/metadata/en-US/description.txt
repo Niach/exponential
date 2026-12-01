@@ -17,4 +17,4 @@ Bring your own agents. Claude Code, Codex or pi run locally on your connected de
 
 Customer support in the same place. Tickets from your users land next to your issues, replies go out by email, and the whole team sees the conversation.
 
-Free for teams of up to three on the hosted cloud, one plan when you grow. Exponential is open source under Apache-2.0, so self-hosting is free at any company size.
+Free on the hosted cloud, with 1 GB of storage per team. Exponential is open source under Apache-2.0, so self-hosting is free at any company size.

@@ -18,7 +18,7 @@ user's own machines, and review the pull requests the agents open. Native
 clients exist for web, iOS, Android, macOS, Windows, and Linux; everything
 syncs in realtime.
 
-- Cloud app: https://app.exponential.at (free for teams of three)
+- Cloud app: https://app.exponential.at (free, 1 GB of storage per team)
 - Source: https://github.com/Niach/exponential
 - Self-hosting is free at any company size. A self-hosted deployment serves
   only the app at its own domain, not the marketing site; substitute the
@@ -220,8 +220,8 @@ reference: https://exponential.at/docs/build/cli/
 When a user asks to add Exponential feedback collection to their site:
 
 1. Get their widget key (`expw_...`). If they have none, they create a
-   widget under Settings -> Widget in Exponential (team owners; every
-   plan includes at least one), pick the board its reports land on, and add
+   widget under Settings -> Widget in Exponential (team owners),
+   pick the board its reports land on, and add
    their site's domain to the allowlist (submissions are only accepted from
    allowlisted domains; the key itself is public by design).
 2. Paste this snippet before `</head>`. It is async and never blocks the

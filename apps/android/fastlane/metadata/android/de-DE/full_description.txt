@@ -17,4 +17,4 @@ Bring deine eigenen Agents mit. Claude Code, Codex oder pi laufen lokal auf dein
 
 Kundensupport am selben Ort. Tickets deiner Nutzer landen neben deinen Issues, Antworten gehen per E-Mail raus, und das ganze Team sieht die Unterhaltung.
 
-Kostenlos für Teams bis drei Personen in der gehosteten Cloud, ein Plan, wenn ihr wachst. Exponential ist Open Source unter Apache-2.0, Self-Hosting ist also in jeder Unternehmensgröße kostenlos.
+Kostenlos in der gehosteten Cloud, mit 1 GB Speicher pro Team. Exponential ist Open Source unter Apache-2.0, Self-Hosting ist also in jeder Unternehmensgröße kostenlos.

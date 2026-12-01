@@ -17,4 +17,4 @@ Ta med dina egna agenter. Claude Code, Codex eller pi kör lokalt på din anslut
 
 Kundsupport i samma arbetsyta. Tickets från dina användare hamnar bredvid era ärenden, svaren går ut via mejl och hela teamet ser konversationen.
 
-Gratis för team på upp till tre personer i molnet, en enda plan när ni växer. Exponential är öppen källkod under Apache-2.0, så self-hosting är gratis oavsett företagets storlek.
+Gratis i molnet, med 1 GB lagringsutrymme per team. Exponential är öppen källkod under Apache-2.0, så self-hosting är gratis oavsett företagets storlek.
