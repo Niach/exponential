@@ -224,8 +224,8 @@ public struct DeleteIssueInput: Encodable, Sendable {
     }
 }
 
-/// Input for `issues.move` (EXP-57): move an issue to another board in the
-/// SAME team. The server renumbers the issue in the target board
+/// Input for `issues.move` (EXP-57) and `issues.movePreview`: move an issue
+/// to another board, in its team or (#EXP-2255) across teams. The server renumbers the issue in the target board
 /// (Linear-style, EXP-42 → ABC-17) — the issue keeps its id but changes
 /// `boardId`/`number`/`identifier`, which Electric echoes back into GRDB.
 public struct MoveIssueInput: Encodable, Sendable {
@@ -451,7 +451,7 @@ public final class IssuesApi: Sendable {
         try await trpc.mutationVoid(accountId: accountId, path: "issues.bulkDelete", input: input)
     }
 
-    /// Move the issue to another board in the same team (EXP-57). The
+    /// Move the issue to another board (EXP-57; #EXP-2255 across teams). The
     /// response also carries the fresh identity (`issue` + target slug); only
     /// the standard `{issue: {id}}` envelope is decoded — clients pick up the
     /// new identifier/boardId from Electric sync like every other mutation.
@@ -459,6 +459,17 @@ public final class IssuesApi: Sendable {
         let _: IssueResult = try await trpc.mutation(
             accountId: accountId,
             path: "issues.move",
+            input: MoveIssueInput(id: id, boardId: boardId)
+        )
+    }
+
+    /// #EXP-2265 (issue-move.json): what moving the issue to `boardId` would
+    /// change (the move dialog's rows) and, when the server would refuse,
+    /// why. A query: nothing moves.
+    public func movePreview(accountId: String, id: String, boardId: String) async throws -> IssueMovePreview {
+        try await trpc.query(
+            accountId: accountId,
+            path: "issues.movePreview",
             input: MoveIssueInput(id: id, boardId: boardId)
         )
     }
