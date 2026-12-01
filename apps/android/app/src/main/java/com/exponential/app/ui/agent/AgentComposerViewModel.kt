@@ -24,6 +24,9 @@ import com.exponential.app.data.api.SessionsSendInput
 import com.exponential.app.data.api.SteerDevice
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.auth.AuthRepository
+import com.exponential.app.data.scope.ScopeStore
+import com.exponential.app.data.scope.ScopeSurface
+import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.CodingReadiness
 import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.DatabaseHolder
@@ -222,6 +225,7 @@ class AgentComposerViewModel @Inject constructor(
     private val agentsApi: com.exponential.app.data.api.AgentsApi,
     // #FEED-219: the composer's synced draft.
     composerDrafts: com.exponential.app.data.composer.ComposerDrafts,
+    private val scopes: ScopeStore,
 ) : ViewModel() {
 
     /** S-3: the viewer (the agent row's `me`). */
@@ -260,11 +264,51 @@ class AgentComposerViewModel @Inject constructor(
         routeTeamIdFlow(dbFlow, savedStateHandle, firstTeamIdFlow(dbFlow))
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** #EXP-2109 (sidebar-tree.json HOME): a plain chat's Teams pick, at least
-     *  one team (null = untouched: [homeTeamId]). */
+    // ── #EXP-2249 (scope-picker.json, mode `team`, surface `chat`): the team a
+    // new plain chat opens on, resolved when the page opens (and again when
+    // the viewer's teams change); never silently the first team.
+    private val _scopeDefault = MutableStateFlow<ScopePicker.Default?>(null)
+    val scopeDefault: StateFlow<ScopePicker.Default?> = _scopeDefault
+    private val scopeCues = MutableStateFlow(ScopePicker.Cues(repositoryId = seed.repositoryId))
+
+    /** A shared text's cues (its `#IDENT`s, its GitHub link) pick the team. */
+    fun resolveScopeFrom(text: String) {
+        scopeCues.value = ScopeStore.cuesOf(text).copy(repositoryId = seed.repositoryId)
+    }
+
+    val chatRecents: StateFlow<List<ScopePicker.Entry>> = combine(auth.activeAccountId, memberTeams, scopes.version) { account, _, _ ->
+        scopes.recents(account, ScopeSurface.Chat, ScopePicker.World(emptyList(), emptyList()))
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        viewModelScope.launch {
+            combine(
+                dbFlow,
+                auth.activeAccountId,
+                memberTeams.map { rows -> rows.map { it.id } }.distinctUntilChanged(),
+                routeTeamIdFlow(dbFlow, savedStateHandle, flowOf(null)),
+                scopeCues,
+            ) { db, account, teams, route, cues ->
+                suspend {
+                    if (db == null || account == null || teams.isEmpty()) {
+                        null
+                    } else {
+                        scopes.resolve(
+                            db, account, auth.userId.value, ScopePicker.Mode.TEAM, ScopeSurface.Chat,
+                            context = ScopePicker.Context(teamId = route),
+                            cues = cues,
+                        ).let { if (it.teamId == null && route != null) it.copy(teamId = route, reason = "context") else it }
+                    }
+                }
+            }.collectLatest { resolve -> _scopeDefault.value = resolve() }
+        }
+    }
+
+    /** #EXP-2109 (sidebar-tree.json HOME): a plain chat's team pick (null =
+     *  untouched: [scopeDefault]); empty = no team yet. */
     private val _plainPick = MutableStateFlow<List<String>?>(null)
-    val plainTeamIds: StateFlow<List<String>> = combine(memberTeams, homeTeamId, _plainPick) { teams, home, pick ->
-        teams.map { it.id }.filter { pick != null && it in pick }.ifEmpty { listOfNotNull(home) }
+    val plainTeamIds: StateFlow<List<String>> = combine(memberTeams, _scopeDefault, _plainPick) { teams, default, pick ->
+        teams.map { it.id }.filter { pick != null && it in pick }.ifEmpty { listOfNotNull(default?.teamId) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** The pick's change; null = every team checked, still a list. */
@@ -1108,6 +1152,8 @@ class AgentComposerViewModel @Inject constructor(
                     subject = subject,
                 )
                 accepted = steerLaunch.send(input, label) != null
+                // #EXP-2249: a sent new chat is the surface's last use.
+                if (accepted) scopes.record(accountId, ScopeSurface.Chat, ScopePicker.Entry(teamId))
                 if (accepted) settleSentDraft(draftText, sent, subject, sentDraft)
             } finally {
                 _sending.value = false

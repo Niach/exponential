@@ -44,17 +44,7 @@ class ShellState @Inject constructor(
     val pendingShare: StateFlow<DeepLinkBus.Target.ShareContent?> = _pendingShare.asStateFlow()
 
     fun setPendingShare(share: DeepLinkBus.Target.ShareContent) {
-        _shareTeam.value = null
         _pendingShare.value = share
-    }
-
-    // The team picked on Share to for the pending share (null = its default,
-    // the last-used board's team, else the first).
-    private val _shareTeam = MutableStateFlow<String?>(null)
-    val shareTeam: StateFlow<String?> = _shareTeam.asStateFlow()
-
-    fun setShareTeam(teamId: String) {
-        _shareTeam.value = teamId
     }
 
     fun consumePendingShare(): DeepLinkBus.Target.ShareContent? {

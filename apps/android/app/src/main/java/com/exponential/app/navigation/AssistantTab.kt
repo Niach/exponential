@@ -88,7 +88,7 @@ fun AssistantTabScreen(
     onOpenSession: (sessionId: String) -> Unit,
     onOpenIssue: (issueId: String) -> Unit,
     onOpenChat: (rootSessionId: String) -> Unit,
-    onNewIssue: (boardId: String, rootSessionId: String) -> Unit,
+    onNewIssue: (boardId: String?, rootSessionId: String) -> Unit,
     onOpenApp: (appId: String) -> Unit,
     /** #EXP-2244: where the chat's view models wait while another tab shows
      *  (the signed-in shell's; null = they end with each switch). */
