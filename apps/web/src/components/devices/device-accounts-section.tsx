@@ -29,6 +29,12 @@ const AddIcon = conceptIcon(`ui-add`)
 
 export const DEVICE_ACCOUNTS_LABEL = `Accounts`
 
+/** #EXP-2250 (devices-list.json `accountRow`): the login's mini usage block,
+ *  `usageWidth` (288 = `w-72`) wide and trailing so every login's bars line
+ *  up; under `sm` it drops under the email at full width. Desktop `login_row`
+ *  draws the same block at the same width. */
+export const DEVICE_ACCOUNT_USAGE_CLASS = `w-full sm:w-72 sm:shrink-0`
+
 /** A login row's second line: `Claude Code · Max` (no plan = the agent). */
 export function accountSubtitle(row: Pick<AgentProfileUsageRow, `agent` | `plan` | `email`>): string {
   const agent = agentLabel(row.agent)
@@ -151,15 +157,23 @@ function AccountRow({
           ringClassName="ring-background"
           className="size-4 shrink-0 [&>svg]:size-4"
         />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm">{row.email || loginLabel(row)}</div>
-          <div className="truncate text-xs text-muted-foreground">
-            {item ? `${accountSubtitle(row)} · ${DEVICES_LIST_COPY.status[item.status]}` : accountSubtitle(row)}
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm">{row.email || loginLabel(row)}</div>
+            <div className="truncate text-xs text-muted-foreground">
+              {item ? `${accountSubtitle(row)} · ${DEVICES_LIST_COPY.status[item.status]}` : accountSubtitle(row)}
+            </div>
           </div>
+          {ready && row.usage && (
+            <AgentUsageWindows
+              usage={row.usage}
+              now={now}
+              density="mini"
+              stale={stale}
+              className={DEVICE_ACCOUNT_USAGE_CLASS}
+            />
+          )}
         </div>
-        {ready && row.usage && (
-          <AgentUsageWindows usage={row.usage} now={now} density="mini" stale={stale} className="shrink-0" />
-        )}
       </ListRow>
       {open && (
         <div className="px-3 pb-3">

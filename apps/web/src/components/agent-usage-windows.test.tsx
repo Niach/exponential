@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest"
 import { render } from "@testing-library/react"
 
 import type { DeviceAgentUsage } from "@/db/schema"
-import { formatResetCountdown } from "@/lib/agent-usage"
+import devicesList from "@exp/domain-contract/fixtures/devices-list.json"
+import { formatResetCountdown, usageAge } from "@/lib/agent-usage"
+import { DEVICE_ACCOUNT_USAGE_CLASS } from "@/components/devices/device-accounts-section"
 import {
   AgentUsageWindows,
   fullUsageWindows,
@@ -73,5 +75,30 @@ describe(`AgentUsageWindows`, () => {
     expect(
       container.querySelector(`[data-slot=usage-windows]`)!.getAttribute(`data-density`)
     ).toBe(`mini`)
+  })
+})
+
+// #EXP-2250 (devices-list.json `accountRow`): the device page's account row
+// draws THE mini windows; desktop `device_page.rs` replays the same cases.
+
+describe(`device page account row (devices-list.json accountRow)`, () => {
+  for (const testCase of devicesList.accountRow.cases) {
+    it(testCase.name, () => {
+      const usage = testCase.usage as DeviceAgentUsage
+      const now = new Date(testCase.now)
+      const cells = miniUsageWindows(usage, now).map((window) => ({
+        key: window.key,
+        label: window.label,
+        percent: window.percent,
+        tone: window.tone,
+        caption: window.caption ?? null,
+      }))
+      expect(cells).toEqual(testCase.expect)
+      expect(usageAge(usage, now) !== null).toBe(testCase.dimmed)
+    })
+  }
+
+  it(`the block is usageWidth wide on pointer layouts`, () => {
+    expect(DEVICE_ACCOUNT_USAGE_CLASS).toContain(`sm:w-${devicesList.accountRow.usageWidth / 4}`)
   })
 })

@@ -36,14 +36,14 @@ use domain::session_tree::SessionState;
 use crate::controls::PointerMenuButtonExt as _;
 use crate::icons::registry;
 use crate::navigation::{navigate, Screen};
-use crate::usage_bar::{AgentProfileUsageRow, ChipAction, MiniWindow};
+use crate::usage_bar::{AgentProfileUsageRow, ChipAction};
 
 /// Online-ness is a clock question (`last_seen_at` against the contract
 /// window): the page re-renders on this tick as well as on deltas.
 const LIVENESS_TICK: std::time::Duration = std::time::Duration::from_secs(10);
 /// One limit bar's width (label over the meter).
-const LIMIT_BAR_W: f32 = 150.;
-const LIMIT_TRACK_H: f32 = 4.;
+/// devices-list.json `accountRow.usageWidth`: a login row's usage block.
+const ACCOUNT_USAGE_W: f32 = 288.;
 const MARK_PX: f32 = 16.;
 
 const COPY_ACCOUNTS: &str = "Accounts";
@@ -185,20 +185,30 @@ pub(crate) fn running_on_device(sessions: &[&SessionRow], device_id: &str) -> Ve
     roots
 }
 
-/// The two limit bars a login row draws: its `session` (5h) and `weekly`
-/// windows, else the first two it reported.
-pub(crate) fn limit_windows(usage: &coding::agent_usage::AgentUsage) -> Vec<MiniWindow> {
-    let windows = crate::usage_bar::mini_windows(usage);
-    let pair: Vec<MiniWindow> = windows
-        .iter()
-        .filter(|window| window.key == "session" || window.key == "weekly")
-        .cloned()
-        .collect();
-    if pair.is_empty() {
-        windows.into_iter().take(2).collect()
-    } else {
-        pair
-    }
+/// #EXP-2250 (devices-list.json `accountRow`): one cell of a login row's
+/// usage block, exactly as [`crate::usage_bar::render_usage_mini`] draws it:
+/// the wire label, the percent, its tone and the reset caption under the bar
+/// (5h and Week only). The web replays the same cases off `miniUsageWindows`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LoginUsageCell {
+    pub key: String,
+    pub label: String,
+    pub percent: u8,
+    pub severity: crate::usage_bar::Severity,
+    pub caption: Option<String>,
+}
+
+pub(crate) fn login_usage_cells(usage: &coding::agent_usage::AgentUsage, now_epoch: i64) -> Vec<LoginUsageCell> {
+    crate::usage_bar::mini_windows(usage)
+        .into_iter()
+        .map(|window| LoginUsageCell {
+            caption: crate::usage_bar::mini_window_reset(&window, Some(now_epoch)),
+            severity: crate::usage_bar::severity(window.percent),
+            key: window.key,
+            label: window.label,
+            percent: window.percent,
+        })
+        .collect()
 }
 
 /// `<CLI> · <plan>` under a login's email (the CLI alone without a plan).
@@ -556,27 +566,13 @@ fn login_row(ix: usize, login: &AgentProfileUsageRow, target: LoginTarget, cx: &
         crate::usage_bar::usage_state(login.signed_in, login.unmonitored, Some(usage)) == crate::usage_bar::UsageState::Ready
     });
     let now_epoch = chrono::Utc::now().timestamp();
-    let bars = usage.map(|usage| {
+    // #EXP-2250: THE mini usage windows (5h, Week, the model window, each
+    // window's reset under its bar), the same block the web row draws, at the
+    // fixture's width so every login's bars line up.
+    let bars = usage.and_then(|usage| {
         let stale = crate::usage_bar::usage_age(Some(usage), now_epoch).is_some();
-        h_flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_6()
-            .when(stale, |this| this.opacity(0.5))
-            .children(limit_windows(usage).into_iter().map(|window| {
-                v_flex()
-                    .w(px(LIMIT_BAR_W))
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .w_full()
-                            .text_right()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(SharedString::from(format!("{} · {}%", window.label, window.percent))),
-                    )
-                    .child(crate::usage_bar::meter(window.percent, crate::usage_bar::severity(window.percent), LIMIT_TRACK_H, cx))
-            }))
+        let mini = crate::usage_bar::render_usage_mini(usage, Some(now_epoch), cx)?;
+        Some(div().flex_shrink_0().w(px(ACCOUNT_USAGE_W)).when(stale, |this| this.opacity(0.5)).child(mini))
     });
     let actions = if target.actionable {
         crate::usage_bar::chip_actions(
@@ -874,20 +870,39 @@ mod tests {
     }
 
     #[test]
-    fn limit_bars_are_the_five_hour_and_weekly_windows() {
-        let usage = crate::usage_bar::parse_agent_usage(&json!({
-            "fetchedAt": "2026-11-20T10:00:00.000Z",
-            "windows": [
-                {"key": "session", "label": "5h", "percent": 42},
-                {"key": "weekly", "label": "Week", "percent": 86},
-                {"key": "model:fable", "label": "Fable", "percent": 10}
-            ]
-        }))
+    fn login_usage_replays_the_account_row_fixture() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../packages/domain-contract/fixtures/devices-list.json"
+        ))
         .unwrap();
-        let labels: Vec<(String, u8)> = limit_windows(&usage).into_iter().map(|window| (window.label, window.percent)).collect();
-        assert_eq!(labels, vec![("5h".to_string(), 42), ("Week".to_string(), 86)]);
-        // The amber tone past the shared threshold.
-        assert_eq!(crate::usage_bar::severity(86), crate::usage_bar::Severity::Warning);
-        assert_eq!(crate::usage_bar::severity(42), crate::usage_bar::Severity::Normal);
+        let row = &fixture["accountRow"];
+        assert_eq!(row["usageWidth"].as_f64().unwrap() as f32, ACCOUNT_USAGE_W);
+        for case in row["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let usage = crate::usage_bar::parse_agent_usage(&case["usage"]).unwrap();
+            let now = crate::comments::parse_epoch(case["now"].as_str().unwrap()).unwrap();
+            let cells: Vec<serde_json::Value> = login_usage_cells(&usage, now)
+                .into_iter()
+                .map(|cell| {
+                    json!({
+                        "key": cell.key,
+                        "label": cell.label,
+                        "percent": cell.percent,
+                        "tone": match cell.severity {
+                            crate::usage_bar::Severity::Normal => "normal",
+                            crate::usage_bar::Severity::Warning => "warning",
+                            crate::usage_bar::Severity::Danger => "danger",
+                        },
+                        "caption": cell.caption,
+                    })
+                })
+                .collect();
+            assert_eq!(serde_json::Value::Array(cells), case["expect"], "{name}");
+            assert_eq!(
+                crate::usage_bar::usage_age(Some(&usage), now).is_some(),
+                case["dimmed"].as_bool().unwrap(),
+                "{name}: dimmed"
+            );
+        }
     }
 }

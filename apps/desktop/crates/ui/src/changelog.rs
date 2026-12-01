@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-device-page-account-limits",
+    date: "2026-12-01",
+    title: "Device page: every account shows its Fable limit and reset",
+    summary: "On the desktop app's device page each account now shows the same limits as on the web: 5h, Week and the Fable window, with when each window resets.",
+    body: r#"- **Same row everywhere**: the Accounts rows on the device page draw the same compact limits on the desktop app and the web: 5h, Week and the per-model window such as Fable, each with its percentage.
+- **Reset times**: the 5h and Week bars say when they reset ("resets in 2d 11h") under the bar.
+- **Lined up**: every account's bars sit at the same width, so they line up down the list. On a phone-sized browser they move under the email."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_404: ChangelogEntry = ChangelogEntry {
     id: "2026-12-01-web-opens-from-disk",
     date: "2026-12-01",
     title: "The web app opens from your browser's own copy",

@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-01-device-page-account-limits`,
+    date: `2026-12-01`,
+    title: `Device page: every account shows its Fable limit and reset`,
+    summary: `On the desktop app's device page each account now shows the same limits as on the web: 5h, Week and the Fable window, with when each window resets.`,
+    body: `- **Same row everywhere**: the Accounts rows on the device page draw the same compact limits on the desktop app and the web: 5h, Week and the per-model window such as Fable, each with its percentage.
+- **Reset times**: the 5h and Week bars say when they reset ("resets in 2d 11h") under the bar.
+- **Lined up**: every account's bars sit at the same width, so they line up down the list. On a phone-sized browser they move under the email.`,
+  },
+  {
     id: `2026-12-01-web-opens-from-disk`,
     date: `2026-12-01`,
     title: `The web app opens from your browser's own copy`,
