@@ -18,8 +18,8 @@ import org.junit.Test
 /**
  * #EXP-2172: [CiPageView] builds the SAME genUI trees as web
  * `apps/web/src/lib/ci-page-view.ts`: `fixtures/ci-page-view.json` replayed
- * node for node (ids, props, slots, events, child order). #EXP-2214: the four
- * tabs and the repo page's Runs tab with its Segmented.
+ * node for node (ids, props, slots, events, child order). #EXP-2247: the three
+ * tabs, the `quiet` world and the repo page's Runs tab (Overview · Merge queue).
  */
 class CiPageViewTest {
 
@@ -44,13 +44,19 @@ class CiPageViewTest {
         for (case in cases) {
             val world = when (case.str("world")) {
                 "empty" -> scenario.copy(runs = emptyList(), jobs = emptyList(), pullRequests = emptyList(), runners = emptyList(), trains = emptyList(), trainEvents = emptyList())
+                // #EXP-2247: nothing live in the merge queue.
+                "quiet" -> scenario.copy(
+                    trains = scenario.trains.filter { it.finishedAt != null },
+                    pullRequests = scenario.pullRequests.map { if (it.state == "open") it.copy(mergeState = null, mergeWait = null, mergeHold = null) else it },
+                    trainEvents = scenario.trainEvents.filter { it.kind == "landed" },
+                )
                 else -> scenario
             }
             // A `repositoryId` case is the repo page's Runs tab (#EXP-2169;
             // #EXP-2214: with its own `tab`).
             if (case.containsKey("repositoryId") && case["repositoryId"] !is JsonNull) {
                 val phone = case.getValue("phone").jsonPrimitive.boolean
-                val tree = CiPageView.ciRepoRunsTree(world, case.str("repositoryId")!!, case.str("tab") ?: "train", phone)
+                val tree = CiPageView.ciRepoRunsTree(world, case.str("repositoryId")!!, case.str("tab") ?: "overview", phone)
                 assertEquals(case.str("name"), normalize(case.getValue("tree")), normalize(tree))
                 continue
             }
@@ -58,6 +64,7 @@ class CiPageViewTest {
             val state = CiPageView.State(
                 tab = case.str("tab")!!,
                 filter = CiPage.RunFilter(f.str("status") ?: "all", f.str("repositoryId"), f.str("source")),
+                kind = case.str("kind") ?: "all",
                 phone = case.getValue("phone").jsonPrimitive.boolean,
             )
             assertEquals(case.str("name"), normalize(case.getValue("tree")), normalize(CiPageView.ciPageTree(world, state)))

@@ -75,7 +75,7 @@ fun CiRunSpecimenScreen() {
 const val CiPageSpecimenTestId = "ci-page-specimen"
 
 /** #EXP-2172 (ci-page.json `scenario`, shot sg_ci): THE CI page as a phone
- *  draws it, #EXP-2214 on [tab] (the Merge queue first); the tabs and
+ *  draws it, on [tab] (#EXP-2247: the Overview first); the tabs and
  *  filters work in place. */
 @Composable
 fun CiPageSpecimenScreen(tab: String = CiPage.TAB_ORDER.first()) {
@@ -92,6 +92,7 @@ fun CiPageSpecimenScreen(tab: String = CiPage.TAB_ORDER.first()) {
                     state = when (name) {
                         CiPageView.Events.TAB -> if (value != null) state.copy(tab = value) else state
                         CiPageView.Events.RUNNERS -> state.copy(tab = "runners")
+                        CiPageView.Events.KIND -> if (value != null) state.copy(kind = value) else state
                         CiPageView.Events.STATUS -> if (value != null) state.copy(filter = state.filter.copy(status = value)) else state
                         CiPageView.Events.REPOSITORY -> state.copy(filter = state.filter.copy(repositoryId = pick))
                         else -> state
@@ -134,9 +135,9 @@ const val RepoRunsSpecimenTestId = "repo-runs-specimen"
 const val RepoCiSpecimenTestId = "repo-ci-specimen"
 
 /** #EXP-1617 / #EXP-2169 (ci-page-view.json `repositoryId` cases, shot
- *  sg_repo-runs): the repo page's Runs tab = #EXP-2214 THE CI page's Merge
- *  queue · Pull requests · Releases of `acme/engine` over ci-page.json
- *  `scenario`, as a phone draws it (its switch works in place). */
+ *  sg_repo-runs): the repo page's Runs tab = #EXP-2247 THE CI page's
+ *  Overview · Merge queue of `acme/engine` over ci-page.json `scenario`, as
+ *  a phone draws it (its switch works in place). */
 @Composable
 fun RepoRunsSpecimenScreen() {
     var tab by remember { mutableStateOf(CiPageView.REPO_TABS.first()) }

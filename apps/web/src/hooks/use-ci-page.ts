@@ -173,8 +173,10 @@ export function useCiPageRows(viewerId: string): Omit<CiPageInput, `now` | `repo
   )
 }
 
-/** nav-badges.json destination `ci` (the sidebar's CI row). */
-export function useCiBadge(viewerId: string): { count: number; tone: `attention` | `muted` } {
+/** nav-badges.json destination `ci` (the sidebar's CI row; #EXP-2247: the
+ *  CI page's Needs you rows, none = no badge). */
+export function useCiBadge(viewerId: string): { count: number; tone: `attention` } {
   const rows = useCiPageRows(viewerId)
-  return useMemo(() => ciBadge(rows), [rows])
+  const repos = useCiRepos()
+  return useMemo(() => ciBadge({ ...rows, repos }), [rows, repos])
 }

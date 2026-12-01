@@ -1,10 +1,11 @@
 //! #EXP-2172 — THE CI PAGE, the pure half ×4
 //! (`packages/domain-contract/fixtures/ci-page.json`; TS reference
 //! `packages/domain-contract/src/ci-page.ts`): one root row after Devices
-//! across every member team. #EXP-2214: four tabs, one meaning each: the
-//! MERGE QUEUE ([`ci_queue`]), PULL REQUESTS ([`ci_pr_groups`]), RELEASES
-//! ([`ci_run_groups`] of `release` runs) and RUNNERS; the run page's context
-//! ([`ci_run_context`]) and the row's badge. The statuses are ci-run.json
+//! across every member team. #EXP-2247: three tabs, OVERVIEW (NEEDS YOU
+//! [`ci_needs_you`], RUNNING NOW [`ci_running_now`], then the finished runs
+//! by day [`ci_run_groups`] under one filter bar with a Kind picker), MERGE
+//! QUEUE ([`ci_queue`]) and RUNNERS; the run page's context
+//! ([`ci_run_context`]) and the row's badge (= the Needs you rows). The statuses are ci-run.json
 //! `runStatus`, the copy is read off the fixtures (one source).
 
 use std::collections::{HashMap, HashSet};
@@ -331,26 +332,24 @@ impl CiFilter {
     }
 }
 
-/// The page's tab (#EXP-2214: the merge queue opens first).
+/// The page's tab (#EXP-2247: the overview opens first).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CiTab {
     #[default]
+    Overview,
     Train,
-    Prs,
-    Releases,
     Runners,
 }
 
 /// `CI_TABS`: the tab order.
-pub const CI_TABS: [CiTab; 4] = [CiTab::Train, CiTab::Prs, CiTab::Releases, CiTab::Runners];
+pub const CI_TABS: [CiTab; 3] = [CiTab::Overview, CiTab::Train, CiTab::Runners];
 
 impl CiTab {
     pub fn id(self) -> &'static str {
         match self {
+            Self::Overview => "overview",
             Self::Train => "train",
-            Self::Prs => "prs",
-            Self::Releases => "releases",
             Self::Runners => "runners",
         }
     }
@@ -384,6 +383,25 @@ impl CiRunKind {
             Self::Branch => "branch",
         }
     }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Train, Self::PullRequest, Self::Release, Self::Branch].into_iter().find(|kind| kind.id() == value)
+    }
+}
+
+/// #EXP-2247 `CI_KIND_FILTERS`: the overview's Kind picker (`None` = `all`,
+/// every kind), in order.
+pub const CI_KIND_FILTERS: [Option<CiRunKind>; 5] =
+    [None, Some(CiRunKind::PullRequest), Some(CiRunKind::Train), Some(CiRunKind::Release), Some(CiRunKind::Branch)];
+
+/// A Kind filter's id (`all` for None).
+pub fn kind_filter_id(kind: Option<CiRunKind>) -> &'static str {
+    kind.map(CiRunKind::id).unwrap_or("all")
+}
+
+/// copy.kindFilters[id].
+pub fn kind_filter_label(kind: Option<CiRunKind>) -> &'static str {
+    copy(&format!("kindFilters.{}", kind_filter_id(kind)))
 }
 
 /// `ciRunKind` (ci-page.json `kindCases`): a merge queue run (its trigger,
@@ -484,21 +502,24 @@ pub struct CiRunListRow {
     /// When it started, else when it was queued.
     pub at: String,
     pub author: Option<CiPageUser>,
-    /// Wide: `workflow · repo · ref · sha · trigger`.
+    /// #EXP-2247: what it is for (`ci_run_kind`).
+    pub kind: CiRunKind,
+    /// Its pull request's `#n`, else None.
+    pub identifier: Option<String>,
+    /// #EXP-2247 wide: `#n · repo · kind · workflow` (`#n` only for a known
+    /// PR; the kind is copy.kindWords[kind], a branch run's own ref).
     pub subtitle: String,
-    /// Phones: `repo · ref · workflow`.
+    /// #EXP-2247 phones: `#n · repo · duration` (else copy.waitingForRunner);
+    /// phones draw no trailing meta.
     pub phone_subtitle: String,
-    /// Phones' meta: the duration, else copy.queued.
-    pub phone_meta: String,
 }
 
-/// A day's (or In progress') section of the Runs tab.
+/// A day's section of the overview's finished runs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CiRunGroup {
-    /// `in-progress`, else the local day `yyyy-mm-dd`.
+    /// The local day `yyyy-mm-dd`.
     pub id: String,
     pub title: String,
-    pub count: Option<usize>,
     pub rows: Vec<CiRunListRow>,
 }
 
@@ -552,6 +573,15 @@ fn batch_title(run: &CiPageRun, input: &CiPageInput) -> Option<String> {
     Some(copy("batchTitle").replace("{numbers}", &numbers_text(&members)))
 }
 
+/// #EXP-2247: a finished merge queue run's title, `Merge queue: #a, #b` over
+/// its train's PRs; None for an unknown train.
+fn queue_run_title(run: &CiPageRun, input: &CiPageInput) -> Option<String> {
+    let train = run.merge_train_id.as_deref().and_then(|id| input.trains.iter().find(|t| t.id == id))?;
+    let numbers: Vec<i64> =
+        train.units.iter().flatten().filter_map(|id| input.pull_requests.iter().find(|pr| &pr.id == id).map(|pr| pr.number)).collect();
+    (!numbers.is_empty()).then(|| copy("queueRun").replace("{numbers}", &numbers_text(&numbers)))
+}
+
 /// `ciRunRow`: one row of the list.
 pub fn ci_run_row(run: &CiPageRun, input: &CiPageInput) -> CiRunListRow {
     let at = ms_of(Some(&input.now)).unwrap_or(0);
@@ -567,12 +597,24 @@ pub fn ci_run_row(run: &CiPageRun, input: &CiPageInput) -> CiRunListRow {
     let pr = run.pull_request_id.as_deref().and_then(|id| input.pull_requests.iter().find(|pr| pr.id == id));
     let duration = started.map(|started| format_check_duration(ms_of(run.completed_at.as_deref()).unwrap_or(at) - started));
     let (glyph, tone) = status_tone(status);
-    // #EXP-2214: a tag run reads as its tag (`ios-v0.14.150`).
+    let kind = ci_run_kind(run, &input.repos);
+    let live = matches!(status, CiRunStatus::Running | CiRunStatus::Queued);
+    let identifier = pr.map(|pr| format!("#{}", pr.number));
+    let kind_word = if kind == CiRunKind::Branch { r#ref.clone() } else { copy(&format!("kindWords.{}", kind.id())).to_string() };
+    // #EXP-2214: a tag run reads as its tag (`ios-v0.14.150`); #EXP-2247: a
+    // FINISHED merge queue run reads `Merge queue: #a, #b` (copy.queueRun).
     let title = (run.trigger == "tag").then(|| run.r#ref.clone().filter(|r| !r.is_empty())).flatten()
         .or_else(|| run.title.clone())
-        .or_else(|| batch_title(run, input))
+        .or_else(|| if live { batch_title(run, input) } else { queue_run_title(run, input) })
         .or_else(|| pr.map(|pr| pr.title.clone()))
         .unwrap_or_else(|| run.name.clone());
+    let subtitle = identifier.iter().cloned().chain([repo.clone(), kind_word, workflow.clone()]).collect::<Vec<_>>().join(" · ");
+    let phone_subtitle = identifier
+        .iter()
+        .cloned()
+        .chain([repo.clone(), duration.clone().unwrap_or_else(|| copy("waitingForRunner").to_string())])
+        .collect::<Vec<_>>()
+        .join(" · ");
     CiRunListRow {
         id: run.id.clone(),
         status: status.id(),
@@ -580,9 +622,10 @@ pub fn ci_run_row(run: &CiPageRun, input: &CiPageInput) -> CiRunListRow {
         glyph,
         tone,
         title,
-        subtitle: [workflow.as_str(), repo.as_str(), r#ref.as_str(), sha.as_str(), trigger.as_str()].join(" · "),
-        phone_subtitle: [repo.as_str(), r#ref.as_str(), workflow.as_str()].join(" · "),
-        phone_meta: duration.clone().unwrap_or_else(|| copy("queued").to_string()),
+        subtitle,
+        phone_subtitle,
+        kind,
+        identifier,
         workflow,
         repository_id: run.repository_id.clone(),
         repository,
@@ -657,16 +700,13 @@ pub fn ci_day_title(day: &str, now: &str, offset_minutes: i64) -> String {
     if today.starts_with(y) { label } else { format!("{label} {y}") }
 }
 
-/// `ciRunGroups`: In progress (running + queued, with a count), then one
-/// section per local day, newest first.
+/// `ciRunGroups` (#EXP-2247): the overview's history: the FINISHED runs of
+/// the filter (the live ones are Running now), one section per local day,
+/// newest first.
 pub fn ci_run_groups(input: &CiPageInput, filter: &CiRunFilter, kinds: Option<&[CiRunKind]>) -> Vec<CiRunGroup> {
     let rows = ci_run_list(input, filter, kinds);
     let live = |row: &CiRunListRow| row.status == "running" || row.status == "queued";
-    let mut groups = Vec::new();
-    let in_progress: Vec<CiRunListRow> = rows.iter().filter(|row| live(row)).cloned().collect();
-    if !in_progress.is_empty() {
-        groups.push(CiRunGroup { id: "in-progress".into(), title: copy("inProgress").into(), count: Some(in_progress.len()), rows: in_progress });
-    }
+    let mut groups: Vec<CiRunGroup> = Vec::new();
     for row in rows {
         if live(&row) {
             continue;
@@ -674,7 +714,7 @@ pub fn ci_run_groups(input: &CiPageInput, filter: &CiRunFilter, kinds: Option<&[
         let day = local_day(ms_of(Some(&row.at)).unwrap_or(0), input.utc_offset_minutes);
         match groups.last_mut() {
             Some(last) if last.id == day => last.rows.push(row),
-            _ => groups.push(CiRunGroup { title: ci_day_title(&day, &input.now, input.utc_offset_minutes), id: day, count: None, rows: vec![row] }),
+            _ => groups.push(CiRunGroup { title: ci_day_title(&day, &input.now, input.utc_offset_minutes), id: day, rows: vec![row] }),
         }
     }
     groups
@@ -717,98 +757,7 @@ pub fn ci_runner_chip(input: &CiPageInput) -> Option<(String, bool)> {
     Some((copy("runnerChip").replace("{online}", &count.to_string()).replace("{total}", &input.runners.len().to_string()), count > 0))
 }
 
-/// `ciBadge` (nav-badges.json destination `ci`): the viewer's newest run per
-/// (repository, pipeline, ref): failed ones = attention, else the live ones
-/// = muted.
-pub fn ci_badge(input: &CiPageInput) -> CountBadgeValue {
-    // #PERF-19: `ci_is_mine` and `status_of` by index (each run scanned
-    // every PR, session and job: the rail derives this on every change).
-    let roots: HashMap<&str, Option<&str>> =
-        input.pull_requests.iter().rev().map(|pr| (pr.id.as_str(), pr.root_session_id.as_deref())).collect();
-    let mine_roots: HashSet<&str> =
-        input.sessions.iter().filter(|session| session.user_id == input.viewer_id).map(|session| session.id.as_str()).collect();
-    let mut jobs_of: HashMap<&str, Vec<(&str, Option<&str>)>> = HashMap::new();
-    for job in &input.jobs {
-        jobs_of.entry(job.run_id.as_str()).or_default().push((job.status.as_str(), job.conclusion.as_deref()));
-    }
-    let is_mine = |run: &CiPageRun| {
-        run.created_by_user_id.as_deref() == Some(input.viewer_id.as_str())
-            || run
-                .pull_request_id
-                .as_deref()
-                .and_then(|pr| roots.get(pr).copied().flatten())
-                .is_some_and(|root| mine_roots.contains(root))
-    };
-    let mut seen: HashSet<(String, String, String)> = HashSet::new();
-    let (mut failed, mut live) = (0, 0);
-    for run in newest_first(&input.runs) {
-        if !is_mine(run) {
-            continue;
-        }
-        if !seen.insert((run.repository_id.clone(), run.name.clone(), run.r#ref.clone().unwrap_or_default())) {
-            continue;
-        }
-        let jobs = jobs_of.get(run.id.as_str()).map(Vec::as_slice).unwrap_or_default();
-        match ci_run_status_of(&run.state, jobs) {
-            CiRunStatus::Failed => failed += 1,
-            CiRunStatus::Running | CiRunStatus::Queued => live += 1,
-            _ => {}
-        }
-    }
-    if failed > 0 {
-        CountBadgeValue { count: failed, tone: CountBadgeTone::Attention }
-    } else {
-        CountBadgeValue { count: live, tone: CountBadgeTone::Muted }
-    }
-}
-
-// ── #EXP-2214 PULL REQUESTS TAB ─────────────────────────────────────────
-
-/// A pill: its text and tone.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct CiPill {
-    pub text: String,
-    pub tone: &'static str,
-}
-
-/// One subject of the Pull requests tab: a pull request (its runs), or a
-/// branch without one (`Branches`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CiSubjectRow {
-    /// The PR's id, else `branch.<repositoryId>.<ref>`.
-    pub id: String,
-    pub pull_request_id: Option<String>,
-    /// `#214`; None for a branch.
-    pub identifier: Option<String>,
-    pub title: String,
-    pub status: &'static str,
-    pub glyph: &'static str,
-    pub tone: &'static str,
-    /// Wide: `repo · ref · name #n` of the run that decides the status.
-    pub subtitle: String,
-    /// Phones: `repo · name #n`.
-    pub phone_subtitle: String,
-    /// That run's duration, else copy.queued.
-    pub meta: String,
-    /// The PR's merge queue state (wide only); None for a branch.
-    pub pill: Option<CiPill>,
-    /// The run a press opens (the deciding one).
-    pub run_id: String,
-    /// Its runs, newest first, at most `limits.subjectRuns` (folded).
-    pub runs: Vec<CiRunListRow>,
-}
-
-/// A section of the Pull requests tab: open | branches | closed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct CiSubjectGroup {
-    pub id: &'static str,
-    pub title: String,
-    pub count: usize,
-    /// Merged or closed starts folded.
-    pub open: bool,
-    pub rows: Vec<CiSubjectRow>,
-}
+// ── #EXP-2247 OVERVIEW: NEEDS YOU + RUNNING NOW ─────────────────────────
 
 const STATUS_RANK: [CiRunStatus; 5] = [CiRunStatus::Failed, CiRunStatus::Running, CiRunStatus::Queued, CiRunStatus::Passed, CiRunStatus::Cancelled];
 
@@ -817,127 +766,270 @@ fn rolled_up(statuses: &[CiRunStatus]) -> CiRunStatus {
     STATUS_RANK.into_iter().find(|status| statuses.contains(status)).unwrap_or(CiRunStatus::Queued)
 }
 
-/// `ciMergePill`: a PR's merge queue state as a pill (merge-train.json copy.pill).
-pub fn ci_merge_pill(pr: &CiPagePr) -> Option<CiPill> {
-    let pill = &MERGE_TRAIN.copy.pill;
-    let made = |text: &str, tone: &'static str| Some(CiPill { text: text.to_string(), tone });
-    match pr.merge_state.as_deref()? {
-        "testing" => made(&pill.testing, "info"),
-        "queued" => match pr.merge_position.filter(|p| *p != 0) {
-            Some(position) => made(&pill.queued_at.replace("{position}", &ordinal(position)), "neutral"),
-            None => made(&pill.queued, "neutral"),
-        },
-        "merged" => made(&pill.merged, "success"),
-        "conflict" => made(&pill.conflict, "danger"),
-        "failing" => made(&pill.failing, "danger"),
-        "held" => made(&pill.on_hold, "neutral"),
-        "draft" => made(&pill.draft, "neutral"),
-        "checks" => {
-            let text = pr.merge_wait.as_deref().and_then(|wait| copy_opt(&format!("queue.waits.{wait}"))).unwrap_or(pill.checks_running.as_str());
-            let wait = pr.merge_wait.as_deref();
-            let tone = if wait == Some("failing") {
-                "danger"
-            } else if wait.unwrap_or("checks") == "checks" {
-                "info"
-            } else {
-                "neutral"
-            };
-            made(text, tone)
-        }
-        _ => None,
-    }
+/// One Needs you row: a thing waiting on the viewer, with its one action.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CiNeedsRow {
+    /// `pr.<id>` | `run.<id>`.
+    pub id: String,
+    pub pull_request_id: Option<String>,
+    /// The run a press opens; None = the press opens the PR.
+    pub run_id: Option<String>,
+    pub title: String,
+    /// Wide: `#n · repo · what happened`.
+    pub subtitle: String,
+    /// Phones: `#n · what happened`.
+    pub phone_subtitle: String,
+    pub glyph: &'static str,
+    pub tone: &'static str,
+    /// `open-log` | `resume` | None.
+    pub action: Option<&'static str>,
+    pub job_id: Option<String>,
+    pub url: Option<String>,
+    /// When it happened (the order).
+    pub at: String,
 }
 
-/// THE PULL REQUESTS TAB (`ciPrGroups`, ci-page.json `prGroupsCases`; the
-/// TS doc comment is the rule): pull request runs grouped by PR, branch runs
-/// by (repository, ref); Open, Branches, Merged or closed (folded).
-pub fn ci_pr_groups(input: &CiPageInput, filter: &CiRunFilter) -> Vec<CiSubjectGroup> {
-    struct Subject<'a> {
-        key: String,
-        pr: Option<&'a CiPagePr>,
-        r#ref: Option<String>,
-        runs: Vec<&'a CiPageRun>,
+fn is_failing_job(job: &CiPageJob) -> bool {
+    crate::pr_checks::is_failing(&job.status, job.conclusion.as_deref())
+}
+
+/// NEEDS YOU (`ciNeedsYou`, ci-page.json `needsCases`; the TS doc comment is
+/// the rule): the viewer's open PRs sent back with a conflict, held by the
+/// limits (Resume), failing (Open log), then every release pipeline whose
+/// newest run failed; newest first, ties by id.
+pub fn ci_needs_you(input: &CiPageInput) -> Vec<CiNeedsRow> {
+    let mut jobs_of: HashMap<&str, Vec<&CiPageJob>> = HashMap::new();
+    for job in &input.jobs {
+        jobs_of.entry(job.run_id.as_str()).or_default().push(job);
     }
-    let mut subjects: Vec<Subject> = Vec::new();
-    let mut index: HashMap<String, usize> = HashMap::new();
-    for run in newest_first(&input.runs) {
-        let kind = ci_run_kind(run, &input.repos);
-        if kind != CiRunKind::PullRequest && kind != CiRunKind::Branch {
+    let no_jobs: Vec<&CiPageJob> = Vec::new();
+    let run_jobs = |run: &CiPageRun| jobs_of.get(run.id.as_str()).unwrap_or(&no_jobs);
+    let status = |run: &CiPageRun| {
+        let jobs: Vec<(&str, Option<&str>)> = run_jobs(run).iter().map(|job| (job.status.as_str(), job.conclusion.as_deref())).collect();
+        ci_run_status_of(&run.state, &jobs)
+    };
+    let failed_jobs = |run: &CiPageRun| -> Vec<&CiPageJob> { run_jobs(run).iter().copied().filter(|job| is_failing_job(job)).collect() };
+    let short = |id: &str| {
+        let name = repo_name(&input.repos, id);
+        name.rsplit('/').next().unwrap_or(&name).to_string()
+    };
+    let failed_in = |checks: &[String]| copy("queue.failedIn").replace("{checks}", &list_of(checks, 2));
+    let line = |parts: &[&str]| parts.iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+    let event_at = |e: &CiPageTrainEvent| ms_of(Some(&e.created_at)).unwrap_or(0);
+    let runs = newest_first(&input.runs);
+    let mine_roots: HashSet<&str> =
+        input.sessions.iter().filter(|session| session.user_id == input.viewer_id).map(|session| session.id.as_str()).collect();
+    let mut rows: Vec<CiNeedsRow> = Vec::new();
+    for pr in &input.pull_requests {
+        if pr.state != "open" && pr.state != "draft" {
             continue;
         }
-        if filter.repository_id.as_deref().is_some_and(|id| id != run.repository_id) {
+        if matches!(pr.merge_state.as_deref(), Some("queued" | "testing")) {
             continue;
         }
-        let key = run.pull_request_id.clone().unwrap_or_else(|| format!("branch.{}.{}", run.repository_id, run.r#ref.as_deref().unwrap_or_default()));
-        let at = *index.entry(key.clone()).or_insert_with(|| {
-            let pr = run.pull_request_id.as_deref().and_then(|id| input.pull_requests.iter().find(|pr| pr.id == id));
-            subjects.push(Subject { key, pr, r#ref: run.r#ref.clone(), runs: Vec::new() });
-            subjects.len() - 1
-        });
-        subjects[at].runs.push(run);
-    }
-    let max = limit("subjects").max(0) as usize;
-    let max_runs = limit("subjectRuns").max(0) as usize;
-    let (mut open, mut branches, mut closed): (Vec<CiSubjectRow>, Vec<CiSubjectRow>, Vec<CiSubjectRow>) = Default::default();
-    for subject in &subjects {
-        let mut names: Vec<&str> = Vec::new();
-        let mut latest: Vec<(&CiPageRun, CiRunStatus)> = Vec::new();
-        for run in &subject.runs {
-            if !names.contains(&run.name.as_str()) {
-                names.push(&run.name);
-                latest.push((run, status_of(run, &input.jobs)));
-            }
-        }
-        let status = rolled_up(&latest.iter().map(|(_, s)| *s).collect::<Vec<_>>());
-        let deciding = latest.iter().find(|(_, s)| *s == status).map(|(run, _)| *run).expect("a run of the status");
-        let keep = match filter.status {
-            CiFilter::All => true,
-            CiFilter::Running => matches!(status, CiRunStatus::Running | CiRunStatus::Queued),
-            CiFilter::Failed => status == CiRunStatus::Failed,
-            CiFilter::Mine => subject.runs.iter().any(|run| ci_is_mine(run, &input.viewer_id, &input.pull_requests, &input.sessions)),
-        };
-        if !keep {
+        if !pr.root_session_id.as_deref().is_some_and(|root| mine_roots.contains(root)) {
             continue;
         }
-        let row = ci_run_row(deciding, input);
-        let pr_id = subject.runs[0].pull_request_id.clone();
-        let branch = pr_id.is_none();
-        let group = if branch {
-            &mut branches
-        } else if subject.pr.is_some_and(|pr| pr.state == "merged" || pr.state == "closed") {
-            &mut closed
-        } else {
-            &mut open
-        };
-        if group.len() >= max {
-            continue;
-        }
-        let (glyph, tone) = status_tone(status);
-        group.push(CiSubjectRow {
-            id: subject.key.clone(),
-            pull_request_id: subject.pr.map(|pr| pr.id.clone()).or(pr_id),
-            identifier: subject.pr.map(|pr| format!("#{}", pr.number)),
-            title: match subject.pr {
-                Some(pr) => pr.title.clone(),
-                None if branch => subject.r#ref.clone().unwrap_or_else(|| crate::repo_ci::copy("runs.noRef").to_string()),
-                None => row.title.clone(),
-            },
-            status: status.id(),
+        let ident = format!("#{}", pr.number);
+        let repo = short(&pr.repository_id);
+        let mut events: Vec<&CiPageTrainEvent> = input.train_events.iter().filter(|e| e.pull_request_id == pr.id).collect();
+        events.sort_by(|a, b| event_at(b).cmp(&event_at(a)).then_with(|| a.id.cmp(&b.id)));
+        let row = |what: &str,
+                   run_id: Option<String>,
+                   glyph: &'static str,
+                   tone: &'static str,
+                   action: Option<&'static str>,
+                   job_id: Option<String>,
+                   url: Option<String>,
+                   at: String| CiNeedsRow {
+            id: format!("pr.{}", pr.id),
+            pull_request_id: Some(pr.id.clone()),
+            run_id,
+            title: pr.title.clone(),
+            subtitle: line(&[&ident, &repo, what]),
+            phone_subtitle: line(&[&ident, what]),
             glyph,
             tone,
-            subtitle: [row.repo.as_str(), row.r#ref.as_str(), row.workflow.as_str()].join(" · "),
-            phone_subtitle: [row.repo.as_str(), row.workflow.as_str()].join(" · "),
-            meta: row.phone_meta.clone(),
-            pill: subject.pr.and_then(ci_merge_pill),
-            run_id: deciding.id.clone(),
-            runs: subject.runs.iter().take(max_runs).map(|run| ci_run_row(run, input)).collect(),
+            action,
+            job_id,
+            url,
+            at,
+        };
+        let state = pr.merge_state.as_deref();
+        if state == Some("conflict") {
+            let event = events.iter().find(|e| e.kind == "conflict");
+            let what = match event {
+                Some(e) if !e.files.is_empty() => copy("queue.conflictIn").replace("{files}", &list_of(&file_names(&e.files), 2)),
+                _ => copy("queue.waits.conflict").to_string(),
+            };
+            rows.push(row(&what, None, "pr-conflict", "danger", None, None, None, event.map(|e| e.created_at.clone()).unwrap_or_default()));
+            continue;
+        }
+        if state == Some("held") && pr.merge_hold.as_deref().is_some_and(|hold| hold != "person") {
+            let hold = pr.merge_hold.as_deref().unwrap_or("person");
+            let what = copy_opt(&format!("queue.holds.{hold}")).unwrap_or(copy("queue.holds.person"));
+            let event = events.iter().find(|e| e.kind == "held");
+            rows.push(row(what, None, "pr-hold", "warning", Some("resume"), None, None, event.map(|e| e.created_at.clone()).unwrap_or_default()));
+            continue;
+        }
+        if state == Some("failing") {
+            if let Some(event) = events.iter().find(|e| e.kind == "failing") {
+                let job = event.ci_job_id.as_deref().and_then(|id| input.jobs.iter().find(|job| job.id == id));
+                let log = job.is_some() || event.job_url.is_some();
+                let what = if event.checks.is_empty() { copy("queue.waits.failing").to_string() } else { failed_in(&event.checks) };
+                rows.push(row(
+                    &what,
+                    job.map(|job| job.run_id.clone()),
+                    "ci-failed",
+                    "danger",
+                    log.then_some("open-log"),
+                    job.map(|job| job.id.clone()),
+                    if log && job.is_none() { event.job_url.clone() } else { None },
+                    event.created_at.clone(),
+                ));
+                continue;
+            }
+        }
+        let mut names: Vec<&str> = Vec::new();
+        let mut red: Option<&CiPageRun> = None;
+        for run in &runs {
+            if run.pull_request_id.as_deref() != Some(pr.id.as_str()) || names.contains(&run.name.as_str()) {
+                continue;
+            }
+            names.push(&run.name);
+            if red.is_none() && status(run) == CiRunStatus::Failed {
+                red = Some(run);
+            }
+        }
+        let Some(red) = red else { continue };
+        let jobs = failed_jobs(red);
+        let what = if jobs.is_empty() {
+            crate::repo_ci::copy("status.failed").to_string()
+        } else {
+            failed_in(&jobs.iter().map(|job| job.check.clone()).collect::<Vec<_>>())
+        };
+        rows.push(row(
+            &what,
+            Some(red.id.clone()),
+            "ci-failed",
+            "danger",
+            (!jobs.is_empty()).then_some("open-log"),
+            jobs.first().map(|job| job.id.clone()),
+            None,
+            red.completed_at.clone().or_else(|| red.started_at.clone()).unwrap_or_else(|| red.created_at.clone()),
+        ));
+    }
+    let mut seen: HashSet<(&str, &str)> = HashSet::new();
+    for run in &runs {
+        if ci_run_kind(run, &input.repos) != CiRunKind::Release {
+            continue;
+        }
+        if !seen.insert((run.repository_id.as_str(), run.name.as_str())) {
+            continue;
+        }
+        if status(run) != CiRunStatus::Failed {
+            continue;
+        }
+        let jobs = failed_jobs(run);
+        let what = if jobs.is_empty() {
+            crate::repo_ci::copy("status.failed").to_string()
+        } else {
+            failed_in(&jobs.iter().map(|job| job.check.clone()).collect::<Vec<_>>())
+        };
+        let repo = short(&run.repository_id);
+        rows.push(CiNeedsRow {
+            id: format!("run.{}", run.id),
+            pull_request_id: None,
+            run_id: Some(run.id.clone()),
+            title: (run.trigger == "tag")
+                .then(|| run.r#ref.clone().filter(|r| !r.is_empty()))
+                .flatten()
+                .or_else(|| run.title.clone())
+                .unwrap_or_else(|| run.name.clone()),
+            subtitle: line(&[&repo, copy("kindWords.release"), &what]),
+            phone_subtitle: line(&[&repo, &what]),
+            glyph: "ci-failed",
+            tone: "danger",
+            action: (!jobs.is_empty()).then_some("open-log"),
+            job_id: jobs.first().map(|job| job.id.clone()),
+            url: None,
+            at: run.completed_at.clone().or_else(|| run.started_at.clone()).unwrap_or_else(|| run.created_at.clone()),
         });
     }
-    [("open", "prs.open", true, open), ("branches", "prs.branches", true, branches), ("closed", "prs.closed", false, closed)]
-        .into_iter()
-        .filter(|(_, _, _, rows)| !rows.is_empty())
-        .map(|(id, title, open, rows)| CiSubjectGroup { id, title: copy(title).to_string(), count: rows.len(), open, rows })
-        .collect()
+    rows.sort_by(|a, b| ms_of(Some(&b.at)).unwrap_or(0).cmp(&ms_of(Some(&a.at)).unwrap_or(0)).then_with(|| a.id.cmp(&b.id)));
+    rows
+}
+
+/// `ciBadge` (nav-badges.json destination `ci`, #EXP-2247): the Needs you
+/// rows, `attention`; none = no badge (live runs never badge).
+pub fn ci_badge(input: &CiPageInput) -> CountBadgeValue {
+    CountBadgeValue { count: ci_needs_you(input).len(), tone: CountBadgeTone::Attention }
+}
+
+/// One Running now row: a live merge queue run, or a live run of any other kind.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CiLiveRow {
+    /// `train.<id>` | `run.<id>`.
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub phone_subtitle: String,
+    pub glyph: &'static str,
+    pub tone: &'static str,
+    /// Wide trailing: the ETA, else the elapsed time (a train), the
+    /// duration, else copy.waitingForRunner (a run).
+    pub meta: String,
+    /// 0–99 against the typical run (a train with history), else None.
+    pub progress: Option<i64>,
+    /// The run a press opens; None = nothing to open yet.
+    pub run_id: Option<String>,
+}
+
+/// RUNNING NOW (`ciRunningNow`, ci-page.json `runningCases`): the live merge
+/// queue runs (per repository by name, oldest first), then the running and
+/// queued runs that are not the queue's, newest first. `repository_id`
+/// limits both.
+pub fn ci_running_now(input: &CiPageInput, repository_id: Option<&str>) -> Vec<CiLiveRow> {
+    let mut rows = Vec::new();
+    for repo in ci_queue(input) {
+        if repository_id.is_some_and(|id| id != repo.repository_id) {
+            continue;
+        }
+        let name = repo.title.rsplit('/').next().unwrap_or(&repo.title).to_string();
+        for now in repo.testing {
+            let entry = &CI_PAGE["statusTones"][now.status];
+            let (glyph, tone) = (entry["glyph"].as_str().unwrap_or_default(), entry["tone"].as_str().unwrap_or_default());
+            let meta = now.eta.clone().unwrap_or_else(|| now.elapsed.clone());
+            rows.push(CiLiveRow {
+                id: format!("train.{}", now.train_id),
+                title: now.title,
+                subtitle: [name.as_str(), copy("kindWords.train"), now.subtitle.as_str()].join(" · "),
+                phone_subtitle: [name.as_str(), meta.as_str()].join(" · "),
+                glyph,
+                tone,
+                meta,
+                progress: now.progress,
+                run_id: now.run_id,
+            });
+        }
+    }
+    let live = CiRunFilter { status: CiFilter::Running, repository_id: repository_id.map(str::to_string), source: None };
+    for row in ci_run_list(input, &live, Some(&[CiRunKind::PullRequest, CiRunKind::Release, CiRunKind::Branch])) {
+        rows.push(CiLiveRow {
+            id: format!("run.{}", row.id),
+            meta: row.duration.clone().unwrap_or_else(|| copy("waitingForRunner").to_string()),
+            title: row.title,
+            subtitle: row.subtitle,
+            phone_subtitle: row.phone_subtitle,
+            glyph: row.glyph,
+            tone: row.tone,
+            progress: None,
+            run_id: Some(row.id),
+        });
+    }
+    rows
 }
 
 // ── #EXP-2214 MERGE QUEUE TAB ────────────────────────────────────────────
@@ -982,10 +1074,10 @@ pub struct CiQueueRow {
     pub pull_request_id: String,
     pub identifier: String,
     pub title: String,
-    pub subtitle: Option<String>,
+    /// #EXP-2247: `#n · what` (the wait of a Not ready yet row; no pills).
+    pub subtitle: String,
     pub glyph: &'static str,
     pub tone: &'static str,
-    pub badge: Option<CiPill>,
     /// History rows: when it happened (drawn relative).
     pub at: Option<String>,
     /// `open-log` | `resume` | None.
@@ -1004,10 +1096,9 @@ impl CiQueueRow {
             pull_request_id: pr.id.clone(),
             identifier: format!("#{}", pr.number),
             title: pr.title.clone(),
-            subtitle: None,
+            subtitle: format!("#{}", pr.number),
             glyph: "ci-queued",
             tone: "neutral",
-            badge: None,
             at: None,
             action: None,
             run_id: None,
@@ -1018,24 +1109,23 @@ impl CiQueueRow {
     }
 }
 
-/// A repository's queue stats (wide).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CiQueueStats {
-    pub in_queue: usize,
-    pub landed_today: usize,
-    pub sent_back_today: usize,
-    pub typical_run: Option<String>,
-}
-
 /// One repository's merge queue.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CiQueueRepo {
     pub repository_id: String,
     pub title: String,
+    /// #EXP-2247 (the stat tiles are gone): `into main · 2 landed today ·
+    /// typical run 7m 0s` (the last two only when there are any).
     pub caption: String,
-    pub stats: CiQueueStats,
+    /// Phones: `main · 2 landed today`.
+    pub phone_caption: String,
+    /// The PRs testing + up next (the tab's count).
+    pub in_queue: usize,
+    /// Nothing testing, up next, not ready or sent back: folded into Quiet.
+    pub quiet: bool,
+    /// `copy.queue.quiet` (+ ` · {n} landed today`).
+    pub quiet_caption: String,
     pub testing: Vec<CiQueueNow>,
     pub up_next: Vec<CiQueueRow>,
     pub waiting: Vec<CiQueueRow>,
@@ -1229,11 +1319,14 @@ pub fn ci_queue<'a>(input: &'a CiPageInput) -> Vec<CiQueueRepo> {
         let up_next: Vec<CiQueueRow> = queued
             .iter()
             .map(|pr| CiQueueRow {
-                subtitle: if pr.merge_now {
-                    Some(copy("queue.mergeNow").to_string())
-                } else {
-                    pr.merge_position.filter(|p| *p != 0).map(|p| copy("queue.position").replace("{ordinal}", &ordinal(p)))
-                },
+                subtitle: std::iter::once(format!("#{}", pr.number))
+                    .chain(if pr.merge_now {
+                        Some(copy("queue.mergeNow").to_string())
+                    } else {
+                        pr.merge_position.filter(|p| *p != 0).map(|p| copy("queue.position").replace("{ordinal}", &ordinal(p)))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · "),
                 glyph: if pr.merge_now { "zap" } else { "ci-queued" },
                 tone: if pr.merge_now { "warning" } else { "neutral" },
                 menu: true,
@@ -1266,15 +1359,17 @@ pub fn ci_queue<'a>(input: &'a CiPageInput) -> Vec<CiQueueRepo> {
                     "neutral"
                 };
                 CiQueueRow {
+                    subtitle: format!("#{} · {text}", pr.number),
                     glyph: if held {
-                        "ci-skipped"
+                        "pr-hold"
                     } else if tone == "danger" {
                         "ci-failed"
+                    } else if tone == "info" {
+                        "ci-running"
                     } else {
                         "ci-queued"
                     },
-                    tone: if tone == "info" { "neutral" } else { tone },
-                    badge: Some(CiPill { text: text.to_string(), tone }),
+                    tone: if held { "warning" } else { tone },
                     action: (held && pr.merge_hold.as_deref().is_some_and(|hold| hold != "person")).then_some("resume"),
                     ..CiQueueRow::of(&pr.id, pr)
                 }
@@ -1292,13 +1387,13 @@ pub fn ci_queue<'a>(input: &'a CiPageInput) -> Vec<CiQueueRepo> {
                 let job = e.ci_job_id.as_deref().and_then(|id| input.jobs.iter().find(|job| job.id == id));
                 let failing = e.kind == "failing";
                 let subtitle = if failing {
-                    format!("{} · {}", copy("queue.failedIn").replace("{checks}", &list_of(&e.checks, 2)), tries(e.attempt))
+                    format!("#{} · {} · {}", pr.number, copy("queue.failedIn").replace("{checks}", &list_of(&e.checks, 2)), tries(e.attempt))
                 } else {
-                    format!("{} · {}", copy("queue.conflictIn").replace("{files}", &list_of(&file_names(&e.files), 2)), tries(e.attempt))
+                    format!("#{} · {} · {}", pr.number, copy("queue.conflictIn").replace("{files}", &list_of(&file_names(&e.files), 2)), tries(e.attempt))
                 };
                 let open_log = failing && (job.is_some() || e.job_url.is_some());
                 Some(CiQueueRow {
-                    subtitle: Some(subtitle),
+                    subtitle,
                     glyph: if failing { "ci-failed" } else { "pr-conflict" },
                     tone: "danger",
                     at: Some(e.created_at.clone()),
@@ -1333,18 +1428,17 @@ pub fn ci_queue<'a>(input: &'a CiPageInput) -> Vec<CiQueueRepo> {
                     .filter_map(|o| pr_of(&o.pull_request_id).map(|p| p.number))
                     .collect();
                 others.sort();
-                let mut parts: Vec<String> = if untested {
-                    vec![copy("queue.mergedNow").to_string()]
+                let mut parts: Vec<String> = vec![format!("#{}", pr.number)];
+                if untested {
+                    parts.push(copy("queue.mergedNow").to_string());
                 } else if !others.is_empty() {
-                    vec![copy("queue.landedWith").replace("{numbers}", &numbers_text(&others))]
-                } else {
-                    Vec::new()
-                };
+                    parts.push(copy("queue.landedWith").replace("{numbers}", &numbers_text(&others)));
+                }
                 if let Some(sha) = e.sha.as_deref() {
                     parts.push(sha7(sha));
                 }
                 Some(CiQueueRow {
-                    subtitle: (!parts.is_empty()).then(|| parts.join(" · ")),
+                    subtitle: parts.join(" · "),
                     glyph: if untested { "zap" } else { "ci-passed" },
                     tone: if untested { "warning" } else { "success" },
                     at: Some(e.created_at.clone()),
@@ -1363,16 +1457,18 @@ pub fn ci_queue<'a>(input: &'a CiPageInput) -> Vec<CiQueueRepo> {
                 .or_else(|| open.first().map(|pr| pr.base.clone()))
                 .unwrap_or_else(|| "main".to_string()),
         };
+        let landed_today = landed_events.iter().filter(|e| is_today(e)).count();
+        let today_text = (landed_today > 0).then(|| copy("queue.landedToday").replace("{n}", &landed_today.to_string()));
+        let typical_run = typical.map(|ms| copy("queue.typicalRun").replace("{duration}", &format_check_duration(ms)));
+        let join = |parts: Vec<Option<String>>| parts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
         out.push(CiQueueRepo {
             repository_id: repository_id.to_string(),
             title: repo_name(&input.repos, repository_id),
-            caption: copy("queue.into").replace("{base}", &base),
-            stats: CiQueueStats {
-                in_queue: testing.iter().map(|t| t.members.len()).sum::<usize>() + up_next.len(),
-                landed_today: landed_events.iter().filter(|e| is_today(e)).count(),
-                sent_back_today: events.iter().filter(|e| (e.kind == "failing" || e.kind == "conflict") && is_today(e)).count(),
-                typical_run: typical.map(format_check_duration),
-            },
+            caption: join(vec![Some(copy("queue.into").replace("{base}", &base)), today_text.clone(), typical_run]),
+            phone_caption: join(vec![Some(base.clone()), today_text.clone()]),
+            in_queue: testing.iter().map(|t| t.members.len()).sum::<usize>() + up_next.len(),
+            quiet: testing.is_empty() && up_next.is_empty() && not_ready.is_empty() && sent_back.is_empty(),
+            quiet_caption: join(vec![Some(copy("queue.quiet").to_string()), today_text]),
             testing,
             up_next,
             waiting: not_ready,
@@ -1443,38 +1539,29 @@ pub fn ci_runner_rows(input: &CiPageInput) -> Vec<CiRunnerRow> {
     rows
 }
 
-/// `ciTabCounts` (after each label, muted; 0 = none): the merge queue's PRs
-/// (testing + up next), the Open pull requests, the release runs in
-/// progress, the runners.
+/// `ciTabCounts` (#EXP-2247; after each label, muted; 0 = none): the Needs
+/// you rows, the merge queue's PRs (testing + up next), the runners.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct CiTabCounts {
+    pub overview: usize,
     pub train: usize,
-    pub prs: usize,
-    pub releases: usize,
     pub runners: usize,
 }
 
 impl CiTabCounts {
     pub fn of(self, tab: CiTab) -> usize {
         match tab {
+            CiTab::Overview => self.overview,
             CiTab::Train => self.train,
-            CiTab::Prs => self.prs,
-            CiTab::Releases => self.releases,
             CiTab::Runners => self.runners,
         }
     }
 }
 
 pub fn ci_tab_counts(input: &CiPageInput) -> CiTabCounts {
-    let all = CiRunFilter::default();
     CiTabCounts {
-        train: ci_queue(input).iter().map(|repo| repo.stats.in_queue).sum(),
-        prs: ci_pr_groups(input, &all).iter().find(|group| group.id == "open").map(|group| group.count).unwrap_or(0),
-        releases: ci_run_groups(input, &all, Some(&[CiRunKind::Release]))
-            .iter()
-            .find(|group| group.id == "in-progress")
-            .and_then(|group| group.count)
-            .unwrap_or(0),
+        overview: ci_needs_you(input).len(),
+        train: ci_queue(input).iter().map(|repo| repo.in_queue).sum(),
         runners: input.runners.len(),
     }
 }
@@ -1599,27 +1686,37 @@ mod tests {
         let cases = fixture()["runGroupsCases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
-            assert_eq!(json!(ci_run_groups(&input, &filter_of(case), None)), case["expected"], "{}", case["name"]);
+            let kinds: Option<Vec<CiRunKind>> = serde_json::from_value(case["kinds"].clone()).unwrap();
+            assert_eq!(json!(ci_run_groups(&input, &filter_of(case), kinds.as_deref())), case["expected"], "{}", case["name"]);
         }
     }
 
     #[test]
-    fn release_groups_match_the_fixture() {
-        let input = scenario();
-        let cases = fixture()["releaseGroupsCases"].as_array().unwrap();
+    fn needs_you_matches_the_fixture() {
+        let cases = fixture()["needsCases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
-            assert_eq!(json!(ci_run_groups(&input, &filter_of(case), Some(&[CiRunKind::Release]))), case["expected"], "{}", case["name"]);
+            let input: CiPageInput = serde_json::from_value(case["input"].clone()).unwrap();
+            assert_eq!(json!(ci_needs_you(&input)), case["expected"], "{}", case["name"]);
         }
     }
 
     #[test]
-    fn pr_groups_match_the_fixture() {
+    fn running_now_matches_the_fixture() {
         let input = scenario();
-        let cases = fixture()["prGroupsCases"].as_array().unwrap();
+        let cases = fixture()["runningCases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
-            assert_eq!(json!(ci_pr_groups(&input, &filter_of(case))), case["expected"], "{}", case["name"]);
+            assert_eq!(json!(ci_running_now(&input, case["repositoryId"].as_str())), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn kind_filters_match_the_copy() {
+        let ids: Vec<&str> = CI_KIND_FILTERS.iter().map(|kind| kind_filter_id(*kind)).collect();
+        assert_eq!(ids, ["all", "pull_request", "train", "release", "branch"]);
+        for kind in CI_KIND_FILTERS {
+            assert!(!kind_filter_label(kind).is_empty());
         }
     }
 

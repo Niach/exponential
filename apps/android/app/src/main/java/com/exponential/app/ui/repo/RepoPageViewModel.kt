@@ -148,7 +148,7 @@ class RepoPageViewModel @Inject constructor(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     }
 
-    /** #EXP-2214: the Runs tab's own switch (Merge queue first). */
+    /** #EXP-2247: the Runs tab's own switch (Overview first). */
     private val _runsTab = MutableStateFlow(com.exponential.app.domain.CiPageView.REPO_TABS.first())
     val runsTab: StateFlow<String> = _runsTab
 

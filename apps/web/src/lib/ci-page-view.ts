@@ -1,30 +1,35 @@
 import type { NestedNode } from "@exponential_app/eui"
 import {
+  CI_KIND_FILTERS,
   CI_PAGE_COPY,
   CI_PAGE_TEST_IDS,
-  ciPrGroups,
+  ciNeedsYou,
   ciQueue,
   ciRepoOptions,
   ciRunGroups,
+  ciRunningNow,
   ciRunnerChip,
   ciRunnerRows,
+  type CiKindFilter,
+  type CiLiveRow,
+  type CiNeedsRow,
   type CiPageInput,
+  type CiQueueAction,
   type CiQueueNow,
   type CiQueueRepo,
   type CiQueueRow,
   type CiRunFilter,
-  type CiRunKind,
   type CiRunListRow,
-  type CiSubjectGroup,
-  type CiSubjectRow,
   type CiTab,
 } from "@exp/domain-contract/ci-page"
 
 // #EXP-2172 (fixtures/ci-page.json, pinned by fixtures/ci-page-view.json):
 // THE CI page as ONE genUI tree, painted by `<ExponentialSurface>` here and
 // by the desktop, iOS and Android renderers from the same builder (each
-// mirrors this file node for node). #EXP-2214: four tabs, one meaning each:
-// Merge queue, Pull requests, Releases, Runners. Every rule comes from
+// mirrors this file node for node). #EXP-2247: three tabs: OVERVIEW (Needs
+// you, Running now, one filter bar, the finished runs by day), MERGE QUEUE
+// (a Section per busy repository, the quiet ones folded), RUNNERS. Every
+// rule comes from
 // `@exp/domain-contract/ci-page`; this file only lays the page out. The
 // platform adds its own page chrome (title, back) and the tab switcher.
 
@@ -33,6 +38,9 @@ import {
  *  `value`. */
 export const CI_PAGE_EVENTS = {
   tab: `ci-tab`,
+  /** #EXP-2247: the Kind picker (`value` = all | pull_request | train |
+   *  release | branch). */
+  kind: `ci-filter-kind`,
   status: `ci-filter-status`,
   repository: `ci-filter-repo`,
   source: `ci-filter-source`,
@@ -50,16 +58,9 @@ export const CI_PAGE_EVENTS = {
 export interface CiPageState {
   tab: CiTab
   filter: CiRunFilter
+  /** #EXP-2247: the overview's Kind picker. */
+  kind: CiKindFilter
   phone: boolean
-}
-
-type Tone = `neutral` | `info` | `success` | `danger` | `warning`
-const DOT: Record<Tone, string> = {
-  neutral: `$color.mutedForeground`,
-  info: `$color.info`,
-  success: `$color.success`,
-  danger: `$color.destructive`,
-  warning: `$color.warning`,
 }
 
 const vstack = (id: string, children: NestedNode[], gap = `md`): NestedNode => ({
@@ -77,8 +78,9 @@ const hstack = (id: string, children: NestedNode[]): NestedNode => ({
 const relative = (value: string) => ({ "@call": `formatRelativeTime`, args: { value } })
 
 /** The filter bar (#EXP-2169 "one look"): ONE Toolbar of `Select{button}`
- *  pickers, status and repository (#EXP-2214: the source picker is gone);
- *  wide adds the runner Chip at its end. */
+ *  pickers. #EXP-2247: Kind (copy.kindFilters), status (Any status, Failed,
+ *  Mine: the live runs are Running now) and, wide, repository; wide adds the
+ *  runner Chip at its end. */
 function filters(input: CiPageInput, state: CiPageState): NestedNode {
   const copy = CI_PAGE_COPY
   const picker = (id: string, label: string, value: string, options: Array<{ label: string; value: string }>, event: string): NestedNode => ({
@@ -87,11 +89,18 @@ function filters(input: CiPageInput, state: CiPageState): NestedNode {
     props: { name: id, label, triggerVariant: `button`, value, options },
     on: { change: { event: { name: event } } },
   })
+  const kind = picker(
+    CI_PAGE_TEST_IDS.kindFilter,
+    copy.filterLabels.kind,
+    state.kind,
+    CI_KIND_FILTERS.map((value) => ({ label: copy.kindFilters[value], value })),
+    CI_PAGE_EVENTS.kind
+  )
   const status = picker(
     CI_PAGE_TEST_IDS.statusFilter,
     copy.filterLabels.status,
     state.filter.status,
-    ([`all`, `running`, `failed`, `mine`] as const).map((value) => ({ label: copy.filters[value], value })),
+    ([`all`, `failed`, `mine`] as const).map((value) => ({ label: copy.filters[value], value })),
     CI_PAGE_EVENTS.status
   )
   const repository = picker(CI_PAGE_TEST_IDS.repoFilter, copy.filterLabels.repository, state.filter.repositoryId ?? `all`, ciRepoOptions(input), CI_PAGE_EVENTS.repository)
@@ -107,7 +116,7 @@ function filters(input: CiPageInput, state: CiPageState): NestedNode {
   return {
     id: CI_PAGE_TEST_IDS.filters,
     component: `Toolbar`,
-    children: [status, repository],
+    children: state.phone ? [kind, status] : [kind, status, repository],
     ...(runners ? { slots: { trailing: runners } } : {}),
   }
 }
@@ -115,183 +124,190 @@ function filters(input: CiPageInput, state: CiPageState): NestedNode {
 const openRun = (run: string) => ({ press: { event: { name: CI_PAGE_EVENTS.openRun, context: { run } } } })
 const openPr = (pr: string) => ({ press: { event: { name: CI_PAGE_EVENTS.openPr, context: { pr } } } })
 
-/** One run's row. Wide: title, subtitle, trailing duration · age, the
- *  source mark (tooltip) and the author; phones: meta = duration | queued. */
+const glyph = (id: string, name: string, tone: string): NestedNode => ({ id, component: `Icon`, props: { name, tone, size: `sm` } })
+
+/** #EXP-2247: one finished run's row: title, `#n · repo · kind · workflow`
+ *  and, wide, `duration · age` trailing; phones fold the duration into the
+ *  subtitle and draw no trailing text. */
 function runRow(row: CiRunListRow, phone: boolean): NestedNode {
   const id = `${CI_PAGE_TEST_IDS.runRow}.${row.id}`
-  const leading: NestedNode = { id: `${id}.glyph`, component: `Icon`, props: { name: row.glyph, tone: row.tone, size: `sm` } }
-  if (phone) {
-    return { id, component: `Row`, props: { title: row.title, subtitle: row.phoneSubtitle, meta: row.phoneMeta, pressable: true }, slots: { leading }, on: openRun(row.id) }
-  }
+  const leading = glyph(`${id}.glyph`, row.glyph, row.tone)
+  if (phone) return { id, component: `Row`, props: { title: row.title, subtitle: row.phoneSubtitle, pressable: true }, slots: { leading }, on: openRun(row.id) }
   const age = relative(row.at)
   const meta = row.duration
     ? { "@call": `fill`, args: { template: `{duration} · {age}`, params: { duration: row.duration, age } } }
     : { "@call": `fill`, args: { template: `{queued} · {age}`, params: { queued: CI_PAGE_COPY.waitingForRunner, age } } }
-  const trailing: NestedNode[] = [
-    { id: `${id}.meta`, component: `Text`, props: { text: meta, variant: `muted` } },
-    {
-      id: `${id}.source`,
-      component: `Tooltip`,
-      props: { content: row.sourceLabel },
-      children: [{ id: `${id}.source.icon`, component: `Icon`, props: { name: row.sourceIcon, size: `sm`, tone: `neutral`, label: row.sourceLabel } }],
-    },
-  ]
-  if (row.author) {
-    trailing.push({
-      id: `${id}.author`,
-      component: `Avatar`,
-      props: { name: row.author.name, ...(row.author.image ? { src: row.author.image } : {}), seed: row.author.id, size: `sm` },
-    })
-  }
   return {
     id,
     component: `Row`,
     props: { title: row.title, subtitle: row.subtitle, pressable: true },
-    slots: { leading, trailing: hstack(`${id}.trailing`, trailing) },
+    slots: { leading, trailing: { id: `${id}.meta`, component: `Text`, props: { text: meta, variant: `muted` } } },
     on: openRun(row.id),
   }
 }
 
-/** Runs as day Sections (In progress first), or the EmptyState. */
-function runSections(id: string, input: CiPageInput, filter: CiRunFilter, kinds: readonly CiRunKind[], phone: boolean, empty: string): NestedNode {
-  const groups = ciRunGroups(input, filter, kinds)
+/** The finished runs as day Sections, or the EmptyState. */
+function runSections(id: string, input: CiPageInput, filter: CiRunFilter, kind: CiKindFilter, phone: boolean, empty: string): NestedNode {
+  const groups = ciRunGroups(input, filter, kind === `all` ? null : [kind])
   if (groups.length === 0) return { id, component: `EmptyState`, props: { icon: `nav-ci`, title: empty, size: `list` } }
   return vstack(
     id,
     groups.map((group) => ({
       id: `${id}.${group.id}`,
       component: `Section`,
-      props: { title: group.title, ...(group.count !== null ? { count: group.count } : {}) },
+      props: { title: group.title, count: group.rows.length },
       children: group.rows.map((row) => runRow(row, phone)),
     }))
   )
 }
 
-const filtered = (filter: CiRunFilter) => filter.status !== `all` || filter.repositoryId !== null
+const filtered = (state: CiPageState) => state.filter.status !== `all` || state.filter.repositoryId !== null || state.kind !== `all`
 
-// ── Pull requests ─────────────────────────────────────────────────────────
+/** A row's action button: Open log (our job, else the forge's page) or
+ *  Resume; phones draw Open log as its icon alone. */
+function actionButton(id: string, action: CiQueueAction, ctx: { runId: string | null; jobId: string | null; url: string | null; pullRequestId: string | null }, phone: boolean): NestedNode | null {
+  const copy = CI_PAGE_COPY.queue
+  if (action === `open-log`) {
+    const press = ctx.jobId
+      ? { event: { name: CI_PAGE_EVENTS.openJob, context: { run: ctx.runId, job: ctx.jobId } } }
+      : { event: { name: CI_PAGE_EVENTS.openUrl, context: { url: ctx.url } } }
+    return {
+      id: `${id}.log`,
+      component: `Button`,
+      props: phone ? { label: copy.openLog, icon: `file-text`, variant: `outline`, size: `icon-xs` } : { label: copy.openLog, icon: `file-text`, variant: `outline`, size: `sm` },
+      on: { press },
+    }
+  }
+  if (action === `resume`) {
+    return {
+      id: `${id}.resume`,
+      component: `Button`,
+      props: { label: copy.resume, variant: `outline`, size: `sm` },
+      on: { press: { event: { name: CI_PAGE_EVENTS.resume, context: { pr: ctx.pullRequestId } } } },
+    }
+  }
+  return null
+}
 
-/** One PR (or branch): its rolled-up status, the deciding run's line and,
- *  wide, the merge queue pill; a press opens that run, and its runs fold
- *  under it as compact rows (#EXP-2216: a foldable Row keeps its leading and
- *  trailing slots). */
-function subjectRow(row: CiSubjectRow, phone: boolean): NestedNode {
-  const id = `${CI_PAGE_TEST_IDS.prRow}.${row.id}`
-  const trailing: NestedNode | null = phone
-    ? null
-    : hstack(`${id}.trailing`, [
-        { id: `${id}.meta`, component: `Text`, props: { text: row.meta, variant: `muted` } },
-        ...(row.pill ? [{ id: `${id}.pill`, component: `Chip`, props: { label: row.pill.text, dot: DOT[row.pill.tone] } }] : []),
-      ])
+// ── Overview ──────────────────────────────────────────────────────────────
+
+/** A Needs you row: glyph, title, `#n · repo · what`, its one action; a
+ *  press opens the run, else the PR. */
+function needsRow(row: CiNeedsRow, phone: boolean): NestedNode {
+  const id = `${CI_PAGE_TEST_IDS.needsRow}.${row.id}`
+  const action = actionButton(id, row.action, row, phone)
   return {
     id,
     component: `Row`,
-    props: {
-      ...(row.identifier ? { identifier: row.identifier } : {}),
-      title: row.title,
-      subtitle: phone ? row.phoneSubtitle : row.subtitle,
-      ...(phone ? { meta: row.meta } : {}),
-      pressable: true,
-      open: false,
-    },
-    slots: {
-      leading: { id: `${id}.glyph`, component: `Icon`, props: { name: row.glyph, tone: row.tone, size: `sm` } },
-      ...(trailing ? { trailing } : {}),
-    },
-    children: row.runs.map((run) => ({
-      id: `${id}.run.${run.id}`,
-      component: `Row`,
-      props: { title: run.workflow, meta: run.phoneMeta, density: `compact`, pressable: true },
-      slots: { leading: { id: `${id}.run.${run.id}.glyph`, component: `Icon`, props: { name: run.glyph, tone: run.tone, size: `sm` } } },
-      on: openRun(run.id),
-    })),
-    on: openRun(row.runId),
+    props: { title: row.title, subtitle: phone ? row.phoneSubtitle : row.subtitle, pressable: true },
+    slots: { leading: glyph(`${id}.glyph`, row.glyph, row.tone), ...(action ? { trailing: action } : {}) },
+    on: row.runId ? openRun(row.runId) : openPr(row.pullRequestId ?? ``),
   }
 }
 
-function subjectSections(id: string, groups: CiSubjectGroup[], phone: boolean, empty: string): NestedNode {
-  if (groups.length === 0) return { id, component: `EmptyState`, props: { icon: `git-pull-request`, title: empty, size: `list` } }
-  return vstack(
+/** A Running now row: a merge queue batch (wide: its progress Ring and the
+ *  ETA) or a live run (wide: its duration). */
+function liveRow(row: CiLiveRow, phone: boolean): NestedNode {
+  const id = `${CI_PAGE_TEST_IDS.liveRow}.${row.id}`
+  const ring: NestedNode | null = row.progress === null ? null : { id: `${id}.ring`, component: `Ring`, props: { value: row.progress / 100, size: `sm`, tone: `info` } }
+  const text: NestedNode = { id: `${id}.meta`, component: `Text`, props: { text: row.meta, variant: `muted` } }
+  const trailing: NestedNode | null = phone ? ring : ring ? hstack(`${id}.trailing`, [ring, text]) : text
+  return {
     id,
-    groups.map((group) => ({
-      id: `${id}.${group.id}`,
+    component: `Row`,
+    props: { title: row.title, subtitle: phone ? row.phoneSubtitle : row.subtitle, pressable: true },
+    slots: { leading: glyph(`${id}.glyph`, row.glyph, row.tone), ...(trailing ? { trailing } : {}) },
+    ...(row.runId ? { on: openRun(row.runId) } : {}),
+  }
+}
+
+/** Needs you (danger tint) and Running now, each only when it has rows. */
+function nowSections(input: CiPageInput, repositoryId: string | null, phone: boolean): NestedNode[] {
+  const needs = ciNeedsYou(input).filter((row) => repositoryId === null || needsRepo(input, row) === repositoryId)
+  const live = ciRunningNow(input, repositoryId)
+  const out: NestedNode[] = []
+  if (needs.length > 0) {
+    out.push({
+      id: CI_PAGE_TEST_IDS.needs,
       component: `Section`,
-      props: { title: group.title, count: group.count, ...(group.open ? {} : { collapsible: true, open: false }) },
-      children: group.rows.map((row) => subjectRow(row, phone)),
-    }))
+      props: { title: CI_PAGE_COPY.needsYou, count: needs.length, tint: `danger` },
+      children: needs.map((row) => needsRow(row, phone)),
+    })
+  }
+  if (live.length > 0) {
+    out.push({
+      id: CI_PAGE_TEST_IDS.running,
+      component: `Section`,
+      props: { title: CI_PAGE_COPY.runningNow, count: live.length },
+      children: live.map((row) => liveRow(row, phone)),
+    })
+  }
+  return out
+}
+
+/** The repository a Needs you row belongs to (its PR's, else its run's). */
+function needsRepo(input: CiPageInput, row: CiNeedsRow): string | null {
+  if (row.pullRequestId) return input.pullRequests.find((pr) => pr.id === row.pullRequestId)?.repositoryId ?? null
+  return input.runs.find((run) => run.id === row.runId)?.repositoryId ?? null
+}
+
+/** THE OVERVIEW: Needs you, Running now, the filter bar, the finished runs
+ *  by day (the filters apply to these only). */
+function overviewPanel(input: CiPageInput, state: CiPageState): NestedNode {
+  const copy = CI_PAGE_COPY
+  return vstack(
+    CI_PAGE_TEST_IDS.overview,
+    [
+      ...nowSections(input, null, state.phone),
+      filters(input, state),
+      runSections(CI_PAGE_TEST_IDS.runs, input, state.filter, state.kind, state.phone, filtered(state) ? copy.empty.filtered : copy.empty.runs),
+    ],
+    `lg`
   )
 }
 
 // ── Merge queue ───────────────────────────────────────────────────────────
 
-function nowCard(now: CiQueueNow, id: string): NestedNode {
+/** #EXP-2247: the batch testing now, ONE foldable Row (no Card): glyph,
+ *  title, `base @ sha …` (phones: the ETA, else the elapsed time), wide
+ *  trailing the progress Ring, the ETA (else elapsed) and Open run; its PRs
+ *  fold under it (compact rows, a press opens the PR). */
+function nowRow(now: CiQueueNow, id: string, phone: boolean): NestedNode {
   const copy = CI_PAGE_COPY.queue
-  const children: NestedNode[] = [
-    now.progress === null
-      ? { id: `${id}.elapsed`, component: `Text`, props: { text: now.elapsed, variant: `muted` } }
-      : { id: `${id}.progress`, component: `Progress`, props: { value: now.progress, max: 100, label: now.elapsed, valueText: now.eta, tone: `info` } },
-    {
-      id: `${id}.members`,
-      component: `Section`,
-      props: { title: copy.batch, count: now.members.length },
-      children: now.members.map((m) => ({
-        id: `${id}.member.${m.pullRequestId}`,
-        component: `Row`,
-        props: { identifier: m.identifier, title: m.title, pressable: true },
-        ...(m.author
-          ? {
-              slots: {
-                trailing: {
-                  id: `${id}.member.${m.pullRequestId}.author`,
-                  component: `Avatar`,
-                  props: { name: m.author.name, ...(m.author.image ? { src: m.author.image } : {}), seed: m.author.id, size: `sm` },
-                },
-              },
-            }
-          : {}),
-        on: openPr(m.pullRequestId),
-      })),
-    },
-  ]
-  if (now.runId) {
-    children.push(
-      hstack(`${id}.actions`, [
-        {
-          id: `${id}.open`,
-          component: `Button`,
-          props: { label: copy.openRun, icon: `external-link`, variant: `outline`, size: `sm` },
-          on: openRun(now.runId),
-        },
-      ])
-    )
+  const tones = { glyph: now.status === `failed` ? `ci-failed` : now.status === `queued` ? `ci-queued` : `ci-running`, tone: now.status === `failed` ? `danger` : now.status === `queued` ? `neutral` : `info` }
+  const ring: NestedNode | null = now.progress === null ? null : { id: `${id}.ring`, component: `Ring`, props: { value: now.progress / 100, size: `sm`, tone: `info` } }
+  const trailing: NestedNode[] = []
+  if (ring) trailing.push(ring)
+  if (!phone) {
+    trailing.push({ id: `${id}.meta`, component: `Text`, props: { text: now.eta ?? now.elapsed, variant: `muted` } })
+    if (now.runId) {
+      trailing.push({ id: `${id}.open`, component: `Button`, props: { label: copy.openRun, icon: `external-link`, variant: `ghost`, size: `sm` }, on: openRun(now.runId) })
+    }
   }
-  return { id, component: `Card`, props: { title: copy.testing, description: now.subtitle }, children: [vstack(`${id}.body`, children)] }
+  return {
+    id,
+    component: `Row`,
+    props: { title: now.title, subtitle: phone ? (now.eta ?? now.elapsed) : now.subtitle, pressable: true, open: false },
+    slots: {
+      leading: glyph(`${id}.glyph`, tones.glyph, tones.tone),
+      ...(trailing.length > 0 ? { trailing: trailing.length === 1 ? trailing[0]! : hstack(`${id}.trailing`, trailing) } : {}),
+    },
+    children: now.members.map((m) => ({
+      id: `${id}.member.${m.pullRequestId}`,
+      component: `Row`,
+      props: { title: m.title, subtitle: m.identifier, density: `compact`, pressable: true },
+      on: openPr(m.pullRequestId),
+    })),
+    ...(now.runId ? { on: openRun(now.runId) } : {}),
+  }
 }
 
 function queueRow(row: CiQueueRow, id: string, phone: boolean): NestedNode {
   const copy = CI_PAGE_COPY.queue
   const trailing: NestedNode[] = []
   if (row.at && !phone) trailing.push({ id: `${id}.at`, component: `Text`, props: { text: relative(row.at), variant: `muted` } })
-  if (row.badge) trailing.push({ id: `${id}.badge`, component: `Chip`, props: { label: row.badge.text, dot: DOT[row.badge.tone] } })
-  if (row.action === `open-log`) {
-    const press = row.jobId
-      ? { event: { name: CI_PAGE_EVENTS.openJob, context: { run: row.runId, job: row.jobId } } }
-      : { event: { name: CI_PAGE_EVENTS.openUrl, context: { url: row.url } } }
-    trailing.push({
-      id: `${id}.log`,
-      component: `Button`,
-      props: { label: copy.openLog, icon: `file-text`, variant: `outline`, size: `sm` },
-      on: { press },
-    })
-  }
-  if (row.action === `resume`) {
-    trailing.push({
-      id: `${id}.resume`,
-      component: `Button`,
-      props: { label: copy.resume, variant: `outline`, size: `sm` },
-      on: { press: { event: { name: CI_PAGE_EVENTS.resume, context: { pr: row.pullRequestId } } } },
-    })
-  }
+  const action = actionButton(id, row.action, row, phone)
+  if (action) trailing.push(action)
   if (row.menu) {
     trailing.push({
       id: `${id}.menu`,
@@ -310,77 +326,78 @@ function queueRow(row: CiQueueRow, id: string, phone: boolean): NestedNode {
   return {
     id,
     component: `Row`,
-    props: {
-      identifier: row.identifier,
-      title: row.title,
-      ...(row.subtitle ? { subtitle: row.subtitle } : {}),
-      ...(row.at && phone && !row.action ? { meta: relative(row.at) } : {}),
-      pressable: true,
-    },
+    props: { title: row.title, subtitle: row.subtitle, pressable: true },
     slots: {
-      leading: { id: `${id}.glyph`, component: `Icon`, props: { name: row.glyph, tone: row.tone, size: `sm` } },
+      leading: glyph(`${id}.glyph`, row.glyph, row.tone),
       ...(trailing.length > 0 ? { trailing: trailing.length === 1 ? trailing[0]! : hstack(`${id}.trailing`, trailing) } : {}),
     },
     on: openPr(row.pullRequestId),
   }
 }
 
-function queueSection(id: string, title: string, rows: CiQueueRow[], phone: boolean, fold = false): NestedNode | null {
+function queueSection(id: string, title: string, rows: CiQueueRow[], phone: boolean, fold: `no` | `open` | `closed` = `no`): NestedNode | null {
   if (rows.length === 0) return null
   return {
     id,
     component: `Section`,
-    props: { title, count: rows.length, ...(fold ? { collapsible: true, open: rows.length <= 5 } : {}) },
+    props: { title, count: rows.length, ...(fold === `no` ? {} : { collapsible: true, open: fold === `open` && rows.length <= 5 }) },
     children: rows.map((row) => queueRow(row, `${CI_PAGE_TEST_IDS.queueRow}.${row.id}`, phone)),
   }
 }
 
+/** One busy repository: its Section (title = the repository, caption `into
+ *  main · n landed today · typical run …`, phones `main · n landed today`)
+ *  over the batch testing now and Up next; then Not ready yet (folded past
+ *  5), Sent back and Landed (folded). The repo page draws no repository
+ *  Section title. */
 function queueRepo(repo: CiQueueRepo, phone: boolean, header: boolean): NestedNode {
   const copy = CI_PAGE_COPY.queue
   const id = `${CI_PAGE_TEST_IDS.queueRepo}.${repo.repositoryId}`
+  const head: NestedNode[] = [
+    ...repo.testing.map((now) => nowRow(now, `${CI_PAGE_TEST_IDS.queueNow}.${now.trainId}`, phone)),
+    ...repo.upNext.map((row) => queueRow(row, `${CI_PAGE_TEST_IDS.queueRow}.${row.id}`, phone)),
+  ]
+  const caption = phone ? repo.phoneCaption : repo.caption
   const children: NestedNode[] = []
-  if (header) {
-    children.push(
-      hstack(`${id}.head`, [
-        { id: `${id}.title`, component: `Heading`, props: { text: repo.title, level: `h3` } },
-        { id: `${id}.caption`, component: `Text`, props: { text: repo.caption, variant: `muted` } },
-      ])
-    )
-  }
-  if (!phone) {
-    const stat = (key: keyof typeof copy.stats, value: string) => ({ id: `${id}.stat.${key}`, component: `StatTile`, props: { label: copy.stats[key], value } })
+  if (header || head.length > 0) {
     children.push({
-      id: `${CI_PAGE_TEST_IDS.queueStats}.${repo.repositoryId}`,
-      component: `Grid`,
-      props: { columns: { base: 2, md: 4 }, gap: `sm` },
-      children: [
-        stat(`inQueue`, String(repo.stats.inQueue)),
-        stat(`landedToday`, String(repo.stats.landedToday)),
-        stat(`sentBackToday`, String(repo.stats.sentBackToday)),
-        stat(`typicalRun`, repo.stats.typicalRun ?? `—`),
-      ],
+      id: `${id}.head`,
+      component: `Section`,
+      props: { title: header ? repo.title : copy.upNext, caption },
+      children: head,
     })
   }
-  for (const now of repo.testing) children.push(nowCard(now, `${CI_PAGE_TEST_IDS.queueNow}.${now.trainId}`))
-  const upNext = queueSection(`${id}.next`, copy.upNext, repo.upNext, phone)
-  const waiting = queueSection(`${id}.waiting`, copy.notReady, repo.waiting, phone, true)
-  const sentBack = queueSection(`${id}.sent`, copy.sentBack, repo.sentBack, phone)
-  const landed = queueSection(`${id}.landed`, copy.landed, repo.landed, phone)
   const present = (nodes: Array<NestedNode | null>) => nodes.filter((n): n is NestedNode => n !== null)
-  if (phone) children.push(...present([upNext, sentBack, waiting, landed]))
-  else {
-    const left = present([upNext, waiting])
-    const right = present([sentBack, landed])
-    if (left.length > 0 && right.length > 0) {
-      children.push({
-        id: `${id}.columns`,
-        component: `Grid`,
-        props: { columns: { base: 1, lg: 2 }, gap: `lg` },
-        children: [vstack(`${id}.left`, left, `lg`), vstack(`${id}.right`, right, `lg`)],
-      })
-    } else children.push(...left, ...right)
+  children.push(
+    ...present([
+      queueSection(`${id}.waiting`, copy.notReady, repo.waiting, phone, `open`),
+      queueSection(`${id}.sent`, copy.sentBack, repo.sentBack, phone),
+      queueSection(`${id}.landed`, copy.landed, repo.landed, phone, `closed`),
+    ])
+  )
+  return vstack(id, children, `md`)
+}
+
+/** The quiet repositories (nothing testing, up next, not ready or sent
+ *  back): ONE Section, a foldable Row each (`Nothing queued · n landed
+ *  today`), its Landed rows under it. */
+function quietSection(repos: CiQueueRepo[], phone: boolean): NestedNode | null {
+  if (repos.length === 0) return null
+  const copy = CI_PAGE_COPY.queue
+  return {
+    id: CI_PAGE_TEST_IDS.queueQuiet,
+    component: `Section`,
+    props: { title: copy.quietTitle, count: repos.length },
+    children: repos.map((repo) => {
+      const id = `${CI_PAGE_TEST_IDS.queueQuiet}.${repo.repositoryId}`
+      return {
+        id,
+        component: `Row`,
+        props: { title: repo.title, subtitle: repo.quietCaption, ...(repo.landed.length > 0 ? { open: false } : {}) },
+        ...(repo.landed.length > 0 ? { children: repo.landed.map((row) => queueRow(row, `${id}.${row.id}`, phone)) } : {}),
+      } satisfies NestedNode
+    }),
   }
-  return vstack(id, children, `lg`)
 }
 
 function queuePanel(input: CiPageInput, phone: boolean, repositoryId: string | null): NestedNode {
@@ -388,9 +405,14 @@ function queuePanel(input: CiPageInput, phone: boolean, repositoryId: string | n
   if (repos.length === 0) {
     return { id: CI_PAGE_TEST_IDS.queue, component: `EmptyState`, props: { icon: `pr-batch`, title: CI_PAGE_COPY.empty.train, size: `list` } }
   }
+  if (repositoryId !== null) return vstack(CI_PAGE_TEST_IDS.queue, repos.map((repo) => queueRepo(repo, phone, false)), `xl`)
+  const quiet = quietSection(
+    repos.filter((repo) => repo.quiet),
+    phone
+  )
   return vstack(
     CI_PAGE_TEST_IDS.queue,
-    repos.map((repo) => queueRepo(repo, phone, repositoryId === null)),
+    [...repos.filter((repo) => !repo.quiet).map((repo) => queueRepo(repo, phone, true)), ...(quiet ? [quiet] : [])],
     `xl`
   )
 }
@@ -433,33 +455,24 @@ function runnersPanel(input: CiPageInput): NestedNode {
  *  look"; labels copy.tabs, phones copy.phoneTabs; counts from
  *  `ciTabCounts`), drawn by the host above this tree. */
 export function ciPageTree(input: CiPageInput, state: CiPageState): NestedNode {
-  const copy = CI_PAGE_COPY
   switch (state.tab) {
+    case `overview`:
+      return overviewPanel(input, state)
     case `train`:
       return queuePanel(input, state.phone, null)
-    case `prs`:
-      return vstack(`${CI_PAGE_TEST_IDS.page}.prs`, [
-        filters(input, state),
-        subjectSections(CI_PAGE_TEST_IDS.prs, ciPrGroups(input, state.filter), state.phone, filtered(state.filter) ? copy.empty.filtered : copy.empty.prs),
-      ])
-    case `releases`:
-      return vstack(`${CI_PAGE_TEST_IDS.page}.releases`, [
-        filters(input, state),
-        runSections(CI_PAGE_TEST_IDS.releases, input, state.filter, [`release`], state.phone, filtered(state.filter) ? copy.empty.filtered : copy.empty.releases),
-      ])
     default:
       return runnersPanel(input)
   }
 }
 
-/** The repo page's Runs tab's own switch (#EXP-2214): the CI page's first
- *  three tabs, one repository. */
+/** The repo page's Runs tab's own switch (#EXP-2247): Overview · Merge
+ *  queue. */
 export type CiRepoTab = Exclude<CiTab, `runners`>
 
-/** THE REPO PAGE'S RUNS TAB (#EXP-2214): a `Segmented` of Merge queue ·
- *  Pull requests · Releases (copy.tabs, phones copy.phoneTabs; `ci-tab`
- *  carries the value), then that panel for ONE repository: no repository
- *  header, no filter bar. */
+/** THE REPO PAGE'S RUNS TAB (#EXP-2247): a `Segmented` of Overview · Merge
+ *  queue (copy.tabs, phones copy.phoneTabs; `ci-tab` carries the value),
+ *  then that panel for ONE repository: its Needs you, Running now and
+ *  finished runs (no filter bar), or its merge queue (no repository title). */
 export function ciRepoRunsTree(input: CiPageInput, repositoryId: string, tab: CiRepoTab, phone: boolean): NestedNode {
   const copy = CI_PAGE_COPY
   const labels = phone ? copy.phoneTabs : copy.tabs
@@ -467,14 +480,12 @@ export function ciRepoRunsTree(input: CiPageInput, repositoryId: string, tab: Ci
   const panel =
     tab === `train`
       ? queuePanel(input, phone, repositoryId)
-      : tab === `prs`
-        ? subjectSections(CI_PAGE_TEST_IDS.prs, ciPrGroups(input, filter), phone, copy.empty.prs)
-        : runSections(CI_PAGE_TEST_IDS.releases, input, filter, [`release`], phone, copy.empty.releases)
+      : vstack(CI_PAGE_TEST_IDS.overview, [...nowSections(input, repositoryId, phone), runSections(`${CI_PAGE_TEST_IDS.runs}.history`, input, filter, `all`, phone, copy.empty.runs)], `lg`)
   return vstack(CI_PAGE_TEST_IDS.runs, [
     {
       id: CI_PAGE_TEST_IDS.tabs,
       component: `Segmented`,
-      props: { value: tab, size: `sm`, items: ([`train`, `prs`, `releases`] as const).map((value) => ({ label: labels[value], value })) },
+      props: { value: tab, size: `sm`, items: ([`overview`, `train`] as const).map((value) => ({ label: labels[value], value })) },
       on: { change: { event: { name: CI_PAGE_EVENTS.tab } } },
     },
     panel,

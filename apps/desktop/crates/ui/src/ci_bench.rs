@@ -1,4 +1,4 @@
-//! #EXP-2214: the CI page's tabs and a merge queue run page, drawn HEADLESS
+//! #EXP-2214 / #EXP-2247: the CI page's three tabs and a merge queue run page, drawn HEADLESS
 //! with the real text system over their specimens (ci-page.json `scenario`,
 //! ci-run-view.json's merge queue run): the PR's desktop pictures. Run with
 //! `EXP_CI_SHOTS=<dir> cargo test -p ui --release -- --ignored ci_bench --nocapture`.
@@ -60,20 +60,27 @@ fn page(name: &str, tab: CiTab) {
 
 #[test]
 #[ignore]
+fn ci_bench_overview() {
+    page("desktop-ci-overview", CiTab::Overview);
+}
+
+#[test]
+#[ignore]
 fn ci_bench_merge_queue() {
     page("desktop-ci-merge-queue", CiTab::Train);
 }
 
 #[test]
 #[ignore]
-fn ci_bench_pull_requests() {
-    page("desktop-ci-pull-requests", CiTab::Prs);
+fn ci_bench_runners() {
+    page("desktop-ci-runners", CiTab::Runners);
 }
 
+/// #EXP-2247: the repo page's Runs tab (Overview) over its specimen.
 #[test]
 #[ignore]
-fn ci_bench_releases() {
-    page("desktop-ci-releases", CiTab::Releases);
+fn ci_bench_repo_runs() {
+    shoot("desktop-repo-runs", (1180., 1000.), |window, cx| crate::settings::repo_page::RepoPage::specimen("runs", window, cx));
 }
 
 #[test]

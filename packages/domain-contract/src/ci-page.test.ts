@@ -3,12 +3,13 @@ import fixture from "../fixtures/ci-page.json" with { type: "json" }
 import {
   ciBadge,
   ciDayTitle,
-  ciPrGroups,
+  ciNeedsYou,
   ciQueue,
   ciRepoOptions,
   ciRunGroups,
   ciRunContext,
   ciRunKind,
+  ciRunningNow,
   ciRunnerChip,
   ciRunnerRows,
   ciTabCounts,
@@ -17,6 +18,7 @@ import {
   type CiPageInput,
   type CiPageRun,
   type CiRunFilter,
+  type CiRunKind,
 } from "./ci-page"
 
 // #EXP-2172 / #EXP-2214: the TS reference replays fixtures/ci-page.json.
@@ -24,13 +26,13 @@ const scenario = fixture.scenario as unknown as CiPageInput
 
 describe(`ci-page fixture`, () => {
   it.each(fixture.runGroupsCases)(`runGroups: $name`, (c) => {
-    expect(ciRunGroups(scenario, c.filter as CiRunFilter)).toEqual(c.expected as never)
+    expect(ciRunGroups(scenario, c.filter as CiRunFilter, c.kinds as CiRunKind[] | null)).toEqual(c.expected as never)
   })
-  it.each(fixture.releaseGroupsCases)(`releases: $name`, (c) => {
-    expect(ciRunGroups(scenario, c.filter as CiRunFilter, [`release`])).toEqual(c.expected as never)
+  it.each(fixture.runningCases)(`running now: $name`, (c) => {
+    expect(ciRunningNow(scenario, c.repositoryId)).toEqual(c.expected as never)
   })
-  it.each(fixture.prGroupsCases)(`pull requests: $name`, (c) => {
-    expect(ciPrGroups(scenario, c.filter as CiRunFilter)).toEqual(c.expected as never)
+  it.each(fixture.needsCases)(`needs you: $name`, (c) => {
+    expect(ciNeedsYou(c.input as never)).toEqual(c.expected as never)
   })
   it.each(fixture.queueCases)(`merge queue: $name`, (c) => {
     expect(ciQueue({ ...scenario, ...((c.input ?? {}) as Partial<CiPageInput>) })).toEqual(c.expected as never)

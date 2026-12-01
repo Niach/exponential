@@ -1821,7 +1821,7 @@
       "id": "repo-runs",
       "group": "settings",
       "title": "Repository runs",
-      "blurb": "The repo page's Runs tab (#EXP-2214, ci-page-view.json `repositoryId` cases): the CI page's Merge queue, Pull requests and Releases for that repository, switched by a Segmented control; a row opens its run page or pull request.",
+      "blurb": "The repo page's Runs tab (#EXP-2247, ci-page-view.json `repositoryId` cases): the CI page's Overview (Needs you, Running now, the finished runs by day) and Merge queue for that repository, switched by a Segmented control; a row opens its run page or pull request.",
       "order": 32,
       "web": {
         "route": "/t/$teamSlug/repos/engine?tab=runs",
@@ -6683,7 +6683,7 @@
       "id": "ci",
       "group": "reviews",
       "title": "CI",
-      "blurb": "THE CI page (#EXP-2172, ci-page.json; #EXP-2214): one root row after Devices across every team; four tabs in the app's segmented switcher, Merge queue first (what is being tested on which commit and how long it has left, Up next, Not ready yet, Sent back with Open log, Landed), Pull requests (one row per PR, its runs folded under it), Releases (tags, manual, scheduled and default-branch runs) and Runners.",
+      "blurb": "THE CI page (#EXP-2172, ci-page.json; #EXP-2247): one root row after Devices across every team; three tabs in the app's segmented switcher: Overview first (Needs you with Open log or Resume, Running now with the merge queue's ETA, then one filter bar with a Kind picker over the finished runs by day), Merge queue (one Section per busy repository, its caption instead of stat tiles, quiet repositories folded) and Runners.",
       "order": 10,
       "web": {
         "route": "/home?dev=ci",

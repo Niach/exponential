@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-01-ci-overview`,
+    date: `2026-12-01`,
+    title: `A calmer CI page`,
+    summary: `The CI page opens on an overview: what needs you, what is running now, then every finished run by day. The CI badge counts only what needs you.`,
+    body: `- **Overview first**: Needs you lists your open pull requests whose checks failed or that the merge queue sent back or put on hold, plus any release build that failed, each with Open log or Resume. Running now shows the merge queue's batch with its time left and every live run.
+- **One list, one filter bar**: finished runs are grouped by day, with a Kind filter (pull requests, merge queue, releases, branches) in place of the old Pull requests and Releases tabs.
+- **Merge queue**: one caption per repository instead of four number tiles; repositories with nothing queued fold into Quiet.
+- **The CI badge**: it counts only what needs you, and shows nothing otherwise. It no longer counts old branches whose last run failed.`,
+  },
+  {
     id: `2026-11-30-apps-team-default`,
     date: `2026-11-30`,
     title: `Apps start sessions in their own team`,

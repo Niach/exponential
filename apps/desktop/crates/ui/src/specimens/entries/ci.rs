@@ -1,5 +1,5 @@
-//! #EXP-2172: `ci` — THE CI PAGE over ci-page.json `scenario` (#EXP-2214:
-//! the Merge queue tab, `EXP_DEV_CI_TAB` another), the REAL page ([`crate::ci_page::CiPageView`]) with its fixture
+//! #EXP-2172: `ci` — THE CI PAGE over ci-page.json `scenario` (#EXP-2247:
+//! the Overview tab, `EXP_DEV_CI_TAB` another), the REAL page ([`crate::ci_page::CiPageView`]) with its fixture
 //! data, case for case with the web's `?dev=ci` and the phones' `sg_ci`.
 
 use gpui::{div, px, App, Div, ParentElement as _, SharedString, Styled as _, Window};

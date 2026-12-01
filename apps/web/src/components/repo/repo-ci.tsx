@@ -62,7 +62,7 @@ export function RepoRunsTab({ repository, teamSlug }: { repository: { id: string
   const { data: session } = useSession()
   const rows = useCiPageRows(session?.user?.id ?? ``)
   const repos = useCiRepos()
-  const [tab, setTab] = useState<CiRepoTab>(`train`)
+  const [tab, setTab] = useState<CiRepoTab>(`overview`)
   const running = rows.runs.some((run) => run.repositoryId === repositoryId && run.state === `pending`)
   const now = useNow(running ? 1_000 : 60_000)
   const input = useMemo<CiPageInput>(
@@ -77,7 +77,7 @@ export function RepoRunsTab({ repository, teamSlug }: { repository: { id: string
     const runId = context(`run`)
     switch (event.name) {
       case CI_PAGE_EVENTS.tab:
-        if (value === `train` || value === `prs` || value === `releases`) setTab(value)
+        if (value === `overview` || value === `train`) setTab(value)
         return
       case CI_PAGE_EVENTS.openRun:
         if (runId) void navigate({ to: `/t/$teamSlug/ci/$runId`, params: { teamSlug, runId } })
