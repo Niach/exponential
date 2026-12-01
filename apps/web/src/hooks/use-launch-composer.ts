@@ -13,7 +13,7 @@ import type { z } from "zod"
 import type { Board, Issue, SyncedPrompt } from "@/db/schema"
 import { useMcpServers } from "@/hooks/use-mcp-servers"
 import { useTeamBoards, useTeamById, useTeamMemberships } from "@/hooks/use-team-data"
-import type { ComposerTeamsBinding } from "@/components/launch-dialog/composer-plus-menu"
+import type { ComposerTeamsBinding } from "@/components/launch-dialog/team-pick"
 import { useTeamRepos } from "@/hooks/use-team-repos"
 import { usePrompts } from "@/hooks/use-prompts"
 import {
@@ -59,6 +59,8 @@ import type { McpServerList } from "@/lib/mcp-servers"
 import type { SyncedSkill } from "@/db/schema"
 import { useSkills } from "@/hooks/use-skills"
 import type { LaunchSeed } from "@/lib/launch-seed"
+import { useChatScopeDefault } from "@/hooks/use-chat-scope-default"
+import { writeScopeUse } from "@/lib/scope-recents"
 
 // EXP-825: the ONE launcher's state: the Agent page composer (and the same
 // composer in the launch dialog). What a session is ABOUT is a SUBJECT picked
@@ -248,16 +250,17 @@ export interface LaunchComposerHome {
   seedTeam?: { id: string; repositoryId?: string } | null
 }
 
-/** The plain chat's teams (#EXP-2027): the pick kept in team order, at least
- *  one; nothing picked (or nothing left) = the first team. Pure. */
+/** The plain chat's teams (#EXP-2027): the pick kept in team order; nothing
+ *  picked (or nothing left) = the resolver's default team (#EXP-2249), else
+ *  none: never silently the first team. Pure. */
 export function plainChatTeamIds(
   picked: readonly string[] | null,
   teams: readonly { id: string }[],
-  fallback: string
+  resolved: string | null
 ): string[] {
   const kept = teams.filter((team) => picked?.includes(team.id)).map((team) => team.id)
   if (kept.length > 0) return kept
-  return teams.length > 0 ? [teams[0].id] : [fallback]
+  return teams.filter((team) => team.id === resolved).map((team) => team.id)
 }
 
 /** The team a Home send lands in (#EXP-2027): a team agent's own team, the
@@ -425,11 +428,13 @@ export function useLaunchComposer({
   // The PRIMARY team (repos, prompts, skills, MCP servers, device) leads:
   // `?team=`'s preset while it stays picked, else the first in team order.
   const [primaryTeamId, setPrimaryTeamId] = useState<string | null>(null)
+  const chatScope = useChatScopeDefault({ me, teams: homeTeams })
+  const resolvedTeamId = chatScope.resolved?.teamId ?? null
   const plainTeamIds = useMemo(() => {
-    const ids = plainChatTeamIds(plainPicked, homeTeams ?? [], teamId)
+    const ids = plainChatTeamIds(plainPicked, homeTeams ?? [], resolvedTeamId)
     return primaryTeamId && ids.includes(primaryTeamId) ? [primaryTeamId, ...ids.filter((id) => id !== primaryTeamId)] : ids
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plainPicked, homeTeamKey, teamId, primaryTeamId])
+  }, [plainPicked, homeTeamKey, resolvedTeamId, primaryTeamId])
   const homePickTeams = useMemo(
     () => homeTeams?.map((team) => ({ id: team.id, name: team.name, iconUrl: team.iconUrl })) ?? [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -447,8 +452,13 @@ export function useLaunchComposer({
           teams: homePickTeams,
           picked: plainTeamIds,
           owner: { kind: `home` },
-          // Every team checked again (null) = every team, still a list.
+          // #EXP-2249: ONE team, the pill's pick.
           onChange: (next) => setPlainPicked(next ?? homeTeamIds),
+          single: {
+            resolved: chatScope.resolved,
+            recents: chatScope.recents,
+            reason: plainPicked === null ? (chatScope.resolved?.reason ?? null) : null,
+          },
         }
       : null
   // `?team=`: the plain chat in that team.
@@ -746,6 +756,8 @@ export function useLaunchComposer({
   const toAgent = recipient !== null
   const blocked =
     busy ||
+    // #EXP-2249: no default and no pick: there is no team to start in.
+    (!toAgent && homeTeams !== null && plainTeamIds.length === 0) ||
     (!toAgent && !device) ||
     // EXP-773: the picked agent is not ready on the picked machine.
     (!toAgent && launch.agentNotReady) ||
@@ -813,6 +825,8 @@ export function useLaunchComposer({
       }
       await awaitSynced(result.txid, START_SYNC_WAIT_MS)
       const agentId = recipient?.id ?? null
+      // scope-picker.json LAST USED: a started chat, never a message to an agent.
+      if (agentId === null) writeScopeUse(me, `chat`, { teamId: effectiveTeamId, boardId: null })
       clearSent(sentText, current)
       onStartedRef.current?.(result.sessionId)
       if (teamSlug) {

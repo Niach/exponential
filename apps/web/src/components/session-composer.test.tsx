@@ -406,7 +406,9 @@ describe(`SessionComposer Teams pick (#EXP-1715)`, () => {
     mocks.agent = { id: `a1`, role: `assistant`, ownerId: `u1` }
     mocks.row = sessionRow({ agentId: `a1`, scopeTeamIds: [`t2`] } as never)
     const field = renderComposer()
-    expect(screen.getByTestId(`agent-composer-chip-team-t2`)).toBeTruthy()
+    // #EXP-2249: the scope pill names the one team, so no chip does.
+    expect(screen.getByTestId(`scope-pill`).textContent).toBe(`Feedback`)
+    expect(screen.queryByTestId(`agent-composer-chip-team-t2`)).toBeNull()
     type(field, `Only Feedback`)
     pressEnter(field)
     await waitFor(() => expect(mocks.send).toHaveBeenCalledTimes(1))

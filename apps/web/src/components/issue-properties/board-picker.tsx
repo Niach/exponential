@@ -21,15 +21,7 @@ interface BoardPickerProps {
   // Replaces the default chip (the mobile properties sheet renders the picker
   // as a full-width property row) — same contract as `AssigneePicker`.
   trigger?: ReactNode
-  /** EXP-1170: false = the pick lands at once, no move confirm — the New
-   *  issue page's board picker (a draft has no identifier to renumber). */
-  confirm?: boolean
-  /** #EXP-2125: the rows instead of the team's (New issue: every member
-   *  team's, in order, each naming its team while they span several). */
-  boards?: readonly OfferedBoard[]
 }
-
-export type OfferedBoard = Board & { teamName?: string | null }
 
 // Move-to-board picker for the issue detail view (EXP-57): single-select over
 // the team's boards (same team only; trashed boards never reach the client) on
@@ -48,8 +40,6 @@ export function BoardPicker({
   onOpenChange,
   hideTrigger,
   trigger,
-  confirm = true,
-  boards: offered,
 }: BoardPickerProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const open = controlledOpen ?? uncontrolledOpen
@@ -58,20 +48,16 @@ export function BoardPicker({
 
   const { data: boardRows } = useLiveQuery(
     (q) =>
-      teamId && !offered
+      teamId
         ? q
             .from({ boards: boardCollection })
             .where(({ boards }) => eq(boards.teamId, teamId))
         : undefined
   )
 
-  const boards = useMemo<readonly (Board & { teamName?: string | null })[]>(
-    () =>
-      offered ??
-      [...((boardRows ?? []) as Board[])].sort((left, right) =>
-        left.name.localeCompare(right.name)
-      ),
-    [boardRows, offered]
+  const boards = useMemo(
+    () => [...((boardRows ?? []) as Board[])].sort((left, right) => left.name.localeCompare(right.name)),
+    [boardRows]
   )
   const boardsById = useMemo(
     () => new Map(boards.map((board) => [board.id, board])),
@@ -82,8 +68,7 @@ export function BoardPicker({
   const handlePick = (boardId: string) => {
     const board = boardsById.get(boardId)
     if (board && board.id !== selectedBoardId) {
-      if (confirm) setPendingBoard(board)
-      else void onSelect(board.id)
+      setPendingBoard(board)
     }
   }
 
@@ -98,8 +83,8 @@ export function BoardPicker({
         onOpenChange={setOpen}
         hideTrigger={hideTrigger}
         width="sm"
-        mobileTitle={confirm ? `Move to board` : `Board`}
-        searchPlaceholder={confirm ? `Move to board...` : `Search boards…`}
+        mobileTitle="Move to board"
+        searchPlaceholder={`Move to board...`}
         emptyText="No boards found."
         trigger={
           trigger ?? (

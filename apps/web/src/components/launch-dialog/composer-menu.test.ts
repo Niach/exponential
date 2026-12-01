@@ -5,7 +5,6 @@ import searchList from "@exp/domain-contract/fixtures/search-list.json"
 import icons from "@exp/icons/icons.json"
 import { contract } from "@exp/domain-contract"
 import {
-  teamsPickValue,
   COMPOSER_FILE_CHOICES,
   COMPOSER_MENU_TEST_IDS,
   composerFileChoiceTestId,
@@ -116,7 +115,7 @@ describe(`implementButtonLabel`, () => {
   }
 })
 
-describe(`teamsPickValue (#EXP-1715)`, () => {
+describe(`teamsPick (#EXP-1715)`, () => {
   for (const testCase of fixture.teamsPick.removableCases) {
     it(`chip ×: ${testCase.name}`, () =>
       expect(removableTeamChips({ kind: testCase.kind, own: testCase.own } as never, testCase.chips)).toEqual(testCase.expected))
@@ -125,11 +124,6 @@ describe(`teamsPickValue (#EXP-1715)`, () => {
     it(`plain chat: ${testCase.name}`, () => {
       const { shown, scope } = plainTeamsPick(testCase)
       expect({ shown, scope: scope === undefined ? `unchanged` : scope }).toEqual(testCase.expected)
-    })
-  }
-  for (const testCase of fixture.teamsPick.valueCases) {
-    it(testCase.name, () => {
-      expect(teamsPickValue(testCase.picked, testCase.teams)).toBe(testCase.expected)
     })
   }
 })

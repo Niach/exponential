@@ -29,7 +29,7 @@ vi.mock(`@tanstack/react-router`, () => ({
   useNavigate: () => h.navigate,
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) => select({ location: { pathname: h.pathname } }),
 }))
-vi.mock(`@/lib/collections`, () => ({ sidebarLayoutCollection: { preload: () => Promise.resolve() } }))
+vi.mock(`@/lib/collections`, () => ({ sidebarLayoutCollection: { preload: () => Promise.resolve() }, issueCollection: {}, sessionCollection: {} }))
 vi.mock(`@/lib/last-visited`, () => ({ readLastVisited: () => h.last }))
 vi.mock(`@/hooks/use-chrome-height-var`, () => ({ useChromeHeightVar: () => () => {} }))
 vi.mock(`@/hooks/use-mobile-chrome`, () => ({ useMobileChrome: () => ({ bulkBarPresent: h.bulk }) }))
@@ -53,14 +53,10 @@ vi.mock(`@/components/home/use-member-teams`, () => ({
 }))
 vi.mock(`@/hooks/use-team-data`, () => ({ useBoardsForTeams: () => ({ boards: h.boards, boardsReady: true }) }))
 
-import { MobileTabBar, moreMenuRows, newIssueBoard } from "@/components/team/mobile-tab-bar"
+import { MobileTabBar, moreMenuRows } from "@/components/team/mobile-tab-bar"
 
 const web = { id: `b1`, slug: `web`, teamId: `t1` } as Board
 const ios = { id: `b2`, slug: `ios`, teamId: `t2` } as Board
-const teams = [
-  { id: `t1`, slug: `acme` },
-  { id: `t2`, slug: `globex` },
-]
 const IDS = fixture.testIds
 
 beforeEach(() => {
@@ -135,7 +131,9 @@ describe(`MobileTabBar`, () => {
     fireEvent.click(screen.getAllByTestId(IDS.newMenuRow)[0]!)
     const call = h.navigate.mock.lastCall![0] as { params: { teamSlug: string }; search: { board?: string } }
     expect(call.params.teamSlug).toBe(`globex`)
-    expect(call.search.board).toBe(`b2`)
+    // The last-visited board seeds the recents: no context, the page resolves.
+    expect(call.search).toEqual({ from: `chats`, resolve: `1` })
+
   })
 
   it(`dims Issue while the viewer has no board`, () => {
@@ -143,15 +141,5 @@ describe(`MobileTabBar`, () => {
     render(<MobileTabBar />)
     fireEvent.click(screen.getByTestId(IDS.tabNew))
     expect((screen.getAllByTestId(IDS.newMenuRow)[0] as HTMLButtonElement).disabled).toBe(true)
-  })
-})
-
-describe(`newIssueBoard`, () => {
-  const boards = [web, ios]
-  it(`is the board on screen, else the last used, else the first`, () => {
-    expect(newIssueBoard({ boards, teams, onScreen: { teamSlug: `globex`, boardSlug: `ios` }, last: { teamSlug: `acme`, boardSlug: `web` } })).toEqual({ board: ios, teamSlug: `globex` })
-    expect(newIssueBoard({ boards, teams, onScreen: null, last: { teamSlug: `globex`, boardSlug: `ios` } })).toEqual({ board: ios, teamSlug: `globex` })
-    expect(newIssueBoard({ boards, teams, onScreen: null, last: { teamSlug: `globex`, boardSlug: `gone` } })).toEqual({ board: web, teamSlug: `acme` })
-    expect(newIssueBoard({ boards: [], teams, onScreen: null, last: null })).toBeNull()
   })
 })

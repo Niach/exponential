@@ -1,20 +1,16 @@
 // #EXP-1715 (composer-menu.json `teamsPick`): the Assistant's Teams pick,
-// which teams a turn may touch. The "+" › Teams submenu = THE search list of
-// multi picker rows (the team's own mark + name, the switcher's order);
-// nothing picked = every team (null). While the pick is a subset, the picked
-// teams ride as the composer's removable pill chips.
-import { ChipRemoveButton, cn, Pill, SearchList, TeamAvatar, type PickerItem } from "@exp/ui"
-import { COMPOSER_MENU_TEST_IDS } from "@/components/launch-dialog/composer-menu"
+// which teams a turn may touch; #EXP-2249 (`teamsPick.scopePill`): picked in
+// THE scope pill of the composer's controls row (`TeamScopePill`). Nothing
+// picked = every team (null). While the pick is several teams but not all,
+// they ride as the composer's removable pill chips too.
+import type { ScopeDefault, ScopeEntry, ScopeReason } from "@exp/domain-contract/scope-picker"
+import { ChipRemoveButton, cn, Pill, TeamAvatar } from "@exp/ui"
+import { ScopePicker } from "@/components/scope-picker"
 
 export interface PickTeam {
   id: string
   name: string
   iconUrl: string | null
-}
-
-/** The teams a pick holds (null = every team), in the teams' order. */
-export function pickedTeamIds(picked: readonly string[] | null, teams: readonly PickTeam[]): string[] {
-  return teams.filter((team) => picked === null || picked.includes(team.id)).map((team) => team.id)
 }
 
 /** A changed set back to the stored pick: every team = null; never none. */
@@ -24,45 +20,12 @@ export function nextTeamsPick(next: readonly string[], teams: readonly PickTeam[
   return kept
 }
 
-export function TeamPickSearchList({
-  teams,
-  picked,
-  onChange,
-}: {
-  teams: readonly PickTeam[]
-  picked: readonly string[] | null
-  onChange: (next: string[] | null) => void
-}) {
-  const value = pickedTeamIds(picked, teams)
-  const items: PickerItem[] = teams.map((team) => ({ value: team.id, label: team.name, keywords: [team.name] }))
-  return (
-    <div className="flex max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height,24rem))] min-h-0 flex-col">
-      <SearchList
-        mode="multi"
-        items={items}
-        value={value}
-        // The last checked team stays: a turn always touches one.
-        onChange={(next) => next.length > 0 && onChange(nextTeamsPick(next, teams))}
-        inputTestId={COMPOSER_MENU_TEST_IDS.submenuSearch}
-        renderItem={(item) => {
-          const team = teams.find((row) => row.id === item.value)
-          return (
-            <>
-              <TeamAvatar iconUrl={team?.iconUrl} size={16} />
-              <span className="min-w-0 flex-1 truncate text-sm">{item.label}</span>
-            </>
-          )
-        }}
-      />
-    </div>
-  )
-}
-
-/** Whether the pick rides as chips: a subset of the teams, not empty. */
+/** Whether the pick rides as chips: a subset of the teams, and more than the
+ *  one team the pill already names. */
 export function teamPickShowsChips(picked: readonly string[] | null, teams: readonly PickTeam[]): boolean {
   if (picked === null) return false
   const chosen = teams.filter((team) => picked.includes(team.id)).length
-  return chosen > 0 && chosen < teams.length
+  return chosen > 1 && chosen < teams.length
 }
 
 /** #EXP-2122 (`plainCases`): a plain root's pick: its own team always, the
@@ -94,6 +57,50 @@ export function removableTeamChips(owner: TeamPickOwner, chips: readonly string[
   if (owner.kind === `root`) return chips.filter((id) => id !== owner.own)
   if (owner.kind === `home` && chips.length === 1) return []
   return [...chips]
+}
+
+/** The Teams pick of a composer (the viewer's Assistant, a plain chat). */
+export interface ComposerTeamsBinding {
+  teams: readonly PickTeam[]
+  /** null = every team; [] = none yet (Home's new chat with no default). */
+  picked: readonly string[] | null
+  onChange: (next: string[] | null) => void
+  owner: TeamPickOwner
+  /** Home's new chat: ONE team, what it defaulted to and why. */
+  single?: {
+    resolved: ScopeDefault | null
+    recents: readonly ScopeEntry[]
+    reason: ScopeReason | null
+  }
+}
+
+/** THE scope pill, right of the "+": one team in Home's new chat, checkboxes
+ *  in an existing plain chat (its own team stays checked) and the Assistant's. */
+export function TeamScopePill({ pick, disabled }: { pick: ComposerTeamsBinding; disabled?: boolean }) {
+  const { teams, picked, onChange, single } = pick
+  if (teams.length < 2) return null
+  const shared = { mode: `team` as const, teams, disabled, className: `max-w-28 md:max-w-56` }
+  if (single) {
+    return (
+      <ScopePicker
+        {...shared}
+        value={{ teamId: picked?.[0] ?? null, boardId: null, teamIds: null }}
+        resolved={single.resolved}
+        recents={single.recents}
+        reason={single.reason}
+        onPick={(option) => onChange([option.team])}
+      />
+    )
+  }
+  return (
+    <ScopePicker
+      {...shared}
+      multi
+      value={{ teamId: null, boardId: null, teamIds: picked === null ? null : [...picked] }}
+      // The last checked team stays: a turn always touches one.
+      onToggle={(next) => next.length > 0 && onChange(nextTeamsPick(next, teams))}
+    />
+  )
 }
 
 /** The picked teams as the composer's chips (a subset only). */

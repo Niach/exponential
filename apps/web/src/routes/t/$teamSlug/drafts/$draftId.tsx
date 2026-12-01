@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createFileRoute, Navigate, redirect, useNavigate } from "@tanstack/react-router"
 import { issueDraftBoards } from "@exp/domain-contract/issue-draft"
+import type { ScopeDefault, ScopeEntry } from "@exp/domain-contract/scope-picker"
 import { SkeletonRows, useIsMobile } from "@exp/ui"
 import { useMemberTeams } from "@/components/home/use-member-teams"
 import { IssueDraftPage } from "@/components/issue-draft-page"
-import { resolveBoardTarget } from "@/components/team/mobile-tab-bar"
+import { useScopeRepositories } from "@/hooks/use-scope-repositories"
 import {
   useBoardsForTeams,
   useTeamBySlug,
@@ -18,12 +19,14 @@ import {
   ISSUE_DRAFT_COPY,
   parseIssueDraftSearch,
 } from "@/lib/issue-draft-page"
+import { readScopeIssues } from "@/lib/scope-recents"
+import { resolveIssueScope, scopeIssueRefs, scopeShareUrl } from "@/lib/scope-world"
 import { pageTitle } from "@/lib/page-title"
 import { loadPendingShare, type PendingShare } from "@/lib/share/pending-share"
 
 // EXP-1170: the New issue PAGE. Every "New issue" opener mints a draft id at
 // tap time and lands here (`newDraftNavigation`); a Drafts row reopens its
-// own id. `?board=` = the board it files onto (absent: the team's default),
+// own id. `?board=` = the board it files onto (absent: #EXP-2249 the resolver's, the team's own unless `?resolve=`),
 // `?status=` = the group status a "+" seeded, `?from=` = the origin list
 // (md+ keeps it beside the page, Back returns to it), EXP-1635 `?share=` = the
 // pending share prefills it and Back returns to Share to.
@@ -59,15 +62,18 @@ function IssueDraftRoute() {
   // chat's, a share's draft stays in its team.
   const { teams, teamIds, byId } = useMemberTeams(session?.user?.id)
   const { boards: allBoards, boardsReady } = useBoardsForTeams(teamIds)
-  const only = search.chat || search.share || draft?.sessionId ? team?.id : null
-  const offered = useMemo(() => {
-    const { boards, showTeam } = issueDraftBoards({
-      teams: teams.map((row) => ({ id: row.id, name: row.name, kind: `team` })),
-      boards: allBoards,
-      only,
-    })
-    return boards.map((board) => ({ ...board, teamName: showTeam ? (byId.get(board.teamId)?.name ?? null) : null }))
-  }, [teams, byId, allBoards, only])
+  // #EXP-2249: a share picks its own destination; a chat's stays in its team.
+  const only = search.chat || draft?.sessionId ? team?.id : null
+  const scopeTeams = useMemo(() => (only ? teams.filter((row) => row.id === only) : teams), [teams, only])
+  const offered = useMemo(
+    () =>
+      issueDraftBoards({
+        teams: teams.map((row) => ({ id: row.id, name: row.name, kind: `team` })),
+        boards: allBoards,
+        only,
+      }).boards,
+    [teams, allBoards, only]
+  )
   const boards = useMemo(() => offered.filter((board) => board.teamId === team?.id), [offered, team?.id])
   const navigate = useNavigate()
   // A pick of another team's board moves the open page's URL: what it holds
@@ -92,10 +98,17 @@ function IssueDraftRoute() {
     }
   }, [search.share])
 
+  // #EXP-2249: the resolver's default, fixed for the page's life.
+  const free = Boolean(search.share || search.resolve)
+  const shareUrl = share ? scopeShareUrl(share) : null
+  const repositories = useScopeRepositories(teamIds, Boolean(shareUrl && /github\.com/i.test(shareUrl)))
+  const scopeRef = useRef<{ draftId: string; resolved: ScopeDefault; recents: ScopeEntry[] } | null>(null)
+
   // Seeding happens ONCE, on mount, so the page waits for everything a seed
   // resolves against.
   if (
     share === undefined ||
+    repositories === null ||
     !team ||
     (!opened && (!boardsReady || !draftsReady || !labelsReady || !membersReady || !sessionReady))
   ) {
@@ -107,7 +120,7 @@ function IssueDraftRoute() {
     )
   }
 
-  if (!opened && (boards.length === 0 || !permissions.canCreate)) {
+  if (!opened && ((free ? offered : boards).length === 0 || (!free && !permissions.canCreate))) {
     return <Navigate to="/t/$teamSlug" params={{ teamSlug }} replace />
   }
 
@@ -134,12 +147,36 @@ function IssueDraftRoute() {
     )
   }
 
+  if (scopeRef.current?.draftId !== draftId) {
+    const refs = share ? scopeIssueRefs(`${share.title} ${share.text}`) : []
+    scopeRef.current = {
+      draftId,
+      ...resolveIssueScope({
+        me: session?.user?.id,
+        surface: search.share ? `share` : `issue`,
+        teams: scopeTeams,
+        boards: offered,
+        context: { boardId: search.board, teamId: free ? null : team.id },
+        cues: { issueRefs: refs, url: shareUrl },
+        issues: readScopeIssues(refs),
+        repositories,
+      }),
+    }
+  }
+  const { resolved, recents } = scopeRef.current
+  const resolvedBoard = offered.find((board) => board.id === resolved.boardId)
+  // The default is another team's board: its page is that team's.
+  const resolvedTeam = resolvedBoard && resolvedBoard.teamId !== team.id ? byId.get(resolvedBoard.teamId) : undefined
+  if (!opened && !draft && resolvedTeam) {
+    return (
+      <Navigate to="/t/$teamSlug/drafts/$draftId" params={{ teamSlug: resolvedTeam.slug, draftId }} search={search} replace />
+    )
+  }
+
   openedRef.current = draftId
-  const initialBoard =
-    boards.find((board) => board.id === search.board) ??
-    resolveBoardTarget(teamSlug, boards, undefined) ??
-    boards[0] ??
-    offered[0]
+  // No default: the page holds a board only to have one; nothing is written
+  // until one is picked.
+  const initialBoard = resolvedBoard ?? boards[0] ?? offered[0]
   if (!initialBoard) return null
 
   return (
@@ -149,6 +186,8 @@ function IssueDraftRoute() {
       teamId={team.id}
       teamSlug={teamSlug}
       boards={offered}
+      scope={{ teams: scopeTeams, resolved, recents }}
+      me={session?.user?.id}
       onTeamChange={(board) => {
         const next = byId.get(board.teamId)
         if (!next) return

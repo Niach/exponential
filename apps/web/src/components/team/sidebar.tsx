@@ -33,9 +33,9 @@ import { useSession } from "@/hooks/use-session"
 import { cn } from "@/lib/utils"
 import { firstName } from "@/lib/user-display"
 import { useCiBadge } from "@/hooks/use-ci-page"
-import type { Board, Team } from "@/db/schema"
+import type { Team } from "@/db/schema"
 import type { ChatsListRow } from "@/lib/session-tree"
-import { useTeamMemberships } from "@/hooks/use-team-data"
+import { useBoardsForTeams, useTeamMemberships } from "@/hooks/use-team-data"
 import { useSidebarOccupant } from "@/hooks/use-sidebar-occupant"
 import { CreateTeamDialog } from "@/components/create-team-dialog"
 import { JoinTeamDialog } from "@/components/join-team-dialog"
@@ -46,7 +46,6 @@ import { SidebarRootRows, SidebarTeamsGroup, sidebarActive } from "@/components/
 import { useSidebarAssistant } from "@/hooks/use-sidebar-assistant"
 import { mainPanelEdge } from "@/components/team/app-shell"
 import { UserAvatar, UserMenuItems } from "@/components/team/sidebar-shared"
-import { useOpenNewDraft } from "@/hooks/use-open-new-draft"
 import {
   useCrossTeamDraftCount,
   usePullRequestsByRootForTeams,
@@ -78,7 +77,8 @@ import {
   WHATS_NEW_CLEARANCE_CLASS,
   WhatsNewCard,
 } from "@/components/whats-new"
-import { resolveBoardTarget } from "@/components/team/mobile-tab-bar"
+import { newIssueNavigation } from "@/lib/scope-world"
+import { draftOriginFrom } from "@/lib/issue-draft-page"
 
 // EXP-317: the cross-client nav glyphs come from the shared registry
 // (packages/icons/icons.json) so web, desktop, iOS and Android agree.
@@ -103,7 +103,6 @@ interface TeamSidebarProps {
    *  tree has no active team. */
   teamSlug: string
   team: Team | null | undefined
-  boards: Board[] | undefined
   onOpenSearch: () => void
   /** The work-tabs band shows above the card (its top moves down to 44px). */
   workTabs: boolean
@@ -112,7 +111,6 @@ interface TeamSidebarProps {
 export function TeamSidebar({
   teamSlug,
   team,
-  boards,
   onOpenSearch,
   workTabs,
 }: TeamSidebarProps) {
@@ -123,13 +121,11 @@ export function TeamSidebar({
   const [joinTeamOpen, setJoinTeamOpen] = useState(false)
   const [addDeviceOpen, setAddDeviceOpen] = useState(false)
   const { canCreate } = useTeamPermissions(team)
-  // EXP-449: the header's New-issue button files onto the route's board
-  // (else the device's last-used / first board of the team, same resolution
-  // as the mobile FAB); no board = no button. EXP-1170: it opens the New
-  // issue page on a fresh draft.
-  const { boardSlug } = useParams({ strict: false })
-  const boardTarget = resolveBoardTarget(teamSlug, boards, boardSlug)
-  const openNewDraft = useOpenNewDraft(teamSlug)
+  // EXP-449: the header's New-issue button files onto the route's board,
+  // #EXP-2249 else where the resolver says (the phones' New alike); no board
+  // = no button. EXP-1170: it opens the New issue page on a fresh draft.
+  const router = useRouter()
+  const { teamSlug: onTeamSlug, boardSlug } = useParams({ strict: false }) as { teamSlug?: string; boardSlug?: string }
   const [whatsNewOpen, setWhatsNewOpen] = useState(false)
   // #EXP-2124: the account row's right-click opens its click menu.
   const [userMenuOpen, setUserMenuOpen] = useState(false)
@@ -154,6 +150,19 @@ export function TeamSidebar({
     [memberships]
   )
   const myTeamIds = useMemo(() => myTeams.map((t) => t.id), [myTeams])
+  const { boards: allBoards } = useBoardsForTeams(teamOrder)
+  const openNewIssue = () => {
+    const location = router.state.location
+    const from = (location.search as { from?: unknown }).from
+    const target = newIssueNavigation({
+      me,
+      teams: orderedTeams,
+      boards: allBoards,
+      onScreen: { teamSlug: onTeamSlug, boardSlug },
+      from: draftOriginFrom(location.pathname, typeof from === `string` ? from : undefined),
+    })
+    if (target) void navigate(target)
+  }
   const needsYou = useMemberNeedsYouCounts()
   const draftCount = useCrossTeamDraftCount(myTeamIds)
   const devices = useSidebarDevices(me, teamOrder)
@@ -190,7 +199,6 @@ export function TeamSidebar({
   // (`useSidebarOccupant`) — the MAIN menu, or the settings nav in its place
   // (desktop `left_occupant_for`). Nothing folds to icons. Every entry point
   // drives the same swap, and a direct load lands settled.
-  const router = useRouter()
   const locationHref = useRouterState({ select: (s) => s.location.href })
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const active = useMemo(() => sidebarActive(pathname), [pathname])
@@ -252,7 +260,7 @@ export function TeamSidebar({
                 </TooltipTrigger>
                 <TooltipContent>Search</TooltipContent>
               </Tooltip>
-              {canCreate && boardTarget && (
+              {canCreate && allBoards.length > 0 && (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -260,7 +268,7 @@ export function TeamSidebar({
                       size="icon"
                       className="size-8 shrink-0"
                       aria-label="New issue"
-                      onClick={() => openNewDraft({ boardId: boardTarget.id })}
+                      onClick={openNewIssue}
                     >
                       <NavCreateIssueIcon className="size-4" />
                     </Button>
