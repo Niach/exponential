@@ -95,8 +95,7 @@ function useIssueCountsByStatus(
         ? q
             .from({ issues: issueCollection })
             .where(({ issues }) => inArray(issues.boardId, boardIds))
-        : undefined,
-    [boardIds.join(`,`)]
+        : undefined
   )
   return useMemo(() => {
     const counts = new Map<string, number>(
@@ -366,8 +365,7 @@ function ReassignDialog({
     (query) =>
       query
         .from({ teams: teamCollection })
-        .where(({ teams }) => eq(teams.id, teamId)),
-    [teamId]
+        .where(({ teams }) => eq(teams.id, teamId))
   )
   const team = teamRows?.[0]
   const prPinNotice = useMemo(() => {

@@ -27,8 +27,7 @@ export function useTeamBoardIds(teamId: string | undefined): string[] {
     (query) =>
       teamId
         ? query.from({ b: boardCollection }).where(({ b }) => eq(b.teamId, teamId))
-        : undefined,
-    [teamId]
+        : undefined
   )
   return useMemo(
     () => ((boardRows ?? []) as Board[]).map((board) => board.id).sort(),
@@ -50,8 +49,7 @@ export function useTeamIssueGraph(teamId: string | undefined): TeamIssueGraph {
         ? query
             .from({ r: issueRelationCollection })
             .where(({ r }) => eq(r.teamId, teamId))
-        : undefined,
-    [teamId]
+        : undefined
   )
   const boardIds = useTeamBoardIds(teamId)
   const { data: issueRows } = useLiveQuery(
@@ -60,8 +58,7 @@ export function useTeamIssueGraph(teamId: string | undefined): TeamIssueGraph {
         ? query
             .from({ i: issueCollection })
             .where(({ i }) => inArray(i.boardId, boardIds))
-        : undefined,
-    [boardIds.join(`,`)]
+        : undefined
   )
 
   return useMemo(() => {

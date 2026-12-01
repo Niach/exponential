@@ -125,7 +125,7 @@ export const toCiPageTrainEvent = (e: Synced<typeof selectMergeTrainEventSchema>
 /** #EXP-2214: the synced repositories (name and default branch: a push to
  *  it is a release run). */
 export function useCiRepos(): CiPageRepo[] {
-  const { data } = useLiveQuery((query) => query.from({ r: repositoryCollection }), [])
+  const { data } = useLiveQuery((query) => query.from({ r: repositoryCollection }))
   return useMemo(
     () =>
       (data ?? []).map((row) => ({
@@ -139,14 +139,14 @@ export function useCiRepos(): CiPageRepo[] {
 
 /** The page's input, without the clock and the repositories. */
 export function useCiPageRows(viewerId: string): Omit<CiPageInput, `now` | `repos` | `utcOffsetMinutes`> & { ready: boolean } {
-  const { data: runs, isReady } = useLiveQuery((query) => query.from({ r: ciRunCollection }), [])
-  const { data: jobs } = useLiveQuery((query) => query.from({ j: ciJobCollection }), [])
-  const { data: prs } = useLiveQuery((query) => query.from({ p: pullRequestCollection }), [])
-  const { data: sessions } = useLiveQuery((query) => query.from({ s: sessionCollection }), [])
-  const { data: devices } = useLiveQuery((query) => query.from({ d: deviceCollection }), [])
-  const { data: users } = useLiveQuery((query) => query.from({ u: userCollection }), [])
-  const { data: trains } = useLiveQuery((query) => query.from({ t: mergeTrainCollection }), [])
-  const { data: trainEvents } = useLiveQuery((query) => query.from({ e: mergeTrainEventCollection }), [])
+  const { data: runs, isReady } = useLiveQuery((query) => query.from({ r: ciRunCollection }))
+  const { data: jobs } = useLiveQuery((query) => query.from({ j: ciJobCollection }))
+  const { data: prs } = useLiveQuery((query) => query.from({ p: pullRequestCollection }))
+  const { data: sessions } = useLiveQuery((query) => query.from({ s: sessionCollection }))
+  const { data: devices } = useLiveQuery((query) => query.from({ d: deviceCollection }))
+  const { data: users } = useLiveQuery((query) => query.from({ u: userCollection }))
+  const { data: trains } = useLiveQuery((query) => query.from({ t: mergeTrainCollection }))
+  const { data: trainEvents } = useLiveQuery((query) => query.from({ e: mergeTrainEventCollection }))
   return useMemo(
     () => ({
       ready: Boolean(isReady),

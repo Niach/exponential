@@ -182,12 +182,10 @@ export function useAgentDevices(teamId: string | undefined, own = false): SteerD
   const currentUserId = session?.user?.id
   const enabled = Boolean((teamId || own) && currentUserId)
   const { data: deviceRows } = useLiveQuery(
-    (query) => (enabled ? query.from({ d: deviceCollection }) : undefined),
-    [enabled]
+    (query) => (enabled ? query.from({ d: deviceCollection }) : undefined)
   )
   const { data: userRows } = useLiveQuery(
-    (query) => (enabled ? query.from({ u: userCollection }) : undefined),
-    [enabled]
+    (query) => (enabled ? query.from({ u: userCollection }) : undefined)
   )
   const now = useNow(30_000)
   return useMemo(() => {
@@ -1381,8 +1379,7 @@ export function AgentEventsBand({ teamId }: { teamId: string }) {
         .where(({ events }) => eq(events.teamId, teamId))
         .orderBy(({ events }) => events.createdAt, `desc`)
         .orderBy(({ events }) => events.id, `desc`)
-        .limit(AGENT_EVENTS_CAP),
-    [teamId]
+        .limit(AGENT_EVENTS_CAP)
   )
   const events = (data ?? []) as EventRow[]
   // The emitting sessions, titled by THE session title chain.

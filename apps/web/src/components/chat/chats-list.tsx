@@ -17,8 +17,7 @@ export function useTeamPullRequestsByRoot(teamId: string | undefined): {
     (query) =>
       teamId
         ? query.from({ prs: pullRequestCollection }).where(({ prs }) => eq(prs.teamId, teamId))
-        : undefined,
-    [teamId]
+        : undefined
   )
   return useMemo(() => groupByRoot((data ?? []) as PullRequestRow[]), [data])
 }
@@ -28,13 +27,11 @@ export function useTeamsPullRequestsByRoot(teamIds: readonly string[]): {
   byRoot: ReadonlyMap<string, PullRequestRow[]>
   all: PullRequestRow[]
 } {
-  const key = teamIds.join(`,`)
   const { data } = useLiveQuery(
     (query) =>
       teamIds.length > 0
         ? query.from({ prs: pullRequestCollection }).where(({ prs }) => inArray(prs.teamId, [...teamIds]))
-        : undefined,
-    [key]
+        : undefined
   )
   return useMemo(() => groupByRoot((data ?? []) as PullRequestRow[]), [data])
 }

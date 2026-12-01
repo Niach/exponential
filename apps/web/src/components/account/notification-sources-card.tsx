@@ -17,8 +17,8 @@ import { failedAction } from "@/lib/action-error"
 // server applies them before push, desktop and email.
 export function NotificationSourcesCard({ initial }: { initial: SourcePrefs | undefined }) {
   const [prefs, setPrefs] = useState<SourcePrefs>(initial ?? {})
-  const { data: teams } = useLiveQuery((query) => query.from({ t: teamCollection }), [])
-  const { data: agents } = useLiveQuery((query) => query.from({ a: agentCollection }), [])
+  const { data: teams } = useLiveQuery((query) => query.from({ t: teamCollection }))
+  const { data: agents } = useLiveQuery((query) => query.from({ a: agentCollection }))
   const groups = useMemo(
     () =>
       settingsRows(

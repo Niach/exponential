@@ -51,8 +51,7 @@ function useTeamMembership(teamId: string, currentUserId: string) {
         .from({ m: teamMemberCollection })
         .where(({ m }) =>
           and(eq(m.teamId, teamId), eq(m.userId, currentUserId))
-        ),
-    [teamId, currentUserId]
+        )
   )
   const row = (memberRows?.[0] ?? null) as { role?: string } | null
   return { isMember: row !== null, isOwner: row?.role === `owner` }
@@ -221,12 +220,10 @@ export function useCodingReadiness({
 
   // ── devices (Electric) ────────────────────────────────────────────────────
   const { data: deviceRows } = useLiveQuery(
-    (query) => (active ? query.from({ d: deviceCollection }) : undefined),
-    [active]
+    (query) => (active ? query.from({ d: deviceCollection }) : undefined)
   )
   const { data: userRows } = useLiveQuery(
-    (query) => (active ? query.from({ u: userCollection }) : undefined),
-    [active]
+    (query) => (active ? query.from({ u: userCollection }) : undefined)
   )
   // 30s against the contract's online window, like `useRemoteStart`.
   const now = useNow(30_000)
@@ -352,8 +349,7 @@ export function useIssuesCodingReadiness({
         ? query
             .from({ i: issueCollection })
             .where(({ i }) => inArray(i.id, missing))
-        : undefined,
-    [missing.join(`,`)]
+        : undefined
   )
   const boardIds = useMemo(() => {
     const byId = new Map(knownBoard)

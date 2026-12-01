@@ -58,8 +58,7 @@ export function LabelPicker({
             .from({ labels: labelCollection })
             .where(({ labels }) => eq(labels.teamId, teamId))
             .orderBy(({ labels }) => labels.sortOrder)
-        : undefined,
-    [teamId]
+        : undefined
   )
 
   const selectedLabels = (labels ?? []).filter((l: Label) =>

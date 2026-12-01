@@ -27,20 +27,17 @@ const toIso = (value: Date | string | null | undefined): string | null =>
 /** The run as the page reads it (null = not synced / not visible). */
 export function useCiRun(runId: string | null | undefined): { model: CiRunModel | null; ready: boolean } {
   const { data: runs, isReady } = useLiveQuery(
-    (query) => (runId ? query.from({ r: ciRunCollection }).where(({ r }) => eq(r.id, runId)) : undefined),
-    [runId]
+    (query) => (runId ? query.from({ r: ciRunCollection }).where(({ r }) => eq(r.id, runId)) : undefined)
   )
   const { data: jobs } = useLiveQuery(
-    (query) => (runId ? query.from({ j: ciJobCollection }).where(({ j }) => eq(j.runId, runId)) : undefined),
-    [runId]
+    (query) => (runId ? query.from({ j: ciJobCollection }).where(({ j }) => eq(j.runId, runId)) : undefined)
   )
-  const { data: devices } = useLiveQuery((query) => query.from({ d: deviceCollection }), [])
+  const { data: devices } = useLiveQuery((query) => query.from({ d: deviceCollection }))
   const run0 = runs?.[0]
   const repos = useTeamRepos(run0?.teamId)
   const prId = run0?.pullRequestId ?? null
   const { data: prs } = useLiveQuery(
-    (query) => (prId ? query.from({ p: pullRequestCollection }).where(({ p }) => eq(p.id, prId)) : undefined),
-    [prId]
+    (query) => (prId ? query.from({ p: pullRequestCollection }).where(({ p }) => eq(p.id, prId)) : undefined)
   )
   // #EXP-2214 (ci-page.json `ciRunContext`): its kind, and a merge queue
   // run's train, the train's history and the repository's PRs.
@@ -48,21 +45,17 @@ export function useCiRun(runId: string | null | undefined): { model: CiRunModel 
   const trainId = run0?.mergeTrainId ?? null
   const repositoryId = run0?.repositoryId ?? null
   const { data: trains } = useLiveQuery(
-    (query) => (trainId ? query.from({ t: mergeTrainCollection }).where(({ t }) => eq(t.id, trainId)) : undefined),
-    [trainId]
+    (query) => (trainId ? query.from({ t: mergeTrainCollection }).where(({ t }) => eq(t.id, trainId)) : undefined)
   )
   const { data: trainEvents } = useLiveQuery(
-    (query) => (trainId ? query.from({ e: mergeTrainEventCollection }).where(({ e }) => eq(e.mergeTrainId, trainId)) : undefined),
-    [trainId]
+    (query) => (trainId ? query.from({ e: mergeTrainEventCollection }).where(({ e }) => eq(e.mergeTrainId, trainId)) : undefined)
   )
   const { data: repoPrs } = useLiveQuery(
-    (query) => (trainId && repositoryId ? query.from({ p: pullRequestCollection }).where(({ p }) => eq(p.repositoryId, repositoryId)) : undefined),
-    [trainId, repositoryId]
+    (query) => (trainId && repositoryId ? query.from({ p: pullRequestCollection }).where(({ p }) => eq(p.repositoryId, repositoryId)) : undefined)
   )
   const authorId = run0?.createdByUserId ?? null
   const { data: authors } = useLiveQuery(
-    (query) => (authorId ? query.from({ u: userCollection }).where(({ u }) => eq(u.id, authorId)) : undefined),
-    [authorId]
+    (query) => (authorId ? query.from({ u: userCollection }).where(({ u }) => eq(u.id, authorId)) : undefined)
   )
   const model = useMemo<CiRunModel | null>(() => {
     const run = runs?.[0]

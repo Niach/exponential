@@ -48,8 +48,7 @@ export function useTeamStatuses(teamId: string | undefined): TeamStatuses {
         ? query
             .from({ issueStatuses: issueStatusCollection })
             .where(({ issueStatuses }) => eq(issueStatuses.teamId, teamId))
-        : undefined,
-    [teamId]
+        : undefined
   )
 
   return useMemo(
@@ -62,15 +61,13 @@ export function useTeamStatuses(teamId: string | undefined): TeamStatuses {
  *  of SEVERAL teams, each issue resolved in its OWN team (`teamId` picks the
  *  set; an unknown team = the constructed defaults). */
 export function useStatusesForTeams(teamIds: readonly string[]): (teamId: string | null | undefined) => TeamStatuses {
-  const key = teamIds.join(`,`)
   const { data: rows } = useLiveQuery(
     (query) =>
       teamIds.length > 0
         ? query
             .from({ issueStatuses: issueStatusCollection })
             .where(({ issueStatuses }) => inArray(issueStatuses.teamId, [...teamIds]))
-        : undefined,
-    [key]
+        : undefined
   )
   return useMemo(() => {
     const byTeam = new Map<string, IssueStatusRow[]>()

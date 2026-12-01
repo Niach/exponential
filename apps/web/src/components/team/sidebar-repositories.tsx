@@ -36,14 +36,11 @@ const NONE: SidebarRepository[] = []
  *  row's trailing state; a team's array keeps its identity while its rows
  *  draw the same (so a memoised team section skips a render). */
 export function useSidebarRepositoriesByTeam(teamIds: readonly string[]): ReadonlyMap<string, SidebarRepository[]> {
-  const key = teamIds.join(`,`)
   const { data: repos } = useLiveQuery(
-    (q) => (teamIds.length > 0 ? q.from({ r: repositoryCollection }).where(({ r }) => inArray(r.teamId, [...teamIds])) : undefined),
-    [key]
+    (q) => (teamIds.length > 0 ? q.from({ r: repositoryCollection }).where(({ r }) => inArray(r.teamId, [...teamIds])) : undefined)
   )
   const { data: prs } = useLiveQuery(
-    (q) => (teamIds.length > 0 ? q.from({ prs: pullRequestCollection }).where(({ prs }) => inArray(prs.teamId, [...teamIds])) : undefined),
-    [key]
+    (q) => (teamIds.length > 0 ? q.from({ prs: pullRequestCollection }).where(({ prs }) => inArray(prs.teamId, [...teamIds])) : undefined)
   )
   const cache = useRef(new Map<string, { sig: string; rows: SidebarRepository[] }>())
   return useMemo(() => {

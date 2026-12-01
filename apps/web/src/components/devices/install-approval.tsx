@@ -59,7 +59,7 @@ export function pendingRow(row: TrustRow, title: string): NestedNode {
 
 /** A row's title: the install's label; a team-mate's leads with their name. */
 function useRowTitles(): (row: TrustRow) => string {
-  const { data: users } = useLiveQuery((query) => query.from({ users: userCollection }), [])
+  const { data: users } = useLiveQuery((query) => query.from({ users: userCollection }))
   const names = new Map(((users ?? []) as Array<{ id: string; name?: string | null }>).map((user) => [user.id, user.name ?? ``]))
   return (row) => {
     const label = row.label ?? ``

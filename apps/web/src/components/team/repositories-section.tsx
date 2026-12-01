@@ -132,8 +132,7 @@ export function TeamRepositoriesSection({
   const [repos, setRepos] = useState<RepoList | null>(null)
   // #EXP-1616: each row's checks Chip{dot} rolls up its live PRs' checks.
   const { data: teamPrs = [] } = useLiveQuery(
-    (q) => q.from({ prs: pullRequestCollection }).where(({ prs }) => eq(prs.teamId, teamId)),
-    [teamId]
+    (q) => q.from({ prs: pullRequestCollection }).where(({ prs }) => eq(prs.teamId, teamId))
   )
   const navigate = useNavigate()
   const [connectOpen, setConnectOpen] = useState(false)

@@ -40,5 +40,5 @@ export function sharedLiveQuery(key: string, query: QueryFn): SharedCollection {
 export async function dropSharedLiveQueries(): Promise<void> {
   const all = [...shared.values()]
   shared.clear()
-  await Promise.allSettled(all.map((collection) => collection.cleanup()))
+  await Promise.allSettled(all.map((collection) => collection.cleanup({ dependents: true })))
 }

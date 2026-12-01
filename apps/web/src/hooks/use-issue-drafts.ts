@@ -25,8 +25,7 @@ export function useTeamDraftsWithReady(teamId: string | undefined): {
         ? query
             .from({ d: issueDraftCollection })
             .where(({ d }) => eq(d.teamId, teamId))
-        : undefined,
-    [teamId]
+        : undefined
   )
   const drafts = useMemo(() => (data ?? []) as IssueDraft[], [data])
   return { drafts, isReady: Boolean(teamId) && isReady }
@@ -47,8 +46,7 @@ export function useIssueDraft(
         ? query
             .from({ d: issueDraftCollection })
             .where(({ d }) => eq(d.id, draftId))
-        : undefined,
-    [draftId]
+        : undefined
   )
   return useMemo(() => ((data ?? [])[0] as IssueDraft | undefined), [data])
 }
@@ -66,8 +64,7 @@ export function useIssueFromDraft(draftId: string | undefined): Issue | undefine
         ? query
             .from({ i: issueCollection })
             .where(({ i }) => eq(i.draftId, draftId))
-        : undefined,
-    [draftId]
+        : undefined
   )
   return useMemo(() => ((data ?? [])[0] as Issue | undefined), [data])
 }
@@ -127,15 +124,13 @@ export function useCrossTeamDraftEntriesWithReady(teamIds: readonly string[]): {
     (query) =>
       teamIds.length > 0
         ? query.from({ d: issueDraftCollection }).where(({ d }) => inArray(d.teamId, [...teamIds]))
-        : undefined,
-    [key]
+        : undefined
   )
   const { data: boardRows, isReady: boardsReady } = useLiveQuery(
     (query) =>
       teamIds.length > 0
         ? query.from({ boards: boardCollection }).where(({ boards }) => inArray(boards.teamId, [...teamIds]))
-        : undefined,
-    [key]
+        : undefined
   )
   const entries = useMemo(() => {
     const drafts = (draftRows ?? []) as IssueDraft[]

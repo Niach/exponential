@@ -76,8 +76,7 @@ export function useNotificationToasts(userId: string | null | undefined): void {
   const pathRef = useRef(pathname)
   pathRef.current = pathname
   const { data: rows, isReady } = useLiveQuery(
-    (query) => (userId ? query.from({ n: notificationCollection }) : undefined),
-    [userId]
+    (query) => (userId ? query.from({ n: notificationCollection }) : undefined)
   )
   const seen = useRef<Set<string> | null>(null)
 

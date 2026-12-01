@@ -56,8 +56,7 @@ export function usePullRequestStackConfirm(
         ? query
             .from({ prs: pullRequestCollection })
             .where(({ prs }) => and(eq(prs.repositoryId, repositoryId), eq(prs.state, `open`)))
-        : undefined,
-    [active, repositoryId]
+        : undefined
   )
   return useMemo(() => {
     if (!pr || !active) return { ready: true, confirm: null }
@@ -107,11 +106,9 @@ export function usePullRequestStackView(
         ? query
             .from({ prs: pullRequestCollection })
             .where(({ prs }) => and(eq(prs.repositoryId, repositoryId), eq(prs.state, `open`)))
-        : undefined,
-    [active, repositoryId]
+        : undefined
   )
   const prIds = ((prs ?? []) as PullRequestRow[]).map((row) => row.id).sort()
-  const prKey = prIds.join(`,`)
   const { data: named } = useLiveQuery(
     (query) =>
       prIds.length > 1
@@ -126,8 +123,7 @@ export function usePullRequestStackView(
               identifier: issues.identifier,
               title: issues.title,
             }))
-        : undefined,
-    [prKey]
+        : undefined
   )
   return useMemo(() => {
     if (!pr || !active) return null

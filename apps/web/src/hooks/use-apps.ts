@@ -47,8 +47,7 @@ export function useApps(teamId: string | null | undefined): { apps: AppListEntry
         ? query
             .from({ a: appCollection })
             .where(({ a }) => and(eq(a.teamId, teamId), isNull(a.deletedAt)))
-        : undefined,
-    [teamId]
+        : undefined
   )
   const apps = useMemo(
     () => sortApps(((data ?? []) as App[]).map(toListEntry)),
@@ -66,8 +65,7 @@ export function useApp(teamId: string | null | undefined, slug: string): { app: 
         ? query
             .from({ a: appCollection })
             .where(({ a }) => and(eq(a.teamId, teamId), eq(a.slug, slug), isNull(a.deletedAt)))
-        : undefined,
-    [teamId, slug]
+        : undefined
   )
   const app = useMemo(() => {
     const row = ((data ?? []) as App[])[0]
@@ -79,8 +77,7 @@ export function useApp(teamId: string | null | undefined, slug: string): { app: 
 export function useAppVersions(appId: string | null | undefined): SyncedAppVersion[] {
   const { data } = useLiveQuery(
     (query) =>
-      appId ? query.from({ v: appVersionCollection }).where(({ v }) => eq(v.appId, appId)) : undefined,
-    [appId]
+      appId ? query.from({ v: appVersionCollection }).where(({ v }) => eq(v.appId, appId)) : undefined
   )
   return useMemo(
     () => [...((data ?? []) as SyncedAppVersion[])].sort((a, b) => b.number - a.number),
@@ -109,8 +106,7 @@ export function useEditorSession(
  *  unknown, trashed or not synced. */
 export function useAppName(appId: string | null | undefined): string | null {
   const { data } = useLiveQuery(
-    (query) => (appId ? query.from({ a: appCollection }).where(({ a }) => and(eq(a.id, appId), isNull(a.deletedAt))) : undefined),
-    [appId]
+    (query) => (appId ? query.from({ a: appCollection }).where(({ a }) => and(eq(a.id, appId), isNull(a.deletedAt))) : undefined)
   )
   return ((data ?? []) as App[])[0]?.name ?? null
 }
@@ -118,6 +114,6 @@ export function useAppName(appId: string | null | undefined): string | null {
 /** VAPP-229: every synced, non-trashed app's name by id (a table of rows
  *  reading "via <app>" resolves them in one query). */
 export function useAppNames(): ReadonlyMap<string, string> {
-  const { data } = useLiveQuery((query) => query.from({ a: appCollection }).where(({ a }) => isNull(a.deletedAt)), [])
+  const { data } = useLiveQuery((query) => query.from({ a: appCollection }).where(({ a }) => isNull(a.deletedAt)))
   return useMemo(() => new Map(((data ?? []) as App[]).map((a) => [a.id, a.name])), [data])
 }

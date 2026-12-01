@@ -184,8 +184,7 @@ export function TeamLabelsSection({ teamId }: { teamId: string }) {
       q
         .from({ labels: labelCollection })
         .where(({ labels }) => eq(labels.teamId, teamId))
-        .orderBy(({ labels }) => labels.sortOrder),
-    [teamId]
+        .orderBy(({ labels }) => labels.sortOrder)
   )
 
   const labelList = labels ?? []

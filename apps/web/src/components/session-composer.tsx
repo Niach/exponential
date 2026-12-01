@@ -170,8 +170,7 @@ function useComposerSession(sessionId: string | null) {
         ? query
             .from({ devices: deviceCollection })
             .where(({ devices }) => eq(devices.id, deviceId))
-        : undefined,
-    [deviceId]
+        : undefined
   )
   const device = (devices ?? [])[0] as
     | { launchDefaults?: { agents?: Record<string, { model?: string }> } | null }

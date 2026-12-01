@@ -108,8 +108,7 @@ export function IssueTimeline({
         .where(({ comments }) => eq(comments.issueId, issue.id))
         .orderBy(({ comments }) => comments.createdAt)
         // Equal timestamps must not reorder between syncs (EXP-668).
-        .orderBy(({ comments }) => comments.id),
-    [issue.id]
+        .orderBy(({ comments }) => comments.id)
   )
 
   const { data: events } = useLiveQuery(
@@ -118,8 +117,7 @@ export function IssueTimeline({
         .from({ e: issueEventCollection })
         .where(({ e }) => eq(e.issueId, issue.id))
         .orderBy(({ e }) => e.createdAt)
-        .orderBy(({ e }) => e.id),
-    [issue.id]
+        .orderBy(({ e }) => e.id)
   )
 
   const { data: labels } = useLiveQuery((query) =>
@@ -137,8 +135,7 @@ export function IssueTimeline({
     (query) =>
       query
         .from({ attachments: attachmentCollection })
-        .where(({ attachments }) => eq(attachments.issueId, issue.id)),
-    [issue.id]
+        .where(({ attachments }) => eq(attachments.issueId, issue.id))
   )
   const commentAttachmentMap = useMemo(() => {
     const map = new Map<string, Attachment[]>()

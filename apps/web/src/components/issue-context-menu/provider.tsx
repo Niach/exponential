@@ -126,16 +126,14 @@ function IssueMenuInTeam(props: Parameters<typeof IssueMenuSession>[0]) {
   const issueId = props.target.id
   const { data: issueRows } = useLiveQuery(
     (query) =>
-      query.from({ issues: issueCollection }).where(({ issues }) => eq(issues.id, issueId)),
-    [issueId]
+      query.from({ issues: issueCollection }).where(({ issues }) => eq(issues.id, issueId))
   )
   const boardId = ((issueRows?.[0] ?? null) as Issue | null)?.boardId ?? null
   const { data: boardRows } = useLiveQuery(
     (query) =>
       boardId
         ? query.from({ boards: boardCollection }).where(({ boards }) => eq(boards.id, boardId))
-        : undefined,
-    [boardId]
+        : undefined
   )
   const boardTeamId = ((boardRows?.[0] ?? null) as Board | null)?.teamId
   const team = useRowTeam(boardTeamId, props.team)

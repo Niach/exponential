@@ -90,8 +90,7 @@ const listedRepos = cachedQuery<RepoList>(0)
  */
 export function useRepo(teamId: string, name: string): { repo: Repo | null; loading: boolean } {
   const { data: rows } = useLiveQuery(
-    (q) => q.from({ r: repositoryCollection }).where(({ r }) => eq(r.teamId, teamId)),
-    [teamId]
+    (q) => q.from({ r: repositoryCollection }).where(({ r }) => eq(r.teamId, teamId))
   )
   const [listed, setListed] = useState<{ teamId: string; repos: RepoList | null; failed: boolean }>(() => ({
     teamId,
@@ -181,8 +180,7 @@ export function RepoPage({
   const { repo, loading } = useRepo(teamId, name)
 
   const { data: prRows = [] } = useLiveQuery(
-    (q) => (repo ? q.from({ prs: pullRequestCollection }).where(({ prs }) => eq(prs.repositoryId, repo.id)) : undefined),
-    [repo?.id]
+    (q) => (repo ? q.from({ prs: pullRequestCollection }).where(({ prs }) => eq(prs.repositoryId, repo.id)) : undefined)
   )
 
   const phone = useIsMobile()

@@ -62,8 +62,7 @@ export function BoardPicker({
         ? q
             .from({ boards: boardCollection })
             .where(({ boards }) => eq(boards.teamId, teamId))
-        : undefined,
-    [teamId, Boolean(offered)]
+        : undefined
   )
 
   const boards = useMemo<readonly (Board & { teamName?: string | null })[]>(

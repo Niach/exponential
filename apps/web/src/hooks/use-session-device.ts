@@ -16,8 +16,7 @@ export function useSessionDevice(
 ): SessionDevice {
   const enabled = session !== null
   const { data: deviceRows } = useLiveQuery(
-    (query) => (enabled ? query.from({ d: deviceCollection }) : undefined),
-    [enabled]
+    (query) => (enabled ? query.from({ d: deviceCollection }) : undefined)
   )
   const now = useNow(30_000)
   const deviceId = session?.deviceId ?? null

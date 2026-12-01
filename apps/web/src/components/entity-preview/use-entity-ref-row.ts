@@ -96,8 +96,7 @@ export function useEntityRefRow(ref: EntityRef): EntityRefRow {
                 id
               )
             )
-        : undefined,
-    [ref.kind, id]
+        : undefined
   )
 
   return useMemo<EntityRefRow>(() => {

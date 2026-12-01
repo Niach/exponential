@@ -1,7 +1,7 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router"
 import { fetchSessionOnce, invalidateSessionCache } from "@/lib/auth/client"
 import { hasCompletedOnboarding } from "@/lib/auth/app-user"
-import { fastAppGate } from "@/lib/team-route-gate"
+import { fastAppGate, rememberDefaultTeam } from "@/lib/team-route-gate"
 import { trpc } from "@/lib/trpc-client"
 
 // #EXP-2027 (sidebar-tree.json), #EXP-2109 (phones): the TEAM-LESS pages (Home,
@@ -55,6 +55,7 @@ export const Route = createFileRoute(`/_app`)({
       if (!team) throw redirect({ to: `/onboarding` })
       slug = team.slug
       defaultTeam = { userId, slug }
+      rememberDefaultTeam(userId, slug)
     }
     return { session: sessionData.session, user: sessionData.user, defaultTeamSlug: slug }
   },

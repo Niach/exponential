@@ -55,8 +55,7 @@ export function useIssuePropertyHandlers({
         ? query
             .from({ issueLabels: issueLabelCollection })
             .where(({ issueLabels }) => eq(issueLabels.issueId, issueId))
-        : undefined,
-    [issueId]
+        : undefined
   )
   const issueLabelIds = ((issueLabels ?? []) as IssueLabel[]).map(
     (row) => row.labelId

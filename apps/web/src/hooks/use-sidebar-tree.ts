@@ -86,8 +86,7 @@ export function useCrossTeamDraftCount(teamIds: readonly string[]): number {
     (query) =>
       teamIds.length > 0
         ? query.from({ d: issueDraftCollection }).where(({ d }) => inArray(d.teamId, [...teamIds]))
-        : undefined,
-    [key]
+        : undefined
   )
   const { boards } = useBoardsForTeams(teamIds)
   return useMemo(() => {
@@ -106,13 +105,11 @@ export function usePullRequestsByRootForTeams(teamIds: readonly string[]): {
   byRoot: ReadonlyMap<string, PullRequestRow[]>
   all: PullRequestRow[]
 } {
-  const key = teamIds.join(`,`)
   const { data } = useLiveQuery(
     (query) =>
       teamIds.length > 0
         ? query.from({ prs: pullRequestCollection }).where(({ prs }) => inArray(prs.teamId, [...teamIds]))
-        : undefined,
-    [key]
+        : undefined
   )
   return useMemo(() => {
     const all = (data ?? []) as PullRequestRow[]
@@ -140,7 +137,7 @@ export interface SidebarDevice extends SidebarDeviceRow {
  *  (the viewer's team order). Online = `last_seen_at` freshness on a 30 s
  *  clock, as the devices list. */
 export function useSidebarDevices(me: string | null | undefined, viewerTeamIds: readonly string[]): SidebarDevice[] {
-  const { data } = useLiveQuery((query) => query.from({ d: deviceCollection }), [])
+  const { data } = useLiveQuery((query) => query.from({ d: deviceCollection }))
   const now = useNow(30_000)
   const key = viewerTeamIds.join(`,`)
   return useMemo(() => {

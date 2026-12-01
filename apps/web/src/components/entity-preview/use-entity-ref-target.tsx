@@ -49,7 +49,6 @@ function useRowsByIds<T extends { id: string }>(
   collection: typeof boardCollection | typeof commentCollection | typeof attachmentCollection | typeof notificationCollection | typeof teamCollection | typeof sessionCollection,
   ids: readonly string[]
 ): Map<string, T> {
-  const key = ids.join(`,`)
   const { data } = useLiveQuery(
     (query) =>
       // `undefined` (never `false`) is what skips a live query.
@@ -57,8 +56,7 @@ function useRowsByIds<T extends { id: string }>(
         ? query
             .from({ rows: collection as typeof boardCollection })
             .where(({ rows }) => inArray(rows.id, ids as string[]))
-        : undefined,
-    [key]
+        : undefined
   )
   return useMemo(
     () => new Map(((data ?? []) as unknown as T[]).map((row) => [row.id, row])),
