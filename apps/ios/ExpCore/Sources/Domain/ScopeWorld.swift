@@ -49,6 +49,31 @@ public enum ScopeWorld {
         return out
     }
 
+    /// #EXP-2275 (`cue:issue`): the synced issues a text's refs name
+    /// (identifier case-insensitive).
+    public static func issues(_ db: Database, identifiers: [String]) throws -> [ScopePicker.Issue] {
+        let wanted = Array(Set(identifiers.map { $0.uppercased() }))
+        guard !wanted.isEmpty else { return [] }
+        let marks = Array(repeating: "?", count: wanted.count).joined(separator: ",")
+        let rows = try Row.fetchAll(
+            db, sql: "SELECT identifier, board_id FROM issues WHERE UPPER(identifier) IN (\(marks))",
+            arguments: StatementArguments(wanted)
+        )
+        return rows.compactMap { row in
+            guard let identifier: String = row["identifier"], let boardId: String = row["board_id"] else { return nil }
+            return ScopePicker.Issue(identifier: identifier, boardId: boardId)
+        }
+    }
+
+    /// #EXP-2275 (`scopeRepositoryCue`): the `owner/repo` of every worktree
+    /// on the device (its steer `deviceId`).
+    public static func deviceRepositories(_ db: Database, deviceId: String) throws -> [String] {
+        try String.fetchAll(db, sql: """
+            SELECT w.repo_full_name FROM device_worktrees w
+            JOIN devices d ON d.id = w.device_row_id WHERE d.device_id = ?
+            """, arguments: [deviceId])
+    }
+
     /// The board's next identifier (`FEED-307`): the highest synced number
     /// on it + 1.
     public static func nextIdentifier(_ db: Database, board: BoardEntity) throws -> String {

@@ -466,3 +466,36 @@ extension ScopePicker {
         return (opened.teamId == nil ? held : opened, false)
     }
 }
+
+extension ScopePicker {
+    /// What a surface's pill shows while its cues change (web
+    /// `useLiveScope`): `follow` over the last shown pick; `flash` counts
+    /// the cues that moved it (the pill flashes on each).
+    public struct LiveScope: Equatable, Sendable {
+        public private(set) var scope: Default?
+        public private(set) var flash = 0
+
+        public init(scope: Default? = nil) {
+            self.scope = scope
+        }
+
+        private static func same(_ a: Default?, _ b: Default?) -> Bool {
+            a?.teamId == b?.teamId && a?.boardId == b?.boardId && a?.reason == b?.reason && (a == nil) == (b == nil)
+        }
+
+        /// `opened` nil = the surface has no default yet; `fresh` = the
+        /// resolve over the cues of right now. True = the pill flashes.
+        @discardableResult
+        public mutating func update(opened: Default?, fresh: Default?, picked: Bool) -> Bool {
+            guard let opened, let fresh else {
+                if !Self.same(scope, opened) { scope = opened }
+                return false
+            }
+            let next = ScopePicker.follow(opened: opened, held: scope ?? opened, fresh: fresh, picked: picked)
+            guard !Self.same(next.scope, scope) else { return false }
+            scope = next.scope
+            if next.flash { flash += 1 }
+            return next.flash
+        }
+    }
+}
