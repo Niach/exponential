@@ -33,7 +33,7 @@ use crate::queries;
 
 use super::doc::{ide_plugin, mount_with, path, IdeToasts, Ink, SM};
 use super::invite_form::{invite_outcome, InviteOutcome, ResendTarget};
-use super::members::{copy_glyph, copy_icon, link_row, seats_notice, text_button, ButtonPaint, Tints};
+use super::members::{copy_glyph, copy_icon, link_row, text_button, ButtonPaint, Tints};
 
 /// Open the dialog over the Members pane. `display_name` leads the
 /// description (web `resendTarget.displayName` / `.name`); `status` picks the
@@ -80,7 +80,6 @@ pub(crate) struct ResendShot {
     pub email: &'static str,
     pub sending: bool,
     pub error: Option<&'static str>,
-    pub out_of_seats: bool,
     pub link: Option<&'static str>,
 }
 
@@ -107,8 +106,6 @@ pub(crate) struct ResendInviteDialogView {
     /// under the field until the address changes; every other failure is a
     /// toast.
     email_error: Option<String>,
-    /// The seat cap rejected the invite — the web's "Out of seats" notice.
-    out_of_seats: bool,
     /// The minted link: the manual fallback when delivery failed.
     invite_url: Option<String>,
     /// The copy button shows its check (for two seconds after a copy).
@@ -171,7 +168,6 @@ impl ResendInviteDialogView {
             sending: false,
             pending: crate::feedback::Pending::default(),
             email_error: None,
-            out_of_seats: false,
             invite_url: None,
             copied: false,
             copy_generation: 0,
@@ -209,7 +205,6 @@ impl ResendInviteDialogView {
             self.pending.start(cx);
         }
         self.email_error = shot.error.map(str::to_string);
-        self.out_of_seats = shot.out_of_seats;
         self.invite_url = shot.link.map(str::to_string);
         cx.notify();
     }
@@ -282,7 +277,6 @@ impl ResendInviteDialogView {
         self.sending = true;
         self.pending.start(cx);
         self.email_error = None;
-        self.out_of_seats = false;
         cx.notify();
 
         cx.spawn_in(window, async move |this, window| {
@@ -312,7 +306,6 @@ impl ResendInviteDialogView {
                     // it open around the link to copy.
                     InviteOutcome::Delivered(_) => native_dialog::close_dialog_window(window, cx),
                     InviteOutcome::Undelivered(url) => this.invite_url = Some(url),
-                    InviteOutcome::OutOfSeats => this.out_of_seats = true,
                     InviteOutcome::Refused(message) => this.email_error = Some(message),
                     InviteOutcome::Failed => {}
                 }
@@ -335,7 +328,6 @@ impl ResendInviteDialogView {
             "sendLabel": if self.pending.shown() { crate::feedback::PENDING_INVITE } else { "Send invite" },
             "hasError": self.email_error.is_some(),
             "error": self.email_error.clone().unwrap_or_default(),
-            "outOfSeats": self.out_of_seats,
             "hasLink": self.invite_url.is_some(),
             "link": self.invite_url.clone().unwrap_or_default(),
             "copyIcon": copy_icon(self.copied),
@@ -389,7 +381,7 @@ fn resend_description(display_name: &str, status: PlaceholderStatus) -> String {
 
 /// The dialog's tree (`gap_3`): the description, then the form (web
 /// `layout="stack"`, `gap_2`: one field per line and the button trailing, the
-/// refused address under them, the seat notice, the fallback link).
+/// refused address under them, the fallback link).
 fn document(ink: &Ink, tints: &Tints) -> Value {
     let description = ink.text("description", path("/pane/description"), SM, &ink.muted);
     let input = |id: &str, label: &str, placeholder: &str, submit: bool| {
@@ -406,7 +398,7 @@ fn document(ink: &Ink, tints: &Tints) -> Value {
         "style": {"fontSize": crate::action_error::FIELD_ERROR_PX, "lineHeight": 20, "color": tints.danger}});
     let column = |id: &str, gap: f32, children: Vec<Value>| json!({"id": id, "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(gap), "width": "100%", "minWidth": 0}, "children": children});
     let controls = column("controls", 0.5, vec![input("name", "Name", "Name", false), input("email", "Email", "teammate@example.com", true), actions]);
-    let form = column("form", 0.5, vec![controls, error, seats_notice(ink, tints, "seats", path("/pane/outOfSeats")), link_row(ink, tints, "link", "/pane", "form", path("/pane/hasLink"))]);
+    let form = column("form", 0.5, vec![controls, error, link_row(ink, tints, "link", "/pane", "form", path("/pane/hasLink"))]);
     column("root", 0.75, vec![description, form])
 }
 

@@ -14,11 +14,10 @@
 //! uploader (widget-filed screenshots have none) fall back to a dash,
 //! exactly like the web table.
 //!
-//! The plan usage meter mirrors the web section's `UsageBar` off
-//! `billing.teamPlan`, fetched alongside the list (and re-fetched with it
-//! after every mutation). It is DISPLAY-only — no upgrade/purchase
-//! affordances (billing UI stays web-only, §4.9) — and best-effort: a failed
-//! billing probe (self-hosted quirks) just drops the bar, the
+//! The storage meter (`x / 1 GB` on the cloud) mirrors the web section's
+//! `UsageBar` off `billing.teamPlan`, fetched alongside the list (and
+//! re-fetched with it after every mutation). It is best-effort: a failed
+//! usage query (self-hosted quirks) just drops the bar, the
 //! table never blocks on it, and the self-hosted `unlimited` plan renders no
 //! bar at all (web parity: `plan !== 'unlimited'`).
 
@@ -46,7 +45,7 @@ use super::doc::{and, empty_state, failed_state, hex, mount, not, path, skeleton
 
 struct Loaded {
     list: Result<AttachmentsListForTeamOutput, String>,
-    /// `None` = the billing probe failed or hasn't landed (best-effort —
+    /// `None` = the usage query failed or hasn't landed (best-effort —
     /// the usage bar just stays away; web parity: the table renders either
     /// way).
     plan: Option<TeamPlanOut>,
@@ -175,7 +174,7 @@ impl StoragePane {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    // Billing first and best-effort (`.ok()`): the usage bar
+                    // Usage first and best-effort (`.ok()`): the usage bar
                     // is decoration, the list carries its own error state.
                     let plan = api::billing::billing_team_plan(&trpc, &team_id)
                         .map_err(|err| {
@@ -388,10 +387,10 @@ impl StoragePane {
             Load::Ready(Loaded { list: Err(_), .. }) => out["failed"] = json!(true),
             Load::Ready(Loaded { list: Ok(list), plan }) => {
                 out["ready"] = json!(true);
-                // Web `UsageBar`: shown for every billed plan (`plan !==
+                // Web `UsageBar`: shown on the cloud (`plan !==
                 // 'unlimited'`); a null storage limit reads "… / unlimited"
                 // with no track. Self-hosted (`unlimited`) and a failed
-                // billing probe render no meter at all — the totalBytes
+                // usage query render no meter at all — the totalBytes
                 // summary below always carries the usage.
                 if let Some(plan) = plan.as_ref().filter(|plan| plan.plan != "unlimited") {
                     let current = super::format_storage(plan.usage.storage_mb);

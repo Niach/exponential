@@ -607,9 +607,6 @@ pub(crate) mod copy {
     pub const LOOK_UP: &str = "Look up";
     pub const ADD_FORBIDDEN: &str = "GitHub says you can\u{2019}t push to this repository, or \
         your connection expired. Reconnect GitHub and try again.";
-    /// Billing is web-only (§4.9): the desktop's pointer where the web links
-    /// to its billing page.
-    pub const UPGRADE_ON_THE_WEB: &str = "Upgrade on the web";
 
     pub fn picker_suspended_banner(labels: &[String]) -> String {
         format!(
@@ -710,7 +707,6 @@ mod tests {
             "GitHub says you can’t push to this repository, or your connection expired. Reconnect GitHub and try again."
         );
         assert_eq!(copy::RECONNECT_GITHUB, "Reconnect GitHub");
-        assert_eq!(copy::UPGRADE_ON_THE_WEB, "Upgrade on the web");
     }
 
     #[test]

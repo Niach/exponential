@@ -19,7 +19,7 @@ impl Render for DialogColumn {
 }
 
 fn resend() -> ResendShot {
-    ResendShot { status: PlaceholderStatus::Pending, name: SHOT_NAME, email: SHOT_EMAIL, sending: false, error: None, out_of_seats: false, link: None }
+    ResendShot { status: PlaceholderStatus::Pending, name: SHOT_NAME, email: SHOT_EMAIL, sending: false, error: None, link: None }
 }
 
 fn shoot(name: &str, shot: ResendShot) {
@@ -67,12 +67,6 @@ fn settings_resend_invite_sending() {
 #[ignore]
 fn settings_resend_invite_error() {
     shoot("resend-invite-error", ResendShot { error: Some("Enter a full email address"), ..resend() });
-}
-
-#[test]
-#[ignore]
-fn settings_resend_invite_out_of_seats() {
-    shoot("resend-invite-out-of-seats", ResendShot { out_of_seats: true, ..resend() });
 }
 
 #[test]
