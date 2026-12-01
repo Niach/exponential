@@ -51,6 +51,8 @@ pub(crate) fn multi_pill(id: &'static str, picked: TeamsPick, disabled: bool, on
         resolved: None,
         only: None,
         disabled,
+        flash: 0,
+        host: None,
         on_pick: Rc::new(move |team, window, cx| {
             if let Some(next) = toggle_team(picked.as_deref(), &teams, &team) {
                 on_change(next, window, cx);

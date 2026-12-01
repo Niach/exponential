@@ -71,6 +71,8 @@ export interface ComposerTeamsBinding {
     resolved: ScopeDefault | null
     recents: readonly ScopeEntry[]
     reason: ScopeReason | null
+    /** Counts the cues that moved it (#EXP-2273). */
+    flash: number
   }
 }
 
@@ -88,6 +90,7 @@ export function TeamScopePill({ pick, disabled }: { pick: ComposerTeamsBinding; 
         resolved={single.resolved}
         recents={single.recents}
         reason={single.reason}
+        flash={single.flash}
         onPick={(option) => onChange([option.team])}
       />
     )

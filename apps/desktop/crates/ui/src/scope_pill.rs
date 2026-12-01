@@ -11,12 +11,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use domain::scope_picker::{
-    record_scope_use, resolve_scope_default, scope_options, scope_pill_label, scope_recent_key, ScopeBoard, ScopeContext, ScopeCues, ScopeDefault,
+    record_scope_use, resolve_scope_default, scope_options, scope_pill_label, scope_recent_key, scope_text_cues, ScopeBoard, ScopeContext, ScopeCues, ScopeDefault,
     ScopeEntry, ScopeIssue, ScopeMode, ScopeOptionsInput, ScopePillInput, ScopeReason, ScopeRepository, ScopeResolveInput, ScopeTeam, ScopeValue,
     ScopeWorld, SCOPE_PICKER,
 };
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Global, SharedString, Window};
+use gpui::{actions, anchored, deferred, div, point, px, AnyElement, App, FocusHandle, Global, KeyBinding, SharedString, Task, WeakEntity, Window, WindowId};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, ElementExt as _, Icon};
 
 use crate::picker::{Picker, PickerItem};
@@ -162,16 +162,35 @@ pub(crate) fn resolve(surface: Surface, open: &Open, cx: &mut App) -> ScopeDefau
     })
 }
 
-/// The `#IDENT`s a text names (`cues.issueRefs`).
-pub(crate) fn issue_refs(text: &str) -> Vec<String> {
-    text.split('#')
-        .skip(1)
-        .filter_map(|rest| {
-            let reference: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-            let (prefix, number) = reference.rsplit_once('-')?;
-            (!prefix.is_empty() && !number.is_empty() && number.chars().all(|c| c.is_ascii_digit())).then(|| reference.clone())
-        })
-        .collect()
+/// #EXP-2273: the cues of what is written (`scopeTextCues`).
+pub(crate) fn text_cues(text: &str) -> ScopeCues {
+    let cues = scope_text_cues(text);
+    ScopeCues { issue_refs: cues.issue_refs, url: cues.url, repository_id: None }
+}
+
+/// #EXP-2273: the repository cue of a new chat (`scopeRepositoryCue`).
+pub(crate) fn repository_cue(picked: Option<&str>, device_row: Option<&str>, cx: &App) -> Option<String> {
+    let collections = sync::Store::try_global(cx)?.collections().clone();
+    let names: Vec<String> = match device_row.filter(|row| !row.is_empty()) {
+        Some(row) => collections
+            .device_worktrees
+            .read(cx)
+            .iter()
+            .filter(|tree| tree.device_row_id.as_deref() == Some(row))
+            .filter_map(|tree| tree.repo_full_name.clone())
+            .collect(),
+        None => Vec::new(),
+    };
+    let repositories: Vec<ScopeRepository> = match names.is_empty() {
+        true => Vec::new(),
+        false => collections
+            .repositories
+            .read(cx)
+            .iter()
+            .map(|repo| ScopeRepository { id: repo.id.clone(), team_id: repo.team_id.clone(), full_name: repo.full_name.clone() })
+            .collect(),
+    };
+    domain::scope_picker::scope_repository_cue(picked, &names, &repositories)
 }
 
 /// The hint a pill carries for `reason` (`reasonHints`).
@@ -237,6 +256,89 @@ pub(crate) fn record(surface: Surface, team_id: &str, board_id: Option<&str>, cx
 }
 
 // ---------------------------------------------------------------------------
+// The shortcut (#EXP-2273, the fixture's `shortcut`)
+// ---------------------------------------------------------------------------
+
+actions!(
+    exp,
+    [
+        /// Open the focused surface's ScopePicker.
+        OpenScopePicker,
+    ]
+);
+
+/// The pills on screen, as they last painted.
+#[derive(Default)]
+struct Pills(Vec<(WindowId, WeakEntity<PillState>)>);
+
+impl Global for Pills {}
+
+/// What a pill keeps across frames.
+struct PillState {
+    /// The last cue it flashed for.
+    flashed: u32,
+    flashing: bool,
+    /// The shortcut opened the popup.
+    open: bool,
+    /// Where the focus goes back to once it closes.
+    return_focus: Option<FocusHandle>,
+    /// The surface the pill belongs to.
+    host: Option<FocusHandle>,
+    enabled: bool,
+    _flash: Option<Task<()>>,
+}
+
+impl PillState {
+    /// `flash` counted on: the pill flashes for the fixture's time.
+    fn sync_flash(&mut self, flash: u32, cx: &mut gpui::Context<Self>) {
+        if self.flashed == flash {
+            return;
+        }
+        self.flashed = flash;
+        self.flashing = true;
+        self._flash = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(SCOPE_PICKER.flash.duration_ms)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.flashing = false;
+                cx.notify();
+            });
+        }));
+    }
+}
+
+/// Bind the chord. Called once from [`crate::init`].
+pub(crate) fn init(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new(&SCOPE_PICKER.shortcut.desktop, OpenScopePicker, None)]);
+    // Global: the surface with the focus may be anywhere around the pill.
+    cx.on_action(|_: &OpenScopePicker, cx| {
+        cx.defer(|cx| {
+            let Some(window) = cx.active_window() else { return };
+            let _ = window.update(cx, |_, window, cx| open_focused(window, cx));
+        });
+    });
+}
+
+/// Open the pill whose surface holds the focus, else the last one painted.
+fn open_focused(window: &mut Window, cx: &mut App) {
+    let window_id = window.window_handle().window_id();
+    let pills: Vec<gpui::Entity<PillState>> = cx
+        .try_global::<Pills>()
+        .map(|pills| pills.0.iter().filter(|(id, _)| *id == window_id).filter_map(|(_, pill)| pill.upgrade()).collect())
+        .unwrap_or_default();
+    let pills: Vec<_> = pills.into_iter().filter(|pill| pill.read(cx).enabled).collect();
+    let focused = pills.iter().rev().find(|pill| pill.read(cx).host.as_ref().is_some_and(|host| host.contains_focused(window, cx)));
+    let Some(pill) = focused.or(pills.last()).cloned() else { return };
+    let back = window.focused(cx);
+    pill.update(cx, |pill, cx| {
+        if !pill.open {
+            pill.open = true;
+            pill.return_focus = back;
+            cx.notify();
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
 // The element
 // ---------------------------------------------------------------------------
 
@@ -259,6 +361,10 @@ pub(crate) struct ScopePill {
     /// The boards (and teams) of one team alone (a chat's new issue).
     pub(crate) only: Option<String>,
     pub(crate) disabled: bool,
+    /// #EXP-2273: counts the cues that moved the pick (each flashes the pill).
+    pub(crate) flash: u32,
+    /// The surface the pill belongs to (the shortcut asks who has the focus).
+    pub(crate) host: Option<FocusHandle>,
     pub(crate) on_pick: OnScopePick,
 }
 
@@ -293,15 +399,25 @@ impl ScopePill {
         let label = self.label(cx);
         let chosen = self.multi || self.value.board_id.is_some() || (self.surface == Surface::Chat && self.value.team_id.is_some());
         let hint = reason_hint(self.resolved.as_ref().and_then(|resolved| resolved.reason));
+        let flash = self.flash;
+        let state = window.use_keyed_state(SharedString::from(format!("{}-scope-state", self.id)), cx, |_, _| PillState { flashed: flash, flashing: false, open: false, return_focus: None, host: None, enabled: true, _flash: None });
+        let (flashing, shortcut_open) = state.update(cx, |state, cx| {
+            state.host = self.host.clone();
+            state.enabled = !self.disabled && self.surface != Surface::Move;
+            state.sync_flash(flash, cx);
+            (state.flashing, state.open)
+        });
+        register(window.window_handle().window_id(), &state, cx);
         let trigger = crate::pickers::chip_button(SharedString::from(format!("{}-{TEST_ID_PILL}", self.id)), cx)
             .accessibility_label(SharedString::from(label.clone()))
-            .child(crate::pickers::chip_label(SharedString::from(label), !chosen, cx).max_w(px(match self.surface {
+            .when(flashing, |trigger| trigger.bg(cx.theme().primary).text_color(cx.theme().primary_foreground))
+            .child(crate::pickers::chip_label(SharedString::from(label), !chosen && !flashing, cx).max_w(px(match self.surface {
                 Surface::Chat => PILL_LABEL_MAX_W,
                 Surface::Issue | Surface::Move => crate::pickers::CHIP_LABEL_MAX_W,
             })))
             .child(Icon::new(crate::icons::registry::UI_CHEVRON_DOWN).size(px(12.)).text_color(cx.theme().muted_foreground))
             .disabled(self.disabled)
-            .when_some(hint, |trigger, hint| trigger.tooltip(hint));
+            .when_some(hint.clone(), |trigger, hint| trigger.tooltip(hint));
         // Where the pill painted: the popup opens to the side with the room.
         let slot = window
             .use_keyed_state(SharedString::from(format!("{}-scope-bounds", self.id)), cx, |_, _| {
@@ -315,10 +431,29 @@ impl ScopePill {
         let mut picker = self.picker(trigger.into_any_element(), cx).fit(fit);
         if measured && self.surface != Surface::Move && crate::screens::dev_scope_picker(self.surface == Surface::Chat) {
             picker = picker.open(Rc::new(|_, _| {}));
+        } else if measured && shortcut_open {
+            let state = state.clone();
+            picker = picker.open(Rc::new(move |window, cx| {
+                let back = state.update(cx, |state, cx| {
+                    state.open = false;
+                    cx.notify();
+                    state.return_focus.take()
+                });
+                if let Some(back) = back {
+                    window.defer(cx, move |window, cx| back.focus(window, cx));
+                }
+            }));
         }
+        let why = hint.filter(|_| flashing && measured && !shortcut_open).map(|hint| {
+            let tooltip = gpui_component::tooltip::Tooltip::new(hint).build(window, cx);
+            let at = slot.get();
+            deferred(anchored().position(point(at.origin.x, at.origin.y - px(4.))).anchor(gpui::Anchor::BottomLeft).child(tooltip))
+                .with_priority(gpui_base::POPUP_PRIORITY)
+        });
         let picker = picker.render(window, cx);
         div()
             .child(picker)
+            .children(why)
             .on_prepaint(move |bounds, _, cx| {
                 if slot.get() != bounds {
                     slot.set(bounds);
@@ -397,6 +532,16 @@ impl ScopePill {
     }
 }
 
+/// The pill painted: the shortcut finds it, the last painted last.
+fn register(window: WindowId, pill: &gpui::Entity<PillState>, cx: &mut App) {
+    let pills = &mut cx.default_global::<Pills>().0;
+    let last = pills.last().is_some_and(|(id, other)| *id == window && other.entity_id() == pill.entity_id());
+    if !last {
+        pills.retain(|(_, other)| other.entity_id() != pill.entity_id() && other.upgrade().is_some());
+        pills.push((window, pill.downgrade()));
+    }
+}
+
 /// A row: THE team avatar or the board's icon in its colour, the name over
 /// its muted hint, the prefix (multi: the check) trailing.
 fn row_body(mode: ScopeMode, item: &PickerItem<String>, prefix: Option<SharedString>, check: bool, cx: &mut App) -> AnyElement {
@@ -470,8 +615,18 @@ mod tests {
     }
 
     #[test]
-    fn a_text_names_its_issues() {
-        assert_eq!(issue_refs("see #FEED-306, and (#EXP-1) not # or #x"), ["FEED-306", "EXP-1"]);
-        assert!(issue_refs("plain FEED-306").is_empty());
+    fn a_text_is_its_cues() {
+        let cues = text_cues("see #FEED-306 at https://github.com/niach/site.");
+        assert_eq!(cues.issue_refs, ["FEED-306"]);
+        assert_eq!(cues.url.as_deref(), Some("https://github.com/niach/site"));
+    }
+
+    /// The chord parses and is nobody else's (the terminal's new tab is
+    /// Ctrl+Shift+T).
+    #[test]
+    fn the_shortcut_parses() {
+        let key = gpui::Keystroke::parse(&SCOPE_PICKER.shortcut.desktop).unwrap();
+        assert_eq!(key.key, "e");
+        assert!(key.modifiers.shift && key.modifiers.secondary());
     }
 }

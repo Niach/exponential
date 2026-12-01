@@ -52,6 +52,8 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
     summary: "Every place that picks a team or a board now uses the same picker with a smart default, and an issue can move to a board of another team.",
     body: r#"- **One picker**: the chat composer, New issue and Share to show where things go in one pill. Open it to search every team and board; your recent ones come first.
 - **Smart default**: it starts on the board or team you are looking at, then where you last were.
+- **It reads along**: mention an issue (#EXP-12 or its link) or paste a GitHub repository link in a new chat or a new issue, and the pill moves to that team or board, flashes and says why. A pick by hand stays.
+- **Keyboard**: ⌘⇧E (Ctrl+Shift+E) opens the picker where you are typing.
 - **Move to another team**: Move to board lists the boards of all your teams. A dialog first shows what changes: the new identifier, status, labels, assignee, subscribers and relations.
 - **What blocks a move**: an issue with a live session or an open pull request stays in its team until those are done."#,
 };

@@ -37,6 +37,20 @@ pub struct ScopePickerSpec {
     pub reason_hints: HashMap<String, Option<String>>,
     pub recent_max: usize,
     pub storage: ScopeStorage,
+    pub shortcut: ScopeShortcut,
+    pub flash: ScopeFlash,
+}
+
+/// The chord that opens the focused surface's picker (gpui keystroke syntax).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ScopeShortcut {
+    pub desktop: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScopeFlash {
+    pub duration_ms: u64,
 }
 
 /// The fixture's constants (copy, reason hints, `recentMax`, storage key).
@@ -77,6 +91,10 @@ pub enum ScopeReason {
 }
 
 impl ScopeReason {
+    pub fn is_cue(self) -> bool {
+        matches!(self, Self::CueIssue | Self::CueRepo | Self::CueUrl)
+    }
+
     pub fn is_lead(self) -> bool {
         matches!(self, Self::Context | Self::CueIssue | Self::CueRepo | Self::CueUrl)
     }
@@ -159,7 +177,7 @@ pub struct ScopeContext {
     pub team_ids: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScopeCues {
     #[serde(default)]
@@ -533,4 +551,89 @@ pub fn record_scope_use(recents: &[ScopeEntry], entry: &ScopeEntry) -> Vec<Scope
     out.extend(recents.iter().filter(|e| *e != entry).cloned());
     out.truncate(SCOPE_PICKER.recent_max);
     out
+}
+
+// ── Live cues (#EXP-2273) ───────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScopeTextCues {
+    pub issue_refs: Vec<String>,
+    pub url: Option<String>,
+}
+
+fn word(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_'
+}
+
+/// The identifier at the start of `text` (`EXP-12`, no word glued behind).
+fn identifier(text: &[u8]) -> Option<usize> {
+    if !text.first()?.is_ascii_alphabetic() {
+        return None;
+    }
+    let dash = text.iter().position(|c| !c.is_ascii_alphanumeric()).filter(|at| text[*at] == b'-')?;
+    let digits = text[dash + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let end = dash + 1 + digits;
+    (digits > 0 && !text.get(end).is_some_and(|c| word(*c) || *c == b'-')).then_some(end)
+}
+
+/// What a text says about where it goes.
+pub fn scope_text_cues(text: &str) -> ScopeTextCues {
+    const LINK: &[u8] = b"/issues/";
+    let bytes = text.as_bytes();
+    let mut issue_refs: Vec<String> = Vec::new();
+    for at in 0..bytes.len() {
+        let start = if bytes[at] == b'#' && (at == 0 || !(word(bytes[at - 1]) || bytes[at - 1] == b'#')) {
+            at + 1
+        } else if bytes[at..].starts_with(LINK) {
+            at + LINK.len()
+        } else {
+            continue;
+        };
+        // An identifier is ASCII: the slice ends on a character.
+        let Some(len) = identifier(&bytes[start..]) else { continue };
+        let reference = &text[start..start + len];
+        if !issue_refs.iter().any(|seen| seen.eq_ignore_ascii_case(reference)) {
+            issue_refs.push(reference.to_string());
+        }
+    }
+    ScopeTextCues { issue_refs, url: github_link(text) }
+}
+
+/// The first http(s) github.com link of a text.
+fn github_link(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    let start = (0..lower.len()).filter(|at| lower.is_char_boundary(*at)).find(|at| {
+        let rest = &lower[*at..];
+        let Some(rest) = rest.strip_prefix("https://").or_else(|| rest.strip_prefix("http://")) else { return false };
+        rest.strip_prefix("www.").unwrap_or(rest).starts_with("github.com/")
+    })?;
+    let link = &text[start..];
+    let end = link.find(|c: char| c.is_whitespace() || "<>()[]\"'`".contains(c)).unwrap_or(link.len());
+    Some(link[..end].trim_end_matches(['.', ',', ';', ':', '!', '?']).to_string())
+}
+
+/// A new chat's `cues.repository_id`: the repository picked by hand, else the
+/// one repository every worktree of the device picked by hand belongs to.
+pub fn scope_repository_cue(picked: Option<&str>, device_repositories: &[String], repositories: &[ScopeRepository]) -> Option<String> {
+    if let Some(picked) = picked.filter(|id| !id.is_empty()) {
+        return Some(picked.to_string());
+    }
+    let name = device_repositories.first()?.to_lowercase();
+    if device_repositories.iter().any(|other| other.to_lowercase() != name) {
+        return None;
+    }
+    repositories.iter().find(|repo| repo.full_name.to_lowercase() == name).map(|repo| repo.id.clone())
+}
+
+/// What the pill shows after a fresh resolve, and whether it flashes.
+/// `picked` = a hand pick, a picked subject or a send in flight.
+pub fn scope_follow(opened: &ScopeDefault, held: &ScopeDefault, fresh: &ScopeDefault, picked: bool) -> (ScopeDefault, bool) {
+    if picked {
+        return (held.clone(), false);
+    }
+    if fresh.reason.is_some_and(ScopeReason::is_cue) {
+        return (fresh.clone(), fresh.team_id != held.team_id || fresh.board_id != held.board_id);
+    }
+    (if opened.team_id.is_none() { held } else { opened }.clone(), false)
 }

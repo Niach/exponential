@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useBlocker, useNavigate } from "@tanstack/react-router"
 import {
   FAB_CLEARANCE_CLASS,
@@ -17,11 +17,22 @@ import {
   WorkHeader,
   WorkStickyTray,
 } from "@exp/ui"
-import { scopeOptions, SCOPE_PICKER_COPY, scopePillLabel, type ScopeDefault, type ScopeEntry } from "@exp/domain-contract/scope-picker"
+import {
+  scopeOptions,
+  SCOPE_PICKER_COPY,
+  scopePillLabel,
+  scopeTextCues,
+  type ScopeDefault,
+  type ScopeEntry,
+  type ScopeRepository,
+  type ScopeTextCues,
+} from "@exp/domain-contract/scope-picker"
 import { SHARE_TARGETS } from "@exp/domain-contract/share-targets"
 import type { Board, Issue, IssueDraft, User } from "@/db/schema"
 import { ScopePicker } from "@/components/scope-picker"
 import { SharePreview } from "@/components/share-preview"
+import { useLiveScope } from "@/hooks/use-live-scope"
+import { useScopeRepositories } from "@/hooks/use-scope-repositories"
 import { useNextIssueIdentifier } from "@/hooks/use-next-issue-identifier"
 import { writeScopeUse } from "@/lib/scope-recents"
 import { scopeWorld, type ScopeTeamRow } from "@/lib/scope-world"
@@ -104,11 +115,14 @@ export interface IssueDraftPageProps {
     teams: readonly ScopeTeamRow[]
     resolved: ScopeDefault
     recents: readonly ScopeEntry[]
+    /** #EXP-2273: the resolve over the cues of what is written. */
+    resolve?: (cues: ScopeTextCues, repositories: ScopeRepository[]) => ScopeDefault
   }
   /** The viewer (last used is stored per account). */
   me?: string | null
-  /** A pick moved the draft to another team's board: the URL follows. */
-  onTeamChange?: (board: Board) => void
+  /** A pick (or a cue) moved the draft to another team's board: the URL
+   *  follows. */
+  onTeamChange?: (board: Board, cue: boolean) => void
   users: User[]
   labels: readonly { id: string }[]
   /** The synced row present on open (a reopened draft), else undefined. */
@@ -186,7 +200,8 @@ export function IssueDraftPage({
   // #EXP-2249: a fresh draft the resolver found no board for files nowhere
   // until one is picked; `handPicked` drops the default's reason.
   const [handPicked, setHandPicked] = useState(false)
-  const unplaced = Boolean(scope && !scope.resolved.boardId && !draft && !handPicked)
+  const [cuePlaced, setCuePlaced] = useState(false)
+  const unplaced = Boolean(scope && !scope.resolved.boardId && !draft && !handPicked && !cuePlaced)
   const editor = useIssueDraftEditor({
     draftId,
     teamId,
@@ -213,8 +228,39 @@ export function IssueDraftPage({
     if (!picked) return
     setHandPicked(true)
     editor.setBoard(picked)
-    if (picked.teamId !== teamId) onTeamChange?.(picked)
+    if (picked.teamId !== teamId) onTeamChange?.(picked, false)
   }
+
+  // #EXP-2273 (LIVE CUES): what is written moves the board of a fresh issue
+  // until the viewer picks one.
+  const cueText = `${editor.title}\n${editor.description}${share?.url ? `\n${share.url}` : ``}`
+  const cues = useMemo(() => scopeTextCues(cueText), [cueText])
+  const scopeTeamIds = useMemo(() => (scope?.teams ?? []).map((team) => team.id), [scope?.teams])
+  const cueRepositories = useScopeRepositories(scopeTeamIds, cues.url !== null)
+  const opened = scope?.resolved ?? null
+  const cueKey = JSON.stringify(cues)
+  const fresh = useMemo(() => {
+    const cued = cues.issueRefs.length > 0 || cues.url !== null
+    return cued && scope?.resolve ? scope.resolve(cues, cueRepositories ?? []) : opened
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cueKey, opened, boards, cueRepositories])
+  const live = useLiveScope({
+    opened,
+    fresh,
+    picked: handPicked || editor.reopened || editor.creating,
+  })
+  const liveBoardId = live.scope?.boardId ?? null
+  useEffect(() => {
+    if (!scope || handPicked || editor.reopened || editor.creating || !liveBoardId) return
+    const target = boards.find((row) => row.id === liveBoardId)
+    if (!target) return
+    if (!scope.resolved.boardId) setCuePlaced(true)
+    if (editor.boardId === target.id) return
+    editor.setBoard(target)
+    if (target.teamId !== teamId) onTeamChange?.(target, true)
+    // Only a cue's move runs it (never a board the page was opened on).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveBoardId])
 
   const nextIdentifier = useNextIssueIdentifier(unplaced ? undefined : board)
   const createLabel = createIssueLabel(unplaced ? null : board?.prefix)
@@ -571,16 +617,17 @@ export function IssueDraftPage({
     teamIds: null,
   }
   const reason =
-    !handPicked && !draft && scope && scope.resolved.boardId === board?.id ? scope.resolved.reason : null
+    !handPicked && !editor.reopened && live.scope && live.scope.boardId === board?.id ? live.scope.reason : null
   const scopeTeams = scope?.teams ?? []
   const picker = {
     mode: `teamBoard` as const,
     teams: scopeTeams,
     boards,
     value: scopeValue,
-    resolved: scope?.resolved,
+    resolved: live.scope,
     recents: scope?.recents,
     reason,
+    flash: live.flash,
     disabled,
     onPick: (option: { board: string | null }) => {
       if (option.board) pickBoard(option.board)
@@ -604,7 +651,7 @@ export function IssueDraftPage({
           ...world,
           mode: `teamBoard`,
           recents: [...(scope?.recents ?? [])],
-          resolved: scope?.resolved,
+          resolved: live.scope,
         }).find((section) => section.id === `suggested`)?.options ?? []
       ).slice(0, recentChips)
     : []
