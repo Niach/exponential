@@ -1,4 +1,5 @@
 import { fetchSessionOnce, peekSession, type SessionData } from "@/lib/auth/client"
+import { hasCompletedOnboarding } from "@/lib/auth/app-user"
 
 // #PERF-7: the `/t/$teamSlug` layout's beforeLoad ran on EVERY navigation
 // inside a team and awaited, in series, the auth session (past its 30 s
@@ -45,4 +46,27 @@ export function fastTeamGate(
     if (!fresh) onSignedOut()
   })
   return cached
+}
+
+/**
+ * #EXP-2241: the same fast path for the team-less `/_app` gate (Home, Chats,
+ * Needs you, Drafts, CI, the device and personal settings pages), which
+ * awaited the session round trip on the first switch after every 30 s. A
+ * cached session of an onboarded user whose default team this page life
+ * already resolved (`defaultTeamOf`) passes at once and refreshes in the
+ * background; a first visit, a user still in onboarding or a session older
+ * than `STALE_SESSION_MS` keeps the server check.
+ */
+export function fastAppGate(
+  defaultTeamOf: (userId: string) => string | null,
+  onSignedOut: () => void
+): { session: SessionData; defaultTeamSlug: string } | null {
+  const cached = peekSession(STALE_SESSION_MS)
+  if (!cached?.user?.id || !hasCompletedOnboarding(cached.user)) return null
+  const defaultTeamSlug = defaultTeamOf(cached.user.id)
+  if (!defaultTeamSlug) return null
+  void fetchSessionOnce().then((fresh) => {
+    if (!fresh) onSignedOut()
+  })
+  return { session: cached, defaultTeamSlug }
 }

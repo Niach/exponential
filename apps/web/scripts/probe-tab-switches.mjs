@@ -72,6 +72,7 @@ page.on(`request`, (request) => {
   const url = new URL(request.url())
   if (url.pathname.startsWith(`/api/trpc/`)) asked.push(`trpc:${url.pathname.slice(10)}`)
   else if (url.pathname === `/api/auth/get-session`) asked.push(`auth:get-session`)
+  else if (url.pathname.startsWith(`/api/shapes/`) && [...url.searchParams.keys()].some((key) => key.startsWith(`subset__`))) asked.push(`subset:${url.pathname.slice(12)}`)
   else if (url.pathname.startsWith(`/api/shapes/`) && url.searchParams.get(`offset`) === `-1`) asked.push(`shape:${url.pathname.slice(12)}`)
 })
 
@@ -79,7 +80,8 @@ page.on(`request`, (request) => {
 async function switchTo(selector) {
   const before = await page.evaluate(() => window.__expTabSwitches.length)
   asked = []
-  await page.locator(selector).first().click()
+  // An in-page click: the sidebar may have scrolled the row out of view.
+  await page.evaluate((query) => document.querySelector(query).click(), selector)
   await page
     .waitForFunction((n) => window.__expTabSwitches.length > n && window.__expTabSwitches.at(-1).contentMs !== null, before, { timeout: 35_000 })
     .catch(() => undefined)

@@ -82,6 +82,7 @@ import { useSessionTitles } from "@/hooks/use-session-tree"
 import { useTeamUsers } from "@/hooks/use-team-data"
 import { useSteerDevices } from "@/hooks/use-steer-devices"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { useAppAccess } from "@/hooks/use-app-access"
 import { agentCollection, appCollection, sessionCollection } from "@/lib/collections"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import { sendSessionMessage } from "@/lib/enet/send-sealed"
@@ -275,18 +276,7 @@ export function AppEditor({
   const myRole = members.find((m) => m.userId === me)?.role ?? null
   // eApps R3: the viewer's app access (record-policy.json): the Data tab
   // disables what the server would refuse at `read`.
-  const [access, setAccess] = useState<AppAccessLevel>(`write`)
-  useEffect(() => {
-    if (!app?.id) return
-    let live = true
-    trpc.appAccess.mine
-      .query({ appId: app.id }, SKIP_ERROR_TOAST)
-      .then((r) => live && setAccess(r.level))
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [app?.id])
+  const access = useAppAccess(app?.id)
   // VAPP-198: Run as <member> (owners; the preview toolbar only).
   const runAsChoices = useMemo(
     () => runAsOptions(members.map((m) => ({ userId: m.userId, role: m.role, name: (users as User[]).find((u) => u.id === m.userId)?.name ?? null })), me ?? null, myRole),

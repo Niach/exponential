@@ -3,6 +3,7 @@ import { useLiveQuery } from "@tanstack/react-db"
 import type { Device, User } from "@/db/schema"
 import { deviceCollection, userCollection } from "@/lib/collections"
 import { useNow } from "@/hooks/use-now"
+import { cachedQuery } from "@/lib/cached-query"
 import { trpc } from "@/lib/trpc-client"
 import { composeDeviceList, type SteerDevice } from "@/lib/steer-devices"
 
@@ -13,6 +14,14 @@ import { composeDeviceList, type SteerDevice } from "@/lib/steer-devices"
 // mount. EXP-1293: this is what is left of `useRemoteStart`; a start is ONE
 // `sessions.send` now (`use-launch-composer.ts`), so nothing here watches
 // for a run landing.
+
+type LatestVersions = { desktop: string | null; cli: string | null } | null
+
+// #EXP-2241: instance config, the same answer for every screen: asked once
+// per ten minutes of the page life instead of on every mount (each device
+// page, the phones' Devices list); `refresh` still asks again.
+const latestVersionsCache = cachedQuery<LatestVersions>(10 * 60_000)
+const LATEST_VERSIONS_KEY = `instance`
 
 export interface SteerDevices {
   /** The caller's registered machines (online AND offline); null while the
@@ -40,10 +49,9 @@ export function useSteerDevices(
 ): SteerDevices {
   const { enabled = true, currentUserId, teamId, listTeamIds } = options
   const listKey = listTeamIds?.join(`,`)
-  const [latestVersions, setLatestVersions] = useState<{
-    desktop: string | null
-    cli: string | null
-  } | null>(null)
+  const [latestVersions, setLatestVersions] = useState<LatestVersions>(
+    () => latestVersionsCache.peek(LATEST_VERSIONS_KEY) ?? null
+  )
 
   const { data: deviceRows } = useLiveQuery(
     (query) => (enabled ? query.from({ d: deviceCollection }) : undefined),
@@ -75,9 +83,9 @@ export function useSteerDevices(
   useEffect(() => {
     if (!enabled) return
     let active = true
-    trpc.devices.latestVersions
-      .query()
-      .then((res) => active && setLatestVersions(res ?? null))
+    latestVersionsCache
+      .load(LATEST_VERSIONS_KEY, () => trpc.devices.latestVersions.query().then((res) => res ?? null), { force: refreshTick > 0 })
+      .then((res) => active && setLatestVersions(res))
       .catch(() => {})
     return () => {
       active = false

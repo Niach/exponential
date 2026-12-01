@@ -2,6 +2,7 @@ import { useNotificationToasts } from "@/hooks/use-notification-toasts"
 import { isGlobalSearchKey } from "./global-search-shortcut"
 import { Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router"
 import { useEffect, useMemo, useState } from "react"
+import { warmPageCollections } from "@/lib/collections"
 import { rememberLastVisited } from "@/lib/last-visited"
 import { phonePathFor, widePathFor } from "@/lib/app-paths"
 import type { SessionData } from "@/lib/auth/client"
@@ -68,6 +69,17 @@ export function AppLayout({ teamSlug, user }: AppLayoutProps) {
   // EXP-548: ONE getting-started signal pass per team layout, shared by the
   // sidebar entry (which hides once complete) and the empty-board block.
   const gettingStarted = useGettingStartedProgress(team)
+  // #EXP-2241: once the chrome is up and the browser idle, sync what only
+  // pages read, so their first visit waits on nothing.
+  useEffect(() => {
+    const idle = window.requestIdleCallback
+    if (typeof idle === `function`) {
+      const handle = idle(() => warmPageCollections(), { timeout: 5_000 })
+      return () => window.cancelIdleCallback(handle)
+    }
+    const timer = window.setTimeout(warmPageCollections, 2_000)
+    return () => window.clearTimeout(timer)
+  }, [])
   // Child-route params (loose match): `boardSlug` is set while any
   // board-scoped route (board, issue detail) is active.
   const { boardSlug, teamSlug: routeTeamSlug } = useParams({ strict: false })
