@@ -109,6 +109,7 @@
     "./issue-draft": "./src/issue-draft.ts",
     "./sidebar-menus": "./src/sidebar-menus.ts",
     "./sidebar-compat": "./src/sidebar-compat.ts",
-    "./image-actions": "./src/image-actions.ts"
+    "./image-actions": "./src/image-actions.ts",
+    "./scope-picker": "./src/scope-picker.ts"
   }
 }

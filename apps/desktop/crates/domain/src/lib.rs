@@ -238,6 +238,8 @@ pub mod reporter_reply;
 pub mod rows;
 // EXP-1459: the state of a sealed body, card or title on this install.
 pub mod sealed;
+// #EXP-2254: THE ScopePicker's model (team / team › board default, options, pill), fixture-locked ×4.
+pub mod scope_picker;
 // NEW-2: THE schedule picker (cron <-> rows, labels, summary), fixture-locked ×4.
 pub mod schedule_picker;
 // #EXP-2143 follow-up: "Confirm it's you", the step-up reducer, fixture-locked ×4.

@@ -1,0 +1,1484 @@
+{
+  "$comment": "#EXP-2249 / #EXP-2254 (owner 2026-12-01, plan approved; decisions in #EXP-2249's comments): ONE ScopePicker ×4 for every place a team, or a team › board, is chosen or implied: the chat composer (a pill in the composer's controls row, OUT of the + menu: composer-menu.json `teamsPick`), new chat, new issue, the share sheet's new issue (share-targets.json STEP 2), quick create, the issue move (#EXP-2255, cross-team) and the Assistant's scope. NOT a new genUI primitive: genUI `Select` (pill trigger `triggerVariant: pill`, `searchable`, sectioned options with icon + hint) driven by the pure model here (TS reference src/scope-picker.ts; iOS ExpCore `ScopePicker.swift`, Android `domain/ScopePicker.kt`, desktop `domain::scope_picker`), every mirror replays the `*Cases` against `world` (a case's `input` is merged over `world`, key by key). It REPLACES (phase 2/3, one PR per phase ×4): web launch-dialog/team-pick.tsx + packages/ui picker/board-picker.tsx, desktop teams_pick.rs + picker/board_picker.rs, iOS TeamsPickPage + the share Picker, Android TeamPick.kt + the share board chip. MODES: `team` (chats: a root's team; `multi` = the Assistant: checkboxes over every team, value `teamIds`, null = every team, unchanged server semantics `scopeTeamIds`) and `teamBoard` (an issue's home: new issue, share, move; a team with no board cannot host one and is never offered). THE PILL always shows its value (`scopePillLabel`): team mode the team's name, teamBoard `copy.pair`, multi `copy.all` for null or every team, one team = its name, several = the first in sidebar order `copy.more`; teams the viewer left never count; no value = `copy.chooseTeam` / `copy.chooseBoard` and the surface's submit stays disabled until a pick. When the default came from a cue or a recent use, the pill carries `reasonHints[reason]` as its hint (tooltip on a pointer, the sheet's caption on phones) and flashes once when a later cue CHANGES the pick (only while the viewer has not picked by hand: a hand pick is final for that draft). THE DEFAULT (`resolveScopeDefault`, input mode, surface chat|issue|share, the viewer's teams in sidebar order with `lastActivityAt`, boards, repositories, synced issues, `context`, `cues`, the surface's `recents`), first hit wins, each step skipping anything the viewer no longer sees and, in teamBoard, any team without boards: 1 `context` = the route's board (an issue route = its board), else the route's / chat root's / play subject's team (teamBoard: that team's board from the recents, else its first board by sortOrder); 2 `cue:issue` = the first `cues.issueRefs` (#IDENT in the text, a picked issue) that resolves: a synced issue by identifier (case-insensitive), else the ONE board with that prefix (a prefix two teams share is no cue); 3 `cue:repo` = `cues.repositoryId` (the chat's device / worktree repository): the first board (sidebar order, then sortOrder) whose `repositoryId` it is, else the repository's own team; 4 `cue:url` = `cues.url`, a github.com link (`www.` and a trailing `.git` ignored, owner/repo case-insensitive) to a team repository's `fullName`, resolved like cue:repo; 5 `recent` = the first usable entry of the surface's recents (teamBoard: a vanished board falls back to that team's recent / first board); 6 `activity` = the team with the latest `lastActivityAt` (the viewer's own issue/session/message activity, ISO-8601 UTC; ties in sidebar order); 7 `only` = exactly one usable team; else NO default (null, reason null): NEVER silently the first team. Multi (Assistant): the conversation's stored `context.teamIds` filtered to visible teams, in sidebar order, reason `context`; none left, nothing stored or every team = null, reason `all`. The result is {teamId, boardId (team mode: null), teamIds (multi only), reason}. THE POPUP (`scopeOptions`): md+ = a popover at the pill, phones = a bottom sheet of the same rows (picker-presentation.json); a search field on top (search-list.json behaviour: ↑↓ move across sections, Enter picks, Escape closes, ⌘1–9 picks the nth visible row; phase 5 adds ⌘⇧T opening the focused surface's picker). Sections: `suggested` (`copy.suggested`, query empty, not multi): the resolved default when its reason is `context` or a `cue:*`, then the surface's recents, usable ones only, no repeats, at most `recentMax`; then teamBoard one section per team (id = team id, title = its name, sidebar order) of its boards in sortOrder; team mode ONE `teams` section (`copy.teams`) of every team. Option = {id (board id, team mode the team id), team, board, label (board or team name), prefix (the board's, team mode null), icon (the board's icon, null = the client's repo-presence fallback; team rows lead with THE team avatar), hint (a Suggested board row: its team's name, else null)}; the selected row's check trails (multi: checkboxes, composer-menu.json `teamsPick` toggle rules: the last checked team cannot be unchecked, all checked = null). Search (trimmed, case-insensitive substring) over the team name (a hit keeps every board of that team), the board name and the prefix; empty sections drop; no hit = the search list's empty row. LAST USED (`recordScopeUse`): a SUCCESSFUL create (an issue created, a share submitted, a chat sent) writes the destination {teamId, boardId|null} first into the surface's recents, an earlier copy removed, capped at `recentMax`; stored PER ACCOUNT per surface under `storage.key` (web localStorage, desktop settings, iOS the app-group defaults the share extension reads too, Android SharedPreferences); the Assistant's multi pick is the conversation's `scope_team_ids`, never a recent. The share flow WRITES its recents like the app (Android's share mode did not). `storage.legacy` keys seed the `issue` recents once when the new key is absent (iOS `picker_last_used_board_v1` is account-less: it seeds only the account active when the app first reads the new key, then is deleted).",
+  "testIds": {
+    "pill": "scope-pill",
+    "option": "scope-option-{id}",
+    "section": "scope-section-{id}"
+  },
+  "copy": {
+    "suggested": "Suggested",
+    "teams": "Teams",
+    "all": "All teams",
+    "more": "{name} +{n}",
+    "pair": "{team} › {board}",
+    "chooseTeam": "Choose team",
+    "chooseBoard": "Choose board"
+  },
+  "reasonHints": {
+    "context": null,
+    "cue:issue": "Mentioned issue",
+    "cue:repo": "This chat's repo",
+    "cue:url": "Shared link's repo",
+    "recent": "Last used",
+    "activity": "Most active",
+    "only": null,
+    "all": null
+  },
+  "recentMax": 3,
+  "storage": {
+    "key": "scope-recent:v1:{account}:{surface}",
+    "surfaces": [
+      "chat",
+      "issue",
+      "share"
+    ],
+    "legacy": {
+      "web": "exp.lastVisited",
+      "desktop": "lastBoardId",
+      "ios": "picker_last_used_board_v1",
+      "android": "last_board_id_{account}"
+    }
+  },
+  "world": {
+    "teams": [
+      {
+        "id": "t1",
+        "name": "Exponential",
+        "lastActivityAt": "2026-11-30T10:00:00.000Z"
+      },
+      {
+        "id": "t2",
+        "name": "Feedback",
+        "lastActivityAt": "2026-12-01T08:00:00.000Z"
+      },
+      {
+        "id": "t3",
+        "name": "Ops",
+        "lastActivityAt": null
+      }
+    ],
+    "boards": [
+      {
+        "id": "b2",
+        "teamId": "t1",
+        "name": "Desktop",
+        "prefix": "DSK",
+        "sortOrder": 2,
+        "icon": "cpu",
+        "repositoryId": "r1"
+      },
+      {
+        "id": "b1",
+        "teamId": "t1",
+        "name": "Exponential",
+        "prefix": "EXP",
+        "sortOrder": 1,
+        "icon": "code",
+        "repositoryId": "r1"
+      },
+      {
+        "id": "b3",
+        "teamId": "t2",
+        "name": "Feedback",
+        "prefix": "FEED",
+        "sortOrder": 1,
+        "icon": "megaphone",
+        "repositoryId": null
+      },
+      {
+        "id": "b4",
+        "teamId": "t2",
+        "name": "Site",
+        "prefix": "SITE",
+        "sortOrder": 2,
+        "icon": "globe",
+        "repositoryId": "r2"
+      },
+      {
+        "id": "b5",
+        "teamId": "t2",
+        "name": "Experiments",
+        "prefix": "EXP",
+        "sortOrder": 3,
+        "icon": null,
+        "repositoryId": null
+      },
+      {
+        "id": "b9",
+        "teamId": "t9",
+        "name": "Gone",
+        "prefix": "GONE",
+        "sortOrder": 1,
+        "icon": null,
+        "repositoryId": null
+      }
+    ],
+    "repositories": [
+      {
+        "id": "r1",
+        "teamId": "t1",
+        "fullName": "niach/exponential"
+      },
+      {
+        "id": "r2",
+        "teamId": "t2",
+        "fullName": "niach/site"
+      },
+      {
+        "id": "r3",
+        "teamId": "t3",
+        "fullName": "niach/ops"
+      }
+    ],
+    "issues": [
+      {
+        "identifier": "FEED-306",
+        "boardId": "b3"
+      }
+    ]
+  },
+  "resolveCases": [
+    {
+      "name": "a route board is the context",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "context": {
+          "boardId": "b4"
+        },
+        "recents": [
+          {
+            "teamId": "t1",
+            "boardId": "b1"
+          }
+        ]
+      },
+      "expected": {
+        "teamId": "t2",
+        "boardId": "b4",
+        "teamIds": null,
+        "reason": "context"
+      }
+    },
+    {
+      "name": "a route team takes its own last-used board",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "context": {
+          "teamId": "t1"
+        },
+        "recents": [
+          {
+            "teamId": "t2",
+            "boardId": "b3"
+          },
+          {
+            "teamId": "t1",
+            "boardId": "b2"
+          }
+        ]
+      },
+      "expected": {
+        "teamId": "t1",
+        "boardId": "b2",
+        "teamIds": null,
+        "reason": "context"
+      }
+    },
+    {
+      "name": "a context team without boards cannot host an issue: the next step decides",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "context": {
+          "teamId": "t3"
+        },
+        "recents": [
+          {
+            "teamId": "t2",
+            "boardId": "b4"
+          }
+        ]
+      },
+      "expected": {
+        "teamId": "t2",
+        "boardId": "b4",
+        "teamIds": null,
+        "reason": "recent"
+      }
+    },
+    {
+      "name": "team mode: a chat's root team, boards or not",
+      "input": {
+        "mode": "team",
+        "surface": "chat",
+        "context": {
+          "teamId": "t3"
+        }
+      },
+      "expected": {
+        "teamId": "t3",
+        "boardId": null,
+        "teamIds": null,
+        "reason": "context"
+      }
+    },
+    {
+      "name": "a vanished context board falls through to the most active team's first board",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "context": {
+          "boardId": "b9"
+        },
+        "recents": []
+      },
+      "expected": {
+        "teamId": "t2",
+        "boardId": "b3",
+        "teamIds": null,
+        "reason": "activity"
+      }
+    },
+    {
+      "name": "the context beats a cue",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "context": {
+          "boardId": "b4"
+        },
+        "cues": {
+          "issueRefs": [
+            "FEED-306"
+          ]
+        }
+      },
+      "expected": {
+        "teamId": "t2",
+        "boardId": "b4",
+        "teamIds": null,
+        "reason": "context"
+      }
+    },
+    {
+      "name": "a mentioned issue the viewer has synced",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "cues": {
+          "issueRefs": [
+            "FEED-306"
+          ]
+        },
+        "recents": [
+          {
+            "teamId": "t1",
+            "boardId": "b1"
+          }
+        ]
+      },
+      "expected": {
+        "teamId": "t2",
+        "boardId": "b3",
+        "teamIds": null,
+        "reason": "cue:issue"
+      }
+    },
+    {
+      "name": "an unsynced identifier resolves by a prefix only one board has",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "cues": {
+          "issueRefs": [
+            "dsk-12"
+          ]
+        }
+      },
+      "expected": {
+        "teamId": "t1",
+        "boardId": "b2",
+        "teamIds": null,
+        "reason": "cue:issue"
+      }
+    },
+    {
+      "name": "a prefix two teams share is no cue",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "cues": {
+          "issueRefs": [
+            "EXP-1"
+          ]
+        },
+        "recents": [
+          {
+            "teamId": "t2",
+            "boardId": "b4"
+          }
+        ]
+      },
+      "expected": {
+        "teamId": "t2",
+        "boardId": "b4",
+        "teamIds": null,
+        "reason": "recent"
+      }
+    },
+    {
+      "name": "the first identifier that resolves wins",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "cues": {
+          "issueRefs": [
+            "NOPE-1",
+            "SITE-4",
+            "FEED-306"
+          ]
+        }
+      },
+      "expected": {
+        "teamId": "t2",
+        "boardId": "b4",
+        "teamIds": null,
+        "reason": "cue:issue"
+      }
+    },
+    {
+      "name": "team mode: a mentioned issue picks its team",
+      "input": {
+        "mode": "team",
+        "surface": "chat",
+        "cues": {
+          "issueRefs": [
+            "FEED-306"
+          ]
+        },
+        "recents": [
+          {
+            "teamId": "t1",
+            "boardId": null
+          }
+        ]
+      },
+      "expected": {
+        "teamId": "t2",
+        "boardId": null,
+        "teamIds": null,
+        "reason": "cue:issue"
+      }
+    },
+    {
+      "name": "the device's repository: the first board defaulting to it",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "cues": {
+          "repositoryId": "r1"
+        }
+      },
+      "expected": {
+        "teamId": "t1",
+        "boardId": "b1",
+        "teamIds": null,
+        "reason": "cue:repo"
+      }
+    },
+    {
+      "name": "team mode: a repository no board defaults to still names its team",
+      "input": {
+        "mode": "team",
+        "surface": "chat",
+        "cues": {
+          "repositoryId": "r3"
+        }
+      },
+      "expected": {
+        "teamId": "t3",
+        "boardId": null,
+        "teamIds": null,
+        "reason": "cue:repo"
+      }
+    },
+    {
+      "name": "a repository whose team has no boards is no cue for an issue",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "cues": {
+          "repositoryId": "r3"
+        },
+        "recents": []
+      },
+      "expected": {
+        "teamId": "t2",
+        "boardId": "b3",
+        "teamIds": null,
+        "reason": "activity"
+      }
+    },
+    {
+      "name": "a shared GitHub link's repository",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "share",
+        "cues": {
+          "url": "https://github.com/Niach/site/pull/12?x=1"
+        }
+      },
+      "expected": {
+        "teamId": "t2",
+        "boardId": "b4",
+        "teamIds": null,
+        "reason": "cue:url"
+      }
+    },
+    {
+      "name": "www and .git spell the same repository",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "share",
+        "cues": {
+          "url": "http://www.github.com/niach/exponential.git"
+        }
+      },
+      "expected": {
+        "teamId": "t1",
+        "boardId": "b1",
+        "teamIds": null,
+        "reason": "cue:url"
+      }
+    },
+    {
+      "name": "a link elsewhere is no cue",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "share",
+        "cues": {
+          "url": "https://example.com/niach/site"
+        },
+        "recents": [
+          {
+            "teamId": "t1",
+            "boardId": "b2"
+          }
+        ]
+      },
+      "expected": {
+        "teamId": "t1",
+        "boardId": "b2",
+        "teamIds": null,
+        "reason": "recent"
+      }
+    },
+    {
+      "name": "last used: a vanished board falls back to the team's first",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "recents": [
+          {
+            "teamId": "t1",
+            "boardId": "b9"
+          }
+        ]
+      },
+      "expected": {
+        "teamId": "t1",
+        "boardId": "b1",
+        "teamIds": null,
+        "reason": "recent"
+      }
+    },
+    {
+      "name": "last used in a team the viewer left is skipped",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "recents": [
+          {
+            "teamId": "t9",
+            "boardId": "b9"
+          },
+          {
+            "teamId": "t2",
+            "boardId": "b3"
+          }
+        ]
+      },
+      "expected": {
+        "teamId": "t2",
+        "boardId": "b3",
+        "teamIds": null,
+        "reason": "recent"
+      }
+    },
+    {
+      "name": "team mode: the last-used team",
+      "input": {
+        "mode": "team",
+        "surface": "chat",
+        "recents": [
+          {
+            "teamId": "t3",
+            "boardId": null
+          }
+        ]
+      },
+      "expected": {
+        "teamId": "t3",
+        "boardId": null,
+        "teamIds": null,
+        "reason": "recent"
+      }
+    },
+    {
+      "name": "team mode, nothing else: the most active team",
+      "input": {
+        "mode": "team",
+        "surface": "chat"
+      },
+      "expected": {
+        "teamId": "t2",
+        "boardId": null,
+        "teamIds": null,
+        "reason": "activity"
+      }
+    },
+    {
+      "name": "no activity anywhere and several teams: NO default, never the first team",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "teams": [
+          {
+            "id": "t1",
+            "name": "Exponential",
+            "lastActivityAt": null
+          },
+          {
+            "id": "t2",
+            "name": "Feedback",
+            "lastActivityAt": null
+          }
+        ]
+      },
+      "expected": {
+        "teamId": null,
+        "boardId": null,
+        "teamIds": null,
+        "reason": null
+      }
+    },
+    {
+      "name": "one team the viewer can use: it",
+      "input": {
+        "mode": "teamBoard",
+        "surface": "issue",
+        "teams": [
+          {
+            "id": "t1",
+            "name": "Exponential",
+            "lastActivityAt": null
+          },
+          {
+            "id": "t3",
+            "name": "Ops",
+            "lastActivityAt": null
+          }
+        ]
+      },
+      "expected": {
+        "teamId": "t1",
+        "boardId": "b1",
+        "teamIds": null,
+        "reason": "only"
+      }
+    },
+    {
+      "name": "Assistant, nothing stored: every team",
+      "input": {
+        "mode": "team",
+        "surface": "chat",
+        "multi": true
+      },
+      "expected": {
+        "teamId": null,
+        "boardId": null,
+        "teamIds": null,
+        "reason": "all"
+      }
+    },
+    {
+      "name": "Assistant, a stored subset in sidebar order",
+      "input": {
+        "mode": "team",
+        "surface": "chat",
+        "multi": true,
+        "context": {
+          "teamIds": [
+            "t3",
+            "t1"
+          ]
+        }
+      },
+      "expected": {
+        "teamId": null,
+        "boardId": null,
+        "teamIds": [
+          "t1",
+          "t3"
+        ],
+        "reason": "context"
+      }
+    },
+    {
+      "name": "Assistant, every team stored = every team",
+      "input": {
+        "mode": "team",
+        "surface": "chat",
+        "multi": true,
+        "context": {
+          "teamIds": [
+            "t3",
+            "t2",
+            "t1"
+          ]
+        }
+      },
+      "expected": {
+        "teamId": null,
+        "boardId": null,
+        "teamIds": null,
+        "reason": "all"
+      }
+    },
+    {
+      "name": "Assistant, only teams the viewer left = every team",
+      "input": {
+        "mode": "team",
+        "surface": "chat",
+        "multi": true,
+        "context": {
+          "teamIds": [
+            "t9"
+          ]
+        }
+      },
+      "expected": {
+        "teamId": null,
+        "boardId": null,
+        "teamIds": null,
+        "reason": "all"
+      }
+    }
+  ],
+  "optionCases": [
+    {
+      "name": "Recent first (max 3, Suggested), then a section per team with boards; a team without boards has none",
+      "input": {
+        "mode": "teamBoard",
+        "recents": [
+          {
+            "teamId": "t2",
+            "boardId": "b4"
+          },
+          {
+            "teamId": "t1",
+            "boardId": "b2"
+          },
+          {
+            "teamId": "t9",
+            "boardId": "b9"
+          },
+          {
+            "teamId": "t1",
+            "boardId": "b1"
+          },
+          {
+            "teamId": "t2",
+            "boardId": "b3"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "suggested",
+          "title": "Suggested",
+          "options": [
+            {
+              "id": "b4",
+              "team": "t2",
+              "board": "b4",
+              "label": "Site",
+              "prefix": "SITE",
+              "icon": "globe",
+              "hint": "Feedback"
+            },
+            {
+              "id": "b2",
+              "team": "t1",
+              "board": "b2",
+              "label": "Desktop",
+              "prefix": "DSK",
+              "icon": "cpu",
+              "hint": "Exponential"
+            },
+            {
+              "id": "b1",
+              "team": "t1",
+              "board": "b1",
+              "label": "Exponential",
+              "prefix": "EXP",
+              "icon": "code",
+              "hint": "Exponential"
+            }
+          ]
+        },
+        {
+          "id": "t1",
+          "title": "Exponential",
+          "options": [
+            {
+              "id": "b1",
+              "team": "t1",
+              "board": "b1",
+              "label": "Exponential",
+              "prefix": "EXP",
+              "icon": "code",
+              "hint": null
+            },
+            {
+              "id": "b2",
+              "team": "t1",
+              "board": "b2",
+              "label": "Desktop",
+              "prefix": "DSK",
+              "icon": "cpu",
+              "hint": null
+            }
+          ]
+        },
+        {
+          "id": "t2",
+          "title": "Feedback",
+          "options": [
+            {
+              "id": "b3",
+              "team": "t2",
+              "board": "b3",
+              "label": "Feedback",
+              "prefix": "FEED",
+              "icon": "megaphone",
+              "hint": null
+            },
+            {
+              "id": "b4",
+              "team": "t2",
+              "board": "b4",
+              "label": "Site",
+              "prefix": "SITE",
+              "icon": "globe",
+              "hint": null
+            },
+            {
+              "id": "b5",
+              "team": "t2",
+              "board": "b5",
+              "label": "Experiments",
+              "prefix": "EXP",
+              "icon": null,
+              "hint": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a cue or context default leads Suggested, recents follow without repeats",
+      "input": {
+        "mode": "teamBoard",
+        "resolved": {
+          "teamId": "t2",
+          "boardId": "b3",
+          "teamIds": null,
+          "reason": "cue:url"
+        },
+        "recents": [
+          {
+            "teamId": "t2",
+            "boardId": "b3"
+          },
+          {
+            "teamId": "t1",
+            "boardId": "b1"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "suggested",
+          "title": "Suggested",
+          "options": [
+            {
+              "id": "b3",
+              "team": "t2",
+              "board": "b3",
+              "label": "Feedback",
+              "prefix": "FEED",
+              "icon": "megaphone",
+              "hint": "Feedback"
+            },
+            {
+              "id": "b1",
+              "team": "t1",
+              "board": "b1",
+              "label": "Exponential",
+              "prefix": "EXP",
+              "icon": "code",
+              "hint": "Exponential"
+            }
+          ]
+        },
+        {
+          "id": "t1",
+          "title": "Exponential",
+          "options": [
+            {
+              "id": "b1",
+              "team": "t1",
+              "board": "b1",
+              "label": "Exponential",
+              "prefix": "EXP",
+              "icon": "code",
+              "hint": null
+            },
+            {
+              "id": "b2",
+              "team": "t1",
+              "board": "b2",
+              "label": "Desktop",
+              "prefix": "DSK",
+              "icon": "cpu",
+              "hint": null
+            }
+          ]
+        },
+        {
+          "id": "t2",
+          "title": "Feedback",
+          "options": [
+            {
+              "id": "b3",
+              "team": "t2",
+              "board": "b3",
+              "label": "Feedback",
+              "prefix": "FEED",
+              "icon": "megaphone",
+              "hint": null
+            },
+            {
+              "id": "b4",
+              "team": "t2",
+              "board": "b4",
+              "label": "Site",
+              "prefix": "SITE",
+              "icon": "globe",
+              "hint": null
+            },
+            {
+              "id": "b5",
+              "team": "t2",
+              "board": "b5",
+              "label": "Experiments",
+              "prefix": "EXP",
+              "icon": null,
+              "hint": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a recent or activity default is not repeated as a suggestion",
+      "input": {
+        "mode": "teamBoard",
+        "resolved": {
+          "teamId": "t2",
+          "boardId": "b3",
+          "teamIds": null,
+          "reason": "activity"
+        },
+        "recents": []
+      },
+      "expected": [
+        {
+          "id": "t1",
+          "title": "Exponential",
+          "options": [
+            {
+              "id": "b1",
+              "team": "t1",
+              "board": "b1",
+              "label": "Exponential",
+              "prefix": "EXP",
+              "icon": "code",
+              "hint": null
+            },
+            {
+              "id": "b2",
+              "team": "t1",
+              "board": "b2",
+              "label": "Desktop",
+              "prefix": "DSK",
+              "icon": "cpu",
+              "hint": null
+            }
+          ]
+        },
+        {
+          "id": "t2",
+          "title": "Feedback",
+          "options": [
+            {
+              "id": "b3",
+              "team": "t2",
+              "board": "b3",
+              "label": "Feedback",
+              "prefix": "FEED",
+              "icon": "megaphone",
+              "hint": null
+            },
+            {
+              "id": "b4",
+              "team": "t2",
+              "board": "b4",
+              "label": "Site",
+              "prefix": "SITE",
+              "icon": "globe",
+              "hint": null
+            },
+            {
+              "id": "b5",
+              "team": "t2",
+              "board": "b5",
+              "label": "Experiments",
+              "prefix": "EXP",
+              "icon": null,
+              "hint": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "search drops Suggested and matches a team name: all its boards",
+      "input": {
+        "mode": "teamBoard",
+        "recents": [
+          {
+            "teamId": "t1",
+            "boardId": "b1"
+          }
+        ],
+        "query": " feed "
+      },
+      "expected": [
+        {
+          "id": "t2",
+          "title": "Feedback",
+          "options": [
+            {
+              "id": "b3",
+              "team": "t2",
+              "board": "b3",
+              "label": "Feedback",
+              "prefix": "FEED",
+              "icon": "megaphone",
+              "hint": null
+            },
+            {
+              "id": "b4",
+              "team": "t2",
+              "board": "b4",
+              "label": "Site",
+              "prefix": "SITE",
+              "icon": "globe",
+              "hint": null
+            },
+            {
+              "id": "b5",
+              "team": "t2",
+              "board": "b5",
+              "label": "Experiments",
+              "prefix": "EXP",
+              "icon": null,
+              "hint": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "search matches board names and prefixes too",
+      "input": {
+        "mode": "teamBoard",
+        "query": "exp"
+      },
+      "expected": [
+        {
+          "id": "t1",
+          "title": "Exponential",
+          "options": [
+            {
+              "id": "b1",
+              "team": "t1",
+              "board": "b1",
+              "label": "Exponential",
+              "prefix": "EXP",
+              "icon": "code",
+              "hint": null
+            },
+            {
+              "id": "b2",
+              "team": "t1",
+              "board": "b2",
+              "label": "Desktop",
+              "prefix": "DSK",
+              "icon": "cpu",
+              "hint": null
+            }
+          ]
+        },
+        {
+          "id": "t2",
+          "title": "Feedback",
+          "options": [
+            {
+              "id": "b5",
+              "team": "t2",
+              "board": "b5",
+              "label": "Experiments",
+              "prefix": "EXP",
+              "icon": null,
+              "hint": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "search with no hit: no sections",
+      "input": {
+        "mode": "teamBoard",
+        "query": "zzz"
+      },
+      "expected": []
+    },
+    {
+      "name": "team mode: Suggested then one Teams section",
+      "input": {
+        "mode": "team",
+        "recents": [
+          {
+            "teamId": "t3",
+            "boardId": null
+          },
+          {
+            "teamId": "t3",
+            "boardId": null
+          },
+          {
+            "teamId": "t9",
+            "boardId": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "suggested",
+          "title": "Suggested",
+          "options": [
+            {
+              "id": "t3",
+              "team": "t3",
+              "board": null,
+              "label": "Ops",
+              "prefix": null,
+              "icon": null,
+              "hint": null
+            }
+          ]
+        },
+        {
+          "id": "teams",
+          "title": "Teams",
+          "options": [
+            {
+              "id": "t1",
+              "team": "t1",
+              "board": null,
+              "label": "Exponential",
+              "prefix": null,
+              "icon": null,
+              "hint": null
+            },
+            {
+              "id": "t2",
+              "team": "t2",
+              "board": null,
+              "label": "Feedback",
+              "prefix": null,
+              "icon": null,
+              "hint": null
+            },
+            {
+              "id": "t3",
+              "team": "t3",
+              "board": null,
+              "label": "Ops",
+              "prefix": null,
+              "icon": null,
+              "hint": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "team mode search",
+      "input": {
+        "mode": "team",
+        "query": "OP"
+      },
+      "expected": [
+        {
+          "id": "teams",
+          "title": "Teams",
+          "options": [
+            {
+              "id": "t3",
+              "team": "t3",
+              "board": null,
+              "label": "Ops",
+              "prefix": null,
+              "icon": null,
+              "hint": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "multi (the Assistant's checkboxes): every team, no Suggested",
+      "input": {
+        "mode": "team",
+        "multi": true,
+        "recents": [
+          {
+            "teamId": "t3",
+            "boardId": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "teams",
+          "title": "Teams",
+          "options": [
+            {
+              "id": "t1",
+              "team": "t1",
+              "board": null,
+              "label": "Exponential",
+              "prefix": null,
+              "icon": null,
+              "hint": null
+            },
+            {
+              "id": "t2",
+              "team": "t2",
+              "board": null,
+              "label": "Feedback",
+              "prefix": null,
+              "icon": null,
+              "hint": null
+            },
+            {
+              "id": "t3",
+              "team": "t3",
+              "board": null,
+              "label": "Ops",
+              "prefix": null,
+              "icon": null,
+              "hint": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "pillCases": [
+    {
+      "name": "team mode: the team's name",
+      "input": {
+        "mode": "team",
+        "value": {
+          "teamId": "t2",
+          "boardId": null,
+          "teamIds": null
+        }
+      },
+      "expected": "Feedback"
+    },
+    {
+      "name": "team › board",
+      "input": {
+        "mode": "teamBoard",
+        "value": {
+          "teamId": "t1",
+          "boardId": "b2",
+          "teamIds": null
+        }
+      },
+      "expected": "Exponential › Desktop"
+    },
+    {
+      "name": "no team yet",
+      "input": {
+        "mode": "team",
+        "value": {
+          "teamId": null,
+          "boardId": null,
+          "teamIds": null
+        }
+      },
+      "expected": "Choose team"
+    },
+    {
+      "name": "no board yet",
+      "input": {
+        "mode": "teamBoard",
+        "value": {
+          "teamId": null,
+          "boardId": null,
+          "teamIds": null
+        }
+      },
+      "expected": "Choose board"
+    },
+    {
+      "name": "a board the viewer no longer sees",
+      "input": {
+        "mode": "teamBoard",
+        "value": {
+          "teamId": "t9",
+          "boardId": "b9",
+          "teamIds": null
+        }
+      },
+      "expected": "Choose board"
+    },
+    {
+      "name": "Assistant: every team",
+      "input": {
+        "mode": "team",
+        "multi": true,
+        "value": {
+          "teamId": null,
+          "boardId": null,
+          "teamIds": null
+        }
+      },
+      "expected": "All teams"
+    },
+    {
+      "name": "Assistant: every team picked reads the same",
+      "input": {
+        "mode": "team",
+        "multi": true,
+        "value": {
+          "teamId": null,
+          "boardId": null,
+          "teamIds": [
+            "t3",
+            "t1",
+            "t2"
+          ]
+        }
+      },
+      "expected": "All teams"
+    },
+    {
+      "name": "Assistant: one team",
+      "input": {
+        "mode": "team",
+        "multi": true,
+        "value": {
+          "teamId": null,
+          "boardId": null,
+          "teamIds": [
+            "t2"
+          ]
+        }
+      },
+      "expected": "Feedback"
+    },
+    {
+      "name": "Assistant: the first in sidebar order +N",
+      "input": {
+        "mode": "team",
+        "multi": true,
+        "value": {
+          "teamId": null,
+          "boardId": null,
+          "teamIds": [
+            "t3",
+            "t1"
+          ]
+        }
+      },
+      "expected": "Exponential +1"
+    },
+    {
+      "name": "Assistant: teams the viewer left do not count",
+      "input": {
+        "mode": "team",
+        "multi": true,
+        "value": {
+          "teamId": null,
+          "boardId": null,
+          "teamIds": [
+            "t9"
+          ]
+        }
+      },
+      "expected": "All teams"
+    }
+  ],
+  "recordCases": [
+    {
+      "name": "the use leads, an earlier copy goes",
+      "input": {
+        "recents": [
+          {
+            "teamId": "t1",
+            "boardId": "b1"
+          },
+          {
+            "teamId": "t2",
+            "boardId": "b3"
+          },
+          {
+            "teamId": "t1",
+            "boardId": "b2"
+          }
+        ],
+        "entry": {
+          "teamId": "t2",
+          "boardId": "b3"
+        }
+      },
+      "expected": [
+        {
+          "teamId": "t2",
+          "boardId": "b3"
+        },
+        {
+          "teamId": "t1",
+          "boardId": "b1"
+        },
+        {
+          "teamId": "t1",
+          "boardId": "b2"
+        }
+      ]
+    },
+    {
+      "name": "capped at recentMax",
+      "input": {
+        "recents": [
+          {
+            "teamId": "t1",
+            "boardId": "b1"
+          },
+          {
+            "teamId": "t2",
+            "boardId": "b3"
+          },
+          {
+            "teamId": "t1",
+            "boardId": "b2"
+          }
+        ],
+        "entry": {
+          "teamId": "t2",
+          "boardId": "b4"
+        }
+      },
+      "expected": [
+        {
+          "teamId": "t2",
+          "boardId": "b4"
+        },
+        {
+          "teamId": "t1",
+          "boardId": "b1"
+        },
+        {
+          "teamId": "t2",
+          "boardId": "b3"
+        }
+      ]
+    },
+    {
+      "name": "team mode entries carry no board",
+      "input": {
+        "recents": [
+          {
+            "teamId": "t1",
+            "boardId": null
+          },
+          {
+            "teamId": "t2",
+            "boardId": null
+          }
+        ],
+        "entry": {
+          "teamId": "t2",
+          "boardId": null
+        }
+      },
+      "expected": [
+        {
+          "teamId": "t2",
+          "boardId": null
+        },
+        {
+          "teamId": "t1",
+          "boardId": null
+        }
+      ]
+    },
+    {
+      "name": "the first use",
+      "input": {
+        "recents": [],
+        "entry": {
+          "teamId": "t1",
+          "boardId": "b1"
+        }
+      },
+      "expected": [
+        {
+          "teamId": "t1",
+          "boardId": "b1"
+        }
+      ]
+    }
+  ]
+}
