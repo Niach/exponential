@@ -113,6 +113,10 @@ class WebLinkResolver @Inject constructor(
                 if (isWebOnly(link)) {
                     return LinkResolution(true, found = true, webOnly = true, accountId = account.id, teamId = team.id)
                 }
+                // #EXP-2282: a session or plan link lands in the session's own synced team.
+                runCatching { sessionLinkTarget(db, team.id, link, account.userId) }.getOrNull()?.let { (teamId, destination) ->
+                    return LinkResolution(true, found = true, webOnly = false, accountId = account.id, teamId = teamId, destination = destination)
+                }
                 val destination = runCatching { linkDestination(db, team.id, link, account.userId) }.getOrNull()
                     ?: movedIssue(db, link, team.id)?.let { (issueId, _) -> LinkDestination.Issue(issueId) }
                 if (destination != null) {
@@ -207,6 +211,30 @@ class WebLinkResolver @Inject constructor(
             else -> db.ciRunDao().getById(ci.second)?.takeIf { it.teamId == teamId }?.let { LinkDestination.CiRun(it.id) }
         }
         is AppLink.External, AppLink.Ignore -> null
+    }
+
+    /** #EXP-2282 (app-link.json `sessionTeamCases`): a session or plan link's
+     *  landing team + screen; null = not a session link, or not found. */
+    private suspend fun sessionLinkTarget(
+        db: com.exponential.app.data.db.ExponentialDatabase,
+        linkTeamId: String,
+        link: AppLink,
+        userId: String?,
+    ): Pair<String, LinkDestination>? {
+        val sessionId = when (link) {
+            is AppLink.Session -> link.sessionId
+            is AppLink.Plan -> link.sessionId
+            else -> return null
+        }
+        val row = db.sessionDao().getById(sessionId) ?: return null
+        val synced = db.teamDao().observeAll().first().map { it.id }
+        val mine = !userId.isNullOrEmpty() && row.userId == userId
+        val teamId = com.exponential.app.domain.sessionLinkTeam(linkTeamId, com.exponential.app.domain.SessionLinkRow(row.teamId.ifEmpty { null }, mine), synced) ?: return null
+        val destination = when (link) {
+            is AppLink.Plan -> LinkDestination.Plan(row.rootId.ifEmpty { row.id }, link.messageId)
+            else -> LinkDestination.Conversation(row.id, row.isRoot, true)
+        }
+        return teamId to destination
     }
 
     private suspend fun conversation(
