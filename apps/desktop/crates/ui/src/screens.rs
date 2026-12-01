@@ -19,7 +19,7 @@
 //! team switch drops all tabs (they are team-scoped). Tabs that don't fit
 //! the strip collapse into a "+N" overflow menu (EXP-288).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gpui::{
     div, prelude::FluentBuilder as _, px, App, AppContext as _, Entity, FocusHandle,
@@ -83,17 +83,28 @@ pub(crate) fn screens_for_window_id(
 pub(crate) fn chat_window_elsewhere(window: &Window, screen: &Screen, cx: &App) -> Option<WindowId> {
     let root = screen_root(screen, cx)?;
     let here = window.window_handle().window_id();
-    let registry = cx.try_global::<ScreensRegistry>()?;
-    let holds = |panel: &Entity<ScreensPanel>| panel.read(cx).find_tab(screen, Some(&root)).is_some();
-    if registry.by_window.get(&here).is_some_and(holds) {
+    let held = cx.try_global::<HeldChats>()?;
+    // A snapshot each panel refreshes as it draws: reading the panels here
+    // would re-enter one mid-update (a tab click navigates from inside it).
+    let own = match screen {
+        Screen::Chat { session_id } | Screen::Agent { agent_id: session_id } => Some(session_id.as_str()),
+        _ => None,
+    };
+    let holds = |(screens, roots): &(Vec<Screen>, HashSet<String>)| {
+        screens.contains(screen) || roots.contains(&root) || own.is_some_and(|id| roots.contains(id))
+    };
+    if held.0.get(&here).is_some_and(holds) {
         return None;
     }
-    registry
-        .by_window
-        .iter()
-        .find(|(id, panel)| **id != here && holds(panel))
-        .map(|(id, _)| *id)
+    held.0.iter().find(|(id, tabs)| **id != here && holds(tabs)).map(|(id, _)| *id)
 }
+
+/// #EXP-2295: every window's tab screens and tree roots (the chats it
+/// shows), refreshed as its [`ScreensPanel`] draws.
+#[derive(Default)]
+struct HeldChats(HashMap<WindowId, (Vec<Screen>, HashSet<String>)>);
+
+impl gpui::Global for HeldChats {}
 
 /// #EXP-2295: opening a chat another window's tab shows FOCUSES that window
 /// and selects that tab (its own navigation finds the tab); whether it did.
@@ -2951,6 +2962,12 @@ impl Render for ScreensPanel {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "ScreensPanel").entered();
         let screen = resolved_screen(&self.nav, cx);
+        // #EXP-2295: what this window shows, for the one-window-per-chat rule.
+        let held = (
+            self.tabs.iter().map(|tab| tab.screen.clone()).collect::<Vec<_>>(),
+            self.tabs.iter().filter_map(|tab| tab.root_id.clone()).collect::<HashSet<_>>(),
+        );
+        cx.default_global::<HeldChats>().0.insert(window.window_handle().window_id(), held);
 
         self.fire_dev_dialog(window, cx);
 

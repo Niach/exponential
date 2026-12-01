@@ -84,6 +84,8 @@ pub(crate) const MISSING_GRACE: Duration = Duration::from_secs(5);
 
 /// The conversation's reading column: THE chat column (#EXP-1547), the Dock's.
 pub(crate) const CONVERSATION_W: f32 = crate::work_header::CHAT_COLUMN_W;
+/// #EXP-2295: the session details page's column (web `max-w-3xl`).
+const DETAILS_MAX_W: f32 = 768.;
 /// The header + strip's side inset.
 const HEADER_INSET: f32 = 44.;
 /// The issue chip's lead (a live root's mark) and its state badge.
@@ -4573,7 +4575,16 @@ impl SessionChatScreenView {
                     .text_sm()
                     .debug_selector(move || format!("session-details-{}", row.id))
                     .child(div().flex_shrink_0().text_color(muted).child(SharedString::from(row.label)))
-                    .child(div().flex_1().min_w_0().truncate().text_right().child(SharedString::from(row.value)));
+                    .child({
+                        let value = div().flex_1().min_w_0().truncate().text_right();
+                        // Web: the branch in mono (`font-mono text-xs`).
+                        let value = if row.id == "branch" {
+                            value.font_family(theme::terminal::FONT_FAMILY).text_xs()
+                        } else {
+                            value
+                        };
+                        value.child(SharedString::from(row.value))
+                    });
                 if !pressable {
                     return line;
                 }
@@ -4627,9 +4638,10 @@ impl SessionChatScreenView {
             .child(
                 v_flex()
                     .w_full()
-                    .max_w(px(CONVERSATION_W))
+                    // Web `max-w-3xl mx-auto`: a settings-style column.
+                    .max_w(px(DETAILS_MAX_W))
                     .mx_auto()
-                    .px(px(crate::work_header::WORK_GUTTER))
+                    .px_4()
                     .pt_4()
                     .pb_10()
                     .gap_6()
