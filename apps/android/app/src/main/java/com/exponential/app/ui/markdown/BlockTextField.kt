@@ -12,6 +12,8 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +38,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -162,6 +165,18 @@ fun BlockTextField(
     // loaded lazily the first time a token appears). Tap-to-insert keeps
     // Enter behaving as a newline.
     val issueRefs = LocalIssueRefs.current
+    // #EXP-2271: a tapped link opens as MarkdownView's do (AppMarkdown.open).
+    val appLinks = LocalAppLinks.current
+    val attachmentOpener = LocalAttachmentLinkOpener.current
+    val uriHandler = LocalUriHandler.current
+    val linkOpener = remember(issueRefs, appLinks, attachmentOpener, uriHandler) {
+        { href: String ->
+            AppMarkdown.open(href, issueRefs, appLinks, attachmentOpener) {
+                // `~/x` means nothing to a browser (appLinkAnnotation parity).
+                if (!it.trim().startsWith("~")) runCatching { uriHandler.openUri(it) }
+            }
+        }
+    }
     val beforeCaret = value.text.take(value.selection.start)
     val triggers = autocompleteTriggersAt(
         beforeCaret = beforeCaret,
@@ -541,6 +556,33 @@ fun BlockTextField(
                                 issueRefs.onOpen(chip.target)
                             }
                         }
+                        // #EXP-2271 (app-link.json): a link in a row that is
+                        // not being edited opens like the read view's, through
+                        // THE link opener (iOS parity: never a bare browser
+                        // for an in-app link). A focused row keeps the tap for
+                        // the caret. Same INITIAL-pass preemption as the chips.
+                        .pointerInput(chipTransform, hasOsFocus, linkOpener) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = PointerEventPass.Initial,
+                                )
+                                // A chip above already took it.
+                                if (hasOsFocus || down.isConsumed) return@awaitEachGesture
+                                val layout = textLayout ?: return@awaitEachGesture
+                                if (layout.layoutInput.text.length != chipTransform.display.length) {
+                                    return@awaitEachGesture
+                                }
+                                val char = tappedCharOffset(layout, down.position) ?: return@awaitEachGesture
+                                val href = model.linkHrefAt(row.id, chipTransform.transformedToOriginal(char).let { it..it })
+                                    ?: return@awaitEachGesture
+                                down.consume()
+                                val up = waitForUpOrCancellation(PointerEventPass.Initial)
+                                    ?: return@awaitEachGesture
+                                up.consume()
+                                linkOpener(href)
+                            }
+                        }
                         // EXP-608/EXP-655: a tap past the END of a line must
                         // land the caret on THAT line. Every non-final '\n'
                         // renders as a zero-width space (the substitution in
@@ -641,6 +683,21 @@ internal fun spliceEmojiToken(text: String, caret: Int, replacement: String): Pa
     if (start < 0) return null
     return (text.substring(0, start) + replacement + text.substring(at)) to (start + replacement.length)
 }
+
+/**
+ * #EXP-2271: the display offset of the character drawn under [position], or
+ * null when the tap lands beside the text (past a line's end, in a gap):
+ * `getOffsetForPosition` answers the NEAREST offset, which would open a link
+ * from a tap in the empty space after it.
+ */
+internal fun tappedCharOffset(layout: TextLayoutResult, position: Offset): Int? {
+    val nearest = runCatching { layout.getOffsetForPosition(position) }.getOrNull() ?: return null
+    return tappedCharOffset(nearest, layout.layoutInput.text.length, position, layout::getBoundingBox)
+}
+
+/** [tappedCharOffset] over the [nearest] offset and each character's [box]. */
+internal fun tappedCharOffset(nearest: Int, length: Int, position: Offset, box: (Int) -> Rect): Int? =
+    listOf(nearest, nearest - 1).firstOrNull { at -> at in 0 until length && box(at).contains(position) }
 
 /**
  * The display offset a tap on a laid-out display line `[lineStart, lineEnd)`
