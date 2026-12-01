@@ -204,11 +204,11 @@ fun AppNavHost() {
     // EXP-1210: the tab switch in flight, drawn with no transition.
     val tabSwitch = remember { TabSwitchMarker() }
 
-    val startDestination = when {
-        state.instanceUrl == null -> "instance"
-        state.token == null -> "login"
-        else -> MainTabs.CHATS
-    }
+    // The SIGNED-OUT graph's start (the signed-in graph names its own). Never
+    // a tab: #EXP-2244 found `needsAuth` true for a frame while instance and
+    // token still read set (Sign out after a configuration change), and a
+    // start of "chats" crashed this graph ("not a direct child").
+    val startDestination = if (state.instanceUrl == null) "instance" else "login"
 
     // EXP-1031: the app's ONE toaster, above both nav graphs, drawn by ONE
     // ToastHost at the top (below the status bar), where no bottom sheet,
@@ -725,6 +725,11 @@ private fun AuthenticatedNav(
         } }
     }
 
+    // #EXP-2244: the Assistant tab's chat keeps its view models (the loaded
+    // transcript) while another tab shows. This shell owns them: they end
+    // when it leaves (sign-out, the activity) or the account changes.
+    val assistantChat = remember { com.exponential.app.ui.apps.RetainedArgsStore() }
+    DisposableEffect(assistantChat, activeAccountId) { onDispose { assistantChat.clear() } }
     // The NavHost builder below must capture nothing that changes: a new
     // builder lambda rebuilds the whole route graph, and this shell
     // recomposes on every navigation (Back included) and sync tick.
@@ -786,6 +791,7 @@ private fun AuthenticatedNav(
                 onOpenChat = { id -> navController.open(Routes.chat(id), tabSwitch) },
                 onNewIssue = { boardId, rootId -> navController.openIssueDraft(boardId, chatId = rootId) },
                 onOpenApp = { id -> navController.navigate(Routes.app(id)) },
+                retained = assistantChat,
             )
         }
         composable(MainTabs.TEAMS) {
@@ -926,6 +932,9 @@ private fun AuthenticatedNav(
                 onOpenArchived = { navController.navigate(Routes.CHATS_ARCHIVED) { launchSingleTop = true } },
                 // #FEED-191: the Needs you entry pushes THE list.
                 onOpenNeedsYou = { navController.navigate(Routes.CHATS_NEEDS_YOU) { launchSingleTop = true } },
+                // #EXP-2244: THE shell's model (the dock's badges, Teams):
+                // one set of queries, the list kept under every tab root.
+                viewModel = chatsVm,
             )
         }
         composable(Routes.CHATS_NEEDS_YOU) {
@@ -940,7 +949,9 @@ private fun AuthenticatedNav(
         }
         composable(Routes.CHATS_ARCHIVED) {
             // #EXP-1388: the viewer's archived chats (the page header with
-            // back; the selection bar unarchives).
+            // back; the selection bar unarchives). Its OWN model: the
+            // list's view (`setView`) is per model, and the Chats root
+            // under it must keep showing the list while this page slides.
             ChatsScreen(
                 onOpenChat = { id -> navController.open(Routes.chat(id), tabSwitch) },
                 onOpenAgent = { id -> navController.navigate(Routes.agentDm(id)) },

@@ -153,6 +153,8 @@ fun TeamsScreen(
     viewModel: TeamsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    com.exponential.app.navigation.TabProbeMark(com.exponential.app.navigation.MainTabs.TEAMS, com.exponential.app.navigation.TabSwitchProbe.FRAME)
+    com.exponential.app.navigation.TabProbeMark(com.exponential.app.navigation.MainTabs.TEAMS, com.exponential.app.navigation.TabSwitchProbe.CONTENT, state.loaded)
     val needsYou by chats.needsYou.collectAsStateWithLifecycle()
     val rowBadges by chats.rowBadges.collectAsStateWithLifecycle()
     val list by chats.chatList.collectAsStateWithLifecycle()

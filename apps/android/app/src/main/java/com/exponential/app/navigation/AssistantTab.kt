@@ -3,6 +3,7 @@ package com.exponential.app.navigation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
@@ -12,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.exponential.app.domain.AgentSettings
 import com.exponential.app.ui.apps.ArgsStore
+import com.exponential.app.ui.apps.RetainedArgsStore
 import com.exponential.app.ui.chat.AgentConversationScreen
 import com.exponential.app.ui.chat.ChatScreen
 import com.exponential.app.ui.components.EmptyState
@@ -88,11 +90,16 @@ fun AssistantTabScreen(
     onOpenChat: (rootSessionId: String) -> Unit,
     onNewIssue: (boardId: String, rootSessionId: String) -> Unit,
     onOpenApp: (appId: String) -> Unit,
+    /** #EXP-2244: where the chat's view models wait while another tab shows
+     *  (the signed-in shell's; null = they end with each switch). */
+    retained: RetainedArgsStore? = null,
     ensure: AssistantSettingsRouteViewModel = hiltViewModel(),
 ) {
     val ready by ensure.state.collectAsStateWithLifecycle()
     val assistant by ref.collectAsStateWithLifecycle()
     val landing by AssistantTab.landing.collectAsStateWithLifecycle()
+    TabProbeMark(MainTabs.ASSISTANT, TabSwitchProbe.FRAME)
+    CompositionLocalProvider(LocalTabProbe provides MainTabs.ASSISTANT) {
     Box(Modifier.fillMaxSize().aboveDock().testTag("assistant-tab")) {
         val agentId = assistant?.agentId ?: (ready as? AssistantSettingsRouteViewModel.State.Ready)?.agentId
         val sessionId = assistant?.sessionId
@@ -105,6 +112,11 @@ fun AssistantTabScreen(
                         "plan" to landing.plan,
                         "card" to landing.card,
                     ),
+                    // #EXP-2244: the chat (its view models, the loaded
+                    // transcript) outlives a tab switch; a new landing or
+                    // another conversation starts a fresh one.
+                    retained = retained,
+                    retainKey = landing.nonce,
                 ) {
                     ChatScreen(
                         onBack = null,
@@ -117,7 +129,7 @@ fun AssistantTabScreen(
                 }
             }
             agentId != null -> key(agentId, landing.nonce) {
-                ArgsStore("agentId", agentId) {
+                ArgsStore(mapOf("agentId" to agentId), retained = retained, retainKey = landing.nonce) {
                     AgentConversationScreen(
                         onBack = null,
                         // The synced conversation swaps in on its own ([ref]).
@@ -131,5 +143,6 @@ fun AssistantTabScreen(
                 EmptyState(title = AgentSettings.Assistant.NO_DEVICE, icon = ExpIcons.settingsAgents)
             else -> SkeletonRows()
         }
+    }
     }
 }
