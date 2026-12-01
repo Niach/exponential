@@ -265,8 +265,23 @@ struct ChatIssuesTab: View {
     }
 
     private func issueRow(_ row: ChatTreeItems.Issue) -> some View {
-        let status = issueStatus(row.issueId)
-        let title = issue(row.issueId)?.title ?? ""
+        ChatIssueRow(row: row, issue: issue(row.issueId), status: issueStatus(row.issueId)) {
+            onOpen(row.issueId)
+        }
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in onMenu?(row.issueId) })
+    }
+}
+
+/// THE issue row of the Issues tab (status glyph, `IDENT Title`), the
+/// session details page's Issues band too (#EXP-2295).
+struct ChatIssueRow: View {
+    let row: ChatTreeItems.Issue
+    let issue: IssueEntity?
+    let status: ResolvedIssueStatus?
+    let onOpen: () -> Void
+
+    var body: some View {
+        let title = issue?.title ?? ""
         return GlassPickerSheetRow(
             item: PickerItem(
                 value: row.issueId,
@@ -278,10 +293,85 @@ struct ChatIssuesTab: View {
             checked: .none,
             style: .check
         ) {
-            onOpen(row.issueId)
+            onOpen()
         }
-        .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in onMenu?(row.issueId) })
         .accessibilityIdentifier("session-issues-row-\(row.identifier)")
+    }
+}
+
+/// #EXP-2295 (session-screen.json DETAILS): THE session details page's
+/// body, the agent settings page's look: the Session band over its rows
+/// (`SessionScreen.detailsRows`; the pull request row opens its review),
+/// then the Issues band (count) over THE issue rows of the Issues tab.
+/// Read-only.
+struct SessionDetailsBody: View {
+    let rows: [SessionScreen.DetailsRow]
+    let issues: [ChatTreeItems.Issue]
+    var issue: (String) -> IssueEntity? = { _ in nil }
+    var issueStatus: (String) -> ResolvedIssueStatus? = { _ in nil }
+    /// The pull request row's press (nil = not pressable).
+    var onPullRequest: (() -> Void)?
+    let onIssue: (String) -> Void
+
+    private typealias Copy = SessionScreen.Copy.Details
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(rows) { row in
+                    if row.id == .pullRequest, let onPullRequest {
+                        Button(action: onPullRequest) { line(row, chevron: true) }
+                            .buttonStyle(.plain)
+                    } else {
+                        line(row, chevron: false)
+                    }
+                }
+            } header: {
+                GlassSectionHeader(Copy.section)
+            }
+            .listRowBackground(glassFormRowFill)
+            if !issues.isEmpty {
+                Section {
+                    ForEach(issues) { row in
+                        ChatIssueRow(row: row, issue: issue(row.issueId), status: issueStatus(row.issueId)) {
+                            onIssue(row.issueId)
+                        }
+                        .padding(.leading, CGFloat(row.depth) * 14)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                } header: {
+                    GlassSectionBand(Copy.issues, count: issues.count)
+                        .listRowInsets(EdgeInsets())
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .listSectionSpacing(8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(SessionScreen.TestIds.details)
+    }
+
+    /// A settings row: the label, then its value (the branch in mono).
+    private func line(_ row: SessionScreen.DetailsRow, chevron: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(row.label)
+                .foregroundStyle(.white.opacity(TextOpacity.primary))
+            Spacer(minLength: 8)
+            Text(row.value)
+                .font(row.id == .branch ? Font.expMono(.footnote) : Font.expBody)
+                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if chevron {
+                AppIcon(AppIcons.uiChevronRight, size: 14)
+                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("session-details-\(row.id.rawValue)")
     }
 }
 
@@ -322,6 +412,9 @@ struct ChatSessionsTab: View {
 /// back (the pushed page's own) over the item's body.
 struct SessionScreenItemPage<Content: View>: View {
     let title: String
+    /// #EXP-2295: a settings-style page's second line (`Session details`,
+    /// `Agent settings`) under the title.
+    var subtitle: String? = nil
     /// #EDE-99: find in chat over this page's transcript; while open its bar
     /// REPLACES the header (find-in-chat.json COMPACT).
     var find: ChatFind? = nil
@@ -342,13 +435,16 @@ struct SessionScreenItemPage<Content: View>: View {
                         FindInChatHeader(find: find)
                     } else {
                         ChatHeader {
-                            Text(title)
-                                .font(.exp(size: CGFloat(Chats.Shell.ChatHeader.title), weight: .semibold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .accessibilityAddTraits(.isHeader)
-                                .accessibilityIdentifier("session-item-title")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(title)
+                                    .font(.exp(size: CGFloat(Chats.Shell.ChatHeader.title), weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .accessibilityAddTraits(.isHeader)
+                                    .accessibilityIdentifier("session-item-title")
+                                if let subtitle { ChatHeaderSubtitle(text: subtitle) }
+                            }
                         } trailing: {
                             EmptyView()
                         }

@@ -5,9 +5,11 @@ import Foundation
 /// `domain::session_screen`, Android `domain/SessionScreen.kt`): ONE screen for
 /// a chat, a team agent's or the Assistant's conversation and an app's editor
 /// session — the header tabs per kind, THE `…` menu (#FEED-239: no gear) and
-/// the layout rule (phones are NARROW: `chat` | `tab` | `item`; an iPad's
-/// regular width is WIDE: `beside`). `SessionScreenTests` replays `cases`,
-/// `menuCases`, `kindCases`, `subtitleCases` and `statusCases` whole.
+/// the layout rule (#EXP-2295: NO right sidebar, ONE pane at every width:
+/// `chat` | `tab` | `item`; only an app's Preview on wide is `beside`) and
+/// THE session details page's rows. `SessionScreenTests` replays `cases`,
+/// `menuCases`, `detailsCases`, `kindCases`, `subtitleCases` and
+/// `statusCases` whole.
 public enum SessionScreen {
     // MARK: - Fixture constants
 
@@ -24,8 +26,6 @@ public enum SessionScreen {
         ]
         public static let settings = "Settings"
         public static let back = "Back"
-        /// #FEED-239: THE collapse button's label (wide, the right pane).
-        public static let collapse = "Collapse"
         public static let separator = " · "
         public static let linkIssue = "Link or file an issue"
         /// The subtitle's lowercase status words (`status(_:)`).
@@ -46,6 +46,8 @@ public enum SessionScreen {
             public static let publish = "Publish"
             public static let compact = "Compact conversation"
             public static let newConversation = "New conversation"
+            /// #EXP-2295: opens THE session details page.
+            public static let details = "Session details"
             public static let settings: [String: String] = [
                 "agent": "Agent settings",
                 "assistant": "Agent settings",
@@ -57,6 +59,18 @@ public enum SessionScreen {
                 "app": "Delete app",
             ]
         }
+        /// #EXP-2295: THE session details page (`copy.details`).
+        public enum Details {
+            public static let title = "Session details"
+            public static let section = "Session"
+            public static let device = "Device"
+            public static let model = "Model"
+            public static let account = "Account"
+            public static let branch = "Branch"
+            public static let pullRequest = "Pull request"
+            public static let issues = "Issues"
+            public static let noDevice = "No device"
+        }
     }
 
     public enum TestIds {
@@ -65,8 +79,9 @@ public enum SessionScreen {
         public static let pane = "session-pane"
         public static let issues = "session-issues"
         public static let sessions = "session-sessions"
-        public static let collapse = "session-collapse"
         public static let menu = "session-menu"
+        /// #EXP-2295: THE session details page.
+        public static let details = "session-details"
     }
 
     /// #FEED-239: the `…` entries' icon concepts (`menuIcons`).
@@ -75,6 +90,7 @@ public enum SessionScreen {
         "publish": "ui-submit",
         "compact": "coding-compact",
         "newConversation": "ui-clean",
+        "details": "ui-info",
         "settings": "nav-settings",
         "export": "ui-share",
         "delete": "ui-delete",
@@ -87,8 +103,8 @@ public enum SessionScreen {
         "newConversation": "/new",
     ]
 
-    /// The wide beside rule's geometry (phones never use it; kept for the
-    /// constants check).
+    /// #EXP-2295: an app's Preview beside its chat (wide only; phones never
+    /// use it).
     public enum Beside {
         public static let breakpoint: Double = 768
         public static let chat: Double = 5
@@ -107,7 +123,7 @@ public enum SessionScreen {
     }
 
     public enum Open: String, Sendable, CaseIterable {
-        case issue, session, plan, settings
+        case issue, session, plan, settings, details
     }
 
     public enum Layout: String, Sendable {
@@ -122,14 +138,28 @@ public enum SessionScreen {
         /// pinned left pane).
         public let wideChatTab: Bool
         public let wideDefault: Tab
+        /// #EXP-2295: the kind has THE session details page (`open: details`).
+        public let details: Bool
+        /// #EXP-2295: the one tab shown BESIDE the chat on wide (an app's Preview).
+        public let besideTab: Tab?
     }
 
     public static let kinds: [Kind: KindSpec] = [
-        .session: KindSpec(tabs: [.chat, .issues, .sessions, .results], settings: false, wideChatTab: true, wideDefault: .chat),
+        .session: KindSpec(
+            tabs: [.chat, .issues, .sessions, .results], settings: false, wideChatTab: true, wideDefault: .chat,
+            details: true, besideTab: nil
+        ),
         // #FEED-271: an agent's and the Assistant's chat is the only view.
-        .agent: KindSpec(tabs: [.chat], settings: true, wideChatTab: true, wideDefault: .chat),
-        .assistant: KindSpec(tabs: [.chat], settings: true, wideChatTab: true, wideDefault: .chat),
-        .app: KindSpec(tabs: [.chat, .preview, .data, .events, .versions], settings: true, wideChatTab: false, wideDefault: .preview),
+        .agent: KindSpec(
+            tabs: [.chat], settings: true, wideChatTab: true, wideDefault: .chat, details: true, besideTab: nil
+        ),
+        .assistant: KindSpec(
+            tabs: [.chat], settings: true, wideChatTab: true, wideDefault: .chat, details: true, besideTab: nil
+        ),
+        .app: KindSpec(
+            tabs: [.chat, .preview, .data, .events, .versions], settings: true, wideChatTab: false,
+            wideDefault: .preview, details: false, besideTab: .preview
+        ),
     ]
 
     /// The tabs that carry a count.
@@ -189,18 +219,19 @@ public enum SessionScreen {
         public let active: Tab
         /// The kind has a settings item (the `…`'s settings entry opens it).
         public let settings: Bool
+        /// #EXP-2295: the kind has THE session details page (`open: details`).
+        public let details: Bool
         public let open: Open?
+        /// #EXP-2295: `beside` = an app's Preview on wide only.
         public let layout: Layout
-        /// #FEED-239: wide, the right pane leads with THE collapse button.
-        public let collapse: Bool
 
-        public init(tabs: [TabEntry], active: Tab, settings: Bool, open: Open?, layout: Layout, collapse: Bool) {
+        public init(tabs: [TabEntry], active: Tab, settings: Bool, details: Bool, open: Open?, layout: Layout) {
             self.tabs = tabs
             self.active = active
             self.settings = settings
+            self.details = details
             self.open = open
             self.layout = layout
-            self.collapse = collapse
         }
     }
 
@@ -231,6 +262,9 @@ public enum SessionScreen {
     /// Whether the kind has a settings item (`open: settings`).
     public static func hasSettings(_ kind: String) -> Bool { spec(kind).settings }
 
+    /// #EXP-2295: whether the kind has THE session details page.
+    public static func hasDetails(_ kind: String) -> Bool { spec(kind).details }
+
     public static func screen(
         kind: String, wide: Bool, requested: String?, open: String?, counts: Counts
     ) -> Screen {
@@ -247,6 +281,7 @@ public enum SessionScreen {
         var opened = open.flatMap(Open.init(rawValue:))
         if opened == nil, req == "settings" { opened = .settings }
         if opened == .settings, !spec.settings { opened = nil }
+        if opened == .details, !spec.details { opened = nil }
         // ACTIVE FOLLOWS THE OPENED ITEM: a session → Sessions, an issue →
         // Issues, when the kind has that tab (a plan and settings keep it).
         let follows: Tab? = switch opened {
@@ -261,16 +296,61 @@ public enum SessionScreen {
         } else {
             wide ? spec.wideDefault : .chat
         }
-        let layout: Layout = if wide {
-            active != .chat || opened != nil ? .beside : .chat
-        } else if opened != nil {
+        // #EXP-2295: ONE pane at every width; an app's Preview on wide is the one beside.
+        let layout: Layout = if opened != nil {
             .item
+        } else if active == .chat {
+            .chat
+        } else if wide, active == spec.besideTab {
+            .beside
         } else {
-            active == .chat ? .chat : .tab
+            .tab
         }
-        return Screen(
-            tabs: tabs, active: active, settings: spec.settings, open: opened, layout: layout, collapse: layout == .beside
-        )
+        return Screen(tabs: tabs, active: active, settings: spec.settings, details: spec.details, open: opened, layout: layout)
+    }
+
+    // MARK: - THE session details page (#EXP-2295)
+
+    public struct DetailsRow: Equatable, Sendable, Identifiable {
+        public enum Id: String, Sendable { case device, model, account, branch, pullRequest }
+        public let id: Id
+        public let label: String
+        public let value: String
+
+        public init(id: Id, label: String, value: String) {
+            self.id = id
+            self.label = label
+            self.value = value
+        }
+    }
+
+    /// `detailsCases`: the Session band's rows: device always, then model
+    /// (· effort), account, branch and the pull request (`#n · state`) when set.
+    public static func detailsRows(
+        device: String?, model: String?, effort: String?, account: String?, branch: String?,
+        pullRequest: (number: Int, state: String?)?
+    ) -> [DetailsRow] {
+        func trim(_ value: String?) -> String { (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        let copy = Copy.Details.self
+        let deviceName = trim(device)
+        var rows = [DetailsRow(id: .device, label: copy.device, value: deviceName.isEmpty ? copy.noDevice : deviceName)]
+        let model = trim(model)
+        if !model.isEmpty {
+            let effort = trim(effort)
+            rows.append(DetailsRow(id: .model, label: copy.model, value: effort.isEmpty ? model : model + Copy.separator + effort))
+        }
+        let account = trim(account)
+        if !account.isEmpty { rows.append(DetailsRow(id: .account, label: copy.account, value: account)) }
+        let branch = trim(branch)
+        if !branch.isEmpty { rows.append(DetailsRow(id: .branch, label: copy.branch, value: branch)) }
+        if let pullRequest {
+            let state = trim(pullRequest.state)
+            let number = "#\(pullRequest.number)"
+            rows.append(DetailsRow(
+                id: .pullRequest, label: copy.pullRequest, value: state.isEmpty ? number : number + Copy.separator + state
+            ))
+        }
+        return rows
     }
 
     /// One session of the tree, as `status(_:)` reads it.
@@ -398,7 +478,7 @@ public enum SessionScreen {
     // MARK: - THE `…` menu (#FEED-239)
 
     public enum MenuEntry: String, Sendable, CaseIterable, Hashable {
-        case linkIssue, publish, compact, newConversation, settings, export, delete, separator
+        case linkIssue, publish, compact, newConversation, details, settings, export, delete, separator
 
         /// The entry's icon concept (`menuIcons`); nil for the separator.
         public var iconConcept: String? { SessionScreen.menuIcons[rawValue] }
@@ -412,7 +492,7 @@ public enum SessionScreen {
     /// THE `…` of every kind (`menuCases`): groups in order, a `separator`
     /// between non-empty ones: link an issue (not an app, #EXP-1834) ·
     /// publish (an app on a phone) · compact + new conversation (not a chat)
-    /// · settings · export + delete.
+    /// · details (#EXP-2295) + settings · export + delete.
     public static func menu(
         kind: String, phone: Bool, member: Bool, linkIssue: Bool, settings: Bool, publish: Bool, export: Bool,
         delete: Bool
@@ -428,7 +508,7 @@ public enum SessionScreen {
             links && linkIssue ? [.linkIssue] : [],
             app && phone && publish ? [.publish] : [],
             conversation && member ? [.compact, .newConversation] : [],
-            spec.settings && settings ? [.settings] : [],
+            (spec.details ? [.details] : []) + (spec.settings && settings ? [.settings] : []),
             last,
         ]
         var out: [MenuEntry] = []
@@ -457,6 +537,7 @@ public enum SessionScreen {
         case .publish: Copy.Menu.publish
         case .compact: Copy.Menu.compact
         case .newConversation: Copy.Menu.newConversation
+        case .details: Copy.Menu.details
         case .settings: Copy.Menu.settings[kind] ?? Copy.Menu.settings["agent"] ?? ""
         case .export: Copy.Menu.export
         case .delete: Copy.Menu.delete[kind] ?? Copy.Menu.delete["session"] ?? ""

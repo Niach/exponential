@@ -25,6 +25,9 @@ enum ChatPage: Hashable {
     /// #FEED-239: the kind's settings opened over the Chat (an agent row's
     /// `…` › settings).
     case settings
+    /// #EXP-2295: THE session details page opened over the Chat (an agent
+    /// row's `…` › Session details).
+    case details
     /// #EDE-99 (search-list.json `globalChatPick`): a global search pick:
     /// find in chat open on the query over the hit's session, starting at
     /// the hit's stop.

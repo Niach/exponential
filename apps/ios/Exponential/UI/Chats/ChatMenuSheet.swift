@@ -158,13 +158,13 @@ struct ChatMenuSheet: View {
     }
 
     /// `SessionScreen.menu`'s groups: link an issue · publish · compact +
-    /// new conversation · settings · export + delete.
+    /// new conversation · details + settings · export + delete.
     private static func screenGroup(_ entry: SessionScreen.MenuEntry) -> Int {
         switch entry {
         case .linkIssue: -1
         case .publish: 0
         case .compact, .newConversation: 1
-        case .settings: 2
+        case .details, .settings: 2
         case .export, .delete, .separator: 3
         }
     }
