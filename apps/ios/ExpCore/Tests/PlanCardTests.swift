@@ -186,7 +186,7 @@ final class PlanCardTests: XCTestCase {
             let card = try XCTUnwrap(testCase["card"] as? [String: Any])
             let pictures = PlanCardPicture.list(card["pictures"])
             let expected = try XCTUnwrap(testCase["expected"] as? [[String: Any]]).map { page in
-                PlanPage(
+                PlanCardPage(
                     title: page["title"] as? String,
                     text: page["text"] as? String,
                     pictures: (page["pictures"] as? [String]) ?? [],

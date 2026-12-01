@@ -45,10 +45,10 @@ struct DecisionModel {
     init?(_ row: SessionChatRow) {
         switch row {
         case let .plan(card):
-            let pages = DecisionCard.pages(plan: PlanCard.renderableMarkdown(card.plan), questions: card.questions)
+            let pages = DecisionCard.pages(card)
             id = card.id
             kind = .plan
-            title = DecisionCard.planTitle(pages, plan: card.plan)
+            title = DecisionCard.title(card, pages: pages)
             self.pages = pages
             questions = card.questions
             plan = card

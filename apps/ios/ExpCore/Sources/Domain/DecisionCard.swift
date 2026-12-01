@@ -14,7 +14,8 @@ public enum DecisionCard {
     public struct Page: Equatable, Sendable {
         public let title: String?
         public let text: String?
-        /// Picture LABELS of the card's `pictures`.
+        /// Picture LABELS of the card's `pictures` (the resolved ones, drawn
+        /// as attachment images at the end of `text`).
         public let pictures: [String]
         public let question: ChatPlanQuestion?
 
@@ -59,6 +60,8 @@ public enum DecisionCard {
         public static let question = "Question"
         public static let separator = " · "
         public static let counter = "{n} / {m}"
+        /// A collapsed Stepper: {n} the 1-based step, {m} the count, {label} its label.
+        public static let stepCompact = "Step {n} of {m} · {label}"
         public static let pageN = "Page {n}"
         public static let review = "Review"
         public static let notAnswered = "Not answered"
@@ -130,50 +133,64 @@ public enum DecisionCard {
 
     // MARK: - Pages
 
-    /// THE one place the card's pages come from. Until planPages (#EXP-2294)
-    /// lands this is the legacy rule: the plan text split at `## ` headings
-    /// (each section a page, its heading = title; an intro's leading `# `
-    /// heading = its title), then one page per question.
-    public static func pages(plan: String, questions: [ChatPlanQuestion]) -> [Page] {
-        legacyPages(plan: plan, questions: questions)
+    /// THE one place a plan card's pages come from (web `decisionPagesOf`):
+    /// a paged card's stored pages (planPages, #EXP-2294; each resolved
+    /// picture appended to its text as an attachment image, its question
+    /// looked up by id in the row's questions), else the legacy `plan` split
+    /// at its `## ` headings (`PlanCard.pages`) then one page per question.
+    /// An untitled FIRST page whose text opens with an `# ` h1 line takes it
+    /// as its title and drops the line.
+    public static func pages(_ row: ChatPlanRow) -> [Page] {
+        let byId = Dictionary(row.questions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var pages: [Page]
+        if let stored = row.pages {
+            pages = stored.map { page in
+                let resolved = page.pictures.filter { $0.attachmentId != nil }
+                let images = resolved.map { "![\($0.label)](/api/attachments/\($0.attachmentId ?? ""))" }
+                let text = ([page.text].compactMap { $0 } + images).filter { !$0.isEmpty }.joined(separator: "\n\n")
+                return Page(
+                    title: page.title,
+                    text: text.isEmpty ? nil : text,
+                    pictures: resolved.map(\.label),
+                    question: page.questionId.flatMap { byId[$0] }
+                )
+            }
+        } else {
+            let plan: [String: Any] = ["kind": "plan", "plan": PlanCard.renderableMarkdown(row.plan)]
+            pages = PlanCard.pages(plan).map { Page(title: $0.title, text: $0.text, question: nil) }
+                + row.questions.map { Page(title: nil, text: nil, question: $0) }
+        }
+        if let first = pages.first, first.title == nil, let text = first.text {
+            let lines = text.components(separatedBy: "\n")
+            if let title = h1(lines[0]) {
+                let rest = lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                pages[0] = Page(title: title, text: rest.isEmpty ? nil : rest, pictures: first.pictures, question: first.question)
+            }
+        }
+        return pages.filter { $0.title != nil || $0.text != nil || $0.question != nil }
+    }
+
+    /// A plan card's title (web `decisionTitle`): the stored title, else the
+    /// plan's h1 (its first plain line), else the first page's title.
+    public static func title(_ row: ChatPlanRow, pages: [Page]) -> String {
+        trimmed(row.title) ?? trimmed(AskDock.title(row.plan)) ?? planTitle(pages, plan: row.plan)
+    }
+
+    private static let h1Line = try? NSRegularExpression(pattern: #"^#\s+(.+?)\s*#*\s*$"#)
+
+    /// `# Title` → `Title` (an h1 line), else nil.
+    static func h1(_ line: String) -> String? {
+        guard let regex = h1Line,
+              let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+              let range = Range(match.range(at: 1), in: line)
+        else { return nil }
+        return trimmed(String(line[range]))
     }
 
     /// A question card = ONE page holding its question.
     public static func questionPage(text: String, question: ChatPlanQuestion) -> [Page] {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return [Page(title: nil, text: body.isEmpty || body == question.prompt ? nil : body, question: question)]
-    }
-
-    static func legacyPages(plan: String, questions: [ChatPlanQuestion]) -> [Page] {
-        var pages: [Page] = []
-        var title: String?
-        var lines: [String] = []
-        var fenced = false
-        func flush() {
-            var text = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-            // The intro's leading `# ` heading is its title (the plan's).
-            if title == nil, pages.isEmpty, text.hasPrefix("# ") {
-                let head = text.prefix { $0 != "\n" }
-                title = String(head.dropFirst(2)).trimmingCharacters(in: .whitespaces)
-                text = String(text.dropFirst(head.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            if title != nil || !text.isEmpty {
-                pages.append(Page(title: title, text: text.isEmpty ? nil : text, question: nil))
-            }
-            lines = []
-        }
-        for line in plan.components(separatedBy: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { fenced.toggle() }
-            if !fenced, line.hasPrefix("## ") {
-                flush()
-                title = String(line.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-                continue
-            }
-            lines.append(line)
-        }
-        flush()
-        return pages + questions.map { Page(title: nil, text: nil, question: $0) }
     }
 
     // MARK: - Pure functions
@@ -209,6 +226,17 @@ public enum DecisionCard {
         if pages.count > 1 { parts.append(counted(pages.count, Copy.pages)) }
         if questions > 0 { parts.append(counted(questions, Copy.questions)) }
         return parts.joined(separator: Copy.separator)
+    }
+
+    /// The counts line from a digest's `pageCount` / `questionCount`: that
+    /// many pages, the first `questionCount` asking; a legacy card (no
+    /// `pageCount`) = the questions part alone.
+    public static func countsLine(pageCount: Int?, questionCount: Int) -> String {
+        guard let pageCount else { return questionCount > 0 ? counted(questionCount, Copy.questions) : "" }
+        let asked = min(questionCount, pageCount)
+        return countsLine((0..<max(pageCount, 0)).map { index in
+            Page(title: nil, text: nil, question: index < asked ? ChatPlanQuestion(id: "q\(index)", prompt: "", options: []) : nil)
+        })
     }
 
     public static func clamp(_ step: Int, steps: Int) -> Int { max(0, min(step, steps - 1)) }

@@ -50,7 +50,7 @@ final class DecisionCardTests: XCTestCase {
         let ours: [String: Any] = [
             "needsYou": DecisionCard.Copy.needsYou, "plan": DecisionCard.Copy.plan,
             "question": DecisionCard.Copy.question, "separator": DecisionCard.Copy.separator,
-            "counter": DecisionCard.Copy.counter, "pageN": DecisionCard.Copy.pageN,
+            "counter": DecisionCard.Copy.counter, "stepCompact": DecisionCard.Copy.stepCompact, "pageN": DecisionCard.Copy.pageN,
             "review": DecisionCard.Copy.review, "notAnswered": DecisionCard.Copy.notAnswered,
             "notes": DecisionCard.Copy.notes, "notesPlaceholder": DecisionCard.Copy.notesPlaceholder,
             "back": DecisionCard.Copy.back, "next": DecisionCard.Copy.next, "approve": DecisionCard.Copy.approve,
@@ -142,9 +142,62 @@ final class DecisionCardTests: XCTestCase {
 
     func testLegacyPagesSplitAtSectionHeadings() {
         let question = ChatPlanQuestion(id: "q1", prompt: "Ship it?", options: [])
-        let pages = DecisionCard.pages(plan: "# Plan\n\nIntro.\n\n## One\nA.\n\n## Two\nB.", questions: [question])
+        let row = ChatPlanRow(id: "m", sessionId: "s", plan: "# Plan\n\nIntro.\n\n## One\nA.\n\n## Two\nB.", questions: [question])
+        let pages = DecisionCard.pages(row)
         XCTAssertEqual(pages.map(\.title), ["Plan", "One", "Two", nil])
         XCTAssertEqual(pages.map(\.text), ["Intro.", "A.", "B.", nil])
         XCTAssertEqual(pages.last?.question?.id, "q1")
+        XCTAssertEqual(DecisionCard.title(row, pages: pages), "Plan")
+    }
+
+    /// A paged card reads its stored pages: pictures resolved through the
+    /// card's `pictures` (the pending one dropped), the question by id, the
+    /// stored title over the legacy plan's.
+    func testPagedCardReadsItsStoredPages() throws {
+        let card = TreeMessageCard(object: [
+            "kind": "plan",
+            "title": " Cold start ",
+            "plan": "## Where we are\n\n740 ms.\n\n![shot](upload:shot)",
+            "pages": [
+                ["title": "Where we are", "text": "740 ms.", "pictures": ["shot", "late"], "question": NSNull()],
+                ["title": NSNull(), "text": NSNull(), "pictures": [],
+                 "question": ["id": "q1", "prompt": "Lazy-load it?", "options": [["label": "Yes"]]]],
+            ],
+            "questions": [["id": "q1", "prompt": "Lazy-load it?", "options": [["label": "Yes"]]]],
+            "pictures": [["label": "shot", "attachmentId": "att-1"], ["label": "late", "attachmentId": NSNull()]],
+        ])
+        let message = TreeMessage(
+            id: "m", sessionId: "s", authorKind: "agent", authorId: nil, body: "", card: card,
+            answeredAt: nil, consumedAt: nil, createdAt: "2026-12-01T00:00:00Z"
+        )
+        guard case let .plan(row) = try XCTUnwrap(SessionChatRow.askCard(message)) else { return XCTFail("not a plan") }
+        let pages = DecisionCard.pages(row)
+        XCTAssertEqual(pages.map(\.title), ["Where we are", nil])
+        XCTAssertEqual(pages.first?.text, "740 ms.\n\n![shot](/api/attachments/att-1)")
+        XCTAssertEqual(pages.first?.pictures, ["shot"])
+        XCTAssertEqual(pages.last?.question?.id, "q1")
+        XCTAssertEqual(DecisionCard.title(row, pages: pages), "Cold start")
+        XCTAssertEqual(DecisionCard.countsLine(pages), "2 pages · 1 question")
+    }
+
+    func testPagedH1TitlesTheFirstPage() {
+        let row = ChatPlanRow(
+            id: "m", sessionId: "s", plan: "", pages: [ChatPlanPage(title: nil, text: "# Ship it\n\nIntro.")]
+        )
+        let pages = DecisionCard.pages(row)
+        XCTAssertEqual(pages.map(\.title), ["Ship it"])
+        XCTAssertEqual(pages.map(\.text), ["Intro."])
+    }
+
+    func testCountsFromTheDigest() {
+        XCTAssertEqual(DecisionCard.countsLine(pageCount: 4, questionCount: 2), "4 pages · 2 questions")
+        XCTAssertEqual(DecisionCard.countsLine(pageCount: 3, questionCount: 0), "3 pages")
+        XCTAssertEqual(DecisionCard.countsLine(pageCount: 1, questionCount: 1), "1 question")
+        XCTAssertEqual(DecisionCard.countsLine(pageCount: 1, questionCount: 0), "")
+        XCTAssertEqual(DecisionCard.countsLine(pageCount: nil, questionCount: 2), "2 questions")
+        XCTAssertEqual(DecisionCard.countsLine(pageCount: nil, questionCount: 0), "")
+        let digest = TreeMessageCard(object: ["kind": "plan", "pageCount": 3, "questionCount": 1])
+        XCTAssertEqual(digest.pageCount, 3)
+        XCTAssertEqual(digest.questionCount, 1)
     }
 }

@@ -218,12 +218,12 @@ final class SessionListsModel {
         }
         out = (rows(decisions) + out).sorted { $0.createdAt > $1.createdAt }
         // #EXP-2293 (needs-you.json): a plan row's meta = decision-card
-        // `decisionCountsLine` over its pages.
+        // `decisionCountsLine` over the digest's page and question counts.
         let plans = Dictionary(
             inputs.values.flatMap(\.messages).compactMap { message -> (String, String)? in
                 guard let card = message.card, card.kind == "plan" else { return nil }
                 return (message.id, DecisionCard.countsLine(
-                    DecisionCard.pages(plan: card.plan ?? "", questions: card.questions)
+                    pageCount: card.pageCount, questionCount: card.questionCount ?? card.questions.count
                 ))
             },
             uniquingKeysWith: { a, _ in a }
