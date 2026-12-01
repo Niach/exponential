@@ -511,8 +511,8 @@ export function DecisionFooterBar({
       </Button>
     )
   return (
-    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-      <div className="flex items-center gap-1">
+    <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-1 basis-0 items-center gap-1">
         {footer.back && (
           <Button type="button" size="sm" variant="ghost" data-testid={DECISION_CARD_TEST_IDS.back} onClick={() => setStep(step - 1)}>
             {DECISION_CARD_COPY.back}
@@ -536,8 +536,13 @@ export function DecisionFooterBar({
           </Button>
         )}
       </div>
-      {steps.length > 1 ? <DecisionDots steps={steps} step={step} onStep={setStep} /> : <span />}
-      <div className="flex justify-end">{primary}</div>
+      {/* Phones: Review's row needs the room; the counter still says where. */}
+      {steps.length > 1 ? (
+        <div className={cn(`flex shrink-0 justify-center`, footer.secondary && `max-sm:hidden`)}>
+          <DecisionDots steps={steps} step={step} onStep={setStep} />
+        </div>
+      ) : null}
+      <div className="flex flex-1 basis-0 justify-end">{primary}</div>
     </div>
   )
 }
