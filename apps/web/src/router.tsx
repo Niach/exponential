@@ -5,6 +5,7 @@ import { routeTree } from "./routeTree.gen"
 import { getFirstTouch } from "@/lib/conversion/first-touch"
 import { captureClientError } from "@/lib/observability/client"
 import { recoverFromChunkError } from "@/lib/stale-build"
+import { installTabSwitchProbe } from "@/lib/tab-switch-probe"
 
 import "./styles.css"
 
@@ -14,7 +15,7 @@ export function getRouter() {
   // redirect (e.g. / → /onboarding) rewrites the URL (EXP-362; in-memory
   // only — cookieless by design).
   getFirstTouch()
-  return createTanstackRouter({
+  const router = createTanstackRouter({
     routeTree,
     defaultPreload: `viewport`,
     scrollRestoration: true,
@@ -25,4 +26,7 @@ export function getRouter() {
       if (!recoverFromChunkError(error)) captureClientError(error)
     },
   })
+  // #EXP-2241: off unless asked for (lib/tab-switch-probe.ts).
+  installTabSwitchProbe(router)
+  return router
 }

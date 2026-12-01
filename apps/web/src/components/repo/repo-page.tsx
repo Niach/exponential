@@ -36,7 +36,9 @@ import {
   conceptIcon,
   useIsMobile,
 } from "@exp/ui"
-import { pullRequestCollection } from "@/lib/collections"
+import { pullRequestCollection, repositoryCollection } from "@/lib/collections"
+import { cachedQuery } from "@/lib/cached-query"
+import type { SyncedRepository } from "@/db/schema"
 import { trpc } from "@/lib/trpc-client"
 import { promptActions, removeRepositoryPrompt } from "@/lib/prompts"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
@@ -55,13 +57,88 @@ const RepositoriesIcon = conceptIcon(`settings-repositories`)
 const REMOVE_LABEL = removeRepositoryPrompt(``).actions.find((action) => action.role === `destructive`)?.label ?? `Remove`
 
 type RepoList = Awaited<ReturnType<typeof trpc.repositories.list.query>>
-type Repo = RepoList[number]
+/** What the page reads of a repository: the synced row's fields, plus the
+ *  list's `remoteUrl` (behind the shape's allowlist) once it answered. */
+interface Repo {
+  id: string
+  slug: string
+  fullName: string
+  provider: string | null
+  defaultBranch: string
+  sharedByUserId: string | null
+  remoteUrl?: string | null
+}
 type Settings = Awaited<ReturnType<typeof trpc.repositories.settings.query>>
 
 /** The repo a `$name` route param names: #EXP-2171 its `slug` (repo-page
  *  .json THE ROUTE KEY; never the name's last segment). */
-export function repoByName(repos: RepoList, name: string): Repo | null {
+export function repoByName<T extends { slug: string }>(repos: readonly T[], name: string): T | null {
   return repos.find((repo) => repo.slug === name) ?? null
+}
+
+/** The teams' last `repositories.list` answers of this page life (asked
+ *  again on every visit: 0 = never fresh). */
+const listedRepos = cachedQuery<RepoList>(0)
+
+/**
+ * #EXP-2241: the page's repository. It used to wait for `repositories.list`
+ * (which also checks GitHub for the default branch) behind a placeholder on
+ * every visit; the synced `repositories` row names everything the page
+ * reads, so it shows at once. The list still runs in the background (its
+ * GitHub check writes through to the row; it carries `remoteUrl`) and
+ * stands in while the row has not synced. `loading` = neither answered.
+ */
+export function useRepo(teamId: string, name: string): { repo: Repo | null; loading: boolean } {
+  const { data: rows } = useLiveQuery(
+    (q) => q.from({ r: repositoryCollection }).where(({ r }) => eq(r.teamId, teamId)),
+    [teamId]
+  )
+  const [listed, setListed] = useState<{ teamId: string; repos: RepoList | null; failed: boolean }>(() => ({
+    teamId,
+    repos: listedRepos.peek(teamId) ?? null,
+    failed: false,
+  }))
+  useEffect(() => {
+    let live = true
+    setListed({ teamId, repos: listedRepos.peek(teamId) ?? null, failed: false })
+    listedRepos
+      .load(teamId, () => trpc.repositories.list.query({ teamId }, SKIP_ERROR_TOAST))
+      .then((repos) => {
+        if (live) setListed({ teamId, repos, failed: false })
+      })
+      .catch((err: unknown) => {
+        if (!live) return
+        setListed((current) => ({ ...current, failed: true }))
+        // Nothing to show instead: say so (the synced row covers the rest).
+        const synced = [...repositoryCollection.values()].some((row) => row.teamId === teamId && row.slug === name)
+        if (!synced && listedRepos.peek(teamId) === undefined) failedAction(`load`, `the repository`, err)
+      })
+    return () => {
+      live = false
+    }
+    // `name` only picks the failure's toast.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teamId])
+  const answer = listed.teamId === teamId ? listed : { repos: listedRepos.peek(teamId) ?? null, failed: false }
+  const synced = repoByName((rows ?? []) as unknown as SyncedRepository[], name)
+  const fromList = answer.repos ? repoByName(answer.repos, name) : null
+  const repo = useMemo<Repo | null>(
+    () =>
+      synced
+        ? {
+            id: synced.id,
+            slug: synced.slug,
+            fullName: synced.fullName,
+            provider: synced.provider,
+            // `effectiveDefaultBranch` (lib/trpc/repositories.ts).
+            defaultBranch: synced.defaultBranchOverride ?? synced.defaultBranch,
+            sharedByUserId: synced.sharedByUserId,
+            remoteUrl: fromList?.remoteUrl ?? null,
+          }
+        : fromList,
+    [synced, fromList]
+  )
+  return { repo, loading: !repo && answer.repos === null && !answer.failed }
 }
 
 /** `Badge` naming the provider (repo-page.json `copy.provider`). */
@@ -101,22 +178,7 @@ export function RepoPage({
   code?: RepoCodeUrl | null
 }) {
   const navigate = useNavigate()
-  const [repos, setRepos] = useState<RepoList | null>(null)
-  useEffect(() => {
-    let live = true
-    trpc.repositories.list
-      .query({ teamId }, SKIP_ERROR_TOAST)
-      .then((rows) => live && setRepos(rows))
-      .catch((err: unknown) => {
-        if (!live) return
-        setRepos([])
-        failedAction(`load`, `the repository`, err)
-      })
-    return () => {
-      live = false
-    }
-  }, [teamId])
-  const repo = repos ? repoByName(repos, name) : null
+  const { repo, loading } = useRepo(teamId, name)
 
   const { data: prRows = [] } = useLiveQuery(
     (q) => (repo ? q.from({ prs: pullRequestCollection }).where(({ prs }) => eq(prs.repositoryId, repo.id)) : undefined),
@@ -170,7 +232,7 @@ export function RepoPage({
             />
           </div>
         )}
-        {repos === null ? (
+        {loading ? (
           <div className={SETTINGS_LIST_CLASS}>
             <SkeletonRows rowHeight={52} />
           </div>

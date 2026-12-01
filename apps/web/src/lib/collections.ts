@@ -87,6 +87,17 @@ const shapeFetch = async (
   }
 }
 
+// #EXP-2241: a synced collection stays synced for the page life once a page
+// read it. TanStack DB's default drops a collection 5 minutes after its last
+// reader, so the page-only ones (CI runs and jobs, merge trains, PR checks,
+// comments, attachments, issue events, prompts, skills…) synced from scratch
+// behind a skeleton on the next visit, while the natives hold every shape.
+// 0 = never dropped (its live long-poll stays open). The on-demand
+// collections (messages, app records) keep the default: their rows are
+// subsets a reader asked for. A sign-out drops them all
+// (`dropSyncedCollections`).
+const KEEP_SYNCED = 0
+
 // The per-collection shape wiring, identical for all 26 of them: the proxy URL,
 // the timestamp parser and the snake→camel mapper `useLiveQuery` where clauses
 // depend on.
@@ -102,6 +113,7 @@ function shapeOptions(path: string) {
 export const teamCollection = createCollection(
   electricCollectionOptions({
     id: `teams`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/teams`),
     schema: selectTeamSchema,
     getKey: (item) => item.id,
@@ -111,6 +123,7 @@ export const teamCollection = createCollection(
 export const teamMemberCollection = createCollection(
   electricCollectionOptions({
     id: `team_members`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/team-members`),
     schema: selectTeamMemberSchema,
     getKey: (item) => item.id,
@@ -120,6 +133,7 @@ export const teamMemberCollection = createCollection(
 export const boardCollection = createCollection(
   electricCollectionOptions({
     id: `boards`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/boards`),
     schema: selectBoardSchema,
     getKey: (item) => item.id,
@@ -129,6 +143,7 @@ export const boardCollection = createCollection(
 export const issueCollection = createCollection(
   electricCollectionOptions({
     id: `issues`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/issues`),
     schema: selectIssueSchema,
     getKey: (item) => item.id,
@@ -138,6 +153,7 @@ export const issueCollection = createCollection(
 export const labelCollection = createCollection(
   electricCollectionOptions({
     id: `labels`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/labels`),
     schema: selectLabelSchema,
     getKey: (item) => item.id,
@@ -149,6 +165,7 @@ export const labelCollection = createCollection(
 export const issueStatusCollection = createCollection(
   electricCollectionOptions({
     id: `issue_statuses`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/issue-statuses`),
     schema: selectIssueStatusRowSchema,
     getKey: (item) => item.id,
@@ -160,6 +177,7 @@ export const issueStatusCollection = createCollection(
 export const agentCollection = createCollection(
   electricCollectionOptions({
     id: `agents`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/agents`),
     schema: selectSyncedAgentSchema,
     getKey: (item) => item.id,
@@ -170,6 +188,7 @@ export const agentCollection = createCollection(
 export const eventCollection = createCollection(
   electricCollectionOptions({
     id: `events`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/events`),
     schema: selectEventSchema,
     getKey: (item) => item.id,
@@ -181,6 +200,7 @@ export const eventCollection = createCollection(
 export const promptCollection = createCollection(
   electricCollectionOptions({
     id: `prompts`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/prompts`),
     schema: selectSyncedPromptSchema,
     getKey: (item) => item.id,
@@ -192,6 +212,7 @@ export const promptCollection = createCollection(
 export const skillCollection = createCollection(
   electricCollectionOptions({
     id: `skills`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/skills`),
     schema: selectSyncedSkillSchema,
     getKey: (item) => item.id,
@@ -204,6 +225,7 @@ export const skillCollection = createCollection(
 export const appCollection = createCollection(
   electricCollectionOptions({
     id: `apps`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/apps`),
     schema: selectAppSchema,
     getKey: (item) => item.id,
@@ -212,6 +234,7 @@ export const appCollection = createCollection(
 export const appVersionCollection = createCollection(
   electricCollectionOptions({
     id: `app_versions`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/app-versions`),
     schema: selectSyncedAppVersionSchema,
     getKey: (item) => item.id,
@@ -235,6 +258,7 @@ export const appRecordCollection = createCollection(
 export const issueLabelCollection = createCollection(
   electricCollectionOptions({
     id: `issue_labels`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/issue-labels`),
     schema: selectIssueLabelSchema,
     getKey: (item) => `${item.issueId}:${item.labelId}`,
@@ -247,6 +271,7 @@ export const issueLabelCollection = createCollection(
 export const issueRelationCollection = createCollection(
   electricCollectionOptions({
     id: `issue_relations`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/issue-relations`),
     schema: selectIssueRelationSchema,
     getKey: (item) => item.id,
@@ -256,6 +281,7 @@ export const issueRelationCollection = createCollection(
 export const teamInviteCollection = createCollection(
   electricCollectionOptions({
     id: `team_invites`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/team-invites`),
     schema: selectTeamInviteSchema,
     getKey: (item) => item.id,
@@ -265,6 +291,7 @@ export const teamInviteCollection = createCollection(
 export const userCollection = createCollection(
   electricCollectionOptions({
     id: `users`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/users`),
     schema: selectUserSchema,
     getKey: (item) => item.id,
@@ -274,6 +301,7 @@ export const userCollection = createCollection(
 export const commentCollection = createCollection(
   electricCollectionOptions({
     id: `comments`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/comments`),
     schema: selectCommentSchema,
     getKey: (item) => item.id,
@@ -286,6 +314,7 @@ export const commentCollection = createCollection(
 export const attachmentCollection = createCollection(
   electricCollectionOptions({
     id: `attachments`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/attachments`),
     schema: selectAttachmentSchema,
     getKey: (item) => item.id,
@@ -296,6 +325,7 @@ export const attachmentCollection = createCollection(
 export const notificationCollection = createCollection(
   electricCollectionOptions({
     id: `notifications`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/notifications`),
     schema: selectNotificationSchema,
     getKey: (item) => item.id,
@@ -306,6 +336,7 @@ export const notificationCollection = createCollection(
 export const issueEventCollection = createCollection(
   electricCollectionOptions({
     id: `issue_events`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/issue-events`),
     schema: selectIssueEventSchema,
     getKey: (item) => item.id,
@@ -319,6 +350,7 @@ export const issueEventCollection = createCollection(
 export const sidebarLayoutCollection = createCollection(
   electricCollectionOptions({
     id: `sidebar-layout`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/sidebar-layout`),
     schema: selectSidebarLayoutSchema,
     getKey: (item) => item.id,
@@ -333,6 +365,7 @@ export const sidebarLayoutCollection = createCollection(
 export const issueDraftCollection = createCollection(
   electricCollectionOptions({
     id: `issue-drafts`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/issue-drafts`),
     schema: selectIssueDraftSchema,
     getKey: (item) => item.id,
@@ -345,6 +378,7 @@ export const issueDraftCollection = createCollection(
 export const composerDraftCollection = createCollection(
   electricCollectionOptions({
     id: `composer-drafts`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/composer-drafts`),
     schema: selectComposerDraftSchema,
     getKey: (item) => item.id,
@@ -354,6 +388,7 @@ export const composerDraftCollection = createCollection(
 export const issueSubscriberCollection = createCollection(
   electricCollectionOptions({
     id: `issue_subscribers`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/issue-subscribers`),
     schema: selectIssueSubscriberSchema,
     getKey: (item) => item.id,
@@ -366,6 +401,7 @@ export const issueSubscriberCollection = createCollection(
 export const deviceCollection = createCollection(
   electricCollectionOptions({
     id: `devices`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/devices`),
     schema: selectDeviceSchema,
     getKey: (item) => item.id,
@@ -378,6 +414,7 @@ export const deviceCollection = createCollection(
 export const deviceWorktreeCollection = createCollection(
   electricCollectionOptions({
     id: `device_worktrees`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/device-worktrees`),
     schema: selectSyncedDeviceWorktreeSchema,
     getKey: (item) => item.id,
@@ -390,6 +427,7 @@ export const deviceWorktreeCollection = createCollection(
 export const sessionCollection = createCollection(
   electricCollectionOptions({
     id: `sessions`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/sessions`),
     schema: selectSyncedSessionSchema,
     getKey: (item) => item.id,
@@ -399,6 +437,7 @@ export const sessionCollection = createCollection(
 export const sessionIssueCollection = createCollection(
   electricCollectionOptions({
     id: `session_issues`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/session-issues`),
     schema: selectSyncedSessionIssueSchema,
     getKey: (item) => item.id,
@@ -433,6 +472,7 @@ export const messageCollection = createCollection(
 export const sessionReadsCollection = createCollection(
   electricCollectionOptions({
     id: `session_reads`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/session-reads`),
     schema: selectSessionReadSchema,
     getKey: (item) => item.id,
@@ -442,6 +482,7 @@ export const sessionReadsCollection = createCollection(
 export const pullRequestCollection = createCollection(
   electricCollectionOptions({
     id: `pull_requests`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/pull-requests`),
     schema: selectPullRequestSchema,
     getKey: (item) => item.id,
@@ -454,6 +495,7 @@ export const pullRequestCollection = createCollection(
 export const pullRequestCheckCollection = createCollection(
   electricCollectionOptions({
     id: `pull_request_checks`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/pull-request-checks`),
     schema: selectPullRequestCheckSchema,
     getKey: (item) => item.id,
@@ -465,6 +507,7 @@ export const pullRequestCheckCollection = createCollection(
 export const ciRunCollection = createCollection(
   electricCollectionOptions({
     id: `ci_runs`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/ci-runs`),
     schema: selectCiRunSchema,
     getKey: (item) => item.id,
@@ -477,6 +520,7 @@ export const ciRunCollection = createCollection(
 export const repositoryCollection = createCollection(
   electricCollectionOptions({
     id: `repositories`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/repositories`),
     schema: selectSyncedRepositorySchema,
     getKey: (item) => item.id,
@@ -488,6 +532,7 @@ export const repositoryCollection = createCollection(
 export const mergeTrainCollection = createCollection(
   electricCollectionOptions({
     id: `merge_trains`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/merge-trains`),
     schema: selectMergeTrainSchema,
     getKey: (item) => item.id,
@@ -497,6 +542,7 @@ export const mergeTrainCollection = createCollection(
 export const mergeTrainEventCollection = createCollection(
   electricCollectionOptions({
     id: `merge_train_events`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/merge-train-events`),
     schema: selectMergeTrainEventSchema,
     getKey: (item) => item.id,
@@ -506,6 +552,7 @@ export const mergeTrainEventCollection = createCollection(
 export const ciJobCollection = createCollection(
   electricCollectionOptions({
     id: `ci_jobs`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/ci-jobs`),
     schema: selectCiJobSchema,
     getKey: (item) => item.id,
@@ -515,8 +562,96 @@ export const ciJobCollection = createCollection(
 export const pullRequestIssueCollection = createCollection(
   electricCollectionOptions({
     id: `pull_request_issues`,
+    gcTime: KEEP_SYNCED,
     shapeOptions: shapeOptions(`/api/shapes/pull-request-issues`),
     schema: selectSyncedPullRequestIssueSchema,
     getKey: (item) => item.id,
   })
 )
+
+const SYNCED_COLLECTIONS = [
+  teamCollection,
+  teamMemberCollection,
+  boardCollection,
+  issueCollection,
+  labelCollection,
+  issueStatusCollection,
+  agentCollection,
+  eventCollection,
+  promptCollection,
+  skillCollection,
+  appCollection,
+  appVersionCollection,
+  appRecordCollection,
+  issueLabelCollection,
+  issueRelationCollection,
+  teamInviteCollection,
+  userCollection,
+  commentCollection,
+  attachmentCollection,
+  notificationCollection,
+  issueEventCollection,
+  sidebarLayoutCollection,
+  issueDraftCollection,
+  composerDraftCollection,
+  issueSubscriberCollection,
+  deviceCollection,
+  deviceWorktreeCollection,
+  sessionCollection,
+  sessionIssueCollection,
+  messageCollection,
+  sessionReadsCollection,
+  pullRequestCollection,
+  pullRequestCheckCollection,
+  ciRunCollection,
+  repositoryCollection,
+  mergeTrainCollection,
+  mergeTrainEventCollection,
+  ciJobCollection,
+  pullRequestIssueCollection,
+]
+
+// #EXP-2241: the collections only a page reads (the chrome holds the rest):
+// a board's labels and relations, an issue's comments, attachments and
+// events, a chat's prompts and composer drafts, skills, the CI page's and a
+// PR's rows. Synced once the chrome is up and idle, so the FIRST visit of
+// such a page finds its rows too (like the natives, which start every shape
+// at sign-in).
+const PAGE_COLLECTIONS = [
+  labelCollection,
+  issueLabelCollection,
+  issueRelationCollection,
+  commentCollection,
+  attachmentCollection,
+  issueEventCollection,
+  issueSubscriberCollection,
+  promptCollection,
+  skillCollection,
+  composerDraftCollection,
+  pullRequestCheckCollection,
+  pullRequestIssueCollection,
+  ciRunCollection,
+  ciJobCollection,
+  mergeTrainCollection,
+  mergeTrainEventCollection,
+]
+
+let pageCollectionsWarm = false
+
+/** Start syncing the page-only collections (once per sign-in; a failed
+ *  start is the page's own to retry when it reads the collection). */
+export function warmPageCollections(): void {
+  if (pageCollectionsWarm) return
+  pageCollectionsWarm = true
+  for (const collection of PAGE_COLLECTIONS) void collection.preload().catch(() => undefined)
+}
+
+/**
+ * #EXP-2241: stop every collection and forget its rows (a sign-out: the SPA
+ * keeps this module alive, and nothing else drops a `KEEP_SYNCED` one). A
+ * later reader starts it again from scratch.
+ */
+export async function dropSyncedCollections(): Promise<void> {
+  pageCollectionsWarm = false
+  await Promise.allSettled(SYNCED_COLLECTIONS.map((collection) => collection.cleanup()))
+}

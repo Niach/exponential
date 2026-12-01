@@ -1,6 +1,9 @@
 import { useNavigate } from "@tanstack/react-router"
 import { blockingLabel, whileBlocking } from "@exp/ui"
 import { authClient, invalidateSessionCache } from "@/lib/auth/client"
+import { clearCachedQueries } from "@/lib/cached-query"
+import { dropSyncedCollections } from "@/lib/collections"
+import { dropSharedLiveQueries } from "@/lib/shared-live-query"
 import { disposeAllSteerSessions } from "@/lib/steer-session-store"
 import { signOutWebInstall } from "@/lib/enet/use-web-install"
 import { clearPendingShare } from "@/lib/share/pending-share"
@@ -30,6 +33,16 @@ export function useSignOut() {
       // fetchSessionOnce's 30s cache would let the signed-out user back
       // through the auth guard.
       invalidateSessionCache()
+      // #EXP-2241: the page-life answers are the account's too.
+      clearCachedQueries()
       await navigate({ to: `/auth/login`, search: { redirect: undefined } })
+      // #EXP-2241: the synced collections are kept for the page life; the
+      // next account starts them from scratch (after the chrome and its
+      // readers are gone).
+      // Their readers first: the kept transcript queries, then a moment
+      // for the unmounted pages' own live queries to be collected.
+      await dropSharedLiveQueries()
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      await dropSyncedCollections()
     })
 }

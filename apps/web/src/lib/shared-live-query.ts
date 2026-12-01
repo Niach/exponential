@@ -10,8 +10,10 @@ import { createLiveQueryCollection, type Collection } from "@tanstack/react-db"
 // to the same collection, which stays loaded `SHARED_GC_MS` after its last
 // subscriber leaves (back and forth between chats reloads nothing).
 
-/** How long an unused shared live query keeps its subset loaded. */
-export const SHARED_GC_MS = 60_000
+/** How long an unused shared live query keeps its subset loaded. #EXP-2241:
+ *  10 minutes (was 60 s): coming back to a chat after reading another tab
+ *  for a while showed its transcript's placeholder again. */
+export const SHARED_GC_MS = 10 * 60_000
 
 type LiveQueryConfig = Parameters<typeof createLiveQueryCollection>[0]
 type QueryFn = Extract<LiveQueryConfig, { query: unknown }>[`query`]
@@ -31,4 +33,12 @@ export function sharedLiveQuery(key: string, query: QueryFn): SharedCollection {
   const collection = createLiveQueryCollection({ query, gcTime: SHARED_GC_MS }) as unknown as SharedCollection
   shared.set(key, collection)
   return collection
+}
+
+/** #EXP-2241: drop every shared live query (a sign-out, before its source
+ *  collections are dropped: the next account builds its own). */
+export async function dropSharedLiveQueries(): Promise<void> {
+  const all = [...shared.values()]
+  shared.clear()
+  await Promise.allSettled(all.map((collection) => collection.cleanup()))
 }

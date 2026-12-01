@@ -1,13 +1,13 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { APPS_COPY, APPS_RUN, APPS_TEST_IDS, screenPath } from "@exp/domain-contract/apps"
-import type { AppAccessLevel } from "@exponential_app/eui/host"
 import { BoardGlyph, conceptIcon, EmptyState, getActionIcon, Menu, type MenuEntry, Prompt, useIsMobile } from "@exp/ui"
 import { AppPreview } from "@/components/apps/app-preview"
 import { AppExportDialog } from "@/components/apps/app-export-dialog"
 import { HeaderAction, MobileDetailHeader } from "@/components/team/mobile-detail-header"
 import type { AppListEntry } from "@/hooks/use-apps"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { useAppAccess } from "@/hooks/use-app-access"
 import type { ScreenRequest } from "@/lib/app-screens"
 import { appCollection } from "@/lib/collections"
 import { trpc } from "@/lib/trpc-client"
@@ -44,17 +44,7 @@ export function AppRunView({
 }) {
   const navigate = useNavigate()
   const isMobile = useIsMobile()
-  const [access, setAccess] = useState<AppAccessLevel>(`write`)
-  useEffect(() => {
-    let live = true
-    trpc.appAccess.mine
-      .query({ appId: app.id }, SKIP_ERROR_TOAST)
-      .then((r) => live && setAccess(r.level))
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [app.id])
+  const access = useAppAccess(app.id)
   const [exportOpen, setExportOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
