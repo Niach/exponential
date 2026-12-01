@@ -18,7 +18,7 @@ import com.exponential.app.ui.components.DecisionActions
 import com.exponential.app.ui.components.DecisionAsk
 import com.exponential.app.ui.components.DecisionCardView
 import com.exponential.app.ui.components.DecisionDrafts
-import com.exponential.app.ui.components.DockCard
+import com.exponential.app.ui.components.DockPile
 import com.exponential.app.ui.components.foldedRow
 import com.exponential.app.ui.theme.AppBackground
 
@@ -31,22 +31,27 @@ const val DecisionCardSpecimenTestId = "decision-card-specimen"
 
 enum class DecisionCardSpecimenKind { Plan, Review, Question, Folded }
 
-private val PLAN = SessionTree.SessionChatRow.Plan(
-    id = "sg-decision-plan",
-    sessionId = "sg",
-    plan = listOf(
-        "# Lazy-load the markdown editor",
-        "",
-        "Deferred the shape subscribe and added a board snapshot cache: **740 ms** on the Pixel 6a.",
-        "",
-        "## The markdown editor",
-        "",
-        "It loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point.",
-    ).joinToString("\n"),
+// THE canonical content: packages/ui ask-dock-specimen.tsx.
+internal val SPECIMEN_PLAN_TEXT = listOf(
+    "# Lazy-load the markdown editor",
+    "",
+    "## Where we are",
+    "",
+    "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.",
+    "",
+    "## The markdown editor",
+    "",
+    "It loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point.",
+).joinToString("\n")
+
+internal fun specimenPlan(id: String) = SessionTree.SessionChatRow.Plan(
+    id = id,
+    sessionId = "a",
+    plan = SPECIMEN_PLAN_TEXT,
     decision = null,
     questions = listOf(
         SessionTree.SessionChatRow.PlanQuestion(
-            id = "q1",
+            id = "q-lazy",
             prompt = "Lazy-load the markdown editor in this PR?",
             multi = false,
             custom = true,
@@ -56,45 +61,64 @@ private val PLAN = SessionTree.SessionChatRow.Plan(
             ),
         ),
         SessionTree.SessionChatRow.PlanQuestion(
-            id = "q2",
-            prompt = "Which devices before merge?",
+            id = "q-devices",
+            prompt = "Which devices must pass before merge?",
             multi = true,
             custom = false,
             options = listOf(
-                SessionTree.SessionChatRow.QuestionChoice("Pixel 6a", "The cold-start reference"),
-                SessionTree.SessionChatRow.QuestionChoice("Galaxy A54", null),
+                SessionTree.SessionChatRow.QuestionChoice("Pixel 6a", "CI device"),
+                SessionTree.SessionChatRow.QuestionChoice("Galaxy A54", "Slowest we support"),
             ),
         ),
     ),
 )
 
-private val QUESTION = SessionTree.SessionChatRow.Question(
-    id = "sg-decision-question",
-    sessionId = "sg",
-    question = "Open the PR now?\n\nCold start is at 740 ms (target < 800 ms).",
+private val PLAN = specimenPlan("specimen-plan-page")
+private val REVIEW = specimenPlan("specimen-plan-review")
+internal val SPECIMEN_FOLDED = specimenPlan("specimen-plan-folded")
+
+internal val SPECIMEN_QUESTION = SessionTree.SessionChatRow.Question(
+    id = "specimen-question",
+    sessionId = "a",
+    question = "Open the PR now?",
     options = listOf(
-        SessionTree.SessionChatRow.QuestionChoice("Also lazy-load the editor", null),
-        SessionTree.SessionChatRow.QuestionChoice("Open the PR with what we have", null),
+        SessionTree.SessionChatRow.QuestionChoice("Also lazy-load the editor", "~90 ms more, touches the editor entry point"),
+        SessionTree.SessionChatRow.QuestionChoice("Open the PR with what we have", "Target is met; keep the diff small"),
     ),
     custom = false,
     answer = null,
     answered = false,
 )
+private val QUESTION = SPECIMEN_QUESTION
 
-private val NO_ACTIONS = DecisionActions(
+/** The specimen's drafts (web `initialDraft`). */
+internal fun seedSpecimenDrafts() {
+    DecisionDrafts.of(PLAN.id).picks["q-lazy"] = setOf("Yes, in this PR")
+    DecisionDrafts.of(REVIEW.id).picks["q-lazy"] = setOf("Yes, in this PR")
+    DecisionDrafts.of(REVIEW.id).picks["q-devices"] = setOf("Pixel 6a", "Galaxy A54")
+    DecisionDrafts.of(QUESTION.id).picks["question"] = setOf("Open the PR with what we have")
+}
+
+internal val SPECIMEN_ACTIONS = DecisionActions(
     onAnswer = { _, _, settled -> settled(false) },
     onDecidePlan = { _, _, settled -> settled(false) },
     onDismiss = { _, settled -> settled(false) },
     onOpenFull = { _, _ -> },
 )
 
+/** The four canonical cases' cards. */
+@Composable
+internal fun SpecimenDecisionPage() = DecisionCardView(DecisionAsk(PLAN), SPECIMEN_ACTIONS, onFold = {}, initialStep = 1)
+
+@Composable
+internal fun SpecimenDecisionReview() = DecisionCardView(DecisionAsk(REVIEW), SPECIMEN_ACTIONS, onFold = {}, initialStep = 5)
+
+@Composable
+internal fun SpecimenDecisionQuestion() = DecisionCardView(DecisionAsk(QUESTION), SPECIMEN_ACTIONS, onFold = {})
+
 @Composable
 fun DecisionCardSpecimenScreen(kind: DecisionCardSpecimenKind) {
-    remember {
-        DecisionDrafts.of(PLAN.id).picks["q1"] = setOf("Yes, in this PR")
-        DecisionDrafts.of(PLAN.id).picks["q2"] = setOf("Pixel 6a")
-        DecisionDrafts.of(QUESTION.id).picks["question"] = setOf("Open the PR with what we have")
-    }
+    remember { seedSpecimenDrafts() }
     AppBackground {
         Box(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp).testTag(DecisionCardSpecimenTestId)) {
             Column(
@@ -102,15 +126,42 @@ fun DecisionCardSpecimenScreen(kind: DecisionCardSpecimenKind) {
                 verticalArrangement = Arrangement.spacedBy(Dock.STACK.gap.dp),
             ) {
                 when (kind) {
-                    DecisionCardSpecimenKind.Plan -> DecisionCardView(DecisionAsk(PLAN), NO_ACTIONS, onFold = {}, initialStep = 2)
-                    DecisionCardSpecimenKind.Review -> DecisionCardView(DecisionAsk(PLAN), NO_ACTIONS, onFold = {}, initialStep = 4)
-                    DecisionCardSpecimenKind.Question -> DecisionCardView(DecisionAsk(QUESTION), NO_ACTIONS, onFold = {})
-                    DecisionCardSpecimenKind.Folded -> {
-                        DockCard(row = foldedRow(DecisionAsk(QUESTION, "Dock polish")), onOpen = {})
-                        DockCard(row = foldedRow(DecisionAsk(PLAN)), onOpen = {})
-                    }
+                    DecisionCardSpecimenKind.Plan -> SpecimenDecisionPage()
+                    DecisionCardSpecimenKind.Review -> SpecimenDecisionReview()
+                    DecisionCardSpecimenKind.Question -> SpecimenDecisionQuestion()
+                    DecisionCardSpecimenKind.Folded -> SpecimenFoldedPile()
                 }
             }
         }
     }
+}
+
+/** The band with the plan folded to its one-row DockCard in the pile
+ *  (fanned), under THE Queue card. */
+@Composable
+internal fun SpecimenFoldedPile() {
+    val rows = Dock.dockRows(
+        listOf(
+            Dock.Source.Tasks(
+                com.exponential.app.domain.TaskQueue(
+                    todo = com.exponential.app.domain.TaskQueueSection(
+                        "3 to do",
+                        "",
+                        listOf(
+                            com.exponential.app.domain.TaskQueueItem(
+                                "task:0",
+                                com.exponential.app.domain.TaskQueueItemKind.Task,
+                                com.exponential.app.domain.TaskQueueItemState.Running,
+                                "",
+                                "Measuring on the Galaxy A54",
+                                "2m 35s",
+                            ),
+                        ),
+                    ),
+                    completed = com.exponential.app.domain.TaskQueueSection("2 completed", "", emptyList()),
+                ),
+            ),
+        ),
+    ) + foldedRow(DecisionAsk(SPECIMEN_FOLDED))
+    DockPile(rows = rows, expanded = true, onExpandedChange = {}, onOpen = {})
 }

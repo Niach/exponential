@@ -171,12 +171,44 @@ object DecisionCard {
     }
 
     // ── #EXP-2294 stand-in: planPages until P1's mirror lands ─────────────
-    // A legacy {plan text, questions} card normalizes to: the text split at
-    // `## ` headings (each section a page, its heading = the title; a
-    // non-blank preamble = a page whose leading `# ` heading is its title),
-    // then one page per question. ONE function, swapped for P1's planPages.
+    // A row built by hand (no card) pages like [PlanCard.pages]' legacy rule:
+    // the text split at `## ` headings (each section a page, its heading =
+    // the title; a non-blank preamble = an untitled page), then one page per
+    // question.
 
-    /** THE pages of a plan card (planPages, #EXP-2294): the ONE swap point. */
+    /** A [PlanCard.Page] (planPages, #EXP-2294) as the card reads it. */
+    fun page(page: PlanCard.Page): Page = Page(
+        title = page.title,
+        text = page.text,
+        question = page.question?.let { PageQuestion(it.id, it.prompt, it.options, it.multi, it.custom) },
+        pictures = page.pictures,
+    )
+
+    private val H1 = Regex("""^#\s+(.+?)\s*#*\s*$""")
+
+    /** decision-card.json: an untitled FIRST page whose text opens with a
+     *  `# ` h1 line takes that h1 as its title and drops the line. */
+    fun withoutTitleHeading(pages: List<Page>): List<Page> {
+        val first = pages.firstOrNull() ?: return pages
+        if (first.title != null || first.question != null) return pages
+        val lines = first.text.orEmpty().lines()
+        val at = lines.indexOfFirst { it.isNotBlank() }
+        if (at < 0) return pages
+        val heading = H1.matchEntire(lines[at]) ?: return pages
+        val rest = lines.drop(at + 1).joinToString("\n").trim().ifEmpty { null }
+        return listOf(first.copy(title = heading.groupValues[1].trim(), text = rest)) + pages.drop(1)
+    }
+
+    /** needs-you.json HOST rule: a plan row's meta from a digest's
+     *  `pageCount` / `questionCount` ([pageCount] null = a legacy card: the
+     *  questions part alone). */
+    fun countsLine(pageCount: Int?, questionCount: Int): String {
+        if (pageCount == null) return if (questionCount > 0) counted(questionCount, Copy.COUNTS_QUESTIONS) else ""
+        val asked = minOf(questionCount, pageCount)
+        return countsLine(List(pageCount) { index -> Page(question = if (index < asked) PageQuestion("q$index", "") else null) })
+    }
+
+    /** A row built by hand (no card): the legacy rule (#EXP-2294's fallback). */
     fun planPages(plan: String, questions: List<SessionTree.SessionChatRow.PlanQuestion>): List<Page> =
         legacyPlanPages(plan, questions)
 
@@ -188,15 +220,7 @@ object DecisionCard {
         var preamble = true
         fun flush() {
             val text = body.toString().trim().ifEmpty { null }
-            if (preamble) {
-                // The preamble's own `# ` heading names it.
-                val lines = text?.lines().orEmpty()
-                val head = lines.firstOrNull()?.takeIf { it.startsWith("# ") }
-                val rest = if (head != null) lines.drop(1).joinToString("\n").trim().ifEmpty { null } else text
-                if (head != null || rest != null) pages += Page(title = head?.removePrefix("# ")?.trim(), text = rest)
-            } else {
-                pages += Page(title = title, text = text)
-            }
+            if (!preamble || text != null) pages += Page(title = title, text = text)
             body.clear()
         }
         for (line in plan.lines()) {
@@ -216,20 +240,13 @@ object DecisionCard {
         return pages
     }
 
-    /** A question card = ONE page: its first plain line is the prompt (the
-     *  card's title), the rest of its markdown the page's text. */
-    const val QUESTION_ID = "question"
+    /** A question card = ONE page holding its question ([PlanCard.pages]). */
+    const val QUESTION_ID = PlanCard.PAGE_QUESTION_ID
 
     fun questionPage(
         question: String,
         options: List<SessionTree.SessionChatRow.QuestionChoice>,
         multi: Boolean,
         custom: Boolean,
-    ): Page {
-        val prompt = AskDock.askDockTitle(question)
-        val lines = question.trim().lines()
-        val first = lines.indexOfFirst { it.isNotBlank() }
-        val rest = if (first < 0) null else lines.drop(first + 1).joinToString("\n").trim().ifEmpty { null }
-        return Page(text = rest, question = PageQuestion(QUESTION_ID, prompt.ifEmpty { question.trim() }, options, multi, custom))
-    }
+    ): Page = Page(question = PageQuestion(QUESTION_ID, question, options, multi, custom))
 }

@@ -1065,11 +1065,9 @@ fun ChatContent(
             WaitingCards.Open.Plan -> onOpen(SessionScreen.Open.Plan, chip.id)
             // The root's question: the Chat tab, centred on its card + the ring.
             WaitingCards.Open.Card -> pickWaiting(chip.id)
-            // A descendant's question: that session opened in place, at its card.
-            WaitingCards.Open.Session -> {
-                onOpen(SessionScreen.Open.Session, target.sessionId)
-                takeDeepLink(chip.id)
-            }
+            // #EXP-2293: a descendant's question = the Chat tab too, its card
+            // the band's front (the band holds THE tree's asks).
+            WaitingCards.Open.Session -> pickWaiting(chip.id)
         }
     }
     // #FEED-257: the needs-input line opens the waiting item the way its own

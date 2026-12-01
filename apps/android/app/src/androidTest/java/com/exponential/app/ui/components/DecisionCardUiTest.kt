@@ -50,18 +50,27 @@ class DecisionCardUiTest {
     }
 
     @Test
-    fun thePlanPagesThroughToReviewAndApproves() {
+    fun thePlanPagesThroughToReview() {
         composeRule.setContent { ExponentialTheme { DecisionCardSpecimenScreen(DecisionCardSpecimenKind.Plan) } }
-        composeRule.onNodeWithTag(DecisionCard.TestIds.COUNTER).assertExists()
-        composeRule.onNodeWithText("3 / 5").assertExists()
+        composeRule.onNodeWithText("2 / 6").assertExists()
         composeRule.onNodeWithText("Needs you · Plan").assertExists()
+        composeRule.onNodeWithText("Lazy-load the markdown editor").assertExists()
         shoot("decision-card")
         composeRule.onNodeWithTag(DecisionCard.TestIds.NEXT).performClick()
-        composeRule.onNodeWithTag(DecisionCard.TestIds.NEXT).performClick()
-        composeRule.onNodeWithText("5 / 5").assertExists()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("3 / 6").assertExists()
+        composeRule.onNodeWithTag(DecisionCard.TestIds.BACK).assertExists()
+    }
+
+    @Test
+    fun reviewHasTheAnswersNotesAndTheDecision() {
+        composeRule.setContent { ExponentialTheme { DecisionCardSpecimenScreen(DecisionCardSpecimenKind.Review) } }
+        composeRule.onNodeWithText("6 / 6").assertExists()
         composeRule.onNodeWithTag(DecisionCard.TestIds.APPROVE).assertExists()
         composeRule.onNodeWithTag(DecisionCard.TestIds.REQUEST_CHANGES).assertExists()
+        composeRule.onNodeWithTag(DecisionCard.TestIds.NOTES).assertExists()
         composeRule.onAllNodesWithTag(DecisionCard.TestIds.REVIEW_ROW).assertCountEquals(2)
+        composeRule.onNodeWithText("Pixel 6a, Galaxy A54").assertExists()
         shoot("decision-review")
     }
 
@@ -122,7 +131,7 @@ class DecisionCardUiTest {
     @Test
     fun theFoldedRows() {
         composeRule.setContent { ExponentialTheme { DecisionCardSpecimenScreen(DecisionCardSpecimenKind.Folded) } }
-        composeRule.onNodeWithText("4 pages · 2 questions").assertExists()
+        composeRule.onNodeWithText("5 pages · 2 questions").assertExists()
         shoot("decision-folded")
     }
 

@@ -127,8 +127,11 @@ object DecisionDrafts {
 /** THE PAGES of a card: planPages(card) (#EXP-2294). ONE function: P1's
  *  mirror replaces the legacy adapter here. */
 fun decisionPages(row: SessionTree.SessionChatRow): List<DecisionCard.Page> = when (row) {
-    is SessionTree.SessionChatRow.Plan -> DecisionCard.planPages(row.plan, row.questions)
-    is SessionTree.SessionChatRow.Question -> listOf(DecisionCard.questionPage(row.question, row.options, row.multi, row.custom))
+    is SessionTree.SessionChatRow.Plan -> DecisionCard.withoutTitleHeading(
+        row.pages?.map(DecisionCard::page) ?: DecisionCard.planPages(row.plan, row.questions),
+    )
+    is SessionTree.SessionChatRow.Question -> row.pages?.map(DecisionCard::page)
+        ?: listOf(DecisionCard.questionPage(row.question, row.options, row.multi, row.custom))
     else -> emptyList()
 }
 
@@ -143,7 +146,7 @@ class DecisionModel(val row: SessionTree.SessionChatRow) {
     val title: String = if (plan != null) {
         DecisionCard.planTitle(pages, plan.plan).ifEmpty { AskDock.Copy.PLAN_READY }
     } else {
-        pages.firstOrNull()?.question?.prompt.orEmpty()
+        pages.firstOrNull()?.question?.prompt.orEmpty().let { prompt -> AskDock.askDockTitle(prompt).ifEmpty { prompt.trim() } }
     }
     val answered: Boolean = plan?.decision != null || question?.answered == true
     val surface: CardSurface? = plan?.surface ?: question?.surface
@@ -393,7 +396,7 @@ private fun DecisionPageBody(
         page.question?.let { question ->
             DecisionQuestion(
                 question = question,
-                showPrompt = question.prompt != model.title || large,
+                showPrompt = question.prompt.trim() != model.title || large,
                 draft = draft,
                 recorded = if (model.answered) model.recorded[question.id].orEmpty() else null,
                 enabled = live,
@@ -415,7 +418,15 @@ private fun DecisionQuestion(
 ) {
     val picked = recorded?.toSet() ?: draft.picks[question.id].orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(DecisionCard.Layout.OPTION_GAP.dp)) {
-        if (showPrompt) {
+        if (showPrompt && question.prompt.trim().contains('\n')) {
+            // A question card's markdown prompt (its first line is the title).
+            CompositionLocalProvider(
+                LocalMarkdownBodyStyle provides TranscriptBodyStyle.copy(color = Muted),
+                LocalInlineCodeStyle provides MdStyle.Chat,
+            ) {
+                MarkdownView(PlanCard.withoutPendingUploads(question.prompt), modifier = Modifier.padding(bottom = 4.dp))
+            }
+        } else if (showPrompt) {
             Text(
                 question.prompt,
                 modifier = Modifier.padding(bottom = 4.dp),

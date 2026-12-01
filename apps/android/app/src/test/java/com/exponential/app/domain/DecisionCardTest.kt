@@ -183,27 +183,45 @@ class DecisionCardTest {
     }
 
     @Test
-    fun `the legacy pages adapter splits at h2 and appends the questions`() {
+    fun `an untitled first page takes its h1 as its title`() {
         val q = SessionTree.SessionChatRow.PlanQuestion("q1", "Lazy-load it?", false, true, emptyList())
-        val pages = DecisionCard.legacyPlanPages(
-            "# Reduce cold start\n\nIntro.\n\n## Where we are\n\n740 ms.\n\n```\n## not a heading\n```\n\n## Next\n\nMore.",
-            listOf(q),
-        )
+        val plan = "# Reduce cold start\n\n## Where we are\n\n740 ms.\n\n```\n## not a heading\n```\n\n## Next\n\nMore."
+        val pages = DecisionCard.withoutTitleHeading(DecisionCard.planPages(plan, listOf(q)))
         assertEquals(
             listOf(
-                DecisionCard.Page(title = "Reduce cold start", text = "Intro."),
+                DecisionCard.Page(title = "Reduce cold start"),
                 DecisionCard.Page(title = "Where we are", text = "740 ms.\n\n```\n## not a heading\n```"),
                 DecisionCard.Page(title = "Next", text = "More."),
                 DecisionCard.Page(question = DecisionCard.PageQuestion("q1", "Lazy-load it?", emptyList(), false, true)),
             ),
             pages,
         )
-        assertEquals("4 pages · 1 question", DecisionCard.countsLine(pages))
+        assertEquals("Reduce cold start", DecisionCard.planTitle(pages, plan))
+        assertEquals(
+            listOf(DecisionCard.Page(title = "T", text = "Intro.")),
+            DecisionCard.withoutTitleHeading(DecisionCard.planPages("# T\n\nIntro.", emptyList())),
+        )
+        // A titled first page keeps its text as it is.
+        val titled = listOf(DecisionCard.Page(title = "A", text = "# x"))
+        assertEquals(titled, DecisionCard.withoutTitleHeading(titled))
     }
 
     @Test
-    fun `a question card is one page`() {
-        val page = DecisionCard.questionPage("Open the PR now?\n\nCold start is at 740 ms.", emptyList(), false, true)
-        assertEquals(DecisionCard.Page(text = "Cold start is at 740 ms.", question = DecisionCard.PageQuestion("question", "Open the PR now?", emptyList(), false, true)), page)
+    fun `the needs-you meta from a digest's counts`() {
+        assertEquals("4 pages · 2 questions", DecisionCard.countsLine(4, 2))
+        assertEquals("3 pages", DecisionCard.countsLine(3, 0))
+        assertEquals("1 question", DecisionCard.countsLine(1, 1))
+        assertEquals("", DecisionCard.countsLine(1, 0))
+        assertEquals("2 questions", DecisionCard.countsLine(null, 2))
+        assertEquals("", DecisionCard.countsLine(null, 0))
+    }
+
+    @Test
+    fun `the card's pages convert whole`() {
+        val card = Json.parseToJsonElement(
+            """{"kind":"plan","plan":"# T\n\n## A\n\nx","questions":[{"id":"q","prompt":"?","multi":true,"custom":false,"options":[{"label":"a"}]}]}""",
+        ).jsonObject
+        val pages = PlanCard.pages(card).map(DecisionCard::page)
+        assertEquals(DecisionCard.planPages("# T\n\n## A\n\nx", SessionTree.planQuestions(card)), pages)
     }
 }
