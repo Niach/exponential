@@ -253,6 +253,21 @@ mod tests {
         assert_eq!(serde_json::from_value::<DeviceModels>(json).unwrap(), models);
     }
 
+    /// device-models.json's `cap` and `commands`, and the managed kinds.
+    #[test]
+    fn the_contract_matches_the_fixture() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/device-models.json")).unwrap();
+        assert_eq!(fixture["cap"], CAP);
+        for (command, action) in COMMANDS {
+            assert_eq!(fixture["commands"][action], command);
+        }
+        assert_eq!(fixture["commands"].as_object().unwrap().len(), COMMANDS.len());
+        for kind in fixture["kinds"].as_array().unwrap() {
+            assert_eq!(kind["managed"].as_bool().unwrap(), managed(kind["kind"].as_str().unwrap()), "{kind}");
+        }
+    }
+
     #[test]
     fn commands_map_to_actions() {
         assert_eq!(action_of("model_retry"), Some("retry"));

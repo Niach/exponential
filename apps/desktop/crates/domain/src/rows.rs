@@ -2000,6 +2000,11 @@ pub struct DeviceRow {
     /// the ui parses it leniently.
     #[serde(default, deserialize_with = "tolerant_opt_json")]
     pub doctor: Option<serde_json::Value>,
+    /// #EXP-2248 jsonb (device-models.json): the device's local models
+    /// report (NULL = never reported = no Models block). Read by
+    /// `domain::device_models`.
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub models: Option<serde_json::Value>,
     #[serde(default, deserialize_with = "tolerant_opt_i64")]
     pub active_sessions: Option<i64>,
     #[serde(default)]

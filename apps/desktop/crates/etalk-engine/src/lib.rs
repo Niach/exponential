@@ -1588,6 +1588,7 @@ mod tests {
                 }
                 Job::Speak { .. } => "speak",
                 Job::Warm => "warm",
+                Job::Retry => "retry",
             };
             (kind, choice.language)
         };

@@ -436,6 +436,9 @@ pub struct DeviceSettingsView {
     readiness: Entity<crate::settings::readiness::ReadinessBlock>,
     /// #EXP-1804: the machine's CI runner section (runner-settings.json).
     runner: Entity<crate::ci_run::RunnerSection>,
+    /// #EXP-2248: the machine's Models block (device-models.json), after the
+    /// runner section.
+    models: Entity<crate::device_models::ModelsSection>,
     /// #EXP-2231 (device-sandbox.json): the Sandbox group under Sharing.
     sandbox: Entity<crate::device_sandbox::SandboxSection>,
     /// #EXP-2161: a `devices.setAssistantTeam` in flight, and the members
@@ -499,6 +502,7 @@ impl DeviceSettingsView {
                 is_default: None,
                 update_requested_at: None,
                 runner: None,
+                models: None,
                 sandbox: false,
                 sandbox_hosts: Vec::new(),
                 created_at: None,
@@ -640,6 +644,7 @@ impl DeviceSettingsView {
             remove_busy: false,
             readiness: cx.new(|cx| crate::settings::readiness::ReadinessBlock::new("device-readiness", window, cx)),
             runner: cx.new(|cx| crate::ci_run::RunnerSection::new("device-runner", window, cx)),
+            models: cx.new(|cx| crate::device_models::ModelsSection::new("device-models", window, cx)),
             sandbox: cx.new(|cx| crate::device_sandbox::SandboxSection::new("device-sandbox-hosts", window, cx)),
             assistants_busy: false,
             members: cx.new(|cx| crate::member_spaces::MemberSpacesList::new(window, cx)),
@@ -2254,6 +2259,8 @@ impl Render for DeviceSettingsView {
         // #EXP-1804: the CI runner section (runner-settings.json): the owner
         // writes `ci.setRunner`; a teammate's shared machine reads it.
         if let Some(row) = row.clone() {
+            // #EXP-2248: the Models section's source (drawn after the runner).
+            let models_source = crate::device_models::ModelsSource::Remote { row: row.clone(), owner: mine, online };
             let input = crate::ci_run::RunnerInput {
                 jobs: crate::ci_run::runner_jobs(&row.id, window, cx),
                 device: row,
@@ -2263,6 +2270,17 @@ impl Render for DeviceSettingsView {
             };
             self.runner.update(cx, |runner, cx| runner.set_input(input, cx));
             body = body.child(self.runner.clone());
+            // #EXP-2248 (device-models.json LAYOUT): the Models section right
+            // after the runner's, from the synced `devices.models` (NULL =
+            // never reported = no section); the owner's actions queue
+            // `devices.modelCommand`.
+            let shows = self.models.update(cx, |models, cx| {
+                models.set_source(models_source, cx);
+                models.shows()
+            });
+            if shows {
+                body = body.child(self.models.clone());
+            }
         }
         // EXP-909: Update and Remove are the LAST two sections ×4 — the
         // device row carries one control now (the gear that opened this), so
