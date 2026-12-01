@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-1641 (owner 2026-11-06, drafts approved as drawn): ANSWER FROM THE NOTIFICATION ×2 (iOS `UNNotificationCategory` actions + `UNTextInputNotificationAction`, the category set per push by the Notification Service Extension; Android `NotificationCompat.Action`s + `RemoteInput`; web and desktop have none). Model = pure `notificationActions` + `askTextOptions` (src/notification-actions.ts; iOS ExpPush `NotificationActions.swift`, so the extension links it, Android `data/push/NotificationActions.kt`), every mirror replays the `*Cases`. WHICH PUSHES: a question/plan push (question-push.json) carries `dataKeys.messageId` + `dataKeys.cardKind`; a PLAINTEXT card also `dataKeys.options` (the question's option labels, a JSON array string), `dataKeys.custom` (`1` = free text allowed, `0` not) and `dataKeys.planQuestions` (a plan's question count). A SEALED card carries neither, but `dataKeys.sealed` = `1`: its options come from the ask text the phone opens with the tree key (`askTextOptions` over question-push.json's sealed text); no tree key held = `[open]`, the phone never answers what it cannot read or re-seal. Any other push naming a `sessionId` (a mention in a chat, a blocked or leftover session) gets `[reply]`, unless it is a sealed message's push (`dataKeys.sealed` = `1`, plus `rootId`) and the tree key is not held (`[]`): a reply to an encrypted chat is never sent in clear. Everything else: no actions. THE ACTIONS, in order. A plan: `approve` (button), `request-changes` (text), `open` (button); a plan WITH questions has no `approve` (its picks need the page). A question: one `option:<i>` button per option when there are at most `maxOptionButtons` minus one (free text) or `maxOptionButtons` (no free text) options, then `answer` (text) when free text is allowed; nothing at all = `[open]`. WHAT THEY DO, in the app's own process without opening it (iOS: no `.foreground`; Android: a BroadcastReceiver), every mutating one behind the device unlock (iOS `.authenticationRequired`, Android `setAuthenticationRequired(true)`): `approve` = sessions.answer `{messageId, decision: approved}`; `request-changes` = `{messageId, decision: rejected, feedback: <text>}`; `option:<i>` = `{messageId, answers: [<label>]}`; `answer` = `{messageId, answer: <text>}`; `reply` = sessions.send `{sessionId, text}` as the member's message, THE composer's send path. ALL go through the app's existing answer/send code, so a SEALED card or an ENCRYPTED chat is re-sealed / sealed ON THE PHONE with the tree key (SessionSealer) exactly like the session page: the text never leaves in clear. `open` opens the session like a tap (inbox-route.json). Success removes the notification; a failure (offline, already answered elsewhere: CONFLICT) replaces it with a local one titled `copy.failed` that opens the session. Copy below; no new component, the OS draws them.",
+  "$comment": "#EXP-1641 (owner 2026-11-06, drafts approved as drawn): ANSWER FROM THE NOTIFICATION ×2 (iOS `UNNotificationCategory` actions + `UNTextInputNotificationAction`, the category set per push by the Notification Service Extension; Android `NotificationCompat.Action`s + `RemoteInput`; web and desktop have none). Model = pure `notificationActions` + `askTextOptions` (src/notification-actions.ts; iOS ExpPush `NotificationActions.swift`, so the extension links it, Android `data/push/NotificationActions.kt`), every mirror replays the `*Cases`. WHICH PUSHES: a question/plan push (question-push.json) carries `dataKeys.messageId` + `dataKeys.cardKind`; a PLAINTEXT card also `dataKeys.options` (the question's option labels, a JSON array string), `dataKeys.custom` (`1` = free text allowed, `0` not) and `dataKeys.planQuestions` (a plan's question count). A SEALED card carries neither, but `dataKeys.sealed` = `1`: its options come from the ask text the phone opens with the tree key (`askTextOptions` over question-push.json's sealed text); no tree key held = `[open]`, the phone never answers what it cannot read or re-seal. #EXP-2292 (owner 2026-12-01: 'quick answers ONLY for needs-you type notifications'): actions ride NEEDS-YOU pushes alone, the ones waiting on the member (needs-you.json): a question or plan card push (above) and a blocked session's push (`type` = `session_blocked`, its `sessionId`), which gets `[reply]` (a word to the walled session, e.g. to go on once the window resets), unless the tree key is not held while it is sealed (`dataKeys.sealed` = `1`: `[]`, a reply to an encrypted chat is never sent in clear). EVERY OTHER push gets NO actions, a session's included (a mention in a chat, a leftover session, an issue, a share): a tap opens it (inbox-route.json), nothing more. THE ACTIONS, in order. A plan: `approve` (button), `request-changes` (text), `open` (button); a plan WITH questions has no `approve` (its picks need the page). A question: one `option:<i>` button per option when there are at most `maxOptionButtons` minus one (free text) or `maxOptionButtons` (no free text) options, then `answer` (text) when free text is allowed; nothing at all = `[open]`. WHAT THEY DO, in the app's own process without opening it (iOS: no `.foreground`; Android: a BroadcastReceiver), every mutating one behind the device unlock (iOS `.authenticationRequired`, Android `setAuthenticationRequired(true)`): `approve` = sessions.answer `{messageId, decision: approved}`; `request-changes` = `{messageId, decision: rejected, feedback: <text>}`; `option:<i>` = `{messageId, answers: [<label>]}`; `answer` = `{messageId, answer: <text>}`; `reply` = sessions.send `{sessionId, text}` as the member's message, THE composer's send path. ALL go through the app's existing answer/send code, so a SEALED card or an ENCRYPTED chat is re-sealed / sealed ON THE PHONE with the tree key (SessionSealer) exactly like the session page: the text never leaves in clear. `open` opens the session like a tap (inbox-route.json). Success removes the notification; a failure (offline, already answered elsewhere: CONFLICT) replaces it with a local one titled `copy.failed` that opens the session. Copy below; no new component, the OS draws them. #EXP-2292 CLEARS (owner 2026-12-01): a card push is stale once its card stops waiting. When a question or plan card is answered, approved, rejected, dismissed, superseded or expired, from ANYWHERE (an app, web, desktop, MCP, the notification's own action), the server marks every notification row of that card read in the same write (the row carries the card's message id, server-only column `notifications.message_id`, written by question-push.json's push) and, once that write committed, sends THE dismiss push of notification-delivery.json CLEARING for the rows it turned read (`{type: dismissType, ids}`): iOS removes the delivered notification, Android cancels it by tag and id, desktop drops its OS notification on the synced `read_at`, every inbox shows it read. Already-read rows send nothing.",
   "copy": {
     "approve": "Approve",
     "requestChanges": "Request changes…",
@@ -308,9 +308,21 @@
       ]
     },
     {
-      "name": "a mention in a chat: reply",
+      "name": "a mention in a chat: nothing (not a needs-you push)",
       "input": {
         "data": {
+          "sessionId": "s"
+        },
+        "keyHeld": false,
+        "openedAskText": null
+      },
+      "expected": []
+    },
+    {
+      "name": "a blocked session: reply",
+      "input": {
+        "data": {
+          "type": "session_blocked",
           "sessionId": "s"
         },
         "keyHeld": false,
@@ -325,9 +337,22 @@
       ]
     },
     {
-      "name": "an encrypted chat with the key held: reply",
+      "name": "a leftover session's push: nothing",
       "input": {
         "data": {
+          "type": "agent_message",
+          "sessionId": "s"
+        },
+        "keyHeld": false,
+        "openedAskText": null
+      },
+      "expected": []
+    },
+    {
+      "name": "a sealed blocked session with the key held: reply",
+      "input": {
+        "data": {
+          "type": "session_blocked",
           "sessionId": "s",
           "sealed": "1"
         },
@@ -343,13 +368,28 @@
       ]
     },
     {
-      "name": "an encrypted chat without the key: nothing",
+      "name": "a sealed blocked session without the key: nothing",
       "input": {
         "data": {
+          "type": "session_blocked",
           "sessionId": "s",
           "sealed": "1"
         },
         "keyHeld": false,
+        "openedAskText": null
+      },
+      "expected": []
+    },
+    {
+      "name": "an encrypted chat's message with the key held: nothing",
+      "input": {
+        "data": {
+          "type": "agent_message",
+          "sessionId": "s",
+          "sealed": "1",
+          "rootId": "r"
+        },
+        "keyHeld": true,
         "openedAskText": null
       },
       "expected": []

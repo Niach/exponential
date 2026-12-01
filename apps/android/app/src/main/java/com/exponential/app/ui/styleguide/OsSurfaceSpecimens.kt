@@ -250,7 +250,7 @@ private val pushes = listOf(
         "Plan: Cache the parsed config and lazy-load the editor",
         mapOf("sessionId" to "s", "messageId" to "m", "cardKind" to "plan", "planQuestions" to "0"),
     ),
-    Push("Release notes", "Mira: @you can you check the wording?", mapOf("sessionId" to "s")),
+    Push("Release notes hit a rate limit", "Resets in 2h", mapOf("type" to "session_blocked", "sessionId" to "s")),
 )
 
 @Composable
@@ -296,7 +296,7 @@ private fun Notification(push: Push, reply: String? = null) {
     }
 }
 
-/** The three pushes with their actions, then the chat's Reply open (RemoteInput). */
+/** The three needs-you pushes with their actions, then the blocked session's Reply open (RemoteInput). */
 @Composable
 fun OsNotificationActionsSpecimenScreen() {
     Shade(OsNotificationActionsSpecimenTestId) {
@@ -304,7 +304,7 @@ fun OsNotificationActionsSpecimenScreen() {
         Notification(pushes[0])
         Caption("Plan")
         Notification(pushes[1])
-        Caption("Chat")
+        Caption("Blocked")
         Notification(pushes[2])
         Caption("Reply")
         Notification(pushes[2], reply = NotificationActions.REPLY_PLACEHOLDER)

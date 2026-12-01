@@ -77,6 +77,9 @@ export function notificationActions(input: {
     const actions = custom ? [...buttons, text(`answer`, fixture.copy.answer)] : buttons
     return actions.length ? actions : [open]
   }
-  if (data.sessionId) return sealed && !input.keyHeld ? [] : [text(`reply`, fixture.copy.reply)]
+  // #EXP-2292: only needs-you pushes answer; a blocked session takes a reply.
+  if (data.type === `session_blocked` && data.sessionId) {
+    return sealed && !input.keyHeld ? [] : [text(`reply`, fixture.copy.reply)]
+  }
   return []
 }

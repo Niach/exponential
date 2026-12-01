@@ -35,7 +35,7 @@ struct NotificationActionsSpecimen: View {
             body: "Plan: Cache the parsed config and lazy-load the editor",
             actions: [Copy.approve, Copy.requestChanges, Copy.open]
         ),
-        Sample(title: "Release notes", body: "Mira: @you can you check the wording?", actions: [Copy.reply]),
+        Sample(title: "Release notes hit a rate limit", body: "Resets in 2h", actions: [Copy.reply]),
     ]
 
     var body: some View {

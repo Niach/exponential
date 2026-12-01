@@ -126,7 +126,8 @@ public enum NotificationActions {
             let actions = ask.custom ? buttons + [Action(id: answer, kind: .text, title: Copy.answer)] : buttons
             return actions.isEmpty ? [openAction] : actions
         }
-        if let sessionId = data["sessionId"], !sessionId.isEmpty {
+        // #EXP-2292: only needs-you pushes answer; a blocked session takes a reply.
+        if data["type"] == "session_blocked", let sessionId = data["sessionId"], !sessionId.isEmpty {
             return sealed && !keyHeld ? [] : [Action(id: reply, kind: .text, title: Copy.reply)]
         }
         return []

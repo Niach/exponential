@@ -99,7 +99,8 @@ object NotificationActions {
             val actions = if (ask.custom) buttons + text(ANSWER, ANSWER_LABEL) else buttons
             return actions.ifEmpty { listOf(open) }
         }
-        if (!data["sessionId"].isNullOrEmpty()) {
+        // #EXP-2292: only needs-you pushes answer; a blocked session takes a reply.
+        if (data["type"] == "session_blocked" && !data["sessionId"].isNullOrEmpty()) {
             return if (sealed && !keyHeld) emptyList() else listOf(text(REPLY, REPLY_LABEL))
         }
         return emptyList()
