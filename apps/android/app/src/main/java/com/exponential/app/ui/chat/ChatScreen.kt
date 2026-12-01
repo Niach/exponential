@@ -608,19 +608,41 @@ fun ChatScreen(
     }
     // #EXP-1732: the Chat tab's Dock = the root's own (its Queue, else a Live
     // child's) plus the root's suggested tasks, over THE composer.
+    val onDecidePlan: ChatPlanDecision = { id, d, settled ->
+        viewModel.decidePlan(id, d.approved, d.fresh, d.feedback, settled, d.answers, d.surfaceData)
+    }
+    // #EXP-2293: THE TREE's waiting plans and questions (ask-dock
+    // `chatPendingAsks`: the root's and every descendant's) are THE decision
+    // card in the Chat tab's band; a child's ask names its session.
+    val decide = remember(viewModel, openPlanHere) {
+        com.exponential.app.ui.components.DecisionActions(
+            onAnswer = { id, a, settled -> viewModel.answerQuestion(id, a, settled) },
+            onDecidePlan = { id, d, settled ->
+                viewModel.decidePlan(id, d.approved, d.fresh, d.feedback, settled, d.answers, d.surfaceData)
+            },
+            onDismiss = { id, settled -> viewModel.dismissCard(id, settled) },
+            onOpenFull = { sessionId, messageId -> openPlanHere.open(sessionId, messageId) },
+        )
+    }
+    val askName: (String) -> String? = remember(treeNames) {
+        { id -> if (id == viewModel.rootId) null else treeNames[id] }
+    }
+    val band = remember { com.exponential.app.ui.components.DecisionBandState() }
     val rootDock: @Composable (com.exponential.app.ui.session.SessionDock) -> Unit = { sd ->
         val sessionDock = chatDock(sd)
+        val rows = view?.rows.orEmpty()
+        com.exponential.app.ui.session.DecisionBandFocus(band, com.exponential.app.ui.components.waitingDecisionAsks(rows))
         ChatDock(
-            rows = view?.rows.orEmpty(),
+            rows = rows,
             sources = sessionDock.sources,
             sessionSheet = sessionDock.sheet,
             action = sessionDock.action,
             suggestions = dockSuggestions,
             onOpenSession = openChatSession,
+            decide = decide,
+            sessionName = askName,
+            band = band,
         )
-    }
-    val onDecidePlan: ChatPlanDecision = { id, d, settled ->
-        viewModel.decidePlan(id, d.approved, d.fresh, d.feedback, settled, d.answers, d.surfaceData)
     }
 
     // Inline `@email` mention pills in the chat rows: the team's synced
@@ -1027,15 +1049,15 @@ fun ChatContent(
         if (latestScreen.active != SessionScreen.Tab.Chat) onSelectTab(SessionScreen.Tab.Chat)
         takeDeepLink(id)
     }
-    // #EXP-1785 (waiting-cards.json, phones = `button`): THE TREE's waiting
-    // plans + questions (ask-dock `chatPendingAsks` over the chat rows: the
-    // root's and every descendant's, Conversation order) behind ONE button
-    // in the header's trailing slot; a pick goes to `waitingTarget`.
+    // #EXP-1785 → #EXP-2293 (waiting-cards.json): THE TREE's waiting plans +
+    // questions (ask-dock `chatPendingAsks`, Conversation order) are no
+    // header chips any more (the band holds them); a way in naming one goes
+    // to `waitingTarget`: `card` = the Chat tab with it the band's front,
+    // `session` = that session with it in front, `plan` = THE plan page.
     val waitingChips = remember(view?.rows) {
         val rows = view?.rows.orEmpty()
         WaitingCards.waitingChips(WaitingCards.inputs(AskDock.chatPendingAsks(rows) { null }), phone = true).chips
     }
-    var waitingSheet by remember { mutableStateOf(false) }
     val pickWaitingChip: (WaitingCards.Chip) -> Unit = { chip ->
         val target = WaitingCards.waitingTarget(chip.kind, chip.sessionId, rootId)
         when (target.open) {
@@ -1146,13 +1168,6 @@ fun ChatContent(
         return
     }
 
-    if (waitingSheet && waitingChips.isNotEmpty()) {
-        SessionWaitingSheet(
-            chips = waitingChips,
-            onPick = pickWaitingChip,
-            onDismiss = { waitingSheet = false },
-        )
-    }
     Scaffold(
         modifier = modifier,
         containerColor = Color.Transparent,
@@ -1176,11 +1191,9 @@ fun ChatContent(
                 menuGroups = menuGroups,
                 call = headerCall,
                 action = headerAction,
-                waiting = if (waitingChips.isNotEmpty()) {
-                    { SessionWaitingButton(count = waitingChips.size, onClick = { waitingSheet = true }) }
-                } else {
-                    null
-                },
+                // #EXP-2293 (waiting-cards.json): no header waiting chips;
+                // the band above the composer holds every waiting card.
+                waiting = null,
                 tabs = if (view != null || rootLoaded) {
                     { SessionScreenTabs(tabs = screen.tabs, active = screen.active, onSelect = onSelectTab) }
                 } else {
