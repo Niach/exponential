@@ -432,7 +432,10 @@ export function AgentHeaderMenu({
   const isMobile = useIsMobile()
   // header-actions.json `headerMenu` (#EXP-2239: New conversation stays, after Compact; no +).
   const rows = tidyMenuEntries(
-    useAgentMenuRows({ team, agentId, onSettings, onDetails, linkIssue }).filter((row) => !HEADER_MENU_DROPS.includes(row.id ?? ``))
+    useAgentMenuRows({ team, agentId, onSettings, onDetails, linkIssue }).filter(
+      // #EXP-2295: no conversation yet (no `onDetails`) = no session to detail.
+      (row) => !HEADER_MENU_DROPS.includes(row.id ?? ``) && (onDetails !== undefined || row.id !== `details`)
+    )
   )
   const entries = findInChatMenuEntries(rows, onFind, isMobile)
   return <SessionScreenMenuButton entries={entries} title={title} className={className} closeRef={closeRef} />

@@ -76,6 +76,45 @@ pub(crate) fn screens_for_window_id(
         .and_then(|registry| registry.by_window.get(&window_id).cloned())
 }
 
+/// #EXP-2295 (session-screen.json DESKTOP WINDOWS): the OTHER window whose
+/// tab already shows `screen`'s chat (a chat, an agent's conversation, a
+/// session of a tree), `None` = none or this window holds it too. A chat is
+/// shown by at most one window.
+pub(crate) fn chat_window_elsewhere(window: &Window, screen: &Screen, cx: &App) -> Option<WindowId> {
+    let root = screen_root(screen, cx)?;
+    let here = window.window_handle().window_id();
+    let registry = cx.try_global::<ScreensRegistry>()?;
+    let holds = |panel: &Entity<ScreensPanel>| panel.read(cx).find_tab(screen, Some(&root)).is_some();
+    if registry.by_window.get(&here).is_some_and(holds) {
+        return None;
+    }
+    registry
+        .by_window
+        .iter()
+        .find(|(id, panel)| **id != here && holds(panel))
+        .map(|(id, _)| *id)
+}
+
+/// #EXP-2295: opening a chat another window's tab shows FOCUSES that window
+/// and selects that tab (its own navigation finds the tab); whether it did.
+pub(crate) fn reveal_chat_elsewhere(window: &Window, screen: &Screen, cx: &mut App) -> bool {
+    let Some(owner) = chat_window_elsewhere(window, screen, cx) else {
+        return false;
+    };
+    let Some(handle) = cx.windows().into_iter().find(|handle| handle.window_id() == owner) else {
+        return false;
+    };
+    let screen = screen.clone();
+    // Deferred: a cross-window `update` from inside this window's no-ops.
+    cx.defer(move |cx| {
+        let _ = handle.update(cx, |_, window, cx| {
+            crate::navigation::navigate(window, cx, screen.clone());
+            window.activate_window();
+        });
+    });
+    true
+}
+
 /// EXP-746: every window's open screen for `session_id` (usually zero or
 /// one). The engine's exit edge is app-global — it knows the row, not the
 /// window that opened it — so it marks whatever is up.
@@ -1272,6 +1311,8 @@ impl ScreensPanel {
             resize_drag: None,
             _subscriptions: subscriptions,
         };
+        // #EXP-2295: a new window never shows a chat another window shows.
+        crate::navigation::skip_chat_held_elsewhere(window, cx);
         this.sync_tabs(window, cx);
         this.sync_active_screen(cx);
         this.sync_issue_draft(window, cx);

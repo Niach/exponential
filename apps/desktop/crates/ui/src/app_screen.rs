@@ -1165,7 +1165,10 @@ impl AppScreenView {
                     cx,
                 ),
                 // #EXP-1834: `link_issue: false` above, never listed here.
-                SessionScreenMenuEntry::LinkIssue | SessionScreenMenuEntry::Publish | SessionScreenMenuEntry::Separator => {}
+                SessionScreenMenuEntry::LinkIssue
+                | SessionScreenMenuEntry::Publish
+                | SessionScreenMenuEntry::Details
+                | SessionScreenMenuEntry::Separator => {}
             }
         });
         crate::chat_actions::screen_menu_button(
@@ -1775,9 +1778,8 @@ impl AppScreenView {
         .into_any_element()
     }
 
-    /// The tab pane beside the chat: the settings (THE `…`'s App settings),
-    /// else the active tab's body (#FEED-239: no back row; THE collapse
-    /// leads the pane).
+    /// The pane: the settings (THE `…`'s App settings, #EXP-2295 its pushed
+    /// page), else the active tab's body (the Preview beside the chat).
     fn render_tab(&mut self, screen: &SessionScreen, window: &Window, cx: &mut gpui::Context<Self>) -> AnyElement {
         if screen.open == Some(SessionScreenOpen::Settings) {
             return self.render_settings(window, cx);
@@ -1830,26 +1832,38 @@ impl Render for AppScreenView {
             }
             return self.render_surface(false, window, cx);
         }
-        // #EXP-1732 (session-screen.json LAYOUT): the beside rule; the chat
-        // is built with the app (refresh): the tab pane alone until then.
+        // #EXP-2295 (session-screen.json LAYOUT): only the Preview keeps the
+        // chat beside it; Data, Events, Versions are whole pages and the
+        // settings a pushed settings-style page. The chat is built with the
+        // app (refresh): the tab alone until then.
         let screen = self.screen();
-        let header = self.render_header(&app, &screen, cx);
-        let body = match (self.chat.clone(), screen.layout) {
-            (None, _) => {
+        let (header, body) = match (self.chat.clone(), screen.layout) {
+            (_, SessionScreenLayout::Item) => {
                 let pane = self.render_tab(&screen, window, cx);
-                v_flex().flex_1().min_h_0().w_full().child(pane).into_any_element()
-            }
-            (Some(chat), SessionScreenLayout::Chat) => {
-                v_flex().flex_1().min_h_0().w_full().child(self.render_chat(&chat)).into_any_element()
-            }
-            (Some(chat), _) => {
-                let pane = self.render_tab(&screen, window, cx);
-                // #FEED-239: THE collapse = tab Chat, the settings closed.
+                let label = domain::session_screen::session_screen_menu_label(
+                    "app",
+                    domain::session_screen::SessionScreenMenuEntry::Settings,
+                );
                 let this = cx.entity().downgrade();
-                let on_collapse: crate::session_chat::OnPress = Rc::new(move |_window, cx| {
-                    let _ = this.update(cx, |this, cx| this.set_tab(SessionScreenTab::Chat, cx));
+                let on_back: crate::session_chat::OnPress = Rc::new(move |_window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        let tab = this.tab;
+                        this.set_tab(tab, cx);
+                    });
                 });
-                crate::session_chat::screen_beside(self.render_chat(&chat), pane, on_collapse, cx)
+                (crate::session_chat::item_header(&app.name, Some(&label), on_back, cx), crate::session_chat::screen_page(pane))
+            }
+            (Some(chat), SessionScreenLayout::Chat) => (
+                self.render_header(&app, &screen, cx),
+                v_flex().flex_1().min_h_0().w_full().child(self.render_chat(&chat)).into_any_element(),
+            ),
+            (Some(chat), SessionScreenLayout::Beside) => {
+                let pane = self.render_tab(&screen, window, cx);
+                (self.render_header(&app, &screen, cx), crate::session_chat::screen_beside(self.render_chat(&chat), pane, cx))
+            }
+            _ => {
+                let pane = self.render_tab(&screen, window, cx);
+                (self.render_header(&app, &screen, cx), crate::session_chat::screen_page(pane))
             }
         };
         v_flex()

@@ -14,7 +14,7 @@ import {
   useIsMobile,
 } from "@exp/ui"
 import { isAssistant, triggerSummary, type AgentTriggerLike } from "@exp/domain-contract/agent-settings"
-import { sessionScreen, sessionScreenKind, sessionScreenSubtitle } from "@exp/domain-contract/session-screen"
+import { sessionScreen, sessionScreenKind, sessionScreenMenuLabel, sessionScreenSubtitle } from "@exp/domain-contract/session-screen"
 import { SessionComposer } from "@/components/session-composer"
 import { renderChatText } from "@/components/chat/chat-markdown"
 import {
@@ -304,6 +304,9 @@ export function AgentChannel({
         ) : null
       }
       onCloseItem={() => go({ tab: screen.active, ...keepBack }, { replace: true })}
+      // #EXP-2295: the settings page's header: the agent over `Agent settings`.
+      itemTitle={name}
+      itemSubtitle={screen.open === `settings` ? sessionScreenMenuLabel(assistant ? `assistant` : `agent`, `settings`) : null}
       overlay={parts.overlay}
     />
   )

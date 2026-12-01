@@ -551,6 +551,25 @@ pub fn session_screen_menu(input: SessionScreenMenuInput<'_>) -> Vec<SessionScre
     out
 }
 
+/// #EXP-2295: `entries` without `entry`, the separators tidied (none
+/// leading, trailing or doubled): an agent with no conversation yet has no
+/// session to detail.
+pub fn without_entry(entries: &[SessionScreenMenuEntry], entry: SessionScreenMenuEntry) -> Vec<SessionScreenMenuEntry> {
+    let mut out: Vec<SessionScreenMenuEntry> = Vec::new();
+    for item in entries.iter().copied().filter(|item| *item != entry) {
+        if item == SessionScreenMenuEntry::Separator
+            && out.last().is_none_or(|last| *last == SessionScreenMenuEntry::Separator)
+        {
+            continue;
+        }
+        out.push(item);
+    }
+    if out.last() == Some(&SessionScreenMenuEntry::Separator) {
+        out.pop();
+    }
+    out
+}
+
 /// A menu entry's label for the kind (settings and delete read by kind).
 pub fn session_screen_menu_label(kind: &str, entry: SessionScreenMenuEntry) -> String {
     use SessionScreenMenuEntry as E;
@@ -823,6 +842,16 @@ mod tests {
             );
             assert_eq!(serde_json::to_value(&actual).unwrap(), case["expected"], "{}", case["name"]);
         }
+    }
+
+    #[test]
+    fn without_entry_tidies_the_separators() {
+        use SessionScreenMenuEntry as E;
+        assert_eq!(
+            without_entry(&[E::LinkIssue, E::Separator, E::Details, E::Separator, E::Delete], E::Details),
+            [E::LinkIssue, E::Separator, E::Delete]
+        );
+        assert_eq!(without_entry(&[E::Compact, E::Separator, E::Details], E::Details), [E::Compact]);
     }
 
     #[test]

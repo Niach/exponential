@@ -25,6 +25,17 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-01-no-side-pane`,
+    date: `2026-12-01`,
+    title: `No more side pane: tabs, details and settings as pages`,
+    summary: `A chat's Issues, Sessions and Results tabs now fill the screen, and an opened issue, session or plan is its own page with Back.`,
+    body: `- **Whole pages**: Issues, Sessions and Results switch the whole content instead of opening next to the chat.
+- **Back**: an issue, a session or a plan you open is its own page; Back returns to where you were.
+- **Session details**: the … menu of a chat has Session details: its device, model, account, branch, pull request and issues.
+- **Settings pages**: Agent settings and App settings open as their own pages.
+- **Apps**: the app editor keeps the chat next to the live Preview; Data, Events and Versions fill the screen.`,
+  },
+  {
     id: `2026-12-01-issue-refs-every-team`,
     date: `2026-12-01`,
     title: `Type # to find issues of all your teams`,

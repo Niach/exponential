@@ -7,9 +7,10 @@ import { pageTitle } from "@/lib/page-title"
 
 // #EXP-1493 → #EXP-1662 (fixtures/plan-page.json): the plan's deep link,
 // `/t/$teamSlug/sessions/$sessionId/plan/$messageId` (the `_` keeps it out of
-// the session route). The plan is a tab of its chat: this route only finds
-// that chat (an agent's conversation, or the root's chat) and replaces
-// itself with the tab.
+// the session route). #EXP-2295: the plan is its chat's pushed page (`open:
+// plan`, a page with Back at every width, never a pane): this route only
+// finds that chat (an agent's conversation, or the root's chat) and
+// replaces itself with that page.
 
 export const Route = createFileRoute(`/t/$teamSlug/sessions/$sessionId_/plan/$messageId`)({
   head: () => ({ meta: [{ title: pageTitle(`Plan`) }] }),
