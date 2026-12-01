@@ -916,12 +916,7 @@ impl SidebarRegion {
         if self.dev_team_menu_done || std::env::var("EXP_DEV_TEAM_MENU").map_or(true, |v| v.trim().is_empty() || v == "0") {
             return;
         }
-        // `scrolled` (#EXP-2276 pictures): the LAST team, its row scrolled
-        // up to a third of the rows' height first, so the menu opens in a
-        // scrolled sidebar.
-        let scrolled = std::env::var("EXP_DEV_TEAM_MENU").is_ok_and(|v| v.trim() == "scrolled");
-        let team = if scrolled { self.input.teams.last() } else { self.input.teams.first() };
-        let Some(team) = team.map(|team| team.id.clone()) else { return };
+        let Some(team) = self.input.teams.first().map(|team| team.id.clone()) else { return };
         self.dev_team_menu_done = true;
         *self.hover.borrow_mut() = Some(team.clone());
         // `hover`: the row's buttons alone, no menu (#EXP-2109 pictures).
@@ -933,27 +928,6 @@ impl SidebarRegion {
         // Once the row and its `…` are laid out (a few frames; no frame
         // callback, a headless window never requests one).
         cx.spawn(async move |_, cx| {
-            if scrolled {
-                // The synced rows land first; then a wheel over the rows
-                // through the window's own hit test, as a pointer would.
-                cx.background_executor().timer(std::time::Duration::from_millis(1500)).await;
-                let _ = handle.update(cx, |_, window, cx| {
-                    let Some((origin, frame, row, offset)) = view.read_with(cx, |view, _| {
-                        let rows = view.frame(view.index_of("scroll")?)?;
-                        let row = view.placed_nodes().iter().find(|n| n.id.starts_with("ide_team_row.") && n.id.ends_with(&team)).and_then(|n| view.frame(n.index))?;
-                        Some((view.origin(), rows, row, view.scroll_extent("scroll")?.0))
-                    }) else {
-                        return;
-                    };
-                    let by = (row.y - offset) - (frame.y + frame.h / 3.0);
-                    let at = gpui::point(origin.x + gpui::px(frame.x + frame.w / 2.0), origin.y + gpui::px(frame.y + frame.h / 2.0));
-                    window.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Default::default() }), cx);
-                    let wheel = gpui::ScrollWheelEvent { position: at, delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-by))), ..Default::default() };
-                    #[allow(deprecated)]
-                    window.dispatch_event(gpui::InputEvent::to_platform_input(wheel), cx);
-                });
-                cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
-            }
             for _ in 0..40 {
                 cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
                 let pressed = handle
