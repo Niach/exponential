@@ -183,4 +183,57 @@ final class ScopePickerTests: XCTestCase {
             XCTAssertEqual(got.map { dict($0) } as NSArray, try XCTUnwrap(testCase["expected"] as? NSArray), name)
         }
     }
+    private func scopeDefault(_ value: Any?) throws -> ScopePicker.Default {
+        let d = try XCTUnwrap(value as? [String: Any])
+        return ScopePicker.Default(
+            teamId: d["teamId"] as? String, boardId: d["boardId"] as? String,
+            teamIds: d["teamIds"] as? [String], reason: d["reason"] as? String
+        )
+    }
+
+    func testFlashMatchesTheFixture() throws {
+        let flash = try XCTUnwrap(try fixture()["flash"] as? [String: Any])
+        XCTAssertEqual(flash["durationMs"] as? Int, ScopePicker.flashMs)
+    }
+
+    func testReplaysEveryTextCueCase() throws {
+        let json = try fixture()
+        for testCase in try cases(json, "textCueCases") {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let got = ScopePicker.textCues(try XCTUnwrap(testCase["input"] as? String))
+            let expected = try XCTUnwrap(testCase["expected"] as? [String: Any])
+            XCTAssertEqual(got.issueRefs, expected["issueRefs"] as? [String], name)
+            XCTAssertEqual(got.url, expected["url"] as? String, name)
+        }
+    }
+
+    func testReplaysEveryRepositoryCueCase() throws {
+        let json = try fixture()
+        let repositories = try world(try XCTUnwrap(json["world"] as? [String: Any])).repositories
+        for testCase in try cases(json, "repositoryCueCases") {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let input = try XCTUnwrap(testCase["input"] as? [String: Any])
+            let got = ScopePicker.repositoryCue(
+                picked: input["picked"] as? String,
+                deviceRepositories: (input["deviceRepositories"] as? [String]) ?? [],
+                repositories: repositories
+            )
+            XCTAssertEqual(got, testCase["expected"] as? String, name)
+        }
+    }
+
+    func testReplaysEveryFollowCase() throws {
+        let json = try fixture()
+        for testCase in try cases(json, "followCases") {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let input = try XCTUnwrap(testCase["input"] as? [String: Any])
+            let expected = try XCTUnwrap(testCase["expected"] as? [String: Any])
+            let got = ScopePicker.follow(
+                opened: try scopeDefault(input["opened"]), held: try scopeDefault(input["held"]),
+                fresh: try scopeDefault(input["fresh"]), picked: (input["picked"] as? Bool) ?? false
+            )
+            XCTAssertEqual(dict(got.scope), try XCTUnwrap(expected["scope"] as? NSDictionary), name)
+            XCTAssertEqual(got.flash, expected["flash"] as? Bool, name)
+        }
+    }
 }

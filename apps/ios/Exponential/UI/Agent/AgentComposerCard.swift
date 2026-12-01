@@ -175,6 +175,8 @@ struct AgentComposerCard: View {
                     binding: teamsPick,
                     recents: model.chatRecents,
                     resolved: model.scopeDefault,
+                    flash: model.scopeFlash,
+                    flashUntil: model.scopeFlashUntil,
                     disabled: model.sending
                 )
             }

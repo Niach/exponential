@@ -406,3 +406,96 @@ public enum ScopePicker {
         Array(([entry] + recents.filter { $0 != entry }).prefix(recentMax))
     }
 }
+
+// ── Live cues (#EXP-2273, iOS #EXP-2275) ─────────────────────────────────────
+
+extension ScopePicker {
+    /// Fixture `flash.durationMs`: how long the pill flashes when a cue moved it.
+    public static let flashMs = 2400
+
+    public struct TextCues: Equatable, Sendable {
+        public let issueRefs: [String]
+        public let url: String?
+        public init(issueRefs: [String] = [], url: String? = nil) {
+            self.issueRefs = issueRefs
+            self.url = url
+        }
+    }
+
+    private static let refPattern = try! NSRegularExpression(
+        pattern: "(?:(?<![A-Za-z0-9_#])#|/issues/)([A-Za-z][A-Za-z0-9]*-[0-9]+)(?![A-Za-z0-9_-])"
+    )
+    private static let linkPattern = try! NSRegularExpression(
+        pattern: "https?://(?:www\\.)?github\\.com/[^\\s<>()\\[\\]\"'`]*", options: [.caseInsensitive]
+    )
+
+    /// What a text says about where it goes (`textCueCases`).
+    public static func textCues(_ text: String) -> TextCues {
+        let ns = text as NSString
+        let range = NSRange(location: 0, length: ns.length)
+        var refs: [String] = []
+        for match in refPattern.matches(in: text, range: range) {
+            let ref = ns.substring(with: match.range(at: 1))
+            if !refs.contains(where: { $0.uppercased() == ref.uppercased() }) { refs.append(ref) }
+        }
+        var url: String?
+        if let match = linkPattern.firstMatch(in: text, range: range) {
+            var link = ns.substring(with: match.range)
+            while let last = link.last, ".,;:!?".contains(last) { link.removeLast() }
+            url = link
+        }
+        return TextCues(issueRefs: refs, url: url)
+    }
+
+    /// A new chat's `cues.repositoryId` (`repositoryCueCases`): the
+    /// repository picked by hand, else the one repository every worktree of
+    /// the device picked by hand belongs to.
+    public static func repositoryCue(picked: String?, deviceRepositories: [String], repositories: [Repository]) -> String? {
+        if let picked, !picked.isEmpty { return picked }
+        let names = Set(deviceRepositories.map { $0.lowercased() })
+        guard names.count == 1 else { return nil }
+        return repositories.first { names.contains($0.fullName.lowercased()) }?.id
+    }
+
+    /// What the pill shows after a fresh resolve (`followCases`).
+    public static func follow(opened: Default, held: Default, fresh: Default, picked: Bool) -> (scope: Default, flash: Bool) {
+        if picked { return (held, false) }
+        if fresh.reason?.hasPrefix("cue:") == true {
+            return (fresh, fresh.teamId != held.teamId || fresh.boardId != held.boardId)
+        }
+        return (opened.teamId == nil ? held : opened, false)
+    }
+}
+
+extension ScopePicker {
+    /// What a surface's pill shows while its cues change (web
+    /// `useLiveScope`): `follow` over the last shown pick; `flash` counts
+    /// the cues that moved it (the pill flashes on each).
+    public struct LiveScope: Equatable, Sendable {
+        public private(set) var scope: Default?
+        public private(set) var flash = 0
+
+        public init(scope: Default? = nil) {
+            self.scope = scope
+        }
+
+        private static func same(_ a: Default?, _ b: Default?) -> Bool {
+            a?.teamId == b?.teamId && a?.boardId == b?.boardId && a?.reason == b?.reason && (a == nil) == (b == nil)
+        }
+
+        /// `opened` nil = the surface has no default yet; `fresh` = the
+        /// resolve over the cues of right now. True = the pill flashes.
+        @discardableResult
+        public mutating func update(opened: Default?, fresh: Default?, picked: Bool) -> Bool {
+            guard let opened, let fresh else {
+                if !Self.same(scope, opened) { scope = opened }
+                return false
+            }
+            let next = ScopePicker.follow(opened: opened, held: scope ?? opened, fresh: fresh, picked: picked)
+            guard !Self.same(next.scope, scope) else { return false }
+            scope = next.scope
+            if next.flash { flash += 1 }
+            return next.flash
+        }
+    }
+}
