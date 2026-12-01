@@ -271,6 +271,24 @@ describe(`IssueDraftPage scope`, () => {
     expect(editor.options).toMatchObject({ unplaced: true })
   })
 
+  it(`#EXP-2273: a cue in what is written moves the board of a fresh draft, never a reopened one`, () => {
+    const cue = { teamId: `t2`, boardId: `b2`, teamIds: null, reason: `cue:issue` as const }
+    const scope = { teams, resolved: at, recents: [], resolve: () => cue }
+    const onTeamChange = vi.fn()
+    const write = editor as typeof editor & { description?: string; setBoard?: unknown }
+    write.description = `see #IOS-4`
+    write.setBoard = vi.fn()
+    const { unmount } = renderPage({ boards: [board, ios], scope, onTeamChange })
+    expect(write.setBoard).toHaveBeenCalledExactlyOnceWith(ios)
+    expect(onTeamChange).toHaveBeenCalledExactlyOnceWith(ios, true)
+    unmount()
+    write.reopened = true
+    renderPage({ boards: [board, ios], scope, onTeamChange })
+    expect(write.setBoard).toHaveBeenCalledOnce()
+    delete write.description
+    delete write.setBoard
+  })
+
   it(`a share: Team and Board rows, the recent chips, the full-width submit; filing records the share`, async () => {
     localStorage.clear()
     editor.create.mockResolvedValue({ id: `i1`, identifier: `WEB-1`, boardSlug: `web` })

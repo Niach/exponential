@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createFileRoute, Navigate, redirect, useNavigate } from "@tanstack/react-router"
 import { issueDraftBoards } from "@exp/domain-contract/issue-draft"
-import type { ScopeDefault, ScopeEntry } from "@exp/domain-contract/scope-picker"
+import { scopeTextCues, type ScopeDefault, type ScopeEntry, type ScopeResolveInput } from "@exp/domain-contract/scope-picker"
 import { SkeletonRows, useIsMobile } from "@exp/ui"
 import { useMemberTeams } from "@/components/home/use-member-teams"
 import { IssueDraftPage } from "@/components/issue-draft-page"
@@ -20,7 +20,7 @@ import {
   parseIssueDraftSearch,
 } from "@/lib/issue-draft-page"
 import { readScopeIssues } from "@/lib/scope-recents"
-import { resolveIssueScope, scopeIssueRefs, scopeShareUrl } from "@/lib/scope-world"
+import { resolveIssueScope, scopeShareUrl } from "@/lib/scope-world"
 import { pageTitle } from "@/lib/page-title"
 import { loadPendingShare, type PendingShare } from "@/lib/share/pending-share"
 
@@ -102,7 +102,12 @@ function IssueDraftRoute() {
   const free = Boolean(search.share || search.resolve)
   const shareUrl = share ? scopeShareUrl(share) : null
   const repositories = useScopeRepositories(teamIds, Boolean(shareUrl && /github\.com/i.test(shareUrl)))
-  const scopeRef = useRef<{ draftId: string; resolved: ScopeDefault; recents: ScopeEntry[] } | null>(null)
+  const scopeRef = useRef<{
+    draftId: string
+    resolved: ScopeDefault
+    recents: ScopeEntry[]
+    context: ScopeResolveInput[`context`]
+  } | null>(null)
 
   // Seeding happens ONCE, on mount, so the page waits for everything a seed
   // resolves against.
@@ -148,22 +153,24 @@ function IssueDraftRoute() {
   }
 
   if (scopeRef.current?.draftId !== draftId) {
-    const refs = share ? scopeIssueRefs(`${share.title} ${share.text}`) : []
+    const refs = share ? scopeTextCues(`${share.title} ${share.text} ${share.url}`).issueRefs : []
+    const context = { boardId: search.board, teamId: free ? null : team.id }
     scopeRef.current = {
       draftId,
+      context,
       ...resolveIssueScope({
         me: session?.user?.id,
         surface: search.share ? `share` : `issue`,
         teams: scopeTeams,
         boards: offered,
-        context: { boardId: search.board, teamId: free ? null : team.id },
+        context,
         cues: { issueRefs: refs, url: shareUrl },
         issues: readScopeIssues(refs),
         repositories,
       }),
     }
   }
-  const { resolved, recents } = scopeRef.current
+  const { resolved, recents, context } = scopeRef.current
   const resolvedBoard = offered.find((board) => board.id === resolved.boardId)
   // The default is another team's board: its page is that team's.
   const resolvedTeam = resolvedBoard && resolvedBoard.teamId !== team.id ? byId.get(resolvedBoard.teamId) : undefined
@@ -186,15 +193,31 @@ function IssueDraftRoute() {
       teamId={team.id}
       teamSlug={teamSlug}
       boards={offered}
-      scope={{ teams: scopeTeams, resolved, recents }}
+      scope={{
+        teams: scopeTeams,
+        resolved,
+        recents,
+        resolve: (cues, synced) =>
+          resolveIssueScope({
+            me: session?.user?.id,
+            surface: search.share ? `share` : `issue`,
+            teams: scopeTeams,
+            boards: offered,
+            context,
+            cues,
+            issues: readScopeIssues(cues.issueRefs),
+            repositories: synced,
+          }).resolved,
+      }}
       me={session?.user?.id}
-      onTeamChange={(board) => {
+      onTeamChange={(board, cue) => {
         const next = byId.get(board.teamId)
         if (!next) return
         void navigate({
           to: `/t/$teamSlug/drafts/$draftId`,
           params: { teamSlug: next.slug, draftId },
-          search: { ...search, board: board.id, status: undefined },
+          // A cue's pick is no context: a reload resolves again.
+          search: { ...search, ...(cue ? {} : { board: board.id }), status: undefined },
           replace: true,
           ignoreBlocker: true,
         })

@@ -428,7 +428,18 @@ export function useLaunchComposer({
   // The PRIMARY team (repos, prompts, skills, MCP servers, device) leads:
   // `?team=`'s preset while it stays picked, else the first in team order.
   const [primaryTeamId, setPrimaryTeamId] = useState<string | null>(null)
-  const chatScope = useChatScopeDefault({ me, teams: homeTeams })
+  // #EXP-2273: what the cues read besides the text: the repository and the
+  // device picked BY HAND (a preselected one says nothing).
+  const [pickedRepo, setPickedRepo] = useState<string | null>(null)
+  const [pickedDevice, setPickedDevice] = useState<string | null>(null)
+  const chatScope = useChatScopeDefault({
+    me,
+    teams: homeTeams,
+    text,
+    repositoryId: pickedRepo,
+    deviceRowId: devices?.find((row) => row.deviceId === pickedDevice)?.rowId ?? null,
+    picked: plainPicked !== null || subject !== null || sending,
+  })
   const resolvedTeamId = chatScope.resolved?.teamId ?? null
   const plainTeamIds = useMemo(() => {
     const ids = plainChatTeamIds(plainPicked, homeTeams ?? [], resolvedTeamId)
@@ -458,6 +469,7 @@ export function useLaunchComposer({
             resolved: chatScope.resolved,
             recents: chatScope.recents,
             reason: plainPicked === null ? (chatScope.resolved?.reason ?? null) : null,
+            flash: chatScope.flash,
           },
         }
       : null
@@ -480,7 +492,10 @@ export function useLaunchComposer({
     if (repoSeed.current?.team !== effectiveTeamId) {
       const first = repoSeed.current === null
       repoSeed.current = { team: effectiveTeamId, stale: first ? null : repos, done: false }
-      if (!first) setRepoId(``)
+      if (!first) {
+        setRepoId(``)
+        setPickedRepo(null)
+      }
     }
     const latch = repoSeed.current
     if (latch.done || !repos || repos === latch.stale) return
@@ -620,7 +635,7 @@ export function useLaunchComposer({
         : null,
     [teamSlug]
   )
-  const launch = useLaunchOptions({
+  const launchOptions = useLaunchOptions({
     open: true,
     devices: candidateDevices,
     initialDeviceId: seed?.deviceId,
@@ -628,6 +643,17 @@ export function useLaunchComposer({
     mcpServers: mcp.servers,
     skills: skillsReady ? skills : null,
   })
+  const launch: LaunchOptions = {
+    ...launchOptions,
+    setDeviceId: (deviceId) => {
+      setPickedDevice(deviceId)
+      launchOptions.setDeviceId(deviceId)
+    },
+  }
+  const pickRepo = useCallback((id: string) => {
+    setRepoId(id)
+    setPickedRepo(id || null)
+  }, [])
   const { device } = launch
   // EXP-836: a play button can name a machine the composer cannot start on.
   const deviceRequestNote = useMemo(() => {
@@ -880,7 +906,7 @@ export function useLaunchComposer({
     removeImage,
     repos,
     repoId,
-    setRepoId,
+    setRepoId: pickRepo,
     repoOptions,
     launch,
     candidateDevices,

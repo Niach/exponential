@@ -208,6 +208,11 @@ struct DraftParts {
     target: DraftTarget,
     /// #EXP-2249: the default as it was resolved, until the viewer picks.
     scope: Option<domain::scope_picker::ScopeDefault>,
+    /// #EXP-2273 (LIVE CUES): what the page opened with, for which context,
+    /// the cues `scope` was last resolved for and how many moved it.
+    scope_opened: Option<(domain::scope_picker::ScopeDefault, crate::scope_pill::Open)>,
+    scope_cues: domain::scope_picker::ScopeCues,
+    scope_flash: u32,
     description: Entity<WysiwygDescription>,
     props: Entity<IssueDraft>,
     editor: Entity<DraftEditor>,
@@ -330,6 +335,7 @@ impl IssueDraftView {
             window,
             |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
+                    this.follow_scope(cx);
                     if let Some(snapshot) = this.snapshot(cx) {
                         this.with_editor(cx, |editor, cx| editor.schedule_save(snapshot, cx));
                     }
@@ -492,6 +498,7 @@ impl IssueDraftView {
         // #EXP-2249 (scope-picker.json): else the resolver's default (a chat's
         // new issue = the chat's team); none = the viewer picks the board.
         let mut scope = None;
+        let mut scope_opened = None;
         let board_id = board_id.or_else(|| {
             let chat_team = row
                 .as_ref()
@@ -503,6 +510,8 @@ impl IssueDraftView {
             open.context.board_id = std::env::var("EXP_DEV_BOARD_ID").ok();
             let resolved = crate::scope_pill::resolve(crate::scope_pill::Surface::Issue, &open, cx);
             let board = resolved.board_id.clone();
+            // A reopened draft is where it is: no cue moves it.
+            scope_opened = row.is_none().then(|| (resolved.clone(), open));
             scope = Some(resolved);
             board
         });
@@ -647,6 +656,9 @@ impl IssueDraftView {
                 chat_id,
             },
             scope,
+            scope_opened,
+            scope_cues: Default::default(),
+            scope_flash: 0,
             description,
             props,
             editor,
@@ -792,6 +804,7 @@ impl IssueDraftView {
             return;
         };
         let staged = parts.description.read(cx).staged_images(cx);
+        self.follow_scope(cx);
         let Some(snapshot) = self.snapshot(cx) else {
             return;
         };
@@ -1526,6 +1539,8 @@ impl IssueDraftView {
             resolved: parts.scope.clone(),
             only: parts.target.chat_id.as_ref().and(board).map(|board| board.team_id),
             disabled: self.creating,
+            flash: parts.scope_flash,
+            host: Some(self.focus_handle.clone()),
             on_pick: Rc::new(move |board_id, window, cx| {
                 let draft_id = view.update(cx, |this, cx| this.pick_board(board_id.clone(), cx)).ok().flatten();
                 // The screen follows the pick, so `active_board_id` does.
@@ -1551,11 +1566,53 @@ impl IssueDraftView {
             .into_any_element()
     }
 
-    /// The scope pill's pick; the draft it moved.
+    /// The scope pill's pick (final for this draft); the draft it moved.
     fn pick_board(&mut self, board_id: String, cx: &mut gpui::Context<Self>) -> Option<String> {
         let parts = self.parts.as_mut()?;
-        let first = parts.target.board_id.is_empty();
         parts.scope = None;
+        parts.scope_opened = None;
+        self.move_board(board_id, cx)
+    }
+
+    /// #EXP-2273 (`scopeFollow`): the cues in the title and the description
+    /// are read again on every change, until the viewer picks by hand.
+    fn follow_scope(&mut self, cx: &mut gpui::Context<Self>) {
+        if !self.active || self.creating {
+            return;
+        }
+        let Some(parts) = self.parts.as_ref() else { return };
+        let (Some((opened, open)), Some(held)) = (parts.scope_opened.clone(), parts.scope.clone()) else { return };
+        let text = format!("{}\n{}", self.title.read(cx).value(), parts.description.read(cx).markdown(cx));
+        let cues = crate::scope_pill::text_cues(&text);
+        if cues == parts.scope_cues {
+            return;
+        }
+        let fresh = match cues == Default::default() {
+            true => opened.clone(),
+            false => crate::scope_pill::resolve(crate::scope_pill::Surface::Issue, &crate::scope_pill::Open { cues: cues.clone(), ..open }, cx),
+        };
+        let (next, flash) = domain::scope_picker::scope_follow(&opened, &held, &fresh, false);
+        let board_id = next.board_id.clone();
+        let Some(parts) = self.parts.as_mut() else { return };
+        parts.scope_cues = cues;
+        parts.scope_flash += u32::from(flash);
+        parts.scope = Some(next);
+        let Some(board_id) = board_id.filter(|id| *id != parts.target.board_id) else {
+            cx.notify();
+            return;
+        };
+        let draft_id = self.move_board(board_id.clone(), cx);
+        // The screen follows, so `active_board_id` does.
+        if let Some(draft_id) = draft_id {
+            let nav = self.nav.clone();
+            cx.defer(move |cx| crate::navigation::retarget_draft_board(&nav, &draft_id, &board_id, cx));
+        }
+    }
+
+    /// The draft files onto `board_id` from now on; its id.
+    fn move_board(&mut self, board_id: String, cx: &mut gpui::Context<Self>) -> Option<String> {
+        let parts = self.parts.as_mut()?;
+        let first = parts.target.board_id.is_empty();
         parts.target.board_id = board_id.clone();
         let draft_id = parts.target.draft_id.clone();
         // #EXP-2125: a board of another team moves the draft there, in place.

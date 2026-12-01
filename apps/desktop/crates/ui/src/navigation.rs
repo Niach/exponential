@@ -1445,6 +1445,11 @@ pub(crate) fn set_draft_board(window: &Window, cx: &mut App, draft_id: &str, boa
     let Some(nav) = nav_for_window_readonly(window, cx) else {
         return;
     };
+    retarget_draft_board(&nav, draft_id, board_id, cx);
+}
+
+/// [`set_draft_board`] on a navigation the caller holds.
+pub(crate) fn retarget_draft_board(nav: &Entity<Navigation>, draft_id: &str, board_id: &str, cx: &mut App) {
     nav.update(cx, |nav, cx| {
         if nav.retarget_draft(draft_id, board_id) {
             cx.notify();
