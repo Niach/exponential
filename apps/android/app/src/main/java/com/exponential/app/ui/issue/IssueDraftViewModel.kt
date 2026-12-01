@@ -374,6 +374,18 @@ class IssueDraftViewModel @Inject constructor(
         }
     }
 
+    /**
+     * #EXP-2278 (issue-ref-menu.json): the `#` sheet's pool, every member
+     * team's issues (home = the target board's team), and its server pass over all of them.
+     */
+    val issueRefMenu: StateFlow<com.exponential.app.ui.markdown.IssueRefMenuPool> =
+        com.exponential.app.ui.markdown.issueRefMenuFlow(dbFlow, teamId)
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.exponential.app.ui.markdown.IssueRefMenuPool.EMPTY)
+
+    suspend fun searchIssueRefMenu(query: String): List<IssueRefTarget> =
+        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, auth.activeAccountId.value, issueRefMenu.value, query)
+
     // ── Seed + vocabulary upkeep ────────────────────────────────────────────
 
     // The draft's status_id (or the route's `status`), held until the team's

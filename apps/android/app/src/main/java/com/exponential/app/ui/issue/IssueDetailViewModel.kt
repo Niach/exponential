@@ -804,6 +804,18 @@ class IssueDetailViewModel @AssistedInject constructor(
         }
     }
 
+    /**
+     * #EXP-2278 (issue-ref-menu.json): the `#` sheet's pool, every member
+     * team's issues (home = this issue's team), and its server pass over all of them.
+     */
+    val issueRefMenu: StateFlow<com.exponential.app.ui.markdown.IssueRefMenuPool> =
+        com.exponential.app.ui.markdown.issueRefMenuFlow(dbFlow, _board.map { it?.teamId })
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.exponential.app.ui.markdown.IssueRefMenuPool.EMPTY)
+
+    suspend fun searchIssueRefMenu(query: String): List<IssueRefTarget> =
+        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, auth.activeAccountId.value, issueRefMenu.value, query)
+
     /** Atomically set duplicateOfId + status='duplicate'. */
     fun markDuplicate(canonicalId: String) {
         viewModelScope.launch {

@@ -485,8 +485,15 @@ fun ChatScreen(
     val openIssueHere: (String) -> Unit = { id ->
         if (statusById.containsKey(id) || items.issue(id) != null) openItem(SessionScreen.Open.Issue, id) else currentOnOpenIssue(id)
     }
-    val issueRefHandler = remember(linkCandidates, statusById, items) {
-        IssueRefHandler(linkCandidates, searchServer = viewModel::searchIssues) { target -> openIssueHere(target.issueId) }
+    val issueRefMenu by viewModel.issueRefMenu.collectAsStateWithLifecycle()
+    val issueRefHandler = remember(linkCandidates, statusById, items, issueRefMenu) {
+        // #EXP-2278: another member team's `#IDENT` pills + `#` rows too.
+        IssueRefHandler(
+            linkCandidates,
+            searchServer = viewModel::searchIssues,
+            menu = issueRefMenu,
+            searchMenuServer = viewModel::searchIssueRefMenu,
+        ) { target -> openIssueHere(target.issueId) }
     }
 
     // #EXP-1464 (chat-row-action.json `open`): a session opens where it

@@ -614,6 +614,18 @@ class AgentSessionViewModel @AssistedInject constructor(
     }
 
     /**
+     * #EXP-2278 (issue-ref-menu.json): the `#` sheet's pool, every member
+     * team's issues (home = the first chat team), and its server pass over all of them.
+     */
+    val issueRefMenu: StateFlow<com.exponential.app.ui.markdown.IssueRefMenuPool> =
+        com.exponential.app.ui.markdown.issueRefMenuFlow(dbFlow, chatTeamIds.map { it.firstOrNull() })
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.exponential.app.ui.markdown.IssueRefMenuPool.EMPTY)
+
+    suspend fun searchIssueRefMenu(query: String): List<IssueRefTarget> =
+        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, auth.activeAccountId.value, issueRefMenu.value, query)
+
+    /**
      * EXP-802/EXP-805 — the run team's members, the steer composer's `@`
      * vocabulary. The same lookup the issue screens make
      * (`IssueDetailViewModel.teamUsers`, `db.userDao().observeByTeam`), scoped
