@@ -95,3 +95,39 @@ struct DeviceModelsView: View {
         }
     }
 }
+
+/// Capture only (`-uiTestingStyleguide device-models`): mint's report as a
+/// phone sees it (owner, online, capable) over device-models.json's case
+/// data: the voice models in use, UI generation with one to download and
+/// one downloading.
+struct DeviceModelsSpecimens: View {
+    private static let report = DeviceModels.Report(
+        dir: "~/.local/share/exponential/talk",
+        freeBytes: 120_000_000_000,
+        hardware: .init(gpu: "RTX 4090", vramMb: 24564, ramMb: 65536),
+        items: [
+            .init(id: "voice.stt", kind: "voice", role: "stt", name: "Parakeet TDT 0.6B v3", quant: "Q8_0",
+                  bytes: 674_342_336, state: "installed", active: true, needs: .init(vramMb: 1638)),
+            .init(id: "voice.tts", kind: "voice", role: "tts", name: "Qwen3-TTS 0.6B", quant: "F16",
+                  bytes: 2_193_270_528, state: "installed", active: true, needs: .init(vramMb: 4096)),
+            .init(id: "voice.wake", kind: "voice", role: "wake", name: "openWakeWord", version: "0.5.1",
+                  bytes: 3_547_198, state: "failed", error: "Checksum mismatch: the file was discarded."),
+            .init(id: "ui.0_8b", kind: "ui", role: "ui", name: "Express 0.8B", quant: "Q4_K_M",
+                  bytes: 511_000_000, state: "installed", active: true, needs: .init(ramMb: 1024)),
+            .init(id: "ui.2b", kind: "ui", role: "ui", name: "Express 2B", quant: "Q4_K_M",
+                  bytes: 1_250_000_000, state: "downloading", received: 812_000_000, needs: .init(ramMb: 3072)),
+            .init(id: "ui.4b", kind: "ui", role: "ui", name: "Express 4B", quant: "Q4_K_M",
+                  bytes: 2_670_000_000, state: "absent", needs: .init(ramMb: 6144)),
+            .init(id: "runtime.speech", kind: "runtime", role: "runtime", name: "CrispASR", version: "0.8.45", quant: "CUDA",
+                  bytes: 781_000_000, state: "installed"),
+        ]
+    )
+
+    var body: some View {
+        DeviceModelsView(
+            report: Self.report,
+            context: .init(local: false, owner: true, online: true, capable: true, device: "mint")
+        )
+        .accessibilityIdentifier("device-models-specimen")
+    }
+}
