@@ -451,7 +451,8 @@ impl ScopePill {
         let why = hint.filter(|_| flashing && measured && !shortcut_open).map(|hint| {
             let tooltip = gpui_component::tooltip::Tooltip::new(hint).build(window, cx);
             let at = slot.get();
-            deferred(anchored().position(point(at.origin.x, at.origin.y - px(4.))).anchor(gpui::Anchor::BottomLeft).child(tooltip))
+            // The tooltip brings its own margin.
+            deferred(anchored().position(point(at.origin.x, at.origin.y + px(8.))).anchor(gpui::Anchor::BottomLeft).child(tooltip))
                 .with_priority(gpui_base::POPUP_PRIORITY)
         });
         let picker = picker.render(window, cx);
