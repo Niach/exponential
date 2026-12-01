@@ -3925,11 +3925,13 @@ impl SessionChatScreenView {
         let target = waiting_target(card.kind, &card.session_id, &self.root_id);
         match target.open {
             WaitingOpen::Plan => self.open_item(ChatOpened::Plan(card.id.clone()), window, cx),
-            WaitingOpen::Card => self.select_waiting(&card.id, window, cx),
-            WaitingOpen::Session => {
-                self.waiting_reveal = Some((target.session_id.clone(), card.id.clone(), Instant::now()));
-                self.open_session_here(target.session_id, window, cx);
-                cx.notify();
+            // #EXP-2293 (waiting-cards.json): a question of the root or of a
+            // session under it = the Chat tab with THAT card the band's
+            // front, unfolded.
+            WaitingOpen::Card | WaitingOpen::Session => {
+                crate::decision_card::bring_front(&card.id, cx);
+                self.set_tab(SessionScreenTab::Chat, window, cx);
+                self.select_waiting(&card.id, window, cx);
             }
         }
     }

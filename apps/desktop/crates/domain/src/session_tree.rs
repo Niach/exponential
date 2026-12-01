@@ -1366,7 +1366,7 @@ pub fn card_surface(raw: Option<&Value>) -> Option<CardSurface> {
 /// A plan card's `questions` in the row form; a malformed question (no
 /// string id/prompt) or option (no string label) drops. An option's
 /// `picture` label resolves through the card's `pictures`.
-pub fn plan_questions(card: &Value) -> Vec<PlanQuestion> {
+fn plan_questions(card: &Value) -> Vec<PlanQuestion> {
     let Some(questions) = card.get("questions").and_then(Value::as_array) else {
         return Vec::new();
     };

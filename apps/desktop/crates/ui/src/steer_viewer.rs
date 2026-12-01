@@ -10266,7 +10266,7 @@ impl SteerSessionView {
         let front = crate::decision_card::open_front(&ask_ids, cx);
         for row in rows.iter_mut() {
             if let Some((ask, name)) = asks.iter().find(|(ask, _)| ask.id() == row.id) {
-                crate::decision_card::fold_row(row, ask, name.as_deref());
+                crate::decision_card::fold_row(row, ask, name.as_deref(), cx);
             }
         }
         let decision = front.as_deref().and_then(|front| asks.iter().find(|(ask, _)| ask.id() == front)).map(|(ask, name)| {

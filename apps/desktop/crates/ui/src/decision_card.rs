@@ -17,11 +17,10 @@ use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
 use domain::decision_card::{
-    card_pages, decision_counter, decision_counts_line, decision_footer, decision_steps, plan_title, question_pages,
-    review_rows, DecisionKind, DecisionPage, DecisionPrimary, DecisionSecondary, DecisionStepKind, DECISION_CARD,
+    decision_counter, decision_counts_line, decision_footer, decision_steps, plan_title, review_rows, DecisionKind, DecisionPage, DecisionPrimary, DecisionSecondary, DecisionStepKind, DECISION_CARD,
 };
 use domain::dock::{DockKind, DockRow, DockTint};
-use domain::session_tree::{PlanQuestion, SessionChatRow};
+use domain::session_tree::{PlanQuestion, QuestionOption, SessionChatRow};
 use gpui::{
     div, prelude::FluentBuilder as _, px, AnyElement, App, Entity, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
@@ -31,7 +30,7 @@ use gpui_component::{
     input::Textarea,
     h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::icons::registry;
 use crate::markdown::ImageCache;
@@ -104,22 +103,88 @@ pub(crate) fn is_band_ask(row: &SessionChatRow) -> bool {
     }
 }
 
-/// The card's kind and pages (#EXP-2294 planPages; a question card = ONE
-/// page holding its question).
-pub(crate) fn pages_of(row: &SessionChatRow) -> (DecisionKind, Vec<DecisionPage>) {
-    match row {
-        SessionChatRow::Plan { plan, questions, .. } => {
-            (DecisionKind::Plan, card_pages(&card::strip_pending_uploads(plan), questions))
-        }
-        SessionChatRow::Question { question, .. } => (DecisionKind::Question, question_pages(card::QUESTION_KEY, question)),
-        _ => (DecisionKind::Plan, Vec::new()),
+/// A card's model: its kind, its pages (#EXP-2294 `plan_pages`; a
+/// question card = ONE page) and the questions they ask, in the row form.
+pub(crate) struct DecisionModel {
+    pub kind: DecisionKind,
+    pub pages: Vec<DecisionPage>,
+    pub questions: Vec<PlanQuestion>,
+}
+
+/// The synced card (stored `pages` included), else the card rebuilt from
+/// the row (the legacy `{plan, questions}` / question).
+fn card_json(row: &SessionChatRow, cx: &App) -> Value {
+    let synced = sync::Store::try_global(cx)
+        .and_then(|store| store.collections().messages.read(cx).get(row.id()).and_then(|message| message.card.clone()))
+        .filter(Value::is_object);
+    if let Some(card) = synced {
+        return card;
     }
+    match row {
+        SessionChatRow::Plan { plan, questions, .. } => json!({
+            "kind": "plan",
+            "plan": plan,
+            "questions": questions.iter().map(|question| json!({
+                "id": question.id,
+                "prompt": question.prompt,
+                "multi": question.multi,
+                "custom": question.custom,
+                "options": question.options.iter().map(|option| json!({"label": option.label, "description": option.description})).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+        }),
+        SessionChatRow::Question { question, options, multi, custom, .. } => json!({
+            "kind": "question",
+            "question": question,
+            "options": options.iter().map(|option| option.label.clone()).collect::<Vec<_>>(),
+            "optionDescriptions": options.iter().map(|option| option.description.clone()).collect::<Vec<_>>(),
+            "multi": multi,
+            "custom": custom,
+        }),
+        _ => json!({}),
+    }
+}
+
+pub(crate) fn model_of(row: &SessionChatRow, cx: &App) -> DecisionModel {
+    let card = card_json(row, cx);
+    let raw = domain::plan_card::plan_pages(&card);
+    let pages = domain::decision_card::titled_pages(raw.iter().map(DecisionPage::from).collect());
+    let (kind, questions) = match row {
+        // Stored pages carry their own questions; a legacy card's are the row's.
+        SessionChatRow::Plan { questions, .. } if card.get("pages").and_then(Value::as_array).is_none_or(Vec::is_empty) => {
+            (DecisionKind::Plan, questions.clone())
+        }
+        SessionChatRow::Plan { .. } => {
+            let pictures = card.get("pictures");
+            let questions = raw
+                .iter()
+                .filter_map(|page| page.question.as_ref())
+                .map(|question| PlanQuestion {
+                    id: question.id.clone(),
+                    prompt: question.prompt.clone(),
+                    multi: question.multi,
+                    custom: question.custom,
+                    options: question
+                        .options
+                        .iter()
+                        .map(|option| QuestionOption {
+                            label: option.label.clone(),
+                            description: option.description.clone(),
+                            attachment_id: domain::plan_card::picture_for(pictures, option.picture.as_deref()),
+                        })
+                        .collect(),
+                })
+                .collect();
+            (DecisionKind::Plan, questions)
+        }
+        _ => (DecisionKind::Question, Vec::new()),
+    };
+    DecisionModel { kind, pages, questions }
 }
 
 /// The card's title: `planTitle` for a plan, the question's first line.
 pub(crate) fn card_title(row: &SessionChatRow, pages: &[DecisionPage]) -> String {
     match row {
-        SessionChatRow::Plan { plan, .. } => plan_title(pages, plan),
+        SessionChatRow::Plan { plan, .. } => domain::decision_card::plan_h1(plan).unwrap_or_else(|| plan_title(pages, plan)),
         SessionChatRow::Question { question, .. } => domain::ask_dock::ask_dock_title(question),
         _ => String::new(),
     }
@@ -143,11 +208,11 @@ fn caption_line(kind: DecisionKind, session_name: Option<&str>) -> String {
 /// THE FOLDED decision card (dock.json #EXP-2293): `dock_rows`' ask row
 /// repainted: no tint, the `Needs you · Plan` label, the plan's title, the
 /// counts line as its meta.
-pub(crate) fn fold_row(dock: &mut DockRow, row: &SessionChatRow, session_name: Option<&str>) {
+pub(crate) fn fold_row(dock: &mut DockRow, row: &SessionChatRow, session_name: Option<&str>, cx: &App) {
     if !matches!(dock.kind, DockKind::Plan | DockKind::Question) {
         return;
     }
-    let (kind, pages) = pages_of(row);
+    let DecisionModel { kind, pages, .. } = model_of(row, cx);
     dock.tint = DockTint::Muted;
     dock.label = caption_line(kind, session_name);
     dock.caption = None;
@@ -438,6 +503,8 @@ fn ghost_small(id: String, label: &str) -> Button {
 /// What a footer decides with.
 pub(crate) struct FooterFacts<'a> {
     pub row: &'a SessionChatRow,
+    /// The questions the pages ask (the model's).
+    pub questions: &'a [PlanQuestion],
     pub kind: DecisionKind,
     pub step: usize,
     pub steps: usize,
@@ -485,10 +552,10 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
         }
         _ if !facts.interactive => {}
         DecisionPrimary::Approve => {
-            let SessionChatRow::Plan { questions, surface, session_id, .. } = row else {
+            let SessionChatRow::Plan { surface, session_id, .. } = row else {
                 return div().into_any_element();
             };
-            let questions: Rc<Vec<PlanQuestion>> = Rc::new(questions.clone());
+            let questions: Rc<Vec<PlanQuestion>> = Rc::new(facts.questions.to_vec());
             let surface = surface.clone();
             let on_tab = facts.on_tab.then(|| session_id.clone());
             let decide = {
@@ -509,9 +576,8 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
                     },
                 ));
             }
-            let SessionChatRow::Plan { questions, .. } = row else { unreachable!() };
-            let answers = card::plan_answers(&message_id, questions, cx);
-            let blocked = card::approve_issue(questions, &answers);
+            let answers = card::plan_answers(&message_id, facts.questions, cx);
+            let blocked = card::approve_issue(facts.questions, &answers);
             let approve = decide.clone();
             let mut main = Button::new(SharedString::from(format!("{}-{message_id}", ids.approve)))
                 .primary()
@@ -607,9 +673,9 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
 
 /// Builds what the card's form needs (the free-text fields, the notes, the
 /// surface view).
-pub(crate) fn prepare(row: &SessionChatRow, window: &Window, cx: &mut App) {
+pub(crate) fn prepare(row: &SessionChatRow, questions: &[PlanQuestion], window: &Window, cx: &mut App) {
     match row {
-        SessionChatRow::Plan { id, questions, surface, decision: None, .. } => card::ensure(
+        SessionChatRow::Plan { id, surface, decision: None, .. } => card::ensure(
             id,
             card::Needs {
                 custom: questions.iter().filter(|q| q.custom).map(|q| (q.id.clone(), !q.multi)).collect(),
@@ -634,17 +700,16 @@ pub(crate) fn prepare(row: &SessionChatRow, window: &Window, cx: &mut App) {
 }
 
 /// One page's question, off the row (the page names it by id).
-pub(crate) fn page_question<'a>(row: &'a SessionChatRow, page: &DecisionPage) -> Option<&'a PlanQuestion> {
-    let SessionChatRow::Plan { questions, .. } = row else { return None };
+pub(crate) fn page_question<'a>(questions: &'a [PlanQuestion], page: &DecisionPage) -> Option<&'a PlanQuestion> {
     let id = &page.question.as_ref()?.id;
     questions.iter().find(|question| question.id == *id)
 }
 
 /// The draft's answers of a plan (the decided card's own once decided).
-pub(crate) fn plan_answers(row: &SessionChatRow, cx: &App) -> BTreeMap<String, Vec<String>> {
+pub(crate) fn plan_answers(row: &SessionChatRow, questions: &[PlanQuestion], cx: &App) -> BTreeMap<String, Vec<String>> {
     match row {
         SessionChatRow::Plan { decision: Some(_), answers, .. } => answers.clone().unwrap_or_default(),
-        SessionChatRow::Plan { id, questions, .. } => card::plan_answers(id, questions, cx),
+        SessionChatRow::Plan { id, .. } => card::plan_answers(id, questions, cx),
         _ => BTreeMap::new(),
     }
 }
@@ -682,11 +747,11 @@ pub(crate) fn decision_card(
     let layout = &DECISION_CARD.layout;
     let copy = &DECISION_CARD.copy;
     let ids = &DECISION_CARD.test_ids;
-    let (kind, pages) = pages_of(row);
+    let DecisionModel { kind, pages, questions } = model_of(row, cx);
     let steps = decision_steps(kind, &pages);
     let step = card::current_step(&message_id, cx).min(steps.len().saturating_sub(1));
     let interactive = answer && !crate::session_chat::answering(&message_id, cx);
-    prepare(row, window, cx);
+    prepare(row, &questions, window, cx);
     let title = card_title(row, &pages);
     let theme = cx.theme();
     let (foreground, muted, border) = (theme.foreground, theme.muted_foreground, theme.border);
@@ -753,7 +818,7 @@ pub(crate) fn decision_card(
     let mut body = v_flex().w_full().min_w_0().gap(px(layout.gap));
     match current.map(|step| step.kind) {
         Some(DecisionStepKind::Review) => {
-            let answers = plan_answers(row, cx);
+            let answers = plan_answers(row, &questions, cx);
             body = body.child(review_block(&message_id, &pages, &answers, interactive, window, cx));
         }
         Some(DecisionStepKind::Page) => {
@@ -768,7 +833,7 @@ pub(crate) fn decision_card(
                     if let Some(page_text) = page.text.as_deref() {
                         let view = crate::session_chat::message_markdown(
                             SharedString::from(format!("decision-{message_id}-{step}")),
-                            page_text,
+                            &card::strip_pending_uploads(page_text),
                             text,
                             images,
                         );
@@ -779,7 +844,7 @@ pub(crate) fn decision_card(
                             body = body.child(card::surface_block(&message_id, surface, cx));
                         }
                     }
-                    if let Some(question) = page_question(row, page) {
+                    if let Some(question) = page_question(&questions, page) {
                         body = body.child(question_block(
                             &message_id,
                             &question.id,
@@ -798,6 +863,15 @@ pub(crate) fn decision_card(
                 SessionChatRow::Question { question, options, multi, custom, surface, .. } => {
                     // The title is the question's first line; the rest reads
                     // under it.
+                    if let Some(page_text) = page.text.as_deref() {
+                        let view = crate::session_chat::message_markdown(
+                            SharedString::from(format!("decision-{message_id}-text")),
+                            &card::strip_pending_uploads(page_text),
+                            text,
+                            images,
+                        );
+                        body = body.child(crate::steer_viewer::ask_body_text(cx).text_color(muted).child(view));
+                    }
                     if question.trim() != title.trim() {
                         let view = crate::session_chat::message_markdown(
                             SharedString::from(format!("decision-{message_id}-question")),
@@ -826,7 +900,7 @@ pub(crate) fn decision_card(
         .overflow_y_scroll()
         .child(body);
 
-    let footer = footer(FooterFacts { row, kind, step, steps: steps.len(), interactive, on_tab: false }, cx);
+    let footer = footer(FooterFacts { row, questions: &questions, kind, step, steps: steps.len(), interactive, on_tab: false }, cx);
     let fill = crate::dock::card_fill();
     v_flex()
         .id(SharedString::from(format!("{}-{message_id}", ids.card)))
@@ -864,8 +938,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_waiting_plan_is_the_bands_and_folds_quiet() {
+    #[gpui::test]
+    fn a_waiting_plan_is_the_bands_and_folds_quiet(cx: &mut gpui::TestAppContext) {
         assert!(is_band_ask(&plan("p", None)));
         assert!(!is_band_ask(&plan("p", Some("approved"))));
         let mut dock = domain::dock::dock_rows(&[domain::dock::DockSource::Plan {
@@ -876,11 +950,11 @@ mod tests {
             created_at: 0,
         }])
         .remove(0);
-        fold_row(&mut dock, &plan("p", None), Some("Child"));
+        cx.update(|cx| fold_row(&mut dock, &plan("p", None), Some("Child"), cx));
         assert_eq!(dock.tint, DockTint::Muted);
         assert_eq!(dock.label, "Needs you · Plan · Child");
         assert_eq!(dock.title, "Reduce cold start");
-        assert_eq!(dock.meta.as_deref(), Some("3 pages · 1 question"));
+        assert_eq!(dock.meta.as_deref(), Some("3 pages · 1 question"), "two sections, the question (the h1 names the card)");
     }
 
     #[gpui::test]

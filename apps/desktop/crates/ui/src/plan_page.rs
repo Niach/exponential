@@ -19,7 +19,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use domain::decision_card::{decision_counts_line, decision_steps, plan_title, DecisionStep, DecisionStepKind, DECISION_CARD};
+use domain::decision_card::{decision_counts_line, decision_steps, DecisionStep, DecisionStepKind, DECISION_CARD};
 use domain::plan_page::{plan_blocks, PlanBlock, PLAN_PAGE};
 use domain::rows::MessageRow;
 use domain::session_tree::SessionChatRow;
@@ -299,10 +299,12 @@ pub(crate) struct PlanPageProps<'a> {
     pub answer: bool,
 }
 
-/// The collapsed Stepper's line (genUI Stepper `collapse`): `Step n of m · label`.
+/// The collapsed Stepper's line: THE genUI string `stepCompact`
+/// (`Step {step} of {total} · {label}`).
 fn collapsed_step(step: usize, steps: &[DecisionStep]) -> String {
     let label = steps.get(step).map(|step| step.label.as_str()).unwrap_or_default();
-    format!("Step {} of {} · {label}", step + 1, steps.len())
+    let template = eui_core::strings::DEFAULT_STRINGS.get("stepCompact").map(String::as_str).unwrap_or("Step {step} of {total} · {label}");
+    template.replace("{step}", &(step + 1).to_string()).replace("{total}", &steps.len().to_string()).replace("{label}", label)
 }
 
 /// The full Stepper fits the column at this many steps at most (`collapse:
@@ -397,7 +399,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
     let layout = &PLAN_PAGE.layout;
     let ids = &PLAN_PAGE.test_ids;
     let copy = &PLAN_PAGE.copy;
-    let (kind, pages) = crate::decision_card::pages_of(row);
+    let crate::decision_card::DecisionModel { kind, pages, questions } = crate::decision_card::model_of(row, cx);
     let steps = decision_steps(kind, &pages);
     let step = crate::plan_card::current_step(message_id, cx).min(steps.len().saturating_sub(1));
     let decided = facts.decision.is_some();
@@ -405,7 +407,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
     if decided {
         crate::plan_card::ensure_closed_surface(message_id, facts.surface, facts.surface_data, window, cx);
     } else {
-        crate::decision_card::prepare(row, window, cx);
+        crate::decision_card::prepare(row, &questions, window, cx);
     }
     let theme = cx.theme();
     let (foreground, muted, border) = (theme.foreground, theme.muted_foreground, theme.border);
@@ -501,7 +503,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                 .line_height(relative(1.25))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(foreground)
-                .child(SharedString::from(plan_title(&pages, plan))),
+                .child(SharedString::from(crate::decision_card::card_title(row, &pages))),
         )
         .child(line);
 
@@ -509,7 +511,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
     let mut content = v_flex().w_full().min_w_0().gap(px(layout.block_gap));
     match steps.get(step).map(|step| step.kind) {
         Some(DecisionStepKind::Review) => {
-            let answers = crate::decision_card::plan_answers(row, cx);
+            let answers = crate::decision_card::plan_answers(row, &questions, cx);
             content = content.child(crate::decision_card::review_block(message_id, &pages, &answers, interactive, window, cx));
             if let Some(decision) = facts.decision {
                 content = content.child(crate::plan_card::closed_decision(&facts, decision, cx));
@@ -538,7 +540,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                     content = content.child(crate::plan_card::surface_block(message_id, surface, cx));
                 }
             }
-            if let Some(question) = crate::decision_card::page_question(row, page) {
+            if let Some(question) = crate::decision_card::page_question(&questions, page) {
                 let closed = decided.then(|| facts.answers.and_then(|answers| answers.get(&question.id).cloned()).unwrap_or_default());
                 content = content.child(crate::decision_card::question_block(
                     message_id,
@@ -558,7 +560,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         None => {}
     }
     let footer = crate::decision_card::footer(
-        crate::decision_card::FooterFacts { row, kind, step, steps: steps.len(), interactive, on_tab: true },
+        crate::decision_card::FooterFacts { row, questions: &questions, kind, step, steps: steps.len(), interactive, on_tab: true },
         cx,
     );
 
