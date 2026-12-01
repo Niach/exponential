@@ -1,5 +1,6 @@
 package com.exponential.app.ui.scope
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
@@ -11,12 +12,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -33,13 +37,17 @@ import com.exponential.app.ui.components.picker.PickerItem
 import com.exponential.app.ui.components.picker.PickerItemBody
 import com.exponential.app.ui.components.picker.PickerMode
 import com.exponential.app.ui.icons.ExpIcons
+import com.exponential.app.ui.theme.DesignTokens
+import com.exponential.app.ui.theme.Motion
 import com.exponential.app.ui.theme.TextEmphasis
+import kotlinx.coroutines.delay
 
 // #EXP-2249 (scope-picker.json): THE ScopePicker, one pill + one sheet for
 // every place a team, or a team › board, is chosen. The model is the pure
 // `domain/ScopePicker`; the sheet is THE Picker.
 
-/** The pill: the value, always; opens the sheet. */
+/** The pill: the value, always; opens the sheet. [flash] counts the cues that
+ *  moved the value: each paints it in the accent for a moment. */
 @Composable
 fun ScopePill(
     label: String,
@@ -47,7 +55,21 @@ fun ScopePill(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
+    flash: Int = 0,
 ) {
+    var flashing by remember { mutableStateOf(false) }
+    var flashed by remember { mutableIntStateOf(flash) }
+    LaunchedEffect(flash) {
+        if (flash == flashed) return@LaunchedEffect
+        flashed = flash
+        flashing = true
+        try {
+            delay(ScopePicker.FLASH_MS)
+        } finally {
+            flashing = false
+        }
+    }
+    val accent by animateFloatAsState(if (flashing) 1f else 0f, Motion.slow(), label = "scope-flash")
     GlassPill(
         label,
         size = PillSize.Sm,
@@ -60,10 +82,11 @@ fun ScopePill(
                 ExpIcons.uiChevronDown,
                 contentDescription = null,
                 modifier = Modifier.size(12.dp),
-                tint = Color.White.copy(alpha = TextEmphasis.Tertiary),
+                tint = lerp(Color.White.copy(alpha = TextEmphasis.Tertiary), DesignTokens.Palette.PrimaryForeground, accent),
             )
         },
         shrinkLabel = true,
+        flash = accent,
         modifier = modifier.testTag(ScopePicker.TEST_ID_PILL),
     )
 }

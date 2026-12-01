@@ -255,12 +255,13 @@ fun AgentScreen(
     // #EXP-2109: a plain chat carries THE same pick, at least one team.
     val plainTeams by viewModel.plainTeamIds.collectAsStateWithLifecycle()
     val scopeDefault by viewModel.scopeDefault.collectAsStateWithLifecycle()
+    val scopeFlash by viewModel.scopeFlash.collectAsStateWithLifecycle()
     val chatRecents by viewModel.chatRecents.collectAsStateWithLifecycle()
     val teamsPick = when {
         toMyAssistant -> TeamsPickBinding(pickTeamRows, teamsPicked, viewModel::setTeamsPick)
         recipientId == null -> TeamsPickBinding(
             pickTeamRows, plainTeams, viewModel::setPlainTeams, TeamsPick.Owner.Home,
-            recents = chatRecents, resolved = scopeDefault,
+            recents = chatRecents, resolved = scopeDefault, flash = scopeFlash,
         )
         else -> null
     }

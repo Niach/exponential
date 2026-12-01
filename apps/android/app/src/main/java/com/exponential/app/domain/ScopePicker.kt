@@ -19,6 +19,9 @@ object ScopePicker {
     const val STORAGE_KEY = "scope-recent:v1:{account}:{surface}"
     const val LEGACY_KEY = "last_board_id_{account}"
 
+    /** How long the pill flashes when a cue moved it (fixture `flash`). */
+    const val FLASH_MS = 2400L
+
     const val TEST_ID_PILL = "scope-pill"
     fun optionTestId(id: String): String = "scope-option-$id"
     fun sectionTestId(id: String): String = "scope-section-$id"
@@ -261,6 +264,38 @@ object ScopePicker {
             return COPY_PAIR.replace("{team}", ix.teamById.getValue(board.teamId).name).replace("{board}", board.name)
         }
         return value.teamId?.let { ix.teamById[it] }?.name ?: COPY_CHOOSE_TEAM
+    }
+
+    // ── Live cues (#EXP-2273 / #EXP-2275) ───────────────────────────────────
+
+    private val ISSUE_REF =
+        Regex("(?:(?<![A-Za-z0-9_#])#|/issues/)([A-Za-z][A-Za-z0-9]*-[0-9]+)(?![A-Za-z0-9_-])")
+    private val GITHUB_URL =
+        Regex("https?://(?:www\\.)?github\\.com/[^\\s<>()\\[\\]\"'`]*", RegexOption.IGNORE_CASE)
+
+    /** What a text says about where it goes: its issue refs and links, its first GitHub link. */
+    fun textCues(text: String): Cues = Cues(
+        issueRefs = ISSUE_REF.findAll(text).map { it.groupValues[1] }.distinctBy { it.uppercase() }.toList(),
+        url = GITHUB_URL.find(text)?.value?.trimEnd('.', ',', ';', ':', '!', '?'),
+    )
+
+    /** A new chat's `cues.repositoryId`: the repository [picked] by hand, else
+     *  the one every worktree of the device picked by hand belongs to. */
+    fun repositoryCue(picked: String?, deviceRepositories: List<String>, repositories: List<Repository>): String? {
+        if (!picked.isNullOrEmpty()) return picked
+        val name = deviceRepositories.map { it.lowercase() }.distinct().singleOrNull() ?: return null
+        return repositories.firstOrNull { it.fullName.lowercase() == name }?.id
+    }
+
+    data class Follow(val scope: Default, val flash: Boolean)
+
+    /** What the pill shows after a [fresh] resolve; [picked] = a hand pick, a
+     *  picked subject or a send in flight. */
+    fun follow(opened: Default, held: Default, fresh: Default, picked: Boolean): Follow = when {
+        picked -> Follow(held, false)
+        fresh.reason?.startsWith("cue:") == true ->
+            Follow(fresh, fresh.teamId != held.teamId || fresh.boardId != held.boardId)
+        else -> Follow(if (opened.teamId == null) held else opened, false)
     }
 
     /** A successful create's destination leads the surface's recents. */

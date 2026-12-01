@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -94,7 +95,8 @@ internal fun MoveIssueDialog(
                         MoveRow(row.label, row.value, Modifier.testTag("issue-move-row-${row.id}"))
                     }
                 } else if (refusal == null) {
-                    SkeletonRows(rows = 4, rowHeight = 22.dp, dot = false)
+                    // The rows' own inset cancelled: the bars start at the labels' edge.
+                    SkeletonRows(Modifier.offset(x = (-12).dp), rows = 4, rowHeight = 22.dp, dot = false)
                 }
             }
             if (refusal != null) {
