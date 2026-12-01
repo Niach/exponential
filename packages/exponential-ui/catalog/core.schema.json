@@ -4201,6 +4201,11 @@
           "description": "Page dots.",
           "default": true
         },
+        "arrows": {
+          "type": "boolean",
+          "description": "Prev/next buttons; false when the host pages itself.",
+          "default": true
+        },
         "counter": {
           "type": "boolean",
           "description": "`i / n`.",

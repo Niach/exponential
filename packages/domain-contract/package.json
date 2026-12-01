@@ -83,6 +83,7 @@
     "./stack": "./src/stack.ts",
     "./plan-card": "./src/plan-card.ts",
     "./plan-page": "./src/plan-page.ts",
+    "./decision-card": "./src/decision-card.ts",
     "./apps": "./src/apps.ts",
     "./app-records": "./src/app-records.ts",
     "./settings-mcp": "./src/settings-mcp.ts",

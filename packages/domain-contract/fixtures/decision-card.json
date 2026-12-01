@@ -1,0 +1,550 @@
+{
+  "$comment": "#EXP-2293 (Danny approved the #EXP-2283 draft 2026-12-01: 'clean, quiet, Linear-like, no yellow border'; the picked radio = a SOLID filled dot) ×4 (+ eDE rows): THE DECISION CARD. WHERE: a session's (and a chat's: THE TREE's, ask-dock `chatPendingAsks`, root and every session under it) waiting plan or question is pinned in THE Dock band (dock.json) directly ABOVE THE composer, OPEN (unfolded) by default: web packages/ui decision-card.tsx (+ session-chat-view `ChatDock`), desktop crates/ui decision_card.rs (+ dock.rs), iOS ExpUI DecisionCard.swift (+ Dock.swift), Android ui/components/DecisionCard.kt (+ Dock.kt); model = THIS file's pure functions (TS reference src/decision-card.ts; mirrors desktop `domain::decision_card`, iOS ExpCore `DecisionCard.swift`, Android `domain/DecisionCard.kt` replay every `*Cases` comparing the WHOLE expected value). While a card waits it is the band's: it LEAVES the transcript (the Conversation draws no inline plan row or question card for it, `chatDockedIds` holds it); answered, dismissed or superseded it is gone from the band and its CLOSED card/row returns to the transcript at its place (plan-card.json, plan-page.json rows unchanged). Several waiting asks: the band's FRONT ask (dock.json order: the asks last, oldest first, so the newest is in front) is THE decision card; the others stay folded DockCards piled above it (the pile rules of dock.json); pressing a folded ask makes it the front card, unfolded. FOLD: the header's fold glyph (`icons.fold`, ghost icon-xs) folds the card to THE one-row DockCard (dock.json: icon, `label` = `copy.needsYou` + ` · ` + `copy.plan`|`copy.question` in the muted caption tone with the status dot, title = the plan's title (`planTitle`) or the question, meta = `decisionCountsLine`); pressing the folded row unfolds it (it no longer opens a sheet). Fold state = host view state per card id, never synced; a newly arriving ask arrives unfolded. THE LOOK (no tint anywhere, no coloured border; `layout`): the card surface (`$color.card`), a `$border.hairline` `$color.border` stroke, `layout.radius`, `layout.padding` inside, `layout.gap` between its blocks. HEADER: row 1 = the status dot (`layout.statusDot` px circle, `$color.warning`, the ONLY colour) + the muted caption `copy.needsYou · copy.plan` (`copy.question` for a question; a child session's ask appends ` · <session name>`), trailing: the counter `decisionCounter(step, steps)` (muted caption, tabular; null = none), for a plan the open-full glyph (`icons.openFull`, ghost icon-xs: THE plan page, plan-page.json) and the fold glyph; row 2 = the title, body size semibold, one line truncated (`planTitle(pages, plan)` for a plan, the question's prompt for a question). BODY (the current step; scrolls inside the card past `layout.maxBodyFraction` of the window height, header and footer pinned): a PAGE = its `title` (body size semibold; omitted when it IS the card's title), its `text` (markdown, body size, `$color.mutedForeground`, pictures as plan-page.json's mosaic), then its `question`: the prompt (caption size semibold), the plan-card.json option rows RESTYLED quiet: each row `layout.optionRowRadius`, `layout.optionRowPadding` (vertical, horizontal), a leading control: single = THE radio (`layout.radio` px circle, `$border.thick` ring in `$color.mutedForeground`; picked = the ring in `$color.foreground` around a SOLID filled `layout.radioDot` px `$color.foreground` dot), multi = THE checkbox (`ui-selected`/`ui-unselected`); the picked row fills `$color.muted` (never an accent ring); a described option's description muted under its label; pictured options keep plan-card.json's tiles; `custom` = the single-line free-text row (plan-card `copy.custom` placeholder). The REVIEW step (plans only, always the last): `copy.review` (semibold), the `reviewRows` as THE Row (compact): leading `ui-check` when answered (else `ui-minus` muted), title = the prompt, subtitle = the answer or `copy.notAnswered` (muted), a press jumps to that question's page; then `copy.notes` = THE Textarea (2 rows, placeholder `copy.notesPlaceholder`) = the decision's feedback. FOOTER (`decisionFooter`): leading Back (ghost sm, `copy.back`; absent on the first step) and the secondary (ghost sm: `copy.requestChanges` on Review = decision `rejected` with the notes as feedback, never needs answers; `copy.dismiss` on a question card = waiting-cards.json DISMISS); centred THE page dots (`steps` > 1: `layout.pageDot` px circles `layout.pageDotGap` apart in `$color.border`, the current one a `layout.pageDotCurrent` x `layout.pageDot` capsule in `$color.foreground`; a press jumps to that step); trailing the primary (small primary Button): `copy.next` (a page), `copy.approve` (Review: decision `approved`, `fresh` false, the notes as feedback; its trailing chevron menu holds `copy.approveFresh` = `fresh` true; DISABLED while plan-card.json `approveDisabled` is true, plan-card `copy.answerIssues.missing` as its tooltip), `copy.answer` (a question card: disabled until an answer). Phones swipe between steps (Carousel semantics: genUI Carousel, `arrows: false`, the dots are the card's). Keyboard (wide): ArrowLeft/ArrowRight outside a field move a step. The step is host view state per card id; the ANSWERS in progress (picks, custom text, notes) are a per-card DRAFT shared by THIS client's band card and plan page, never synced; the decision goes through THE answer path unchanged (`sessions.answer`). STEPS = `decisionSteps(kind, pages)` over `pages` = planPages(card) (#EXP-2294, plan-card.ts; a question card = ONE page holding its question): one `page` step per page (`label` = `pageLabel`), then for a plan the `review` step. `decisionCountsLine(pages)` = THE `N pages · M questions` line (Dock meta, Needs you / inbox / eDE row meta, plan-page header) from `copy.counts`: pages ≤ 1 = the questions part alone (empty string when none); 0 questions = the pages part alone. The header waiting chips are GONE ×4 (waiting-cards.json, #EXP-2293): the band IS where waiting cards are seen. THE PLAN PAGE (plan-page.json) uses the same steps: outline (wide) · the page · Review.",
+  "copy": {
+    "needsYou": "Needs you",
+    "plan": "Plan",
+    "question": "Question",
+    "separator": " · ",
+    "counter": "{n} / {m}",
+    "pageN": "Page {n}",
+    "review": "Review",
+    "notAnswered": "Not answered",
+    "notes": "Notes for the agent",
+    "notesPlaceholder": "Optional",
+    "back": "Back",
+    "next": "Next",
+    "approve": "Approve",
+    "approveFresh": "Approve with a fresh context",
+    "requestChanges": "Request changes",
+    "answer": "Send answer",
+    "dismiss": "Dismiss",
+    "fold": "Fold",
+    "openFull": "Open full plan",
+    "counts": {
+      "pages": [
+        "page",
+        "pages"
+      ],
+      "questions": [
+        "question",
+        "questions"
+      ]
+    }
+  },
+  "icons": {
+    "fold": "ui-chevron-down",
+    "openFull": "ui-fullscreen",
+    "answered": "ui-check",
+    "unanswered": "ui-minus",
+    "approveMenu": "ui-chevron-down"
+  },
+  "layout": {
+    "radius": 12,
+    "padding": 14,
+    "gap": 12,
+    "statusDot": 6,
+    "headerGap": 6,
+    "optionRowRadius": 8,
+    "optionRowPadding": [
+      6,
+      10
+    ],
+    "optionGap": 2,
+    "radio": 16,
+    "radioDot": 8,
+    "pageDot": 5,
+    "pageDotCurrent": 14,
+    "pageDotGap": 4,
+    "maxBodyFraction": 0.5
+  },
+  "testIds": {
+    "card": "decision-card",
+    "step": "decision-card-step",
+    "counter": "decision-card-counter",
+    "dots": "decision-card-dots",
+    "fold": "decision-card-fold",
+    "openFull": "decision-card-open-full",
+    "back": "decision-card-back",
+    "next": "decision-card-next",
+    "approve": "decision-card-approve",
+    "requestChanges": "decision-card-request-changes",
+    "answer": "decision-card-answer",
+    "dismiss": "decision-card-dismiss",
+    "notes": "decision-card-notes",
+    "reviewRow": "decision-card-review-row",
+    "option": "decision-card-option"
+  },
+  "stepsCases": [
+    {
+      "name": "a plan: one step per page, then Review",
+      "kind": "plan",
+      "pages": [
+        {
+          "title": "Where we are",
+          "text": "Cold start is 740 ms.",
+          "question": null
+        },
+        {
+          "title": "The markdown editor",
+          "text": "It loads eagerly.",
+          "question": {
+            "id": "q1",
+            "prompt": "Lazy-load it in this PR?"
+          }
+        },
+        {
+          "title": null,
+          "text": null,
+          "question": {
+            "id": "q2",
+            "prompt": "Which devices before merge?"
+          }
+        }
+      ],
+      "expected": [
+        {
+          "kind": "page",
+          "index": 0,
+          "label": "Where we are",
+          "questionId": null
+        },
+        {
+          "kind": "page",
+          "index": 1,
+          "label": "The markdown editor",
+          "questionId": "q1"
+        },
+        {
+          "kind": "page",
+          "index": 2,
+          "label": "Which devices before merge?",
+          "questionId": "q2"
+        },
+        {
+          "kind": "review",
+          "index": 3,
+          "label": "Review",
+          "questionId": null
+        }
+      ]
+    },
+    {
+      "name": "a page with neither title nor question: Page n",
+      "kind": "plan",
+      "pages": [
+        {
+          "title": null,
+          "text": "Just prose.",
+          "question": null
+        }
+      ],
+      "expected": [
+        {
+          "kind": "page",
+          "index": 0,
+          "label": "Page 1",
+          "questionId": null
+        },
+        {
+          "kind": "review",
+          "index": 1,
+          "label": "Review",
+          "questionId": null
+        }
+      ]
+    },
+    {
+      "name": "a blank title falls back to the prompt",
+      "kind": "plan",
+      "pages": [
+        {
+          "title": "   ",
+          "text": null,
+          "question": {
+            "id": "q",
+            "prompt": "Ship it?"
+          }
+        }
+      ],
+      "expected": [
+        {
+          "kind": "page",
+          "index": 0,
+          "label": "Ship it?",
+          "questionId": "q"
+        },
+        {
+          "kind": "review",
+          "index": 1,
+          "label": "Review",
+          "questionId": null
+        }
+      ]
+    },
+    {
+      "name": "a question card: one page, no Review",
+      "kind": "question",
+      "pages": [
+        {
+          "title": null,
+          "text": "Cold start is at 740 ms.",
+          "question": {
+            "id": "question",
+            "prompt": "Open the PR now?"
+          }
+        }
+      ],
+      "expected": [
+        {
+          "kind": "page",
+          "index": 0,
+          "label": "Open the PR now?",
+          "questionId": "question"
+        }
+      ]
+    },
+    {
+      "name": "a plan without pages: Review alone",
+      "kind": "plan",
+      "pages": [],
+      "expected": [
+        {
+          "kind": "review",
+          "index": 0,
+          "label": "Review",
+          "questionId": null
+        }
+      ]
+    }
+  ],
+  "countsCases": [
+    {
+      "name": "pages and questions",
+      "pages": [
+        {
+          "title": "a",
+          "text": null,
+          "question": null
+        },
+        {
+          "title": "b",
+          "text": null,
+          "question": {
+            "id": "q1",
+            "prompt": "?"
+          }
+        },
+        {
+          "title": null,
+          "text": null,
+          "question": {
+            "id": "q2",
+            "prompt": "?"
+          }
+        },
+        {
+          "title": "d",
+          "text": null,
+          "question": null
+        }
+      ],
+      "expected": "4 pages · 2 questions"
+    },
+    {
+      "name": "one question",
+      "pages": [
+        {
+          "title": "a",
+          "text": null,
+          "question": null
+        },
+        {
+          "title": "b",
+          "text": null,
+          "question": {
+            "id": "q1",
+            "prompt": "?"
+          }
+        }
+      ],
+      "expected": "2 pages · 1 question"
+    },
+    {
+      "name": "no questions",
+      "pages": [
+        {
+          "title": "a",
+          "text": null,
+          "question": null
+        },
+        {
+          "title": "b",
+          "text": null,
+          "question": null
+        },
+        {
+          "title": "c",
+          "text": null,
+          "question": null
+        }
+      ],
+      "expected": "3 pages"
+    },
+    {
+      "name": "one page with a question: the questions part alone",
+      "pages": [
+        {
+          "title": null,
+          "text": "x",
+          "question": {
+            "id": "q",
+            "prompt": "?"
+          }
+        }
+      ],
+      "expected": "1 question"
+    },
+    {
+      "name": "one page, no question: nothing",
+      "pages": [
+        {
+          "title": "a",
+          "text": "x",
+          "question": null
+        }
+      ],
+      "expected": ""
+    },
+    {
+      "name": "no pages",
+      "pages": [],
+      "expected": ""
+    }
+  ],
+  "counterCases": [
+    {
+      "step": 1,
+      "steps": 4,
+      "expected": "2 / 4"
+    },
+    {
+      "step": 0,
+      "steps": 1,
+      "expected": null
+    },
+    {
+      "step": 7,
+      "steps": 3,
+      "expected": "3 / 3"
+    },
+    {
+      "step": -1,
+      "steps": 3,
+      "expected": "1 / 3"
+    }
+  ],
+  "footerCases": [
+    {
+      "name": "a plan's first page",
+      "kind": "plan",
+      "step": 0,
+      "steps": 4,
+      "expected": {
+        "back": false,
+        "secondary": null,
+        "primary": "next"
+      }
+    },
+    {
+      "name": "a plan's middle page",
+      "kind": "plan",
+      "step": 2,
+      "steps": 4,
+      "expected": {
+        "back": true,
+        "secondary": null,
+        "primary": "next"
+      }
+    },
+    {
+      "name": "a plan's Review",
+      "kind": "plan",
+      "step": 3,
+      "steps": 4,
+      "expected": {
+        "back": true,
+        "secondary": "requestChanges",
+        "primary": "approve"
+      }
+    },
+    {
+      "name": "a plan of Review alone",
+      "kind": "plan",
+      "step": 0,
+      "steps": 1,
+      "expected": {
+        "back": false,
+        "secondary": "requestChanges",
+        "primary": "approve"
+      }
+    },
+    {
+      "name": "a question card",
+      "kind": "question",
+      "step": 0,
+      "steps": 1,
+      "expected": {
+        "back": false,
+        "secondary": "dismiss",
+        "primary": "answer"
+      }
+    },
+    {
+      "name": "past the end clamps to the last step",
+      "kind": "plan",
+      "step": 9,
+      "steps": 2,
+      "expected": {
+        "back": true,
+        "secondary": "requestChanges",
+        "primary": "approve"
+      }
+    }
+  ],
+  "reviewCases": [
+    {
+      "name": "answered, custom and unanswered in page order",
+      "pages": [
+        {
+          "title": "Intro",
+          "text": null,
+          "question": null
+        },
+        {
+          "title": "Editor",
+          "text": null,
+          "question": {
+            "id": "q1",
+            "prompt": "Lazy-load it?"
+          }
+        },
+        {
+          "title": null,
+          "text": null,
+          "question": {
+            "id": "q2",
+            "prompt": "Devices?"
+          }
+        },
+        {
+          "title": null,
+          "text": null,
+          "question": {
+            "id": "q3",
+            "prompt": "Anything else?"
+          }
+        }
+      ],
+      "answers": {
+        "q2": [
+          "Pixel 6a",
+          "Galaxy A54"
+        ],
+        "q1": [
+          "Yes, in this PR"
+        ],
+        "q3": []
+      },
+      "expected": [
+        {
+          "questionId": "q1",
+          "step": 1,
+          "prompt": "Lazy-load it?",
+          "answer": "Yes, in this PR"
+        },
+        {
+          "questionId": "q2",
+          "step": 2,
+          "prompt": "Devices?",
+          "answer": "Pixel 6a, Galaxy A54"
+        },
+        {
+          "questionId": "q3",
+          "step": 3,
+          "prompt": "Anything else?",
+          "answer": null
+        }
+      ]
+    },
+    {
+      "name": "no questions: no rows",
+      "pages": [
+        {
+          "title": "Intro",
+          "text": null,
+          "question": null
+        }
+      ],
+      "answers": {},
+      "expected": []
+    },
+    {
+      "name": "blank labels are no answer",
+      "pages": [
+        {
+          "title": null,
+          "text": null,
+          "question": {
+            "id": "q",
+            "prompt": "Why?"
+          }
+        }
+      ],
+      "answers": {
+        "q": [
+          "  ",
+          ""
+        ]
+      },
+      "expected": [
+        {
+          "questionId": "q",
+          "step": 0,
+          "prompt": "Why?",
+          "answer": null
+        }
+      ]
+    }
+  ],
+  "titleCases": [
+    {
+      "name": "the first page's title",
+      "pages": [
+        {
+          "title": "Lazy-load the editor",
+          "text": "x",
+          "question": null
+        },
+        {
+          "title": "b",
+          "text": null,
+          "question": null
+        }
+      ],
+      "plan": "# Ignored\n\nbody",
+      "expected": "Lazy-load the editor"
+    },
+    {
+      "name": "no page title: the plan's first plain line (ask-dock askDockTitle)",
+      "pages": [
+        {
+          "title": null,
+          "text": "x",
+          "question": null
+        }
+      ],
+      "plan": "# Reduce cold start\n\nMore.",
+      "expected": "Reduce cold start"
+    }
+  ]
+}
