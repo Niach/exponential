@@ -145,9 +145,9 @@ struct ChatScreen: View {
             _pendingPage = State(initialValue: initialPage)
         case .conversation:
             _ownTab = State(initialValue: .chat)
-        case .settings:
-            // #FEED-239: an agent row's `…` › settings: held until the
-            // chat has loaded (`land(on:)`).
+        case .settings, .details:
+            // #FEED-239: an agent row's `…` › settings (#EXP-2295: or
+            // details): held until the chat has loaded (`land(on:)`).
             _ownTab = State(initialValue: .chat)
             _pendingPage = State(initialValue: initialPage)
         case let .find(seed):
@@ -185,8 +185,8 @@ struct ChatScreen: View {
     }
 
     /// THE screen value: the tabs with their counts, the active tab, the
-    /// settings flag and the layout (iOS is never wide: an iPad's detail
-    /// column keeps the phone's pushed items, so `collapse` stays false).
+    /// settings flag and the layout (iOS is never wide: #EXP-2295 every
+    /// opened item is a pushed page at every width).
     private func screen(_ rows: ChatRows, _ view: SessionChatView) -> SessionScreen.Screen {
         let tree = items(view)
         return SessionScreen.screen(
@@ -239,7 +239,7 @@ struct ChatScreen: View {
         case let .issue(id): reachable.contains("i:\(id)")
         case let .session(id): reachable.contains("s:\(id)")
         case let .plan(id): id.map { reachable.contains("p:\($0)") } ?? true
-        case .settings: true
+        case .settings, .details: true
         }
     }
 
@@ -431,7 +431,7 @@ struct ChatScreen: View {
         .onChange(of: chatLoaded, initial: true) { _, _ in
             focusPendingCard()
             // #FEED-239: a held settings request (an agent row's `…`).
-            if pendingPage == .settings { land(on: .settings) }
+            if pendingPage == .settings || pendingPage == .details, let page = pendingPage { land(on: page) }
         }
         // #FEED-191: `kept` = the open plan whenever there is one, so a plan
         // decided during this visit stays reachable until the person leaves.
@@ -821,11 +821,53 @@ struct ChatScreen: View {
                 editor.settings
                     .environment(\.detailColumnRoot, false)
             } else if let rows, let agentId = rows.root.agentId {
-                AgentSettingsPage(teamId: rows.root.teamId, agentId: agentId, isOwner: isOwner)
-                    .environment(\.accountId, accountId)
-                    .environment(\.detailColumnRoot, false)
-                    .bareBackButton()
+                // #EXP-2295: a settings-style page: the agent's name over
+                // `Agent settings`.
+                SessionScreenItemPage(
+                    title: rows.agentName,
+                    subtitle: SessionScreen.menuLabel(kind: kind(rows).rawValue, entry: .settings)
+                ) {
+                    AgentSettingsPage(teamId: rows.root.teamId, agentId: agentId, isOwner: isOwner)
+                        .environment(\.accountId, accountId)
+                        .environment(\.detailColumnRoot, false)
+                }
             }
+        case .details:
+            if let rows, let view = model?.view {
+                detailsPage(rows: rows, view: view)
+            }
+        }
+    }
+
+    /// #EXP-2295 (session-screen.json DETAILS): THE session details page:
+    /// the chat's title over `Session details`, the Session band
+    /// (`SessionScreen.detailsRows`) and the tree's issues.
+    private func detailsPage(rows: ChatRows, view: SessionChatView) -> some View {
+        let pullRequest = rows.guidePullRequest
+        // The review: the Results tab's complete diff.
+        let openReview: (() -> Void)? = pullRequest == nil ? nil : { land(on: .results) }
+        return SessionScreenItemPage(
+            title: rows.isAgent && !rows.agentName.isEmpty ? rows.agentName : view.title,
+            subtitle: SessionScreen.Copy.Details.title
+        ) {
+            SessionDetailsBody(
+                rows: SessionScreen.detailsRows(
+                    device: rows.rootDevice?.label,
+                    model: rows.root.model,
+                    effort: rows.root.effort,
+                    account: rows.root.account,
+                    branch: rows.root.branch,
+                    pullRequest: pullRequest.map { (number: $0.number, state: $0.state) }
+                ),
+                issues: items(view).issues,
+                issue: { rows.issue(id: $0) },
+                issueStatus: { rows.issueStatus(id: $0) },
+                onPullRequest: openReview,
+                onIssue: { issueId in
+                    setTab(.issues)
+                    openItem(.issue(issueId))
+                }
+            )
         }
     }
 
@@ -1117,6 +1159,8 @@ struct ChatScreen: View {
                 if let text = entry.sends { reply(text, sessionId: rows.root.id) }
             case .settings:
                 openItem(.settings)
+            case .details:
+                openItem(.details)
             case .publish, .export:
                 editor?.menu?.onPick(entry)
             case .delete:
@@ -1372,14 +1416,15 @@ struct ChatScreen: View {
                 opened = nil
                 setTab(.chat)
             }
-        case .settings:
-            // #FEED-239: settings open over the Chat once the chat is there.
+        case .settings, .details:
+            // #FEED-239: settings (#EXP-2295: details) open over the Chat
+            // once the chat is there.
             guard model?.view != nil else {
                 pendingPage = request
                 return
             }
             pendingPage = nil
-            openItem(.settings)
+            openItem(request == .details ? .details : .settings)
         }
     }
 
@@ -1450,6 +1495,8 @@ enum ChatOpenedItem: Hashable {
     /// nil = `PlanPage.planTabTarget`.
     case plan(String?)
     case settings
+    /// #EXP-2295: THE session details page.
+    case details
 
     var open: SessionScreen.Open {
         switch self {
@@ -1457,6 +1504,7 @@ enum ChatOpenedItem: Hashable {
         case .session: .session
         case .plan: .plan
         case .settings: .settings
+        case .details: .details
         }
     }
 }
@@ -2077,6 +2125,9 @@ struct AgentChatRoute: View {
     /// #FEED-239: open the agent's settings over the chat (an agent row's
     /// `…` › settings).
     var settings = false
+    /// #EXP-2295: open the session details over the chat (an agent row's
+    /// `…` › Session details).
+    var details = false
     /// The page its conversation opens on (nil = the Conversation).
     var page: ChatPage?
 
@@ -2116,7 +2167,7 @@ struct AgentChatRoute: View {
     private var channel: some View {
         Group {
             if let conversationId {
-                ChatScreen(rootId: conversationId, initialPage: page ?? (settings ? .settings : .conversation))
+                ChatScreen(rootId: conversationId, initialPage: page ?? (settings ? .settings : details ? .details : .conversation))
                     .id(conversationId)
             } else if let agent = model.agent {
                 AgentChatEmpty(agent: agent, settings: settings)
@@ -2240,7 +2291,8 @@ private struct AgentChatEmpty: View {
             SessionScreen.menu(
                 kind: kind, phone: true, member: false, linkIssue: false, settings: settings,
                 publish: false, export: false, delete: false
-            ).filter { $0 != .newConversation },
+            // #EXP-2295: no session to describe before the first message.
+            ).filter { $0 != .newConversation && $0 != .details },
             kind: kind
         )
     }
@@ -2318,10 +2370,11 @@ private struct AgentChatEmpty: View {
         }
         .callChat(agentId: agent.id)
         .navigationDestination(isPresented: $settingsOpen) {
-            AgentSettingsPage(teamId: agent.teamId, agentId: agent.id, isOwner: isOwner)
-                .environment(\.accountId, accountId)
-                .environment(\.detailColumnRoot, false)
-                .bareBackButton()
+            SessionScreenItemPage(title: agent.name, subtitle: SessionScreen.menuLabel(kind: kind.rawValue, entry: .settings)) {
+                AgentSettingsPage(teamId: agent.teamId, agentId: agent.id, isOwner: isOwner)
+                    .environment(\.accountId, accountId)
+                    .environment(\.detailColumnRoot, false)
+            }
         }
         // Its own node (EXP-240).
         .background {
