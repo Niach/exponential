@@ -88,7 +88,7 @@ shots/           committed screenshots of every view on every platform
 
 ### Use it
 
-- **Cloud:** [app.exponential.at](https://app.exponential.at/?ref=github), free, with 1 GB of storage per team.
+- **Cloud:** [app.exponential.at](https://app.exponential.at/?ref=github), free, with 500 MB of storage per team.
 - **Desktop app:** [exponential.at/download](https://exponential.at/download/?ref=github) (macOS, Windows, Linux AppImage).
 - **A server as an agent machine:** `curl -fsSL https://exponential.at/install.sh | sh` installs the CLI daemon (Linux x86_64/arm64, macOS Apple Silicon).
 - **Phones:** [App Store](https://apps.apple.com/app/exponential-vibecode-together/id6788189402) · [Google Play](https://play.google.com/store/apps/details?id=at.exponential).

@@ -18,7 +18,7 @@ user's own machines, and review the pull requests the agents open. Native
 clients exist for web, iOS, Android, macOS, Windows, and Linux; everything
 syncs in realtime.
 
-- Cloud app: https://app.exponential.at (free, 1 GB of storage per team)
+- Cloud app: https://app.exponential.at (free, 500 MB of storage per team)
 - Source: https://github.com/Niach/exponential
 - Self-hosting is free at any company size. A self-hosted deployment serves
   only the app at its own domain, not the marketing site; substitute the

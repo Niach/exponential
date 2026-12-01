@@ -17,4 +17,4 @@ Porta i tuoi agenti. Claude Code, Codex o pi girano in locale sul tuo desktop co
 
 Il supporto clienti nello stesso posto. I ticket dei tuoi utenti arrivano accanto alle tue issue, le risposte partono via email e tutto il team vede la conversazione.
 
-Gratis sul cloud gestito, con 1 GB di spazio di archiviazione per team. Exponential è open source con licenza Apache-2.0, quindi il self-hosting è gratuito per aziende di ogni dimensione.
+Gratis sul cloud gestito, con 500 MB di spazio di archiviazione per team. Exponential è open source con licenza Apache-2.0, quindi il self-hosting è gratuito per aziende di ogni dimensione.

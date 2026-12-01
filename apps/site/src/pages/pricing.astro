@@ -8,9 +8,10 @@ import { EVERY_PLAN_INCLUDES } from "../components/landing/plans.ts"
 import { PRICING_PRODUCT, seoHead } from "../components/landing/seo.ts"
 
 const FAQ = [
-  { q: `What does the cloud cost?`, a: `Nothing. Every team gets unlimited members, unlimited feedback widgets, 25,000 app records and 1 GB of storage.` },
-  { q: `What counts toward the 1 GB?`, a: `Attachments, CI logs and repositories hosted on Exponential. Repositories on GitHub do not.` },
-  { q: `What happens when a team is full?`, a: `Everything stays readable. Uploads work again once the team is under 1 GB; an owner frees space in Settings → Storage.` },
+  { q: `What does the cloud cost?`, a: `Nothing. Every team gets unlimited members, unlimited feedback widgets, 25,000 app records and 500 MB of storage.` },
+  { q: `What counts toward the 500 MB?`, a: `Attachments, CI logs and repositories hosted on Exponential. Repositories on GitHub do not.` },
+  { q: `What happens when a team is full?`, a: `Everything stays readable. Uploads work again once the team is under 500 MB; an owner frees space in Settings → Storage.` },
+  { q: `Can we get more storage?`, a: `More storage is coming soon.` },
   { q: `Do agents cost extra?`, a: `No. Agents run on your own machine with your own Claude or Codex subscription.` },
   { q: `Can we self-host?`, a: `Yes, free for everyone and without limits, with one docker compose. The source is Apache-2.0.` },
   { q: `Do you offer SSO, an SLA or a DPA?`, a: `Yes, with Enterprise Support. Write to us from the contact page.` },
@@ -26,10 +27,10 @@ const ACCORDION = {
 <StarlightPage
   frontmatter={{
     title: `Free for everyone`,
-    description: `Exponential cloud is free for everyone: unlimited members and 1 GB of storage per team. Coding agents run on your own machines. Self-host free without limits, open source under Apache-2.0.`,
+    description: `Exponential cloud is free for everyone: unlimited members and 500 MB of storage per team. Coding agents run on your own machines. Self-host free without limits, open source under Apache-2.0.`,
     template: `splash`,
     head: seoHead({ title: `Free · Exponential`, ogImage: `/og/og-pricing.png`, jsonLd: [PRICING_PRODUCT] }),
-    hero: { tagline: `Unlimited members, 1 GB of storage per team.` },
+    hero: { tagline: `Unlimited members, 500 MB of storage per team.` },
   }}
 >
   <div class="exp-landing">

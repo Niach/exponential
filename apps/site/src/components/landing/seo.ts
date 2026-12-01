@@ -60,7 +60,7 @@ export const PRICING_PRODUCT: JsonLd = {
   "@context": `https://schema.org`,
   "@type": `Product`,
   name: `${SITE_NAME} Cloud`,
-  description: `Exponential cloud is free: unlimited members, 1 GB of storage per team, and coding agents on your own machines.`,
+  description: `Exponential cloud is free: unlimited members, 500 MB of storage per team, and coding agents on your own machines.`,
   url: `${SITE_ORIGIN}/pricing/`,
   image: [`${SITE_ORIGIN}/og/og-pricing.png`, `${SITE_ORIGIN}/icon-512.png`],
   brand: { "@type": `Brand`, name: SITE_NAME },

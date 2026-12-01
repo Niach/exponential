@@ -1,7 +1,7 @@
 /* Draws an Open Graph card (1200×630) in the site's style with a local
    Chromium: bun scripts/og.ts <out.png> "<headline>" "<lead>"
    /pricing/: bun scripts/og.ts public/og/og-pricing.png "Free for everyone" \
-     "Unlimited members, 1 GB of storage per team, coding agents on your own machines. Self-host free, open source under Apache-2.0." */
+     "Unlimited members, 500 MB of storage per team, coding agents on your own machines. Self-host free, open source under Apache-2.0." */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"

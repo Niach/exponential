@@ -17,4 +17,4 @@ Breng je eigen agents mee. Claude Code, Codex of pi draait lokaal op je gekoppel
 
 Klantsupport in dezelfde werkruimte. Tickets van je gebruikers komen naast je issues binnen, antwoorden gaan per e-mail de deur uit en het hele team ziet het gesprek.
 
-Gratis in de hosted cloud, met 1 GB opslag per team. Exponential is open source onder Apache-2.0, dus self-hosten is gratis voor bedrijven van elke grootte.
+Gratis in de hosted cloud, met 500 MB opslag per team. Exponential is open source onder Apache-2.0, dus self-hosten is gratis voor bedrijven van elke grootte.

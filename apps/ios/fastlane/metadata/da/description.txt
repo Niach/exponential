@@ -17,4 +17,4 @@ Tag dine egne agenter med. Claude Code, Codex eller pi kører lokalt på din til
 
 Kundesupport samme sted. Tickets fra dine brugere lander ved siden af dine issues, svar sendes som e-mail, og hele teamet kan følge samtalen.
 
-Gratis i den hostede cloud, med 1 GB lagerplads pr. team. Exponential er open source under Apache-2.0, så self-hosting er gratis uanset virksomhedens størrelse.
+Gratis i den hostede cloud, med 500 MB lagerplads pr. team. Exponential er open source under Apache-2.0, så self-hosting er gratis uanset virksomhedens størrelse.

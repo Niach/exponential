@@ -17,4 +17,4 @@ Traz os teus próprios agentes. O Claude Code, o Codex ou o pi correm localmente
 
 Suporte a clientes no mesmo espaço. Os tickets dos teus utilizadores chegam ao lado dos teus issues, as respostas saem por email e toda a equipa vê a conversa.
 
-Grátis na cloud alojada, com 1 GB de armazenamento por equipa. O Exponential é open source sob Apache-2.0, por isso o self-hosting é grátis para empresas de qualquer dimensão.
+Grátis na cloud alojada, com 500 MB de armazenamento por equipa. O Exponential é open source sob Apache-2.0, por isso o self-hosting é grátis para empresas de qualquer dimensão.

@@ -23,7 +23,7 @@ export const PLANS: Plan[] = [
     amount: `Free`,
     cadence: `hosted by us`,
     highlight: true,
-    features: [`Unlimited members`, `1 GB storage per team`, `Unlimited feedback widgets`, `25,000 app records per team`, `Mobile push notifications`],
+    features: [`Unlimited members`, `500 MB storage per team`, `Unlimited feedback widgets`, `25,000 app records per team`, `Mobile push notifications`],
     cta: { label: `Sign up free`, href: LINKS.app.login },
   },
   {
