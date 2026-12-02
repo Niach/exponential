@@ -337,8 +337,8 @@ struct DesignSystemEditorScreen: View {
 /// a row per field labelled `label`; a field's value = the document's, else
 /// the BASE theme's (the `extends` built-in, colours by name and mode);
 /// `select` = THE picker, `color` = a round swatch + a mono hex Input
-/// (`normalizeHex`, inline `copy.colorInvalid`), `number` = a numeric
-/// field with its unit, `slider` = THE slider with its value. A row whose
+/// (`normalizeHex`, inline `copy.colorInvalid`), `number` = THE numeric
+/// Input with its unit suffix. A row whose
 /// path the document sets has the ghost `copy.reset`.
 struct DesignSystemTokenEditor: View {
     let document: CardJSON
@@ -393,7 +393,7 @@ struct DesignSystemTokenEditor: View {
             case "theme.tokens.type.family.mono": return base.monoFamily.map(CardJSON.string)
             default: return nil
             }
-        case .number, .slider:
+        case .number:
             let name = parts.last ?? ""
             switch parts.dropLast().last {
             case "radius": return .number(Double(base.radius(name)))
@@ -505,19 +505,6 @@ private struct DesignSystemTokenRow: View {
                         .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                 }
             }
-        case .slider:
-            let current: Double = if case let .number(n)? = shown { n } else { field.min ?? 0 }
-            Slider(
-                value: Binding(get: { current }, set: { onSet(.number($0)) }),
-                in: (field.min ?? 0)...(field.max ?? 1),
-                step: field.step ?? 0.1
-            )
-            .frame(width: 120)
-            .tint(.white)
-            Text(shownText)
-                .font(.expMono(.caption))
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                .frame(width: 32, alignment: .trailing)
         }
     }
 

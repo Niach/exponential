@@ -316,6 +316,18 @@ public enum DesignSystems {
         out["$schema"] = .string(themeSchema)
         out["id"] = .string("ds-\(String(systemId.prefix(8)).lowercased())-\(version.key)")
         out["name"] = .string(name.isEmpty ? Copy.untitled : name)
+        // FONTS: every named family gets an entry (eUI refuses one without):
+        // the declared one, else `fontSpecs`, else a system font by slot.
+        var fonts = out["fonts"]?.objectValue ?? [:]
+        let families = out["tokens"]?.objectValue?["type"]?.objectValue?["family"]?.objectValue ?? [:]
+        for (slot, family) in families {
+            guard case let .string(name) = family, fonts[name] == nil else { continue }
+            fonts[name] = fontSpecs[name] ?? .object([
+                "fallback": .string(fontFallbacks[slot == "mono" ? "mono" : "sans"] ?? ""),
+                "source": .string("system"),
+            ])
+        }
+        if !fonts.isEmpty { out["fonts"] = .object(fonts) }
         return .object(out)
     }
 
@@ -330,7 +342,7 @@ public enum DesignSystems {
     // MARK: The token editor
 
     public struct TokenField: Equatable, Sendable {
-        public enum Kind: String, Sendable { case select, color, number, slider }
+        public enum Kind: String, Sendable { case select, color, number }
 
         public let path: String
         public let label: String
@@ -534,6 +546,9 @@ public enum DesignSystems {
         public let components: CardJSON
         public let screens: [Screen]
     }
+
+    /// `fontSpecs`, parsed.
+    public static let fontSpecs: [String: CardJSON] = CardJSON(jsonText: fontSpecsJSON)?.objectValue ?? [:]
 
     public static let specimen: Specimen = {
         let raw = (try? JSONSerialization.jsonObject(with: Data(specimenJSON.utf8))).flatMap { CardJSON(any: $0) }

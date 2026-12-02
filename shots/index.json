@@ -2007,6 +2007,15 @@
         "sha256": "79ab4d4d236559547b6354d3a79a92074be8ceba22d24efe0fa54a15f4839f0d"
       }
     },
+    "design-system-editor": {
+      "ios": {
+        "file": "shots/design-system-editor/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 47228,
+        "sha256": "56b743518e704d1c1bf0bf53077d4d2194564f3f19058998d181c2b11cc1eec7"
+      }
+    },
     "device": {
       "desktop": {
         "file": "shots/device/desktop.webp",
@@ -7716,6 +7725,24 @@
         "height": 1800,
         "bytes": 23608,
         "sha256": "388ba3abc474be9a6a0c77a2aa43cc5c057843977e7910ea52745ee8631bc72b"
+      }
+    },
+    "settings-design-system": {
+      "ios": {
+        "file": "shots/settings-design-system/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 47724,
+        "sha256": "629e869e546cddf84f770b34bbac5cd40a1cae124409ec46c4734e79f0e42c8d"
+      }
+    },
+    "settings-design-systems": {
+      "ios": {
+        "file": "shots/settings-design-systems/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 24706,
+        "sha256": "86d3f8ba7988f5ababed616a60a4b40886976f1fb2f7b8388ec04b1637c60e42"
       }
     },
     "settings-general": {

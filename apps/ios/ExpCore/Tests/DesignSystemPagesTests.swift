@@ -279,6 +279,12 @@ final class DesignSystemPagesTests: XCTestCase {
         }
     }
 
+    func testFontsMatchTheFixture() throws {
+        let f = try fixture()
+        XCTAssertEqual(DesignSystems.fontSpecs, try XCTUnwrap(json(f["fontSpecs"]).objectValue))
+        XCTAssertEqual(f["fontFallbacks"] as? [String: String], DesignSystems.fontFallbacks)
+    }
+
     // MARK: The document readers
 
     func testDocumentParts() throws {
