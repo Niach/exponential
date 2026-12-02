@@ -1572,6 +1572,7 @@ async fn a_fresh_context_prompt_starts_a_new_thread_first() {
     assert_eq!(turns.len(), 2, "{turns:?}");
     assert_eq!(turns[0]["threadId"], "thread_1");
     assert_eq!(turns[1]["threadId"], "thread_2", "the approved plan runs in the fresh thread");
+}
 
 /// #EXP-2312: `/compact <keep>` reaches codex as a developer message injected
 /// into the thread right before `thread/compact/start` (which takes no
