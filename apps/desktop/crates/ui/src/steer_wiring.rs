@@ -424,9 +424,12 @@ fn device_caps_with(advertisement: &coding::AgentAdvertisement, key_holder: bool
     }
     // #FEED-295: it sends and receives files between its owner's machines.
     caps.push(steer::file_transfer::CAP.to_string());
-    // #EXP-2174: it runs CI jobs where it can hide its data from them.
+    // #EXP-2174: it runs CI jobs where it can hide its data from them;
+    // #EXP-2304: and eCode's git jobs (CI planning, the merge train's
+    // compose, squash and rebase) for the team's hosted repositories.
     if crate::ci_runner_host::available() {
         caps.push(ci_runner::CI_RUNNER_CAP.to_string());
+        caps.push(ci_runner::ECODE_JOBS_CAP.to_string());
     }
     caps
 }
@@ -668,5 +671,17 @@ mod tests {
         assert!(refresh_due(same, &advertisement, Some(&with), &without), "the holder went: the cap leaves the row");
         assert!(!refresh_due(same, &advertisement, None, &with), "no register yet: the channel's start carries them");
         assert!(refresh_due(None, &advertisement, Some(&with), &with), "a changed advertisement, as before");
+    }
+
+    /// #EXP-2304: a runner that runs CI jobs here also runs eCode's git jobs
+    /// (a hosted repository's CI plan and merge train need both); where the
+    /// sandbox cannot hide the app's data, neither.
+    #[test]
+    fn the_runner_serves_ecode_jobs_wherever_it_serves_ci_jobs() {
+        let caps = device_caps_with(&coding::AgentAdvertisement::default(), false);
+        let ci = caps.contains(&ci_runner::CI_RUNNER_CAP.to_string());
+        let ecode = caps.contains(&ci_runner::ECODE_JOBS_CAP.to_string());
+        assert_eq!(ci, ecode, "{caps:?}");
+        assert_eq!(ci, crate::ci_runner_host::available());
     }
 }

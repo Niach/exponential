@@ -84,7 +84,7 @@ fn device_caps_with(advertised: &coding::AgentAdvertisement, key_holder: bool) -
     // #FEED-295: it sends and receives files between its owner's machines.
     caps.push(steer::file_transfer::CAP.to_string());
     // #EXP-1616: this daemon runs eCode's git jobs (`ecode_job`).
-    caps.push(crate::ecode_jobs::ECODE_JOBS_CAP.to_string());
+    caps.push(ci_runner::ECODE_JOBS_CAP.to_string());
     // #EXP-1617: this build runs `ci_job` commands (the server dispatches
     // only to a device whose owner enabled its runner).
     caps.push(ci_runner::CI_RUNNER_CAP.to_string());
@@ -282,11 +282,13 @@ fn update_seen(
 
 /// #EXP-2174: this daemon's CI runner: jobs under `{data_dir}/ci`, each step
 /// in a capped systemd scope. A server keeps its jobs unhidden (only Linux
-/// desktops require the namespace sandbox, #EXP-2181).
+/// desktops require the namespace sandbox, #EXP-2181). #EXP-2304: its eCode
+/// git jobs keep their caches where #EXP-1616 put them.
 fn ci_runner_for(ctx: &Ctx) -> Arc<ci_runner::Runner> {
     static RUNNER: std::sync::OnceLock<Arc<ci_runner::Runner>> = std::sync::OnceLock::new();
     Arc::clone(RUNNER.get_or_init(|| {
-        Arc::new(ci_runner::Runner::new(ctx.data_dir.join("ci"), ci_runner::Containment::default(), false))
+        let runner = ci_runner::Runner::new(ctx.data_dir.join("ci"), ci_runner::Containment::default(), false);
+        Arc::new(runner.with_ecode_cache(ctx.data_dir.join("ecode").join("repos")))
     }))
 }
 
@@ -3031,37 +3033,12 @@ fn run_device_command(
             }
             return;
         }
-        // #EXP-1616: an eCode git job (merge, mergeability, backup, …) on
-        // its OWN thread, completing itself: a squash of a big repo must not
-        // hold the commands queued behind it. The claim set makes a
-        // redelivered id a no-op.
-        "ecode_job" => {
-            {
-                let Ok(mut guard) = logins_inflight.lock() else {
-                    return;
-                };
-                if !guard.insert(command.id.clone()) {
-                    return;
-                }
-            }
-            let (ctx, command_id, payload) = (Arc::clone(ctx), command.id.clone(), command.payload.clone());
-            let claimed = Arc::clone(logins_inflight);
-            let spawned = std::thread::Builder::new().name("exp-ecode-job".to_string()).spawn(move || {
-                let (ok, message) = crate::ecode_jobs::run(&ctx.account.instance_url, &ctx.data_dir, &payload);
-                if let Err(err) = api::devices::complete_command(&ctx.trpc, &command_id, ok, Some(&message)) {
-                    log::debug!("completeCommand failed (redelivery will retry): {err}");
-                }
-                if let Ok(mut guard) = claimed.lock() {
-                    guard.remove(&command_id);
-                }
-            });
-            if spawned.is_ok() {
-                return;
-            }
-            if let Ok(mut guard) = logins_inflight.lock() {
-                guard.remove(&command.id);
-            }
-            (false, "This machine could not start the eCode job.".to_string())
+        // #EXP-1616 / #EXP-2304: an eCode git job (merge, mergeability,
+        // backup, …) on its OWN thread, completing itself: the runner crate
+        // the desktop app shares runs it in a capped child process.
+        ci_runner::ECODE_JOB_COMMAND => {
+            ci_runner::ecode_jobs::handle(&ci_runner_for(ctx), &ctx.trpc, &command.id, &command.payload);
+            return;
         }
         // #FEED-295: one side of a device-to-device transfer; the task
         // completes the command itself (a redelivery while it runs is a no-op).
@@ -5191,7 +5168,7 @@ mod tests {
         shared.push(UPDATE_CHECK_CAP.to_string());
         // #FEED-295: device-to-device transfers.
         shared.push(steer::file_transfer::CAP.to_string());
-        shared.push(crate::ecode_jobs::ECODE_JOBS_CAP.to_string());
+        shared.push(ci_runner::ECODE_JOBS_CAP.to_string());
         shared.push(ci_runner::CI_RUNNER_CAP.to_string());
         if crate::actions_runner::platform_asset().is_some() {
             shared.push(crate::actions_runner::ACTIONS_RUNNER_CAP.to_string());

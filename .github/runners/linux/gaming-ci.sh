@@ -6,8 +6,8 @@
 #                         keeps watching
 #   gaming-ci.sh release  start runner-2 again
 # The stopped runner goes offline, so pick-runner.yml counts one exp-linux
-# runner and overflows to GitHub-hosted sooner. The mint-ci daemon is held to
-# one job by its runner settings, not here.
+# runner and overflows to GitHub-hosted sooner. The desktop app's own runner
+# (eCode CI) pauses by its runner settings (pause when busy), not here.
 set -uo pipefail
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/exponential"
 MARK="$STATE/gaming-ci.stopped"
