@@ -14,7 +14,7 @@
     "phone": { "read": true, "write": false, "pick": true }
   },
   "builtin": {
-    "names": ["exponential-apps", "exponential-genui", "exponential-motion", "exponential-workflow"],
+    "names": ["exponential-apps", "exponential-express", "exponential-genui", "exponential-motion", "exponential-workflow"],
     "editorDelivery": ["exponential-apps", "exponential-genui", "exponential-motion"],
     "pill": "Built-in",
     "source": "packages/exponential-ui/skills"

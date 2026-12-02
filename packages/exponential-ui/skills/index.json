@@ -22,6 +22,22 @@
       ]
     },
     {
+      "name": "exponential-express",
+      "description": "Build, test, sign and install an App Express app (format 7): one .express source with records, fn, invariants, ports, actions with steps, tests and genUI screens; the CEL subset with exact decimals; ports as the only permissions (op classes read, reserve, effect; grants; the outbox); the signed, content-addressed package envelope and uses-app; determinism, labels and the transition log; with erechner's invoicing app as the worked example. Use when writing or changing a .express file or a format 7 package, or registering native ports for one.",
+      "bytes": 7821,
+      "files": [
+        "examples/rechnungen.md",
+        "examples/shopify-rechnungen.md",
+        "references/actions.md",
+        "references/gates.md",
+        "references/language.md",
+        "references/package.md",
+        "references/ports.md",
+        "references/security.md",
+        "references/values-and-cel.md"
+      ]
+    },
+    {
       "name": "exponential-genui",
       "description": "Write genUI (A2UI 1.0) surfaces: the component model, bindings and calls, actions, layout and responsive rules, the client functions, style keys, tokens and the built-in themes. Use when composing an exponential_show card, an app template or any genUI surface; exponential_apps {op: \"catalog\"} lists the components and their props.",
       "bytes": 4273,

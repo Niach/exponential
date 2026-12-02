@@ -1,0 +1,74 @@
+---
+title: "App Express"
+description: "One .express source compiles to a signed format 7 package that one pure Rust interpreter runs on every host, with typed records, invariants, transactions and ports as the only permissions."
+---
+
+import { CardGrid, LinkCard } from "@astrojs/starlight/components"
+
+App Express is the language and engine behind format 7 apps. An app is **one `.express` file**: genUI Express screens next to a few declarations (records, functions, invariants, ports, actions and tests). The compiler lowers it to a JSON IR inside a signed, content-addressed package. One interpreter, `eengine-core`, checks that IR when it loads and runs it the same way on the desktop, on iOS and Android through FFI, and on the web through wasm.
+
+```text
+app "notes" { name: "Notes", version: "1.0.0", requires: [seq] }
+
+record Note { number: Text?, title: Text, done: Bool = false }
+invariant Note.titled: size(trim(title)) > 0
+
+port seq: seq(next)
+
+action add(title: Text) uses [seq] {
+  let no = seq.next("note", prefix: "N-")
+  insert Note { number: no, title: trim(title) }
+}
+
+test "add numbers the note" {
+  run add("Buy milk")
+  expect size(Note) == 1 && Note[0].number == "N-1"
+}
+
+root = Page(title="Notes", children=[
+  Button(label="Add", on={press: Event("add", {title: $/draft})})])
+$/draft = ""
+```
+
+## What the engine guarantees
+
+- **Typed and total.** Every expression has one type, and every loop runs over a list with a known bound. Actions have a static cost limit, so an action always finishes.
+- **One transaction per action.** Steps run on a working copy of the records. A failed `require`, a broken invariant, an overflow or a port failure rolls everything back, including number ranges and reservations.
+- **Ports are the only authority.** An app reaches nothing outside its own records except through the ports it declares and the person grants at install.
+- **Effects run after commit.** Mail, file writes and HTTP posts wait in an outbox with idempotency keys. They are released only when the action commits.
+- **Deterministic and replayable.** Time, randomness and port results are logged inputs. Every commit appends a signed transition-log entry with BLAKE3 state roots, so any peer can replay it.
+
+```text
+ .express ──(compiler, outside the trusted base)──▶ format 7 IR ──▶ envelope (kind, uses, assets, hash, Ed25519)
+                                                          │
+            load: parse ▸ check (types, totality, ports, labels, sync) ▸ refuse | ready
+                                                          │
+ invocation {action, args, origin, now, rand, device} ──▶ eengine-core ◀──▶ the host's ports
+                                                          │
+                       committed {post root, outbox, log entry} | rolledBack {code}
+```
+
+## The pieces
+
+| Piece | Where |
+|---|---|
+| The spec | `docs/spec/apps.md` Part I; the fixtures `packages/eengine/fixtures/express-*.json` are the normative cases |
+| The compiler (`.express` → IR), decompiler and grammar export | [`a2ui-express`](https://crates.io/crates/a2ui-express) `app::compile_app`, `app::decompile_app`, `app::grammar::lark` |
+| The interpreter | crate `eengine-core` (`no_std`, no floats, no I/O) |
+| The host driver and the port SDK | crate `eengine` (`eengine::express`, `eengine::ports`) |
+| The whole-app gates (compile, check, tests, property runs) | crate and CLI `eengine-gates` (`eengine-gates check app.express --profile host.json`) |
+| Phones and the web | `eengine-ffi` (Swift, Kotlin) and `@exp/eengine/express` (wasm) |
+| Envelopes and signing | `eui_core::host::package7` (Rust), `@exponential_app/eui/host/package7` (TypeScript) |
+
+The compiler sits outside the trusted base. The engine never sees source and type-checks the IR itself, so a hand-written or generated IR gets the same guarantees as a compiled one.
+
+<CardGrid>
+  <LinkCard title="Tutorial: an invoicing app" href="/docs/sdk/apps/express/tutorial/" description="Build erechner's Rechnungen step by step." />
+  <LinkCard title="Language reference" href="/docs/sdk/apps/express/language/" description="Records, fn, invariant, port, action, test, screens." />
+  <LinkCard title="Expressions (CEL)" href="/docs/sdk/apps/express/cel/" description="The CEL subset, Decimal numbers, the standard library." />
+  <LinkCard title="Ports and permissions" href="/docs/sdk/apps/express/ports/" description="Op classes, grants, consent, the built-in kinds." />
+  <LinkCard title="Packages" href="/docs/sdk/apps/express/packages/" description="Format 7, signing, uses-app, install." />
+  <LinkCard title="Catalogs and themes" href="/docs/sdk/apps/express/catalogs/" description="Macro-only component catalogs and package themes." />
+  <LinkCard title="Security model" href="/docs/sdk/apps/express/security/" description="Determinism, transactions, the outbox, labels, the log." />
+  <LinkCard title="Native ports" href="/docs/sdk/apps/express/host-ports/" description="Register your own port kinds through the port SDK." />
+</CardGrid>

@@ -1,0 +1,93 @@
+---
+title: "Packages"
+description: "The format 7 envelope: package kinds, the content address, Ed25519 signing, assets, uses-app dependencies pinned by hash, and what a host checks before install."
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+A compiled App Express app travels as one JSON document, the **format 7 envelope**. It is content-addressed and signed, and every host reads exactly the same shape. The cases are in `packages/eengine/fixtures/express-package.json` (shape and refusals) and `express-sign.json` (the bytes of the hash and signature).
+
+## The envelope
+
+```jsonc
+{
+  "format": "exponential-app", "version": 7,
+  "kind": "app",                                   // app | catalog | component (reserved)
+  "id": "rechnungen", "packageVersion": "1.0.0",  // ^[a-z][a-z0-9-]{0,63}$, SemVer
+  "engine": 1,                                     // the semantics this package was checked against
+  "name": "Rechnungen",
+  "requires": ["seq", "invoice", "mail"],          // port kinds the host must offer
+  "uses": [{ "kind": "app", "id": "rechnungen", "major": 1, "hash": "blake3:…" }],
+  "assets": [{ "path": "invoice.typ", "mime": "text/plain", "size": 1834, "hash": "blake3:…" }],
+  "body": { "records": {}, "fns": {}, "invariants": [], "ports": {}, "actions": {}, "screens": {}, "tests": [] },
+  "hash": "blake3:<hex>",
+  "signature": { "alg": "ed25519", "key": "<base64url>", "sig": "<base64url>" }
+}
+```
+
+`compile_app` writes everything above `hash`. Signing adds `hash` and `signature`.
+
+## Kinds
+
+| Kind | Body | Loadable |
+|---|---|---|
+| `app` | records, fns, invariants, ports, actions, screens, tests | yes |
+| `catalog` | macro-only components and an optional theme ([Catalogs and themes](/docs/sdk/apps/express/catalogs/)) | yes |
+| `component` | signed native or WASM components | **no**: reserved; every engine 1 host refuses it (`kindNotLoadable`) |
+
+## Content address and signature
+
+- **Hash:** `"blake3:" + hex(blake3("exp.package.v1" ‖ JCS(envelope without hash and signature)))`, where JCS is RFC 8785 canonical JSON. Two packages with the same content have the same hash, whoever built them.
+- **Assets** (a template, a font, a picture) ship beside the IR. Each `assets` entry carries the bytes' size and BLAKE3 hash, so the envelope's hash covers them.
+- **Signature:** Ed25519 (RFC 8032) over the 32 hash bytes, key and signature as unpadded base64url.
+
+```ts
+import { assetEntry, signEnvelope, verifyEnvelope } from "@exponential_app/eui/host/package7"
+
+const env = { ...compiled, assets: [assetEntry(`invoice.typ`, `text/plain`, typBytes)] }
+const signed = await signEnvelope(env, seed)            // seed: the 32-byte Ed25519 seed
+const check = await verifyEnvelope(signed, { assets: { "invoice.typ": typBytes } })
+// { status: "valid", key, hash } | { status: "unsigned", hash } | { status: "invalid", code, detail? }
+```
+
+In Rust, `eui_core::host::package7` has `envelope_digest`, `envelope_hash`, `asset_entry` and `verify_envelope` (bring your own Ed25519). The erechner sample's `erechner_sample::sign` is a complete signer in fifteen lines on top of `ring`.
+
+<Aside type="caution">
+Keep the seed out of the repository and out of logs. A seed is the author's identity: anyone holding it can publish updates as you.
+</Aside>
+
+## uses-app: cross-app calls
+
+```text
+uses-app "rechnungen" @1 (invoiceOrder)
+
+action onPaid(order: ShopOrder) on hook uses [rechnungen] {
+  call rechnungen.invoiceOrder(order.customer.name, order.customer.email, lines, due)
+}
+```
+
+A package imports actions and record kinds of another installed package. The compiler resolves the dependency (`AppOptions::resolved`: its major, hash and action params) and writes two things: an envelope `uses` entry `{kind: "app", id, major, hash}` and an `app` port `{kind: "app", target: {id, major, hash}, imports: {records, actions}}`.
+
+- **Pinned by hash.** A different build of the dependency is a different package; the caller has to be rebuilt against it. Because of the pins, the wiring is acyclic.
+- **One transaction.** An imported action runs inside the caller's transaction against its **own** package's records. Its invariants are checked at the end, a rollback on either side drops both, and the commit reports each side's roots and outbox.
+- **One level in engine 1.** An imported action that calls its own imports answers `crossAppUnavailable`.
+- Each package's port calls are decided against its own grants.
+
+## What a host checks at install
+
+In this order, the first failure wins:
+
+1. **Envelope** (`check_package_envelope` / `checkEnvelope`): `format`, `version`, `kind`, `kindNotLoadable`, `id`, `packageVersion`, `engine`, `assetPath`, `missingPortKind` (a `requires` the host lacks), then the IR schema (`ir` with a JSON pointer).
+2. **Content address and signature** (`verify_envelope` / `verifyEnvelope`): `hash`, `assetMissing`, `assetHash`, `unsigned`, `signature`.
+3. **Dependencies** (`check_uses` / `checkUses`): every `uses` entry is installed with that hash.
+4. **The checker** on the IR with this host's port kinds: types, totality, ports, labels, sync classes.
+5. **Consent**: the [sheet](/docs/sdk/apps/express/ports/#the-consent-sheet) becomes the grants; a required port without a grant refuses.
+6. **The package's own tests** run on the engine; a failing test refuses.
+
+## Install on the desktop
+
+The Exponential desktop app installs a signed format 7 file from **New › App › Install from file…**. It runs the checks above, shows the consent sheet, and keeps the app on this device under `<data dir>/local-apps/<id>/` (`package.json`, `grants.json`, `state.json`). Every action then runs through `eengine::express`; triggers and the outbox run in the background. Local apps do not sync yet: the server path arrives with the format 7 flag day.
+
+## From format 6
+
+`convertPackage6` (TypeScript) and `eui_core::host::convert` (Rust) convert a format 6 `.app.json` mechanically: records to typed fields, actions to steps, capabilities and tools to ports, exposes to actions with `expose`. Rewrites worth a review come back as coded warnings; anything without a format 7 form is a coded issue, never a guess. `samples/apps/v7/` holds every template converted and signed.

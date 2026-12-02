@@ -12,7 +12,9 @@
 //   index.json               the manifest: genUI version + per skill name, description, files
 //   index.ts                 the same with every file inlined (?raw), for the server
 //
-// Sources: packages/exponential-ui/docs/package-format.md, docs/spec/apps.md,
+// Sources: packages/exponential-ui/docs/package-format.md, docs/spec/apps.md
+// (Part I = App Express), packages/eengine/fixtures (express-grammar, ports),
+// samples/apps/erechner/*.express,
 // docs/spec/motion.md, docs/spec/workflow.md, samples/apps/*.app.json, the genUI prompt (src/prompt.ts:
 // the rules, functions and style sections every model gets), the built-in
 // themes, the Motion guide (eval/motion/guide.md + lottie-guide.md, the
@@ -42,6 +44,7 @@ const DESCRIPTIONS: Record<string, string> = {
   "exponential-apps": `Build or change an Exponential app (Apps): the package format (formatVersion 6), record kinds and their policies, named queries, CEL expressions and functions, optional values, actions with require, package tests, exposes, draft vs published, with three complete sample apps as worked examples. Use when writing or editing an app package (exponential_apps_write upsert) or its records.`,
   "exponential-genui": `Write genUI (A2UI 1.0) surfaces: the component model, bindings and calls, actions, layout and responsive rules, the client functions, style keys, tokens and the built-in themes. Use when composing an exponential_show card, an app template or any genUI surface; exponential_apps {op: "catalog"} lists the components and their props.`,
   "exponential-workflow": `Work in Exponential the way its sessions do: the noun tools and their _write twins, a coding session from issue to pull request, the session tree and wake-ups (never poll), ending and reporting, showing results and asking through one card, and the same UI on every platform. Use when acting on Exponential issues, sessions or pull requests over MCP.`,
+  "exponential-express": `Build, test, sign and install an App Express app (format 7): one .express source with records, fn, invariants, ports, actions with steps, tests and genUI screens; the CEL subset with exact decimals; ports as the only permissions (op classes read, reserve, effect; grants; the outbox); the signed, content-addressed package envelope and uses-app; determinism, labels and the transition log; with erechner's invoicing app as the worked example. Use when writing or changing a .express file or a format 7 package, or registering native ports for one.`,
   "exponential-motion": `Animate with Motion: the readable Motion dialect that compiles 1:1 to Lottie, Lottie and dotLottie (.lottie) sources, playback, dotLottie state machines with inputs and events, the exponential motion import/compile/decompile/check/render CLI, and eight worked examples. Use when adding a Motion component to a surface or an app, or converting a Lottie file.`,
 }
 
@@ -282,6 +285,135 @@ function motionSkill(): Files {
   return files
 }
 
+
+// ── exponential-express ─────────────────────────────────────────────────
+
+/** The erechner sample (#VAPP-318): the worked App Express examples. */
+export const EXPRESS_EXAMPLES = [`rechnungen`, `shopify-rechnungen`] as const
+
+/** The section whose heading starts with `prefix` (Part I's headings carry their fixture names). */
+function sectionStarting(md: string, prefix: string): string {
+  const heading = md.split(`\n`).find((line) => /^#+ /.test(line) && line.replace(/^#+ /, ``).startsWith(prefix))
+  if (!heading) throw new Error(`generate-skills: no heading starting "${prefix}"`)
+  return section(md, heading.replace(/^#+ /, ``).trim())
+}
+
+function expressSkill(): Files {
+  const spec = read(`docs/spec/apps.md`)
+  const grammar = JSON.parse(read(`packages/eengine/fixtures/express-grammar.json`)) as { grammar: string[]; typeGrammar: string[]; lowering: string[]; cases: { id: string; source: string }[] }
+  const ports = JSON.parse(read(`packages/eengine/fixtures/ports.json`)) as {
+    builtins: { kind: string; label: string; ops: { name: string; class: string; params?: { name: string; type: string; default?: unknown }[]; result?: string | null }[]; scope?: Record<string, { type: string; required?: boolean }> }[]
+    profiles: Record<string, string[]>
+    engineKinds: string[]
+    reservedKinds: string[]
+  }
+  const from = (parts: string) => `docs/spec/apps.md Part I (${parts})`
+  const files: Files = new Map()
+  const refs: { path: string; title: string }[] = []
+  const ref = (path: string, title: string, source: string, body: string) => {
+    files.set(path, page(title, source, body))
+    refs.push({ path, title })
+  }
+  ref(
+    `references/language.md`,
+    `The .express language: grammar, types, lowering to the IR`,
+    `${from(`A4`)} and packages/eengine/fixtures/express-grammar.json`,
+    [
+      sectionStarting(spec, `A4.`),
+      `## The grammar (EBNF)`,
+      "```ebnf\n" + grammar.grammar.join(`\n`) + "\n```",
+      `## Types`,
+      "```ebnf\n" + grammar.typeGrammar.join(`\n`) + "\n```",
+      `## Lowering rules (source → IR)`,
+      grammar.lowering.map((rule) => `- ${rule}`).join(`\n`),
+      `## Source → IR cases`,
+      grammar.cases.map((c) => `### ${c.id}\n\n` + "```\n" + c.source + "\n```").join(`\n\n`),
+    ].join(`\n\n`)
+  )
+  ref(`references/values-and-cel.md`, `Values, Decimal numbers, typing, totality and the CEL stdlib`, from(`A5`), sectionStarting(spec, `A5.`))
+  ref(`references/actions.md`, `Actions: the transaction, op classes, the outbox, number ranges, blobs`, from(`A6`), sectionStarting(spec, `A6.`))
+  ref(
+    `references/ports.md`,
+    `Ports: declared, granted, decided; the built-in and first-party kinds`,
+    `${from(`A7`)} and packages/eengine/fixtures/ports.json`,
+    [
+      sectionStarting(spec, `A7.`),
+      `## Kinds every host knows`,
+      `Engine kinds (never registered by a host): ${ports.engineKinds.map((k) => `\`${k}\``).join(`, `)}. Reserved kind names: ${ports.reservedKinds.map((k) => `\`${k}\``).join(`, `)}.`,
+      ports.builtins
+        .map((b) => {
+          const ops = b.ops.map((o) => `\`${o.name}(${(o.params ?? []).map((p) => (p.default === undefined ? p.name : `${p.name} = ${JSON.stringify(p.default)}`)).join(`, `)})\` ${o.class}${o.result ? ` → \`${o.result}\`` : ``}`)
+          const scope = Object.entries(b.scope ?? {}).map(([k, v]) => `\`${k}\`${v.required ? ` (required)` : ``}`)
+          return `- **\`${b.kind}\`** (${b.label}): ${ops.join(`, `) || `no ops (triggers only)`}${scope.length ? `; scope ${scope.join(`, `)}` : ``}`
+        })
+        .join(`\n`),
+      `## Host profiles`,
+      Object.entries(ports.profiles)
+        .map(([name, kinds]) => `- ${name}: ${kinds.join(`, `)}`)
+        .join(`\n`),
+    ].join(`\n\n`)
+  )
+  ref(
+    `references/package.md`,
+    `The format 7 envelope, signing, uses-app and the limits`,
+    from(`A3, A12`),
+    [sectionStarting(spec, `A3.`), sectionStarting(spec, `A12.`)].join(`\n`)
+  )
+  ref(`references/gates.md`, `The whole-app gates (eengine-gates): what a finished app must pass`, from(`A13`), sectionStarting(spec, `A13.`))
+  ref(
+    `references/security.md`,
+    `The ten decisions, labels, determinism and the transition log`,
+    from(`A2, A8, A9, A10`),
+    [sectionStarting(spec, `A2.`), sectionStarting(spec, `A8.`), sectionStarting(spec, `A9.`), sectionStarting(spec, `A10.`)].join(`\n`)
+  )
+
+  const examples = EXPRESS_EXAMPLES.map((id) => {
+    const source = read(`samples/apps/erechner/${id}.express`)
+    // Markdown around the source: the Claude plugin ships md, json, svg and png only.
+    const path = `examples/${id}.md`
+    const count = (re: RegExp) => (source.match(re) ?? []).length
+    const name = /^app "[^"]+" \{ name: "([^"]+)"/m.exec(source)?.[1] ?? id
+    files.set(path, page(`${name} (${id}.express)`, `samples/apps/erechner/${id}.express`, "```\n" + source.trimEnd() + "\n```"))
+    return `- \`${path}\` — **${name}**: ${count(/^record /gm)} records, ${count(/^port /gm)} ports, ${count(/^action /gm)} actions, ${count(/^test /gm)} tests`
+  })
+
+  const overview = sectionStarting(spec, `A1.`)
+    .split(`\n`)
+    .slice(1)
+    .join(`\n`)
+    .trim()
+    .split(/\n\n/)[0]!
+  const workflow = sectionStarting(spec, `A14.`).split(`\n`).slice(1).join(`\n`).trim()
+
+  const body = [
+    `# App Express`,
+    `> Generated from docs/spec/apps.md Part I and packages/eengine/fixtures (genUI ${pkg.version}) — do not edit; regenerate with packages/exponential-ui/scripts/generate-skills.ts.`,
+    overview,
+    `## Workflow`,
+    workflow,
+    `## Checklist`,
+    [
+      `- Every list has a bound: \`@max(n)\` on fields and params, \`limit:\` on every query, a literal \`limit\` on port reads that return lists.`,
+      `- Time is the action's \`now\` input (\`date(now, 60)\` for a local date); there is no \`now()\`, \`today()\` or random.`,
+      `- Numbers are Int or Dec, never floats: \`round(x, 2)\` for money; Dec values in JSON are strings (\`"12.50"\`).`,
+      `- Each port: the fewest ops, the narrowest scope, a \`why\`. Mark a port optional (\`?\`) when the app is useful without it.`,
+      `- Put a status enum under a \`transition(…)\` invariant; put every business rule that must always hold in an invariant, not only in a \`require\`.`,
+      `- \`effect\` ops (mail, file writes, posts) queue for after commit; never read their result. Use \`reserve\` ops (\`seq.next\`, an archive put) for what must undo on rollback.`,
+      `- \`declassify\` only in actions a screen event runs; never in triggered, exposed or called actions.`,
+      `- One test per action and per rollback path; each \`port p.op -> JSON\` answers one call, in order.`,
+      `- Done = \`eengine-gates check\` passes gates 1 to 8 (no unused port, op, use or require; no invariant or contract broken by a property run).`,
+      `- Nothing app-specific goes upstream: a domain port (invoice, pdf, mail) is the vendor's, registered through the host port SDK (\`eengine::ports::Port\`).`,
+      `- Screens are genUI Express over core components (and the package's macro-only catalogs): the \`exponential-genui\` skill; components via exponential_apps {op: "catalog"}.`,
+    ].join(`\n`),
+    `## References (read on demand)`,
+    refs.map((r) => `- \`${r.path}\` — ${r.title}.`).join(`\n`),
+    `## Worked examples (complete .express sources from samples/apps/erechner, one per file)`,
+    examples.join(`\n`),
+  ].join(`\n\n`)
+  files.set(`SKILL.md`, skillMd(`exponential-express`, body))
+  return files
+}
+
 // ── the set ─────────────────────────────────────────────────────────────
 
 // ── exponential-workflow ────────────────────────────────────────────────
@@ -302,6 +434,7 @@ function workflowSkill(): Files {
 
 const BUILDERS: Record<string, () => Files> = {
   "exponential-apps": appsSkill,
+  "exponential-express": expressSkill,
   "exponential-genui": uiSkill,
   "exponential-motion": motionSkill,
   "exponential-workflow": workflowSkill,
