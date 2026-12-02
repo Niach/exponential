@@ -1,0 +1,5 @@
+[
+  {"uuid": "pkg", "name": "exponential-pkg", "applications": [{"name": "caddy", "fqdn": "https://pkg.exponential.at", "ports": ""}], "databases": []},
+  {"uuid": "glitchtip", "name": "glitchtip", "applications": [{"name": "valkey", "fqdn": null, "ports": ""}, {"name": "worker", "fqdn": null, "ports": ""}],
+   "databases": [{"name": "postgres", "is_public": false, "public_port": null, "ports": ""}]}
+]
