@@ -14,8 +14,8 @@ if (!ready.ok) console.info(`[express-migrate.real-db] skipped: ${ready.reason}`
 
 const { runExpress7Migration, formatExpress7Report, rollbackExpress7 } = await import(`@/lib/apps/express-migrate`)
 const { storedKindOf } = await import(`@/lib/apps/records-service`)
-const { writeVersionInTx } = await import(`@/lib/trpc/apps`)
-const { FORMAT6_RETIRED } = await import(`@/lib/apps/express`)
+const { writeVersionInTx, publishVersionInTx } = await import(`@/lib/trpc/apps`)
+const { FORMAT6_RETIRED, versionWrite } = await import(`@/lib/apps/express`)
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), `..`, `..`, `..`, `..`, `..`, `..`)
 const TIME_TRACKER = JSON.parse(readFileSync(join(ROOT, `samples/apps/time-tracker.app.json`), `utf8`)).package
@@ -128,6 +128,24 @@ describe.skipIf(!ready.ok)(`express-migrate on a real database`, () => {
       expect(before).toContain(`"published_version":1`)
       const again = await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })
       expect(again.totals).toMatchObject({ migrate: 1, versionsWritten: 2 })
+    })
+  })
+
+  it(`a format 6 write converts: the version is format 7, and its publish keeps apps.package on the source`, async () => {
+    await inRollback(async (tx) => {
+      const s = await seed(tx)
+      const tracker = await s.app(`tracker-${id8()}`, TIME_TRACKER)
+      await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })
+      const { loadApp } = await import(`@/lib/apps/records-service`)
+      const edited = { ...TIME_TRACKER, version: `1.2.0`, name: `Edited` }
+      const w = await versionWrite(edited)
+      const { number } = await writeVersionInTx(tx as never, await loadApp(tx as never, { id: tracker }), w.envelope, { note: null, sessionId: null, createdBy: s.userId, byOwner: true, package6: w.package6 })
+      expect((await appRow(tx, tracker)).draft_package).toEqual(edited)
+      await publishVersionInTx(tx as never, { id: tracker }, { number, byOwner: true, userId: s.userId })
+      const row = await appRow(tx, tracker)
+      expect(row.package).toEqual(edited)
+      expect(row.express_hash).toBe(w.envelope.hash)
+      expect(row.draft_package).toBeNull()
     })
   })
 

@@ -2,12 +2,14 @@
 // An app's versions are App Express envelopes (`{format: "exponential-app",
 // version: 7, kind: "app", …}`, docs/spec/apps.md Part I A3), stored in
 // `app_versions` with their content address (`package_hash`) and served on
-// `apps.express` / `apps.express_draft`. A format 6 package is refused on
-// every write; the frozen `apps.package` stays for clients older than the
-// cutover.
+// `apps.express` / `apps.express_draft`. Until the cutover a format 6 WRITE
+// still converts (`versionWrite`); its source rides on the version
+// (`package6`) and a publish keeps `apps.package` on it, for clients older
+// than the cutover and the server's format 6 readers.
 
 import { TRPCError } from "@trpc/server"
-import { checkEnvelope, envelopeHash, verifyEnvelope } from "@exponential_app/eui/host/package7"
+import { checkEnvelope, convertPackage6, envelopeHash, verifyEnvelope, type ConvertIssue } from "@exponential_app/eui/host/package7"
+import { validateAppPackage } from "@/lib/apps/package"
 import { hostView } from "@exp/eengine/express-host"
 import { APP_PACKAGE_MAX_BYTES } from "@exp/domain-contract/apps"
 
@@ -49,4 +51,37 @@ export function expressView(pkg: unknown): Record<string, unknown> | null {
   if (!pkg) return null
   const view = hostView(pkg)
   return `ok` in view ? view.view : null
+}
+
+/** What a version write stores: the format 7 envelope, and its format 6
+ *  source when the caller wrote format 6 (`package6`; the converter's
+ *  `warnings` go back to the caller). */
+export interface VersionWrite {
+  envelope: ExpressEnvelope
+  package6: Record<string, unknown> | null
+  warnings: ConvertIssue[]
+}
+
+/** Until the cutover a version may still be WRITTEN as format 6 (the app
+ *  skill and older agents): it must pass the format 6 rules, then converts
+ *  server-side (#3834's converter, with the app agent's `triggers`); a clean
+ *  conversion stores the format 7 envelope (warnings returned; a dropped
+ *  test is a `testDropped:<code>` warning), any other coded issue refuses
+ *  with the issues listed. A format 7 envelope is checked as is. */
+export async function versionWrite(pkg: unknown, triggers: unknown = null): Promise<VersionWrite> {
+  if (isExpressEnvelope(pkg)) return { envelope: await validateExpressPackage(pkg), package6: null, warnings: [] }
+  const package6 = validateAppPackage(pkg) as unknown as Record<string, unknown>
+  const converted = convertPackage6({ package: package6, triggers })
+  // An issue under `/tests` only drops that test (a record-policy test the
+  // records service still enforces): returned with the warnings. Any other
+  // issue changes what the app does: refused.
+  const refusing = converted.issues.filter((i) => !i.path.startsWith(`/tests`))
+  if (refusing.length > 0) {
+    const listed = refusing.slice(0, 10).map((i) => `${i.path}: ${i.code}${i.detail ? ` (${i.detail})` : ``}`)
+    const more = refusing.length > 10 ? `; and ${refusing.length - 10} more` : ``
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `This format 6 package does not convert to format 7 (App Express) cleanly, so it is refused: ${listed.join(`; `)}${more}. Rework those parts, or send a format 7 envelope.` })
+  }
+  if (Object.keys(converted.assets).length > 0) throw new TRPCError({ code: `BAD_REQUEST`, message: `the converted package carries assets, which synced apps do not store yet` })
+  const dropped = converted.issues.filter((i) => i.path.startsWith(`/tests`)).map((i) => ({ ...i, code: `testDropped:${i.code}` }))
+  return { envelope: await validateExpressPackage(converted.envelope), package6, warnings: [...dropped, ...converted.warnings] }
 }

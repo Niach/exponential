@@ -9,14 +9,17 @@
 
 | | flag day (this PR + the script) | cutover (held PR, target 2026-12-10, once format 7 iOS is live) |
 |---|---|---|
-| `apps.package`, `apps.draft_package` | **untouched**: the last format 6 package, frozen. Old clients run it | set to NULL. The format 6 versions stay in `app_versions` |
+| `apps.package`, `apps.draft_package` | **untouched** by the script. A later version WRITTEN as format 6 moves them to its source on write and publish (`app_versions.package6`). Old clients and the server's format 6 readers run them | set to NULL. The format 6 versions stay in `app_versions` |
 | `apps.express`, `express_draft`, `express_hash` | new, SYNCED: the published format 7 envelope, the head's while ahead, its `blake3:` address | the only package |
-| `app_versions` | + `format` (6/7), `package_hash` (`blake3:…`, indexed with `app_id`), `superseded_at`. The script adds format 7 rows after the head; format 6 rows stay, marked superseded | unchanged |
-| upsert / create / import / publish | **format 6 refused** (`FORMAT6_RETIRED`). A format 6 `.app.json` import converts on the way. The gallery imports the signed `samples/apps/v7` envelopes | unchanged |
+| `app_versions` | + `format` (6/7), `package_hash` (`blake3:…`, indexed with `app_id`), `package6` (the format 6 source of a converted version), `superseded_at`. The script adds format 7 rows after the head; format 6 rows stay, marked superseded | unchanged |
+| upsert / create / import / restore | every version is **stored as format 7**. A format 6 package still WRITES until the cutover (the app skill and agents): it must pass the format 6 rules, then converts server-side (#3834). A clean conversion is stored, with the converter's warnings returned (MCP `format7Warnings`; a dropped test is `testDropped:<code>`). Any issue outside `/tests` refuses, with the issues listed. Restoring a format 6 version converts it the same way. The gallery imports the signed `samples/apps/v7` envelopes | a format 6 write is refused (`FORMAT6_RETIRED`) |
+| publish | serves the version's envelope on `express`. A version with a format 6 source also moves `apps.package` to that source | |
 | `app_records.kind` | **unchanged** (lowercase). The server maps a PascalCase kind to the stored spelling (`storedKindOf`), and new hosts normalise rows (`kindName7`, idempotent) | renamed in place to PascalCase (Drizzle migration at boot, idempotent) |
 | record data | unchanged (format 6 JSON forms: Dec = number, ids = uuid). Every host maps at the boundary (`packages/eengine/fixtures/express-host.json`) | unchanged |
 | web | reads only format 7 (`hostView` → the renderer; actions run in the wasm engine and commit through `apps.records.batch`) | |
 | desktop, iOS, Android | old builds keep the frozen format 6. New builds read only format 7 (eengine-ffi / `eengine-express` `host`) | `CLIENT_MIN_VERSION_*` = the first format 7 builds |
+
+**The server's format 6 readers stay on format 6 until the cutover:** automations, exposes (the apps broker), share links, upstream reads and agent hand-off. This is the smaller of the two options: no reader changes at the flag day, and they keep reading `apps.package`, which still follows every format 6 write and publish (`package6`). An app edited ONLY in format 7 after the flag day leaves them on its last format 6 package. Moving them to `express` is required before the cutover (follow-up issue).
 
 **Kind rename:** this is **not** part of the flag day. It's the cutover PR's Drizzle migration, which runs at boot and touches only lowercase kinds (`WHERE kind ~ '^[a-z]'`), so a second run is a no-op. The flag-day PR's own Drizzle migration (`0320_vapp324_format7`) is additive only and runs at boot. It's harmless before the script runs.
 
@@ -70,7 +73,7 @@ After `--apply` on staging, with the new web image:
 4. **Gallery:** create an app from each template (time tracker, CRM, standup, leave planner). It opens, publishes v1 as format 7, and its sample records show.
 5. **Editor / MCP:**
    - `exponential_apps {op: "get"}` returns a format 7 package.
-   - An `upsert` of a format 6 package is refused with the format 6 retired message.
+   - An `upsert` of a clean format 6 package is stored as a format 7 draft and returns `format7Warnings`. Publish moves `apps.package` too. A format 6 package whose actions read screen state (e.g. `data.x.rows` in a `require`) is refused, with the issue named.
    - An `upsert` of a format 7 envelope makes a new draft version, and `publish` serves it.
 6. **Old clients** (any installed desktop ≤ 0.14.193, Android ≤ 0.14.165, iOS 0.14.149): a migrated app still opens from the frozen format 6 package, and logging an entry still works. The record lands with a lowercase kind and shows on the web too.
 7. **Native format 7 builds,** when one exists for a platform: the same as 3 on that platform.
@@ -123,6 +126,7 @@ COMMIT;
 
 Once the first format 7 build of every native platform is live in its store:
 1. Set `CLIENT_MIN_VERSION_{IOS,ANDROID,DESKTOP,CLI}` to those builds.
-2. Land the held PR. Its Drizzle migration renames `app_records.kind` and `app_record_events.kind` in place, idempotently, and sets `apps.package` and `draft_package` to NULL. From then on `storedKindOf` stores PascalCase.
+2. Move the server's format 6 readers (automations, exposes, share links) to `express`.
+3. Land the held PR. It refuses format 6 writes (`FORMAT6_RETIRED`), and its Drizzle migration renames `app_records.kind` and `app_record_events.kind` in place, idempotently, and sets `apps.package` and `draft_package` to NULL. From then on `storedKindOf` stores PascalCase.
 
 Rollback for the cutover: D above, plus the floors.

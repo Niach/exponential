@@ -3068,6 +3068,11 @@ export const appVersions = pgTable(
     // format 6 version (kept for the rollback, never served to a format 7 host).
     format: smallint().notNull().default(6),
     packageHash: varchar(`package_hash`, { length: 71 }),
+    // A format 7 version written as format 6 (the converting upsert until the
+    // cutover, the flag-day script): that format 6 source, which a publish
+    // puts on `apps.package` so old clients and the server's format 6
+    // readers (automations, exposes, share links) follow the edit.
+    package6: jsonb(`package6`).$type<AppPackageJson>(),
     supersededAt: timestamp(`superseded_at`, { withTimezone: true }),
   },
   (table) => [

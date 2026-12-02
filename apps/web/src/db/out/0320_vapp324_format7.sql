@@ -1,5 +1,6 @@
 ALTER TABLE "app_versions" ADD COLUMN "format" smallint DEFAULT 6 NOT NULL;--> statement-breakpoint
 ALTER TABLE "app_versions" ADD COLUMN "package_hash" varchar(71);--> statement-breakpoint
+ALTER TABLE "app_versions" ADD COLUMN "package6" jsonb;--> statement-breakpoint
 ALTER TABLE "app_versions" ADD COLUMN "superseded_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "apps" ADD COLUMN "express" jsonb;--> statement-breakpoint
 ALTER TABLE "apps" ADD COLUMN "express_draft" jsonb;--> statement-breakpoint

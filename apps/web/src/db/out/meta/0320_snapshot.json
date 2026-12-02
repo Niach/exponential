@@ -1,5 +1,5 @@
 {
-  "id": "5225d1f2-a7d5-42f5-a1c4-a56059f985a0",
+  "id": "f7448c5a-3be3-4805-a9bd-9b867a7447f9",
   "prevId": "7c863583-9eb6-4dbf-9d25-f5e7e03919f5",
   "version": "7",
   "dialect": "postgresql",
@@ -1589,6 +1589,12 @@
         "package_hash": {
           "name": "package_hash",
           "type": "varchar(71)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "package6": {
+          "name": "package6",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

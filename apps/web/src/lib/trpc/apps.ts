@@ -22,8 +22,8 @@ import { agents, appVersions, apps, mcpCalls, mcpServers, sessions, teams, type 
 import { assertTeamMember, getTeamMember } from "@/lib/auth/membership"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import { appPackageIssues, packageBytes, recordKindSchema } from "@/lib/apps/package"
-import { FORMAT6_RETIRED, isExpressEnvelope, validateExpressPackage, type ExpressEnvelope } from "@/lib/apps/express"
-import { convertPackage6, kindName7 } from "@exponential_app/eui/host/package7"
+import { FORMAT6_RETIRED, isExpressEnvelope, validateExpressPackage, versionWrite, type ExpressEnvelope } from "@/lib/apps/express"
+import { kindName7 } from "@exponential_app/eui/host/package7"
 import { APP_TEMPLATES_COPY } from "@exp/domain-contract/app-templates"
 import { APP_EXPORT_COPY, APP_EXPORT_LIMITS, parseAppImportShape, type ImportIssue, type ParsedAppImport } from "@exp/domain-contract/app-export"
 import { ACTION_LIMITS, validateRecord, verifyPackageFile } from "@exponential_app/eui"
@@ -139,7 +139,7 @@ export async function writeVersionInTx(
   tx: Tx,
   app: App,
   pkg: Record<string, unknown>,
-  args: { note: string | null; sessionId: string | null; createdBy: string | null; byOwner: boolean }
+  args: { note: string | null; sessionId: string | null; createdBy: string | null; byOwner: boolean; package6?: Record<string, unknown> | null }
 ): Promise<{ number: number; versionId: string }> {
   const [locked] = await tx
     .select({ headVersion: apps.headVersion, publishedVersion: apps.publishedVersion, grantedTools: apps.grantedTools, package: apps.package })
@@ -155,11 +155,12 @@ export async function writeVersionInTx(
     const hash = typeof pkg.hash === `string` ? pkg.hash : null
     const [version] = await tx
       .insert(appVersions)
-      .values({ appId: app.id, teamId: app.teamId, number, package: pkg, format: 7, packageHash: hash, note: args.note, sessionId: args.sessionId, createdBy: args.createdBy })
+      .values({ appId: app.id, teamId: app.teamId, number, package: pkg, format: 7, packageHash: hash, package6: args.package6 ?? null, note: args.note, sessionId: args.sessionId, createdBy: args.createdBy })
       .returning({ id: appVersions.id })
     await tx
       .update(apps)
-      .set({ expressDraft: pkg, headVersion: number, ...(unpublished ? { grantedTools: [] } : {}), updatedAt: new Date() })
+      // A format 6 write keeps the old clients' draft on its source.
+      .set({ expressDraft: pkg, headVersion: number, ...(args.package6 ? { draftPackage: args.package6 } : {}), ...(unpublished ? { grantedTools: [] } : {}), updatedAt: new Date() })
       .where(eq(apps.id, app.id))
     return { number, versionId: version!.id }
   }
@@ -189,14 +190,14 @@ export async function publishVersionInTx(
   const versionAt = async (n: number) =>
     (
       await tx
-        .select({ package: appVersions.package, format: appVersions.format, packageHash: appVersions.packageHash })
+        .select({ package: appVersions.package, format: appVersions.format, packageHash: appVersions.packageHash, package6: appVersions.package6 })
         .from(appVersions)
         .where(and(eq(appVersions.appId, app.id), eq(appVersions.number, n)))
         .limit(1)
     )[0]
   const row = await versionAt(number)
   if (!row) throw new TRPCError({ code: `NOT_FOUND`, message: `Version not found` })
-  if (row.format !== 7 || !isExpressEnvelope(row.package)) throw new TRPCError({ code: `BAD_REQUEST`, message: FORMAT6_RETIRED })
+  if (row.format !== 7 || !isExpressEnvelope(row.package)) throw new TRPCError({ code: `BAD_REQUEST`, message: `Version ${number} is a format 6 version: restore it (it converts to format 7), then publish the new version` })
   const head = number === locked.headVersion ? null : await versionAt(locked.headVersion)
   await tx
     .update(apps)
@@ -207,6 +208,10 @@ export async function publishVersionInTx(
       // #VAPP-220: the automations' default sponsor.
       publishedBy: args.userId,
       expressDraft: head && head.format === 7 ? head.package : null,
+      // Until the cutover: a version written as format 6 keeps old clients and
+      // the server's format 6 readers (automations, exposes, share links) on
+      // its source; a format 7-only version leaves them on the last one.
+      ...(row.package6 ? { package: row.package6, draftPackage: head?.package6 ?? null } : {}),
       updatedAt: new Date(),
     })
     .where(eq(apps.id, app.id))
@@ -297,17 +302,12 @@ export async function checkAppImport(
 
 const IMPORT_SLUG_ATTEMPTS = 5
 
-/** #VAPP-324: an import's package as a format 7 envelope: an envelope as
- *  is, a format 6 package through the converter (its issues refuse). */
-async function importedEnvelope(pkg: unknown): Promise<ExpressEnvelope> {
-  if (isExpressEnvelope(pkg)) return validateExpressPackage(pkg)
-  const converted = convertPackage6({ package: pkg })
-  if (converted.issues.length > 0) {
-    const listed = converted.issues.slice(0, 10).map((i) => `${i.path}: ${i.code}${i.detail ? ` (${i.detail})` : ``}`)
-    throw new TRPCError({ code: `BAD_REQUEST`, message: `the app's format 6 package does not convert to format 7: ${listed.join(`; `)}` })
-  }
-  if (Object.keys(converted.assets).length > 0) throw new TRPCError({ code: `BAD_REQUEST`, message: `the converted package carries assets, which synced apps do not store yet` })
-  return validateExpressPackage(converted.envelope)
+/** #VAPP-324: an import's package as a format 7 envelope (a format 6
+ *  package converts, `versionWrite`, keeping its source for old clients);
+ *  a gallery template brings its signed envelope beside its format 6 file. */
+async function importedVersion(pkg: unknown, signed?: Record<string, unknown>): Promise<{ envelope: ExpressEnvelope; package6: Record<string, unknown> | null }> {
+  if (signed) return { envelope: await validateExpressPackage(signed), package6: isExpressEnvelope(pkg) ? null : (pkg as Record<string, unknown>) }
+  return versionWrite(pkg)
 }
 
 /** #EXP-1829: an imported file's automations as the new agent's triggers. */
@@ -351,8 +351,10 @@ async function importAppText(
   // express-convert.json): its package becomes the format 7 v1, its records
   // keep their data under the PascalCase kind; anything the converter
   // cannot carry refuses the import (nothing guessed).
-  const envelope = await importedEnvelope(signedEnvelope ?? file.package)
-  const records = file.records.map((r) => ({ ...r, kind: kindName7(r.kind) }))
+  const { envelope, package6 } = await importedVersion(file.package, signedEnvelope)
+  // With a format 6 source the records keep its kinds (old clients read
+  // them); a format 7-only app stores PascalCase.
+  const records = package6 ? file.records : file.records.map((r) => ({ ...r, kind: kindName7(r.kind) }))
   const icon = boardIconSchema.safeParse(file.app.icon)
   const color = colorSchema.safeParse(file.app.color)
   let mappingAudit: McpCallRow[] = []
@@ -374,12 +376,12 @@ async function importAppText(
     // #EXP-1730: an app comes with its agent.
     app!.agentId = await createAppAgentInTx(tx, app!, userId)
     if (automations?.length) await importAutomationsInTx(tx, app!, automations)
-    const { number } = await writeVersionInTx(tx, app!, envelope, { note, sessionId: null, createdBy: userId, byOwner: false })
+    const { number } = await writeVersionInTx(tx, app!, envelope, { note, sessionId: null, createdBy: userId, byOwner: false, package6 })
     // eApps V1: an imported app file is a finished app: v1 is published at once.
     await publishVersionInTx(tx, app!, { number, byOwner: false, userId })
     mappingAudit = await writeUpstreamMappings(tx, app!, userId, upstreamMappings)
     // #VAPP-193: last in the transaction (it switches to role eapps).
-    await importRecords(tx, { ...app!, package: null, express: envelope }, userId, member.role, records)
+    await importRecords(tx, { ...app!, package: package6 as App[`package`], express: envelope }, userId, member.role, records)
     return { txid: txId, app: { ...app!, headVersion: number, publishedVersion: number, express: envelope, expressHash: envelope.hash }, records: records.length }
   })
   // VAPP-154: two same-name imports at once derive the same slug; the
@@ -528,8 +530,9 @@ export const appsRouter = router({
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id
       await assertTeamMember(userId, input.teamId)
-      // #VAPP-324: a format 7 envelope only.
-      const pkg = input.package ? await validateExpressPackage(input.package) : null
+      // #VAPP-324: format 7, or format 6 converted (until the cutover).
+      const written = input.package ? await versionWrite(input.package) : null
+      const pkg = written?.envelope ?? null
       // Release train 2026-10-23: hoisted so the CONFLICT message names a derived slug too.
       let slug = input.slug
       const name = input.name ?? APPS_COPY.untitled
@@ -553,12 +556,12 @@ export const appsRouter = router({
           app!.agentId = await createAppAgentInTx(tx, app!, userId)
           let headVersion = 0
           if (pkg) {
-            headVersion = (await writeVersionInTx(tx, app!, pkg as unknown as Record<string, unknown>, { note: input.note ?? null, sessionId: null, createdBy: userId, byOwner: false })).number
+            headVersion = (await writeVersionInTx(tx, app!, pkg as unknown as Record<string, unknown>, { note: input.note ?? null, sessionId: null, createdBy: userId, byOwner: false, package6: written?.package6 ?? null })).number
             // eApps V1: an app created WITH a package (MCP `apps upsert` on a
             // new slug) publishes it as v1; every later version is a draft.
             await publishVersionInTx(tx, app!, { number: headVersion, byOwner: false, userId })
           }
-          return { txid: txId, app: { ...app!, headVersion, publishedVersion: headVersion, express: pkg ?? null, expressHash: pkg?.hash ?? null } }
+          return { txid: txId, app: { ...app!, headVersion, publishedVersion: headVersion, express: pkg ?? null, expressHash: pkg?.hash ?? null }, warnings: written?.warnings ?? [] }
         })
       } catch (error) {
         if (isUniqueViolation(error)) {
@@ -661,8 +664,10 @@ export const appsRouter = router({
       const app = await loadApp(ctx.db, input)
       const { member } = await resolveTeamAccess(userId, app.teamId)
       await assertAppAccess(ctx.db, app, userId, `write`)
-      // #VAPP-324: a format 7 envelope only (format 6 = FORMAT6_RETIRED).
-      const pkg = await validateExpressPackage(input.package)
+      // #VAPP-324: format 7, or format 6 converted with the app agent's triggers (until the cutover).
+      const triggers = app.agentId ? ((await ctx.db.select({ triggers: agents.triggers }).from(agents).where(eq(agents.id, app.agentId)))[0]?.triggers ?? null) : null
+      const written = await versionWrite(input.package, triggers)
+      const pkg = written.envelope
       // Release train 2026-10-23: the version always names its author; the
       // session is kept only when it is the caller's own editor session for
       // THIS app (anything else is ignored, never a 400: old callers).
@@ -682,8 +687,10 @@ export const appsRouter = router({
           sessionId,
           createdBy: userId,
           byOwner: canGrantActions(member.role),
+          package6: written.package6,
         })
-        return { txid: txId, version: number }
+        // The converter's reviewable rewrites of a format 6 write (express-convert.json codes).
+        return { txid: txId, version: number, converted: written.package6 !== null, warnings: written.warnings }
       })
     }),
 
@@ -697,14 +704,17 @@ export const appsRouter = router({
       const { member } = await resolveTeamAccess(userId, app.teamId)
       await assertAppAccess(ctx.db, app, userId, `write`)
       const [row] = await ctx.db
-        .select({ package: appVersions.package })
+        .select({ package: appVersions.package, package6: appVersions.package6, format: appVersions.format })
         .from(appVersions)
         .where(and(eq(appVersions.appId, app.id), eq(appVersions.number, input.number)))
         .limit(1)
       if (!row) throw new TRPCError({ code: `NOT_FOUND`, message: `Version not found` })
       return await ctx.db.transaction(async (tx) => {
         const txId = await generateTxId(tx)
-        const { number } = await writeVersionInTx(tx, app, row.package, {
+        // #VAPP-324: a format 6 version restores converted (its issues refuse).
+        const written = row.format === 7 ? { envelope: row.package, package6: row.package6 } : await versionWrite(row.package)
+        const { number } = await writeVersionInTx(tx, app, written.envelope, {
+          package6: written.package6,
           note: APPS_COPY.restoredNote.replace(`{n}`, String(input.number)),
           sessionId: null,
           createdBy: userId,

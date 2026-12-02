@@ -93,6 +93,19 @@ export const actionIssues = (issues: readonly ConvertIssue[]) => issues.filter((
 
 const countCodes = (list: readonly ConvertIssue[]) => list.reduce<Record<string, number>>((acc, w) => ((acc[w.code] = (acc[w.code] ?? 0) + 1), acc), {})
 
+/** The computed fields an action, fn or invariant of a format 7 body names:
+ *  engine 1 does not evaluate a computed field on read (it reads null), so
+ *  an app whose logic reads one is held. A token match: a false positive
+ *  only holds an app for a person to look at. */
+export function computedReads(envelope: Record<string, unknown>): string[] {
+  const body = isObject(envelope.body) ? envelope.body : {}
+  const records = isObject(body.records) ? body.records : {}
+  const names = new Set<string>()
+  for (const k of Object.values(records)) if (isObject(k) && isObject(k.fields)) for (const [n, f] of Object.entries(k.fields)) if (isObject(f) && typeof f.computed === `string`) names.add(n)
+  const logic = JSON.stringify([body.actions ?? null, body.fns ?? null, body.invariants ?? null])
+  return [...names].filter((n) => new RegExp(`\\b${n}\\b`).test(logic)).sort()
+}
+
 /** One format 6 package → its hashed format 7 envelope (or why not). */
 export async function convertStored(pkg: unknown, triggers: unknown): Promise<{ envelope: Record<string, unknown>; hash: string; issues: ConvertIssue[]; warnings: ConvertIssue[] } | { error: string }> {
   if (!isObject(pkg) || pkg.formatVersion !== 6) return { error: `not a format 6 package (formatVersion ${isObject(pkg) ? String(pkg.formatVersion) : `none`})` }
@@ -145,7 +158,8 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
     const head = headPkg ? await convertStored(headPkg, triggers) : null
     if (head && `error` in head) return fail(`head v${app.headVersion}: ${head.error}`)
 
-    const held = [pub, head].some((c) => c && actionIssues(c.issues).length > 0) && !matches(app, options.publishHeld)
+    const reads = [...new Set([pub, head].flatMap((c) => (c ? computedReads(c.envelope) : [])))]
+    const held = ([pub, head].some((c) => c && actionIssues(c.issues).length > 0) || reads.length > 0) && !matches(app, options.publishHeld)
     const existing = await tx
       .select({ number: appVersions.number, packageHash: appVersions.packageHash })
       .from(appVersions)
@@ -162,7 +176,11 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
     const draftSource = head ?? (held ? pub : null)
     const headVersion = draftSource ? plan(draftSource, head ? app.headVersion : app.publishedVersion) : undefined
     const report: AppReport = { ...base, status: held ? `held` : `migrate`, published, head: headVersion }
-    if (held) report.reason = `its actions lose something in the conversion (${actionIssues([...(pub?.issues ?? []), ...(head?.issues ?? [])]).map((i) => `${i.code} at ${i.path}`).join(`; `)}): a draft only, for a person`
+    if (held) {
+      const lost = actionIssues([...(pub?.issues ?? []), ...(head?.issues ?? [])]).map((i) => `${i.code} at ${i.path}`)
+      if (reads.length) lost.push(`reads computed ${reads.join(`, `)} (engine 1 reads it as null)`)
+      report.reason = `its actions lose something in the conversion (${lost.join(`; `)}): a draft only, for a person`
+    }
 
     const wantExpress = published ? (pub as { envelope: Record<string, unknown> }).envelope : null
     const wantDraft = headVersion ? (draftSource as { envelope: Record<string, unknown> }).envelope : null
@@ -177,12 +195,13 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
     await tx.execute(sql`SELECT set_config('exponential.preserve_timestamps', 'on', true)`)
     let written = 0
     const note = (v: ConvertedVersion) => `Format 7 (converted from v${v.from})`
-    for (const [v, env] of [
-      [published, wantExpress],
-      [headVersion, wantDraft],
+    for (const [v, env, source] of [
+      [published, wantExpress, publishedPkg],
+      [headVersion, wantDraft, head ? headPkg : publishedPkg],
     ] as const) {
       if (!v || !env || v.reused || (v === headVersion && published && v.hash === published.hash)) continue
-      await tx.insert(appVersions).values({ appId, teamId: app.teamId, number: v.number, package: env, format: 7, packageHash: v.hash, note: note(v), createdBy: null, sessionId: null })
+      // `package6` = its source: a later publish of it keeps `apps.package` on it.
+      await tx.insert(appVersions).values({ appId, teamId: app.teamId, number: v.number, package: env, format: 7, packageHash: v.hash, package6: source as Record<string, unknown> | null, note: note(v), createdBy: null, sessionId: null })
       written++
     }
     await tx
