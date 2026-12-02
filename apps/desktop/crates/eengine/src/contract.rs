@@ -13,6 +13,8 @@ pub const CONSENT_JSON: &str = include_str!("../../../../../packages/eengine/fix
 pub const CAPABILITIES_JSON: &str = include_str!("../../../../../packages/eengine/fixtures/capabilities.json");
 pub const PROVIDERS_JSON: &str = include_str!("../../../../../packages/eengine/fixtures/providers.json");
 pub const RUNNER_JSON: &str = include_str!("../../../../../packages/eengine/fixtures/runner.json");
+/// #VAPP-313: ports, the one permission model (host port SDK, broker, outbox runner, triggers, jobs).
+pub const PORTS_JSON: &str = include_str!("../../../../../packages/eengine/fixtures/ports.json");
 pub const OUTBOX_JSON: &str = include_str!("../../../../../packages/eengine/fixtures/outbox.json");
 /// O1's outbox lives in `app-records.json` `outbox`; `outbox.json` references it.
 pub const APP_RECORDS_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/app-records.json");
@@ -26,6 +28,7 @@ pub static CONSENT: LazyLock<Value> = LazyLock::new(|| parse(CONSENT_JSON, "cons
 pub static CAPABILITIES: LazyLock<Value> = LazyLock::new(|| parse(CAPABILITIES_JSON, "capabilities.json"));
 pub static PROVIDERS: LazyLock<Value> = LazyLock::new(|| parse(PROVIDERS_JSON, "providers.json"));
 pub static RUNNER: LazyLock<Value> = LazyLock::new(|| parse(RUNNER_JSON, "runner.json"));
+pub static PORTS: LazyLock<Value> = LazyLock::new(|| parse(PORTS_JSON, "ports.json"));
 pub static OUTBOX: LazyLock<Value> = LazyLock::new(|| parse(OUTBOX_JSON, "outbox.json"));
 pub static APP_RECORDS: LazyLock<Value> = LazyLock::new(|| parse(APP_RECORDS_JSON, "app-records.json"));
 

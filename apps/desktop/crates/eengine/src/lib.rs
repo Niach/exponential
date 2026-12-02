@@ -21,6 +21,7 @@ pub mod lifecycle;
 pub mod outbox;
 pub mod package;
 pub mod pdf;
+pub mod ports;
 pub mod providers;
 pub mod runner;
 #[cfg(feature = "sqlite")]
