@@ -211,15 +211,8 @@ mod tests {
 
     #[test]
     fn log_inserts_with_the_screen_s_number_and_runs_the_ui_effects() {
-        // The sample's toast adds a Date to Text (`+ ' on ' + date`): engine 1
-        // refuses that (`typeMismatch`, reported on #VAPP-324); the toast
-        // without it here.
-        let mut env = envelope();
-        let steps = env["body"]["actions"]["log"]["steps"].as_array_mut().unwrap();
-        let toast = steps.iter_mut().find(|s| s["call"] == "toast").unwrap();
-        toast["args"]["message"] = json!("'Logged ' + formatDuration(hours, 'h:mm')");
         let args = json!({ "date": "2026-11-13", "hours": 1.5, "note": "", "project": "" });
-        let p = plan(APP, &env, &rows(), "log", &args, &inputs()).unwrap();
+        let p = plan(APP, &envelope(), &rows(), "log", &args, &inputs()).unwrap();
         assert_eq!(p.writes.len(), 1, "{p:?}");
         let w = &p.writes[0];
         assert_eq!((w["op"].as_str(), w["kind"].as_str()), (Some("upsert"), Some("Entry")));

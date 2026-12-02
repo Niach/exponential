@@ -567,7 +567,8 @@ pub fn changes(request: &Json) -> Result<Json, Bad> {
 /// the args): each declared param converted like [`state`] converts a field
 /// (a Dec as a JSON number → Dec text, a Ref uuid → hex, a DateTime → ms Z,
 /// per List item); undeclared args unchanged, an unknown action = the args
-/// unchanged (the engine refuses it). A screen's controls hold numbers and
+/// unchanged (the engine refuses it); a Text param holding a uuid → its
+/// 32 hex (a converted `id == (param)` query compares engine ids). A screen's controls hold numbers and
 /// stored ids; the engine reads a Dec only as text.
 pub fn args(request: &Json) -> Result<Json, Bad> {
     let action = request.get("action").and_then(Json::as_str).ok_or("`action`: a string")?;
@@ -580,7 +581,13 @@ pub fn args(request: &Json) -> Result<Json, Bad> {
     for p in params.into_iter().flatten() {
         let (Some(name), Some(ty)) = (p.get("name").and_then(Json::as_str), p.get("type").and_then(Json::as_str)) else { continue };
         if let Some(v) = args.get(name) {
-            let converted = to_engine(ty, Some(v));
+            // A Text param holding a stored record id (a format 6 screen
+            // passes the row's uuid): the engine's ids are 32 hex, so a
+            // converted `id == (param)` query matches.
+            let converted = match v {
+                Json::String(s) if bare(ty) == "Text" && is_uuid(s) => Json::String(ref_of(s)),
+                _ => to_engine(ty, Some(v)),
+            };
             args.insert(name.to_owned(), converted);
         }
     }
