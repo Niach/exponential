@@ -425,21 +425,9 @@ let hostEngine = AppExpressHost.Engine(
 )
 let trackerSample = try! String(contentsOf: dir.appendingPathComponent("../../../samples/apps/v7/time-tracker/package.json"), encoding: .utf8)
 check(AppExpressHost.App(envelope: trackerSample, viewAnswer: try! expressHostView(envelopeJson: trackerSample)) != nil, "host: the v7 time tracker projects")
-// Engine 1 refuses two things of the sample (reported on #VAPP-324): `log`'s
-// toast adds a Date to Text (typeMismatch), and a state row must carry the
-// computed fields hostState drops (`missing Entry.minutes`). The press path
-// is replayed on the sample without them.
-var trackerObject = try! JSONSerialization.jsonObject(with: Data(trackerSample.replacingOccurrences(of: " + ' on ' + date", with: "").utf8)) as! [String: Any]
-var trackerBody = trackerObject["body"] as! [String: Any]
-var trackerRecords = trackerBody["records"] as! [String: Any]
-var trackerEntry = trackerRecords["Entry"] as! [String: Any]
-var trackerFields = trackerEntry["fields"] as! [String: Any]
-trackerFields = trackerFields.filter { ($0.value as? [String: Any])?["computed"] == nil }
-trackerEntry["fields"] = trackerFields
-trackerRecords["Entry"] = trackerEntry
-trackerBody["records"] = trackerRecords
-trackerObject["body"] = trackerBody
-let trackerText = String(decoding: try! JSONSerialization.data(withJSONObject: trackerObject), as: UTF8.self)
+// The sample's `log` toast adds a Date to Text (engine 1: typeMismatch, a
+// package bug reported on #VAPP-324): the press path is replayed without it.
+let trackerText = trackerSample.replacingOccurrences(of: " + ' on ' + date", with: "")
 let tracker = AppExpressHost.App(envelope: trackerText, viewAnswer: try! expressHostView(envelopeJson: trackerText))
 check(AppExpressHost.App(envelope: "{}", viewAnswer: try! expressHostView(envelopeJson: "{\"format\":\"exponential-app\",\"version\":6}")) == nil, "host: a refused envelope projects nothing")
 check(AppExpressHost.kindName7("time_entry") == "TimeEntry" && AppExpressHost.kindName7("Entry") == "Entry" && AppExpressHost.kindName7("entry") == "Entry", "host: kindName7")

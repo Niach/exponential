@@ -376,13 +376,30 @@ final class ExpAppHost {
         // `Event(name)` of its actions) run the engine (`ExpAppHost.express`);
         // the surface's host is known only once it exists.
         let box = ExpressHostBox()
-        let runExpress: (@MainActor (FunctionCallInfo, String) async -> FunctionOutcome?)? = express.map { app in
-            { call, action in
-                guard app.actions.contains(action) else { return nil }
-                return await ExpAppHost.express(
-                    app: app, action: action, call: call, appId: appId, accountId: accountId, pool: pool,
+        var runExpress: (@MainActor (FunctionCallInfo, String) async -> FunctionOutcome?)?
+        if let express {
+            runExpress = { @MainActor (call: FunctionCallInfo, action: String) async -> FunctionOutcome? in
+                guard express.actions.contains(action) else { return nil }
+                let outcome: FunctionOutcome = await ExpAppHost.express(
+                    app: express, action: action, call: call, appId: appId, accountId: accountId, pool: pool,
                     batch: recordsBatch, host: box.host
                 )
+                return outcome
+            }
+        }
+        // A plain `Event(name)` naming one of the app's actions.
+        var sendEvent: ((String) -> Void)?
+        if let run = runExpress {
+            sendEvent = { (message: String) in
+                Task { @MainActor in
+                    let action = JSONValue.parse(message)["action"]
+                    guard let name = action?["name"]?.string, let surfaceId = action?["surfaceId"]?.string else { return }
+                    let call = SurfaceFunctionCall(
+                        surfaceId: surfaceId, componentId: action?["sourceComponentId"]?.string ?? "",
+                        name: name, args: action?["context"]?.object ?? [:]
+                    )
+                    _ = await run(call, name)
+                }
             }
         }
         host = ExponentialHost(HostOptions(
@@ -494,18 +511,7 @@ final class ExpAppHost {
             // VAPP-200: at app access `read` every surface is read-only.
             settings: readOnly ? SurfaceSettings(mode: .dark, readOnly: true) : nil,
             plugin: AppHostPlugin(origin: origin ?? "", uploads: uploads),
-            onSend: runExpress.map { run in
-                { message in
-                    // #VAPP-324: a plain `Event(name)` naming one of the app's actions.
-                    let action = JSONValue.parse(message)["action"]
-                    guard let name = action?["name"]?.string, let surfaceId = action?["surfaceId"]?.string else { return }
-                    let call = SurfaceFunctionCall(
-                        surfaceId: surfaceId, componentId: action?["sourceComponentId"]?.string ?? "",
-                        name: name, args: action?["context"]?.object ?? [:]
-                    )
-                    Task { @MainActor in _ = await run(call, name) }
-                }
-            },
+            onSend: sendEvent,
             // VAPP-194: a package action runs as the viewer; one that landed
             // nothing = the failed-action toast. VAPP-201 (team-zone.json):
             // dates in the TEAM zone off the synced team row, else the device's.
