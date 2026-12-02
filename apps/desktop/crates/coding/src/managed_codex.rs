@@ -45,7 +45,9 @@ use crate::settings::Settings;
 /// The upstream build every Codex spawn runs. Bumping it = this constant,
 /// [`RELEASE_TAG`] and the six digests (`gh api
 /// repos/openai/codex/releases/tags/<tag>` lists them as `digest`), then a
-/// fresh install picks the new dir up and prunes the old one.
+/// fresh install picks the new dir up and prunes the old one. #EXP-2312: and
+/// the protocol snapshot the engine's drift gate reads
+/// (`engine/tests/fixtures/codex/snapshot-protocol.py`).
 pub const PINNED_VERSION: &str = "0.160.1";
 /// The GitHub release tag the tarballs live under.
 pub const RELEASE_TAG: &str = "rust-v0.160.1";
