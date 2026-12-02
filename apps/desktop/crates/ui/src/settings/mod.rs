@@ -229,6 +229,9 @@ pub(crate) enum SettingsSection {
     /// EXP-886: how long this machine keeps finished runs' transcripts and
     /// resume records (`sessionRetentionDays`). Never gated.
     Sessions,
+    /// #EXP-2248 (device-models.json): THIS device's local models (voice,
+    /// runtimes; later UI generation and local LLMs). Never gated.
+    Models,
     /// EXP-238: identity + timezone (the old Account screen's head — the
     /// notification prefs split into [`SettingsSection::Notifications`]).
     /// Never gated.
@@ -371,6 +374,7 @@ pub(crate) const DEVICE_PAGES: &[(&str, &str, SettingsSection)] = &[
     ("coding-clis", "Coding CLIs", SettingsSection::AgentClis),
     ("worktrees", "Worktrees", SettingsSection::LocalRepos),
     ("sessions", "Sessions", SettingsSection::Sessions),
+    ("models", "Models", SettingsSection::Models),
 ];
 
 /// #EXP-2027: which nav a settings page belongs to.
@@ -391,7 +395,7 @@ pub(crate) fn section_scope(section: &SettingsSection) -> SectionScope {
     use SettingsSection as S;
     match section {
         S::Account | S::Voice | S::Notifications | S::ApiKeys | S::About => SectionScope::Personal,
-        S::Board(_) | S::Agent(_) | S::App(_) | S::Tools | S::AgentClis | S::LocalRepos | S::Sessions => SectionScope::Either,
+        S::Board(_) | S::Agent(_) | S::App(_) | S::Tools | S::AgentClis | S::LocalRepos | S::Sessions | S::Models => SectionScope::Either,
         S::General
         | S::Members
         | S::Issues
@@ -699,6 +703,8 @@ pub struct SettingsView {
     local_repos: Entity<LocalReposPane>,
     /// EXP-886: the session history window — local per-install, un-gated.
     sessions: Entity<SessionsPane>,
+    /// #EXP-2248: this device's Models page.
+    models: Entity<crate::device_models::ModelsSection>,
     /// EXP-238: identity + timezone (the old Account screen, folded in).
     account: Entity<AccountPane>,
     /// EXP-238: email/push notification prefs — their own section now.
@@ -751,6 +757,7 @@ impl SettingsView {
         let agent_clis = cx.new(|cx| AgentsPane::new(window, cx));
         let local_repos = cx.new(|cx| LocalReposPane::new(window, cx));
         let sessions = cx.new(|cx| SessionsPane::new(window, cx));
+        let models = cx.new(|cx| crate::device_models::ModelsSection::new_local("settings-models", window, cx));
         let account = cx.new(|cx| AccountPane::new(nav.clone(), window, cx));
         let notifications = cx.new(|cx| NotificationsPrefsPane::new(window, cx));
         let voice = cx.new(|cx| VoicePrefsPane::new(window, cx));
@@ -803,6 +810,7 @@ impl SettingsView {
             agent_clis,
             local_repos,
             sessions,
+            models,
             account,
             notifications,
             voice,
@@ -1088,6 +1096,7 @@ impl Render for SettingsView {
             SettingsSection::AgentClis => pane_of(&self.agent_clis),
             SettingsSection::LocalRepos => pane_of(&self.local_repos),
             SettingsSection::Sessions => pane_of(&self.sessions),
+            SettingsSection::Models => pane_of(&self.models),
             SettingsSection::Account => pane_of(&self.account),
             SettingsSection::Notifications => pane_of(&self.notifications),
             SettingsSection::Voice => pane_of(&self.voice),
@@ -1620,6 +1629,7 @@ mod tests {
             SettingsSection::AgentClis,
             SettingsSection::LocalRepos,
             SettingsSection::Sessions,
+            SettingsSection::Models,
         ] {
             assert!(section_visible(&section, false));
             assert_eq!(
@@ -1631,7 +1641,7 @@ mod tests {
         let labels: Vec<&str> = DEVICE_PAGES.iter().map(|(_, label, _)| *label).collect();
         // EXP-1294: the per-device CLI pane is "Coding CLIs" — "Agents" are
         // the team's agents.
-        assert_eq!(labels, vec!["Tools", "Coding CLIs", "Worktrees", "Sessions"]);
+        assert_eq!(labels, vec!["Tools", "Coding CLIs", "Worktrees", "Sessions", "Models"]);
         // #EXP-2027: they LEFT Settings, but their links still resolve.
         for (id, _, section) in DEVICE_PAGES {
             assert!(!flat_nav_items().any(|item| item.section == *section), "{id}");

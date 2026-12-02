@@ -1,0 +1,2433 @@
+{
+  "$comment": "#EXP-2248 THE MODELS BLOCK of a device, one spec ×4 (desktop ui::device_models: the This device › Models page of the IDE's own device + the Models section of another device's settings; web device-settings-dialog ModelsSection; iOS DeviceModelsSection; Android DeviceModelsSection), genUI catalog only. CATALOG: BUNDLED PINS ONLY (owner 2026-12-01): every model the app can hold is compiled into the build with its url, sha256 and size (today etalk-crispasr's MODELS + platform runtimes and etalk-wakeword's MODELS); there is no server manifest, a new model = a release. DATA: the device builds `devices.models` = {dir, freeBytes, hardware {gpu, vramMb, ramMb}, items[]} and sends it on register and on every heartbeat whose report changed (synced in the devices shape, column `models`; NULL = never reported = no block anywhere). An item = {id (stable: `voice.stt`, `voice.vad`, `voice.tts`, `voice.wake`, `runtime.speech`, later `ui.<size>` / `llm.<name>`), kind (voice | ui | llm | runtime), role (stt | vad | tts | wake | runtime | ui | llm), name, version, quant, bytes (the full size on disk: a model of several files = their sum), state (installed | bundled (inside the app, nothing to download) | downloading (+ received) | queued (waits for another download) | failed (+ error: the device's own sentence) | absent | unsupported (this hardware cannot run it; + needs)), active (the one its kind uses when a kind has several), needs {vramMb | ramMb}}; clients skip an unknown kind and draw an unknown state as `badges.unknown`. VOICE + RUNTIME are MANAGED (`kinds[].managed`): Voice downloads them on the member's voice device and the device drops them when it stops being one (voice.json), so their rows never offer download or remove; a failed one offers Retry (start the download now instead of waiting out the backoff). UI + LLM are the owner's: Download, Make active, Remove. VIEW `deviceModelsView(models, ctx)` (ctx {local (the client IS the device), owner, online, capable (caps carry `cap`), device (its label)}) → null for null models, else {hardware, meter, notice, groups}. hardware = `{gpu} {vram} GB` (just gpu without vram) then `copy.ram`, joined by ` · `, null when neither (GB = MiB/1024, whole or one decimal). meter = null when nothing is `installed`, else label `copy.used` ({size} = the installed bytes), value = dir, max = installed + freeBytes, one segment per kind in `kinds` order with installed bytes > 0 (label = its group title, tone = the kind's). notice: null on the device itself or for a non-owner; else `copy.notices.update` when not capable, else `copy.notices.offline` when offline, else null ({device} filled). groups: one per kind in `kinds` order that has items, items in report order. ROW: title = `copy.roles[role]` else the name; subtitle = [name when the title is the role, version, quant, size(bytes), needs] non-empty joined by ` · ` (needs = `copy.needsGpu` / `copy.needsRam`); icon = roleIcons[role] else roleIcons[kind]. `act` = local OR (owner AND online AND capable). By state: installed = badge active (default) or installed (secondary); menu (the row's ⋯, in this order) = activate (act, not managed, not active), reveal (local only: opens the folder), remove (act, not managed; destructive). bundled = badge bundled (outline), no menu. downloading = progress {value = floor(received·100/bytes) (received clamped to 0…bytes), text = copy.progress with received ROUNDED DOWN and the total to nearest}. queued = badge queued. failed = alert {copy.failed, error else copy.failedUnknown} + button retry when act. absent = managed: badge absent (ghost); else button download when act, else badge absent. unsupported = badge unsupportedGpu when needs.vramMb else unsupported (outline). Sizes = voice.json's rule: MB below 1 GB (no decimal), else GB with one decimal. LAYOUT ×4: desktop's own device = a Page (copy.title, subtitle = hardware) in the This device nav (settings-nav.json desktopNavs.device `models`, icon concept `settings-models`); everywhere else = a Section titled copy.title in the device's settings after the CI runner section, hardware as its caption. Inside, in order: the notice as an Alert; the meter as a Meter (with a Toolbar holding copy.reveal as a ghost Button on the device itself); then each group as a Section (title, icon, count = rows) of Rows (title, subtitle, icon; trailing = badge (Badge) or button (outline Button, size sm) then the ⋯ Menu when the menu is not empty; progress = a Progress (value, valueText = text) and alert = an Alert (type error) as the row's children, open). An action on the device itself runs in-process; elsewhere it queues `device_commands` kind `commands[action]` payload {modelId} through tRPC `devices.modelCommand {deviceId, action, modelId}` (owner only, a capable device, a modelId the report carries; else the clients' error toast, feedback-states.json); the device runs it, re-reports, and completes the row (failed + its sentence on refusal). Remove asks a confirm (copy.removeConfirm, {name}) first. Replayed ×4 over `cases`.",
+  "cap": "models",
+  "commands": {
+    "download": "model_download",
+    "retry": "model_retry",
+    "remove": "model_remove",
+    "activate": "model_activate"
+  },
+  "kinds": [
+    {
+      "kind": "voice",
+      "icon": "audio-lines",
+      "tone": "primary",
+      "managed": true
+    },
+    {
+      "kind": "ui",
+      "icon": "sparkles",
+      "tone": "info",
+      "managed": false
+    },
+    {
+      "kind": "llm",
+      "icon": "brain",
+      "tone": "warning",
+      "managed": false
+    },
+    {
+      "kind": "runtime",
+      "icon": "package",
+      "tone": "neutral",
+      "managed": true
+    }
+  ],
+  "roleIcons": {
+    "stt": "mic",
+    "vad": "voice-level",
+    "tts": "volume-2",
+    "wake": "ear",
+    "runtime": "package",
+    "ui": "layout-grid",
+    "llm": "cpu",
+    "voice": "audio-lines"
+  },
+  "actions": {
+    "download": {
+      "label": "Download",
+      "icon": "download",
+      "destructive": false
+    },
+    "retry": {
+      "label": "Retry",
+      "icon": "refresh-cw",
+      "destructive": false
+    },
+    "activate": {
+      "label": "Make active",
+      "icon": "check",
+      "destructive": false
+    },
+    "reveal": {
+      "label": "Show in folder",
+      "icon": "folder-open",
+      "destructive": false
+    },
+    "remove": {
+      "label": "Remove",
+      "icon": "trash-2",
+      "destructive": true
+    }
+  },
+  "copy": {
+    "title": "Models",
+    "reveal": "Open folder",
+    "used": "{size} of models",
+    "ram": "{gb} GB RAM",
+    "needsGpu": "GPU {gb} GB",
+    "needsRam": "RAM {gb} GB",
+    "progress": "{received} of {total}",
+    "failed": "Download failed",
+    "failedUnknown": "The download stopped. Retry starts it again.",
+    "removeConfirm": "Remove {name}? It downloads again when you need it.",
+    "groups": {
+      "voice": "Voice",
+      "ui": "UI generation",
+      "llm": "Local LLM",
+      "runtime": "Runtimes"
+    },
+    "roles": {
+      "stt": "Speech to text",
+      "vad": "Voice activity",
+      "tts": "Speech",
+      "wake": "Wake word",
+      "runtime": "Speech runtime"
+    },
+    "badges": {
+      "active": "Active",
+      "installed": "Installed",
+      "bundled": "Bundled",
+      "queued": "Waiting",
+      "absent": "Not downloaded",
+      "unsupported": "Not on this device",
+      "unsupportedGpu": "Needs a GPU",
+      "unknown": "Unknown"
+    },
+    "notices": {
+      "update": {
+        "type": "warning",
+        "title": "Update {device}",
+        "message": "Its app is too old to manage models from here."
+      },
+      "offline": {
+        "type": "info",
+        "title": "{device} is offline",
+        "message": "This is what it last reported."
+      }
+    }
+  },
+  "testIds": {
+    "section": "device-models",
+    "row": "device-model-{id}",
+    "menu": "device-model-menu-{id}",
+    "button": "device-model-button-{id}"
+  },
+  "cases": [
+    {
+      "name": "never reported: no block",
+      "models": null,
+      "ctx": {
+        "local": true,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": null
+    },
+    {
+      "name": "the IDE's own voice device: every voice model in use, reveal only",
+      "models": {
+        "dir": "~/.local/share/exponential/talk",
+        "freeBytes": 120000000000,
+        "hardware": {
+          "gpu": "RTX 4090",
+          "vramMb": 24564,
+          "ramMb": 65536
+        },
+        "items": [
+          {
+            "id": "voice.stt",
+            "kind": "voice",
+            "role": "stt",
+            "name": "Parakeet TDT 0.6B v3",
+            "quant": "Q8_0",
+            "bytes": 674342336,
+            "state": "installed",
+            "active": true,
+            "needs": {
+              "vramMb": 1638
+            }
+          },
+          {
+            "id": "voice.vad",
+            "kind": "voice",
+            "role": "vad",
+            "name": "Silero VAD",
+            "version": "6.2",
+            "bytes": 885098,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "voice.tts",
+            "kind": "voice",
+            "role": "tts",
+            "name": "Qwen3-TTS 0.6B",
+            "quant": "F16",
+            "bytes": 2193270528,
+            "state": "installed",
+            "active": true,
+            "needs": {
+              "vramMb": 4096
+            }
+          },
+          {
+            "id": "voice.wake",
+            "kind": "voice",
+            "role": "wake",
+            "name": "openWakeWord",
+            "version": "0.5.1",
+            "bytes": 3547198,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "runtime.speech",
+            "kind": "runtime",
+            "role": "runtime",
+            "name": "CrispASR",
+            "version": "0.8.45",
+            "quant": "CUDA",
+            "bytes": 781000000,
+            "state": "installed"
+          }
+        ]
+      },
+      "ctx": {
+        "local": true,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "RTX 4090 24 GB · 64 GB RAM",
+        "meter": {
+          "label": "3.7 GB of models",
+          "value": "~/.local/share/exponential/talk",
+          "max": 123653045160,
+          "segments": [
+            {
+              "kind": "voice",
+              "label": "Voice",
+              "value": 2872045160,
+              "tone": "primary"
+            },
+            {
+              "kind": "runtime",
+              "label": "Runtimes",
+              "value": 781000000,
+              "tone": "neutral"
+            }
+          ]
+        },
+        "notice": null,
+        "groups": [
+          {
+            "kind": "voice",
+            "title": "Voice",
+            "icon": "audio-lines",
+            "rows": [
+              {
+                "id": "voice.stt",
+                "title": "Speech to text",
+                "subtitle": "Parakeet TDT 0.6B v3 · Q8_0 · 674 MB · GPU 1.6 GB",
+                "icon": "mic",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": [
+                  {
+                    "action": "reveal",
+                    "label": "Show in folder",
+                    "icon": "folder-open",
+                    "destructive": false
+                  }
+                ]
+              },
+              {
+                "id": "voice.vad",
+                "title": "Voice activity",
+                "subtitle": "Silero VAD · 6.2 · 1 MB",
+                "icon": "voice-level",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": [
+                  {
+                    "action": "reveal",
+                    "label": "Show in folder",
+                    "icon": "folder-open",
+                    "destructive": false
+                  }
+                ]
+              },
+              {
+                "id": "voice.tts",
+                "title": "Speech",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "icon": "volume-2",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": [
+                  {
+                    "action": "reveal",
+                    "label": "Show in folder",
+                    "icon": "folder-open",
+                    "destructive": false
+                  }
+                ]
+              },
+              {
+                "id": "voice.wake",
+                "title": "Wake word",
+                "subtitle": "openWakeWord · 0.5.1 · 4 MB",
+                "icon": "ear",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": [
+                  {
+                    "action": "reveal",
+                    "label": "Show in folder",
+                    "icon": "folder-open",
+                    "destructive": false
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "runtime",
+            "title": "Runtimes",
+            "icon": "package",
+            "rows": [
+              {
+                "id": "runtime.speech",
+                "title": "Speech runtime",
+                "subtitle": "CrispASR · 0.8.45 · CUDA · 781 MB",
+                "icon": "package",
+                "badge": {
+                  "text": "Installed",
+                  "variant": "secondary"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": [
+                  {
+                    "action": "reveal",
+                    "label": "Show in folder",
+                    "icon": "folder-open",
+                    "destructive": false
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "the same device from a phone: managed models offer nothing",
+      "models": {
+        "dir": "~/.local/share/exponential/talk",
+        "freeBytes": 120000000000,
+        "hardware": {
+          "gpu": "RTX 4090",
+          "vramMb": 24564,
+          "ramMb": 65536
+        },
+        "items": [
+          {
+            "id": "voice.stt",
+            "kind": "voice",
+            "role": "stt",
+            "name": "Parakeet TDT 0.6B v3",
+            "quant": "Q8_0",
+            "bytes": 674342336,
+            "state": "installed",
+            "active": true,
+            "needs": {
+              "vramMb": 1638
+            }
+          },
+          {
+            "id": "voice.vad",
+            "kind": "voice",
+            "role": "vad",
+            "name": "Silero VAD",
+            "version": "6.2",
+            "bytes": 885098,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "voice.tts",
+            "kind": "voice",
+            "role": "tts",
+            "name": "Qwen3-TTS 0.6B",
+            "quant": "F16",
+            "bytes": 2193270528,
+            "state": "installed",
+            "active": true,
+            "needs": {
+              "vramMb": 4096
+            }
+          },
+          {
+            "id": "voice.wake",
+            "kind": "voice",
+            "role": "wake",
+            "name": "openWakeWord",
+            "version": "0.5.1",
+            "bytes": 3547198,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "runtime.speech",
+            "kind": "runtime",
+            "role": "runtime",
+            "name": "CrispASR",
+            "version": "0.8.45",
+            "quant": "CUDA",
+            "bytes": 781000000,
+            "state": "installed"
+          }
+        ]
+      },
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "RTX 4090 24 GB · 64 GB RAM",
+        "meter": {
+          "label": "3.7 GB of models",
+          "value": "~/.local/share/exponential/talk",
+          "max": 123653045160,
+          "segments": [
+            {
+              "kind": "voice",
+              "label": "Voice",
+              "value": 2872045160,
+              "tone": "primary"
+            },
+            {
+              "kind": "runtime",
+              "label": "Runtimes",
+              "value": 781000000,
+              "tone": "neutral"
+            }
+          ]
+        },
+        "notice": null,
+        "groups": [
+          {
+            "kind": "voice",
+            "title": "Voice",
+            "icon": "audio-lines",
+            "rows": [
+              {
+                "id": "voice.stt",
+                "title": "Speech to text",
+                "subtitle": "Parakeet TDT 0.6B v3 · Q8_0 · 674 MB · GPU 1.6 GB",
+                "icon": "mic",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.vad",
+                "title": "Voice activity",
+                "subtitle": "Silero VAD · 6.2 · 1 MB",
+                "icon": "voice-level",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.tts",
+                "title": "Speech",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "icon": "volume-2",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.wake",
+                "title": "Wake word",
+                "subtitle": "openWakeWord · 0.5.1 · 4 MB",
+                "icon": "ear",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          },
+          {
+            "kind": "runtime",
+            "title": "Runtimes",
+            "icon": "package",
+            "rows": [
+              {
+                "id": "runtime.speech",
+                "title": "Speech runtime",
+                "subtitle": "CrispASR · 0.8.45 · CUDA · 781 MB",
+                "icon": "package",
+                "badge": {
+                  "text": "Installed",
+                  "variant": "secondary"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "first download: speech downloading, speech to text waiting",
+      "models": {
+        "dir": "~/.local/share/exponential/talk",
+        "freeBytes": 120000000000,
+        "hardware": {
+          "gpu": "RTX 4090",
+          "vramMb": 24564,
+          "ramMb": 65536
+        },
+        "items": [
+          {
+            "id": "voice.stt",
+            "kind": "voice",
+            "role": "stt",
+            "name": "Parakeet TDT 0.6B v3",
+            "quant": "Q8_0",
+            "bytes": 674342336,
+            "state": "queued",
+            "active": true,
+            "needs": {
+              "vramMb": 1638
+            }
+          },
+          {
+            "id": "voice.vad",
+            "kind": "voice",
+            "role": "vad",
+            "name": "Silero VAD",
+            "version": "6.2",
+            "bytes": 885098,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "voice.tts",
+            "kind": "voice",
+            "role": "tts",
+            "name": "Qwen3-TTS 0.6B",
+            "quant": "F16",
+            "bytes": 2193270528,
+            "state": "downloading",
+            "active": true,
+            "needs": {
+              "vramMb": 4096
+            },
+            "received": 1299999999
+          },
+          {
+            "id": "voice.wake",
+            "kind": "voice",
+            "role": "wake",
+            "name": "openWakeWord",
+            "version": "0.5.1",
+            "bytes": 3547198,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "runtime.speech",
+            "kind": "runtime",
+            "role": "runtime",
+            "name": "CrispASR",
+            "version": "0.8.45",
+            "quant": "CUDA",
+            "bytes": 781000000,
+            "state": "installed"
+          }
+        ]
+      },
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "RTX 4090 24 GB · 64 GB RAM",
+        "meter": {
+          "label": "785 MB of models",
+          "value": "~/.local/share/exponential/talk",
+          "max": 120785432296,
+          "segments": [
+            {
+              "kind": "voice",
+              "label": "Voice",
+              "value": 4432296,
+              "tone": "primary"
+            },
+            {
+              "kind": "runtime",
+              "label": "Runtimes",
+              "value": 781000000,
+              "tone": "neutral"
+            }
+          ]
+        },
+        "notice": null,
+        "groups": [
+          {
+            "kind": "voice",
+            "title": "Voice",
+            "icon": "audio-lines",
+            "rows": [
+              {
+                "id": "voice.stt",
+                "title": "Speech to text",
+                "subtitle": "Parakeet TDT 0.6B v3 · Q8_0 · 674 MB · GPU 1.6 GB",
+                "icon": "mic",
+                "badge": {
+                  "text": "Waiting",
+                  "variant": "secondary"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.vad",
+                "title": "Voice activity",
+                "subtitle": "Silero VAD · 6.2 · 1 MB",
+                "icon": "voice-level",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.tts",
+                "title": "Speech",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "icon": "volume-2",
+                "badge": null,
+                "button": null,
+                "progress": {
+                  "value": 59,
+                  "text": "1.2 GB of 2.2 GB"
+                },
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.wake",
+                "title": "Wake word",
+                "subtitle": "openWakeWord · 0.5.1 · 4 MB",
+                "icon": "ear",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          },
+          {
+            "kind": "runtime",
+            "title": "Runtimes",
+            "icon": "package",
+            "rows": [
+              {
+                "id": "runtime.speech",
+                "title": "Speech runtime",
+                "subtitle": "CrispASR · 0.8.45 · CUDA · 781 MB",
+                "icon": "package",
+                "badge": {
+                  "text": "Installed",
+                  "variant": "secondary"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a failed download offers Retry with the device's sentence",
+      "models": {
+        "dir": "~/.local/share/exponential/talk",
+        "freeBytes": 120000000000,
+        "hardware": {
+          "gpu": "RTX 4090",
+          "vramMb": 24564,
+          "ramMb": 65536
+        },
+        "items": [
+          {
+            "id": "voice.stt",
+            "kind": "voice",
+            "role": "stt",
+            "name": "Parakeet TDT 0.6B v3",
+            "quant": "Q8_0",
+            "bytes": 674342336,
+            "state": "failed",
+            "active": true,
+            "needs": {
+              "vramMb": 1638
+            },
+            "error": "Checksum mismatch: the file was discarded."
+          },
+          {
+            "id": "voice.vad",
+            "kind": "voice",
+            "role": "vad",
+            "name": "Silero VAD",
+            "version": "6.2",
+            "bytes": 885098,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "voice.tts",
+            "kind": "voice",
+            "role": "tts",
+            "name": "Qwen3-TTS 0.6B",
+            "quant": "F16",
+            "bytes": 2193270528,
+            "state": "installed",
+            "active": true,
+            "needs": {
+              "vramMb": 4096
+            }
+          },
+          {
+            "id": "voice.wake",
+            "kind": "voice",
+            "role": "wake",
+            "name": "openWakeWord",
+            "version": "0.5.1",
+            "bytes": 3547198,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "runtime.speech",
+            "kind": "runtime",
+            "role": "runtime",
+            "name": "CrispASR",
+            "version": "0.8.45",
+            "quant": "CUDA",
+            "bytes": 781000000,
+            "state": "installed"
+          }
+        ]
+      },
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "RTX 4090 24 GB · 64 GB RAM",
+        "meter": {
+          "label": "3.0 GB of models",
+          "value": "~/.local/share/exponential/talk",
+          "max": 122978702824,
+          "segments": [
+            {
+              "kind": "voice",
+              "label": "Voice",
+              "value": 2197702824,
+              "tone": "primary"
+            },
+            {
+              "kind": "runtime",
+              "label": "Runtimes",
+              "value": 781000000,
+              "tone": "neutral"
+            }
+          ]
+        },
+        "notice": null,
+        "groups": [
+          {
+            "kind": "voice",
+            "title": "Voice",
+            "icon": "audio-lines",
+            "rows": [
+              {
+                "id": "voice.stt",
+                "title": "Speech to text",
+                "subtitle": "Parakeet TDT 0.6B v3 · Q8_0 · 674 MB · GPU 1.6 GB",
+                "icon": "mic",
+                "badge": null,
+                "button": {
+                  "action": "retry",
+                  "label": "Retry",
+                  "icon": "refresh-cw"
+                },
+                "progress": null,
+                "alert": {
+                  "title": "Download failed",
+                  "message": "Checksum mismatch: the file was discarded."
+                },
+                "menu": []
+              },
+              {
+                "id": "voice.vad",
+                "title": "Voice activity",
+                "subtitle": "Silero VAD · 6.2 · 1 MB",
+                "icon": "voice-level",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.tts",
+                "title": "Speech",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "icon": "volume-2",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.wake",
+                "title": "Wake word",
+                "subtitle": "openWakeWord · 0.5.1 · 4 MB",
+                "icon": "ear",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          },
+          {
+            "kind": "runtime",
+            "title": "Runtimes",
+            "icon": "package",
+            "rows": [
+              {
+                "id": "runtime.speech",
+                "title": "Speech runtime",
+                "subtitle": "CrispASR · 0.8.45 · CUDA · 781 MB",
+                "icon": "package",
+                "badge": {
+                  "text": "Installed",
+                  "variant": "secondary"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a failed download without a sentence, seen by a teammate: no Retry, no notice",
+      "models": {
+        "dir": "~/.local/share/exponential/talk",
+        "freeBytes": 120000000000,
+        "hardware": {
+          "gpu": "RTX 4090",
+          "vramMb": 24564,
+          "ramMb": 65536
+        },
+        "items": [
+          {
+            "id": "voice.stt",
+            "kind": "voice",
+            "role": "stt",
+            "name": "Parakeet TDT 0.6B v3",
+            "quant": "Q8_0",
+            "bytes": 674342336,
+            "state": "failed",
+            "active": true,
+            "needs": {
+              "vramMb": 1638
+            },
+            "error": ""
+          },
+          {
+            "id": "voice.vad",
+            "kind": "voice",
+            "role": "vad",
+            "name": "Silero VAD",
+            "version": "6.2",
+            "bytes": 885098,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "voice.tts",
+            "kind": "voice",
+            "role": "tts",
+            "name": "Qwen3-TTS 0.6B",
+            "quant": "F16",
+            "bytes": 2193270528,
+            "state": "installed",
+            "active": true,
+            "needs": {
+              "vramMb": 4096
+            }
+          },
+          {
+            "id": "voice.wake",
+            "kind": "voice",
+            "role": "wake",
+            "name": "openWakeWord",
+            "version": "0.5.1",
+            "bytes": 3547198,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "runtime.speech",
+            "kind": "runtime",
+            "role": "runtime",
+            "name": "CrispASR",
+            "version": "0.8.45",
+            "quant": "CUDA",
+            "bytes": 781000000,
+            "state": "installed"
+          }
+        ]
+      },
+      "ctx": {
+        "local": false,
+        "owner": false,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "RTX 4090 24 GB · 64 GB RAM",
+        "meter": {
+          "label": "3.0 GB of models",
+          "value": "~/.local/share/exponential/talk",
+          "max": 122978702824,
+          "segments": [
+            {
+              "kind": "voice",
+              "label": "Voice",
+              "value": 2197702824,
+              "tone": "primary"
+            },
+            {
+              "kind": "runtime",
+              "label": "Runtimes",
+              "value": 781000000,
+              "tone": "neutral"
+            }
+          ]
+        },
+        "notice": null,
+        "groups": [
+          {
+            "kind": "voice",
+            "title": "Voice",
+            "icon": "audio-lines",
+            "rows": [
+              {
+                "id": "voice.stt",
+                "title": "Speech to text",
+                "subtitle": "Parakeet TDT 0.6B v3 · Q8_0 · 674 MB · GPU 1.6 GB",
+                "icon": "mic",
+                "badge": null,
+                "button": null,
+                "progress": null,
+                "alert": {
+                  "title": "Download failed",
+                  "message": "The download stopped. Retry starts it again."
+                },
+                "menu": []
+              },
+              {
+                "id": "voice.vad",
+                "title": "Voice activity",
+                "subtitle": "Silero VAD · 6.2 · 1 MB",
+                "icon": "voice-level",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.tts",
+                "title": "Speech",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "icon": "volume-2",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.wake",
+                "title": "Wake word",
+                "subtitle": "openWakeWord · 0.5.1 · 4 MB",
+                "icon": "ear",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          },
+          {
+            "kind": "runtime",
+            "title": "Runtimes",
+            "icon": "package",
+            "rows": [
+              {
+                "id": "runtime.speech",
+                "title": "Speech runtime",
+                "subtitle": "CrispASR · 0.8.45 · CUDA · 781 MB",
+                "icon": "package",
+                "badge": {
+                  "text": "Installed",
+                  "variant": "secondary"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "offline: the last report, no actions",
+      "models": {
+        "dir": "~/.local/share/exponential/talk",
+        "freeBytes": 120000000000,
+        "hardware": {
+          "gpu": "RTX 4090",
+          "vramMb": 24564,
+          "ramMb": 65536
+        },
+        "items": [
+          {
+            "id": "voice.stt",
+            "kind": "voice",
+            "role": "stt",
+            "name": "Parakeet TDT 0.6B v3",
+            "quant": "Q8_0",
+            "bytes": 674342336,
+            "state": "failed",
+            "active": true,
+            "needs": {
+              "vramMb": 1638
+            },
+            "error": "Network unreachable."
+          },
+          {
+            "id": "voice.vad",
+            "kind": "voice",
+            "role": "vad",
+            "name": "Silero VAD",
+            "version": "6.2",
+            "bytes": 885098,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "voice.tts",
+            "kind": "voice",
+            "role": "tts",
+            "name": "Qwen3-TTS 0.6B",
+            "quant": "F16",
+            "bytes": 2193270528,
+            "state": "installed",
+            "active": true,
+            "needs": {
+              "vramMb": 4096
+            }
+          },
+          {
+            "id": "voice.wake",
+            "kind": "voice",
+            "role": "wake",
+            "name": "openWakeWord",
+            "version": "0.5.1",
+            "bytes": 3547198,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "runtime.speech",
+            "kind": "runtime",
+            "role": "runtime",
+            "name": "CrispASR",
+            "version": "0.8.45",
+            "quant": "CUDA",
+            "bytes": 781000000,
+            "state": "installed"
+          }
+        ]
+      },
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": false,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "RTX 4090 24 GB · 64 GB RAM",
+        "meter": {
+          "label": "3.0 GB of models",
+          "value": "~/.local/share/exponential/talk",
+          "max": 122978702824,
+          "segments": [
+            {
+              "kind": "voice",
+              "label": "Voice",
+              "value": 2197702824,
+              "tone": "primary"
+            },
+            {
+              "kind": "runtime",
+              "label": "Runtimes",
+              "value": 781000000,
+              "tone": "neutral"
+            }
+          ]
+        },
+        "notice": {
+          "type": "info",
+          "title": "mint is offline",
+          "message": "This is what it last reported."
+        },
+        "groups": [
+          {
+            "kind": "voice",
+            "title": "Voice",
+            "icon": "audio-lines",
+            "rows": [
+              {
+                "id": "voice.stt",
+                "title": "Speech to text",
+                "subtitle": "Parakeet TDT 0.6B v3 · Q8_0 · 674 MB · GPU 1.6 GB",
+                "icon": "mic",
+                "badge": null,
+                "button": null,
+                "progress": null,
+                "alert": {
+                  "title": "Download failed",
+                  "message": "Network unreachable."
+                },
+                "menu": []
+              },
+              {
+                "id": "voice.vad",
+                "title": "Voice activity",
+                "subtitle": "Silero VAD · 6.2 · 1 MB",
+                "icon": "voice-level",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.tts",
+                "title": "Speech",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "icon": "volume-2",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.wake",
+                "title": "Wake word",
+                "subtitle": "openWakeWord · 0.5.1 · 4 MB",
+                "icon": "ear",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          },
+          {
+            "kind": "runtime",
+            "title": "Runtimes",
+            "icon": "package",
+            "rows": [
+              {
+                "id": "runtime.speech",
+                "title": "Speech runtime",
+                "subtitle": "CrispASR · 0.8.45 · CUDA · 781 MB",
+                "icon": "package",
+                "badge": {
+                  "text": "Installed",
+                  "variant": "secondary"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an older build: the update notice, no actions",
+      "models": {
+        "dir": "~/.local/share/exponential/talk",
+        "freeBytes": 120000000000,
+        "hardware": {
+          "gpu": "RTX 4090",
+          "vramMb": 24564,
+          "ramMb": 65536
+        },
+        "items": [
+          {
+            "id": "voice.stt",
+            "kind": "voice",
+            "role": "stt",
+            "name": "Parakeet TDT 0.6B v3",
+            "quant": "Q8_0",
+            "bytes": 674342336,
+            "state": "failed",
+            "active": true,
+            "needs": {
+              "vramMb": 1638
+            }
+          },
+          {
+            "id": "voice.vad",
+            "kind": "voice",
+            "role": "vad",
+            "name": "Silero VAD",
+            "version": "6.2",
+            "bytes": 885098,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "voice.tts",
+            "kind": "voice",
+            "role": "tts",
+            "name": "Qwen3-TTS 0.6B",
+            "quant": "F16",
+            "bytes": 2193270528,
+            "state": "installed",
+            "active": true,
+            "needs": {
+              "vramMb": 4096
+            }
+          },
+          {
+            "id": "voice.wake",
+            "kind": "voice",
+            "role": "wake",
+            "name": "openWakeWord",
+            "version": "0.5.1",
+            "bytes": 3547198,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "runtime.speech",
+            "kind": "runtime",
+            "role": "runtime",
+            "name": "CrispASR",
+            "version": "0.8.45",
+            "quant": "CUDA",
+            "bytes": 781000000,
+            "state": "installed"
+          }
+        ]
+      },
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": false,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "RTX 4090 24 GB · 64 GB RAM",
+        "meter": {
+          "label": "3.0 GB of models",
+          "value": "~/.local/share/exponential/talk",
+          "max": 122978702824,
+          "segments": [
+            {
+              "kind": "voice",
+              "label": "Voice",
+              "value": 2197702824,
+              "tone": "primary"
+            },
+            {
+              "kind": "runtime",
+              "label": "Runtimes",
+              "value": 781000000,
+              "tone": "neutral"
+            }
+          ]
+        },
+        "notice": {
+          "type": "warning",
+          "title": "Update mint",
+          "message": "Its app is too old to manage models from here."
+        },
+        "groups": [
+          {
+            "kind": "voice",
+            "title": "Voice",
+            "icon": "audio-lines",
+            "rows": [
+              {
+                "id": "voice.stt",
+                "title": "Speech to text",
+                "subtitle": "Parakeet TDT 0.6B v3 · Q8_0 · 674 MB · GPU 1.6 GB",
+                "icon": "mic",
+                "badge": null,
+                "button": null,
+                "progress": null,
+                "alert": {
+                  "title": "Download failed",
+                  "message": "The download stopped. Retry starts it again."
+                },
+                "menu": []
+              },
+              {
+                "id": "voice.vad",
+                "title": "Voice activity",
+                "subtitle": "Silero VAD · 6.2 · 1 MB",
+                "icon": "voice-level",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.tts",
+                "title": "Speech",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "icon": "volume-2",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.wake",
+                "title": "Wake word",
+                "subtitle": "openWakeWord · 0.5.1 · 4 MB",
+                "icon": "ear",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          },
+          {
+            "kind": "runtime",
+            "title": "Runtimes",
+            "icon": "package",
+            "rows": [
+              {
+                "id": "runtime.speech",
+                "title": "Speech runtime",
+                "subtitle": "CrispASR · 0.8.45 · CUDA · 781 MB",
+                "icon": "package",
+                "badge": {
+                  "text": "Installed",
+                  "variant": "secondary"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a Mac without a big GPU: bundled runtime, speech unsupported",
+      "models": {
+        "dir": "~/Library/Application Support/at.exponential/talk",
+        "freeBytes": 50000000000,
+        "hardware": {
+          "gpu": "Apple M2",
+          "ramMb": 16384
+        },
+        "items": [
+          {
+            "id": "voice.stt",
+            "kind": "voice",
+            "role": "stt",
+            "name": "Parakeet TDT 0.6B v3",
+            "quant": "Q8_0",
+            "bytes": 674342336,
+            "state": "installed",
+            "active": true,
+            "needs": {
+              "vramMb": 1638
+            }
+          },
+          {
+            "id": "voice.vad",
+            "kind": "voice",
+            "role": "vad",
+            "name": "Silero VAD",
+            "version": "6.2",
+            "bytes": 885098,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "voice.tts",
+            "kind": "voice",
+            "role": "tts",
+            "name": "Qwen3-TTS 0.6B",
+            "quant": "F16",
+            "bytes": 2193270528,
+            "state": "unsupported",
+            "active": true,
+            "needs": {
+              "vramMb": 4096
+            }
+          },
+          {
+            "id": "voice.wake",
+            "kind": "voice",
+            "role": "wake",
+            "name": "openWakeWord",
+            "version": "0.5.1",
+            "bytes": 3547198,
+            "state": "installed",
+            "active": true
+          },
+          {
+            "id": "runtime.speech",
+            "kind": "runtime",
+            "role": "runtime",
+            "name": "CrispASR",
+            "version": "0.8.45",
+            "quant": "Metal",
+            "bytes": 31000000,
+            "state": "bundled"
+          }
+        ]
+      },
+      "ctx": {
+        "local": true,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "Apple M2 · 16 GB RAM",
+        "meter": {
+          "label": "679 MB of models",
+          "value": "~/Library/Application Support/at.exponential/talk",
+          "max": 50678774632,
+          "segments": [
+            {
+              "kind": "voice",
+              "label": "Voice",
+              "value": 678774632,
+              "tone": "primary"
+            }
+          ]
+        },
+        "notice": null,
+        "groups": [
+          {
+            "kind": "voice",
+            "title": "Voice",
+            "icon": "audio-lines",
+            "rows": [
+              {
+                "id": "voice.stt",
+                "title": "Speech to text",
+                "subtitle": "Parakeet TDT 0.6B v3 · Q8_0 · 674 MB · GPU 1.6 GB",
+                "icon": "mic",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": [
+                  {
+                    "action": "reveal",
+                    "label": "Show in folder",
+                    "icon": "folder-open",
+                    "destructive": false
+                  }
+                ]
+              },
+              {
+                "id": "voice.vad",
+                "title": "Voice activity",
+                "subtitle": "Silero VAD · 6.2 · 1 MB",
+                "icon": "voice-level",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": [
+                  {
+                    "action": "reveal",
+                    "label": "Show in folder",
+                    "icon": "folder-open",
+                    "destructive": false
+                  }
+                ]
+              },
+              {
+                "id": "voice.tts",
+                "title": "Speech",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB · GPU 4 GB",
+                "icon": "volume-2",
+                "badge": {
+                  "text": "Needs a GPU",
+                  "variant": "outline"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.wake",
+                "title": "Wake word",
+                "subtitle": "openWakeWord · 0.5.1 · 4 MB",
+                "icon": "ear",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": [
+                  {
+                    "action": "reveal",
+                    "label": "Show in folder",
+                    "icon": "folder-open",
+                    "destructive": false
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "runtime",
+            "title": "Runtimes",
+            "icon": "package",
+            "rows": [
+              {
+                "id": "runtime.speech",
+                "title": "Speech runtime",
+                "subtitle": "CrispASR · 0.8.45 · Metal · 31 MB",
+                "icon": "package",
+                "badge": {
+                  "text": "Bundled",
+                  "variant": "outline"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "not the voice device: nothing downloaded, no meter, RAM only",
+      "models": {
+        "dir": "~/.local/share/exponential/talk",
+        "freeBytes": 0,
+        "hardware": {
+          "gpu": null,
+          "vramMb": null,
+          "ramMb": 32768
+        },
+        "items": [
+          {
+            "id": "voice.stt",
+            "kind": "voice",
+            "role": "stt",
+            "name": "Parakeet TDT 0.6B v3",
+            "quant": "Q8_0",
+            "bytes": 674342336,
+            "state": "absent",
+            "active": false,
+            "needs": {
+              "vramMb": 1638
+            }
+          },
+          {
+            "id": "voice.vad",
+            "kind": "voice",
+            "role": "vad",
+            "name": "Silero VAD",
+            "version": "6.2",
+            "bytes": 885098,
+            "state": "absent",
+            "active": false
+          },
+          {
+            "id": "voice.tts",
+            "kind": "voice",
+            "role": "tts",
+            "name": "Qwen3-TTS 0.6B",
+            "quant": "F16",
+            "bytes": 2193270528,
+            "state": "unsupported",
+            "active": false,
+            "needs": null
+          },
+          {
+            "id": "voice.wake",
+            "kind": "voice",
+            "role": "wake",
+            "name": "openWakeWord",
+            "version": "0.5.1",
+            "bytes": 3547198,
+            "state": "absent",
+            "active": false
+          },
+          {
+            "id": "runtime.speech",
+            "kind": "runtime",
+            "role": "runtime",
+            "name": "CrispASR",
+            "version": "0.8.45",
+            "quant": "CUDA",
+            "bytes": 781000000,
+            "state": "absent"
+          }
+        ]
+      },
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "32 GB RAM",
+        "meter": null,
+        "notice": null,
+        "groups": [
+          {
+            "kind": "voice",
+            "title": "Voice",
+            "icon": "audio-lines",
+            "rows": [
+              {
+                "id": "voice.stt",
+                "title": "Speech to text",
+                "subtitle": "Parakeet TDT 0.6B v3 · Q8_0 · 674 MB · GPU 1.6 GB",
+                "icon": "mic",
+                "badge": {
+                  "text": "Not downloaded",
+                  "variant": "ghost"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.vad",
+                "title": "Voice activity",
+                "subtitle": "Silero VAD · 6.2 · 1 MB",
+                "icon": "voice-level",
+                "badge": {
+                  "text": "Not downloaded",
+                  "variant": "ghost"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.tts",
+                "title": "Speech",
+                "subtitle": "Qwen3-TTS 0.6B · F16 · 2.2 GB",
+                "icon": "volume-2",
+                "badge": {
+                  "text": "Not on this device",
+                  "variant": "outline"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.wake",
+                "title": "Wake word",
+                "subtitle": "openWakeWord · 0.5.1 · 4 MB",
+                "icon": "ear",
+                "badge": {
+                  "text": "Not downloaded",
+                  "variant": "ghost"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          },
+          {
+            "kind": "runtime",
+            "title": "Runtimes",
+            "icon": "package",
+            "rows": [
+              {
+                "id": "runtime.speech",
+                "title": "Speech runtime",
+                "subtitle": "CrispASR · 0.8.45 · CUDA · 781 MB",
+                "icon": "package",
+                "badge": {
+                  "text": "Not downloaded",
+                  "variant": "ghost"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "UI generation from a phone: make active, remove, download",
+      "models": {
+        "dir": "~/.local/share/exponential/talk",
+        "freeBytes": 120000000000,
+        "hardware": {
+          "gpu": "RTX 4090",
+          "vramMb": 24564,
+          "ramMb": 65536
+        },
+        "items": [
+          {
+            "id": "ui.0_8b",
+            "kind": "ui",
+            "role": "ui",
+            "name": "Express 0.8B",
+            "quant": "Q4_K_M",
+            "bytes": 511000000,
+            "state": "installed",
+            "active": true,
+            "needs": {
+              "ramMb": 1024
+            }
+          },
+          {
+            "id": "ui.2b",
+            "kind": "ui",
+            "role": "ui",
+            "name": "Express 2B",
+            "quant": "Q4_K_M",
+            "bytes": 1250000000,
+            "state": "installed",
+            "active": false,
+            "needs": {
+              "ramMb": 3072
+            }
+          },
+          {
+            "id": "ui.4b",
+            "kind": "ui",
+            "role": "ui",
+            "name": "Express 4B",
+            "quant": "Q4_K_M",
+            "bytes": 2670000000,
+            "state": "absent",
+            "needs": {
+              "ramMb": 6144
+            }
+          }
+        ]
+      },
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "RTX 4090 24 GB · 64 GB RAM",
+        "meter": {
+          "label": "1.8 GB of models",
+          "value": "~/.local/share/exponential/talk",
+          "max": 121761000000,
+          "segments": [
+            {
+              "kind": "ui",
+              "label": "UI generation",
+              "value": 1761000000,
+              "tone": "info"
+            }
+          ]
+        },
+        "notice": null,
+        "groups": [
+          {
+            "kind": "ui",
+            "title": "UI generation",
+            "icon": "sparkles",
+            "rows": [
+              {
+                "id": "ui.0_8b",
+                "title": "Express 0.8B",
+                "subtitle": "Q4_K_M · 511 MB · RAM 1 GB",
+                "icon": "layout-grid",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": [
+                  {
+                    "action": "remove",
+                    "label": "Remove",
+                    "icon": "trash-2",
+                    "destructive": true
+                  }
+                ]
+              },
+              {
+                "id": "ui.2b",
+                "title": "Express 2B",
+                "subtitle": "Q4_K_M · 1.3 GB · RAM 3 GB",
+                "icon": "layout-grid",
+                "badge": {
+                  "text": "Installed",
+                  "variant": "secondary"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": [
+                  {
+                    "action": "activate",
+                    "label": "Make active",
+                    "icon": "check",
+                    "destructive": false
+                  },
+                  {
+                    "action": "remove",
+                    "label": "Remove",
+                    "icon": "trash-2",
+                    "destructive": true
+                  }
+                ]
+              },
+              {
+                "id": "ui.4b",
+                "title": "Express 4B",
+                "subtitle": "Q4_K_M · 2.7 GB · RAM 6 GB",
+                "icon": "layout-grid",
+                "badge": null,
+                "button": {
+                  "action": "download",
+                  "label": "Download",
+                  "icon": "download"
+                },
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "UI generation on the device itself: reveal joins the menu",
+      "models": {
+        "dir": "~/.local/share/exponential/talk",
+        "freeBytes": 120000000000,
+        "hardware": {
+          "gpu": "RTX 4090",
+          "vramMb": 24564,
+          "ramMb": 65536
+        },
+        "items": [
+          {
+            "id": "ui.0_8b",
+            "kind": "ui",
+            "role": "ui",
+            "name": "Express 0.8B",
+            "quant": "Q4_K_M",
+            "bytes": 511000000,
+            "state": "installed",
+            "active": true,
+            "needs": {
+              "ramMb": 1024
+            }
+          },
+          {
+            "id": "ui.2b",
+            "kind": "ui",
+            "role": "ui",
+            "name": "Express 2B",
+            "quant": "Q4_K_M",
+            "bytes": 1250000000,
+            "state": "installed",
+            "active": false,
+            "needs": {
+              "ramMb": 3072
+            }
+          },
+          {
+            "id": "ui.4b",
+            "kind": "ui",
+            "role": "ui",
+            "name": "Express 4B",
+            "quant": "Q4_K_M",
+            "bytes": 2670000000,
+            "state": "absent",
+            "needs": {
+              "ramMb": 6144
+            }
+          }
+        ]
+      },
+      "ctx": {
+        "local": true,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "RTX 4090 24 GB · 64 GB RAM",
+        "meter": {
+          "label": "1.8 GB of models",
+          "value": "~/.local/share/exponential/talk",
+          "max": 121761000000,
+          "segments": [
+            {
+              "kind": "ui",
+              "label": "UI generation",
+              "value": 1761000000,
+              "tone": "info"
+            }
+          ]
+        },
+        "notice": null,
+        "groups": [
+          {
+            "kind": "ui",
+            "title": "UI generation",
+            "icon": "sparkles",
+            "rows": [
+              {
+                "id": "ui.0_8b",
+                "title": "Express 0.8B",
+                "subtitle": "Q4_K_M · 511 MB · RAM 1 GB",
+                "icon": "layout-grid",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": [
+                  {
+                    "action": "reveal",
+                    "label": "Show in folder",
+                    "icon": "folder-open",
+                    "destructive": false
+                  },
+                  {
+                    "action": "remove",
+                    "label": "Remove",
+                    "icon": "trash-2",
+                    "destructive": true
+                  }
+                ]
+              },
+              {
+                "id": "ui.2b",
+                "title": "Express 2B",
+                "subtitle": "Q4_K_M · 1.3 GB · RAM 3 GB",
+                "icon": "layout-grid",
+                "badge": {
+                  "text": "Installed",
+                  "variant": "secondary"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": [
+                  {
+                    "action": "activate",
+                    "label": "Make active",
+                    "icon": "check",
+                    "destructive": false
+                  },
+                  {
+                    "action": "reveal",
+                    "label": "Show in folder",
+                    "icon": "folder-open",
+                    "destructive": false
+                  },
+                  {
+                    "action": "remove",
+                    "label": "Remove",
+                    "icon": "trash-2",
+                    "destructive": true
+                  }
+                ]
+              },
+              {
+                "id": "ui.4b",
+                "title": "Express 4B",
+                "subtitle": "Q4_K_M · 2.7 GB · RAM 6 GB",
+                "icon": "layout-grid",
+                "badge": null,
+                "button": {
+                  "action": "download",
+                  "label": "Download",
+                  "icon": "download"
+                },
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "UI generation for a teammate: no download button",
+      "models": {
+        "dir": "~/.local/share/exponential/talk",
+        "freeBytes": 120000000000,
+        "hardware": {
+          "gpu": "RTX 4090",
+          "vramMb": 24564,
+          "ramMb": 65536
+        },
+        "items": [
+          {
+            "id": "ui.0_8b",
+            "kind": "ui",
+            "role": "ui",
+            "name": "Express 0.8B",
+            "quant": "Q4_K_M",
+            "bytes": 511000000,
+            "state": "installed",
+            "active": true,
+            "needs": {
+              "ramMb": 1024
+            }
+          },
+          {
+            "id": "ui.2b",
+            "kind": "ui",
+            "role": "ui",
+            "name": "Express 2B",
+            "quant": "Q4_K_M",
+            "bytes": 1250000000,
+            "state": "installed",
+            "active": false,
+            "needs": {
+              "ramMb": 3072
+            }
+          },
+          {
+            "id": "ui.4b",
+            "kind": "ui",
+            "role": "ui",
+            "name": "Express 4B",
+            "quant": "Q4_K_M",
+            "bytes": 2670000000,
+            "state": "absent",
+            "needs": {
+              "ramMb": 6144
+            }
+          }
+        ]
+      },
+      "ctx": {
+        "local": false,
+        "owner": false,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "RTX 4090 24 GB · 64 GB RAM",
+        "meter": {
+          "label": "1.8 GB of models",
+          "value": "~/.local/share/exponential/talk",
+          "max": 121761000000,
+          "segments": [
+            {
+              "kind": "ui",
+              "label": "UI generation",
+              "value": 1761000000,
+              "tone": "info"
+            }
+          ]
+        },
+        "notice": null,
+        "groups": [
+          {
+            "kind": "ui",
+            "title": "UI generation",
+            "icon": "sparkles",
+            "rows": [
+              {
+                "id": "ui.0_8b",
+                "title": "Express 0.8B",
+                "subtitle": "Q4_K_M · 511 MB · RAM 1 GB",
+                "icon": "layout-grid",
+                "badge": {
+                  "text": "Active",
+                  "variant": "default"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "ui.2b",
+                "title": "Express 2B",
+                "subtitle": "Q4_K_M · 1.3 GB · RAM 3 GB",
+                "icon": "layout-grid",
+                "badge": {
+                  "text": "Installed",
+                  "variant": "secondary"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "ui.4b",
+                "title": "Express 4B",
+                "subtitle": "Q4_K_M · 2.7 GB · RAM 6 GB",
+                "icon": "layout-grid",
+                "badge": {
+                  "text": "Not downloaded",
+                  "variant": "ghost"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unknown kind is skipped, an unknown state reads Unknown, no hardware",
+      "models": {
+        "dir": "/srv/models",
+        "items": [
+          {
+            "id": "x.1",
+            "kind": "vision",
+            "role": "vision",
+            "name": "Eyes",
+            "bytes": 1,
+            "state": "installed"
+          },
+          {
+            "id": "voice.wake",
+            "kind": "voice",
+            "role": "wake",
+            "name": "openWakeWord",
+            "bytes": 3547198,
+            "state": "paused"
+          }
+        ]
+      },
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": null,
+        "meter": null,
+        "notice": null,
+        "groups": [
+          {
+            "kind": "voice",
+            "title": "Voice",
+            "icon": "audio-lines",
+            "rows": [
+              {
+                "id": "voice.wake",
+                "title": "Wake word",
+                "subtitle": "openWakeWord · 4 MB",
+                "icon": "ear",
+                "badge": {
+                  "text": "Unknown",
+                  "variant": "ghost"
+                },
+                "button": null,
+                "progress": null,
+                "alert": null,
+                "menu": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "received beyond the total clamps, a zero total reads 0",
+      "models": {
+        "dir": "d",
+        "hardware": {
+          "gpu": "Arc A770",
+          "vramMb": null,
+          "ramMb": null
+        },
+        "items": [
+          {
+            "id": "voice.tts",
+            "kind": "voice",
+            "role": "tts",
+            "name": "Qwen3-TTS 0.6B",
+            "bytes": 2193270528,
+            "state": "downloading",
+            "received": 9999999999
+          },
+          {
+            "id": "voice.stt",
+            "kind": "voice",
+            "role": "stt",
+            "name": "Parakeet",
+            "bytes": 0,
+            "state": "downloading",
+            "received": 5
+          }
+        ]
+      },
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint"
+      },
+      "expect": {
+        "hardware": "Arc A770",
+        "meter": null,
+        "notice": null,
+        "groups": [
+          {
+            "kind": "voice",
+            "title": "Voice",
+            "icon": "audio-lines",
+            "rows": [
+              {
+                "id": "voice.tts",
+                "title": "Speech",
+                "subtitle": "Qwen3-TTS 0.6B · 2.2 GB",
+                "icon": "volume-2",
+                "badge": null,
+                "button": null,
+                "progress": {
+                  "value": 100,
+                  "text": "2.1 GB of 2.2 GB"
+                },
+                "alert": null,
+                "menu": []
+              },
+              {
+                "id": "voice.stt",
+                "title": "Speech to text",
+                "subtitle": "Parakeet · 0 MB",
+                "icon": "mic",
+                "badge": null,
+                "button": null,
+                "progress": {
+                  "value": 0,
+                  "text": "0 MB of 0 MB"
+                },
+                "alert": null,
+                "menu": []
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

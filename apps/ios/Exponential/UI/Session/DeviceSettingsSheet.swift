@@ -49,6 +49,8 @@ import SwiftUI
 //              actions render no pill.
 //   CI runner — #EXP-1804 (runner-settings.json): `RunnerSettingsSection`,
 //              a genUI surface; one `ci.setRunner` per change.
+//   Models   — #EXP-2248 (device-models.json): `DeviceModelsSection`, a
+//              genUI surface; actions queue `devices.modelCommand`.
 //   Update   — EXP-909, SERVER devices only (a desktop app updates itself):
 //              the version, an amber "Update available" caption, and the
 //              Update / Queued / Updating… control the device ROW used to
@@ -193,6 +195,15 @@ struct DeviceSettingsSheet: View {
                         RunnerSettingsSection(device: device)
                             .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                             .listRowBackground(Color.clear)
+                    }
+                    // #EXP-2248 (device-models.json): the Models section, a
+                    // genUI surface; none until the device reports `models`.
+                    if device.models != nil {
+                        Section {
+                            DeviceModelsSection(device: device)
+                                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                                .listRowBackground(Color.clear)
+                        }
                     }
                     if device.isServer {
                         updateSection(device)

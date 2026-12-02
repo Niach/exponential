@@ -426,6 +426,9 @@ public struct SteerDevice: Sendable, Identifiable {
     /// #EXP-1804: the CI runner settings (the synced `runner` column, the
     /// fixture's `defaults` filling a NULL one).
     public let runner: RunnerSettings.Settings
+    /// #EXP-2248: the device's model report (the synced `models` column);
+    /// nil = never reported = no Models block.
+    public let models: DeviceModels.Report?
 
     public var id: String { deviceId }
 
@@ -457,7 +460,8 @@ public struct SteerDevice: Sendable, Identifiable {
         launchDefaults: DeviceLaunchDefaults? = nil,
         doctor: DeviceDoctor? = nil,
         rowId: String? = nil,
-        runner: RunnerSettings.Settings = .defaults
+        runner: RunnerSettings.Settings = .defaults,
+        models: DeviceModels.Report? = nil
     ) {
         self.deviceId = deviceId
         self.deviceLabel = deviceLabel
@@ -487,6 +491,7 @@ public struct SteerDevice: Sendable, Identifiable {
         self.doctor = doctor
         self.rowId = rowId
         self.runner = runner
+        self.models = models
     }
 
     /// EXP-432: whether this is one of the caller's OWN machines. A teammate's

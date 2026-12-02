@@ -151,7 +151,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
-             "v120_device_sandbox"]
+             "v120_device_sandbox", "v121_device_models"]
         )
     }
 
@@ -224,7 +224,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
-             "v120_device_sandbox"]
+             "v120_device_sandbox", "v121_device_models"]
         )
     }
 
@@ -769,7 +769,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
-             "v120_device_sandbox"]
+             "v120_device_sandbox", "v121_device_models"]
         )
         let teamIdColumn = try pool.read { db in
             try db.columns(in: "notifications").first { $0.name == "team_id" }
@@ -890,7 +890,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
-             "v120_device_sandbox"]
+             "v120_device_sandbox", "v121_device_models"]
         )
         let emailColumn = try pool.read { db in
             try db.columns(in: "team_invites").first { $0.name == "email" }
@@ -4256,6 +4256,36 @@ final class DatabaseMigrationTests: XCTestCase {
             {"id":"s1","team_id":"t","user_id":"u","device_id":"d","root_id":"s1","depth":"0","status":"running","sandboxed":"t","created_at":"x","updated_at":"x"}
             """.utf8))
         XCTAssertTrue(session.sandboxed)
+    }
+
+    // #EXP-2248: v121 adds `devices.models`, resetting ONLY the devices
+    // cursor; a stored row round-trips the report.
+    func testDeviceModelsAdded() throws {
+        let pool = try makePool("exp2248-device-models")
+        let migrator = DatabaseManager.makeMigrator()
+        try migrator.migrate(pool, upTo: "v120_device_sandbox")
+        try pool.write { db in
+            for shape in ["devices", "sessions"] {
+                try db.execute(sql: """
+                    INSERT OR REPLACE INTO "electric_offsets" ("shape", "handle", "offset", "needs_refetch", "is_live")
+                    VALUES (?, 'h', '5_0', 0, 1)
+                    """, arguments: [shape])
+            }
+        }
+        XCTAssertFalse(try columnNames(pool, "devices").contains("models"))
+        XCTAssertNoThrow(try migrator.migrate(pool, upTo: "v121_device_models"))
+        XCTAssertTrue(try columnNames(pool, "devices").contains("models"))
+        try pool.read { db in
+            let reset = try String.fetchAll(
+                db,
+                sql: "SELECT \"shape\" FROM \"electric_offsets\" WHERE \"offset\" = '-1' ORDER BY \"shape\""
+            )
+            XCTAssertEqual(reset, ["devices"])
+        }
+        let wire = try JSONDecoder().decode(DeviceEntity.self, from: Data(#"{"id":"r","user_id":"u","device_id":"d","label":"mint","models":{"dir":"/m","items":[]}}"#.utf8))
+        try pool.write { db in try wire.insert(db) }
+        let stored = try XCTUnwrap(try pool.read { db in try DeviceEntity.fetchOne(db, key: "r") })
+        XCTAssertEqual(DeviceModels.Report.decode(json: stored.models)?.dir, "/m")
     }
 
     // #EXP-2214: v119 adds `ci_runs.merge_train_id` (resetting ONLY the

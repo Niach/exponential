@@ -70,6 +70,26 @@ export const DEMO_SERVER_DEVICE_ID = `screenshot-demo-server`
  * same build never shows the version pill doing anything.
  */
 export const DEMO_DEVICE_VERSION = `0.14.22`
+
+/** #EXP-2248 (device-models.json): the demo desktop's local models report,
+ *  so every client's device settings draws its Models section: voice in use,
+ *  speech unsupported on this Mac, the bundled runtime, and UI generation
+ *  with one model active, one downloading and one to download. */
+export const DEMO_DEVICE_MODELS = {
+  dir: `~/Library/Application Support/at.exponential/talk`,
+  freeBytes: 212_000_000_000,
+  hardware: { gpu: `Apple M3 Pro`, ramMb: 36864 },
+  items: [
+    { id: `voice.stt`, kind: `voice`, role: `stt`, name: `Parakeet TDT 0.6B v3`, quant: `Q8_0`, bytes: 674342336, state: `installed`, active: true, needs: { vramMb: 1638 } },
+    { id: `voice.vad`, kind: `voice`, role: `vad`, name: `Silero VAD`, version: `6.2`, bytes: 885098, state: `installed`, active: true },
+    { id: `voice.tts`, kind: `voice`, role: `tts`, name: `Qwen3-TTS 0.6B`, quant: `F16`, bytes: 2193270528, state: `unsupported`, active: true, needs: { vramMb: 4096 } },
+    { id: `voice.wake`, kind: `voice`, role: `wake`, name: `openWakeWord`, version: `0.5.1`, bytes: 3547198, state: `installed`, active: true },
+    { id: `ui.0_8b`, kind: `ui`, role: `ui`, name: `Express 0.8B`, quant: `Q4_K_M`, bytes: 511000000, state: `installed`, active: true, needs: { ramMb: 1024 } },
+    { id: `ui.2b`, kind: `ui`, role: `ui`, name: `Express 2B`, quant: `Q4_K_M`, bytes: 1250000000, state: `downloading`, received: 812000000, needs: { ramMb: 3072 } },
+    { id: `ui.4b`, kind: `ui`, role: `ui`, name: `Express 4B`, quant: `Q4_K_M`, bytes: 2670000000, state: `absent`, needs: { ramMb: 6144 } },
+    { id: `runtime.speech`, kind: `runtime`, role: `runtime`, name: `CrispASR`, version: `0.8.45`, quant: `Metal`, bytes: 31000000, state: `bundled` },
+  ],
+}
 export const DEMO_SERVER_VERSION = `0.13.11`
 
 /**

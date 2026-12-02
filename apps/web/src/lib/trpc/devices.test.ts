@@ -520,6 +520,26 @@ describe(`devices.requestUpdate + heartbeat`, () => {
   })
 })
 
+// #EXP-2248: an owner's Models action from another client.
+describe(`devices.modelCommand`, () => {
+  const report = { dir: `d`, items: [{ id: `ui.2b`, kind: `ui`, role: `ui`, name: `Express 2B`, bytes: 1, state: `absent` }] }
+  it(`queues model_download {modelId} for a capable device that reported the model`, async () => {
+    h.state.selectQueue = [[{ id: `row-1`, caps: [`models`], models: report }], []]
+    h.state.insertReturning = [[{ id: `cmd-m` }]]
+    expect(await caller.modelCommand({ deviceId: `dev-1`, action: `download`, modelId: `ui.2b` })).toEqual({ commandId: `cmd-m` })
+    expect(h.state.inserted[0]).toMatchObject({ deviceRowId: `row-1`, userId: `actor`, kind: `model_download`, payload: { modelId: `ui.2b` } })
+  })
+  it(`refuses a build without the cap, an unknown model and another member's device`, async () => {
+    h.state.selectQueue = [[{ id: `row-1`, caps: [], models: report }]]
+    await expect(caller.modelCommand({ deviceId: `dev-1`, action: `remove`, modelId: `ui.2b` })).rejects.toMatchObject({ code: `PRECONDITION_FAILED` })
+    h.state.selectQueue = [[{ id: `row-1`, caps: [`models`], models: report }]]
+    await expect(caller.modelCommand({ deviceId: `dev-1`, action: `remove`, modelId: `ui.4b` })).rejects.toMatchObject({ code: `NOT_FOUND` })
+    h.state.selectQueue = [[]]
+    await expect(caller.modelCommand({ deviceId: `dev-x`, action: `remove`, modelId: `ui.2b` })).rejects.toMatchObject({ code: `NOT_FOUND` })
+    expect(h.state.inserted).toHaveLength(0)
+  })
+})
+
 describe(`devices.heartbeat`, () => {
   it(`reports ok: false when the row was removed, so the daemon re-registers`, async () => {
     h.state.updateReturning = [[]]

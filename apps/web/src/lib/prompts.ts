@@ -1,5 +1,6 @@
 import fixture from "@exp/domain-contract/fixtures/prompts.json"
 import { MEMBER_SPACE_COPY } from "@exp/domain-contract/member-space"
+import deviceModelsFixture from "@exp/domain-contract/fixtures/device-models.json"
 import type { PromptAction, PromptActionRole } from "@exp/ui"
 
 // EXP-1215: the wording of every confirm/choice prompt, locked ×3 (iOS
@@ -349,7 +350,13 @@ export const memberSpacePickPrompt = (device: string, owner: string) =>
     MEMBER_SPACE_COPY.pickConfirm
   )
 
+const DEVICE_MODELS_COPY = deviceModelsFixture.copy
+const DEVICE_MODELS_ACTION_LABELS = { remove: deviceModelsFixture.actions.remove.label }
+
 export const WEB_PROMPTS = {
+  /** #EXP-2248 (device-models.json copy.removeConfirm). */
+  removeModel: (name: string) =>
+    destructiveConfirm(fillPromptTemplate(DEVICE_MODELS_COPY.removeConfirm, { name }), undefined, `remove`, DEVICE_MODELS_ACTION_LABELS.remove),
   updateDevice: (name: string) =>
     primaryConfirm(
       `Update "${name}" now?`,

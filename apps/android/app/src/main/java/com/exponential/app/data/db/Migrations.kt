@@ -627,3 +627,18 @@ val MIGRATION_138_139: Migration = object : Migration(138, 139) {
         )
     }
 }
+
+/**
+ * v140 (#EXP-2248, device-models.json): `devices.models` (the machine's local
+ * models report). Only the devices shape refetches, so synced rows re-arrive
+ * carrying it.
+ */
+val MIGRATION_139_140: Migration = object : Migration(139, 140) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `devices` ADD COLUMN `models` TEXT")
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'devices'",
+        )
+    }
+}
