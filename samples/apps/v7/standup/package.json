@@ -44,6 +44,16 @@
         }
       }
     },
+    "ports": {
+      "ui": {
+        "kind": "ui",
+        "ops": [
+          "setSurface",
+          "toast"
+        ],
+        "scope": {}
+      }
+    },
     "actions": {
       "post": {
         "params": [
@@ -62,9 +72,19 @@
           {
             "name": "blockers",
             "type": "Text?"
+          },
+          {
+            "name": "_today",
+            "type": "Date"
+          },
+          {
+            "name": "me",
+            "type": "Text"
           }
         ],
-        "uses": [],
+        "uses": [
+          "ui"
+        ],
         "steps": [
           {
             "op": "require",
@@ -73,17 +93,34 @@
           },
           {
             "op": "require",
-            "expr": "!orElse(data.recent.rows, []).exists(u, u.date == orElse(date, today()) && u.authorId == me)",
+            "expr": "!orElse(data.recent.rows, []).exists(u, u.date == orElse(date, _today) && u.authorId == me)",
             "else": "\"You already posted for this day: edit that update\""
           },
           {
             "op": "insert",
             "kind": "Update",
             "fields": {
-              "date": "orElse(date, today())",
+              "date": "orElse(date, _today)",
               "yesterday": "yesterday",
               "today": "today",
               "blockers": "(blockers != null) && blockers != '' ? blockers : null"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/draft\"",
+              "value": "{\"open\": false, \"yesterday\": \"\", \"today\": \"\", \"blockers\": \"\"}"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "toast",
+            "args": {
+              "message": "(blockers != null) && blockers != '' ? 'Posted, with a blocker' : 'Posted'"
             }
           }
         ]
@@ -107,7 +144,9 @@
             "type": "Text?"
           }
         ],
-        "uses": [],
+        "uses": [
+          "ui"
+        ],
         "steps": [
           {
             "op": "require",
@@ -122,6 +161,15 @@
               "today": "today",
               "blockers": "(blockers != null) && blockers != '' ? blockers : null"
             }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/detail/open\"",
+              "value": "false"
+            }
           }
         ]
       },
@@ -129,11 +177,27 @@
         "params": [
           {
             "name": "entry",
-            "type": "Text"
+            "type": "Ref<Update>"
           }
         ],
-        "uses": [],
-        "steps": []
+        "uses": [
+          "ui"
+        ],
+        "steps": [
+          {
+            "op": "delete",
+            "target": "entry"
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/detail/open\"",
+              "value": "false"
+            }
+          }
+        ]
       }
     },
     "templates": {
@@ -970,10 +1034,10 @@
       }
     }
   },
-  "hash": "blake3:da0eaa56e7d69157fa6df0d6523ba27436bb2939062b585148ebd6ce89c0aa5c",
+  "hash": "blake3:8c62abf6d832629e08d3594f928a7d5161e1facfd5704d36fcea1877719d0caf",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "em2OZ1dkG2t9L_2wtOEakEEUwv6YctUaIdsGd2qaFjzk9jyq25tuZKlTkg6HahEvgqTerf5Y5DG0_v3fPnt5AQ"
+    "sig": "SeFwKERHXkY11lFsqeMyhWIbRPByaZFsBRYrfF1im70HdkSE_raQnW7jcSQUy39tglu4ihskS7u7vt4x_gvxBg"
   }
 }

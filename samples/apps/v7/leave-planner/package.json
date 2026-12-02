@@ -59,6 +59,23 @@
         }
       }
     },
+    "invariants": [
+      {
+        "name": "Leave.type_enum",
+        "kind": "Leave",
+        "expr": "type in [\"Vacation\", \"Sick\", \"Home office\", \"Parental leave\", \"Conference\", \"Day off\", \"Training\"]"
+      }
+    ],
+    "ports": {
+      "ui": {
+        "kind": "ui",
+        "ops": [
+          "setSurface",
+          "toast"
+        ],
+        "scope": {}
+      }
+    },
     "actions": {
       "request": {
         "params": [
@@ -83,7 +100,9 @@
             "type": "Text?"
           }
         ],
-        "uses": [],
+        "uses": [
+          "ui"
+        ],
         "steps": [
           {
             "op": "require",
@@ -105,6 +124,23 @@
               "end": "(end != null) && end != '' ? end : start",
               "note": "(note != null) ? note : ''",
               "status": "'Requested'"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/draft/open\"",
+              "value": "false"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "toast",
+            "args": {
+              "message": "'Requested ' + type + ' for ' + who"
             }
           }
         ]
@@ -657,12 +693,40 @@
         ],
         "limit": 100
       }
-    }
+    },
+    "exposes": [
+      {
+        "name": "who_is_out",
+        "title": "Who is out",
+        "description": "The leave that covers one day (day = YYYY-MM-DD): who, the type, the first and last day, the status.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "day": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "description": "YYYY-MM-DD"
+            }
+          },
+          "required": [
+            "day"
+          ]
+        },
+        "access": "read",
+        "run": {
+          "records": {
+            "op": "list",
+            "kind": "Leave",
+            "query": "out"
+          }
+        }
+      }
+    ]
   },
-  "hash": "blake3:805bbf29dcacb857444a51215249c93cd17f2fbbd1c0f5573ab9fdcb6714b9cc",
+  "hash": "blake3:74ebebd27b510e559a88f7be56a051be1376934bcab0980d370fe1e40ceb38f1",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "TXNpmXkJ-IV8VD1LZ3jON-V1R3qUQO7ywapsAkDoHooBXf0Kf7NlMd9Dq6MAy-YQXKtaAKsv6U4yjYpQjOFpBw"
+    "sig": "_oD999aIN_H83trGDOoRpQpP8rZsJa8Hn8jrjhcrIIDE3bEmOp-3ByKF2lyXoUfIocm6C8OJnEp_-tsZVx-lAw"
   }
 }

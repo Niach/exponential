@@ -35,7 +35,8 @@
             "type": "Text"
           },
           "photos": {
-            "type": "List<Text>"
+            "type": "List<Text>",
+            "max": 1000
           },
           "caption": {
             "type": "Text?"
@@ -79,6 +80,13 @@
         ],
         "scope": {},
         "why": "Share the album's PDF."
+      },
+      "ui": {
+        "kind": "ui",
+        "ops": [
+          "setSurface"
+        ],
+        "scope": {}
       }
     },
     "actions": {
@@ -89,7 +97,9 @@
             "type": "Text?"
           }
         ],
-        "uses": [],
+        "uses": [
+          "ui"
+        ],
         "steps": [
           {
             "op": "require",
@@ -101,6 +111,15 @@
             "kind": "Album",
             "fields": {
               "title": "trim(orElse(title, ''))"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/draft\"",
+              "value": "''"
             }
           }
         ]
@@ -121,7 +140,8 @@
           }
         ],
         "uses": [
-          "photos"
+          "photos",
+          "ui"
         ],
         "steps": [
           {
@@ -152,6 +172,15 @@
             "target": "album",
             "fields": {
               "cover": "(cover != null) && cover != '' ? null : orElse(picked.photos, [])[0].fileId"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/caption\"",
+              "value": "''"
             }
           }
         ]
@@ -211,7 +240,8 @@
           }
         ],
         "uses": [
-          "print"
+          "print",
+          "ui"
         ],
         "steps": [
           {
@@ -228,6 +258,15 @@
               "blocks": "[{'heading': title}] + ((cover != null) ? [{'image': cover}] : []) + sortBy(orElse(data.pages.rows, []).filter(p, size(p.photos) > 0).map(p, {'k': p.createdAt + p.id + '0', 'b': {'image': p.photos[0]}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 1).map(p, {'k': p.createdAt + p.id + '1', 'b': {'image': p.photos[1]}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 2).map(p, {'k': p.createdAt + p.id + '2', 'b': {'image': p.photos[2]}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 3).map(p, {'k': p.createdAt + p.id + '3', 'b': {'image': p.photos[3]}}) + orElse(data.pages.rows, []).filter(p, has(p.caption)).map(p, {'k': p.createdAt + p.id + '4', 'b': {'text': p.caption}}) + orElse(data.pages.rows, []).map(p, {'k': p.createdAt + p.id + '/', 'b': {'pageBreak': true}}), 'k').map(x, x.b)"
             },
             "let": "pdf"
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/pdf\"",
+              "value": "pdf.file"
+            }
           }
         ]
       }
@@ -767,10 +806,10 @@
       "records:Page"
     ]
   },
-  "hash": "blake3:1bcb77966597fd3d75118fdd94bc6b8454ba9ab7d472aea75dd680a6b5c2b316",
+  "hash": "blake3:168b1be86eb2fdc7e5754548ca29e172f862df77f00098dc74e04264a11b700b",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "X2bL3phZTeHaU-wQOwYdb08M1dMIfk3jq9Dqf-gvzjy3VjkWWCigS8dvxwO809thIdR5FHSy3HTs8dBj_0SADQ"
+    "sig": "Ag5SHwmNSBqmv42XSefUigK_7pFjRNoMTXbgZt4HbNEUG-5v0RQsamRjLV6j8uyk3B-cMOQ5js2h3DQfcYixBA"
   }
 }

@@ -20,7 +20,7 @@ export const PACKAGE_ID_PATTERN = /^[a-z][a-z0-9-]{0,63}$/
 export const PACKAGE_HASH_PATTERN = /^blake3:[0-9a-f]{64}$/
 export const PACKAGE_KINDS: Readonly<Record<string, { loadable: boolean }>> = { app: { loadable: true }, catalog: { loadable: true }, component: { loadable: false } }
 /** The port kinds every engine 1 host has (express-package.json `builtinPortKinds`). */
-export const BUILTIN_PORT_KINDS: readonly string[] = [`seq`, `app`]
+export const BUILTIN_PORT_KINDS: readonly string[] = [`seq`, `app`, `ui`]
 const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$/
 
 export interface EnvelopeAsset {

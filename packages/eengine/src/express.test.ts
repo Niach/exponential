@@ -65,8 +65,8 @@ describe(`express fixtures`, () => {
     expect(pkg.schema.properties.kind.enum).toEqual([`app`, `catalog`, `component`])
   })
 
-  test(`only seq and app are built-in port kinds; test kinds stay test kinds`, () => {
-    expect(pkg.builtinPortKinds).toEqual([`seq`, `app`])
+  test(`only seq, app and ui (VAPP-315) are built-in port kinds; test kinds stay test kinds`, () => {
+    expect(pkg.builtinPortKinds).toEqual([`seq`, `app`, `ui`])
     for (const [kind, def] of Object.entries(check.portKinds)) {
       const builtin = (def as { builtin?: boolean }).builtin === true
       expect(builtin || kind.startsWith(`test.`), kind).toBe(true)

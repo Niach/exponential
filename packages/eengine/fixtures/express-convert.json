@@ -1,5 +1,5 @@
 {
-  "$comment": "VAPP-315 (epic VAPP-310, docs/spec/apps.md Part I): THE MECHANICAL CONVERTER 6 -> 7 (`convertPackage6({file | package, triggers?})` -> {envelope (unsigned), assets (path -> UTF-8 text), issues}); TS exponential-ui src/host/convert6to7.ts, Rust eui-core host::convert; inputs hand-written, `expect` filled by packages/eengine/scripts/generate-express-315.ts and REVIEWED. RULE: what has a format 7 form is rewritten; everything else is LEFT OUT and reported as {path (JSON pointer into the format 6 package; `/file/records/<i>` the file's seed rows, `/triggers/<i>` the app agent's triggers), code, detail?}; nothing is guessed. ENVELOPE: format exponential-app, version 7, kind app, engine 1; id = the format 6 id lower-cased, every run outside [a-z0-9-] one `-`, trimmed, `app-` prefixed unless it starts with a letter, at most 64; packageVersion = version (not SemVer: `packageVersion`); name, description from the package (else the file's `app`); icon = the package's, else {glyph: app.icon, color: app.color}; requires = the ports' kinds but app/seq, sorted; a file's sample `records` = the asset `seed.json` (application/json, JCS of [{kind, data}] in file order, Dec fields as Dec text; a row of an unknown kind = `seedRecord`). RECORDS: kind `a_b` -> `AB`; a schema property -> a field: integer Int, number Dec, boolean Bool, string Text (format date Date, date-time DateTime, attachment Text + `attachment`; enum of identifiers `enum(a, b)`, else Text + `enumValue`), array List<T> with `max` = maxLength (none: `listBound`, kept without max); anything else `fieldType` (left out); not required = `T?`; `default` kept (Dec as text); minimum/maximum on Int/Dec = invariants `<Kind>.<field>_min|_max` (`f >= n`, optional `f == null || f >= n`); computed = a field {type: its format 6 type (number Dec, string Text, bool Bool, date Date, timestamp DateTime, optional `?`), computed: the expression} (else `computedType`); title, description, policy kept; transitions = `transitions`. ACTIONS: params schema -> params (same field rule); CEL outside string literals: `has(params.x)` -> `(x != null)`, `params.x`/`results.x` -> `x`, reading `data` = `surfaceVar`, `me` = `actorVar`, `now()`/`today()` = `clock`, a call of a function engine 1 lacks = `celFunction` (detail = the name; the expression is kept); a JSON literal in a CEL slot = its CEL text (an object or array = `literal`, left out). Steps: require -> {op: require, expr, else: the message as a CEL string}; records_upsert without id -> insert; with id `params.x` -> update target x (x becomes `Ref<Kind>`), else `upsertId`; records_delete `params.x` -> delete target x when a write of the action made x a Ref, else `deleteKind`; set and calls of harness_*, app_*, set, bind, openUrl = `uiStep` (screens keep them); `<cap>_<tool>` -> a port step on port `<cap>` of kind ports.json `capabilityPorts.kinds[cap]`, op `<tool>`, scope {} (`result` -> `let`); `http_fetch` -> port `http` kind `net`, op https.post when the `method` arg is the literal POST, else https.get (another method = `httpMethod`), args url (+ body, contentType for post), any other arg = `httpArg`; `tools_<id>__<tool>` -> port `<id>` kind `mcp` op `<tool>`; `exponential_<noun>_<op>` -> port `exponential` kind `exponential` op `<noun>.<op>`; a capability in `capabilityPorts.unmapped` = `unmappedCapability`; any other call = `unknownCall`; an op outside the op pattern = `opName`. `uses` = the ports its steps use, in first order. PORTS: the capability manifest (`<cap>.<scope>` -> port `<cap>`, ops = that scope's tools in capabilities.json, `why` kept; http.fetch -> `net` ops https.get + https.post, scope {origins}; unmapped = `unmappedCapability`), `tools` (kind mcp, scope {url}, ops = the exact `tools_<id>__<tool>` functions), `upstreams` (kind mcp, scope {server}, ops = the tools of `upstream:<server>/<tool>` binding sources in the templates), `exponential_<noun>_<op>` functions, and every call above; a port without ops = `noOps`. EXPOSES -> exposed actions named after the expose (a clash = `nameClash`, the expose's gets `_mcp`): params = the input schema; expose {description, access}; run.records upsert = the write step above with `${input.x}` templates (id `${input.x}` -> update); run.records list/get = `exposeRead`; run.action = its call step; run.upstream = a port step on that upstream; run.agent = `agentHandoff`. TEMPLATES -> CEL: no `${…}` = a Text literal, exactly one = its path, else `fill(\"…{p0}…\", {p0: path})` with `{`/`}` doubled; roots: `input.` (exposes) -> bare, `record.` (record triggers) -> `record.`; any other (`event.*`, `firedAt`) = `templateVar`. TRIGGERS (the app agent's, §7.1): with `run` -> an action with `on` (schedule {cron} -> {schedule: cron}, a tz other than UTC = `scheduleTz`; event -> {event}; record create/update/delete -> {record: {kind, change: insert/update/delete}} with param `record: Ref<Kind>`; webhook -> {webhook: name} + port `<name>` kind webhook op receive), named after the trigger's name (record and schedule triggers) else `on_<i>`; without `run` = `agentWake` (stays an agent trigger); anything else `trigger`. UI (format 6 screens, unchanged but for): every string `records:<kind>…` -> `records:<Kind>…`, every `@call` `harness_x` -> `app_x`; queries' `from`, share's `kind` and `sources` renamed the same; catalogId, theme, sources, queries, share, templates, screens kept in the body. REPORTED AS A WHOLE: `migrations`, `tests` (detail = the count), each `extensions` entry (`extension`: a catalog use needs a hash), an unknown package key (`unknownKey`), formatVersion not 6 (`formatVersion`).",
+  "$comment": "VAPP-315 (epic VAPP-310, docs/spec/apps.md Part I): THE MECHANICAL CONVERTER 6 -> 7 (`convertPackage6({file | package, triggers?})` -> {envelope (unsigned), assets (path -> UTF-8 text), issues, warnings}); TS exponential-ui src/host/convert6to7.ts, Rust eui-core host::convert; inputs hand-written, `expect` filled by packages/eengine/scripts/generate-express-315.ts and REVIEWED. RULE: what has a format 7 form is rewritten (a rewrite worth reviewing is a coded WARNING, same shape); everything else is LEFT OUT and reported as an ISSUE {path (JSON pointer into the format 6 package; `/file/records/<i>` the file's seed rows, `/triggers/<i>` the app agent's triggers), code, detail?}; nothing is guessed. ENVELOPE: format exponential-app, version 7, kind app, engine 1; id = the format 6 id lower-cased, every run outside [a-z0-9-] one `-`, trimmed, `app-` prefixed unless it starts with a letter, at most 64; packageVersion = version (not SemVer: `packageVersion`); name, description from the package (else the file's `app`); icon = the package's, else {glyph: app.icon, color: app.color}; requires = the ports' kinds but app/seq, sorted; a file's sample `records` = the asset `seed.json` (application/json, JCS of [{kind, data}] in file order, Dec fields as Dec text; a row of an unknown kind = `seedRecord`). RECORDS: kind `a_b` -> `AB`; a schema property -> a field: integer Int, number Dec, boolean Bool, string Text (format date Date, date-time DateTime, attachment Text + `attachment`; enum of identifiers `enum(a, b)`, else Text + `enumValue`), array List<T> with `max` = maxLength (none: `listBound`, kept without max); anything else `fieldType` (left out); not required = `T?`; `default` kept (Dec as text); minimum/maximum on Int/Dec = invariants `<Kind>.<field>_min|_max` (`f >= n`, optional `f == null || f >= n`); computed = a field {type: its format 6 type (number Dec, string Text, bool Bool, date Date, timestamp DateTime, optional `?`), computed: the expression} (else `computedType`); title, description, policy kept; transitions = `transitions`. ACTIONS: params schema -> params (same field rule); CEL outside string literals: `has(params.x)` -> `(x != null)`, `params.x`/`results.x` -> `x`, reading `data` = `surfaceVar`, `me` = `actorVar`, `now()`/`today()` = `clock`, a call of a function engine 1 lacks = `celFunction` (detail = the name; the expression is kept); a JSON literal in a CEL slot = its CEL text (an object or array = `literal`, left out). Steps: require -> {op: require, expr, else: the message as a CEL string}; records_upsert without id -> insert; with id `params.x` -> update target x (x becomes `Ref<Kind>`), else `upsertId`; records_delete `params.x` -> delete target x when a write of the action made x a Ref, else `deleteKind`; set and calls of harness_*, app_*, set, bind, openUrl = `uiStep` (screens keep them); `<cap>_<tool>` -> a port step on port `<cap>` of kind ports.json `capabilityPorts.kinds[cap]`, op `<tool>`, scope {} (`result` -> `let`); `http_fetch` -> port `http` kind `net`, op https.post when the `method` arg is the literal POST, else https.get (another method = `httpMethod`), args url (+ body, contentType for post), any other arg = `httpArg`; `tools_<id>__<tool>` -> port `<id>` kind `mcp` op `<tool>`; `exponential_<noun>_<op>` -> port `exponential` kind `exponential` op `<noun>.<op>`; a capability in `capabilityPorts.unmapped` = `unmappedCapability`; any other call = `unknownCall`; an op outside the op pattern = `opName`. `uses` = the ports its steps use, in first order. PORTS: the capability manifest (`<cap>.<scope>` -> port `<cap>`, ops = that scope's tools in capabilities.json, `why` kept; http.fetch -> `net` ops https.get + https.post, scope {origins}; unmapped = `unmappedCapability`), `tools` (kind mcp, scope {url}, ops = the exact `tools_<id>__<tool>` functions), `upstreams` (kind mcp, scope {server}, ops = the tools of `upstream:<server>/<tool>` binding sources in the templates), `exponential_<noun>_<op>` functions, and every call above; a port without ops = `noOps`. EXPOSES -> exposed actions named after the expose (a clash = `nameClash`, the expose's gets `_mcp`): params = the input schema; expose {description, access}; run.records upsert = the write step above with `${input.x}` templates (id `${input.x}` -> update); run.records list/get = `exposeRead`; run.action = its call step; run.upstream = a port step on that upstream; run.agent = `agentHandoff`. TEMPLATES -> CEL: no `${…}` = a Text literal, exactly one = its path, else `fill(\"…{p0}…\", {p0: path})` with `{`/`}` doubled; roots: `input.` (exposes) -> bare, `record.` (record triggers) -> `record.`; any other (`event.*`, `firedAt`) = `templateVar`. TRIGGERS (the app agent's, §7.1): with `run` -> an action with `on` (schedule {cron} -> {schedule: cron}, a tz other than UTC = `scheduleTz`; event -> {event}; record create/update/delete -> {record: {kind, change: insert/update/delete}} with param `record: Ref<Kind>`; webhook -> {webhook: name} + port `<name>` kind webhook op receive), named after the trigger's name (record and schedule triggers) else `on_<i>`; without `run` = `agentWake` (stays an agent trigger); anything else `trigger`. UI (format 6 screens, unchanged but for): every string `records:<kind>…` -> `records:<Kind>…`, every `@call` `harness_x` -> `app_x`; queries' `from`, share's `kind` and `sources` renamed the same; catalogId, theme, sources, queries, share, templates, screens kept in the body. REPORTED AS A WHOLE: `migrations`, `tests` (detail = the count), each `extensions` entry (`extension`: a catalog use needs a hash), an unknown package key (`unknownKey`), formatVersion not 6 (`formatVersion`). ROUND 2 (coordinator, 2026-12-02; WARNINGS unless said): `orElse`/`coalesce` are engine 1 stdlib (express-values.json); `string(` -> `text(` (`celRenamed`); a list without maxLength gets `max: listMax` (`listBound`); a non-SemVer version `N` or `N.M` is padded to `N.M.0` (`packageVersion`, else the issue); `now()`/`today()`/`me` in an action become the action INPUTS `now: DateTime`, `today: Date`, `me: Text` the host passes (params appended in first-use order, `inputParam`; when a param already has that name the input is `_now`/`_today`/`_me`), `${firedAt}` in a trigger run = `text(now)`; SURFACE READS: `data.<p>.rows` where `/p` is bound, in every template binding it, to the same `records:<kind>` source with at most sort, order, limit -> the let `_d_<p>` = query {kind, orderBy [{field: sort, desc: order != asc}] when sort is a field of the kind (else none, `surfaceOrder`), limit (default 100, at most 500)}, prepended to the action in first-use order (`surfaceQuery`); any other `data` read stays the issue `surfaceVar`; THE BUILTIN `ui` PORT (express-check.json `portKinds.ui`, all effects): `set {path, value}` -> ui.setSurface {path: the pointer as a CEL string, value: CEL when a string, else the JSON literal as CEL (`{\"k\": v}`, `[a]`)}, harness_toast/app_toast -> ui.toast {message}, harness_navigate/app_navigate -> ui.navigate {screen, params: a CEL map of the params}; other harness_*/app_* calls stay `uiStep`; an UPSERT whose id is no plain `params.x` -> let `_u<n>` = query {kind, where: `id == (<id>)`, limit 1}, then if size > 0 for `_r<n>` update else insert (`upsertQuery`; n counts per package); a DELETE of `params.x` that no write typed takes the kind named by x (`entry` -> Entry), else the package's only kind (`deleteKind` warning, x becomes Ref<K>); a delete of any other id expression -> the by-id query + for delete over the kind its surface reads name (one), else the only kind (`deleteQuery`); otherwise the issue `deleteKind`; an expose's run.records list/get stays a format 6 read expose in body `exposes` (kind renamed, `exposeRecords`); a trigger without `run` stays the agent's (`agentTrigger`). An enum whose values are not all identifiers = Text plus, on a record, the invariant `<Kind>.<field>_enum` (`f in [\"a\", \"b\"]`, optional: `f == null || …`) (`enumValue` warning; non-string values stay the issue). A call of a format 6 function engine 1 dropped that has a format 7 definition (`formatDuration(hours, format)`) adds that fn to the body's `fns` once (`fnAdded`, path /fns/<name>).",
   "engine": 1,
   "cases": [
     {
@@ -101,7 +101,7 @@
           "version": 7,
           "kind": "app",
           "id": "acme-hours-v2",
-          "packageVersion": "1.2",
+          "packageVersion": "1.2.0",
           "engine": 1,
           "name": "Hours",
           "description": "Log hours.",
@@ -168,11 +168,13 @@
           {
             "path": "/file/records/2",
             "code": "seedRecord"
-          },
+          }
+        ],
+        "warnings": [
           {
             "path": "/version",
             "code": "packageVersion",
-            "detail": "1.2"
+            "detail": "1.2 → 1.2.0"
           }
         ]
       }
@@ -260,6 +262,13 @@
                   },
                   "bad-name": {
                     "type": "string"
+                  },
+                  "mixed": {
+                    "type": "string",
+                    "enum": [
+                      "a",
+                      1
+                    ]
                   }
                 },
                 "required": [
@@ -331,7 +340,11 @@
                     "max": 10
                   },
                   "notes": {
-                    "type": "List<Text>?"
+                    "type": "List<Text>?",
+                    "max": 1000
+                  },
+                  "mixed": {
+                    "type": "Text?"
                   },
                   "doubled": {
                     "type": "Dec",
@@ -365,6 +378,11 @@
                 "name": "Deal.amount_min",
                 "kind": "Deal",
                 "expr": "amount == null || amount >= 0.5"
+              },
+              {
+                "name": "Deal.label_enum",
+                "kind": "Deal",
+                "expr": "label == null || label in [\"in-progress\", \"done\"]"
               }
             ],
             "templates": {},
@@ -374,16 +392,8 @@
         "assets": {},
         "issues": [
           {
-            "path": "/records/deal/schema/properties/label",
-            "code": "enumValue"
-          },
-          {
             "path": "/records/deal/schema/properties/file",
             "code": "attachment"
-          },
-          {
-            "path": "/records/deal/schema/properties/notes",
-            "code": "listBound"
           },
           {
             "path": "/records/deal/schema/properties/meta",
@@ -394,12 +404,28 @@
             "code": "fieldName"
           },
           {
+            "path": "/records/deal/schema/properties/mixed",
+            "code": "enumValue"
+          },
+          {
             "path": "/records/deal/computed/list",
             "code": "computedType"
           },
           {
             "path": "/records/deal/transitions",
             "code": "transitions"
+          }
+        ],
+        "warnings": [
+          {
+            "path": "/records/deal/schema/properties/label",
+            "code": "enumValue",
+            "detail": "in-progress, done"
+          },
+          {
+            "path": "/records/deal/schema/properties/notes",
+            "code": "listBound",
+            "detail": "1000"
           }
         ]
       }
@@ -486,6 +512,10 @@
                   "args": {
                     "message": "'Logged ' + string(params.hours)"
                   }
+                },
+                {
+                  "require": "formatDuration(params.hours, 'h:mm') != ''",
+                  "message": "never"
                 }
               ]
             },
@@ -595,6 +625,32 @@
                 }
               }
             },
+            "fns": {
+              "formatDuration": {
+                "params": [
+                  {
+                    "name": "hours",
+                    "type": "Dec"
+                  },
+                  {
+                    "name": "format",
+                    "type": "Text"
+                  }
+                ],
+                "result": "Text",
+                "expr": "(hours < 0 && int(round(abs(hours) * 60, 0)) > 0 ? \"-\" : \"\") + (format == \"hh:mm\" && int(round(abs(hours) * 60, 0)) / 60 < 10 ? \"0\" : \"\") + text(int(floor(int(round(abs(hours) * 60, 0)) / 60))) + \":\" + (int(round(abs(hours) * 60, 0)) % 60 < 10 ? \"0\" : \"\") + text(int(round(abs(hours) * 60, 0)) % 60)"
+              }
+            },
+            "ports": {
+              "ui": {
+                "kind": "ui",
+                "ops": [
+                  "setSurface",
+                  "toast"
+                ],
+                "scope": {}
+              }
+            },
             "actions": {
               "log": {
                 "params": [
@@ -607,7 +663,9 @@
                     "type": "Text?"
                   }
                 ],
-                "uses": [],
+                "uses": [
+                  "ui"
+                ],
                 "steps": [
                   {
                     "op": "require",
@@ -628,6 +686,28 @@
                       "flag": "true",
                       "nothing": "null"
                     }
+                  },
+                  {
+                    "op": "port",
+                    "port": "ui",
+                    "call": "setSurface",
+                    "args": {
+                      "path": "\"/draft/open\"",
+                      "value": "false"
+                    }
+                  },
+                  {
+                    "op": "port",
+                    "port": "ui",
+                    "call": "toast",
+                    "args": {
+                      "message": "'Logged ' + text(hours)"
+                    }
+                  },
+                  {
+                    "op": "require",
+                    "expr": "formatDuration(hours, 'h:mm') != ''",
+                    "else": "\"never\""
                   }
                 ]
               },
@@ -640,6 +720,14 @@
                   {
                     "name": "hours",
                     "type": "Dec"
+                  },
+                  {
+                    "name": "me",
+                    "type": "Text"
+                  },
+                  {
+                    "name": "today",
+                    "type": "Date"
                   }
                 ],
                 "uses": [],
@@ -664,7 +752,7 @@
                     "op": "insert",
                     "kind": "Entry",
                     "fields": {
-                      "note": "string(today())"
+                      "note": "text(today)"
                     }
                   }
                 ]
@@ -673,11 +761,50 @@
                 "params": [
                   {
                     "name": "entry",
-                    "type": "Text"
+                    "type": "Ref<Entry>"
                   }
                 ],
                 "uses": [],
-                "steps": []
+                "steps": [
+                  {
+                    "op": "delete",
+                    "target": "entry"
+                  },
+                  {
+                    "op": "let",
+                    "name": "_u0",
+                    "query": {
+                      "kind": "Entry",
+                      "where": "id == ('fixed-id')",
+                      "limit": 1
+                    }
+                  },
+                  {
+                    "op": "if",
+                    "cond": "size(_u0) > 0",
+                    "then": [
+                      {
+                        "op": "for",
+                        "var": "_r0",
+                        "in": "_u0",
+                        "steps": [
+                          {
+                            "op": "update",
+                            "target": "_r0",
+                            "fields": {}
+                          }
+                        ]
+                      }
+                    ],
+                    "else": [
+                      {
+                        "op": "insert",
+                        "kind": "Entry",
+                        "fields": {}
+                      }
+                    ]
+                  }
+                ]
               }
             },
             "templates": {},
@@ -687,47 +814,13 @@
         "assets": {},
         "issues": [
           {
-            "path": "/actions/log/steps/2/records_upsert/data/note",
-            "code": "celFunction",
-            "detail": "orElse"
-          },
-          {
             "path": "/actions/log/steps/2/records_upsert/data/obj",
             "code": "literal"
-          },
-          {
-            "path": "/actions/log/steps/3",
-            "code": "uiStep",
-            "detail": "set"
-          },
-          {
-            "path": "/actions/log/steps/4",
-            "code": "uiStep",
-            "detail": "harness_toast"
           },
           {
             "path": "/actions/edit/steps/0/require",
             "code": "surfaceVar",
             "detail": "data"
-          },
-          {
-            "path": "/actions/edit/steps/0/require",
-            "code": "actorVar",
-            "detail": "me"
-          },
-          {
-            "path": "/actions/edit/steps/3/records_upsert/data/note",
-            "code": "clock",
-            "detail": "today"
-          },
-          {
-            "path": "/actions/edit/steps/3/records_upsert/data/note",
-            "code": "celFunction",
-            "detail": "string"
-          },
-          {
-            "path": "/actions/remove/steps/1/records_upsert/id",
-            "code": "upsertId"
           },
           {
             "path": "/actions/remove/steps/2/records_upsert/kind",
@@ -737,10 +830,42 @@
           {
             "path": "/actions/remove/steps/3",
             "code": "step"
+          }
+        ],
+        "warnings": [
+          {
+            "path": "/actions/log/steps/4/args/message",
+            "code": "celRenamed",
+            "detail": "string → text"
+          },
+          {
+            "path": "/actions/edit/steps/3/records_upsert/data/note",
+            "code": "celRenamed",
+            "detail": "string → text"
+          },
+          {
+            "path": "/actions/edit",
+            "code": "inputParam",
+            "detail": "me"
+          },
+          {
+            "path": "/actions/edit",
+            "code": "inputParam",
+            "detail": "today"
+          },
+          {
+            "path": "/actions/remove/steps/1/records_upsert/id",
+            "code": "upsertQuery"
           },
           {
             "path": "/actions/remove/steps/0/records_delete/id",
-            "code": "deleteKind"
+            "code": "deleteKind",
+            "detail": "Entry"
+          },
+          {
+            "path": "/fns/formatDuration",
+            "code": "fnAdded",
+            "detail": "formatDuration"
           }
         ]
       }
@@ -1082,7 +1207,8 @@
             "path": "/ports/empty_one",
             "code": "noOps"
           }
-        ]
+        ],
+        "warnings": []
       }
     },
     {
@@ -1425,7 +1551,25 @@
               }
             },
             "templates": {},
-            "catalogId": "c"
+            "catalogId": "c",
+            "exposes": [
+              {
+                "name": "leads",
+                "title": "Leads",
+                "description": "All leads.",
+                "access": "read",
+                "input": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "run": {
+                  "records": {
+                    "op": "list",
+                    "kind": "Lead"
+                  }
+                }
+              }
+            ]
           }
         },
         "assets": {},
@@ -1436,11 +1580,6 @@
             "detail": "log_lead"
           },
           {
-            "path": "/exposes/2/run/records",
-            "code": "exposeRead",
-            "detail": "list"
-          },
-          {
             "path": "/exposes/4/run/args/bad",
             "code": "templateVar",
             "detail": "env.secret"
@@ -1449,6 +1588,13 @@
             "path": "/exposes/5/run/agent",
             "code": "agentHandoff",
             "detail": "triage-bot"
+          }
+        ],
+        "warnings": [
+          {
+            "path": "/exposes/2/run/records",
+            "code": "exposeRecords",
+            "detail": "list"
           }
         ]
       }
@@ -1687,7 +1833,12 @@
                 ]
               },
               "on_4": {
-                "params": [],
+                "params": [
+                  {
+                    "name": "now",
+                    "type": "DateTime"
+                  }
+                ],
                 "uses": [],
                 "on": [
                   {
@@ -1699,7 +1850,8 @@
                     "op": "insert",
                     "kind": "Request",
                     "fields": {
-                      "title": "\"'x'\""
+                      "title": "\"'x'\"",
+                      "started": "text(now)"
                     }
                   }
                 ]
@@ -1735,22 +1887,24 @@
             "detail": "Europe/Vienna"
           },
           {
-            "path": "/triggers/2",
-            "code": "agentWake"
-          },
-          {
             "path": "/triggers/3/run/records/data/title",
             "code": "templateVar",
             "detail": "event.body.customer"
           },
           {
-            "path": "/triggers/4/run/records/data/started",
-            "code": "templateVar",
-            "detail": "firedAt"
-          },
-          {
             "path": "/triggers/6",
             "code": "trigger"
+          }
+        ],
+        "warnings": [
+          {
+            "path": "/triggers/2",
+            "code": "agentTrigger"
+          },
+          {
+            "path": "/triggers/4",
+            "code": "inputParam",
+            "detail": "now"
           }
         ]
       }
@@ -1992,8 +2146,765 @@
             "path": "/ports/idle",
             "code": "noOps"
           }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "surface-ui-and-inputs",
+      "input": {
+        "package": {
+          "formatVersion": 6,
+          "id": "acme.hours",
+          "name": "Hours",
+          "version": "2",
+          "catalogId": "c",
+          "records": {
+            "entry": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "hours": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "userId",
+                  "date"
+                ]
+              }
+            },
+            "budget": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "string"
+                  },
+                  "hours": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          },
+          "templates": {
+            "main": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Text",
+                  "text": "x"
+                }
+              ],
+              "bindings": [
+                {
+                  "path": "/all",
+                  "source": "records:entry?sort=date&order=desc&limit=1000"
+                },
+                {
+                  "path": "/bud",
+                  "source": "records:budget"
+                },
+                {
+                  "path": "/m",
+                  "source": "records:entry?by=date&sum=hours"
+                },
+                {
+                  "path": "/iss",
+                  "source": "exp:issues?limit=50"
+                }
+              ]
+            },
+            "other": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Text",
+                  "text": "y"
+                }
+              ],
+              "bindings": [
+                {
+                  "path": "/bud",
+                  "source": "records:budget"
+                },
+                {
+                  "path": "/m",
+                  "source": "records:budget"
+                }
+              ]
+            }
+          },
+          "actions": {
+            "save": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "string"
+                  },
+                  "hours": {
+                    "type": "number"
+                  },
+                  "date": {
+                    "type": "string",
+                    "format": "date"
+                  }
+                },
+                "required": [
+                  "userId"
+                ]
+              },
+              "steps": [
+                {
+                  "require": "size(orElse(data.iss.rows, [])) >= 0 && data.m.sum >= 0 && me != ''",
+                  "message": "no"
+                },
+                {
+                  "records_upsert": {
+                    "kind": "entry",
+                    "id": "size(orElse(data.all.rows, []).filter(r, r.userId == params.userId && r.date == today())) > 0 ? orElse(data.all.rows, []).filter(r, r.userId == params.userId && r.date == today())[0].id : null",
+                    "data": {
+                      "userId": "params.userId",
+                      "date": "orElse(params.date, today())",
+                      "hours": "params.hours"
+                    }
+                  }
+                },
+                {
+                  "records_upsert": {
+                    "kind": "budget",
+                    "id": "orElse(data.bud.rows, []).filter(r, r.userId == params.userId)[0].id",
+                    "data": {
+                      "hours": "params.hours"
+                    }
+                  }
+                },
+                {
+                  "set": {
+                    "path": "/draft",
+                    "value": {
+                      "open": false,
+                      "hours": 0,
+                      "tags": [
+                        "a"
+                      ],
+                      "note": "params.hours"
+                    }
+                  }
+                },
+                {
+                  "set": {
+                    "path": "/draft/at",
+                    "value": "string(now())"
+                  }
+                },
+                {
+                  "call": "harness_toast",
+                  "args": {
+                    "message": "'Saved ' + string(params.hours)"
+                  }
+                },
+                {
+                  "call": "app_navigate",
+                  "args": {
+                    "screen": "'main'",
+                    "params": {
+                      "day": "params.date"
+                    }
+                  }
+                },
+                {
+                  "call": "harness_mcp",
+                  "args": {}
+                }
+              ]
+            },
+            "remove": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "entry": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "entry"
+                ]
+              },
+              "steps": [
+                {
+                  "records_delete": {
+                    "id": "params.entry"
+                  }
+                },
+                {
+                  "records_delete": {
+                    "id": "orElse(data.all.rows, [])[0].id"
+                  }
+                }
+              ]
+            },
+            "drop": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "thing": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "thing"
+                ]
+              },
+              "steps": [
+                {
+                  "records_delete": {
+                    "id": "params.thing"
+                  }
+                },
+                {
+                  "records_delete": {
+                    "id": "'x' + params.thing"
+                  }
+                }
+              ]
+            }
+          },
+          "exposes": [
+            {
+              "name": "weeks",
+              "title": "Weeks",
+              "description": "Hours per week.",
+              "access": "read",
+              "input": {
+                "type": "object",
+                "properties": {}
+              },
+              "run": {
+                "records": {
+                  "op": "list",
+                  "kind": "entry",
+                  "query": "weeks"
+                }
+              }
+            }
+          ]
+        },
+        "triggers": [
+          {
+            "id": "t1",
+            "kind": "schedule",
+            "cron": "0 * * * *",
+            "tz": "America/Los_Angeles",
+            "enabled": true
+          },
+          {
+            "id": "t2",
+            "kind": "event",
+            "name": "issue.created",
+            "run": {
+              "records": {
+                "op": "upsert",
+                "kind": "budget",
+                "data": {
+                  "userId": "at ${firedAt}"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "envelope": {
+          "format": "exponential-app",
+          "version": 7,
+          "kind": "app",
+          "id": "acme-hours",
+          "packageVersion": "2.0.0",
+          "engine": 1,
+          "name": "Hours",
+          "body": {
+            "records": {
+              "Entry": {
+                "fields": {
+                  "userId": {
+                    "type": "Text"
+                  },
+                  "date": {
+                    "type": "Date"
+                  },
+                  "hours": {
+                    "type": "Dec?"
+                  }
+                }
+              },
+              "Budget": {
+                "fields": {
+                  "userId": {
+                    "type": "Text?"
+                  },
+                  "hours": {
+                    "type": "Dec?"
+                  }
+                }
+              }
+            },
+            "ports": {
+              "ui": {
+                "kind": "ui",
+                "ops": [
+                  "setSurface",
+                  "toast",
+                  "navigate"
+                ],
+                "scope": {}
+              }
+            },
+            "actions": {
+              "save": {
+                "params": [
+                  {
+                    "name": "userId",
+                    "type": "Text"
+                  },
+                  {
+                    "name": "hours",
+                    "type": "Dec?"
+                  },
+                  {
+                    "name": "date",
+                    "type": "Date?"
+                  },
+                  {
+                    "name": "me",
+                    "type": "Text"
+                  },
+                  {
+                    "name": "today",
+                    "type": "Date"
+                  },
+                  {
+                    "name": "now",
+                    "type": "DateTime"
+                  }
+                ],
+                "uses": [
+                  "ui"
+                ],
+                "steps": [
+                  {
+                    "op": "let",
+                    "name": "_d_all",
+                    "query": {
+                      "kind": "Entry",
+                      "orderBy": [
+                        {
+                          "field": "date",
+                          "desc": true
+                        }
+                      ],
+                      "limit": 500
+                    }
+                  },
+                  {
+                    "op": "let",
+                    "name": "_d_bud",
+                    "query": {
+                      "kind": "Budget",
+                      "limit": 100
+                    }
+                  },
+                  {
+                    "op": "require",
+                    "expr": "size(orElse(data.iss.rows, [])) >= 0 && data.m.sum >= 0 && me != ''",
+                    "else": "\"no\""
+                  },
+                  {
+                    "op": "let",
+                    "name": "_u0",
+                    "query": {
+                      "kind": "Entry",
+                      "where": "id == (size(orElse(_d_all, []).filter(r, r.userId == userId && r.date == today)) > 0 ? orElse(_d_all, []).filter(r, r.userId == userId && r.date == today)[0].id : null)",
+                      "limit": 1
+                    }
+                  },
+                  {
+                    "op": "if",
+                    "cond": "size(_u0) > 0",
+                    "then": [
+                      {
+                        "op": "for",
+                        "var": "_r0",
+                        "in": "_u0",
+                        "steps": [
+                          {
+                            "op": "update",
+                            "target": "_r0",
+                            "fields": {
+                              "userId": "userId",
+                              "date": "orElse(date, today)",
+                              "hours": "hours"
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "else": [
+                      {
+                        "op": "insert",
+                        "kind": "Entry",
+                        "fields": {
+                          "userId": "userId",
+                          "date": "orElse(date, today)",
+                          "hours": "hours"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "op": "let",
+                    "name": "_u1",
+                    "query": {
+                      "kind": "Budget",
+                      "where": "id == (orElse(_d_bud, []).filter(r, r.userId == userId)[0].id)",
+                      "limit": 1
+                    }
+                  },
+                  {
+                    "op": "if",
+                    "cond": "size(_u1) > 0",
+                    "then": [
+                      {
+                        "op": "for",
+                        "var": "_r1",
+                        "in": "_u1",
+                        "steps": [
+                          {
+                            "op": "update",
+                            "target": "_r1",
+                            "fields": {
+                              "hours": "hours"
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "else": [
+                      {
+                        "op": "insert",
+                        "kind": "Budget",
+                        "fields": {
+                          "hours": "hours"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "op": "port",
+                    "port": "ui",
+                    "call": "setSurface",
+                    "args": {
+                      "path": "\"/draft\"",
+                      "value": "{\"open\": false, \"hours\": 0, \"tags\": [\"a\"], \"note\": \"params.hours\"}"
+                    }
+                  },
+                  {
+                    "op": "port",
+                    "port": "ui",
+                    "call": "setSurface",
+                    "args": {
+                      "path": "\"/draft/at\"",
+                      "value": "text(now)"
+                    }
+                  },
+                  {
+                    "op": "port",
+                    "port": "ui",
+                    "call": "toast",
+                    "args": {
+                      "message": "'Saved ' + text(hours)"
+                    }
+                  },
+                  {
+                    "op": "port",
+                    "port": "ui",
+                    "call": "navigate",
+                    "args": {
+                      "screen": "'main'",
+                      "params": "{\"day\": date}"
+                    }
+                  }
+                ]
+              },
+              "remove": {
+                "params": [
+                  {
+                    "name": "entry",
+                    "type": "Ref<Entry>"
+                  }
+                ],
+                "uses": [],
+                "steps": [
+                  {
+                    "op": "let",
+                    "name": "_d_all",
+                    "query": {
+                      "kind": "Entry",
+                      "orderBy": [
+                        {
+                          "field": "date",
+                          "desc": true
+                        }
+                      ],
+                      "limit": 500
+                    }
+                  },
+                  {
+                    "op": "delete",
+                    "target": "entry"
+                  },
+                  {
+                    "op": "let",
+                    "name": "_u2",
+                    "query": {
+                      "kind": "Entry",
+                      "where": "id == (orElse(_d_all, [])[0].id)",
+                      "limit": 1
+                    }
+                  },
+                  {
+                    "op": "for",
+                    "var": "_r2",
+                    "in": "_u2",
+                    "steps": [
+                      {
+                        "op": "delete",
+                        "target": "_r2"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "drop": {
+                "params": [
+                  {
+                    "name": "thing",
+                    "type": "Text"
+                  }
+                ],
+                "uses": [],
+                "steps": []
+              },
+              "on_1": {
+                "params": [
+                  {
+                    "name": "now",
+                    "type": "DateTime"
+                  }
+                ],
+                "uses": [],
+                "on": [
+                  {
+                    "event": "issue.created"
+                  }
+                ],
+                "steps": [
+                  {
+                    "op": "insert",
+                    "kind": "Budget",
+                    "fields": {
+                      "userId": "fill(\"at {p0}\", {p0: text(now)})"
+                    }
+                  }
+                ]
+              }
+            },
+            "templates": {
+              "main": {
+                "components": [
+                  {
+                    "id": "root",
+                    "component": "Text",
+                    "text": "x"
+                  }
+                ],
+                "bindings": [
+                  {
+                    "path": "/all",
+                    "source": "records:Entry?sort=date&order=desc&limit=1000"
+                  },
+                  {
+                    "path": "/bud",
+                    "source": "records:Budget"
+                  },
+                  {
+                    "path": "/m",
+                    "source": "records:Entry?by=date&sum=hours"
+                  },
+                  {
+                    "path": "/iss",
+                    "source": "exp:issues?limit=50"
+                  }
+                ]
+              },
+              "other": {
+                "components": [
+                  {
+                    "id": "root",
+                    "component": "Text",
+                    "text": "y"
+                  }
+                ],
+                "bindings": [
+                  {
+                    "path": "/bud",
+                    "source": "records:Budget"
+                  },
+                  {
+                    "path": "/m",
+                    "source": "records:Budget"
+                  }
+                ]
+              }
+            },
+            "catalogId": "c",
+            "exposes": [
+              {
+                "name": "weeks",
+                "title": "Weeks",
+                "description": "Hours per week.",
+                "access": "read",
+                "input": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "run": {
+                  "records": {
+                    "op": "list",
+                    "kind": "Entry",
+                    "query": "weeks"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "assets": {},
+        "issues": [
+          {
+            "path": "/actions/save/steps/0/require",
+            "code": "surfaceVar",
+            "detail": "data"
+          },
+          {
+            "path": "/actions/save/steps/7",
+            "code": "uiStep",
+            "detail": "harness_mcp"
+          },
+          {
+            "path": "/actions/drop/steps/1/records_delete/id",
+            "code": "deleteKind"
+          },
+          {
+            "path": "/actions/drop/steps/0/records_delete/id",
+            "code": "deleteKind"
+          }
+        ],
+        "warnings": [
+          {
+            "path": "/actions/save/steps/1/records_upsert/id",
+            "code": "upsertQuery"
+          },
+          {
+            "path": "/actions/save/steps/2/records_upsert/id",
+            "code": "upsertQuery"
+          },
+          {
+            "path": "/actions/save/steps/4/set/value",
+            "code": "celRenamed",
+            "detail": "string → text"
+          },
+          {
+            "path": "/actions/save/steps/5/args/message",
+            "code": "celRenamed",
+            "detail": "string → text"
+          },
+          {
+            "path": "/actions/save",
+            "code": "surfaceQuery",
+            "detail": "all"
+          },
+          {
+            "path": "/actions/save",
+            "code": "surfaceOrder",
+            "detail": "bud"
+          },
+          {
+            "path": "/actions/save",
+            "code": "surfaceQuery",
+            "detail": "bud"
+          },
+          {
+            "path": "/actions/save",
+            "code": "inputParam",
+            "detail": "me"
+          },
+          {
+            "path": "/actions/save",
+            "code": "inputParam",
+            "detail": "today"
+          },
+          {
+            "path": "/actions/save",
+            "code": "inputParam",
+            "detail": "now"
+          },
+          {
+            "path": "/actions/remove/steps/1/records_delete/id",
+            "code": "deleteQuery",
+            "detail": "Entry"
+          },
+          {
+            "path": "/actions/remove/steps/0/records_delete/id",
+            "code": "deleteKind",
+            "detail": "Entry"
+          },
+          {
+            "path": "/actions/remove",
+            "code": "surfaceQuery",
+            "detail": "all"
+          },
+          {
+            "path": "/exposes/0/run/records",
+            "code": "exposeRecords",
+            "detail": "list"
+          },
+          {
+            "path": "/triggers/0",
+            "code": "agentTrigger"
+          },
+          {
+            "path": "/triggers/1",
+            "code": "inputParam",
+            "detail": "now"
+          },
+          {
+            "path": "/version",
+            "code": "packageVersion",
+            "detail": "2 → 2.0.0"
+          }
         ]
       }
     }
-  ]
+  ],
+  "listMax": 1000
 }

@@ -84,6 +84,16 @@
         "expr": "amount >= 0"
       }
     ],
+    "ports": {
+      "ui": {
+        "kind": "ui",
+        "ops": [
+          "setSurface",
+          "toast"
+        ],
+        "scope": {}
+      }
+    },
     "actions": {
       "addCompany": {
         "params": [
@@ -100,8 +110,24 @@
             "type": "enum(lead, active, churned)?"
           }
         ],
-        "uses": [],
+        "uses": [
+          "ui"
+        ],
         "steps": [
+          {
+            "op": "let",
+            "name": "_d_companies",
+            "query": {
+              "kind": "Company",
+              "orderBy": [
+                {
+                  "field": "name",
+                  "desc": false
+                }
+              ],
+              "limit": 500
+            }
+          },
           {
             "op": "require",
             "expr": "size(name) > 0",
@@ -109,7 +135,7 @@
           },
           {
             "op": "require",
-            "expr": "!orElse(data.companies.rows, []).exists(c, c.name == name)",
+            "expr": "!orElse(_d_companies, []).exists(c, c.name == name)",
             "else": "\"That company is already in the CRM\""
           },
           {
@@ -119,6 +145,23 @@
               "name": "name",
               "domain": "domain",
               "stage": "orElse(stage, 'lead')"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/companyDraft\"",
+              "value": "{\"open\": false, \"name\": \"\", \"domain\": \"\", \"stage\": \"lead\"}"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "toast",
+            "args": {
+              "message": "'Added ' + name"
             }
           }
         ]
@@ -160,7 +203,9 @@
             "type": "Text"
           }
         ],
-        "uses": [],
+        "uses": [
+          "ui"
+        ],
         "steps": [
           {
             "op": "require",
@@ -179,6 +224,15 @@
               "name": "name",
               "email": "email",
               "company": "company"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/contactDraft\"",
+              "value": "{\"open\": false, \"name\": \"\", \"email\": \"\", \"company\": \"\"}"
             }
           }
         ]
@@ -206,7 +260,9 @@
             "type": "Date?"
           }
         ],
-        "uses": [],
+        "uses": [
+          "ui"
+        ],
         "steps": [
           {
             "op": "require",
@@ -228,6 +284,23 @@
               "stage": "orElse(stage, 'prospect')",
               "close": "close"
             }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/dealDraft\"",
+              "value": "{\"open\": false, \"title\": \"\", \"company\": \"\", \"amount\": 0, \"stage\": \"prospect\", \"close\": \"\"}"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "toast",
+            "args": {
+              "message": "'Deal added: ' + title"
+            }
           }
         ]
       },
@@ -242,13 +315,32 @@
             "type": "enum(prospect, qualified, proposal, won, lost)"
           }
         ],
-        "uses": [],
+        "uses": [
+          "ui"
+        ],
         "steps": [
           {
             "op": "update",
             "target": "deal",
             "fields": {
               "stage": "stage"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/move/open\"",
+              "value": "false"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "toast",
+            "args": {
+              "message": "stage == 'won' ? 'Won!' : 'Moved to ' + stage"
             }
           }
         ]
@@ -1204,10 +1296,10 @@
       }
     }
   },
-  "hash": "blake3:72e09c5630884235c6646f80b3a20993d079b030ac3eb7109fa474ca96631076",
+  "hash": "blake3:47c712afd4f27544af5ec3f1192a5ad256cbc617a9bf0c556972a0befa7499ac",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "h2bHlhRX6o55ewPxfbt4VF9BkDtoZDfllvvimxM6m3dlfTuMDHzAfcawwRFPGRxg4yTgBhAy-eM1-l5VcisnDw"
+    "sig": "fEqLa06ay1ttI4YdNapm1f17DW-b-Fq3Qxkw8CM2KBBE8pnP9TrkxGgobX_U6hi6iCw1K_ZPMZrSt0r2L9irCg"
   }
 }

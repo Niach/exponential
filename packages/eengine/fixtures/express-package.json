@@ -8,7 +8,7 @@
     "catalog": { "loadable": true },
     "component": { "loadable": false, "refusal": "kindNotLoadable" }
   },
-  "builtinPortKinds": ["seq", "app"],
+  "builtinPortKinds": ["seq", "app", "ui"],
   "schema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://exponential.at/schemas/app-format-7.json",
@@ -88,7 +88,8 @@
           "theme": {},
           "sources": { "type": "array", "items": { "type": "string" } },
           "queries": { "type": "object" },
-          "share": { "type": "array" }
+          "share": { "type": "array" },
+          "exposes": { "type": "array", "$comment": "VAPP-315: format 6 records READ exposes (run.records list/get), served by the records service as in Part II §8" }
         }
       },
       "record": {

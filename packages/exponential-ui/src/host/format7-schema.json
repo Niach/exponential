@@ -270,6 +270,10 @@
         },
         "share": {
           "type": "array"
+        },
+        "exposes": {
+          "type": "array",
+          "$comment": "VAPP-315: format 6 records READ exposes (run.records list/get), served by the records service as in Part II §8"
         }
       }
     },

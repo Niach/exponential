@@ -89,6 +89,22 @@
         }
       }
     },
+    "fns": {
+      "formatDuration": {
+        "params": [
+          {
+            "name": "hours",
+            "type": "Dec"
+          },
+          {
+            "name": "format",
+            "type": "Text"
+          }
+        ],
+        "result": "Text",
+        "expr": "(hours < 0 && int(round(abs(hours) * 60, 0)) > 0 ? \"-\" : \"\") + (format == \"hh:mm\" && int(round(abs(hours) * 60, 0)) / 60 < 10 ? \"0\" : \"\") + text(int(floor(int(round(abs(hours) * 60, 0)) / 60))) + \":\" + (int(round(abs(hours) * 60, 0)) % 60 < 10 ? \"0\" : \"\") + text(int(round(abs(hours) * 60, 0)) % 60)"
+      }
+    },
     "invariants": [
       {
         "name": "Entry.hours_min",
@@ -111,6 +127,16 @@
         "expr": "hours_per_month == null || hours_per_month <= 744"
       }
     ],
+    "ports": {
+      "ui": {
+        "kind": "ui",
+        "ops": [
+          "setSurface",
+          "toast"
+        ],
+        "scope": {}
+      }
+    },
     "actions": {
       "log": {
         "params": [
@@ -131,7 +157,9 @@
             "type": "Text?"
           }
         ],
-        "uses": [],
+        "uses": [
+          "ui"
+        ],
         "steps": [
           {
             "op": "require",
@@ -156,6 +184,23 @@
               "hours": "hours",
               "note": "note",
               "project": "project"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/draft/open\"",
+              "value": "false"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "toast",
+            "args": {
+              "message": "'Logged ' + formatDuration(hours, 'h:mm') + ' on ' + date"
             }
           }
         ]
@@ -183,7 +228,9 @@
             "type": "Ref<Entry>"
           }
         ],
-        "uses": [],
+        "uses": [
+          "ui"
+        ],
         "steps": [
           {
             "op": "require",
@@ -209,6 +256,23 @@
               "note": "note",
               "project": "project"
             }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/draft/open\"",
+              "value": "false"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "toast",
+            "args": {
+              "message": "'Saved ' + formatDuration(hours, 'h:mm')"
+            }
           }
         ]
       },
@@ -216,11 +280,35 @@
         "params": [
           {
             "name": "entry",
-            "type": "Text"
+            "type": "Ref<Entry>"
           }
         ],
-        "uses": [],
-        "steps": []
+        "uses": [
+          "ui"
+        ],
+        "steps": [
+          {
+            "op": "delete",
+            "target": "entry"
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/draft/open\"",
+              "value": "false"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "toast",
+            "args": {
+              "message": "'Entry deleted'"
+            }
+          }
+        ]
       },
       "setTarget": {
         "params": [
@@ -229,7 +317,9 @@
             "type": "Dec"
           }
         ],
-        "uses": [],
+        "uses": [
+          "ui"
+        ],
         "steps": [
           {
             "op": "require",
@@ -241,6 +331,14 @@
             "kind": "Settings",
             "fields": {
               "hours_per_month": "hours"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "toast",
+            "args": {
+              "message": "'Target set to ' + formatDuration(hours, 'h:mm')"
             }
           }
         ]
@@ -256,7 +354,9 @@
             "type": "Text"
           }
         ],
-        "uses": [],
+        "uses": [
+          "ui"
+        ],
         "steps": [
           {
             "op": "require",
@@ -270,6 +370,15 @@
               "value": "value",
               "label": "label",
               "archived": "false"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/newProject\"",
+              "value": "{\"value\": \"\", \"label\": \"\"}"
             }
           }
         ]
@@ -1354,12 +1463,37 @@
         ],
         "limit": 500
       }
-    }
+    },
+    "exposes": [
+      {
+        "name": "week_summary",
+        "title": "Hours per week",
+        "description": "Your logged hours in one month, grouped by ISO week (minutes, hours and days per week). month = YYYY-MM; left out = this month.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "month": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}$",
+              "description": "YYYY-MM"
+            }
+          }
+        },
+        "access": "read",
+        "run": {
+          "records": {
+            "op": "list",
+            "kind": "Entry",
+            "query": "weeks"
+          }
+        }
+      }
+    ]
   },
-  "hash": "blake3:0966156bee72e06550dd27846cef30e713d3984b5a3fac32d616bbff4da6fba5",
+  "hash": "blake3:f34e46644b68033103953d3968b46392701b29ebaff316ea801f656b64342ba0",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "9LEPGPVZ7yv-XsIuxWqrerNjAjXqN-lMGFZk2jAi63KkF3ziwZzf54v18-KXVcEcKgpEvIViD_lh-IO0AR3gAg"
+    "sig": "aV5PvK82KUPyok0lyxWOPwohdx1I-1NllYRhBRJUaFdl8FeZt9vV_1vi10m94boiSTZ7wO2AVhOwBlk3-nXeCQ"
   }
 }

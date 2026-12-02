@@ -1,7 +1,8 @@
 // VAPP-315 (epic VAPP-310, docs/spec/apps.md Part I): THE MECHANICAL
 // CONVERTER FROM FORMAT 6 TO FORMAT 7. Rule by rule, never a guess: what has
-// a format 7 form is rewritten, everything else is left out and reported as
-// a coded issue at its JSON pointer in the INPUT. The rules and their codes
+// a format 7 form is rewritten (a rewrite a reviewer should know about is a
+// coded WARNING), everything else is left out and reported as a coded ISSUE,
+// both at their JSON pointer in the INPUT. The rules and their codes
 // are packages/eengine/fixtures/express-convert.json (its `$comment` IS the
 // spec); the Rust core mirrors this file (`host/convert.rs`) and replays the
 // same cases. The output is unsigned: a publisher signs it (`signEnvelope`).
@@ -10,7 +11,7 @@ import { canonicalJson } from "./signature"
 import { recordRowType } from "./expressions"
 import { isOptional } from "../cel"
 import type { ExprType } from "../cel"
-import { assetEntry } from "./envelope"
+import { BUILTIN_PORT_KINDS, assetEntry } from "./envelope"
 
 export interface ConvertIssue {
   path: string
@@ -23,8 +24,17 @@ export interface ConvertResult {
   envelope: Record<string, unknown>
   /** The asset bytes beside it, by path (UTF-8 text). */
   assets: Record<string, string>
+  /** What was left out (no format 7 form). */
   issues: ConvertIssue[]
+  /** What was rewritten in a way worth reviewing. */
+  warnings: ConvertIssue[]
 }
+
+/** express-convert.json `listMax`: the bound given to a format 6 list without `maxLength`. */
+export const CONVERT_LIST_MAX = 1000
+/** host.json `records.query`: the format 6 binding defaults a surface query keeps. */
+const QUERY_LIMIT_DEFAULT = 100
+const QUERY_LIMIT_MAX = 500
 
 /** #VAPP-313 ports.json `capabilityPorts.kinds`: a format 6 capability → its port kind. */
 export const CAPABILITY_PORT_KINDS: Readonly<Record<string, string>> = {
@@ -103,25 +113,61 @@ const ident = (name: string): string => {
 const numberText = (n: number): string => String(n)
 const celString = (s: string): string => JSON.stringify(s)
 
+/** A JSON literal as CEL source: strings quoted, maps `{"k": v}`, lists `[a, b]`. */
+function jsonCel(v: unknown): string {
+  if (typeof v === `string`) return celString(v)
+  if (typeof v === `number`) return numberText(v)
+  if (typeof v === `boolean` || v === null) return String(v)
+  if (Array.isArray(v)) return `[${v.map(jsonCel).join(`, `)}]`
+  if (isObject(v)) return `{${Object.entries(v).map(([k, x]) => `${celString(k)}: ${jsonCel(x)}`).join(`, `)}}`
+  return `null`
+}
+
 // ---- CEL rewriting (outside string literals) ----
 
 interface Rewrite {
   expr: string
+  /** Format 6 names it reads that have no format 7 form (`data` outside a mapped binding), in first order. */
   vars: string[]
   /** Functions it calls that engine 1's stdlib has not (express-values.json `stdlib`), in first order. */
   fns: string[]
+  /** Functions renamed (`string` → `text`), in first order. */
+  renamed: string[]
+  /** Surface bindings read as `data.<p>.rows` and mapped onto a query (`_d_<p>`), in first order. */
+  surface: string[]
+  /** Action inputs it reads (`now`, `today`, `me`), in first order. */
+  inputs: string[]
 }
 
 /** express-values.json `stdlib` names (+ CEL's `has` macro). */
-export const STDLIB_FUNCTIONS: readonly string[] = ["abs", "all", "ceil", "contains", "date", "dateAdd", "dateDiff", "day", "dec", "distinct", "encode", "endsWith", "exists", "exists_one", "fill", "filter", "floor", "fold", "formatDate", "groupBy", "int", "isoWeek", "join", "lower", "map", "max", "min", "money", "month", "replace", "round", "size", "sortBy", "split", "startsWith", "sum", "text", "trim", "upper", "weekday", "year"]
+export const STDLIB_FUNCTIONS: readonly string[] = ["abs", "all", "ceil", "coalesce", "contains", "date", "dateAdd", "dateDiff", "day", "dec", "distinct", "encode", "endsWith", "exists", "exists_one", "fill", "filter", "floor", "fold", "formatDate", "groupBy", "int", "isoWeek", "join", "lower", "map", "max", "min", "money", "month", "orElse", "replace", "round", "size", "sortBy", "split", "startsWith", "sum", "text", "trim", "upper", "weekday", "year"]
+/** Format 6 functions engine 1 dropped, added to the body's `fns` when a converted expression calls them (`fnAdded`). */
+export const ADDED_FNS: Readonly<Record<string, Record<string, unknown>>> = {
+  formatDuration: {
+    params: [
+      { name: `hours`, type: `Dec` },
+      { name: `format`, type: `Text` },
+    ],
+    result: `Text`,
+    expr: `(hours < 0 && int(round(abs(hours) * 60, 0)) > 0 ? "-" : "") + (format == "hh:mm" && int(round(abs(hours) * 60, 0)) / 60 < 10 ? "0" : "") + text(int(floor(int(round(abs(hours) * 60, 0)) / 60))) + ":" + (int(round(abs(hours) * 60, 0)) % 60 < 10 ? "0" : "") + text(int(round(abs(hours) * 60, 0)) % 60)`,
+  },
+}
+/** Format 6 functions with a format 7 twin of another name. */
+const RENAMED_FUNCTIONS: Readonly<Record<string, string>> = { string: `text` }
+/** The action inputs the converter turns format 6 ambient names into, with their types. */
+export const ACTION_INPUTS: Readonly<Record<string, string>> = { now: `DateTime`, today: `Date`, me: `Text` }
+
+const push = (list: string[], v: string) => {
+  if (!list.includes(v)) list.push(v)
+}
 
 /** Format 6 action CEL → format 7: `has(params.x)` → `(x != null)`,
- *  `params.x` / `results.x` → `x`; `vars` = the format 6 names it reads
- *  that format 7 has not (`data`, `me`, `now`, `today`), in first order. */
-export function rewriteCel(src: string): Rewrite {
+ *  `params.x` / `results.x` → `x`, `now()` / `today()` → the inputs `now` /
+ *  `today` (`me` stays the input `me`), `string(` → `text(`, and
+ *  `data.<p>.rows` → `_d_<p>` for each `p` in `surface`. */
+export function rewriteCel(src: string, surface: readonly string[] = [], inputNames: Readonly<Record<string, string>> = {}): Rewrite {
   let out = ``
-  const vars: string[] = []
-  const fns: string[] = []
+  const r: Rewrite = { expr: ``, vars: [], fns: [], renamed: [], surface: [], inputs: [] }
   let last = ``
   let i = 0
   const isStart = (c: string) => /[A-Za-z_]/.test(c)
@@ -151,7 +197,7 @@ export function rewriteCel(src: string): Rewrite {
     }
     if (isStart(c)) {
       const name = readIdent(i)
-      let next = i + name.length
+      const next = i + name.length
       if (last !== `.`) {
         if (name === `has` && src.startsWith(`(params.`, next)) {
           const field = readIdent(next + 8)
@@ -169,9 +215,41 @@ export function rewriteCel(src: string): Rewrite {
           last = `a`
           continue
         }
-        if ((name === `data` || name === `me` || ((name === `now` || name === `today`) && src[next] === `(`)) && !vars.includes(name)) vars.push(name)
+        if ((name === `now` || name === `today`) && src.startsWith(`()`, next)) {
+          out += inputNames[name] ?? name
+          push(r.inputs, name)
+          i = next + 2
+          last = `)`
+          continue
+        }
+        if (name === `data` && src[next] === `.` && isStart(src[next + 1] ?? ``)) {
+          const p = readIdent(next + 1)
+          const after = next + 1 + p.length
+          if (surface.includes(p) && src.startsWith(`.rows`, after) && !isPart(src[after + 5] ?? ``)) {
+            out += `_d_${p}`
+            push(r.surface, p)
+            i = after + 5
+            last = `a`
+            continue
+          }
+        }
+        if (name === `me` && src[next] !== `(`) {
+          push(r.inputs, `me`)
+          out += inputNames.me ?? `me`
+          i = next
+          last = `a`
+          continue
+        }
+        if (name === `data` || ((name === `now` || name === `today`) && src[next] === `(`)) push(r.vars, name)
+        if (src[next] === `(` && own(RENAMED_FUNCTIONS, name)) {
+          out += RENAMED_FUNCTIONS[name]
+          push(r.renamed, name)
+          i = next
+          last = `a`
+          continue
+        }
       }
-      if (src[next] === `(` && name !== `has` && name !== `now` && name !== `today` && !STDLIB_FUNCTIONS.includes(name) && !fns.includes(name)) fns.push(name)
+      if (src[next] === `(` && name !== `has` && name !== `now` && name !== `today` && !STDLIB_FUNCTIONS.includes(name)) push(r.fns, name)
       out += name
       i = next
       last = `a`
@@ -181,7 +259,8 @@ export function rewriteCel(src: string): Rewrite {
     if (c !== ` ` && c !== `\t` && c !== `\n`) last = c
     i++
   }
-  return { expr: out, vars, fns }
+  r.expr = out
+  return r
 }
 
 // ---- types ----
@@ -190,6 +269,9 @@ interface FieldOut {
   type?: string
   max?: number
   issue?: string
+  warn?: string
+  /** Enum values that are no identifiers: kept as an invariant over a Text field. */
+  values?: string[]
 }
 
 function baseType(s: Record<string, unknown>): FieldOut {
@@ -201,6 +283,7 @@ function baseType(s: Record<string, unknown>): FieldOut {
   if (type === `string`) {
     if (Array.isArray(s.enum)) {
       if (s.enum.length && s.enum.every((e) => typeof e === `string` && IDENT.test(e))) return { type: `enum(${(s.enum as string[]).join(`, `)})` }
+      if (s.enum.length && s.enum.every((e) => typeof e === `string`)) return { type: `Text`, warn: `enumValue`, values: s.enum as string[] }
       return { type: `Text`, issue: `enumValue` }
     }
     if (s.format === `date`) return { type: `Date` }
@@ -211,7 +294,7 @@ function baseType(s: Record<string, unknown>): FieldOut {
   if (type === `array`) {
     const item = isObject(s.items) ? baseType(s.items) : { issue: `fieldType` }
     if (!item.type || item.type.startsWith(`List<`)) return { issue: item.issue ?? `fieldType` }
-    if (typeof s.maxLength !== `number`) return { type: `List<${item.type}>`, issue: `listBound` }
+    if (typeof s.maxLength !== `number`) return { type: `List<${item.type}>`, max: CONVERT_LIST_MAX, warn: `listBound`, ...(item.issue ? { issue: item.issue } : {}) }
     return { type: `List<${item.type}>`, max: s.maxLength, ...(item.issue ? { issue: item.issue } : {}) }
   }
   return { issue: `fieldType` }
@@ -237,14 +320,44 @@ function jsonForm(type: string, v: unknown): unknown {
 
 // ---- the converter ----
 
+type Param = { name: string; type: string }
+type Step = Record<string, unknown>
+
+/** A surface binding an action may read: `/p` bound to `records:<kind>` with at most sort, order, limit. */
+interface SurfaceQuery {
+  kind: string
+  sort: string
+  desc: boolean
+  limit: number
+}
+
+/** What one action being converted collects. */
+interface ActionScope {
+  surface: string[]
+  inputs: string[]
+  /** An input's name in this action: itself, or `_<name>` when a param has its name. */
+  names: Record<string, string>
+}
+
 interface Ctx {
   issues: ConvertIssue[]
+  warnings: ConvertIssue[]
   kinds: Record<string, string>
+  /** Fields per format 6 kind (for a surface query's sort). */
+  fields: Record<string, string[]>
   ports: Record<string, { kind: string; ops: string[]; scope?: Record<string, unknown>; why?: string }>
   portOrder: string[]
+  surface: Record<string, SurfaceQuery>
+  scope: ActionScope | null
+  /** Dropped format 6 functions the converted expressions call (`ADDED_FNS`), in first order. */
+  addedFns: string[]
+  /** The surface paths the last CEL slot read. */
+  lastSurface: string[]
+  counter: number
 }
 
 const issue = (ctx: Ctx, path: string, code: string, detail?: string) => ctx.issues.push({ path, code, ...(detail !== undefined ? { detail } : {}) })
+const warn = (ctx: Ctx, path: string, code: string, detail?: string) => ctx.warnings.push({ path, code, ...(detail !== undefined ? { detail } : {}) })
 
 function addPort(ctx: Ctx, name: string, kind: string, ops: readonly string[], extra: { scope?: Record<string, unknown>; why?: string } = {}) {
   if (!ctx.ports[name]) {
@@ -268,6 +381,7 @@ function fields7(ctx: Ctx, schema: Record<string, unknown>, at: string, kind7: s
     const s = isObject(raw) ? raw : {}
     const f = baseType(s)
     if (f.issue) issue(ctx, p, f.issue)
+    if (f.warn) warn(ctx, p, f.warn, f.values ? f.values.join(`, `) : String(f.max))
     if (!f.type) continue
     const optional = !required.includes(name)
     const type = optional ? `${f.type}?` : f.type
@@ -275,6 +389,10 @@ function fields7(ctx: Ctx, schema: Record<string, unknown>, at: string, kind7: s
     if (f.max !== undefined) field.max = f.max
     if (`default` in s) field.default = jsonForm(type, s.default)
     out[name] = field
+    if (kind7 && f.values) {
+      const cond = `${name} in [${f.values.map(celString).join(`, `)}]`
+      invariants.push({ name: `${kind7}.${name}_enum`, kind: kind7, expr: optional ? `${name} == null || ${cond}` : cond })
+    }
     if (kind7 && (f.type === `Int` || f.type === `Dec`))
       for (const [key, op, suffix] of [
         [`minimum`, `>=`, `min`],
@@ -288,7 +406,7 @@ function fields7(ctx: Ctx, schema: Record<string, unknown>, at: string, kind7: s
   return out
 }
 
-function params7(ctx: Ctx, schema: unknown, at: string): { name: string; type: string }[] {
+function params7(ctx: Ctx, schema: unknown, at: string): Param[] {
   if (!isObject(schema)) return []
   const fields = fields7(ctx, schema, at, null, [])
   return Object.entries(fields).map(([name, f]) => ({ name, type: f.type as string }))
@@ -296,10 +414,19 @@ function params7(ctx: Ctx, schema: unknown, at: string): { name: string; type: s
 
 /** A format 6 literal or CEL slot → format 7 CEL, or null (reported). */
 function celSlot(ctx: Ctx, v: unknown, at: string): string | null {
+  ctx.lastSurface = []
   if (typeof v === `string`) {
-    const r = rewriteCel(v)
-    for (const name of r.vars) issue(ctx, at, name === `now` || name === `today` ? `clock` : name === `me` ? `actorVar` : `surfaceVar`, name)
-    for (const name of r.fns) issue(ctx, at, `celFunction`, name)
+    const r = rewriteCel(v, ctx.scope ? Object.keys(ctx.surface) : [], ctx.scope?.names ?? {})
+    for (const name of r.vars) issue(ctx, at, name === `data` ? `surfaceVar` : `clock`, name)
+    for (const name of r.fns)
+      if (own(ADDED_FNS, name)) push(ctx.addedFns, name)
+      else issue(ctx, at, `celFunction`, name)
+    for (const name of r.renamed) warn(ctx, at, `celRenamed`, `${name} → ${RENAMED_FUNCTIONS[name]}`)
+    if (ctx.scope) {
+      for (const p of r.surface) push(ctx.scope.surface, p)
+      for (const name of r.inputs) push(ctx.scope.inputs, name)
+    } else for (const name of r.inputs) issue(ctx, at, name === `me` ? `actorVar` : `clock`, name)
+    ctx.lastSurface = r.surface
     return r.expr
   }
   if (typeof v === `number`) return numberText(v)
@@ -310,7 +437,8 @@ function celSlot(ctx: Ctx, v: unknown, at: string): string | null {
 
 /** A `${…}` template string → CEL (one placeholder alone = its path, none =
  *  a Text literal, else `fill`). `roots` maps a template root to its format 7
- *  prefix (`input` → ``, `record` → `record.`); any other root is reported. */
+ *  prefix (`input` → ``, `record` → `record.`); `${firedAt}` is the input
+ *  `now`; any other root is reported. */
 function template7(ctx: Ctx, v: unknown, at: string, roots: Record<string, string>): string | null {
   if (typeof v !== `string`) return celSlot(ctx, v, at)
   const re = /\$\{([^}]*)\}/g
@@ -324,7 +452,10 @@ function template7(ctx: Ctx, v: unknown, at: string, roots: Record<string, strin
     const root = dot < 0 ? raw : raw.slice(0, dot)
     let path: string | null = null
     if (own(roots, root) && dot > 0 && /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(raw.slice(dot + 1))) path = roots[root] + raw.slice(dot + 1)
-    else {
+    else if (raw === `firedAt` && ctx.scope) {
+      path = `text(${ctx.scope.names.now})`
+      push(ctx.scope.inputs, `now`)
+    } else {
       issue(ctx, at, `templateVar`, raw)
       bad = true
     }
@@ -347,7 +478,7 @@ function template7(ctx: Ctx, v: unknown, at: string, roots: Record<string, strin
 
 type Slot = (v: unknown, at: string) => string | null
 
-function celMap(_ctx: Ctx, data: unknown, at: string, slot: Slot): Record<string, string> {
+function celMap(data: unknown, at: string, slot: Slot): Record<string, string> {
   const out: Record<string, string> = {}
   if (!isObject(data)) return out
   for (const [k, v] of Object.entries(data)) {
@@ -364,9 +495,30 @@ const paramRef = (v: unknown, template: boolean): string | null => {
   return m ? m[1] : null
 }
 
+const UI_CALLS: Readonly<Record<string, string>> = { harness_toast: `toast`, app_toast: `toast`, harness_navigate: `navigate`, app_navigate: `navigate` }
+
+/** A `ui` port step (the builtin `ui` kind: toast, navigate, setSurface). */
+function uiStep(ctx: Ctx, op: string, args: Record<string, string>): Step {
+  addPort(ctx, `ui`, `ui`, [op], { scope: {} })
+  return { op: `port`, port: `ui`, call: op, args }
+}
+
 /** One host or capability call → a port step, or null (reported). */
-function callStep(ctx: Ctx, name: string, args: unknown, at: string, slot: Slot, result?: string): Record<string, unknown> | null {
+function callStep(ctx: Ctx, name: string, args: unknown, at: string, slot: Slot, result?: string): Step | null {
   const port = (portName: string, call: string, mapped: Record<string, string>) => ({ op: `port`, port: portName, call, args: mapped, ...(result ? { let: result } : {}) })
+  if (own(UI_CALLS, name)) {
+    const a = isObject(args) ? args : {}
+    if (UI_CALLS[name] === `toast`) return uiStep(ctx, `toast`, celMap({ message: a.message }, `${at}/args`, slot))
+    const mapped = celMap({ screen: a.screen }, `${at}/args`, slot)
+    if (isObject(a.params)) {
+      const entries = celMap(a.params, `${at}/args/params`, slot)
+      mapped.params = `{${Object.entries(entries).map(([k, e]) => `${celString(k)}: ${e}`).join(`, `)}}`
+    } else if (a.params !== undefined) {
+      const e = slot(a.params, `${at}/args/params`)
+      if (e !== null) mapped.params = e
+    }
+    return uiStep(ctx, `navigate`, mapped)
+  }
   if (name.startsWith(`harness_`) || name.startsWith(`app_`) || name === `set` || name === `openUrl` || name === `bind`) {
     issue(ctx, at, `uiStep`, name)
     return null
@@ -380,7 +532,7 @@ function callStep(ctx: Ctx, name: string, args: unknown, at: string, slot: Slot,
       return null
     }
     addPort(ctx, `exponential`, `exponential`, [op])
-    return port(`exponential`, op, celMap(ctx, args, `${at}/args`, slot))
+    return port(`exponential`, op, celMap(args, `${at}/args`, slot))
   }
   if (name.startsWith(`tools_`) && name.includes(`__`)) {
     const sep = name.indexOf(`__`)
@@ -391,7 +543,7 @@ function callStep(ctx: Ctx, name: string, args: unknown, at: string, slot: Slot,
       return null
     }
     addPort(ctx, id, `mcp`, [tool])
-    return port(id, tool, celMap(ctx, args, `${at}/args`, slot))
+    return port(id, tool, celMap(args, `${at}/args`, slot))
   }
   const u = name.indexOf(`_`)
   const cap = u > 0 ? name.slice(0, u) : ``
@@ -410,59 +562,80 @@ function callStep(ctx: Ctx, name: string, args: unknown, at: string, slot: Slot,
       if (NET_ARGS[op].includes(k)) kept[k] = v
       else if (k !== `method`) issue(ctx, `${at}/args/${escape(k)}`, `httpArg`)
     addPort(ctx, `http`, `net`, NET_OPS, { scope: { origins: [] } })
-    return port(`http`, op, celMap(ctx, kept, `${at}/args`, slot))
+    return port(`http`, op, celMap(kept, `${at}/args`, slot))
   }
   if (own(CAPABILITY_PORT_KINDS, cap)) {
     addPort(ctx, cap, CAPABILITY_PORT_KINDS[cap], [tool], { scope: {} })
-    return port(cap, tool, celMap(ctx, args, `${at}/args`, slot))
+    return port(cap, tool, celMap(args, `${at}/args`, slot))
   }
   issue(ctx, at, `unknownCall`, name)
   return null
 }
 
 interface Action7 {
-  params: { name: string; type: string }[]
+  params: Param[]
   uses: string[]
   on?: unknown[]
   expose?: Record<string, unknown>
-  steps: Record<string, unknown>[]
+  steps: Step[]
 }
 
-/** The ports a list of steps uses, in first order. */
-function usesOf(steps: Record<string, unknown>[]): string[] {
-  const out: string[] = []
-  for (const s of steps) if (s.op === `port` && !out.includes(s.port as string)) out.push(s.port as string)
+/** The ports a list of steps uses (nested ones too), in first order. */
+function usesOf(steps: Step[], out: string[] = []): string[] {
+  for (const s of steps) {
+    if (s.op === `port`) push(out, s.port as string)
+    for (const key of [`steps`, `then`, `else`]) if (Array.isArray(s[key])) usesOf(s[key] as Step[], out)
+  }
   return out
 }
 
 /** Upgrade `name` to `Ref<K>` in the params (a param used as a record id). */
-function refParam(params: { name: string; type: string }[], name: string, kind7: string): boolean {
+function refParam(params: Param[], name: string, kind7: string): boolean {
   const p = params.find((x) => x.name === name)
   if (!p) return false
   p.type = p.type.endsWith(`?`) ? `Ref<${kind7}>?` : `Ref<${kind7}>`
   return true
 }
 
-/** A records write (`records_upsert` data/id/kind, or an expose's `run.records`) → an insert or update step. */
-function writeStep(ctx: Ctx, up: Record<string, unknown>, at: string, params: { name: string; type: string }[], slot: Slot, template: boolean): Record<string, unknown> | null {
+/** The query of the one record whose id is `expr`, and the loop var over it. */
+function byIdQuery(ctx: Ctx, kind7: string, expr: string): { name: string; each: string; step: Step } {
+  const n = ctx.counter++
+  return { name: `_u${n}`, each: `_r${n}`, step: { op: `let`, name: `_u${n}`, query: { kind: kind7, where: `id == (${expr})`, limit: 1 } } }
+}
+
+/** A records write (`records_upsert` data/id/kind, or an expose's `run.records`) → its steps. */
+function writeSteps(ctx: Ctx, up: Record<string, unknown>, at: string, params: Param[], slot: Slot, template: boolean): Step[] | null {
   const kind = typeof up.kind === `string` ? up.kind : ``
   if (!own(ctx.kinds, kind)) {
     issue(ctx, `${at}/kind`, `unknownKind`, kind)
     return null
   }
   const kind7 = ctx.kinds[kind]
-  const fields = celMap(ctx, up.data, `${at}/data`, slot)
-  if (up.id === undefined) return { op: `insert`, kind: kind7, fields }
+  const fields = celMap(up.data, `${at}/data`, slot)
+  if (up.id === undefined) return [{ op: `insert`, kind: kind7, fields }]
   const target = paramRef(up.id, template)
-  if (!target || !refParam(params, target, kind7)) {
-    issue(ctx, `${at}/id`, `upsertId`)
-    return null
-  }
-  return { op: `update`, target, fields }
+  if (target && refParam(params, target, kind7)) return [{ op: `update`, target, fields }]
+  // Any other id: patch the record with that id, else insert (format 6 upsert).
+  const id = slot(up.id, `${at}/id`)
+  if (id === null) return null
+  const q = byIdQuery(ctx, kind7, id)
+  warn(ctx, `${at}/id`, `upsertQuery`)
+  return [q.step, { op: `if`, cond: `size(${q.name}) > 0`, then: [{ op: `for`, var: q.each, in: q.name, steps: [{ op: `update`, target: q.each, fields }] }], else: [{ op: `insert`, kind: kind7, fields }] }]
 }
 
-function convertSteps(ctx: Ctx, steps: unknown, at: string, params: { name: string; type: string }[]): Record<string, unknown>[] {
-  const out: Record<string, unknown>[] = []
+/** The kind a delete names when the format 6 step does not: the id param's
+ *  name (`entry` → Entry), the one kind the id expression's surface reads,
+ *  or the package's only kind. */
+function deleteKind(ctx: Ctx, param: string | null, surface: readonly string[]): string | null {
+  if (param !== null && own(ctx.kinds, param)) return ctx.kinds[param]
+  const kinds = [...new Set(surface.map((p) => ctx.surface[p].kind))]
+  if (kinds.length === 1) return ctx.kinds[kinds[0]]
+  const all = Object.values(ctx.kinds)
+  return all.length === 1 ? all[0] : null
+}
+
+function convertSteps(ctx: Ctx, steps: unknown, at: string, params: Param[]): Step[] {
+  const out: Step[] = []
   if (!Array.isArray(steps)) return out
   const slot: Slot = (v, p) => celSlot(ctx, v, p)
   const deletes: { i: number; at: string; target: string }[] = []
@@ -474,32 +647,76 @@ function convertSteps(ctx: Ctx, steps: unknown, at: string, params: { name: stri
       if (expr === null) return
       out.push({ op: `require`, expr, ...(typeof step.message === `string` ? { else: celString(step.message) } : {}) })
     } else if (isObject(step.records_upsert)) {
-      const s = writeStep(ctx, step.records_upsert, `${p}/records_upsert`, params, slot, false)
-      if (s) out.push(s)
+      const s = writeSteps(ctx, step.records_upsert, `${p}/records_upsert`, params, slot, false)
+      if (s) out.push(...s)
     } else if (isObject(step.records_delete)) {
+      const idAt = `${p}/records_delete/id`
       const target = paramRef(step.records_delete.id, false)
-      if (!target) issue(ctx, `${p}/records_delete/id`, `deleteKind`)
-      else {
-        deletes.push({ i: out.length, at: `${p}/records_delete/id`, target })
+      if (target) {
+        deletes.push({ i: out.length, at: idAt, target })
         out.push({ op: `delete`, target })
+        return
       }
-    } else if (isObject(step.set)) issue(ctx, p, `uiStep`, `set`)
-    else if (typeof step.call === `string`) {
+      const id = slot(step.records_delete.id, idAt)
+      if (id === null) return
+      const kind7 = deleteKind(ctx, null, ctx.lastSurface)
+      if (!kind7) return issue(ctx, idAt, `deleteKind`)
+      const q = byIdQuery(ctx, kind7, id)
+      warn(ctx, idAt, `deleteQuery`, kind7)
+      out.push(q.step, { op: `for`, var: q.each, in: q.name, steps: [{ op: `delete`, target: q.each }] })
+    } else if (isObject(step.set)) {
+      const s = step.set
+      if (typeof s.path !== `string`) return issue(ctx, p, `step`)
+      const value = typeof s.value === `string` ? slot(s.value, `${p}/set/value`) : jsonCel(s.value)
+      if (value === null) return
+      out.push(uiStep(ctx, `setSurface`, { path: celString(s.path), value }))
+    } else if (typeof step.call === `string`) {
       const s = callStep(ctx, step.call, step.args ?? {}, p, slot, typeof step.result === `string` ? step.result : undefined)
       if (s) out.push(s)
     } else issue(ctx, p, `step`)
   })
-  // A delete's target must be a Ref param some write in the action typed.
-  for (const d of deletes.reverse())
-    if (!/^Ref</.test(params.find((x) => x.name === d.target)?.type ?? ``)) {
+  // A delete's target must be a Ref param: a write typed it, or its name or the package names the kind.
+  for (const d of deletes.reverse()) {
+    if (/^Ref</.test(params.find((x) => x.name === d.target)?.type ?? ``)) continue
+    const kind7 = params.some((x) => x.name === d.target) ? deleteKind(ctx, d.target, []) : null
+    if (kind7) {
+      refParam(params, d.target, kind7)
+      warn(ctx, d.at, `deleteKind`, kind7)
+    } else {
       issue(ctx, d.at, `deleteKind`)
       out.splice(d.i, 1)
     }
+  }
   return out
 }
 
-/** A binding run (an expose's or a trigger's) → the steps of its action, or null (reported). */
-function runSteps(ctx: Ctx, run: unknown, at: string, params: { name: string; type: string }[], roots: Record<string, string>): Record<string, unknown>[] | null {
+/** Run `convert` as one action: the surface queries it read come first, the inputs it read become params. */
+function inAction(ctx: Ctx, at: string, params: Param[], convert: () => Step[] | null): Step[] | null {
+  const names: Record<string, string> = {}
+  for (const name of Object.keys(ACTION_INPUTS)) names[name] = params.some((x) => x.name === name) ? `_${name}` : name
+  ctx.scope = { surface: [], inputs: [], names }
+  const steps = convert()
+  const scope = ctx.scope
+  ctx.scope = null
+  if (!steps) return null
+  const lets: Step[] = []
+  for (const p of scope.surface) {
+    const q = ctx.surface[p]
+    const sorted = (ctx.fields[q.kind] ?? []).includes(q.sort)
+    if (!sorted) warn(ctx, at, `surfaceOrder`, p)
+    lets.push({ op: `let`, name: `_d_${p}`, query: { kind: ctx.kinds[q.kind], ...(sorted ? { orderBy: [{ field: q.sort, desc: q.desc }] } : {}), limit: q.limit } })
+    warn(ctx, at, `surfaceQuery`, p)
+  }
+  for (const name of scope.inputs) {
+    params.push({ name: names[name], type: ACTION_INPUTS[name] })
+    warn(ctx, at, `inputParam`, names[name])
+  }
+  return [...lets, ...steps]
+}
+
+/** A binding run (an expose's or a trigger's) → the steps of its action, or
+ *  null (reported); a records read of an expose = `read` (kept as is). */
+function runSteps(ctx: Ctx, run: unknown, at: string, params: Param[], roots: Record<string, string>): Step[] | `read` | null {
   const slot: Slot = (v, p) => template7(ctx, v, p, roots)
   if (!isObject(run)) {
     issue(ctx, at, `run`)
@@ -508,11 +725,11 @@ function runSteps(ctx: Ctx, run: unknown, at: string, params: { name: string; ty
   if (isObject(run.records)) {
     const r = run.records
     if (r.op !== `upsert`) {
+      if (own(roots, `input`) && (r.op === `list` || r.op === `get`)) return `read`
       issue(ctx, `${at}/records`, `exposeRead`, String(r.op))
       return null
     }
-    const s = writeStep(ctx, r, `${at}/records`, params, slot, true)
-    return s ? [s] : null
+    return writeSteps(ctx, r, `${at}/records`, params, slot, true)
   }
   if (typeof run.action === `string`) {
     const s = callStep(ctx, run.action, run.args ?? {}, `${at}/action`, slot)
@@ -525,7 +742,7 @@ function runSteps(ctx: Ctx, run: unknown, at: string, params: { name: string; ty
       return null
     }
     addPort(ctx, name, `mcp`, [run.tool], { scope: { server: run.upstream } })
-    return [{ op: `port`, port: name, call: run.tool, args: celMap(ctx, run.args, `${at}/args`, slot) }]
+    return [{ op: `port`, port: name, call: run.tool, args: celMap(run.args, `${at}/args`, slot) }]
   }
   if (typeof run.agent === `string`) {
     issue(ctx, `${at}/agent`, `agentHandoff`, run.agent)
@@ -562,6 +779,38 @@ function upstreamTools(v: unknown, out: Record<string, string[]>) {
   else if (isObject(v)) Object.values(v).forEach((x) => upstreamTools(x, out))
 }
 
+/** The surface bindings an action may read as a query: a one-segment path
+ *  bound, in every template that binds it, to the same `records:<kind>` source
+ *  with at most `sort`, `order`, `limit`. */
+function surfaceQueries(ctx: Ctx, templates: unknown): Record<string, SurfaceQuery> {
+  const seen: Record<string, string | null> = {}
+  if (isObject(templates))
+    for (const t of Object.values(templates)) {
+      const bindings = isObject(t) && Array.isArray(t.bindings) ? t.bindings : []
+      for (const b of bindings) {
+        if (!isObject(b) || typeof b.path !== `string` || typeof b.source !== `string`) continue
+        const m = /^\/([A-Za-z_][A-Za-z0-9_]*)$/.exec(b.path)
+        if (!m) continue
+        seen[m[1]] = own(seen, m[1]) && seen[m[1]] !== b.source ? null : b.source
+      }
+    }
+  const out: Record<string, SurfaceQuery> = {}
+  for (const [p, source] of Object.entries(seen)) {
+    const m = source && /^records:([a-z][a-z0-9_]*)(?:\?(.*))?$/s.exec(source)
+    if (!m || !own(ctx.kinds, m[1])) continue
+    const params = new URLSearchParams(m[2] ?? ``)
+    if ([...params.keys()].some((k) => k !== `sort` && k !== `order` && k !== `limit`)) continue
+    const limit = Number(params.get(`limit`) ?? QUERY_LIMIT_DEFAULT)
+    out[p] = {
+      kind: m[1],
+      sort: params.get(`sort`) ?? `createdAt`,
+      desc: (params.get(`order`) ?? `desc`) !== `asc`,
+      limit: Number.isInteger(limit) && limit >= 1 ? Math.min(limit, QUERY_LIMIT_MAX) : QUERY_LIMIT_DEFAULT,
+    }
+  }
+  return out
+}
+
 const HANDLED = new Set([
   `formatVersion`,
   `id`,
@@ -592,7 +841,7 @@ const HANDLED = new Set([
  *  package, records}`) or a bare format 6 package, with the app agent's
  *  `triggers` (agents.triggers, §7.1), to an unsigned format 7 envelope. */
 export function convertPackage6(input: { file?: unknown; package?: unknown; triggers?: unknown }): ConvertResult {
-  const ctx: Ctx = { issues: [], kinds: {}, ports: {}, portOrder: [] }
+  const ctx: Ctx = { issues: [], warnings: [], kinds: {}, fields: {}, ports: {}, portOrder: [], surface: {}, scope: null, lastSurface: [], counter: 0, addedFns: [] }
   const file = isObject(input.file) ? input.file : null
   const pkg = isObject(file?.package) ? (file!.package as Record<string, unknown>) : isObject(input.package) ? input.package : {}
   const app = isObject(file?.app) ? (file!.app as Record<string, unknown>) : {}
@@ -620,11 +869,13 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
         fields[name] = { type: t, computed: expr }
       }
     }
+    ctx.fields[kind] = Object.keys(fields)
     const rec: Record<string, unknown> = { fields }
     for (const key of [`title`, `description`, `policy`]) if (k[key] !== undefined) rec[key] = k[key]
     if (k.transitions !== undefined) issue(ctx, `${at}/transitions`, `transitions`)
     records[kind7] = rec
   }
+  ctx.surface = surfaceQueries(ctx, pkg.templates)
 
   // Ports from the capability manifest.
   if (Array.isArray(pkg.capabilities))
@@ -667,7 +918,7 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
       const at = `/actions/${escape(name)}`
       const a = isObject(raw) ? raw : {}
       const params = params7(ctx, a.params, `${at}/params`)
-      const steps = convertSteps(ctx, a.steps, `${at}/steps`, params)
+      const steps = inAction(ctx, at, params, () => convertSteps(ctx, a.steps, `${at}/steps`, params)) ?? []
       actions[name] = { params, uses: usesOf(steps), steps }
     }
   const addAction = (base: string, at: string, action: Action7) => {
@@ -678,26 +929,37 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
     }
     actions[name] = action
   }
-  // Exposes → exposed actions.
+  // Exposes → exposed actions; a records read stays a format 6 expose.
+  const readExposes: unknown[] = []
   if (Array.isArray(pkg.exposes))
     pkg.exposes.forEach((raw, i) => {
       const at = `/exposes/${i}`
       const e = isObject(raw) ? raw : {}
       const params = params7(ctx, e.input, `${at}/input`)
-      const steps = runSteps(ctx, e.run, `${at}/run`, params, { input: `` })
+      let read = false
+      const steps = inAction(ctx, at, params, () => {
+        const s = runSteps(ctx, e.run, `${at}/run`, params, { input: `` })
+        if (s === `read`) read = true
+        return s === `read` ? null : s
+      })
+      if (read) {
+        const r = (e.run as Record<string, Record<string, unknown>>).records
+        readExposes.push({ ...e, run: { ...(e.run as Record<string, unknown>), records: { ...r, ...(typeof r.kind === `string` && own(ctx.kinds, r.kind) ? { kind: ctx.kinds[r.kind] } : {}) } } })
+        return warn(ctx, `${at}/run/records`, `exposeRecords`, String(r.op))
+      }
       if (!steps) return
       const expose: Record<string, unknown> = {}
       if (typeof e.description === `string`) expose.description = e.description
       if (e.access === `read` || e.access === `write`) expose.access = e.access
       addAction(typeof e.name === `string` ? e.name : `expose_${i}`, at, { params, uses: usesOf(steps), expose, steps })
     })
-  // The app agent's triggers with a `run` → actions with `on`.
+  // The app agent's triggers with a `run` → actions with `on`; one without stays the agent's.
   if (Array.isArray(input.triggers))
     input.triggers.forEach((raw, i) => {
       const at = `/triggers/${i}`
       const t = isObject(raw) ? raw : {}
-      if (t.run === undefined || t.run === null) return issue(ctx, at, `agentWake`)
-      const params: { name: string; type: string }[] = []
+      if (t.run === undefined || t.run === null) return warn(ctx, at, `agentTrigger`)
+      const params: Param[] = []
       let on: Record<string, unknown> | null = null
       const roots: Record<string, string> = {}
       if (t.kind === `schedule` && typeof t.cron === `string`) {
@@ -716,7 +978,10 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
         addPort(ctx, ident(t.name), `webhook`, [`receive`], { scope: {} })
       }
       if (!on) return issue(ctx, at, `trigger`)
-      const steps = runSteps(ctx, t.run, `${at}/run`, params, roots)
+      const steps = inAction(ctx, at, params, () => {
+        const s = runSteps(ctx, t.run, `${at}/run`, params, roots)
+        return s === `read` ? null : s
+      })
       if (!steps) return
       addAction(typeof t.name === `string` && t.kind !== `event` && t.kind !== `webhook` ? t.name : `on_${i}`, at, { params, uses: usesOf(steps), on: [on], steps })
     })
@@ -730,6 +995,14 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
   // The body.
   const body: Record<string, unknown> = {}
   if (Object.keys(records).length) body.records = records
+  if (ctx.addedFns.length) {
+    const fns: Record<string, unknown> = {}
+    for (const name of ctx.addedFns) {
+      fns[name] = ADDED_FNS[name]
+      warn(ctx, `/fns/${name}`, `fnAdded`, name)
+    }
+    body.fns = fns
+  }
   if (invariants.length) body.invariants = invariants
   if (ctx.portOrder.length) {
     const ports: Record<string, unknown> = {}
@@ -755,6 +1028,7 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
     body.queries = q
   }
   if (Array.isArray(pkg.share)) body.share = pkg.share.map((s) => (isObject(s) && typeof s.kind === `string` && own(ctx.kinds, s.kind) ? { ...s, kind: ctx.kinds[s.kind] } : s))
+  if (readExposes.length) body.exposes = readExposes
 
   // Seed records → the `seed.json` asset.
   const assets: Record<string, string> = {}
@@ -779,8 +1053,15 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
 
   // The envelope.
   const id6 = typeof pkg.id === `string` ? pkg.id : ``
-  const version = typeof pkg.version === `string` ? pkg.version : ``
-  if (!SEMVER.test(version)) issue(ctx, `/version`, `packageVersion`, version)
+  let version = typeof pkg.version === `string` ? pkg.version : ``
+  if (!SEMVER.test(version)) {
+    const m = /^(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?$/.exec(version)
+    if (m) {
+      const coerced = `${m[1]}.${m[2] ?? `0`}.0`
+      warn(ctx, `/version`, `packageVersion`, `${version} → ${coerced}`)
+      version = coerced
+    } else issue(ctx, `/version`, `packageVersion`, version)
+  }
   const env: Record<string, unknown> = {
     format: `exponential-app`,
     version: 7,
@@ -794,9 +1075,10 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
   if (description !== undefined) env.description = description
   if (isObject(pkg.icon)) env.icon = pkg.icon
   else if (typeof app.icon === `string`) env.icon = { glyph: app.icon, ...(typeof app.color === `string` ? { color: app.color } : {}) }
-  const requires = [...new Set(ctx.portOrder.map((n) => ctx.ports[n].kind))].filter((k) => k !== `app` && k !== `seq`).sort()
+  const requires = [...new Set(ctx.portOrder.map((n) => ctx.ports[n].kind))].filter((k) => !BUILTIN_PORT_KINDS.includes(k)).sort()
   if (requires.length) env.requires = requires
   if (assetEntries.length) env.assets = assetEntries
   env.body = body
-  return { envelope: env, assets, issues: ctx.issues }
+  return { envelope: env, assets, issues: ctx.issues, warnings: ctx.warnings }
 }
+
