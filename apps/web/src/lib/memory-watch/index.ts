@@ -1,8 +1,10 @@
 // #EXP-2133: the memory watch. Every minute it reads the host's available
 // memory and swap, its free disk and the containers' usage against their limits; a condition
 // that holds for three readings is an alert: a log line, an event in
-// diagnostics (GlitchTip) and one mail per MEMORY_ALERT_EMAIL address. The mail
-// does not depend on GlitchTip, which may be what eats the memory.
+// diagnostics (GlitchTip) and one mail per instance admin and MEMORY_ALERT_EMAIL
+// address. The mail does not depend on GlitchTip, which may be what eats the
+// memory. #ERR-40: with MEMORY_ALERT_EMAIL unset the disk alert reached
+// GlitchTip alone for days, so the admins always get it.
 //
 // Off unless MEMORY_WATCH=on: exactly one web container per host needs it.
 import { captureMessage } from "@sentry/core"
@@ -35,16 +37,20 @@ export function thresholdsFrom(env: Env): MemoryThresholds {
   return {
     hostAvailablePercent: shareOf(env.MEMORY_WATCH_HOST_AVAILABLE_PERCENT, DEFAULT_THRESHOLDS.hostAvailablePercent),
     swapFreePercent: shareOf(env.MEMORY_WATCH_SWAP_FREE_PERCENT, DEFAULT_THRESHOLDS.swapFreePercent),
+    diskUsedPercent: shareOf(env.MEMORY_WATCH_DISK_USED_PERCENT, DEFAULT_THRESHOLDS.diskUsedPercent),
     diskFreeBytes: bytesOf(env.MEMORY_WATCH_DISK_FREE_GB, DEFAULT_THRESHOLDS.diskFreeBytes),
     containerUsedPercent: shareOf(env.MEMORY_WATCH_CONTAINER_USED_PERCENT, DEFAULT_THRESHOLDS.containerUsedPercent),
   }
 }
 
-export function alertRecipients(env: Env): string[] {
-  return (env.MEMORY_ALERT_EMAIL ?? ``)
-    .split(`,`)
+/** MEMORY_ALERT_EMAIL's addresses, then the instance admins', each once. */
+export function alertRecipients(env: Env, admins: string[] = []): string[] {
+  const addresses = [...(env.MEMORY_ALERT_EMAIL ?? ``).split(`,`), ...admins]
     .map((address) => address.trim())
     .filter((address) => address.includes(`@`))
+  const byKey = new Map<string, string>()
+  for (const address of addresses) if (!byKey.has(address.toLowerCase())) byKey.set(address.toLowerCase(), address)
+  return [...byKey.values()]
 }
 
 export interface MemoryWatchDeps {
@@ -52,7 +58,15 @@ export interface MemoryWatchDeps {
   read: () => Promise<MemoryReading>
   report: (alert: MemoryAlert) => void
   mail: (to: string, subject: string, text: string) => Promise<unknown>
+  /** The instance admins' verified addresses. */
+  admins: () => Promise<string[]>
   now: () => number
+}
+
+async function adminEmails(): Promise<string[]> {
+  const [{ db }, { users }, { and, eq }] = await Promise.all([import(`@/db/connection`), import(`@/db/auth-schema`), import(`drizzle-orm`)])
+  const rows = await db.select({ email: users.email }).from(users).where(and(eq(users.isAdmin, true), eq(users.emailVerified, true)))
+  return rows.map((row) => row.email)
 }
 
 async function mailAlert(to: string, subject: string, text: string): Promise<void> {
@@ -72,6 +86,7 @@ export function createMemoryWatch(overrides: Partial<MemoryWatchDeps> = {}): { t
     report: (alert) =>
       void captureMessage(alert.text, { level: `error`, fingerprint: [`memory-watch`, alert.key], tags: { alert: alert.key } }),
     mail: mailAlert,
+    admins: adminEmails,
     now: () => Date.now(),
     ...overrides,
   }
@@ -89,7 +104,13 @@ export function createMemoryWatch(overrides: Partial<MemoryWatchDeps> = {}): { t
       }
       const host = env.BETTER_AUTH_URL ? ` (${env.BETTER_AUTH_URL})` : ``
       const text = `${alerts.map((alert) => `${alert.text}.`).join(`\n`)}\n\nReported by the memory watch${host}. Container names are the ids docker ps shows.`
-      for (const to of alertRecipients(env)) {
+      const admins = await deps.admins().catch((err) => {
+        console.error(`[memory-watch] admin lookup failed:`, err)
+        return [] as string[]
+      })
+      const recipients = alertRecipients(env, admins)
+      if (recipients.length === 0) console.error(`[memory-watch] no recipient: no instance admin and no MEMORY_ALERT_EMAIL`)
+      for (const to of recipients) {
         try {
           await deps.mail(to, `Memory alert: ${alerts[0]!.text}`, text)
         } catch (err) {
