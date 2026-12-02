@@ -333,7 +333,7 @@ function cssGroup(ctx: Ctx, group: Group, entries = ctx.groups.get(group) ?? [])
   ])
 }
 
-function cssMode(table: Partial<ExportModeTable>, ctx: Ctx): [string, string][] {
+function cssMode(table: Partial<ExportModeTable>): [string, string][] {
   const colors = Object.keys(table.color ?? {}).sort(byColor)
   const shadows = Object.keys(table.shadow ?? {}).sort(byScale)
   return [
@@ -358,11 +358,11 @@ const SYSTEM_DARK = `:root:where(:not(.light, [data-mode="light"]))`
 /** The blocks after the first: contrast, dark, density (fixture order). */
 function cssOverrides(ctx: Ctx): string[][] {
   const blocks: string[][] = [
-    cssMedia(`(prefers-contrast: more)`, `:root`, cssMode(ctx.overlays.light, ctx)),
-    cssBlock(DARK, cssMode(ctx.modes.dark, ctx)),
-    cssMedia(`(prefers-color-scheme: dark)`, SYSTEM_DARK, cssMode(ctx.modes.dark, ctx)),
-    cssMedia(`(prefers-contrast: more)`, DARK.replace(`\n`, `\n  `), cssMode(ctx.overlays.dark, ctx)),
-    cssMedia(`(prefers-contrast: more) and (prefers-color-scheme: dark)`, SYSTEM_DARK, cssMode(ctx.overlays.dark, ctx)),
+    cssMedia(`(prefers-contrast: more)`, `:root`, cssMode(ctx.overlays.light)),
+    cssBlock(DARK, cssMode(ctx.modes.dark)),
+    cssMedia(`(prefers-color-scheme: dark)`, SYSTEM_DARK, cssMode(ctx.modes.dark)),
+    cssMedia(`(prefers-contrast: more)`, DARK.replace(`\n`, `\n  `), cssMode(ctx.overlays.dark)),
+    cssMedia(`(prefers-contrast: more) and (prefers-color-scheme: dark)`, SYSTEM_DARK, cssMode(ctx.overlays.dark)),
   ]
   for (const density of systems.densities) {
     if (density === ctx.density) continue
@@ -383,7 +383,7 @@ const cssComment = (text: string) => `/* ${text.replace(/\*\//g, `* /`)} */`
 
 function tokensCss(ctx: Ctx): string {
   const root = [
-    ...cssMode(ctx.modes.light, ctx),
+    ...cssMode(ctx.modes.light),
     ...(fixture.groups as Group[]).flatMap((g) => cssGroup(ctx, g)),
     ...iconVars(ctx),
   ]
@@ -394,7 +394,7 @@ function tokensCss(ctx: Ctx): string {
 function tailwindThemeCss(ctx: Ctx): string {
   const namespaced = (fixture.groups as Group[]).filter((g) => fixture.names.tailwindV4Namespaces.includes(g))
   const plain = (fixture.groups as Group[]).filter((g) => !fixture.names.tailwindV4Namespaces.includes(g))
-  const theme = [...cssMode(ctx.modes.light, ctx), ...namespaced.flatMap((g) => cssGroup(ctx, g))]
+  const theme = [...cssMode(ctx.modes.light), ...namespaced.flatMap((g) => cssGroup(ctx, g))]
   const root = [...plain.flatMap((g) => cssGroup(ctx, g)), ...iconVars(ctx)]
   const blocks = [[cssComment(ctx.header)], cssBlock(`@theme`, theme), cssBlock(`:root`, root), ...cssOverrides(ctx)].filter(
     (b) => b.length > 0
