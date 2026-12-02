@@ -708,16 +708,16 @@ async function recipeOpenComposerSkillsMenu(page: Page): Promise<void> {
 /** #EXP-1715: the + menu's Teams submenu on the Assistant (the agent row's
  *  default pick), the last team unchecked so the chips show. */
 async function recipeOpenComposerTeamsMenu(page: Page): Promise<void> {
-  const plus = page.getByTestId(`agent-composer-plus-button`).filter({ visible: true }).first()
-  await plus.waitFor({ timeout: 30_000 })
-  await plus.click()
-  const row = page.getByTestId(`agent-composer-menu-teams`).filter({ visible: true }).first()
-  await row.waitFor({ timeout: 15_000 })
-  await row.hover()
-  await row.click()
+  // #EXP-2321: THE scope pill opens the multi picker, which stays open while
+  // the last team is unchecked (two or more stay picked).
+  const pill = page.getByTestId(`scope-pill`).filter({ visible: true }).first()
+  await pill.waitFor({ timeout: 30_000 })
+  await pill.click()
+  await page.getByTestId(`scope-shortcut-all`).filter({ visible: true }).first().waitFor({ timeout: 15_000 })
   const last = page.getByRole(`option`).filter({ visible: true }).last()
   await last.waitFor({ timeout: 15_000 })
   await last.click()
+  await page.mouse.move(0, 0)
 }
 
 /** EXP-1635: on a phone, Photo or file pushes Camera | Photos | File. */

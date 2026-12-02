@@ -216,17 +216,14 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
             .accessibilityIdentifier(fieldIdentifier ?? "session-composer-field")
         } strip: {
             // #EXP-2263: THE scope pill (the flat card's one row is the
-            // field's, so the pill leads the strip), then the picked teams'
-            // chips (#EXP-1715, a subset of more than one only).
+            // field's, so the pill leads the strip); #EXP-2321 the one place
+            // the pick shows (no chip row).
             if let teams = controls?.teams, teams.teams.count > 1 {
-                VStack(alignment: .leading, spacing: 6) {
-                    ComposerScopePill(binding: teams, disabled: draft.steerSending)
-                    TeamsPickChips(binding: teams, disabled: draft.steerSending)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
-                .padding(.bottom, 4)
+                ComposerScopePill(binding: teams, disabled: draft.steerSending)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
             }
             if draft.hasPendingAttachments {
                 PendingAttachmentStrip(

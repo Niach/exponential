@@ -3386,6 +3386,8 @@ struct AgentSessionView: View {
             owner: .assistant,
             teams: teams,
             picked: teamsPicked,
+            // #EXP-2321: `Only this team` = the screen's (the conversation's) team.
+            current: session.teamId,
             onChange: { teamsDraft.pick($0) }
         )
     }

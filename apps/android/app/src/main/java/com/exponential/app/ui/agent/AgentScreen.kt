@@ -256,8 +256,10 @@ fun AgentScreen(
     val scopeDefault by viewModel.scopeDefault.collectAsStateWithLifecycle()
     val scopeFlash by viewModel.scopeFlash.collectAsStateWithLifecycle()
     val chatRecents by viewModel.chatRecents.collectAsStateWithLifecycle()
+    val screenTeam by viewModel.homeTeamId.collectAsStateWithLifecycle()
     val teamsPick = when {
-        toMyAssistant -> TeamsPickBinding(pickTeamRows, teamsPicked, viewModel::setTeamsPick)
+        // #EXP-2321: `Only this team` = the screen's team.
+        toMyAssistant -> TeamsPickBinding(pickTeamRows, teamsPicked, viewModel::setTeamsPick, current = screenTeam)
         recipientId == null -> TeamsPickBinding(
             pickTeamRows, plainTeams, viewModel::setPlainTeams, TeamsPick.Owner.Home,
             recents = chatRecents, resolved = scopeDefault, flash = scopeFlash,

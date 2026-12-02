@@ -29,6 +29,9 @@ import { Route as pullRequestsRoute } from "@/routes/api/shapes/pull-requests"
 import { Route as pullRequestIssuesRoute } from "@/routes/api/shapes/pull-request-issues"
 import { Route as pullRequestChecksRoute } from "@/routes/api/shapes/pull-request-checks"
 import { Route as skillsRoute } from "@/routes/api/shapes/skills"
+import { Route as designSystemsRoute } from "@/routes/api/shapes/design-systems"
+import { Route as designSystemVersionsRoute } from "@/routes/api/shapes/design-system-versions"
+import { Route as designSystemDefaultsRoute } from "@/routes/api/shapes/design-system-defaults"
 import { Route as ciRunsRoute } from "@/routes/api/shapes/ci-runs"
 import { Route as mergeTrainsRoute } from "@/routes/api/shapes/merge-trains"
 import { Route as mergeTrainEventsRoute } from "@/routes/api/shapes/merge-train-events"
@@ -1059,6 +1062,9 @@ describe(`every shape proxy pins a columns allowlist (REV-49)`, () => {
     [`session-issues`, sessionIssuesRoute],
     [`sessions`, sessionsRoute],
     [`skills`, skillsRoute],
+    [`design-systems`, designSystemsRoute],
+    [`design-system-versions`, designSystemVersionsRoute],
+    [`design-system-defaults`, designSystemDefaultsRoute],
     [`team-invites`, teamInvitesRoute],
     [`team-members`, teamMembersRoute],
     [`teams`, teamsRoute],

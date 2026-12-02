@@ -455,7 +455,7 @@ export function useLaunchComposer({
   const effectiveTeamRef = useRef(effectiveTeamId)
   effectiveTeamRef.current = effectiveTeamId
   const teams: ComposerTeamsBinding | null = toAssistant
-    ? { teams: pickTeams, picked: teamsPicked, onChange: setTeamsPicked, owner: { kind: `assistant` } }
+    ? { teams: pickTeams, picked: teamsPicked, onChange: setTeamsPicked, owner: { kind: `assistant` }, current: teamId }
     : homeTeams && recipient === null
       ? {
           teams: homePickTeams,

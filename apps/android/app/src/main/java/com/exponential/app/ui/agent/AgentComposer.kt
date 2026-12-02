@@ -125,7 +125,6 @@ internal fun AgentComposer(
         strip = {
             val startingShown = rememberDelayedFlag(starting != null)
             if (starting != null && startingShown) StartingRow(starting)
-            if (teams != null) TeamPickChips(teams, enabled = !sending)
             PendingAttachmentStrip(
                 items = pendingImages,
                 enabled = !sending,

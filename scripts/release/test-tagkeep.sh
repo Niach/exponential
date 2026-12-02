@@ -16,4 +16,6 @@ echo "$out" | grep -q "tag staginga: sha-7166e3f -> sha-3b3fad2" && pass "deploy
 for f in "$R"/*.sh; do bash -n "$f" || bad "syntax $f" ""; done; [ $fail = 0 ] && pass "syntax of every script"
 # the deploy checks (#EXP-1838) ride on this CI step
 bash "$R/test-deploy.sh" || fail=1
+# the exposure check (exposure.sh) at the start of webdeploy/advert
+bash "$R/test-exposure.sh" || fail=1
 exit $fail

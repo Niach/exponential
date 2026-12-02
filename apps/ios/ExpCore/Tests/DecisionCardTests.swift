@@ -73,6 +73,7 @@ final class DecisionCardTests: XCTestCase {
             "optionRowPadding": [L.optionRowPaddingVertical, L.optionRowPaddingHorizontal],
             "optionGap": L.optionGap, "radio": L.radio, "radioDot": L.radioDot, "pageDot": L.pageDot,
             "pageDotCurrent": L.pageDotCurrent, "pageDotGap": L.pageDotGap, "maxBodyFraction": L.maxBodyFraction,
+            "maxTitleHeight": L.maxTitleHeight,
         ], f["layout"], "layout")
         typealias T = DecisionCard.TestIds
         same([
@@ -151,8 +152,8 @@ final class DecisionCardTests: XCTestCase {
         XCTAssertEqual(DecisionCard.title(row, pages: pages), "Plan")
     }
 
-    /// A paged card reads its stored pages: pictures resolved through the
-    /// card's `pictures` (the pending one dropped), the question by id, the
+    /// A paged card reads its stored pages: resolved and pending pictures
+    /// from the card's `pictures`, the question by id, the
     /// stored title over the legacy plan's.
     func testPagedCardReadsItsStoredPages() throws {
         let card = TreeMessageCard(object: [
@@ -174,8 +175,8 @@ final class DecisionCardTests: XCTestCase {
         guard case let .plan(row) = try XCTUnwrap(SessionChatRow.askCard(message)) else { return XCTFail("not a plan") }
         let pages = DecisionCard.pages(row)
         XCTAssertEqual(pages.map(\.title), ["Where we are", nil])
-        XCTAssertEqual(pages.first?.text, "740 ms.\n\n![shot](/api/attachments/att-1)")
-        XCTAssertEqual(pages.first?.pictures, ["shot"])
+        XCTAssertEqual(pages.first?.text, "740 ms.\n\n![shot](/api/attachments/att-1)\n\n![late](upload:late)")
+        XCTAssertEqual(pages.first?.pictures, ["shot", "late"])
         XCTAssertEqual(pages.last?.question?.id, "q1")
         XCTAssertEqual(DecisionCard.title(row, pages: pages), "Cold start")
         XCTAssertEqual(DecisionCard.countsLine(pages), "2 pages · 1 question")
@@ -213,5 +214,17 @@ final class DecisionCardTests: XCTestCase {
         let digest = TreeMessageCard(object: ["kind": "plan", "pageCount": 3, "questionCount": 1])
         XCTAssertEqual(digest.pageCount, 3)
         XCTAssertEqual(digest.questionCount, 1)
+    }
+
+    func testHeadlineCases() throws {
+        for c in try cases("headlineCases") {
+            let name = c["name"] as? String ?? "?"
+            let h = DecisionCard.headline(
+                kind: kind(c["kind"]), title: c["title"] as? String ?? "", folded: c["folded"] as? Bool ?? false
+            )
+            same([
+                "text": h.text, "lines": orNull(h.lines), "markdown": h.markdown, "maxHeight": orNull(h.maxHeight),
+            ], c["expected"], name)
+        }
     }
 }

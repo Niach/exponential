@@ -1213,7 +1213,7 @@ object SessionTree {
                 dismissed = if (card.isTrue("dismissed")) true else null,
                 elicitation = ElicitationCard.sidecar(card["elicitation"]),
                 answerAttachments = PlanCard.answerAttachments(card),
-            ).also { it.pages = PlanCard.pages(card) }
+            ).also { it.pages = PlanCard.paintedPages(card) }
             DomainContract.messageCardKindPlan -> SessionChatRow.Plan(
                 id = message.id,
                 sessionId = message.sessionId,
@@ -1226,7 +1226,7 @@ object SessionTree {
                 feedback = card.str("feedback")?.takeIf { it.isNotEmpty() },
                 surfaceData = card["surfaceData"] as? JsonObject,
                 answerAttachments = PlanCard.answerAttachments(card),
-            ).also { it.pages = PlanCard.pages(card) }
+            ).also { it.pages = PlanCard.paintedPages(card) }
             else -> null
         }
     }

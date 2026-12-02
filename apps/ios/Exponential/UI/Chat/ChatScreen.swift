@@ -1674,6 +1674,8 @@ struct ChatComposer: View {
             owner: .assistant,
             teams: teams,
             picked: teamsPicked,
+            // #EXP-2321: `Only this team` = the screen's team.
+            current: draftTeamId,
             onChange: { teamsDraft.pick($0) }
         )
     }

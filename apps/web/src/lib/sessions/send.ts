@@ -33,6 +33,7 @@ import {
   sessionIssues,
   sessions,
   userVoiceSettings,
+  type DeviceAgentAccounts,
   type Session,
 } from "@/db/schema"
 import { generateTxId } from "@/lib/trpc"
@@ -695,6 +696,66 @@ export function isRunnerModel(cli: string | null | undefined, model: string): bo
   return MODELS[cli ?? `claude`]?.includes(model) ?? false
 }
 
+/** #FEED-342: the agent whose model `model` is (the vocabularies are
+ *  disjoint), `null` = none. */
+export function modelAgent(model: string | null | undefined): string | null {
+  const picked = model?.trim()
+  if (!picked) return null
+  return Object.keys(MODELS).find((cli) => MODELS[cli]!.includes(picked)) ?? null
+}
+
+/** #FEED-342: the agent whose login `account` is on a device (its
+ *  `agent_accounts` report), `null` = unknown there (or both agents). */
+export function accountAgent(
+  accounts: DeviceAgentAccounts | null | undefined,
+  account: string | null | undefined
+): string | null {
+  const id = account?.trim()
+  if (!id || !accounts) return null
+  const agents = Object.entries(accounts)
+    .filter(([, entry]) => entry?.profiles?.some((profile) => profile?.id === id))
+    .map(([agent]) => agent)
+  return agents.length === 1 ? agents[0]! : null
+}
+
+/** #FEED-342: the agent a NEW session runs, decided ONCE at its start and
+ *  stored on the row (never NULL again, so nothing later re-reads it off a
+ *  device's moving default): the named `cli`, else the agent of the named
+ *  login, else of the named model, else the session it continues or is the
+ *  child of (`fromCli`), else claude. A login of another agent than the
+ *  named one refuses; the picks are then checked in that agent's
+ *  vocabulary. */
+export function startCli(
+  input: Pick<SessionsSendInput, `cli` | `account` | `model` | `effort` | `subagentModel`>,
+  fromCli: string | null,
+  accounts: DeviceAgentAccounts | null | undefined
+): string {
+  const byAccount = accountAgent(accounts, input.account)
+  if (input.cli && byAccount && input.cli !== byAccount) {
+    throw new TRPCError({
+      code: `BAD_REQUEST`,
+      message: `Account "${input.account}" is a ${byAccount} login, not a ${input.cli} one`,
+    })
+  }
+  const cli = input.cli ?? byAccount ?? modelAgent(input.model) ?? fromCli ?? `claude`
+  assertRunnerVocabulary({ ...input, cli })
+  return cli
+}
+
+/** #FEED-342: a session's agent never changes (a codex run cannot resume
+ *  as claude, nor the other way): a pick naming another agent, or its
+ *  model, refuses and says what does work. */
+export const AGENT_STAYS_HINT = `A session's agent never changes: start a new session for that (sessions_send without sessionId, naming the account), linking the same issues.`
+
+export function assertAgentStays(cli: string, picks: { model?: string | null }) {
+  const named = modelAgent(picks.model)
+  if (!named || named === cli) return
+  throw new TRPCError({
+    code: `BAD_REQUEST`,
+    message: `This session runs ${cli}; "${picks.model!.trim()}" is a ${named} model. ${AGENT_STAYS_HINT}`,
+  })
+}
+
 /** Refuses a runner pick outside the contract vocabulary. */
 export function assertRunnerVocabulary(
   input: Pick<SessionsSendInput, `cli` | `model` | `effort` | `subagentModel`>
@@ -724,9 +785,15 @@ type RunnerSource = Pick<
  *  `from` (a child from its parent, a continuation from the ended row). A
  *  blank model/effort (`""`, an old client's "CLI default") is NULL: it is
  *  neither stored nor inherited. */
-function runnerFields(input: Partial<SessionsSendInput>, from?: RunnerSource | null, computerUse = false) {
+function runnerFields(
+  input: Partial<SessionsSendInput>,
+  start: { cli: string; from?: RunnerSource | null; fromCli?: string | null },
+  computerUse = false
+) {
+  // #FEED-342: a session of another agent passes on no login or pickers.
+  const from = start.from && start.fromCli === start.cli ? start.from : null
   return {
-    cli: input.cli ?? from?.cli ?? null,
+    cli: start.cli,
     account: input.account ?? from?.account ?? null,
     model: input.model?.trim() || from?.model || null,
     effort: input.effort?.trim() || from?.effort || null,
@@ -813,6 +880,13 @@ async function assertSessionAccount(target: Session, account: string, cli: strin
   const row = await loadDeviceRow(target.deviceId, await sessionDeviceOwner(target))
   if (!row?.agentAccounts || Object.keys(row.agentAccounts).length === 0) return
   const agent = cli ?? `claude`
+  const owner = accountAgent(row.agentAccounts, account)
+  if (owner && owner !== agent) {
+    throw new TRPCError({
+      code: `BAD_REQUEST`,
+      message: `This session runs ${agent}; account "${account}" is a ${owner} login. ${AGENT_STAYS_HINT}`,
+    })
+  }
   if (!flattenAccounts(row).some((option) => option.agent === agent && option.id === account)) {
     throw new TRPCError({
       code: `BAD_REQUEST`,
@@ -1014,7 +1088,11 @@ async function sendSessionAs(
   const starter = effectiveStarter(args.userId, caller)
   const uploaderIds = [...new Set([args.userId, starter])]
   const { input } = args
-  if (!input.sessionId && !input.agentId) assertRunnerVocabulary(input)
+  // #FEED-342: in the vocabulary of the agent the picks name (a start
+  // decides it in full, `startCli`).
+  if (!input.sessionId && !input.agentId) {
+    assertRunnerVocabulary({ ...input, cli: input.cli ?? modelAgent(input.model) ?? undefined })
+  }
   await assertCallerTreeTeam(input, caller, args.userId)
   if (args.meeting) await assertMeetingSend(args.userId, input, args.viaMcp === true)
 
@@ -1214,21 +1292,25 @@ function withMeetingExpiry(extras: SendExtras): SendExtras {
   }
 }
 
-/** EXP-849: the agent a session runs — its `cli`, else (NULL = the device's
- *  default agent) its host device's synced `launchDefaults.defaultAgent`.
- *  `null` = unknowable here; the device's own switch check decides. */
+/** EXP-849: the agent a session runs — its `cli`. #FEED-342: a NULL one
+ *  (a row from before every start stored its agent) is the agent of its
+ *  login on its device (the login it RUNS on: the device reports a moved
+ *  one back), else claude, as every client reads NULL. Never the device's
+ *  `launchDefaults.defaultAgent`: that is the last used agent and moves
+ *  under a session (a codex sign-in moved it under claude sessions). */
 export async function effectiveCli(
-  target: Pick<Session, `cli` | `deviceId` | `userId` | `teamId`>
-): Promise<string | null> {
+  target: Pick<Session, `cli` | `account` | `deviceId` | `userId` | `teamId`>
+): Promise<string> {
   if (target.cli) return target.cli
+  if (!target.account) return `claude`
   const [device] = await db
-    .select({ launchDefaults: devices.launchDefaults })
+    .select({ agentAccounts: devices.agentAccounts })
     .from(devices)
     .where(
       and(eq(devices.deviceId, target.deviceId), eq(devices.userId, await sessionDeviceOwner(target)))
     )
     .limit(1)
-  return device?.launchDefaults?.defaultAgent ?? null
+  return accountAgent(device?.agentAccounts, target.account) ?? `claude`
 }
 
 /** NEW-1: what a message's `deviceId` asks for. `none` = no device, or the
@@ -1383,20 +1465,26 @@ async function agentFreshSession(
     .where(and(eq(sessions.rootId, target.id), ne(sessions.id, target.id), isNull(sessions.subagentKey)))
   const reason = agentReuseRefusal(target, count, new Date(), await awaitsCaller(caller, target))
   if (!reason) return null
+  // #FEED-342: a send naming its own agent, login or model starts on those
+  // alone (a codex target's pickers never ride a claude pick).
+  const own = input.cli !== undefined || input.account !== undefined || !!input.model?.trim()
   const fresh: SessionsSendInput = {
     ...input,
     sessionId: undefined,
     teamId: target.teamId,
     deviceId: input.deviceId ?? target.deviceId ?? undefined,
     repositoryId: target.repositoryId ?? undefined,
-    cli: target.cli ?? undefined,
-    model: input.model ?? target.model ?? undefined,
-    effort: input.effort ?? target.effort ?? undefined,
-    account: input.account ?? target.account ?? undefined,
+    ...(own
+      ? {}
+      : {
+          cli: target.cli ?? undefined,
+          model: target.model ?? undefined,
+          effort: input.effort ?? target.effort ?? undefined,
+          account: target.account ?? undefined,
+        }),
   }
   // The send skipped the check (it named a session): the merged runner is
-  // a new start's, so it is checked like one.
-  assertRunnerVocabulary(fresh)
+  // a new start's, checked like one (`startRoot` → `startCli`).
   const outcome = await startRoot(userId, uploaderIds, fresh, caller, viaMcp)
   return {
     ...outcome,
@@ -1435,8 +1523,9 @@ async function messageSession(
   // EXP-1376: the runner picks apply to the session (never dropped), in the
   // vocabulary of the agent it runs.
   const cli = await effectiveCli(target)
+  assertAgentStays(cli, { model: input.model })
   assertRunnerVocabulary({
-    cli: cli ?? undefined,
+    cli,
     model: input.model,
     effort: input.effort,
   })
@@ -1498,6 +1587,7 @@ async function messageSession(
         extras,
         device: { deviceId: move.target.deviceId, ownerId: device.ownerId, sandbox: device.sandbox },
         adopt: true,
+        cli,
       })
       // EXP-1542: the source device hands the branch on (`session.moved`).
       await recordMoveInTx(tx, {
@@ -1521,13 +1611,13 @@ async function messageSession(
     // With a move `account` is the login to use on the TARGET.
     const switching =
       move.kind === `none` && input.account !== undefined && input.account !== target.account
+    if (switching) await assertSessionAccount(target, input.account!, cli)
     if (switching && cli === `codex`) {
       throw new TRPCError({
         code: `BAD_REQUEST`,
-        message: `Only claude can switch accounts during a session.`,
+        message: `Only claude can switch accounts during a session (this one runs codex).`,
       })
     }
-    if (switching) await assertSessionAccount(target, input.account!, cli)
     // EXP-1376: the pickers move WITH the login in one write (the host
     // resumes on both), a blocked session included.
     const wallChange = { switching, model: picks.model, hasMessage }
@@ -1655,6 +1745,7 @@ async function messageSession(
       extras,
       device: { deviceId, ownerId: device.ownerId, sandbox: device.sandbox },
       adopt: false,
+      cli,
     })
     // EXP-1542: continued on ANOTHER device: its old one hands on what it
     // parked when it ended.
@@ -1773,7 +1864,7 @@ async function messageApp(
   }
   return db.transaction(async (tx) => {
     const txid = await generateTxId(tx)
-    const { session, created } = await createEditorSessionInTx(tx, app, userId, deviceId, runnerFields(input))
+    const { session, created } = await createEditorSessionInTx(tx, app, userId, deviceId, runnerFields(input, { cli: startCli(input, null, null) }))
     const from = caller ? { sessionId: caller.id, asSession: viaMcp && caller.id !== session.id } : null
     const text = isSealedBody(input.text) ? input.text : briefedText(app, input.text)
     const messageId = await postSendMessage(tx, session, { ...input, text }, userId, uploaderIds, from)
@@ -1907,6 +1998,8 @@ async function continueSession(
     extras: SendExtras
     device: { deviceId: string; ownerId: string; sandbox?: HostSandbox }
     adopt: boolean
+    /** The ended row's agent (`effectiveCli`): its continuation's, stored. */
+    cli: string
   }
 ): Promise<Omit<SendOutcome, `txid`>> {
   const { ended, userId, input, caller } = args
@@ -1935,7 +2028,7 @@ async function continueSession(
     // stays).
     ...runnerFields(
       { ...input, cli: undefined },
-      ended,
+      { cli: args.cli, from: ended, fromCli: args.cli },
       // #EXP-1899: `messageSession` refused an MCP raise already.
       await gatedComputerUse(tx, input.computerUse ?? ended.computerUse, args.device.deviceId, args.device.ownerId, sandboxed)
     ),
@@ -2012,13 +2105,12 @@ async function startChild(
   // a login of THAT device (the named one, or the parent's by email).
   const crossDevice = deviceId !== parent.deviceId
   const space = await spaceStart(parent.rootId, deviceId)
+  // #FEED-342: the child's agent, decided now and stored.
+  const parentCli = await effectiveCli(parent)
+  const childOwnerId = (await resolveSessionDevice(userId, teamId, deviceId, db, space)).ownerId
+  const childCli = startCli(input, parentCli, (await loadDeviceRow(deviceId, childOwnerId))?.agentAccounts)
   const childAccount = crossDevice
-    ? await childAccountOnDevice(
-        parent,
-        input.cli ?? (await effectiveCli(parent)) ?? `claude`,
-        { deviceId, ownerId: (await resolveSessionDevice(userId, teamId, deviceId, db, space)).ownerId },
-        input.account
-      )
+    ? await childAccountOnDevice(parent, childCli, { deviceId, ownerId: childOwnerId }, input.account)
     : undefined
 
   return db.transaction(async (tx) => {
@@ -2066,7 +2158,11 @@ async function startChild(
       depth: parent.depth + 1,
       userId,
       deviceId,
-      ...runnerFields(input, parent, await gatedComputerUse(tx, computerUse, deviceId, device.ownerId, sandboxed)),
+      ...runnerFields(
+        input,
+        { cli: childCli, from: parent, fromCli: parentCli },
+        await gatedComputerUse(tx, computerUse, deviceId, device.ownerId, sandboxed)
+      ),
       ...(crossDevice ? { account: childAccount } : {}),
       // EXP-1341: the parent's `name`, else a suggestion's title; omitted =
       // the session names itself (session-title.json).
@@ -2230,6 +2326,16 @@ async function startRoot(
 
     const repositoryId = input.repositoryId ?? (await defaultRepository(tx, teamId, input))
 
+    // #FEED-342: the root's agent, decided now and stored: a claude login
+    // or model means claude, whatever the device last used.
+    // Read in the transaction: a pool connection beside it can deadlock
+    // concurrent starts.
+    const [logins] = await tx
+      .select({ agentAccounts: devices.agentAccounts })
+      .from(devices)
+      .where(and(eq(devices.deviceId, deviceId), eq(devices.userId, device.ownerId)))
+      .limit(1)
+    const cli = startCli(input, null, logins?.agentAccounts)
     const id = crypto.randomUUID()
     const root = await insertSession(tx, {
       id,
@@ -2242,7 +2348,7 @@ async function startRoot(
       startedByAgentId,
       viaSpace: deviceRestrictedUser() !== null,
       // NEW-1: the root WORKS: the composer's picks are its own.
-      ...runnerFields(input, null, await gatedComputerUse(tx, computerUse, deviceId, device.ownerId, sandboxed)),
+      ...runnerFields(input, { cli }, await gatedComputerUse(tx, computerUse, deviceId, device.ownerId, sandboxed)),
       mcpServerIds,
       skillIds,
       repositoryId,

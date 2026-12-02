@@ -367,6 +367,21 @@ object PlanCard {
         return SessionTree.planQuestions(wrapped).firstOrNull()
     }
 
+    private fun pictureMarkdown(label: String, attachmentId: String?): String =
+        if (attachmentId != null) "![$label](/api/attachments/$attachmentId)" else "![$label](upload:$label)"
+
+    /** #EXP-2322 (web `decisionPagesOf`): the pages as the card PAINTS them:
+     *  each page's picture labels appended to its text as markdown, a label
+     *  still uploading as `upload:<label>` (the pending marker), never dropped. */
+    fun paintedPages(card: JsonObject): kotlin.collections.List<Page> {
+        val pictures = cardPictures(card["pictures"])
+        return pages(card).map { page ->
+            if (page.pictures.isEmpty()) return@map page
+            val images = page.pictures.map { label -> pictureMarkdown(label, pictureFor(pictures, label)) }
+            page.copy(text = (listOfNotNull(page.text) + images).joinToString("\n\n"))
+        }
+    }
+
     /** The card as pages (web `planPages`): stored `pages`, else the legacy
      *  `plan` split at its `## ` headings then one page per question; a
      *  question card = one page with its text, pictures and the question. */
@@ -420,10 +435,11 @@ object PlanCard {
         return pages
     }
 
-    /** A markdown image whose source is still `upload:<label>` renders
-     *  NOTHING until the upload lands: such embeds are dropped. */
-    private val UPLOAD_IMAGE = Regex("""!\[[^\]]*\]\(\s*upload:[^)]*\)""")
+    /** A still-pending upload stays visible as a textual placeholder. */
+    private val UPLOAD_IMAGE = Regex("""!\[([^\]]*)\]\(\s*upload:[^)]*\)""")
 
     fun withoutPendingUploads(markdown: String): String =
-        if (!markdown.contains(UPLOAD_SCHEME)) markdown else UPLOAD_IMAGE.replace(markdown, "")
+        if (!markdown.contains(UPLOAD_SCHEME)) markdown else UPLOAD_IMAGE.replace(markdown) { match ->
+            "**${PlanPage.Copy.PICTURE_PENDING}: ${match.groupValues[1].ifBlank { "unnamed" }}**"
+        }
 }

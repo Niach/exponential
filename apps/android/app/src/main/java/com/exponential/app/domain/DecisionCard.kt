@@ -56,6 +56,7 @@ object DecisionCard {
         const val PAGE_DOT_CURRENT = 14
         const val PAGE_DOT_GAP = 4
         const val MAX_BODY_FRACTION = 0.5
+        const val MAX_TITLE_HEIGHT = 160
     }
 
     object TestIds {
@@ -211,6 +212,17 @@ object DecisionCard {
     /** The card's title: the first page's title, else the plan's first plain line. */
     fun planTitle(pages: List<Page>, plan: String): String =
         pages.firstOrNull()?.title?.trim()?.takeIf { it.isNotEmpty() } ?: AskDock.askDockTitle(plan)
+
+    /** THE headline (#EXP-2326): open = the whole title wrapped ([lines]
+     *  null), a question's prompt as markdown, in its own scroll region capped
+     *  at [maxHeight]; folded = one line, plain. */
+    data class Headline(val text: String, val lines: Int?, val markdown: Boolean, val maxHeight: Double?)
+
+    /** [title] = [planTitle] for a plan, the question's WHOLE prompt. */
+    fun decisionHeadline(kind: Kind, title: String, folded: Boolean): Headline {
+        if (folded) return Headline(AskDock.askDockTitle(title).ifEmpty { title.trim() }, 1, false, null)
+        return Headline(title.trim(), null, kind == Kind.Question, Layout.MAX_TITLE_HEIGHT.toDouble())
+    }
 
     /** The header caption: `Needs you · Plan` (`· <session>` for a child's ask). */
     fun caption(kind: Kind, sessionName: String? = null): String = buildString {

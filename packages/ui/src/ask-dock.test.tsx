@@ -115,6 +115,24 @@ describe(`ChatDock decision card (#EXP-2293)`, () => {
     expect(onDismiss).toHaveBeenCalledWith(`q1`)
   })
 
+  it(`#EXP-2326: the open card shows the WHOLE long question once, capped; folded = its first line`, () => {
+    const long = { ...QUESTION, question: `First line of a long question that goes on and on.\n\nThe second paragraph, only on the open card?` } as SessionChatRow
+    renderDock([long])
+    const card = screen.getByTestId(`decision-card`)
+    const headline = card.querySelector<HTMLElement>(`[data-slot="decision-card-headline"]`)!
+    expect(headline.textContent).toContain(`The second paragraph, only on the open card?`)
+    expect(headline.className).not.toContain(`truncate`)
+    expect(headline.style.maxHeight).toBe(`160px`)
+    expect(card.textContent!.split(`The second paragraph`).length).toBe(2)
+    fireEvent.click(within(card).getByTestId(`decision-card-fold`))
+    const folded = screen.getAllByTestId(`dock-card`).find((row) => row.dataset.id === `q1`)!
+    expect(folded.textContent).toContain(`First line of a long question`)
+    expect(folded.textContent).not.toContain(`The second paragraph`)
+    // The whole folded row unfolds it, its title included.
+    fireEvent.click(within(folded).getByText(/First line of a long question/))
+    expect(screen.getByTestId(`decision-card`).dataset.cardId).toBe(`q1`)
+  })
+
   it(`nothing waits and no composer: nothing renders`, () => {
     renderDock([])
     expect(screen.queryByTestId(`dock`)).toBeNull()

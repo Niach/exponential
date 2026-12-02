@@ -91,6 +91,7 @@ class DecisionCardTest {
         assertEquals(n("pageDotCurrent"), DecisionCard.Layout.PAGE_DOT_CURRENT.toDouble(), 0.0)
         assertEquals(n("pageDotGap"), DecisionCard.Layout.PAGE_DOT_GAP.toDouble(), 0.0)
         assertEquals(n("maxBodyFraction"), DecisionCard.Layout.MAX_BODY_FRACTION, 0.0)
+        assertEquals(n("maxTitleHeight"), DecisionCard.Layout.MAX_TITLE_HEIGHT.toDouble(), 0.0)
         val ids = fixture.getValue("testIds").jsonObject
         assertEquals(ids.str("card"), DecisionCard.TestIds.CARD)
         assertEquals(ids.str("step"), DecisionCard.TestIds.STEP)
@@ -272,5 +273,20 @@ class DecisionCardTest {
         val file = ComposerAttachments.Kind.File
         assertEquals(listOf("a", "c", "b"), DecisionCard.attachmentIds(listOf(img to "a", file to "b", img to "c")))
         assertEquals(null, DecisionCard.attachmentIds(emptyList()))
+    }
+
+    @Test
+    fun `headlineCases`() {
+        cases("headlineCases").forEach { case ->
+            val expected = case.getValue("expected").jsonObject
+            val headline = DecisionCard.decisionHeadline(kind(case), case.str("title")!!, case.getValue("folded").jsonPrimitive.content.toBoolean())
+            val want = DecisionCard.Headline(
+                text = expected.str("text")!!,
+                lines = expected.str("lines")?.toInt(),
+                markdown = expected.getValue("markdown").jsonPrimitive.content.toBoolean(),
+                maxHeight = expected.str("maxHeight")?.toDouble(),
+            )
+            assertEquals(case.str("name"), want, headline)
+        }
     }
 }

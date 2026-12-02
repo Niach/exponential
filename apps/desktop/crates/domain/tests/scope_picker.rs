@@ -89,6 +89,56 @@ fn follow_cases() {
     }
 }
 
+fn world_teams(f: &Value) -> Vec<ScopeTeam> {
+    serde_json::from_value(f["world"]["teams"].clone()).unwrap()
+}
+
+fn team_ids(input: &Value) -> Option<Vec<String>> {
+    serde_json::from_value(input["teamIds"].clone()).unwrap()
+}
+
+#[test]
+fn multi_toggle_cases() {
+    let f = fixture();
+    let teams = world_teams(&f);
+    for case in cases(&f["multiPick"], "toggleCases") {
+        let input = &case["input"];
+        let got = scope_multi_toggle(&teams, team_ids(input).as_deref(), input["toggle"].as_str().unwrap(), input["locked"].as_str());
+        assert_eq!(json!(got), case["expected"], "{}", case["name"]);
+    }
+}
+
+#[test]
+fn multi_shortcut_cases() {
+    let f = fixture();
+    let teams = world_teams(&f);
+    for case in cases(&f["multiPick"], "shortcutCases") {
+        let input = &case["input"];
+        let got = scope_multi_shortcuts(&teams, team_ids(input).as_deref(), input["current"].as_str());
+        assert_eq!(json!(got), case["expected"], "{}", case["name"]);
+    }
+}
+
+#[test]
+fn multi_key_cases() {
+    let f = fixture();
+    for case in cases(&f["multiPick"], "keyCases") {
+        let input = &case["input"];
+        let got = scope_multi_key(input["key"].as_str().unwrap(), input["query"].as_str().unwrap());
+        assert_eq!(json!(got), case["expected"], "{}", case["name"]);
+    }
+}
+
+#[test]
+fn multi_names_cases() {
+    let f = fixture();
+    let teams = world_teams(&f);
+    for case in cases(&f["multiPick"], "namesCases") {
+        let got = scope_multi_names(&teams, team_ids(&case["input"]).as_deref());
+        assert_eq!(json!(got), case["expected"], "{}", case["name"]);
+    }
+}
+
 #[test]
 fn constants() {
     let f = fixture();
@@ -96,5 +146,10 @@ fn constants() {
     assert_eq!(SCOPE_PICKER.shortcut.desktop, "secondary-shift-e");
     assert_eq!(SCOPE_PICKER.flash.duration_ms, f["flash"]["durationMs"].as_u64().unwrap());
     assert_eq!(SCOPE_PICKER.recent_max as u64, f["recentMax"].as_u64().unwrap());
+    assert_eq!(SCOPE_PICKER.multi_pick.copy.all, f["multiPick"]["copy"]["all"].as_str().unwrap());
+    assert_eq!(SCOPE_PICKER.multi_pick.copy.only, f["multiPick"]["copy"]["only"].as_str().unwrap());
+    assert_eq!(SCOPE_PICKER.multi_pick.copy.done, f["multiPick"]["copy"]["done"].as_str().unwrap());
+    assert_eq!(SCOPE_PICKER.multi_pick.test_ids.all, f["multiPick"]["testIds"]["all"].as_str().unwrap());
+    assert_eq!(SCOPE_PICKER.multi_pick.test_ids.only, f["multiPick"]["testIds"]["only"].as_str().unwrap());
     assert_eq!(SCOPE_PICKER.reason_hints["cue:repo"].as_deref(), f["reasonHints"]["cue:repo"].as_str());
 }

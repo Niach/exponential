@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -101,6 +103,18 @@ class DecisionCardUiTest {
         composeRule.onNodeWithTag(DecisionCard.TestIds.ANSWER).assertExists()
         composeRule.onAllNodesWithTag(DecisionCard.TestIds.COUNTER).assertCountEquals(0)
         shoot("decision-question")
+    }
+
+    @Test
+    fun theOpenHeadlineIsTheWholeQuestionOnce() {
+        // #EXP-2326: the whole prompt wraps in the header (its own capped
+        // scroll region), never repeated in the body; the options stay in view.
+        composeRule.setContent { ExponentialTheme { DecisionCardSpecimenScreen(DecisionCardSpecimenKind.Question) } }
+        composeRule.onNodeWithTag(DECISION_HEADLINE_TAG).assertExists()
+        composeRule.onAllNodesWithText("lazy-load the editor first?", substring = true).assertCountEquals(1)
+        composeRule.onAllNodesWithText("Galaxy A54 run is still going", substring = true).assertCountEquals(1)
+        composeRule.onAllNodesWithTag(DecisionCard.TestIds.OPTION).assertCountEquals(2)
+        composeRule.onAllNodesWithTag(DecisionCard.TestIds.OPTION)[0].assertIsDisplayed()
     }
 
     @Test
