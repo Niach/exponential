@@ -21,7 +21,7 @@ import type { ChatPlanDecision } from "./session-chat-view"
 // #EXP-1493 → #EXP-2293: THE plan page ×web (fixtures/plan-page.json +
 // decision-card.json; desktop crates/ui plan_page, iOS ExpUI PlanPage,
 // Android ui/plan/PlanPage): the plan's pages one step at a time, ending on
-// Review. Wide = the outline column beside the step (THE Stepper over it);
+// Review. Wide = the outline column beside the step (no Stepper, #EXP-2301);
 // narrow and phones = the collapsed Stepper, swipe between steps. Pictures
 // open THE lightbox over the step's pictures.
 
@@ -68,7 +68,7 @@ export function PlanPage({
   className?: string
 }) {
   // #EXP-2293 (plan-page.json, decision-card.json): THE paged body: the
-  // outline (wide) · the step (THE Stepper over it) · the footer.
+  // outline (wide) · the step · the footer; narrow = the collapsed Stepper.
   const decision = useDecision(row, busy, { onDecide })
   const { pages, steps, step, setStep } = decision
   const title = decisionTitle(row, pages)
@@ -194,7 +194,7 @@ export function PlanPage({
                 <span>{[waiting ? PLAN_PAGE_COPY.needsYou : null, counts || null].filter(Boolean).join(` · `)}</span>
               </div>
             </header>
-            <DecisionStepper steps={steps} step={step} compact={!wide} onStep={setStep} />
+            {!wide && <DecisionStepper steps={steps} step={step} />}
             <DecisionStepBody
               decision={decision}
               row={row}
