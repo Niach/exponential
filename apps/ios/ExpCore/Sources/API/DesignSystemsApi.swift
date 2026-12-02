@@ -68,12 +68,6 @@ private struct PublishResult: Decodable {
     let version: Number
 }
 private struct EditorSessionResult: Decodable { let sessionId: String? }
-private struct EditorSendInput: Encodable {
-    let designSystemId: String
-    let deviceId: String?
-    let text: String?
-    let attachmentIds: [String]?
-}
 
 private struct GetInput: Encodable {
     let id: String
@@ -215,22 +209,4 @@ public final class DesignSystemsApi: Sendable {
         return result.sessionId
     }
 
-    /// EDITOR CHAT's first message: `sessions.send {designSystemId, deviceId?,
-    /// text, attachmentIds?}` (tRPC only, like the app editor's `appId`
-    /// send): no editor session yet = a NEW ROOT, started in clear (a tree
-    /// started in clear is sealed only once a client keys it); an existing
-    /// one is messaged through its own session view, which seals.
-    @discardableResult
-    public func sendToEditor(
-        accountId: String, designSystemId: String, deviceId: String?, text: String?, attachmentIds: [String]? = nil
-    ) async throws -> SessionsSendResult {
-        try await trpc.mutation(
-            accountId: accountId, path: "sessions.send",
-            input: EditorSendInput(
-                designSystemId: designSystemId, deviceId: deviceId,
-                text: text.flatMap { $0.isEmpty ? nil : $0 },
-                attachmentIds: attachmentIds.flatMap { $0.isEmpty ? nil : $0 }
-            )
-        )
-    }
 }

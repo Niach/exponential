@@ -25,6 +25,7 @@ public enum DesignSystems {
         public static let deleteBody = "Its published versions go too. Sessions that use it continue without a design system."
         public static let deleteConfirm = "Delete"
         public static let reset = "Reset"
+        public static let colorInvalid = "Use a hex colour like #ea580c"
         public static let unlink = "Unlink"
         public static let linked = "Linked"
         public static let chatEmpty = "Describe the look you want or attach a screenshot"
@@ -373,6 +374,16 @@ public enum DesignSystems {
         case "$monoFamilies": monoFamilies
         default: []
         }
+    }
+
+    /// A typed colour (`hexCases`): `#rgb` / `#rrggbb`, any case, trimmed →
+    /// lowercase `#rrggbb`; anything else → nil (not applied).
+    public static func normalizeHex(_ input: String) -> String? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("#") else { return nil }
+        let hex = trimmed.dropFirst().lowercased()
+        guard hex.count == 3 || hex.count == 6, hex.allSatisfy({ $0.isHexDigit && $0.isASCII }) else { return nil }
+        return "#" + (hex.count == 3 ? hex.map { "\($0)\($0)" }.joined() : hex)
     }
 
     static func segments(_ path: String, _ mode: Mode) -> [String] {

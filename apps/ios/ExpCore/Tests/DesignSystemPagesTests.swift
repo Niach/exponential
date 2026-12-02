@@ -125,6 +125,13 @@ final class DesignSystemPagesTests: XCTestCase {
         }
     }
 
+    func testHexCases() throws {
+        for c in try cases("hexCases") {
+            let input = try XCTUnwrap(c["input"] as? String)
+            XCTAssertEqual(DesignSystems.normalizeHex(input), c["expected"] as? String, input)
+        }
+    }
+
     func testWarningCountCases() throws {
         for c in try cases("warningCountCases") {
             let n = try XCTUnwrap(c["n"] as? Int)
@@ -158,7 +165,7 @@ final class DesignSystemPagesTests: XCTestCase {
             "publish": DesignSystems.Copy.publish, "publishedToast": DesignSystems.Copy.publishedToast,
             "deleteTitle": DesignSystems.Copy.deleteTitle, "deleteBody": DesignSystems.Copy.deleteBody,
             "deleteConfirm": DesignSystems.Copy.deleteConfirm, "reset": DesignSystems.Copy.reset,
-            "unlink": DesignSystems.Copy.unlink, "linked": DesignSystems.Copy.linked,
+            "unlink": DesignSystems.Copy.unlink, "colorInvalid": DesignSystems.Copy.colorInvalid, "linked": DesignSystems.Copy.linked,
             "chatEmpty": DesignSystems.Copy.chatEmpty, "noDevice": DesignSystems.Copy.noDevice,
             "importPaste": DesignSystems.Copy.importPaste, "importName": DesignSystems.Copy.importName,
             "importApp": DesignSystems.Copy.importApp, "importSubmit": DesignSystems.Copy.importSubmit,
@@ -311,5 +318,22 @@ final class DesignSystemPagesTests: XCTestCase {
         let bare = try JSONDecoder().decode(DesignSystemEntity.self, from: Data(none.utf8))
         XCTAssertFalse(bare.hasDraft)
         XCTAssertEqual(bare.listInput.publishedVersion, 0)
+    }
+
+    /// The editor chat's first send: `designSystemId` (+ device, text,
+    /// files); the team only keys the new tree, never sent.
+    func testEditorSendEncodesDesignSystemId() throws {
+        let input = SessionsSendInput.designSystem(
+            designSystemId: "ds1", teamId: "t1", deviceId: "d1", text: "Make it orange", attachmentIds: ["a1"]
+        )
+        let data = try JSONEncoder().encode(input)
+        let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(object["designSystemId"] as? String, "ds1")
+        XCTAssertEqual(object["deviceId"] as? String, "d1")
+        XCTAssertEqual(object["text"] as? String, "Make it orange")
+        XCTAssertEqual(object["attachmentIds"] as? [String], ["a1"])
+        XCTAssertNil(object["teamId"])
+        XCTAssertEqual(input.text, "Make it orange")
+        XCTAssertEqual(input.with(text: "x").text, "x")
     }
 }
