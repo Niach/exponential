@@ -8720,7 +8720,10 @@ mod tests {
     /// handed or open one, and another session's card are not.
     #[test]
     fn an_answered_tool_card_is_delivered_as_the_next_turn() {
-        let fresh = serde_json::json!({"kind": "plan", "plan": "1. One", "decision": "approved", "fresh": true});
+        // #EXP-2324: an answer's pictures and files end its text (the
+        // engine localizes them like a message's), the fresh one's too.
+        let shot = serde_json::json!([{"id": "11111111-2222-3333-4444-555555555555", "name": "a.png", "image": true}]);
+        let fresh = serde_json::json!({"kind": "plan", "plan": "1. One", "decision": "approved", "fresh": true, "answerAttachments": shot});
         let rejected = serde_json::json!({"kind": "plan", "plan": "1.", "decision": "rejected", "feedback": "Smaller."});
         let question = serde_json::json!({"kind": "question", "question": "Which?", "options": ["a"], "answers": ["a"]});
         let mut engine_card = tool_card("e1", "l1", question.clone());
@@ -8764,7 +8767,12 @@ mod tests {
             delivered,
             vec![
                 ("p1".to_string(), "Plan approved. Go ahead.".to_string(), true, false),
-                ("p2".to_string(), "Plan approved. Implement the following plan:\n\n1. One".to_string(), true, true),
+                (
+                    "p2".to_string(),
+                    "Plan approved. Implement the following plan:\n\n1. One\n\n![image](/api/attachments/11111111-2222-3333-4444-555555555555)".to_string(),
+                    true,
+                    true
+                ),
                 ("p3".to_string(), "Plan not approved. Keep planning.\n\nFeedback: Smaller.".to_string(), false, false),
                 ("q1".to_string(), "Answer to \"Which?\": a".to_string(), false, false),
             ]

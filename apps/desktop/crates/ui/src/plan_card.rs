@@ -208,7 +208,27 @@ pub(crate) struct CardDraft {
     step: usize,
     /// #NEW-146: the surface view is watched ([`watch_surface`]).
     watched: bool,
+    /// #EXP-2324 (decision-card.json ATTACH): THE card's ONE strip, staged
+    /// from any of its text fields ([`crate::answer_attachments`]).
+    pub(crate) attachments: crate::composer_images::PendingImages,
     _subscriptions: Vec<Subscription>,
+}
+
+impl CardDraft {
+    /// #EXP-2324: the card's answer text fields by key: every free-text
+    /// row (question id / [`QUESTION_KEY`]), then THE notes
+    /// ([`crate::answer_attachments::NOTES_KEY`]).
+    pub(crate) fn fields(&self) -> Vec<(String, crate::answer_attachments::AnswerField)> {
+        use crate::answer_attachments::{AnswerField, NOTES_KEY};
+        let mut keys: Vec<&String> = self.custom.keys().collect();
+        keys.sort();
+        let mut fields: Vec<(String, AnswerField)> =
+            keys.into_iter().map(|key| (key.clone(), AnswerField::Input(self.custom[key].clone()))).collect();
+        if let Some(notes) = &self.feedback {
+            fields.push((NOTES_KEY.to_string(), AnswerField::Textarea(notes.clone())));
+        }
+        fields
+    }
 }
 
 #[derive(Default)]
@@ -220,7 +240,7 @@ pub(crate) fn draft<'a>(message_id: &str, cx: &'a App) -> Option<&'a CardDraft> 
     cx.try_global::<CardDrafts>()?.0.get(message_id)
 }
 
-fn draft_mut<'a>(message_id: &str, cx: &'a mut App) -> &'a mut CardDraft {
+pub(crate) fn draft_mut<'a>(message_id: &str, cx: &'a mut App) -> &'a mut CardDraft {
     cx.default_global::<CardDrafts>().0.entry(message_id.to_string()).or_default()
 }
 
@@ -846,23 +866,24 @@ fn closed_option(option: &QuestionOption, picked: bool, cx: &App) -> AnyElement 
 }
 
 /// The free-text row (`copy.custom`) under a question's options.
+/// #EXP-2324 (decision-card.json ATTACH): its trailing attach button opens
+/// the picker, a paste of files stages them, both at its caret.
 pub(crate) fn custom_field(message_id: &str, key: &str, window: &Window, cx: &App) -> Option<AnyElement> {
     let state = draft(message_id, cx)?.custom.get(key)?.clone();
-    Some(
-        div()
-            .id(SharedString::from(format!("{}-{message_id}-{key}", model::test_ids().custom)))
-            .mt_1()
-            .w_full()
-            .min_w_0()
-            .child(
-                crate::controls::glass_input(&state, window, cx)
-                    .small()
-                    // `Input::h` is multi-line only: the box's own min height.
-                    .min_h(px(model::card().row_min_height))
-                    .text_xs(),
-            )
-            .into_any_element(),
-    )
+    let field = div()
+        .id(SharedString::from(format!("{}-{message_id}-{key}", model::test_ids().custom)))
+        .mt_1()
+        .w_full()
+        .min_w_0()
+        .child(
+            crate::controls::glass_input(&state, window, cx)
+                .small()
+                // `Input::h` is multi-line only: the box's own min height.
+                .min_h(px(model::card().row_min_height))
+                .text_xs()
+                .suffix(crate::answer_attachments::attach_button(message_id, key, cx)),
+        );
+    Some(crate::answer_attachments::pastes_files(field, message_id, key).into_any_element())
 }
 
 /// A plan draft's answers: picks + free text per question, answered only.
@@ -931,7 +952,7 @@ pub(crate) fn send_plan(message_id: &str, decision: &str, fresh: bool, questions
         surface_data: surface_data(message_id, surface, cx),
         ..Default::default()
     };
-    crate::session_chat::answer_card(input, cx);
+    crate::answer_attachments::answer(input, cx);
 }
 
 // ---------------------------------------------------------------------------
@@ -1069,7 +1090,7 @@ fn answer_button(facts: &QuestionFacts, cx: &mut App) -> AnyElement {
                 surface_data: surface_data(&id, surface.as_ref(), cx),
                 ..Default::default()
             };
-            crate::session_chat::answer_card(input, cx);
+            crate::answer_attachments::answer(input, cx);
         })
         .into_any_element()
 }
