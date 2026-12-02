@@ -1414,7 +1414,8 @@
       "invocation": {
         "action": "touch",
         "args": {
-          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "issued0": "2026-12-01"
         },
         "origin": "gesture",
         "now": "2026-12-02T10:00:00.000Z",

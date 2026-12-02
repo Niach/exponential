@@ -66,7 +66,7 @@
     "if": { "properties": { "kind": { "const": "app" } } },
     "then": { "properties": { "body": { "$ref": "#/$defs/appBody" } } },
     "$defs": {
-      "ident": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$" },
+      "ident": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$", "$comment": "a leading `_` is the compiler's temporaries (express-grammar.json `lowering`)" },
       "kindName": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9_]{0,63}$" },
       "hash": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" },
       "type": { "type": "string", "minLength": 1, "maxLength": 200, "$comment": "the type grammar: express-grammar.json `typeGrammar`" },

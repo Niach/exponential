@@ -1,5 +1,5 @@
 {
-  "$comment": "VAPP-311 (epic VAPP-310, docs/spec/apps.md Part I A5.1, A5.2, A5.4): VALUES, NUMBERS AND THE CEL STDLIB OF ENGINE 1. NO FLOATS EXIST: `1` is an Int (i64, checked: overflow = `overflow`), `1.5` a Dec (mantissa i128 + scale 0..18, |mantissa| < 10^38). `Money` is `Dec` with a display hint (one type for the checker). `jsonForms` is how each type crosses the IR, records and port args/results (the JSON form); the canonical binary form for hashing is express-log.json `cve`. DECIMAL RULES (`decimalCases`, operands and results in the JSON form, the result's SCALE is part of the value: `\"2.50\"` != `\"2.5\"` as text, equal as numbers): `+`/`-` keep max(scale a, scale b); `*` adds scales and rounds HALF_UP to 18 past 18; `/` is the quotient rounded HALF_UP at scale 18 with trailing zeros then stripped down to max(scale a, scale b); `round(x, n)` (n in 0..18) is HALF_UP, ties away from zero, to EXACTLY scale n (pads); a result with |mantissa| >= 10^38 = `overflow` (implementations need 256-bit intermediates for `*` and `/`); a zero divisor = `divisionByZero`. Int op Int stays Int for + - * and % (truncated, sign of the dividend); Int / Int is the Dec rule above; any Dec operand widens the Int (scale 0). Comparison and `==` are numeric across Int and Dec. `text(dec)` writes exactly `scale` decimals, `-` for negatives, no exponent, never `-0`. THE STDLIB (`stdlib`): the format 6 subset (packages/exponential-ui/src/cel.ts) minus `now()`/`today()` (time is an INPUT: an action reads `now`, express-log.json `determinism`) with doubles replaced as above, plus the engine 1 additions marked `new`. Signatures use the type grammar; `T`, `K` are type variables; `N` = Int or Dec (result Dec if either is). Macros (`map`, `filter`, `all`, `exists`, `exists_one`, `fold`, `groupBy`, `sortBy`) bind their variable over a BOUNDED list (express-check.json `totalityCases`). `celCases` evaluate one expression in `env` (`{name: {type, value}}`, values in the JSON form): `expect` = `{type, value}` or `{error}`. Text functions count code points; `lower`/`upper` change ASCII letters only (Unicode case tables vary by version, so they are not deterministic across hosts). `formatDate` tokens: yyyy yy MM dd HH mm ss SSS, any other letter run is copied; no month or day names. `encode(text, charset)` returns a `File` blob (express-actions.json `blobCases`): charsets `utf-8`, `windows-1252`, `iso-8859-1`; a code point the charset lacks = `encode`.",
+  "$comment": "VAPP-311 (epic VAPP-310, docs/spec/apps.md Part I A5.1, A5.2, A5.4): VALUES, NUMBERS AND THE CEL STDLIB OF ENGINE 1. NO FLOATS EXIST: `1` is an Int (i64, checked: overflow = `overflow`), `1.5` a Dec (mantissa i128 + scale 0..18, |mantissa| < 10^38). `Money` is `Dec` with a display hint (one type for the checker). `jsonForms` is how each type crosses the IR, records and port args/results (the JSON form); the canonical binary form for hashing is express-log.json `cve`. DECIMAL RULES (`decimalCases`, operands and results in the JSON form, the result's SCALE is part of the value: `\"2.50\"` != `\"2.5\"` as text, equal as numbers): `+`/`-` keep max(scale a, scale b); `*` adds scales and rounds HALF_UP to 18 past 18; `/` is the quotient rounded HALF_UP at scale 18 with trailing zeros then stripped down to max(scale a, scale b); `round(x, n)` (n in 0..18) is HALF_UP, ties away from zero, to EXACTLY scale n (pads); a result with |mantissa| >= 10^38 = `overflow` (implementations need 256-bit intermediates for `*` and `/`); a zero divisor = `divisionByZero`. Int op Int stays Int for + - * and % (truncated, sign of the dividend); Int / Int is the Dec rule above; any Dec operand widens the Int (scale 0). Comparison and `==` are numeric across Int and Dec. `text(dec)` writes exactly `scale` decimals, `-` for negatives, no exponent, never `-0`. THE STDLIB (`stdlib`): the format 6 subset (packages/exponential-ui/src/cel.ts) minus `now()`/`today()` (time is an INPUT: an action reads `now`, express-log.json `determinism`) with doubles replaced as above, plus the engine 1 additions marked `new`. Signatures use the type grammar; `T`, `K` are type variables; `N` = Int or Dec (result Dec if either is). Macros (`map`, `filter`, `all`, `exists`, `exists_one`, `fold`, `groupBy`, `sortBy`) bind their variable over a BOUNDED list (express-check.json `totalityCases`). `celCases` evaluate one expression in `env` (record shapes they name are `shapes`) (`{name: {type, value}}`, values in the JSON form): `expect` = `{type, value}` or `{error}`. Text functions count code points; `lower`/`upper` change ASCII letters only (Unicode case tables vary by version, so they are not deterministic across hosts). `formatDate` tokens: yyyy yy MM dd HH mm ss SSS, any other letter run is copied; no month or day names. `encode(text, charset)` returns a `File` blob (express-actions.json `blobCases`): charsets `utf-8`, `windows-1252`, `iso-8859-1`; a code point the charset lacks = `encode`.",
   "engine": 1,
   "jsonForms": {
     "Int": {
@@ -75,6 +75,27 @@
     "intMin": "-9223372036854775808",
     "intMax": "9223372036854775807",
     "textBytesMax": 1048576
+  },
+  "shapes": {
+    "Line": {
+      "fields": {
+        "text": {
+          "type": "Text"
+        },
+        "qty": {
+          "type": "Dec"
+        },
+        "unit": {
+          "type": "Text"
+        },
+        "price": {
+          "type": "Money"
+        },
+        "vat": {
+          "type": "Dec"
+        }
+      }
+    }
   },
   "decimalCases": [
     {
@@ -340,7 +361,7 @@
       "name": "sortBy",
       "sig": "l.sortBy(x, key) -> List<T>",
       "new": true,
-      "note": "stable ascending; key Int, Dec, Text (bytewise), Date, DateTime, enum (declaration order)"
+      "note": "stable ascending; key Int, Dec, Text (bytewise), Date, DateTime, enum (by name, bytewise)"
     },
     {
       "name": "map",
