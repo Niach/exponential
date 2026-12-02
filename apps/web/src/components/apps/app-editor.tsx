@@ -49,6 +49,7 @@ import {
   type DevicePickerDevice,
 } from "@exp/ui"
 import type { SyncedAppVersion, User } from "@/db/schema"
+import { expressApp } from "@/lib/apps/express-run"
 import { AppPreview, type AppRunAs } from "@/components/apps/app-preview"
 import { AppSettingsTab } from "@/components/apps/app-settings-tab"
 import { AppDataTab } from "@/components/apps/app-data-tab"
@@ -308,8 +309,12 @@ export function AppEditor({
   const head = app.headVersion
   // eApps V1 (#VAPP-210): `package` = the published version's, `draftPackage`
   // = the head's while it is ahead; the preview shows `shownVersion`.
-  const publishedPackage = (app.row?.package as Record<string, unknown> | null) ?? null
-  const headPackage = (app.row?.draftPackage as Record<string, unknown> | null) ?? publishedPackage
+  // #VAPP-324: the web reads ONLY format 7: `express` = the published
+  // envelope, `expressDraft ?? express` = the head's; the screens are their
+  // `hostView` views (a picked older version: its stored envelope).
+  const publishedEnvelope = (app.row?.express as Record<string, unknown> | null | undefined) ?? null
+  const headEnvelope = (app.row?.expressDraft as Record<string, unknown> | null | undefined) ?? publishedEnvelope
+  const headPackage = useMemo(() => expressApp(headEnvelope)?.view ?? null, [headEnvelope])
   const editing = Boolean(root && root.status !== `ended`)
   const shown = shownVersion(app, editing, viewing)
   const defaultShown = shownVersion(app, editing, null)
@@ -610,7 +615,8 @@ export function AppEditor({
 
   // VAPP-179 (wide only): Desktop | Phone at the start; the template Select at
   // the end only when the SHOWN package has more than one template.
-  const shownPackage = shown === 0 ? null : shown === head ? headPackage : shown === app.publishedVersion ? publishedPackage : viewingPackage
+  const shownEnvelope = shown === 0 ? null : shown === head ? headEnvelope : shown === app.publishedVersion ? publishedEnvelope : viewingPackage
+  const shownPackage = useMemo(() => expressApp(shownEnvelope)?.view ?? null, [shownEnvelope])
   // VAPP-218: with screens the Select is hidden (the screens ARE the picker).
   const hasScreens = shownPackage ? packageScreens(shownPackage).length > 0 : false
   const templates = hasScreens ? [] : previewTemplates(shownPackage as { templates?: Record<string, unknown> } | null)
@@ -687,7 +693,7 @@ export function AppEditor({
         </div>
       )}
       {/* A grant is about the version it was made on (`grantVersion`): any other previews asking for everything. */}
-      <AppPreview pkg={shownPackage} glyph={getActionIcon({ icon: app.icon })} template={pickedTemplate} frame={isMobile ? `desktop` : frame} phone={isMobile} screen={screenRequest} onScreen={openScreen} appId={app.id} teamId={teamId} me={me} grantedTools={shown === grantVersion(app) ? (app.row?.grantedTools ?? []) : []} runAs={isMobile ? null : runAs} readOnly={((isMobile ? null : runAs)?.access ?? access) === `read`} migrateFrom={shown !== app.publishedVersion && app.publishedVersion > 0 ? ((app.row?.package as { version?: string } | null)?.version ?? null) : null} />
+      <AppPreview envelope={shownEnvelope} glyph={getActionIcon({ icon: app.icon })} template={pickedTemplate} frame={isMobile ? `desktop` : frame} phone={isMobile} screen={screenRequest} onScreen={openScreen} appId={app.id} teamId={teamId} me={me} grantedTools={shown === grantVersion(app) ? (app.row?.grantedTools ?? []) : []} runAs={isMobile ? null : runAs} readOnly={((isMobile ? null : runAs)?.access ?? access) === `read`} migrateFrom={shown !== app.publishedVersion && app.publishedVersion > 0 ? ((app.row?.express as { packageVersion?: string } | null | undefined)?.packageVersion ?? null) : null} />
     </div>
   )
 

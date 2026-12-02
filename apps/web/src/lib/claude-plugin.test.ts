@@ -19,7 +19,7 @@ function repoRoot(): string {
 const ROOT = repoRoot()
 const PLUGIN = join(ROOT, `integrations`, `claude`)
 const GENERATED = join(ROOT, `packages`, `exponential-ui`, `skills`)
-const SYNCED_SKILLS = [`exponential-genui`, `exponential-apps`, `exponential-motion`]
+const SYNCED_SKILLS = [`exponential-genui`, `exponential-apps`, `exponential-motion`, `exponential-express`]
 
 /** Every entry under `dir`, relative, sorted (symlinks reported, not followed). */
 function walk(dir: string): string[] {

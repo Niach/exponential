@@ -1,0 +1,95 @@
+---
+title: "Security model"
+description: "What App Express guarantees and how: a small trusted base, the checker on the IR, determinism, one transaction per action, effects through the outbox, IFC labels and the signed transition log."
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+App Express is built so that an app written by a model, a stranger or a hurried person can be installed without trusting its author. The guarantees come from the engine, not from review. The ten foundation decisions are all in engine 1:
+
+| # | Decision |
+|---|---|
+| 1 | **Determinism contract**: no ambient time, random, floats, locale or iteration order |
+| 2 | **Capabilities only**: ports declared statically, attenuable, never named dynamically; cross-app calls pinned by hash |
+| 3 | **Information-flow labels** on kinds, fields and port ops; `declassify` only on a gesture |
+| 4 | **Transition log** with BLAKE3 Merkle state roots |
+| 5 | **A pure `no_std` interpreter** (`eengine-core`) |
+| 6 | **Effects only through the outbox**, with idempotency keys; reads are recorded |
+| 7 | **Package kinds in one envelope**: `app`, `catalog`, `component` (reserved) |
+| 8 | **Catalogue extensions are macros only** |
+| 9 | **A sync class per record kind**: `local`, `mergeable`, `coordinated` |
+| 10 | **The checker runs on the IR**, never on source |
+
+## The trusted base
+
+The compiler is **not** trusted: it can be buggy or replaced by a model writing IR directly. What is trusted is small:
+
+- **`eengine-core`**: `#![no_std]` with `alloc`, no floats, no I/O, no threads, no clock and no `unsafe`; a dependency gate keeps it that way, and CI builds it for a bare-metal target. Kani proofs show the Decimal and Int arithmetic and the canonical encoder free of panics and overflow.
+- **The checker** in the core: names, types, totality, ports, labels and sync classes, on the IR, at every load.
+- **The host driver** (`eengine::express`): it decides every port call against the declaration and the grant.
+
+The same core runs natively on the desktop, through UniFFI on iOS and Android, and as wasm on the web, and every host replays every `express-*.json` case.
+
+## Totality
+
+Every action terminates within a known budget:
+
+- no recursion: functions, actions and `app` imports form DAGs;
+- every list has a static bound (a field's `@max`, a query's `limit`, a port result's `maxItems`), and `for` nests at most 4 deep;
+- the static worst-case cost of an action must stay under 10 000 000, and the run still counts fuel as a backstop.
+
+## One transaction per action
+
+1. Snapshot the records. Bind the params, `now`, `rand`, the origin and the device. A false `requires` refuses the run.
+2. Run the steps on a working copy. A failure (`require`, `overflow`, `divisionByZero`, `dangling`, `unique`, `fuel`, `portFailed`, `seqExhausted`, …) **rolls back**: the copy, the outbox entries and the blobs are dropped and every reservation aborts.
+3. Check transitions at each write; at the end, each touched record's invariants and unique fields, then `ensures`.
+4. **Commit**: the new records, the outbox, the blobs, the reservations and one log entry, together.
+
+A rollback consumes nothing. Number ranges (`seq`) live in the store and move with the transaction, so they stay gap-free: what GoBD asks of invoice numbers.
+
+## The outbox
+
+An `effect` op never runs inside the action. It appends `{key, port, op, args}` to the outbox, where `key` is derived from the pre-state root, the args and the position, so it is the same on every replay. After commit the host releases the entries, decides each call again, and retries temporary failures with backoff. The port sees the key and can drop a duplicate.
+
+## Determinism
+
+Same package, same records, same invocation (`args`, `now`, `rand`, origin, device) and same port results give the same outcome, records, outbox and log entry, on every host.
+
+- Time and randomness are **inputs**: there is no `now()`; ids come from `rand`.
+- `read` and `reserve` port results are logged inputs; replay needs no port.
+- Records iterate in id order, maps in key order; `distinct` and `groupBy` keep the first occurrence.
+- Numbers are exact decimals; text functions work on code points with ASCII-only case.
+
+## Labels
+
+Kinds and fields carry labels (`finance`, `pii`, `secret:<vault-id>`, `ml:untrusted`); every value of a package also carries its default label `pkg:<id>`. Port ops declare `source` (the labels their results get) and `clearance` (the labels their args may carry).
+
+```text
+record Contact @labels("pii") { name: Text, iban: Text @labels("secret:bank") }
+
+port crm: net(https.post, origins: ["https://crm.example.com"]) why "Sends a contact's name to the CRM"
+
+action shareName(c: Ref<Contact>) uses [crm] {
+  declassify name = c.name drop("pii")
+  crm.https.post("https://crm.example.com/contacts", body: fill("{{\"name\": \"{n}\"}}", {n: name}))
+}
+```
+
+`declassify` binds a copy without the named labels. The checker refuses it in any action that a trigger, an agent or another action can reach (`declassifyNeedsGesture`): only a person pressing a button can declassify, and every declassify is listed in the log entry. Engine 1 reports flows from labelled fields to a port's clearance as warnings (`labelFlow`); enforcement arrives with a later engine without a format change.
+
+## The transition log
+
+Every committed top-level action appends one entry:
+
+```jsonc
+{ "v": 1, "seq": 42, "prev": "<hash>", "author": "<device>", "package": "rechnungen@blake3:…",
+  "action": "issue", "origin": "gesture", "args": "<hash>", "inputs": [{ "port": "codec", "op": "validate", "hash": "…" }],
+  "now": "…", "rand": "…", "pre": "<root>", "post": "<root>", "effects": [ … ], "declassify": [],
+  "hash": "…", "sig": "<Ed25519 by the device key>" }
+```
+
+The state roots are BLAKE3 Merkle roots over every record, sorted by package, kind and id, each leaf the record's canonical encoding. A peer holding the package, the entries and the input values re-derives every `post` and `hash`; a mismatch is a signed contradiction. The core computes the entry; the host signs it with the device key.
+
+<Aside>
+The cases are in `packages/eengine/fixtures/express-log.json` (encoding, roots, entries, determinism), `express-actions.json` (runs, rollbacks, outbox keys, number ranges, cross-app calls) and `express-check.json` (type, totality, port, label and sync refusals).
+</Aside>

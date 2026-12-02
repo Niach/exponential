@@ -1,0 +1,27 @@
+# Ports: declared, granted, decided; the built-in and first-party kinds
+
+> Generated from docs/spec/apps.md Part I (A7) and packages/eengine/fixtures/ports.json (genUI 0.22.0) by packages/exponential-ui/scripts/generate-skills.ts — do not edit.
+
+## A7. Ports (`express-check.json` `portCases`)
+
+- **Kinds** come from the host profile (the port SDK, #VAPP-313): `{kind, ops: {op: {class, params, result, maxItems?, source?, clearance?}}, types, scope}`. Engine 1 builds in `seq` and `app` only; `files`, `net`, `mail`, `storage`, `webhook` are Exponential host ports; erechner registers `invoice`, `pdf`, `archive` itself.
+- **Declared ⊆ granted:** an action uses only ports in its `uses`, `uses` ⊆ the package's `ports`, and a port's ops ⊆ its declared `ops`. At install, consent grants each port (ops ⊆ declared, scope narrower or equal: attenuation only). A required port without a grant refuses the load (`portNotGranted`); an `optional` one disables the actions that use it. An unused declared port is a warning (`unusedPort`; the dataset gate rejects it).
+- **`app` ports** (`uses-app "rechnungen" (Invoice, Contact, issue, sendInvoice)`): `{kind: "app", target: {id, major, hash}, imports: {records, actions}}`. The caller may hold and pass `Ref`s of imported kinds; imported actions run inside the caller's transaction against their OWN package's state (its invariants checked at the end, a rollback drops every side), and the commit reports each import's state, roots, outbox and inputs (`express-actions.json` `crossAppCases`). Pinned by hash, so the wiring is acyclic; engine 1 wires one level (an import calling its own imports answers `crossAppUnavailable`).
+
+
+## Kinds every host knows
+
+Engine kinds (never registered by a host): `app`, `seq`, `ui`. Reserved kind names: `app`, `bind`, `consent`, `engine`, `records`, `seq`, `ui`.
+
+- **`files`** (Files): `list(path = "")` read → `List<Entry>`, `read(path)` read → `File`, `write(path, file)` effect; scope `scope`
+- **`net`** (Network): `https.get(url)` read → `Response`, `https.post(url, body = "", contentType = "application/json")` effect; scope `origins` (required), `auth`
+- **`webhook`** (Webhooks): no ops (triggers only); scope `path` (required), `hmac`
+- **`kv`** (Storage): `get(key)` read → `Text?`, `set(key, value)` reserve, `delete(key)` reserve
+- **`vault`** (Secrets): `read(name)` read → `Text?`; scope `keys` (required)
+
+## Host profiles
+
+- desktop: app, files, kv, net, seq, ui, vault, webhook
+- phone: app, files, kv, net, seq, ui, vault
+- web: app, kv, net, seq, ui
+- server: app, kv, net, seq, ui, vault, webhook

@@ -159,7 +159,11 @@ export function hostView(envelope: unknown): HostView {
   for (const key of VIEW_KEYS) if (body[key] !== undefined) view[key] = body[key]
   if (view.templates === undefined) view.templates = {}
   if (view.sources === undefined) view.sources = []
-  view.functions = []
+  // A screen's own record writes (format 6 `records_upsert` / `records_delete`
+  // / `records_batch` presses the converter leaves in templates) keep running
+  // through the host's records functions, i.e. the server's records service
+  // (schema, policy, quota); every other press is an engine action.
+  view.functions = [`records_*`]
   view.records = Object.fromEntries(Object.entries(kindsOf(body)).map(([kind, k]) => [kind, recordKind6(k)]))
   const actions = isObject(body.actions) ? Object.keys(body.actions).sort() : []
   // The marker the renderers' package check reads: PascalCase kinds are

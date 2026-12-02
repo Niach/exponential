@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url"
 import { hostView } from "@exp/eengine/express-host"
 import { expressEngine, type ExpressEngine, type ExpressWasm } from "@exp/eengine/express"
 import ports from "@exp/eengine/fixtures/ports.json" with { type: "json" }
+import checkFixture from "@exp/eengine/fixtures/express-check.json" with { type: "json" }
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), `..`, `..`, `..`, `..`, `..`, `..`)
 let engine: Promise<ExpressEngine> | null = null
@@ -30,8 +31,23 @@ export function serverEngine(): Promise<ExpressEngine> {
 type Json = Record<string, unknown>
 const isObject = (v: unknown): v is Json => !!v && typeof v === `object` && !Array.isArray(v)
 
-/** The port kinds a format 7 web host offers (the shape the checker reads). */
-export const WEB_PORT_KINDS = (ports as unknown as { builtins: { kind: string }[]; profiles: { web: string[] } }).builtins.filter((k) => ports.profiles.web.includes(k.kind))
+type PortDef = { kind: string; ops: ({ name: string; verb?: string; label?: string } & Json)[]; types?: Json; scope?: Json }
+
+/** A registered port (ports.json `builtins`) in the shape the core's checker
+ *  reads (`kind_json`: ops keyed by name, `scope` as declared). */
+function kindJson(def: PortDef): Json {
+  const ops = Object.fromEntries(def.ops.map(({ name, verb: _verb, label: _label, ...op }) => [name, op]))
+  return { ops, ...(def.types ? { types: def.types } : {}), scope: def.scope ?? {} }
+}
+
+/** The port kinds a format 7 web host offers (ports.json `profiles.web`),
+ *  plus the engine 1 built-ins (express-check.json `portKinds`). */
+export const WEB_PORT_KINDS: Json = {
+  ...Object.fromEntries(Object.entries(checkFixture.portKinds as Json).filter(([, k]) => isObject(k) && k.builtin === true)),
+  ...Object.fromEntries(
+    (ports as unknown as { builtins: PortDef[] }).builtins.filter((k) => (ports.profiles.web as string[]).includes(k.kind)).map((k) => [k.kind, kindJson(k)])
+  ),
+}
 
 /** What keeps a converted envelope from running: checker findings
  *  (`code at path`) and failing tests (`test "name": why`). Empty = it runs. */

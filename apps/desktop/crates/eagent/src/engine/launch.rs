@@ -38,9 +38,8 @@ pub const CANCEL_QUEUED_META_KEY: &str = "exponentialCancelQueued";
 
 /// EXP-1280: the `_meta` key on a `session/prompt` asking the agent to take
 /// it in a FRESH context (a plan approved "in a fresh context"): claude
-/// injects `/clear` first, between turns only; an adapter with no such reset
-/// (codex) takes the prompt in the running conversation (the prompt carries
-/// the whole plan either way).
+/// injects `/clear` first, codex starts a new thread (#EXP-2312), both
+/// between turns only (the prompt carries the whole plan either way).
 pub const FRESH_CONTEXT_META_KEY: &str = "exponentialFreshContext";
 
 /// What an aside may not touch: every writing tool, the shell, and

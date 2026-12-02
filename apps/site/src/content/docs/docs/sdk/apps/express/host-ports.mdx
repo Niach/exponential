@@ -1,0 +1,171 @@
+---
+title: "Native ports (the port SDK)"
+description: "How a host registers its own port kinds with the Engine's port SDK, runs App Express apps through eengine::express, and drives the outbox and triggers; plus the JSON surface for Swift, Kotlin and the web."
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+The engine knows only `seq`, `app` and `ui`. Everything else an app can reach is a **port kind a host registers**: the Exponential hosts register `files`, `net`, `webhook`, `kv` and `vault`, and an app vendor registers its own. erechner, for example, registers `invoice`, `pdf`, `archive`, `mail` and `storage` in its own host; none of them is part of the Engine. This page uses the Rust SDK in the `eengine` crate. Its tests are `apps/desktop/crates/eengine/tests/express.rs`.
+
+## 1. Describe the kind
+
+A `PortSpec` is what the checker and the consent sheet read: the kind, its label, its ops with their class, consent verb and signature, the shapes the signatures name, and the scope keys a declaration may set.
+
+```rust
+use eengine::ports::{OpClass, OpSpec, PortSpec};
+use serde_json::{json, Map};
+
+pub fn invoice_spec() -> PortSpec {
+    let mut types = Map::new();
+    types.insert("Finding".into(), json!({"fields": {"code": {"type": "Text"}, "message": {"type": "Text"}}}));
+    types.insert("Report".into(), json!({"fields": {
+        "errors": {"type": "List<Finding>", "max": 1000},
+        "warnings": {"type": "List<Finding>", "max": 1000}}}));
+    PortSpec {
+        kind: "invoice".into(),
+        label: "E-invoices".into(),
+        ops: vec![
+            OpSpec::new("encode", OpClass::Read, "write e-invoices").param("invoice", "Any").param("format", "Text").returns("File"),
+            OpSpec::new("validate", OpClass::Read, "check e-invoices").param("file", "File").returns("Report"),
+        ],
+        types,
+        scope: Map::new(),
+    }
+}
+```
+
+- **Kind names**: one or two lowercase words joined by `.` (`invoice`, `acme.crm`), at most 32 characters, not reserved (`app`, `bind`, `consent`, `engine`, `records`, `seq`, `ui`).
+- **Op names**: camelCase, at most one `.` (`smtp.send`).
+- **Params** are positional; the compiler names a positional argument by this order. A param may carry a `default`.
+- **List results** need a bound: `maxItems` on the op, and optionally `maxItemsArg` naming the argument that limits it (`limit`), so a `for` over the result stays total.
+- **Labels**: `source` (labels the result carries) and `clearance` (labels the args may carry), in `OpSpec::more`.
+- **Scope**: `{key: {type, required}}`; a declaration like `port inbox: mail(imap.fetch, account: "Rechnungseingang")` sets them.
+
+Choose the class carefully. `read` must not change anything outside. `reserve` prepares a change that the transaction commits or aborts. `effect` is everything else: it only runs from the outbox, after commit.
+
+## 2. Implement `Port`
+
+```rust
+use eengine::ports::{Port, PortContext, PortError, PortSpec};
+use serde_json::Value;
+
+pub struct Invoices;
+
+impl Port for Invoices {
+    fn spec(&self) -> PortSpec { invoice_spec() }
+
+    // Load: is a declaration's scope well-formed? (Refuses the install otherwise.)
+    fn check_scope(&self, _scope: &Value) -> Result<(), PortError> { Ok(()) }
+
+    // Every call: does it stay inside the effective scope? Attenuation is the port's job.
+    fn admits(&self, _scope: &Value, _op: &str, _args: &Value) -> Result<(), PortError> { Ok(()) }
+
+    // The consent sheet's description of a scope (empty = none).
+    fn describe(&self, _scope: &Value) -> String { String::new() }
+
+    fn call(&self, cx: &PortContext, op: &str, args: &Value) -> Result<Value, PortError> {
+        match op {
+            "encode" => encode(cx, args),   // read the bytes through cx.blobs, answer a File
+            "validate" => validate(cx, args),
+            _ => Err(PortError::invalid("unknown op")),
+        }
+    }
+
+    // reserve ops only: the transaction cx.txn committed or rolled back.
+    fn commit(&self, _app: &str, _txn: &str) {}
+    fn abort(&self, _app: &str, _txn: &str) {}
+}
+```
+
+`PortContext` carries the calling app's id, the binding name, the **effective scope** (declared, narrowed by the grant: never from the call), the transaction id for `reserve` ops, the idempotency key for `effect` ops and the app's blob store. A `File` is a handle `{hash, name, mime, size}` into that store; read its bytes with `cx.blobs`, and answer new files by putting bytes there.
+
+Answer errors with a code: `invalid` and `denied` and `failed` are final, `unavailable` and `transient` make the outbox retry with backoff. Effects must be idempotent per `cx.idempotency_key`: the same key is the same effect.
+
+## 3. Register and load
+
+```rust
+use std::sync::Arc;
+use eengine::express::ExpressApp;
+use eengine::ports::{consent_grants, consent_sheet, PortDecl, PortRegistry};
+
+let mut registry = PortRegistry::new();
+registry.register(Arc::new(Invoices))?;          // one port per kind per host
+
+// The host profile the compiler and installer use.
+let kinds = serde_json::Value::Object(registry.port_kinds());
+
+// At install: the consent sheet (genUI components) from the package's ports …
+let decls = PortDecl::of_body(&env["body"]);
+let (sheet, _data) = consent_sheet(&env["name"].as_str().unwrap_or_default(), &decls, &registry);
+// … and the person's answer ({binding: true|false}) becomes the grants.
+let grants = consent_grants(&decls, &answer);
+
+let app = ExpressApp::load(&id, &env["body"], &registry, &installed_apps, grants)?;
+```
+
+`ExpressApp::load` runs the host check (every kind registered, every op known, every scope accepted by its port, `app` targets installed with the pinned hash) and then the core's checker with this registry's kinds and the grants. `app.disabled` lists the actions an ungranted optional port switched off; `app.warnings` the checker's warnings.
+
+## 4. Run actions
+
+```rust
+use eengine::express::{RunContext, RunResult};
+use eengine_core::run::{Invocation, Origin};
+
+let cx = RunContext { registry: &registry, blobs: Some(&blobs), outbox: Some(&outbox), triggers: Some(&triggers), ui: Some(&screen) };
+let inv = Invocation { action: "issue".into(), args, origin: Origin::Gesture, now: now_ms, rand, device: device_id, fuel: None };
+
+match app.run(&cx, &state, &imports, &inv) {
+    RunResult::Committed { state: next, outbox, fires, ui, .. } => { /* persist `next` */ }
+    other => { /* refused or rolled back: show its message, keep `state` */ }
+}
+```
+
+The driver answers the core's `read` and `reserve` calls through the registry, deciding each one first. On commit it commits the reservations, stores the blobs, releases the outbox entries under the core's keys, fires `record` triggers and applies `ui` effects to your `UiHost`. On rollback it aborts every reservation and releases nothing. `rand` must be fresh randomness per invocation and `now` the wall clock: both are logged, so persist what you need to replay.
+
+## 5. The outbox and triggers
+
+```rust
+// Effects: run what is due; each entry is decided again before its port sees it.
+outbox.run_due(now_ms, &|e| app.resolve(&registry, e), Some(&blobs));
+
+// Triggers armed at install from the actions' `on` clauses.
+app.arm(&mut triggers.lock().unwrap(), now_ms)?;
+for fire in triggers.lock().unwrap().tick(now_ms) {          // schedules
+    if let Some(inv) = app.invocation_for(&fire, rand(), &device_id) { /* app.run(…) */ }
+}
+// .event(app, "screen.open", &payload, now) and .webhook(app, binding, &payload, now) fire the others.
+```
+
+A revoked grant stops a queued effect: `resolve` answers `denied`. The `EffectOutbox` keeps entries in an `EffectStore` you provide (`MemoryEffectStore` for tests).
+
+## Compile against your kinds
+
+The compiler needs your kinds to name positional arguments:
+
+```rust
+use a2ui_express::app::{compile_app, AppOptions};
+
+let kinds = serde_json::Value::Object(registry.port_kinds());
+let ir = compile_app(source, &AppOptions { port_kinds: Some(&kinds), resolved: None, screens: Some(&screens) })?;
+```
+
+`a2ui_express::app::grammar::lark` exports a Lark grammar with your kinds, ops, records and fields, for constrained generation (llguidance) by a local model.
+
+## Swift, Kotlin and the web
+
+Phones and the browser run the same core through a pure JSON surface: `express_load`, `express_check`, `express_run`, `express_eval` and the hash helpers in `eengine-ffi` (UniFFI, Swift and Kotlin), and `expressEngine(wasm)` in `@exp/eengine/express` on the web. The host answers `read` and `reserve` ops through one callback:
+
+```ts
+import { expressEngine } from "@exp/eengine/express"
+
+const engine = expressEngine(wasm)
+const out = engine.run(
+  { package: `rechnungen`, body, portKinds, state, invocation: { action: `issue`, args, origin: `gesture`, now, rand, device } },
+  (pkg, port, op, args) => ({ result: myPorts.call(pkg, port, op, args) }),   // or { error: "transient: …" }
+)
+// out.outcome: "committed" (state, roots, outbox, inputs, blobs) | "refused" | "rolledBack"
+```
+
+<Aside>
+The JSON surface is pure: it decides nothing about grants and keeps no store. A host on it does the driver's duties itself: decide each call against the declarations and grants, commit or abort reservations with the outcome, and release the outbox only after a commit.
+</Aside>

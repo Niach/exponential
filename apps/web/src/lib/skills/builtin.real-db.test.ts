@@ -64,6 +64,7 @@ describe.skipIf(!ready.ok)(`built-in skills (real db)`, () => {
     await reconcileBuiltinSkills([taken])
     expect((await rowsOf(taken)).map((r) => [r.name, r.builtin])).toEqual([
       [`exponential-apps`, true],
+      [`exponential-express`, true],
       [`exponential-genui`, false],
       [`exponential-motion`, true],
       [`exponential-workflow`, true],
@@ -85,11 +86,12 @@ describe.skipIf(!ready.ok)(`built-in skills (real db)`, () => {
     const rows = await rowsOf(teamId)
     expect(rows.map((r) => [r.name, r.builtin])).toEqual([
       [`exponential-apps`, true],
+      [`exponential-express`, true],
       [`exponential-genui`, false],
       [`exponential-motion`, true],
       [`exponential-workflow`, true],
     ])
     expect(rows[0]!.body).toBe(BUILTINS.find((b) => b.name === `exponential-apps`)!.body)
-    expect(rows[1]!.body).toBe(`# ours`)
+    expect(rows.find((r) => r.name === `exponential-genui`)!.body).toBe(`# ours`)
   })
 })

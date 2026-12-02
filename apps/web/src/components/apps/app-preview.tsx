@@ -15,6 +15,7 @@ import { FACE_BODY_TOUCH_CLASS, primeTabEnter, useFaceSwipe } from "@/hooks/use-
 /** VAPP-198: who the preview runs as. */
 export type AppRunAs = NonNullable<AppHostOptions[`runAs`]>
 import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
+import { expressApp, type ExpressApp } from "@/lib/apps/express-run"
 
 // VAPP-110: the editor's PREVIEW: the package's first template rendered
 // through the app host (the same public host API a third party uses:
@@ -42,7 +43,7 @@ function ScreenIcon({ name, className }: { name: string | null; className: strin
 
 type Navigate = NonNullable<AppHostOptions[`navigateScreen`]>
 
-function PackageSurface({ pkg, templateId, screen, onNavigate, mode, appId, teamId, me, grantedTools, runAs, readOnly, migrateFrom }: { pkg: AppPackage; templateId: string | null; screen: ResolvedScreen | null; onNavigate: Navigate | null; mode: `light` | `dark`; appId: string | null; teamId: string | null; me: string | null; grantedTools: readonly string[]; runAs: AppRunAs | null; readOnly: boolean; migrateFrom: string | null }) {
+function PackageSurface({ pkg, express, templateId, screen, onNavigate, mode, appId, teamId, me, grantedTools, runAs, readOnly, migrateFrom }: { pkg: AppPackage; express: ExpressApp | null; templateId: string | null; screen: ResolvedScreen | null; onNavigate: Navigate | null; mode: `light` | `dark`; appId: string | null; teamId: string | null; me: string | null; grantedTools: readonly string[]; runAs: AppRunAs | null; readOnly: boolean; migrateFrom: string | null }) {
   const router = useRouter()
   const consent = useMemo(createConsentGate, [])
   // VAPP-120: the grants follow the synced row without remounting the host.
@@ -66,8 +67,9 @@ function PackageSurface({ pkg, templateId, screen, onNavigate, mode, appId, team
         runAs,
         access: readOnly ? `read` : `write`,
         migrateFrom,
+        express,
       }),
-    [consent, router, pkg, appId, teamId, me, runAs, readOnly, hasShell, migrateFrom]
+    [consent, router, pkg, express, appId, teamId, me, runAs, readOnly, hasShell, migrateFrom]
   )
   // VAPP-221: a FileUpload's bytes go to the app host (apps.json `appFiles`).
   // #EXP-1674: `textLinks` reads the issues at paint time and nothing else
@@ -135,7 +137,12 @@ function previewFrame(variant: `frame` | `run`, frame: `desktop` | `phone`, clas
 }
 
 type AppPreviewProps = {
-  pkg: Record<string, unknown> | null
+  /** A screens package as is (tests, the host's own surfaces). */
+  pkg?: Record<string, unknown> | null
+  /** #VAPP-324: the app's format 7 envelope: the screens = `hostView`'s
+   *  view, its actions run the engine; one `hostView` refuses = the
+   *  frame's `copy.needsUpdate`. Set, it wins over `pkg`. */
+  envelope?: Record<string, unknown> | null
   /** VAPP-179: the picked template (null or missing = the first by id). */
   template?: string | null
   /** VAPP-179: the frame's width: the pane's (desktop) or `phoneWidth` centred. */
@@ -171,8 +178,8 @@ type AppPreviewProps = {
 }
 
 export function AppPreview(props: AppPreviewProps) {
-  const { pkg, template = null, screen = null, frame = `desktop`, variant = `frame`, phone = false, className, glyph = NavAppsIcon } = props
-  const resetKey = useMemo(() => JSON.stringify([pkg, template, screen]), [pkg, template, screen])
+  const { pkg = null, envelope, template = null, screen = null, frame = `desktop`, variant = `frame`, phone = false, className, glyph = NavAppsIcon } = props
+  const resetKey = useMemo(() => JSON.stringify([envelope ?? pkg, template, screen]), [envelope, pkg, template, screen])
   const { frameClass, frameStyle, testId, outer } = previewFrame(variant, frame, className, phone)
   return (
     <AppSurfaceBoundary
@@ -188,8 +195,17 @@ export function AppPreview(props: AppPreviewProps) {
   )
 }
 
-function AppPreviewBody({
-  pkg,
+function AppPreviewBody(props: AppPreviewProps) {
+  // #VAPP-324: a format 7 envelope paints its projected view (refused = the boundary's needsUpdate).
+  const { envelope } = props
+  const express = useMemo(() => (envelope ? expressApp(envelope) : null), [envelope])
+  if (envelope && !express) throw new Error(`the format 7 envelope ${String(envelope.id)} is refused`)
+  return <PreviewFrame {...props} pkg={express ? express.view : envelope === undefined ? (props.pkg ?? null) : null} express={express} />
+}
+
+function PreviewFrame({
+  pkg = null,
+  express,
   template = null,
   frame = `desktop`,
   mode = `dark`,
@@ -205,7 +221,7 @@ function AppPreviewBody({
   screen = null,
   onScreen,
   variant = `frame`,
-}: AppPreviewProps) {
+}: AppPreviewProps & { express: ExpressApp | null }) {
   // VAPP-218: with screens the shown one picks the template (the Select is hidden).
   // #EXP-1674: the shell paints the navigation's; `nav: false` opens by link.
   const screens = useMemo(() => (pkg ? navScreens(pkg) : []), [pkg])
@@ -227,7 +243,7 @@ function AppPreviewBody({
     [shell]
   )
   const content = pkg ? (
-    <PackageSurface key={`${runAs?.id ?? ``}:${key}`} pkg={pkg as unknown as AppPackage} templateId={templateId} screen={resolved} onNavigate={onNavigate} mode={mode} appId={appId} teamId={teamId} me={me} grantedTools={grantedTools} runAs={runAs} readOnly={readOnly} migrateFrom={migrateFrom} />
+    <PackageSurface key={`${runAs?.id ?? ``}:${key}`} pkg={pkg as unknown as AppPackage} express={express} templateId={templateId} screen={resolved} onNavigate={onNavigate} mode={mode} appId={appId} teamId={teamId} me={me} grantedTools={grantedTools} runAs={runAs} readOnly={readOnly} migrateFrom={migrateFrom} />
   ) : (
     <div className="flex h-full min-h-48 items-center justify-center">
       <EmptyState icon={NavAppsIcon} title={APPS_COPY.previewEmpty} size="page" />
