@@ -3159,10 +3159,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "eengine-express"
+version = "0.1.0"
+dependencies = [
+ "eengine-core",
+ "serde_json",
+]
+
+[[package]]
+name = "eengine-express-wasm"
+version = "0.1.0"
+dependencies = [
+ "eengine-express",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "eengine-ffi"
 version = "0.1.1"
 dependencies = [
  "eengine",
+ "eengine-express",
  "emcp",
  "eui-core",
  "serde",

@@ -39,6 +39,9 @@ use eengine::providers as core;
 
 uniffi::setup_scaffolding!();
 
+// #VAPP-317: App Express (format 7) for Swift and Kotlin.
+pub mod express;
+
 // --- errors ------------------------------------------------------------
 
 #[derive(Debug, uniffi::Error)]

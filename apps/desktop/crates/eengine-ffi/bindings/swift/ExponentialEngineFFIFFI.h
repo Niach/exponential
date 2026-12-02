@@ -418,6 +418,13 @@ typedef void (*UniffiCallbackInterfaceWindowHostMethod0)(uint64_t, RustBuffer, R
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_EXPRESS_PORTS_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_EXPRESS_PORTS_METHOD0
+typedef void (*UniffiCallbackInterfaceExpressPortsMethod0)(uint64_t, RustBuffer, RustBuffer, RustBuffer, RustBuffer* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_BLOB_STORE
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_BLOB_STORE
 typedef struct UniffiVTableCallbackInterfaceBlobStore {
@@ -529,6 +536,15 @@ typedef struct UniffiVTableCallbackInterfaceWindowHost {
     UniffiCallbackInterfaceClone _Nonnull uniffiClone;
     UniffiCallbackInterfaceWindowHostMethod0 _Nonnull present;
 } UniffiVTableCallbackInterfaceWindowHost;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_EXPRESS_PORTS
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_EXPRESS_PORTS
+typedef struct UniffiVTableCallbackInterfaceExpressPorts {
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+    UniffiCallbackInterfaceClone _Nonnull uniffiClone;
+    UniffiCallbackInterfaceExpressPortsMethod0 _Nonnull call;
+} UniffiVTableCallbackInterfaceExpressPorts;
 
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_CLONE_APPINSTANCE
@@ -996,6 +1012,26 @@ void uniffi_eengine_ffi_fn_init_callback_vtable_windowhost(const UniffiVTableCal
 void uniffi_eengine_ffi_fn_method_windowhost_present(uint64_t ptr, RustBuffer app, RustBuffer screen, RustBuffer params_json, RustBuffer how, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_CLONE_EXPRESSPORTS
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_CLONE_EXPRESSPORTS
+uint64_t uniffi_eengine_ffi_fn_clone_expressports(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FREE_EXPRESSPORTS
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FREE_EXPRESSPORTS
+void uniffi_eengine_ffi_fn_free_expressports(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_INIT_CALLBACK_VTABLE_EXPRESSPORTS
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_INIT_CALLBACK_VTABLE_EXPRESSPORTS
+void uniffi_eengine_ffi_fn_init_callback_vtable_expressports(const UniffiVTableCallbackInterfaceExpressPorts* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_EXPRESSPORTS_CALL
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_EXPRESSPORTS_CALL
+RustBuffer uniffi_eengine_ffi_fn_method_expressports_call(uint64_t ptr, RustBuffer port, RustBuffer op, RustBuffer args_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_ENGINE_FEATURES
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_ENGINE_FEATURES
 RustBuffer uniffi_eengine_ffi_fn_func_engine_features(RustCallStatus *_Nonnull out_status
@@ -1031,6 +1067,63 @@ RustBuffer uniffi_eengine_ffi_fn_func_runner_toast(RustBuffer message, RustCallS
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_VALIDATE_HOST_CONFIG
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_VALIDATE_HOST_CONFIG
 RustBuffer uniffi_eengine_ffi_fn_func_validate_host_config(RustBuffer config_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_CHECK
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_CHECK
+RustBuffer uniffi_eengine_ffi_fn_func_express_check(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_CVE_HEX
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_CVE_HEX
+RustBuffer uniffi_eengine_ffi_fn_func_express_cve_hex(RustBuffer tagged_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_DECIMAL
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_DECIMAL
+RustBuffer uniffi_eengine_ffi_fn_func_express_decimal(RustBuffer a, RustBuffer op, RustBuffer b, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_EMPTY_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_EMPTY_ROOT
+RustBuffer uniffi_eengine_ffi_fn_func_express_empty_root(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_ENGINE
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_ENGINE
+uint64_t uniffi_eengine_ffi_fn_func_express_engine(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_ENTRY_HASH
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_ENTRY_HASH
+RustBuffer uniffi_eengine_ffi_fn_func_express_entry_hash(RustBuffer entry_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_EVAL
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_EVAL
+RustBuffer uniffi_eengine_ffi_fn_func_express_eval(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_LOAD
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_LOAD
+RustBuffer uniffi_eengine_ffi_fn_func_express_load(RustBuffer package_json, RustBuffer host_port_kinds_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_PARSE_IR
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_PARSE_IR
+RustBuffer uniffi_eengine_ffi_fn_func_express_parse_ir(RustBuffer body_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_ROOT
+RustBuffer uniffi_eengine_ffi_fn_func_express_root(RustBuffer records_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_RUN
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_RUN
+RustBuffer uniffi_eengine_ffi_fn_func_express_run(RustBuffer request_json, uint64_t ports, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_EENGINE_FFI_RUSTBUFFER_ALLOC
@@ -1335,6 +1428,72 @@ uint16_t uniffi_eengine_ffi_checksum_func_validate_host_config(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_CHECK
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_CHECK
+uint16_t uniffi_eengine_ffi_checksum_func_express_check(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_CVE_HEX
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_CVE_HEX
+uint16_t uniffi_eengine_ffi_checksum_func_express_cve_hex(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_DECIMAL
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_DECIMAL
+uint16_t uniffi_eengine_ffi_checksum_func_express_decimal(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_EMPTY_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_EMPTY_ROOT
+uint16_t uniffi_eengine_ffi_checksum_func_express_empty_root(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_ENGINE
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_ENGINE
+uint16_t uniffi_eengine_ffi_checksum_func_express_engine(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_ENTRY_HASH
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_ENTRY_HASH
+uint16_t uniffi_eengine_ffi_checksum_func_express_entry_hash(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_EVAL
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_EVAL
+uint16_t uniffi_eengine_ffi_checksum_func_express_eval(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_LOAD
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_LOAD
+uint16_t uniffi_eengine_ffi_checksum_func_express_load(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_PARSE_IR
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_PARSE_IR
+uint16_t uniffi_eengine_ffi_checksum_func_express_parse_ir(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_ROOT
+uint16_t uniffi_eengine_ffi_checksum_func_express_root(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_RUN
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_RUN
+uint16_t uniffi_eengine_ffi_checksum_func_express_run(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_APPINSTANCE_ANSWER_CONSENT
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_APPINSTANCE_ANSWER_CONSENT
 uint16_t uniffi_eengine_ffi_checksum_method_appinstance_answer_consent(void
@@ -1632,6 +1791,12 @@ uint16_t uniffi_eengine_ffi_checksum_method_vault_delete(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_WINDOWHOST_PRESENT
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_WINDOWHOST_PRESENT
 uint16_t uniffi_eengine_ffi_checksum_method_windowhost_present(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_EXPRESSPORTS_CALL
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_EXPRESSPORTS_CALL
+uint16_t uniffi_eengine_ffi_checksum_method_expressports_call(void
     
 );
 #endif

@@ -66,6 +66,17 @@ locked: it must not call back into the same `AppInstance` synchronously.
 Errors: `EngineError` = `invalid {reason}` | `load {kind, issuesJson}` |
 `failure {code, reason}`.
 
+## App Express (format 7)
+
+`express*` are free functions over App Express's pure engine, `eengine-core` (#VAPP-317). They go through the JSON surface of [`eengine-express`](../eengine-express), the same surface the web's wasm wraps. JSON text goes in and out in the shapes of `packages/eengine/fixtures/express-*.json`. The calls hold no store, no clock and no I/O: the host owns the records, commits a `committed` outcome's state and releases its outbox.
+
+- `expressLoad(packageJson, hostPortKindsJson)`, `expressParseIr(bodyJson)` and `expressCheck(requestJson)` load and check a package.
+- `expressRun(requestJson, ports)` runs one action as a transaction. `ports: ExpressPorts` answers its `read` and `reserve` ops with `PortAnswer.result(json)` or `.error(message)`, on the caller's thread.
+- `expressEval`, `expressDecimal`, `expressCveHex`, `expressRoot`, `expressEmptyRoot`, `expressEntryHash` and `expressEngine()` cover CEL, Decimal, the canonical encoding, the state root and the log entry hash.
+- A request the engine cannot read throws `EngineError.Invalid`.
+
+`tests/kotlin/ExpressTest.kt` and `tests/swift-express/main.swift` replay every case (`run-binding-tests.sh`).
+
 ## Capabilities (Swift)
 
 `swift/` (#VAPP-265) = the native half of capabilities v1

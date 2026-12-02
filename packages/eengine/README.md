@@ -23,7 +23,7 @@ Inside this monorepo the workspace package is `@exp/eengine` (private, the same 
 | `express-actions.json` | actions as one transaction: requires, steps, invariants, rollback, outbox keys, ids, number ranges, blobs, fuel |
 | `express-log.json` | the determinism contract, the canonical value encoding, the BLAKE3 state root, the transition-log entry |
 
-The `express-*.json` cases are replayed by the pure Rust core `eengine-core` (#VAPP-312) and, through it, by FFI and wasm; `src/express.test.ts` keeps them well formed.
+The `express-*.json` cases are replayed by the pure Rust core `eengine-core` (#VAPP-312) and, through it, by FFI and wasm; `src/express.test.ts` keeps them well formed. The web runs App Express through wasm, not a TS twin (#VAPP-317): `@exp/eengine/express` types the `eengine-express-wasm` module (`scripts/build-eengine-express-wasm.sh` → `wasm/`), and `bun run test:wasm` replays every case through it (`src/express-replay.ts`) under the 500 KB gzip budget.
 
 ## Web capabilities
 

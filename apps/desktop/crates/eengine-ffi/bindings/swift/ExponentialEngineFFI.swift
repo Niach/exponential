@@ -2351,6 +2351,219 @@ public func FfiConverterTypeEngineClock_lower(_ value: EngineClock) -> UInt64 {
 
 
 /**
+ * The host's ports for one run: answers a `read` or `reserve` op
+ * (`argsJson` = the op's arguments). Runs on the caller's thread.
+ */
+public protocol ExpressPorts: AnyObject, Sendable {
+    
+    func call(port: String, op: String, argsJson: String)  -> PortAnswer
+    
+}
+/**
+ * The host's ports for one run: answers a `read` or `reserve` op
+ * (`argsJson` = the op's arguments). Runs on the caller's thread.
+ */
+open class ExpressPortsImpl: ExpressPorts, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_eengine_ffi_fn_clone_expressports(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_eengine_ffi_fn_free_expressports(handle, $0) }
+    }
+
+    
+
+    
+open func call(port: String, op: String, argsJson: String) -> PortAnswer  {
+    return try!  FfiConverterTypePortAnswer_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_method_expressports_call(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(port),
+        FfiConverterString.lower(op),
+        FfiConverterString.lower(argsJson),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceExpressPorts {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceExpressPorts = UniffiVTableCallbackInterfaceExpressPorts(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterTypeExpressPorts.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface ExpressPorts: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterTypeExpressPorts.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface ExpressPorts: handle missing in uniffiClone")
+            }
+        },
+        call: { (
+            uniffiHandle: UInt64,
+            port: RustBuffer,
+            op: RustBuffer,
+            argsJson: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> PortAnswer in
+                guard let uniffiObj = try? FfiConverterTypeExpressPorts.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.call(
+                     port: try FfiConverterString.lift(port),
+                     op: try FfiConverterString.lift(op),
+                     argsJson: try FfiConverterString.lift(argsJson)
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterTypePortAnswer_lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceExpressPorts> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceExpressPorts>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitExpressPorts() {
+    uniffi_eengine_ffi_fn_init_callback_vtable_expressports(UniffiCallbackInterfaceExpressPorts.vtablePtr)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExpressPorts: FfiConverter {
+    fileprivate static let handleMap = UniffiHandleMap<ExpressPorts>()
+
+    typealias FfiType = UInt64
+    typealias SwiftType = ExpressPorts
+
+    public static func lift(_ handle: UInt64) throws -> ExpressPorts {
+        if ((handle & 1) == 0) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return ExpressPortsImpl(unsafeFromHandle: handle)
+        } else {
+            // Swift-generated handle, get the object from the handle map
+            return try handleMap.remove(handle: handle)
+        }
+    }
+
+    public static func lower(_ value: ExpressPorts) -> UInt64 {
+         if let rustImpl = value as? ExpressPortsImpl {
+             // Rust-implemented object.  Clone the handle and return it
+            return rustImpl.uniffiCloneHandle()
+         } else {
+            // Swift object, generate a new vtable handle and return that.
+            return handleMap.insert(obj: value)
+         }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExpressPorts {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: ExpressPorts, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpressPorts_lift(_ handle: UInt64) throws -> ExpressPorts {
+    return try FfiConverterTypeExpressPorts.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpressPorts_lower(_ value: ExpressPorts) -> UInt64 {
+    return FfiConverterTypeExpressPorts.lower(value)
+}
+
+
+
+
+
+
+/**
  * Where an account's outbox persists (GRDB, Room), oldest entry first.
  */
 public protocol OutboxLog: AnyObject, Sendable {
@@ -5321,6 +5534,81 @@ public func FfiConverterTypeNetworkPolicy_lower(_ value: NetworkPolicy) -> RustB
 
 
 /**
+ * A port op's answer: its result (JSON) or the host's error text.
+ */
+
+public enum PortAnswer: Equatable, Hashable {
+    
+    case result(json: String
+    )
+    case error(message: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PortAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePortAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = PortAnswer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PortAnswer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .result(json: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .error(message: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PortAnswer, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .result(json):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(json, into: &buf)
+            
+        
+        case let .error(message):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(message, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePortAnswer_lift(_ buf: RustBuffer) throws -> PortAnswer {
+    return try FfiConverterTypePortAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePortAnswer_lower(_ value: PortAnswer) -> RustBuffer {
+    return FfiConverterTypePortAnswer.lower(value)
+}
+
+
+
+/**
  * How a host presents a screen.
  */
 
@@ -5926,6 +6214,135 @@ public func validateHostConfig(configJson: String)throws  -> String  {
     )
 })
 }
+/**
+ * Check a body (`{body, portKinds?, uses?, installed?, grants?}`):
+ * `{ok, warnings?, disabled?}`, `{errors}` or `{refused}`.
+ */
+public func expressCheck(requestJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_check(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The canonical value encoding of a tagged value `{t, v}`, as hex.
+ */
+public func expressCveHex(taggedJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_cve_hex(
+        FfiConverterString.lower(taggedJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * One Decimal operation (`+ - * / round`): `{value}` or `{error}`.
+ */
+public func expressDecimal(a: String, op: String, b: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_decimal(
+        FfiConverterString.lower(a),
+        FfiConverterString.lower(op),
+        FfiConverterString.lower(b),uniffiCallStatus
+    )
+})
+}
+/**
+ * The empty state's root, as hex.
+ */
+public func expressEmptyRoot() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_empty_root(uniffiCallStatus
+    )
+})
+}
+/**
+ * The engine version App Express packages declare (`engine`).
+ */
+public func expressEngine() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_engine(uniffiCallStatus
+    )
+})
+}
+/**
+ * A transition-log entry's hash, as hex.
+ */
+public func expressEntryHash(entryJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_entry_hash(
+        FfiConverterString.lower(entryJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Type and evaluate one CEL expression (`{records?, expr, env}`):
+ * `{value, type}` or `{error}`.
+ */
+public func expressEval(requestJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_eval(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Load a format 7 envelope against the host's port kind names (JSON list):
+ * `{ok, kind, id}` or `{refused, detail?}`.
+ */
+public func expressLoad(packageJson: String, hostPortKindsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_load(
+        FfiConverterString.lower(packageJson),
+        FfiConverterString.lower(hostPortKindsJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Read a body as IR: `{ok}` or `{refused: "ir", detail}`.
+ */
+public func expressParseIr(bodyJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_parse_ir(
+        FfiConverterString.lower(bodyJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The state root over `[{package, kind, id, value}]`: `{leaves, root}`.
+ */
+public func expressRoot(recordsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_root(
+        FfiConverterString.lower(recordsJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Run one action as a transaction (`{package, body, portKinds?, state,
+ * invocation}`): `{outcome: committed, state, preRoot, postRoot, argsHash,
+ * outbox, inputs, blobs, declassify}` or `{outcome: refused | rolledBack,
+ * code, …}`. The host commits the state and releases the outbox.
+ */
+public func expressRun(requestJson: String, ports: ExpressPorts)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_run(
+        FfiConverterString.lower(requestJson),
+        FfiConverterTypeExpressPorts_lower(ports),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -5961,6 +6378,39 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_func_validate_host_config() != 29716) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_check() != 22727) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_cve_hex() != 21752) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_decimal() != 25241) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_empty_root() != 36327) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_engine() != 58380) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_entry_hash() != 38871) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_eval() != 35083) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_load() != 65464) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_parse_ir() != 20659) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_root() != 34681) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_run() != 6997) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_method_appinstance_answer_consent() != 19031) {
@@ -6113,6 +6563,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_eengine_ffi_checksum_method_windowhost_present() != 44859) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_eengine_ffi_checksum_method_expressports_call() != 56134) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_eengine_ffi_checksum_constructor_engine_new() != 27386) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6125,6 +6578,7 @@ private let initializationResult: InitializationResult = {
     uniffiCallbackInitCapability()
     uniffiCallbackInitConsentUi()
     uniffiCallbackInitEngineClock()
+    uniffiCallbackInitExpressPorts()
     uniffiCallbackInitOutboxLog()
     uniffiCallbackInitRecordStore()
     uniffiCallbackInitSyncTransport()
