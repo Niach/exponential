@@ -2412,6 +2412,15 @@ export const sessions = pgTable(
     // an agent's defaults, or inherited from the parent) — the only ids
     // `skills.resolveForLaunch` hands bodies for.
     skillIds: jsonb(`skill_ids`).$type<string[]>(),
+    // SERVER-ONLY (#EXP-2328, fixtures/design-systems.json `pickup`): the
+    // design system this session resolved at its first brief (repository
+    // override → team default → none), pinned for its whole life; a child
+    // takes its parent's pin. `design_system_pinned_at` null = not resolved
+    // yet; set with a null version = resolved to none.
+    designSystemVersionId: uuid(`design_system_version_id`).references((): AnyPgColumn => designSystemVersions.id, {
+      onDelete: `set null`,
+    }),
+    designSystemPinnedAt: timestamp(`design_system_pinned_at`, { withTimezone: true }),
     // DEPRECATED (#NEW-49): read by nothing since `session_watches` took
     // the watched sessions over (migrated there); dropped in a later release
     // so an older image can still roll back onto this schema.
@@ -2932,6 +2941,83 @@ export const skills = pgTable(
   (table) => [
     unique().on(table.teamId, table.name),
     index(`idx_skills_team`).on(table.teamId),
+  ]
+)
+
+// #EXP-2328 (phase 1 of #EXP-2323; spec: packages/domain-contract
+// fixtures/design-systems.json): TEAM DESIGN SYSTEMS, the genUI theme as a
+// team object (tokens, guidance, catalogue extensions, provenance). Members
+// read, create, edit, publish and set defaults like any team object. `draft`
+// = THE one editable draft (null after a publish until the next edit);
+// `revision` = the optimistic counter every update and publish checks and
+// bumps; `published_version` = the newest number in `design_system_versions`
+// (0 = never published).
+export type DesignSystemDocumentJson = Record<string, unknown>
+export const designSystems = pgTable(
+  `design_systems`,
+  {
+    id: uuidPk(),
+    teamId: uuid(`team_id`)
+      .notNull()
+      .references(() => teams.id, { onDelete: `cascade` }),
+    name: varchar({ length: 64 }).notNull(),
+    description: varchar({ length: 1024 }).notNull().default(``),
+    draft: jsonb().$type<DesignSystemDocumentJson>(),
+    revision: integer().notNull().default(1),
+    publishedVersion: integer(`published_version`).notNull().default(0),
+    createdById: text(`created_by_id`).references(() => users.id, { onDelete: `set null` }),
+    updatedById: text(`updated_by_id`).references(() => users.id, { onDelete: `set null` }),
+    ...timestamps,
+  },
+  (table) => [unique().on(table.teamId, table.name), index(`idx_design_systems_team`).on(table.teamId)]
+)
+
+// #EXP-2328: a design system's PUBLISHED versions, numbered from 1. Immutable:
+// no code path updates one and `design_system_versions_immutable`
+// (0001_triggers.sql) refuses an UPDATE.
+export const designSystemVersions = pgTable(
+  `design_system_versions`,
+  {
+    id: uuidPk(),
+    designSystemId: uuid(`design_system_id`)
+      .notNull()
+      .references(() => designSystems.id, { onDelete: `cascade` }),
+    teamId: uuid(`team_id`)
+      .notNull()
+      .references(() => teams.id, { onDelete: `cascade` }),
+    number: integer().notNull(),
+    document: jsonb().$type<DesignSystemDocumentJson>().notNull(),
+    note: varchar({ length: 1024 }),
+    publishedById: text(`published_by_id`).references(() => users.id, { onDelete: `set null` }),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique().on(table.designSystemId, table.number),
+    index(`idx_design_system_versions_team`).on(table.teamId),
+  ]
+)
+
+// #EXP-2328: the DEFAULTS. `repository_id` null = the team default (follows
+// the newest published version of `design_system_id`; null system = none);
+// a repository row = that repository's override: `state` inherit | pinned
+// (a published `version_id`) | none (explicit: no design system).
+export const designSystemDefaults = pgTable(
+  `design_system_defaults`,
+  {
+    id: uuidPk(),
+    teamId: uuid(`team_id`)
+      .notNull()
+      .references(() => teams.id, { onDelete: `cascade` }),
+    repositoryId: uuid(`repository_id`).references(() => repositories.id, { onDelete: `cascade` }),
+    state: varchar({ length: 16 }).$type<`inherit` | `pinned` | `none` | `team`>().notNull(),
+    designSystemId: uuid(`design_system_id`).references(() => designSystems.id, { onDelete: `cascade` }),
+    versionId: uuid(`version_id`).references(() => designSystemVersions.id, { onDelete: `cascade` }),
+    setById: text(`set_by_id`).references(() => users.id, { onDelete: `set null` }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex(`uniq_design_system_defaults_team`).on(table.teamId).where(sql`repository_id IS NULL`),
+    uniqueIndex(`uniq_design_system_defaults_repository`).on(table.repositoryId).where(sql`repository_id IS NOT NULL`),
   ]
 )
 
@@ -5588,6 +5674,16 @@ export const selectSyncedPromptSchema = selectPromptSchema.omit({ body: true })
 // #EXP-1656
 export const selectSkillSchema = createSelectSchema(skills)
 export const selectSyncedSkillSchema = selectSkillSchema.omit({ body: true })
+// #EXP-2328: design systems (the draft rides along), their published versions
+// (the document stays server-side) and the defaults.
+export const selectDesignSystemSchema = createSelectSchema(designSystems, {
+  draft: z.custom<DesignSystemDocumentJson | null>((value) => value === null || (typeof value === `object` && !Array.isArray(value))),
+})
+export const selectDesignSystemVersionSchema = createSelectSchema(designSystemVersions, {
+  document: z.custom<DesignSystemDocumentJson>((value) => typeof value === `object` && value !== null && !Array.isArray(value)),
+})
+export const selectSyncedDesignSystemVersionSchema = selectDesignSystemVersionSchema.omit({ document: true })
+export const selectDesignSystemDefaultSchema = createSelectSchema(designSystemDefaults)
 // VAPP-110: apps (the head package rides along) and their versions (the
 // package stays server-side).
 export const selectAppSchema = createSelectSchema(apps, {
@@ -5792,6 +5888,9 @@ export type SyncedAgent = Omit<Agent, `instructions` | `triggerState`>
 export type Event = InferSelectModel<typeof events>
 export type Prompt = InferSelectModel<typeof prompts>
 export type Skill = InferSelectModel<typeof skills>
+export type DesignSystem = InferSelectModel<typeof designSystems>
+export type DesignSystemVersion = InferSelectModel<typeof designSystemVersions>
+export type DesignSystemDefault = InferSelectModel<typeof designSystemDefaults>
 export type SyncedPrompt = Omit<Prompt, `body`>
 export type SyncedSkill = Omit<Skill, `body`>
 // VAPP-110

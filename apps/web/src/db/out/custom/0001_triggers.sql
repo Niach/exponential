@@ -125,6 +125,9 @@ CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON agents FOR EACH ROW
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON prompts FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 -- #EXP-1656: team skills.
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON skills FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+-- #EXP-2328: design systems (a draft edit, a publish, a rename) and the defaults.
+CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON design_systems FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON design_system_defaults FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 -- VAPP-110: apps (rename, a new head version, trash).
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON apps FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 -- VAPP-122: an app's records; the app's trash mirror is bookkeeping.
@@ -1460,3 +1463,13 @@ $$ LANGUAGE plpgsql;
 CREATE OR REPLACE TRIGGER populate_repository_slug
   BEFORE INSERT ON repositories
   FOR EACH ROW EXECUTE FUNCTION populate_repository_slug();
+
+-- #EXP-2328 (fixtures/design-systems.json): a PUBLISHED design system version
+-- is immutable; no code path updates one, and this refuses it anyway.
+CREATE OR REPLACE FUNCTION design_system_versions_immutable() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'design_system_versions are immutable once published (row %)', OLD.id;
+END;
+$$ LANGUAGE plpgsql;
+CREATE OR REPLACE TRIGGER design_system_versions_immutable BEFORE UPDATE ON design_system_versions
+  FOR EACH ROW EXECUTE FUNCTION design_system_versions_immutable();
