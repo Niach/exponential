@@ -119,7 +119,32 @@ export interface QuestionCardLike {
   dismissed?: boolean | null
 }
 
-export type AskCardLike = PlanCardLike | QuestionCardLike
+/** #EXP-2324: one attachment an answer carries (server-stamped from the
+ *  stored row: `image` = an inline image type). */
+export interface AnswerAttachment {
+  id: string
+  name: string
+  image: boolean
+}
+
+export type AskCardLike = (PlanCardLike | QuestionCardLike) & { answerAttachments?: AnswerAttachment[] | null }
+
+/** #EXP-2324: the answer strip's caps (composer-attachments.json's). */
+export const ANSWER_ATTACHMENT_CAPS = { images: fixture.answerAttachmentsCaps.images, files: fixture.answerAttachmentsCaps.files }
+
+/** #EXP-2324: the steered message's attachment block of an answer: every
+ *  image (in order) as `attachmentImage`, then every file as
+ *  `attachmentFile` (`]` and `\` backslash-escaped), one per line; ``
+ *  for none. */
+export function answerAttachmentBlock(attachments: readonly AnswerAttachment[] | null | undefined): string {
+  const t = fixture.answerText
+  const list = attachments ?? []
+  const images = list.filter((a) => a.image).map((a) => t.attachmentImage.replace(`{id}`, a.id))
+  const files = list
+    .filter((a) => !a.image)
+    .map((a) => t.attachmentFile.replace(`{id}`, a.id).replace(`{name}`, () => a.name.replace(/[\\\]]/g, (ch) => `\\${ch}`)))
+  return [...images, ...files].join(`\n`)
+}
 
 export interface CardAnswerInput {
   answer?: string | null
@@ -209,6 +234,9 @@ export function answerText(card: AskCardLike): string {
   if (card.kind === `plan` && card.feedback?.trim()) {
     parts.push(t.feedback.replace(`{feedback}`, card.feedback.trim()))
   }
+  // #EXP-2324: the answer's pictures and files, localized by the device.
+  const block = answerAttachmentBlock(card.answerAttachments)
+  if (block) parts.push(block)
   return parts.join(`\n\n`)
 }
 

@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-answer-attachments`,
+    date: `2026-12-03`,
+    title: `Attach pictures and files when you answer`,
+    summary: `Answering a question or a plan, you can attach pictures and files the way you do in the composer: pick them, paste them or drop them on the card.`,
+    body: `- **Where**: in a question's free text, a plan question's own answer and the plan's notes, on the pinned card and the plan page.
+- **Like the composer**: a picture leaves an [Image #N] marker where you typed, the X takes it back out, and the same limits apply.
+- **The agent gets them**: they reach it with your answer, as files it can open and pass on.`,
+  },
+  {
     id: `2026-12-03-team-scope-picker`,
     date: `2026-12-03`,
     title: `Pick several teams without the picker closing`,
