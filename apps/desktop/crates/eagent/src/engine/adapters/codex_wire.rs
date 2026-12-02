@@ -123,6 +123,9 @@ pub struct AppServer {
     /// thread, which is exactly the escape EXP-300 is about. `None` only for
     /// the in-process fake the adapter tests drive.
     _child: Option<ChildLines>,
+    /// Session-scoped custom Responses proxy. The app-server connection owns
+    /// its lifetime so adapter fixtures can keep constructing this type.
+    _responses_proxy: Mutex<Option<super::super::responses_proxy::ResponsesProxyHandle>>,
 }
 
 /// The id → waiter registry, shared with every outstanding [`Waiter`].
@@ -166,6 +169,12 @@ impl Drop for Waiter {
 }
 
 impl AppServer {
+    pub(crate) fn keep_responses_proxy(&self, proxy: Option<super::super::responses_proxy::ResponsesProxyHandle>) {
+        if let Ok(mut slot) = self._responses_proxy.lock() {
+            *slot = proxy;
+        }
+    }
+
     /// Spawn `codex app-server --listen stdio://` and start routing its lines.
     /// Returns the connection plus the notification stream, the server-request
     /// stream and the child's exit.
@@ -223,6 +232,7 @@ impl AppServer {
             pending: Arc::new(Mutex::new(HashMap::new())),
             writer,
             _child: child,
+            _responses_proxy: Mutex::new(None),
         });
 
         // EXP-766: this thread also RESOLVES responses, so it must NEVER
