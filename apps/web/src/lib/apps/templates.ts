@@ -31,7 +31,7 @@ export async function templateImportText(id: string, includeRecords: boolean): P
   if (verified.status !== `valid` || verified.author.key !== APP_TEMPLATES_SIGNER.key) return { error: `The template "${id}" is not signed by ${APP_TEMPLATES_SIGNER.name}` }
   const envelope = ENVELOPES[id] as Record<string, unknown> | undefined
   const signed = envelope ? await verifyEnvelope(envelope) : null
-  if (!envelope || signed?.status !== `valid` || signed.key !== APP_TEMPLATES_SIGNER.key) return { error: `The template "${id}" is not signed by ${APP_TEMPLATES_SIGNER.name}` }
+  if (!envelope || signed?.status !== `valid` || `ed25519:${signed.key}` !== APP_TEMPLATES_SIGNER.key) return { error: `The template "${id}" is not signed by ${APP_TEMPLATES_SIGNER.name}` }
   // The format 6 file still carries the identity and the sample records.
   return { text: JSON.stringify(templateImportFile(file as Record<string, unknown>, includeRecords)), envelope }
 }

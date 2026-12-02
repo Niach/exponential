@@ -135,7 +135,12 @@ function recordKind6(k: Kinds[string]): Record<string, unknown> {
 /** The body keys the screens read, copied unchanged into the view. */
 export const VIEW_KEYS = [`catalogId`, `templates`, `screens`, `sources`, `queries`, `theme`, `share`, `exposes`, `upstreams`, `extensions`] as const
 
-export type HostView = { ok: true; id: string; hash: string | null; actions: string[]; view: Record<string, unknown> } | { refused: string }
+/** The body keys engine 1 parses (eengine-core `ir::parse_body`); a format 6
+ *  key the converter keeps for the hosts (`exposes`, `upstreams`,
+ *  `extensions`) is refused there, so a host hands the engine `engineBody`. */
+export const ENGINE_BODY_KEYS = [`records`, `fns`, `invariants`, `ports`, `actions`, `screens`, `templates`, `tests`, `queryTests`, `catalogId`, `theme`, `sources`, `queries`, `share`] as const
+
+export type HostView = { ok: true; id: string; hash: string | null; actions: string[]; view: Record<string, unknown>; engineBody: Record<string, unknown> } | { refused: string }
 
 /** The screens' package of a format 7 `app` envelope (refused: anything but `{format: "exponential-app", version: 7, kind: "app"}` with a body). */
 export function hostView(envelope: unknown): HostView {
@@ -160,7 +165,8 @@ export function hostView(envelope: unknown): HostView {
   // The marker the renderers' package check reads: PascalCase kinds are
   // fine, and a press names one of these engine actions (no format 6 args).
   view.express = { actions }
-  return { ok: true, id: envelope.id, hash: typeof envelope.hash === `string` ? envelope.hash : null, actions, view }
+  const engineBody = Object.fromEntries(ENGINE_BODY_KEYS.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]))
+  return { ok: true, id: envelope.id, hash: typeof envelope.hash === `string` ? envelope.hash : null, actions, view, engineBody }
 }
 
 /** An action's args from a screen (format 6 JSON: a NumberField's Dec is a
