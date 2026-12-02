@@ -144,7 +144,7 @@
             "fields": {
               "name": "name",
               "domain": "domain",
-              "stage": "orElse(stage, 'lead')"
+              "stage": "(stage ?? lead)"
             }
           },
           {
@@ -281,7 +281,7 @@
               "title": "title",
               "company": "company",
               "amount": "amount",
-              "stage": "orElse(stage, 'prospect')",
+              "stage": "(stage ?? prospect)",
               "close": "close"
             }
           },
@@ -340,7 +340,7 @@
             "port": "ui",
             "call": "toast",
             "args": {
-              "message": "stage == 'won' ? 'Won!' : 'Moved to ' + stage"
+              "message": "stage == won ? 'Won!' : 'Moved to ' + text(stage)"
             }
           }
         ]
@@ -1339,18 +1339,10 @@
           "state": {
             "Company": [
               {
-                "name": "Acme",
-                "id": "6bfe03b06ff880f0967c2952cf719126"
-              },
-              {
                 "id": "9ae12634b6f405c66671e00b8a5b77ed",
                 "name": "Acme",
                 "domain": "acme.example",
                 "stage": "active"
-              },
-              {
-                "name": "Globex",
-                "id": "a473f8e9e716cdf8623df10346db6ba8"
               },
               {
                 "id": "e4c4a2f2b78c272c8860d6f869ace1b8",
@@ -1968,10 +1960,10 @@
       }
     ]
   },
-  "hash": "blake3:09631d689a021847afba2ea6bbc2fbbbb4111fc37c238e741746502495be267d",
+  "hash": "blake3:d1d05d33f99fc417c71b65e8e96e1b53ddde47180df01c1dbb3bc8bed721ae89",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "koqf52jW17J_6_uLjAJUh3nKFTSSrGDkEYPjPXxufVVmKsoCLNT2v-i-opDH5bWkCNsDMhznJeGrNJsjsOE7AA"
+    "sig": "B_OW6XJHna-CefQo6h4YovQVLtnD1y211WD2NtPHdyW_1K-K4mtLJ7MBD0mQNmnnHtkR9IpvK68o9Hddt12KDQ"
   }
 }

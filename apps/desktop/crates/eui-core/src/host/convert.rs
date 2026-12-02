@@ -1341,8 +1341,18 @@ impl Ctx {
                     break;
                 };
                 let fields = fields_of(&kind7);
-                for r in rows.iter().filter_map(Value::as_object) {
-                    push_row(&mut state, &kind7, test_row(r, &fields, &ids, false));
+                // A row the test's member could not read (format 6 filtered it by the kind's read policy) is not in the state.
+                let author_only = records.get(&kind7).and_then(|r| r.get("policy")).and_then(Value::as_object).is_some_and(|p| p.get("read").and_then(Value::as_str) == Some("author"));
+                for (j, r) in rows.iter().enumerate() {
+                    let Some(r) = r.as_object() else { continue };
+                    if author_only && r.get("author").and_then(Value::as_str).is_some_and(|a| a != TEST_AS) {
+                        continue;
+                    }
+                    let mut row = test_row(r, &fields, &ids, false);
+                    if !row.contains_key("id") {
+                        row.insert("id".into(), Value::String(test_record_id(&format!("{kind}/{j}"))));
+                    }
+                    push_row(&mut state, &kind7, row);
                 }
             }
             if bad {
@@ -1362,6 +1372,15 @@ impl Ctx {
                 for (j, r) in rows.iter().enumerate() {
                     let Some(r) = r.as_object() else { continue };
                     let mut row = test_row(r, &fields, &ids, true);
+                    // A surface row is a view of a seeded record: one with its id, or the first whose fields it all equals.
+                    let seeded: &[Map<String, Value>] = state.iter().find(|(n, _)| *n == kind7).map_or(&[], |(_, rows)| rows.as_slice());
+                    let same = match row.get("id") {
+                        Some(id) => seeded.iter().any(|x| x.get("id") == Some(id)),
+                        None => seeded.iter().any(|x| row.iter().all(|(k, v)| x.get(k).is_some_and(|xv| canonical_json(xv) == canonical_json(v)))),
+                    };
+                    if same {
+                        continue;
+                    }
                     if !row.contains_key("id") {
                         let key = r.get("id").and_then(Value::as_str).map_or(format!("{p}/{j}"), String::from);
                         row.insert("id".into(), Value::String(test_record_id(&key)));
@@ -1592,6 +1611,7 @@ pub fn convert_package6(input: &Value) -> Value {
 
     // Actions.
     let mut actions: Vec<(String, Value)> = vec![];
+    let mut action_at: Vec<String> = vec![];
     if let Some(acts) = pkg.get("actions").and_then(Value::as_object) {
         for (name, raw) in acts {
             let at = format!("/actions/{}", escape(name));
@@ -1599,15 +1619,17 @@ pub fn convert_package6(input: &Value) -> Value {
             let steps_at = format!("{at}/steps");
             let steps = ctx.in_action(&at, &mut params, |c, ps| Some(c.convert_steps(raw.get("steps"), &steps_at, ps))).unwrap_or_default();
             actions.push((name.clone(), action_json(&params, &steps, None, None)));
+            action_at.push(at);
         }
     }
-    let add_action = |ctx: &mut Ctx, actions: &mut Vec<(String, Value)>, base: &str, at: &str, action: Value| {
+    let add_action = |ctx: &mut Ctx, actions: &mut Vec<(String, Value)>, action_at: &mut Vec<String>, base: &str, at: &str, action: Value| {
         let mut name = ident(base);
         if actions.iter().any(|(n, _)| *n == name) {
             ctx.issue(at, "nameClash", Some(&name));
             name = format!("{name}_mcp");
         }
         actions.push((name, action));
+        action_at.push(at.to_string());
     };
     let mut read_exposes: Vec<Value> = vec![];
     if let Some(exposes) = pkg.get("exposes").and_then(Value::as_array) {
@@ -1648,7 +1670,7 @@ pub fn convert_package6(input: &Value) -> Value {
             }
             let base = raw.get("name").and_then(Value::as_str).map(String::from).unwrap_or(format!("expose_{i}"));
             let action = action_json(&params, &steps, None, Some(Value::Object(expose)));
-            add_action(&mut ctx, &mut actions, &base, &at, action);
+            add_action(&mut ctx, &mut actions, &mut action_at, &base, &at, action);
         }
     }
     if let Some(triggers) = input.get("triggers").and_then(Value::as_array) {
@@ -1701,8 +1723,32 @@ pub fn convert_package6(input: &Value) -> Value {
                 _ => format!("on_{i}"),
             };
             let action = action_json(&params, &steps, Some(json!([on])), None);
-            add_action(&mut ctx, &mut actions, &base, &at, action);
+            add_action(&mut ctx, &mut actions, &mut action_at, &base, &at, action);
         }
+    }
+
+    // The typed rewrites: computed fields over their kind's fields, then the actions.
+    let mut kind_types = Map::new();
+    for (kind7, rec) in &records {
+        let fields: Map<String, Value> = rec["fields"].as_object().into_iter().flatten().map(|(k, f)| (k.clone(), f["type"].clone())).collect();
+        kind_types.insert(kind7.clone(), Value::Object(fields));
+    }
+    for (kind, kind7) in ctx.kinds.clone() {
+        let Some(kind7) = kind7.as_str() else { continue };
+        let Some(fields) = records.get_mut(kind7).and_then(|r| r.get_mut("fields")).and_then(Value::as_object_mut) else { continue };
+        let vars = kind_types[kind7].as_object().cloned().unwrap_or_default();
+        for (name, f) in fields.iter_mut() {
+            let Some(expr) = f.get("computed").and_then(Value::as_str).map(String::from) else { continue };
+            let mut notes = vec![];
+            let ty = f["type"].as_str().map(String::from);
+            f["computed"] = Value::String(type_fix(&expr, &TypeEnv { vars: &vars, kinds: &kind_types }, ty.as_deref(), &mut notes));
+            if !notes.is_empty() {
+                ctx.warn(&format!("/records/{}/computed/{}", escape(&kind), escape(name)), "celTyped", Some(&notes.join(", ")));
+            }
+        }
+    }
+    for (k, (_, a)) in actions.iter_mut().enumerate() {
+        type_fix_action(&mut ctx, &action_at[k], a, &kind_types);
     }
 
     // Reported, not converted.
@@ -1902,4 +1948,516 @@ fn action_json(params: &[Param], steps: &[Value], on: Option<Value>, expose: Opt
     }
     m.insert("steps".into(), Value::Array(steps.to_vec()));
     Value::Object(m)
+}
+
+// ---- typed rewrites (VAPP-324): the twin of `typeFix` / `typeFixAction` ----
+
+#[derive(Clone, Copy, PartialEq)]
+enum TokKind {
+    Str,
+    Num,
+    Id,
+    Op,
+}
+
+struct Tok {
+    t: TokKind,
+    s: usize,
+    e: usize,
+    text: String,
+}
+
+const OPS2: &[&str] = &["==", "!=", "<=", ">=", "&&", "||", "??"];
+const KEYWORDS: &[&str] = &["in", "true", "false", "null"];
+const HIGH: &[&str] = &["+", "-", "*", "/", "%"];
+const MUL: &[&str] = &["*", "/", "%"];
+const CMP: &[&str] = &["==", "!=", "<", "<=", ">", ">="];
+
+fn tokenize(src: &[char]) -> Vec<Tok> {
+    let mut out = vec![];
+    let mut i = 0;
+    while i < src.len() {
+        let c = src[i];
+        if matches!(c, ' ' | '\t' | '\n' | '\r') {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        let mut t = TokKind::Op;
+        if c == '"' || c == '\'' {
+            while j < src.len() && src[j] != c {
+                j += if src[j] == '\\' { 2 } else { 1 };
+            }
+            j = (j + 1).min(src.len());
+            t = TokKind::Str;
+        } else if c.is_ascii_digit() {
+            while j < src.len() && (is_part(src[j]) || src[j] == '.') && !(src[j] == '.' && !src.get(j + 1).is_some_and(char::is_ascii_digit)) {
+                j += 1;
+            }
+            t = TokKind::Num;
+        } else if is_start(c) {
+            while j < src.len() && is_part(src[j]) {
+                j += 1;
+            }
+            t = TokKind::Id;
+        } else if i + 1 < src.len() && OPS2.contains(&src[i..i + 2].iter().collect::<String>().as_str()) {
+            j = i + 2;
+        }
+        out.push(Tok { t, s: i, e: j, text: src[i..j].iter().collect() });
+        i = j;
+    }
+    out
+}
+
+fn base7(t: &str) -> String {
+    t.strip_suffix('?').unwrap_or(t).to_string()
+}
+fn enum_values(t: &str) -> Option<Vec<String>> {
+    let inner = t.strip_prefix("enum(")?.strip_suffix(')')?;
+    Some(inner.split(',').map(|v| crate::host::js_trim(v).to_string()).collect())
+}
+fn is_textual(t: Option<&str>) -> bool {
+    t.is_some_and(|t| t == "Date" || t == "DateTime" || enum_values(t).is_some())
+}
+fn is_scalar(t: Option<&str>) -> bool {
+    matches!(t, Some("Int" | "Dec" | "Bool"))
+}
+/// A Text literal's value when it has no escapes.
+fn lit_value(tok: &Tok) -> Option<String> {
+    if tok.t != TokKind::Str {
+        return None;
+    }
+    let cs: Vec<char> = tok.text.chars().collect();
+    let inner: String = if cs.len() >= 2 { cs[1..cs.len() - 1].iter().collect() } else { String::new() };
+    (!inner.contains('\\')).then_some(inner)
+}
+/// `Ref<K>`, `K` (optional or not) → `K`, as the TS regex reads it.
+fn kind_of_type(t: &str) -> Option<String> {
+    let t = t.strip_prefix("Ref<").unwrap_or(t);
+    let t = t.strip_suffix('?').unwrap_or(t);
+    let t = t.strip_suffix('>').unwrap_or(t);
+    is_ident_any(t).then(|| t.to_string())
+}
+
+type Kinds = Map<String, Value>;
+
+struct TypeEnv<'a> {
+    vars: &'a Map<String, Value>,
+    kinds: &'a Kinds,
+}
+
+fn field_type(kinds: &Kinds, kind: &str, field: &str) -> Option<String> {
+    kinds.get(kind)?.get(field)?.as_str().map(String::from)
+}
+
+fn chain_type(env: &TypeEnv, toks: &[Tok], a: usize, b: usize) -> Option<String> {
+    if a == b {
+        return env.vars.get(&toks[a].text).and_then(Value::as_str).map(base7);
+    }
+    if b != a + 2 {
+        return None;
+    }
+    let (head, field) = (&toks[a].text, &toks[b].text);
+    if let Some(t) = env.vars.get(head) {
+        let k = kind_of_type(t.as_str().unwrap_or("")).filter(|k| env.kinds.contains_key(k))?;
+        return field_type(env.kinds, &k, field).map(|f| base7(&f));
+    }
+    let mut seen: Vec<String> = vec![];
+    for fields in env.kinds.values() {
+        if let Some(f) = fields.get(field).and_then(Value::as_str) {
+            let f = base7(f);
+            if !seen.contains(&f) {
+                seen.push(f);
+            }
+        }
+    }
+    (seen.len() == 1).then(|| seen.remove(0))
+}
+
+fn text_at(toks: &[Tok], i: isize) -> &str {
+    if i < 0 {
+        return "";
+    }
+    toks.get(i as usize).map_or("", |t| t.text.as_str())
+}
+
+fn operand_end(toks: &[Tok], i: usize) -> isize {
+    let tok = &toks[i];
+    if tok.t == TokKind::Str {
+        return i as isize;
+    }
+    if tok.t != TokKind::Id || KEYWORDS.contains(&tok.text.as_str()) || text_at(toks, i as isize - 1) == "." {
+        return -1;
+    }
+    let mut j = i;
+    while text_at(toks, j as isize + 1) == "." && toks.get(j + 2).is_some_and(|t| t.t == TokKind::Id) {
+        j += 2;
+    }
+    let n = text_at(toks, j as isize + 1);
+    if n == "(" || n == "[" || n == "." {
+        -1
+    } else {
+        j as isize
+    }
+}
+
+fn operand_start(toks: &[Tok], j: isize) -> isize {
+    if j < 0 {
+        return -1;
+    }
+    let ju = j as usize;
+    if toks[ju].t == TokKind::Str {
+        return if text_at(toks, j - 1) == "." { -1 } else { j };
+    }
+    if toks[ju].t != TokKind::Id {
+        return -1;
+    }
+    let mut i = j;
+    while text_at(toks, i - 1) == "." && i >= 2 && toks[(i - 2) as usize].t == TokKind::Id {
+        i -= 2;
+    }
+    if text_at(toks, i - 1) == "." || operand_end(toks, i as usize) != j {
+        -1
+    } else {
+        i
+    }
+}
+
+fn operand_type(env: &TypeEnv, toks: &[Tok], a: usize, b: usize) -> Option<String> {
+    if toks[a].t == TokKind::Str {
+        Some("Text".into())
+    } else {
+        chain_type(env, toks, a, b)
+    }
+}
+
+fn is_open(x: &str) -> bool {
+    matches!(x, "(" | "[" | "{")
+}
+fn is_close(x: &str) -> bool {
+    matches!(x, ")" | "]" | "}")
+}
+
+struct Edits<'a> {
+    src: &'a [char],
+    toks: &'a [Tok],
+    pre: Vec<String>,
+    post: Vec<String>,
+    repl: Vec<Option<String>>,
+    notes: &'a mut Vec<String>,
+}
+
+impl Edits<'_> {
+    fn span(&self, a: usize, b: usize) -> String {
+        self.src[self.toks[a].s..self.toks[b].e].iter().collect()
+    }
+    fn wrap(&mut self, a: usize, b: usize, f: &str) {
+        if self.pre[a].ends_with('(') && self.post[b].starts_with(')') {
+            return;
+        }
+        self.pre[a] = format!("{f}({}", self.pre[a]);
+        self.post[b] = format!("{})", self.post[b]);
+        let s = self.span(a, b);
+        self.notes.push(format!("{s} → {f}({s})"));
+    }
+    fn name(&mut self, i: usize, v: &str) {
+        if self.repl[i].is_some() {
+            return;
+        }
+        self.repl[i] = Some(v.to_string());
+        self.notes.push(format!("{} → {v}", self.toks[i].text));
+    }
+}
+
+/// A bare name that a variable shadows would read the variable: such a literal stays.
+fn enum_name(env: &TypeEnv, t: Option<&str>, tok: &Tok) -> Option<String> {
+    let vals = enum_values(t?)?;
+    let v = lit_value(tok)?;
+    (vals.contains(&v) && is_ident(&v) && !env.vars.contains_key(&v)).then_some(v)
+}
+
+/// `src` with the typed rewrites for a slot expecting `expected` (None = any); `notes` gets `old → new` per rewrite.
+fn type_fix(src_text: &str, env: &TypeEnv, expected: Option<&str>, notes: &mut Vec<String>) -> String {
+    let src: Vec<char> = src_text.chars().collect();
+    let toks = tokenize(&src);
+    let n_toks = toks.len();
+    let mut ed = Edits { src: &src, toks: &toks, pre: vec![String::new(); n_toks], post: vec![String::new(); n_toks], repl: vec![None; n_toks], notes };
+    let mut i = 0;
+    while i < n_toks {
+        let tok = &toks[i];
+        if tok.t == TokKind::Id && tok.text == "round" && text_at(&toks, i as isize - 1) != "." && text_at(&toks, i as isize + 1) == "(" {
+            let mut depth = 0i32;
+            let mut commas = 0;
+            let mut k = i + 1;
+            while k < n_toks {
+                let x = toks[k].text.as_str();
+                if is_open(x) {
+                    depth += 1;
+                } else if is_close(x) {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                } else if x == "," && depth == 1 {
+                    commas += 1;
+                }
+                k += 1;
+            }
+            if k < n_toks && commas == 0 && k > i + 2 {
+                ed.pre[k] = format!(", 0{}", ed.pre[k]);
+                ed.notes.push("round(…) → round(…, 0)".into());
+            }
+        }
+        let j = operand_end(&toks, i);
+        if j < 0 {
+            i += 1;
+            continue;
+        }
+        let j = j as usize;
+        let ty = operand_type(env, &toks, i, j);
+        let p = text_at(&toks, i as isize - 1);
+        let n = text_at(&toks, j as isize + 1);
+        // A string `+`.
+        let plus_left = p == "+" && !MUL.contains(&n);
+        let plus_right = n == "+" && !MUL.contains(&p) && p != "-" && p != "!" && p != "+";
+        if tok.t == TokKind::Id && (plus_left || plus_right) {
+            if is_textual(ty.as_deref()) {
+                ed.wrap(i, j, "text");
+            } else if is_scalar(ty.as_deref()) {
+                let mut partner: Option<String> = None;
+                if plus_left {
+                    let a = operand_start(&toks, i as isize - 2);
+                    if a >= 0 {
+                        partner = operand_type(env, &toks, a as usize, i - 2);
+                    }
+                }
+                if partner.as_deref() != Some("Text") && plus_right {
+                    let b = if j + 2 < n_toks { operand_end(&toks, j + 2) } else { -1 };
+                    if b >= 0 && !MUL.contains(&text_at(&toks, b + 1)) {
+                        partner = operand_type(env, &toks, j + 2, b as usize);
+                    }
+                }
+                if partner.as_deref() == Some("Text") {
+                    ed.wrap(i, j, "text");
+                }
+            }
+        }
+        // A comparison.
+        if CMP.contains(&n) && !HIGH.contains(&p) && p != "!" && p != "." {
+            let r = j + 2;
+            let r_end = if r < n_toks { operand_end(&toks, r) } else { -1 };
+            let after = if r_end >= 0 { text_at(&toks, r_end + 1) } else { "" };
+            if r_end >= 0 && !HIGH.contains(&after) && after != "." && after != "(" && after != "[" {
+                let r_end = r_end as usize;
+                let rt = operand_type(env, &toks, r, r_end);
+                let ln = if toks[i].t == TokKind::Str { enum_name(env, rt.as_deref(), &toks[i]) } else { None };
+                let rn = if toks[r].t == TokKind::Str { enum_name(env, ty.as_deref(), &toks[r]) } else { None };
+                let is_date = |t: Option<&str>| matches!(t, Some("Date" | "DateTime"));
+                if let Some(v) = ln {
+                    ed.name(i, &v);
+                } else if let Some(v) = rn {
+                    ed.name(r, &v);
+                } else if ty.as_deref() == Some("Text") && is_date(rt.as_deref()) && toks[r].t == TokKind::Id {
+                    ed.wrap(r, r_end, "text");
+                } else if rt.as_deref() == Some("Text") && is_date(ty.as_deref()) && tok.t == TokKind::Id {
+                    ed.wrap(i, j, "text");
+                }
+            }
+        }
+        i = j + 1;
+    }
+    // The slot's value positions.
+    if let Some(want) = expected.map(base7) {
+        if n_toks > 0 {
+            value_positions(&mut ed, env, &want, 0, n_toks);
+        }
+    }
+    let mut out = String::new();
+    let mut last = 0;
+    for (k, tok) in toks.iter().enumerate() {
+        out.extend(&src[last..tok.s]);
+        out.push_str(&ed.pre[k]);
+        out.push_str(ed.repl[k].as_deref().unwrap_or(&tok.text));
+        out.push_str(&ed.post[k]);
+        last = tok.e;
+    }
+    out.extend(&src[last..]);
+    out
+}
+
+fn close_of(toks: &[Tok], a: usize) -> isize {
+    let mut depth = 0i32;
+    for (k, t) in toks.iter().enumerate().skip(a) {
+        if is_open(&t.text) {
+            depth += 1;
+        } else if is_close(&t.text) {
+            depth -= 1;
+            if depth == 0 {
+                return k as isize;
+            }
+        }
+    }
+    -1
+}
+
+fn top_of(toks: &[Tok], from: usize, b: usize, what: &str) -> isize {
+    let mut depth = 0i32;
+    for k in from..b {
+        let x = toks[k].text.as_str();
+        if is_open(x) {
+            depth += 1;
+        } else if is_close(x) {
+            depth -= 1;
+        } else if depth == 0 && x == what {
+            return k as isize;
+        }
+    }
+    -1
+}
+
+fn value_positions(ed: &mut Edits, env: &TypeEnv, want: &str, a: usize, b: usize) {
+    let toks = ed.toks;
+    if a >= b {
+        return;
+    }
+    if toks[a].text == "(" && close_of(toks, a) == b as isize - 1 {
+        return value_positions(ed, env, want, a + 1, b - 1);
+    }
+    let q = top_of(toks, a, b, "?");
+    if q >= 0 {
+        let q = q as usize;
+        let mut depth = 0i32;
+        let mut nested = 0;
+        for k in q + 1..b {
+            let x = toks[k].text.as_str();
+            if is_open(x) {
+                depth += 1;
+            } else if is_close(x) {
+                depth -= 1;
+            } else if depth == 0 && x == "?" {
+                nested += 1;
+            } else if depth == 0 && x == ":" {
+                if nested == 0 {
+                    value_positions(ed, env, want, q + 1, k);
+                    value_positions(ed, env, want, k + 1, b);
+                    return;
+                }
+                nested -= 1;
+            }
+        }
+        return;
+    }
+    if toks[a].text == "orElse" && text_at(toks, a as isize + 1) == "(" && close_of(toks, a + 1) == b as isize - 1 {
+        let c = top_of(toks, a + 2, b - 1, ",");
+        if c >= 0 && top_of(toks, c as usize + 1, b - 1, ",") < 0 {
+            let c = c as usize;
+            let before = ed.notes.len();
+            value_positions(ed, env, want, a + 2, c);
+            value_positions(ed, env, want, c + 1, b - 1);
+            // A bare enum name needs the expected type, which `orElse`'s arguments never get: `orElse(x, d)` → `(x ?? d)`.
+            if ed.notes.len() > before && enum_values(want).is_some() {
+                ed.repl[a] = Some(String::new());
+                ed.repl[c] = Some(" ??".into());
+                ed.notes.push("orElse(…) → (… ?? …)".into());
+            }
+        }
+        return;
+    }
+    if operand_end(toks, a) != b as isize - 1 {
+        return;
+    }
+    let ty = operand_type(env, toks, a, b - 1);
+    let en = if toks[a].t == TokKind::Str { enum_name(env, Some(want), &toks[a]) } else { None };
+    if let Some(v) = en {
+        ed.name(a, &v);
+    } else if want == "Text" && toks[a].t == TokKind::Id && (is_textual(ty.as_deref()) || is_scalar(ty.as_deref())) {
+        ed.wrap(a, b - 1, "text");
+    }
+}
+
+/// The typed rewrites over a converted action (`celTyped` at `at`).
+fn type_fix_action(ctx: &mut Ctx, at: &str, action: &mut Value, kinds: &Kinds) {
+    let mut notes: Vec<String> = vec![];
+    let mut vars = Map::new();
+    for p in action["params"].as_array().cloned().unwrap_or_default() {
+        if let Some(name) = p["name"].as_str() {
+            vars.insert(name.into(), p["type"].clone());
+        }
+    }
+    let mut lists: Vec<(String, String)> = vec![];
+    let Some(steps) = action.get_mut("steps").and_then(Value::as_array_mut) else { return };
+    type_fix_walk(steps, &mut vars, &mut lists, kinds, &mut notes);
+    if !notes.is_empty() {
+        ctx.warn(at, "celTyped", Some(&notes.join(", ")));
+    }
+}
+
+fn type_fix_walk(steps: &mut [Value], vars: &mut Map<String, Value>, lists: &mut Vec<(String, String)>, kinds: &Kinds, notes: &mut Vec<String>) {
+    let fix = |v: &mut Value, vars: &Map<String, Value>, expected: Option<&str>, notes: &mut Vec<String>| {
+        if let Some(s) = v.as_str() {
+            *v = Value::String(type_fix(s, &TypeEnv { vars, kinds }, expected, notes));
+        }
+    };
+    let kind_of = |name: &Value, vars: &Map<String, Value>| -> Option<String> {
+        let t = vars.get(name.as_str()?)?.as_str()?;
+        kind_of_type(t).filter(|k| kinds.contains_key(k))
+    };
+    for s in steps.iter_mut() {
+        let op = s["op"].as_str().unwrap_or("").to_string();
+        let mut fields_kind: Option<Option<String>> = None;
+        if op == "require" {
+            if let Some(e) = s.get_mut("expr") {
+                fix(e, vars, Some("Bool"), notes);
+            }
+        } else if op == "insert" {
+            fields_kind = Some(s["kind"].as_str().filter(|k| kinds.contains_key(*k)).map(String::from));
+        } else if op == "update" {
+            fields_kind = Some(kind_of(&s["target"], vars));
+        } else if op == "let" {
+            let q_kind = s.get("query").and_then(Value::as_object).and_then(|q| q.get("kind")).and_then(Value::as_str).map(String::from);
+            match (q_kind, s["name"].as_str()) {
+                (Some(k), Some(n)) => {
+                    let n = n.to_string();
+                    match lists.iter_mut().find(|(x, _)| *x == n) {
+                        Some(e) => e.1 = k,
+                        None => lists.push((n, k)),
+                    }
+                }
+                _ => {
+                    if let Some(e) = s.get_mut("expr") {
+                        fix(e, vars, None, notes);
+                    }
+                }
+            }
+        } else if op == "port" && s["args"].is_object() {
+            let ui = s["port"] == "ui";
+            for (k, v) in s["args"].as_object_mut().unwrap().iter_mut() {
+                let text = ui && (k == "message" || k == "screen");
+                fix(v, vars, if text { Some("Text") } else { None }, notes);
+            }
+        } else if op == "if" {
+            if let Some(e) = s.get_mut("cond") {
+                fix(e, vars, Some("Bool"), notes);
+            }
+        } else if op == "for" {
+            if let (Some(var), Some(inn)) = (s["var"].as_str(), s["in"].as_str()) {
+                if let Some((_, k)) = lists.iter().find(|(x, _)| x == inn) {
+                    vars.insert(var.into(), Value::String(k.clone()));
+                }
+            }
+        }
+        if let Some(kind) = fields_kind {
+            if let Some(fields) = s.get_mut("fields").and_then(Value::as_object_mut) {
+                for (k, v) in fields.iter_mut() {
+                    let expected = kind.as_deref().and_then(|kd| field_type(kinds, kd, k));
+                    fix(v, vars, expected.as_deref(), notes);
+                }
+            }
+        }
+        for key in ["steps", "then", "else"] {
+            if let Some(a) = s.get_mut(key).and_then(Value::as_array_mut) {
+                type_fix_walk(a, vars, lists, kinds, notes);
+            }
+        }
+    }
 }
