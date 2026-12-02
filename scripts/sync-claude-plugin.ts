@@ -1,5 +1,5 @@
 // The Claude plugin (integrations/claude, mirrored to the public
-// Niach/exponential-claude-plugin repo) ships three skills generated from the
+// Niach/exponential-claude-plugin repo) ships four skills generated from the
 // SDK docs: packages/exponential-ui/skills/<name>. This copies them in
 // (delete, then copy), so a regeneration is one command:
 //   bun run claude-plugin:sync
@@ -8,7 +8,7 @@ import { cpSync, existsSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
-export const CLAUDE_PLUGIN_SYNCED_SKILLS = [`exponential-genui`, `exponential-apps`, `exponential-motion`] as const
+export const CLAUDE_PLUGIN_SYNCED_SKILLS = [`exponential-genui`, `exponential-apps`, `exponential-motion`, `exponential-express`] as const
 
 const root = join(dirname(fileURLToPath(import.meta.url)), `..`)
 const source = join(root, `packages`, `exponential-ui`, `skills`)
