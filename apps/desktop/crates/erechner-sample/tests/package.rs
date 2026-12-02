@@ -45,7 +45,7 @@ fn rechnungen_compiles_checks_and_passes_its_tests() {
         println!("{}", serde_json::to_string_pretty(&ir).unwrap());
     }
     assert_eq!((ir["id"].as_str(), ir["version"].as_u64(), ir["engine"].as_u64()), (Some("rechnungen"), Some(7), Some(1)));
-    assert_eq!(passes("rechnungen", &ir, &kinds(&ports.registry), &LoadContext::default()), 10);
+    assert_eq!(passes("rechnungen", &ir, &kinds(&ports.registry), &LoadContext::default()), 11);
 }
 
 #[test]

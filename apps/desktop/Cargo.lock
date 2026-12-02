@@ -3525,6 +3525,7 @@ dependencies = [
  "blake3",
  "eengine",
  "eengine-core",
+ "ring",
  "serde_json",
  "tempfile",
 ]

@@ -132,7 +132,8 @@ pub fn validate_cii(xml: &str) -> Value {
     if xml.contains("<ram:ItemName></ram:ItemName>") {
         errors.push(json!({"code": "BR-25", "message": "BR-25: Artikelname (BT-153) fehlt"}));
     }
-    if xml.contains("<ram:Public>true</ram:Public>") && xml.contains("<ram:BuyerReference></ram:BuyerReference>") {
+    // XRechnung only (ZUGFeRD carries no BR-DE rules)
+    if xml.contains("<ram:GuidelineID>xrechnung") && xml.contains("<ram:Public>true</ram:Public>") && xml.contains("<ram:BuyerReference></ram:BuyerReference>") {
         errors.push(json!({"code": "BR-DE-15", "message": "BR-DE-15: Leitweg-ID (BT-10) fehlt"}));
     }
     if !xml.contains("<ram:LineItem>") {

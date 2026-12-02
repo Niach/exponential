@@ -153,7 +153,10 @@ fn imap_session(conn: TcpStream, boxes: &Mutex<Boxes>, user: &str, password: &st
                     }
                     "FETCH" => {
                         let uid: u32 = words.get(2).and_then(|u| u.parse().ok()).unwrap_or(0);
-                        let msg = boxes.lock().unwrap().folders[&folder].iter().position(|m| m.uid == uid).map(|i| (i + 1, boxes_msg(boxes, &folder, i)));
+                        let msg = {
+                            let b = boxes.lock().unwrap();
+                            b.folders[&folder].iter().position(|m| m.uid == uid).map(|i| (i + 1, b.folders[&folder][i].clone()))
+                        };
                         if let Some((seq, m)) = msg {
                             let flags = if m.seen { "\\Seen" } else { "" };
                             w.write_all(format!("* {seq} FETCH (UID {} FLAGS ({flags}) BODY[] {{{}}}\r\n", m.uid, m.raw.len()).as_bytes())?;
@@ -189,10 +192,6 @@ fn imap_session(conn: TcpStream, boxes: &Mutex<Boxes>, user: &str, password: &st
             _ => w.write_all(format!("{tag} BAD unsupported\r\n").as_bytes())?,
         }
     }
-}
-
-fn boxes_msg(boxes: &Mutex<Boxes>, folder: &str, i: usize) -> Stored {
-    boxes.lock().unwrap().folders[folder][i].clone()
 }
 
 fn smtp_session(conn: TcpStream, boxes: &Mutex<Boxes>) -> std::io::Result<()> {

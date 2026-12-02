@@ -15,6 +15,7 @@
 //! upstream into the Engine.
 
 pub mod blobs;
+pub mod host;
 pub mod mail;
 pub mod mailserver;
 pub mod mime;

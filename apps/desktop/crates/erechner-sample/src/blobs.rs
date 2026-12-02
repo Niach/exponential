@@ -19,6 +19,7 @@ impl HashBlobStore {
     }
 
     fn path(&self, app: &str, id: &str) -> Option<PathBuf> {
+        let id = id.strip_prefix("blake3:").unwrap_or(id);
         let ok = !app.is_empty() && !app.contains(['/', '\\']) && !app.starts_with('.') && id.len() == 64 && id.bytes().all(|c| c.is_ascii_hexdigit());
         ok.then(|| self.root.join(app).join(id))
     }

@@ -57,7 +57,7 @@ test "connect checks the shop" {
 
 test "connect refuses an unknown shop" {
   run connect("nope")
-  port shop.https.get -> {status: 404, body: ""}
+  port shop.https.get -> {status: 204, body: ""}
   expect rollback "require"
 }
 
