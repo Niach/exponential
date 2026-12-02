@@ -290,7 +290,11 @@ final class ActionsTests: XCTestCase {
         var batches = 0
         var answer: FunctionOutcome? = FunctionOutcome(decision: .allow, error: "engine said no")
         let host = ExponentialHost(HostOptions(
-            functions: [Actions.batchFunction: { _, _ in batches += 1; return ["ids": [String]()] }],
+            functions: [
+                Actions.batchFunction: { _, _ in batches += 1; return ["ids": [String]()] },
+                // The package's `log` toasts after its write (the fallback below).
+                "harness_toast": { _, _ in nil },
+            ],
             packages: [pkg.json],
             runAction: { call, action in
                 ran.append("\(action):\(call.args["hours"]?.number ?? -1)")
