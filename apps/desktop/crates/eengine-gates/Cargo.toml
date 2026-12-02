@@ -1,0 +1,27 @@
+[package]
+name = "eengine-gates"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "App Express whole-app gates 1-9 (#VAPP-319, plan v3 §2.9.6): compiles, type-checks, ports minimal and allowed, totality, invariants preserved (property runs, bounded exhaustive, z3 for linear arithmetic), requires/ensures hold, package tests against recorded port fixtures, function preserved, screen gates. Deterministic; every verdict typed with reasons. Library + the `eengine-gates` CLI the #GEN-6 dataset pipeline calls."
+repository = "https://github.com/Niach/exponential"
+readme = "README.md"
+publish = false
+
+[features]
+default = ["express"]
+# Gate 1 from `.express` source through the App Express compiler (a2ui-express,
+# outside the TCB). Without it the gates take the format 7 package JSON only.
+express = ["dep:a2ui-express"]
+# Gate 5's linear-arithmetic proofs: the SMT-LIB encoding is always built and
+# tested; this feature runs it through the `z3` binary on PATH (no linking).
+z3 = []
+
+[dependencies]
+eengine-core = { path = "../eengine-core" }
+serde_json = { workspace = true }
+a2ui-express = { version = "=0.4.0", optional = true } # rev = "0bf2f9a42b8834a1e29b498e6b6954d10514b8ec"
+
+[[bin]]
+name = "eengine-gates"
+path = "src/main.rs"

@@ -1,0 +1,57 @@
+app "konto" { name: "Konto", version: "1.0.0" }
+
+record Account { name: Text, balance: Dec = 0, status: enum(open, closed) = open }
+invariant Account.nonNegative: balance >= 0
+invariant Account.lifecycle: transition(open -> closed)
+
+action open(name: Text) uses [] {
+  insert Account { name: name }
+}
+
+action deposit(acc: Ref<Account>, amount: Dec)
+  requires acc.status == open
+  uses []
+{
+  require amount > 0 else "positive"
+  set acc.balance = acc.balance + amount
+}
+ensures acc.balance > 0
+
+action withdraw(acc: Ref<Account>, amount: Dec)
+  requires acc.status == open
+  uses []
+{
+  require amount > 0 else "positive"
+  require acc.balance >= amount else "insufficient"
+  set acc.balance = acc.balance - amount
+}
+
+action close(acc: Ref<Account>)
+  requires acc.status == open
+  uses []
+{
+  set acc.status = closed
+}
+
+test "deposit adds" {
+  given Account { id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Ada", balance: "10" }
+  run deposit(acc: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", amount: "5")
+  expect acc.balance == 15
+}
+
+test "no overdraft" {
+  given Account { id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Ada", balance: "10" }
+  run withdraw(acc: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", amount: "50")
+  expect rollback "require"
+}
+
+root = Page(title="Konto", children=[name, balance, actions])
+name = Input(label="Name", name="name", value=$/form/name)
+balance = Text(text=$/account/balance)
+actions = Toolbar(children=[openB, depositB, withdrawB, closeB])
+openB = Button(label="Open", on={press: Event("open", {name: $/form/name})})
+depositB = Button(label="Deposit", variant="outline", on={press: Event("deposit")})
+withdrawB = Button(label="Withdraw", variant="outline", on={press: Event("withdraw")})
+closeB = Button(label="Close", variant="ghost", on={press: Event("close")})
+$/form/name = ""
+$/account/balance = "0"
