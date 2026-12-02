@@ -257,7 +257,7 @@ struct Replay {
 }
 
 impl PortHost for Replay {
-    fn call(&mut self, port: &str, op: &str, args: &Json) -> Result<Json, String> {
+    fn call(&mut self, _package: &str, port: &str, op: &str, args: &Json) -> Result<Json, String> {
         let i = self.inputs.get(self.next).unwrap_or_else(|| panic!("no recorded input for {port}.{op}")).clone();
         self.next += 1;
         assert_eq!((i["port"].as_str(), i["op"].as_str()), (Some(port), Some(op)), "input order");
@@ -340,7 +340,7 @@ fn action_cases() {
         };
         let mut host = Replay { inputs: c.get("inputs").and_then(Json::as_array).cloned().unwrap_or_default(), next: 0 };
         let exp = &c["expect"];
-        let outcome = run(package, &body, &kinds, &state, &inv, &mut host);
+        let outcome = run(package, &body, &kinds, &state, &BTreeMap::new(), &inv, &mut host);
         let failure_matches = |fl: &eengine_core::run::Failure| {
             assert_eq!(fl.code, exp["code"].as_str().unwrap(), "{id}: code ({fl:?})");
             for (key, got) in [("message", &fl.message), ("path", &fl.path), ("invariant", &fl.invariant), ("field", &fl.field)] {
@@ -455,4 +455,69 @@ fn format_6_carry_over_keys_load() {
         "records": { "Note": { "title": "Note", "description": "A note", "policy": { "read": "member" }, "fields": { "text": { "type": "Text" } } } }
     });
     parse_body(&body).expect("carry-over keys load");
+}
+
+#[test]
+fn cross_app_cases() {
+    use eengine_core::run::Imported;
+    let check = fixture("express-check.json");
+    let f = fixture("express-actions.json");
+    let kinds = host_kinds(&check["portKinds"]);
+    let mut base = check["base"].clone();
+    for (k, v) in f["extraPorts"].as_object().unwrap() {
+        base["ports"][k] = v.clone();
+    }
+    for (k, v) in f["extraActions"].as_object().unwrap() {
+        base["actions"][k] = v.clone();
+    }
+    let base_body = parse_body(&base).unwrap();
+    let caller = parse_body(&f["crossAppBody"]).unwrap();
+    for c in f["crossAppCases"].as_array().unwrap() {
+        let id = c["id"].as_str().unwrap();
+        let uses = c["uses"].as_array().unwrap().iter().map(|u| UseEntry { kind: u["kind"].as_str().unwrap().into(), id: u["id"].as_str().unwrap().into(), major: u["major"].as_u64().unwrap(), hash: u["hash"].as_str().unwrap().into() }).collect();
+        assert!(matches!(check_fn(&caller, &kinds, uses), Verdict::Ok { .. }), "{id}: the caller checks");
+        let states: BTreeMap<String, State> = c["imports"].as_object().unwrap().iter().map(|(b, im)| (b.clone(), load_state(&im["state"], &base_body, &kinds))).collect();
+        let packages: BTreeMap<String, String> = c["imports"].as_object().unwrap().iter().map(|(b, im)| (b.clone(), im["package"].as_str().unwrap().to_string())).collect();
+        let imports: BTreeMap<String, Imported> = states.iter().map(|(b, st)| (b.clone(), Imported { package: &packages[b], body: &base_body, kinds: &kinds, state: st })).collect();
+        let state = load_state(&c["state"], &caller, &kinds);
+        let iv = &c["invocation"];
+        let inv = Invocation {
+            action: iv["action"].as_str().unwrap().into(),
+            args: iv["args"].as_object().unwrap().clone(),
+            origin: Origin::parse(iv["origin"].as_str().unwrap()).unwrap(),
+            now: parse_datetime(iv["now"].as_str().unwrap()).unwrap(),
+            rand: hash32(iv["rand"].as_str().unwrap()).unwrap(),
+            device: iv["device"].as_str().unwrap().into(),
+            fuel: None,
+        };
+        let mut host = Replay { inputs: vec![], next: 0 };
+        let exp = &c["expect"];
+        match run(c["callerPackage"].as_str().unwrap(), &caller, &kinds, &state, &imports, &inv, &mut host) {
+            Outcome::Committed(cm) => {
+                assert_eq!(exp["outcome"], "committed", "{id}");
+                assert_eq!(dump_state(&cm.state), exp["state"], "{id}: state");
+                assert_eq!(hex(&cm.pre_root), exp["preRoot"].as_str().unwrap(), "{id}");
+                assert_eq!(hex(&cm.post_root), exp["postRoot"].as_str().unwrap(), "{id}");
+                assert_eq!(hex(&cm.args_hash), exp["argsHash"].as_str().unwrap(), "{id}");
+                for (b, want) in exp["imported"].as_object().unwrap() {
+                    let got = &cm.imported[b];
+                    assert_eq!(got.package, want["package"].as_str().unwrap(), "{id}");
+                    assert_eq!(dump_state(&got.state), want["state"], "{id}: {b} state");
+                    assert_eq!(hex(&got.pre_root), want["preRoot"].as_str().unwrap(), "{id}: {b}");
+                    assert_eq!(hex(&got.post_root), want["postRoot"].as_str().unwrap(), "{id}: {b}");
+                    assert_eq!(got.outbox.len(), want["outbox"].as_array().unwrap().len(), "{id}: {b} outbox");
+                }
+            }
+            Outcome::RolledBack { failure, .. } => {
+                assert_eq!(exp["outcome"], "rolledBack", "{id}: {failure:?}");
+                assert_eq!(failure.code, exp["code"].as_str().unwrap(), "{id}");
+                assert_eq!(failure.path.as_deref(), exp["path"].as_str(), "{id}");
+            }
+            Outcome::Refused(f) => panic!("{id}: refused {f:?}"),
+        }
+    }
+}
+
+fn check_fn(body: &Body, kinds: &BTreeMap<String, PortKind>, uses: Vec<UseEntry>) -> Verdict {
+    check(body, kinds, &LoadContext { uses, ..Default::default() })
 }
