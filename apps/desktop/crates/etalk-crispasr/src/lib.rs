@@ -17,6 +17,7 @@
 //!   exports it ([`Runtime::streams_tts`]).
 
 pub mod artifact;
+pub mod gpu_probe;
 pub mod models;
 pub mod platform;
 

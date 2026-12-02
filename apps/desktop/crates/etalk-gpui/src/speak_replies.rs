@@ -72,7 +72,7 @@ fn speech_row(speaks: bool, download: &Download, voices_known: bool, voices_empt
     }
     match download {
         Download::Unavailable => return Some(SpeechState::Failed),
-        Download::Running { .. } => return Some(SpeechState::Downloading),
+        Download::Running { .. } | Download::Slow => return Some(SpeechState::Downloading),
         Download::Failed if !voices_known => return Some(SpeechState::Failed),
         _ => {}
     }
@@ -170,6 +170,10 @@ pub enum Download {
     Idle,
     /// Bytes so far of the whole first-use download (`total` 0 = unknown).
     Running { received: u64, total: u64 },
+    /// EXP-1930 / #EXP-2308: not up YET (a slow warm-up, or backing off
+    /// after one): the empty `Voices` that follows is never "no usable GPU"
+    /// (the CLI daemon's `Download::Slow`).
+    Slow,
     Failed,
     /// The worker crashed [`MAX_CRASHES`] times in a row: no more speaking
     /// until the setting changes.
@@ -303,6 +307,9 @@ pub struct SpeakReplies {
     /// #EXP-2248: the worker's sentence of the last failed download (the
     /// Models section's failed row while `download` is Failed).
     download_error: Option<String>,
+    /// #EXP-2308: the worker's reason for no usable GPU (the doctor's
+    /// `speech` detail), until a voice comes up.
+    no_gpu_reason: Option<String>,
     /// #NEW-54: the worker answered `Ready` and has not exited since (the
     /// tray's Mute shows only then).
     pub worker_ready: bool,
@@ -488,6 +495,7 @@ pub(crate) fn install_with(client: Option<etalk::SpeechClient>, data_dir: &std::
             speaking: None,
             download: Download::Idle,
             download_error: None,
+            no_gpu_reason: None,
             worker_ready: false,
             cleanup,
             settings_known: false,
@@ -538,7 +546,7 @@ pub(crate) fn dispatch(event: etalk::Event, cx: &mut App) {
     // the download detail) repaints in `on_event`, only when it
     // changed: never every window for every worker event.
     // EXP-1859: whether this desktop speaks decides where a turn runs.
-    let speech = matches!(event, etalk::Event::Voices { .. } | etalk::Event::ModelReady | etalk::Event::DownloadFailed { .. });
+    let speech = matches!(event, etalk::Event::Voices { .. } | etalk::Event::ModelReady | etalk::Event::DownloadFailed { .. } | etalk::Event::VoiceRetry { .. });
     entity.update(cx, |this, cx| this.on_event(event, cx));
     if speech {
         crate::push_to_talk::sync(cx);
@@ -552,6 +560,12 @@ fn global(cx: &App) -> Option<Entity<SpeakReplies>> {
 /// NEW-55: the doctor's `speech` row for THIS device.
 pub fn speech_state(cx: &App) -> Option<SpeechState> {
     global(cx)?.read(cx).speech_state(cx)
+}
+
+/// #EXP-2308: why there is no usable GPU here (the `speech` row's detail
+/// while it reads No usable GPU).
+pub fn no_gpu_reason(cx: &App) -> Option<String> {
+    global(cx)?.read(cx).no_gpu_reason.clone()
 }
 
 /// The watcher itself (the voice tray observes it).
@@ -1044,12 +1058,29 @@ impl SpeakReplies {
         let speaking_before = self.speaking.clone();
         let ready_before = (self.worker_ready, self.voices_known, self.voices.clone());
         let speech_before = self.speech_state(cx);
+        let reason_before = self.no_gpu_reason.clone();
         match event {
             etalk::Event::Downloading { received, total } => self.download = Download::Running { received, total },
-            etalk::Event::ModelReady => self.download = Download::Idle,
-            etalk::Event::Voices { voices } => {
+            etalk::Event::ModelReady => {
+                self.download = Download::Idle;
+                self.no_gpu_reason = None;
+            }
+            etalk::Event::VoiceRetry { .. } => {
                 if self.download != Download::Failed {
+                    self.download = Download::Slow;
+                }
+            }
+            etalk::Event::NoGpu { reason } => {
+                log::info!("[ui] speak replies: no usable GPU: {reason}");
+                self.no_gpu_reason = Some(reason);
+            }
+            etalk::Event::Voices { voices } => {
+                let slow = self.download == Download::Slow && voices.is_empty();
+                if self.download != Download::Failed && !slow {
                     self.download = Download::Idle;
+                }
+                if !voices.is_empty() {
+                    self.no_gpu_reason = None;
                 }
                 if voices.is_empty() && self.voices != voices {
                     log::info!("[ui] speak replies: no usable GPU here; replies are shown, never spoken");
@@ -1107,7 +1138,7 @@ impl SpeakReplies {
         }
         // NEW-55: the doctor's speech row follows (callers enable the
         // telephone from it), now rather than a beat later.
-        if self.speech_state(cx) != speech_before {
+        if self.speech_state(cx) != speech_before || self.no_gpu_reason != reason_before {
             cx.defer(host::readiness_changed);
         }
         // Settings → Voice draws the download, the Dock the Speaking banner:
@@ -1275,6 +1306,7 @@ mod tests {
         assert_eq!(speech_row(true, &Download::Failed, false, true), Some(SpeechState::Failed), "failed before any voice");
         assert_eq!(speech_row(true, &Download::Failed, true, false), Some(SpeechState::Ready), "a known voice still speaks");
         assert_eq!(speech_row(true, &Download::Idle, true, true), Some(SpeechState::NoGpu));
+        assert_eq!(speech_row(true, &Download::Slow, true, true), Some(SpeechState::Downloading), "#EXP-2308: a slow warm-up is not up yet, never no GPU");
         assert_eq!(speech_row(true, &Download::Idle, true, false), Some(SpeechState::Ready));
         let states = [SpeechState::Ready, SpeechState::Downloading, SpeechState::NoGpu, SpeechState::Failed];
         assert_eq!(states.map(SpeechState::doctor_state), ["ok", "off", "missing", "error"]);

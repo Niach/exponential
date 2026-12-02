@@ -278,6 +278,8 @@ pub struct Host {
     download: Download,
     /// #EXP-2248: the worker's sentence of the last failed download.
     download_error: Option<String>,
+    /// #EXP-2308: the worker's reason for no usable GPU (the doctor's detail).
+    no_gpu_reason: Option<String>,
     /// The languages the worker last reported (None = not yet).
     voices: Option<Vec<String>>,
     /// A worker runs (spawned by a request, not exited since).
@@ -318,6 +320,7 @@ impl Host {
             settings: etalk::voice::VoiceSettings::default(),
             download: Download::Idle,
             download_error: None,
+            no_gpu_reason: None,
             voices: None,
             up: false,
             probed: false,
@@ -341,6 +344,12 @@ impl Host {
     /// The doctor's `speech` row.
     pub fn speech_state(&self) -> Option<SpeechState> {
         speech_row(!self.agents.is_empty(), &self.download, self.voices.as_deref())
+    }
+
+    /// #EXP-2308: the row with its no-GPU reason (the doctor report's input).
+    fn speech_report(&self) -> Option<(SpeechState, Option<String>)> {
+        let state = self.speech_state()?;
+        Some((state, (state == SpeechState::NoGpu).then(|| self.no_gpu_reason.clone()).flatten()))
     }
 
     fn hosting(&self) -> bool {
@@ -748,7 +757,14 @@ impl Host {
                     self.download = Download::Slow;
                 }
             }
+            etalk::Event::NoGpu { reason } => {
+                log::info!("[voice] no usable GPU: {reason}");
+                self.no_gpu_reason = Some(reason);
+            }
             etalk::Event::Voices { voices } => {
+                if !voices.is_empty() {
+                    self.no_gpu_reason = None;
+                }
                 // A failed download (or a slow warm-up) settles as no voices:
                 // it is not "no GPU".
                 let failed = matches!(self.download, Download::Failed | Download::Slow) && voices.is_empty();
@@ -1002,7 +1018,7 @@ pub struct Deps {
 #[derive(Clone)]
 pub struct VoiceHost {
     tx: flume::Sender<Input>,
-    speech: Arc<Mutex<Option<SpeechState>>>,
+    speech: Arc<Mutex<Option<(SpeechState, Option<String>)>>>,
 }
 
 impl VoiceHost {
@@ -1020,8 +1036,8 @@ impl VoiceHost {
 
     /// The `speech` row for the next doctor report (none = no row).
     pub fn add_doctor(&self, doctor: &mut coding::device_doctor::DeviceDoctor) {
-        if let Some(state) = *self.speech.lock().unwrap_or_else(|poison| poison.into_inner()) {
-            coding::device_doctor::add_speech(doctor, state);
+        if let Some((state, reason)) = &*self.speech.lock().unwrap_or_else(|poison| poison.into_inner()) {
+            coding::device_doctor::add_speech(doctor, *state, reason.as_deref());
         }
     }
 
@@ -1596,7 +1612,7 @@ pub fn spawn(deps: Deps) -> Option<VoiceHost> {
                     etalk::device_models::set_live(live);
                     beat_soon.store(true, Ordering::SeqCst);
                 }
-                let state = host.speech_state();
+                let state = host.speech_report();
                 let mut shown = speech.lock().unwrap_or_else(|poison| poison.into_inner());
                 if *shown != state {
                     *shown = state;
@@ -2254,8 +2270,12 @@ mod tests {
         assert!(rig.speech.take().is_empty(), "nothing runs before an agent runs here");
         rig.handle(Input::Agents(vec![agent()]));
         assert_eq!(rig.speech.take(), ["prepare en"], "the probe");
+        // #EXP-2308: the worker says why first; the doctor row carries it.
+        let why = "Intel UHD Graphics found: the voice runs on NVIDIA GPUs only on Linux";
+        rig.handle(Input::Worker(etalk::Event::NoGpu { reason: why.into() }));
         rig.handle(Input::Worker(etalk::Event::Voices { voices: Vec::new() }));
         assert_eq!(rig.host.speech_state(), Some(SpeechState::NoGpu));
+        assert_eq!(rig.host.speech_report(), Some((SpeechState::NoGpu, Some(why.to_string()))));
         assert_eq!(rig.speech.take(), ["shutdown"], "the probe answered: the worker exits");
         rig.handle(Input::Ring { call_id: "c1".into(), agent_id: "agent-1".into() });
         assert!(rig.net.take().is_empty(), "a server that can't speak never answers (the caller fell back)");
