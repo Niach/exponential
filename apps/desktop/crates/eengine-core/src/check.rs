@@ -911,4 +911,7 @@ impl Shapes for Body {
     fn fields(&self, name: &str) -> Option<Vec<(String, Ty)>> {
         self.records.get(name).map(|k| k.fields.iter().filter_map(|(n, f)| Some((n.clone(), f.ty.clone()?))).collect())
     }
+    fn default(&self, name: &str, field: &str) -> Option<serde_json::Value> {
+        self.records.get(name)?.fields.get(field)?.default.clone()
+    }
 }

@@ -142,6 +142,9 @@ impl Shapes for Shp<'_> {
     fn fields(&self, name: &str) -> Option<Vec<(String, Ty)>> {
         shape_fields(self.0, self.1, name)
     }
+    fn default(&self, name: &str, field: &str) -> Option<serde_json::Value> {
+        self.0.records.get(name)?.fields.get(field)?.default.clone()
+    }
 }
 
 /// One package's side of a transaction: the caller's, or an import's.

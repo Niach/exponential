@@ -319,6 +319,11 @@ pub fn hash32(s: &str) -> Option<[u8; 32]> {
 /// Shapes by name: records and port-kind types (`{fields: {name: {type, max?}}}`).
 pub trait Shapes {
     fn fields(&self, name: &str) -> Option<Vec<(String, Ty)>>;
+    /// A field's declared default in the JSON form (a missing field of an
+    /// embedded record value takes it, like an insert does).
+    fn default(&self, _name: &str, _field: &str) -> Option<Json> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -369,12 +374,17 @@ pub fn from_json(j: &Json, ty: &Ty, shapes: &dyn Shapes) -> Result<Value, FormEr
                     Some(v) => {
                         out.insert(f.clone(), from_json(v, fty, shapes)?);
                     }
-                    None => {
-                        if !matches!(fty, Ty::Opt(_)) {
-                            return Err(FormError(format!("missing {name}.{f}")));
+                    None => match shapes.default(name, f) {
+                        Some(d) => {
+                            out.insert(f.clone(), from_json(&d, fty, shapes)?);
                         }
-                        out.insert(f.clone(), Value::Null);
-                    }
+                        None => {
+                            if !matches!(fty, Ty::Opt(_)) {
+                                return Err(FormError(format!("missing {name}.{f}")));
+                            }
+                            out.insert(f.clone(), Value::Null);
+                        }
+                    },
                 }
             }
             for k in o.keys() {
