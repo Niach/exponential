@@ -16,6 +16,14 @@ Inside this monorepo the workspace package is `@exp/eengine` (private, the same 
 | `capabilities.json` | the capability catalog (scopes, `ask` vs `picker`, host-only), `<capability>__<tool>` / `<capability>.<tool>` names, the one broker for UI and agent calls, an agent's tool list, the audit row; capabilities v1 (E5): every tool's schemas, the bridge between the broker and a native provider (validation, app files, notification ids and taps) and the `print.pdf` layout, byte for byte |
 | `providers.json` | the `HostConfig` (required and optional providers; no telemetry, no updates), identity kinds (local = "me"), the network policy |
 | `outbox.json` | a `$ref` to `domain-contract` `app-records.json` `outbox` (O1, not copied) plus when it applies (sync provider = queue, none = write through) and the account's queue (`syncedCases`, `SyncedRecordStore`: one outbox per account over the host's `OutboxLog`) |
+| `express-package.json` | App Express / format 7 (#VAPP-311, `docs/spec/apps.md` Part I): the envelope, the kinds (`app`, `catalog`, `component` reserved), the IR's JSON Schema, envelope refusals |
+| `express-grammar.json` | the `.express` grammar (EBNF), the type grammar, the lowering rules, source → IR pairs |
+| `express-values.json` | values and JSON forms, Decimal (HALF_UP, scales), the engine 1 CEL stdlib, expression cases |
+| `express-check.json` | the checker on the IR: typing, totality, ports (declared ⊆ granted, `app` ports), labels, sync classes |
+| `express-actions.json` | actions as one transaction: requires, steps, invariants, rollback, outbox keys, ids, number ranges, blobs, fuel |
+| `express-log.json` | the determinism contract, the canonical value encoding, the BLAKE3 state root, the transition-log entry |
+
+The `express-*.json` cases are replayed by the pure Rust core `eengine-core` (#VAPP-312) and, through it, by FFI and wasm; `src/express.test.ts` keeps them well formed.
 
 ## Web capabilities
 
