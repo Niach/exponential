@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { expressEngine, type ExpressWasm } from "@exp/eengine/express"
 import * as wasm from "@exp/eengine/wasm/eengine_express_wasm.js"
-import sample from "../../../../../samples/apps/v7/time-tracker/package.json"
+import envelope from "../../../../../samples/apps/v7/time-tracker/package.json"
 import { commitWrites, expressApp, runExpressAction, type CommitWrite, type ExpressRunDeps, type UiEffect } from "./express-run"
 
 wasm.initSync({ module: readFileSync(resolve(__dirname, `../../../../../packages/eengine/wasm/eengine_express_wasm_bg.wasm`)) })
@@ -15,9 +15,6 @@ const engine = expressEngine(wasm as unknown as ExpressWasm)
 
 const APP = `0b5c9a52-6f43-4c1e-9a8e-2f7c2d1e3a40`
 const ENTRY = `5d2b8f3e-1a4c-4e6b-8f9a-0c1d2e3f4a5b`
-// The sample's `log` toast adds a Date to Text (engine 1: typeMismatch,
-// reported on #VAPP-324); the run path is tested on the toast without it.
-const envelope = JSON.parse(JSON.stringify(sample).replaceAll(` + ' on ' + date`, ``)) as typeof sample
 const app = expressApp(envelope)!
 
 function harness(rows: ExpressRunDeps[`rows`] = [], commitError?: Error) {
@@ -95,7 +92,7 @@ describe(`runExpressAction`, () => {
     // The ui port's effects apply after the commit, in step order.
     expect(h.log).toEqual([`commit`, `ui:setSurface`, `ui:toast`])
     expect(h.effects[0]).toEqual({ op: `setSurface`, args: { path: `/draft/open`, value: false } })
-    expect(String(h.effects[1]!.args.message)).toMatch(/^Logged 7:30/)
+    expect(String(h.effects[1]!.args.message)).toBe(`Logged 7:30 on 2026-12-01`)
     expect(h.failures).toEqual([])
   })
 
