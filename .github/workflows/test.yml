@@ -390,7 +390,7 @@ jobs:
           EXP_REQUIRE_GPU: ${{ runner.environment == 'self-hosted' && '1' || '' }}
         run: >-
           cargo nextest run --locked --no-fail-fast
-          -p ecore -p ecode-core -p ecode -p eengine -p eengine-core -p eengine-express -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle -p erechner-sample
+          -p ecore -p ecode-core -p ecode -p eengine -p eengine-core -p eengine-express -p eengine-gates -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle -p erechner-sample
           -p eagent -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p git-remote-exp -p eui-shot -p updater
           -p epilot -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner
           --features eengine/sqlite,eengine/hub,eengine-ffi/hub,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode

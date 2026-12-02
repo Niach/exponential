@@ -42,7 +42,7 @@ const val AskDockSpecimenScreenTestId = "ask-dock-specimen-screen"
  */
 @Composable
 fun AskDockSpecimenScreen() {
-    androidx.compose.runtime.remember { seedSpecimenDrafts() }
+    androidx.compose.runtime.remember { seedSpecimenDrafts(); true } // seeded once, in the first composition (lint: remember must not return Unit)
     AppBackground {
         Box(modifier = Modifier.fillMaxSize().testTag(AskDockSpecimenScreenTestId)) {
             Column(
