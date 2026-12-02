@@ -14,6 +14,7 @@
     "./conformance": "./src/conformance.ts",
     "./host": "./src/host/index.ts",
     "./host/query": "./src/host/query.ts",
+    "./host/package7": "./src/host/package7.ts",
     "./web": "./src/web/index.ts",
     "./web/motion": "./src/web/motion.ts",
     "./web/primitives": "./src/web/primitives/index.ts",

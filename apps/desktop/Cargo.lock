@@ -3680,7 +3680,9 @@ name = "eui-core"
 version = "0.22.0"
 dependencies = [
  "a2ui-express",
+ "blake3",
  "cosmic-text",
+ "ed25519-dalek",
  "indexmap 2.14.0",
  "libc",
  "rustc-hash 2.1.3",
