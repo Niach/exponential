@@ -23,7 +23,7 @@ import {
   convertPackage6,
   readEnvelope,
   signEnvelope,
-} from "../../exponential-ui/src/host/index"
+} from "../../exponential-ui/src/host/package7"
 import { fillConvert, fillSign } from "../scripts/generate-express-315"
 
 const read = (name: string) => JSON.parse(readFileSync(join(import.meta.dir, `..`, `fixtures`, name), `utf8`))
