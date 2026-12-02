@@ -196,7 +196,7 @@ pub fn agent_skills_value(names: &[&str]) -> String {
 /// #VAPP-213: the built-in skills (`builtin`): names, the app editor's
 /// delivery order, the list pill.
 pub const BUILTIN_NAMES: [&str; 5] = ["exponential-apps", "exponential-express", "exponential-genui", "exponential-motion", "exponential-workflow"];
-pub const EDITOR_DELIVERY: [&str; 3] = ["exponential-apps", "exponential-genui", "exponential-motion"];
+pub const EDITOR_DELIVERY: [&str; 4] = ["exponential-apps", "exponential-express", "exponential-genui", "exponential-motion"];
 pub const BUILTIN_PILL: &str = "Built-in";
 
 /// The list row's pill (`pillCases`): Built-in for a built-in (never

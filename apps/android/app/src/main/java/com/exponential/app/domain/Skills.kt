@@ -23,7 +23,7 @@ object Skills {
     /** `builtin.names`: the shipped built-ins. */
     val BUILTIN_NAMES = listOf("exponential-apps", "exponential-express", "exponential-genui", "exponential-motion", "exponential-workflow")
     /** `builtin.editorDelivery`: the order an app editor session gets them. */
-    val BUILTIN_EDITOR_DELIVERY = listOf("exponential-apps", "exponential-genui", "exponential-motion")
+    val BUILTIN_EDITOR_DELIVERY = listOf("exponential-apps", "exponential-express", "exponential-genui", "exponential-motion")
     const val EMPTY_TITLE = "No skills yet"
     const val PICKER_EMPTY = "No skills"
     const val AGENT_ROW_LABEL = "Skills"

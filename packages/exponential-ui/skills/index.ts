@@ -77,7 +77,7 @@ export const BUILTIN_SKILL_SOURCES: BuiltinSkillSource[] = [
   },
   {
     name: "exponential-express",
-    description: "Build, test, sign and install an App Express app (format 7): one .express source with records, fn, invariants, ports, actions with steps, tests and genUI screens; the CEL subset with exact decimals; ports as the only permissions (op classes read, reserve, effect; grants; the outbox); the signed, content-addressed package envelope and uses-app; determinism, labels and the transition log; with erechner's invoicing app as the worked example. Use when writing or changing a .express file or a format 7 package, or registering native ports for one.",
+    description: "Build, test, sign and install an App Express app (format 7): one .express source with records, fn, invariants, ports, actions with steps, tests and genUI screens; the CEL subset with exact decimals; ports as the only permissions (op classes read, reserve, effect; grants; the outbox); the signed, content-addressed package envelope and uses-app; determinism, labels and the transition log; with erechner's invoicing app as the worked example. Use when writing or changing an app (format 7: a .express file or the envelope sent through exponential_apps_write upsert), or registering native ports for one.",
     skillMd: s1,
     files: [
       { path: "examples/rechnungen.md", content: s1f0 },

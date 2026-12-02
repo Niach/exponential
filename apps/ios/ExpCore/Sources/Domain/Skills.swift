@@ -19,7 +19,7 @@ public enum Skills {
     /// a built-in's row shows instead of Default.
     public enum Builtin {
         public static let names = ["exponential-apps", "exponential-express", "exponential-genui", "exponential-motion", "exponential-workflow"]
-        public static let editorDelivery = ["exponential-apps", "exponential-genui", "exponential-motion"]
+        public static let editorDelivery = ["exponential-apps", "exponential-express", "exponential-genui", "exponential-motion"]
         public static let pill = "Built-in"
     }
 

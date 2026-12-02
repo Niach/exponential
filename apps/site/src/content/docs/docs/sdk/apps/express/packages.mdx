@@ -88,6 +88,12 @@ In this order, the first failure wins:
 
 The Exponential desktop app installs a signed format 7 file from **New › App › Install from file…**. It runs the checks above, shows the consent sheet, and keeps the app on this device under `<data dir>/local-apps/<id>/` (`package.json`, `grants.json`, `state.json`). Every action then runs through `eengine::express`; triggers and the outbox run in the background. Local apps do not sync yet: the server path arrives with the format 7 flag day.
 
+## Publish to a team
+
+An app in a team is written over MCP or tRPC like any app version: `exponential_apps_write {op: "upsert", slug, package, note}` takes the format 7 envelope `{format: "exponential-app", version: 7, kind: "app", id, packageVersion, engine: 1, name, body}`. An unsigned envelope may leave out `hash`; the server stamps the content address and refuses a wrong one. `exponential_apps {op: "get"}` returns the head version as format 7.
+
+Until the cutover, a format 6 package still writes: the server converts it, returns the converter's reviewable rewrites as `format7Warnings`, and refuses a package whose actions the conversion would change.
+
 ## From format 6
 
 `convertPackage6` (TypeScript) and `eui_core::host::convert` (Rust) convert a format 6 `.app.json` mechanically: records to typed fields, actions to steps, capabilities and tools to ports, exposes to actions with `expose`. Rewrites worth a review come back as coded warnings; anything without a format 7 form is a coded issue, never a guess. `samples/apps/v7/` holds every template converted and signed.
