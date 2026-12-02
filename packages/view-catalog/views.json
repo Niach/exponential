@@ -6865,13 +6865,13 @@
     {
       "id": "composer-teams-menu",
       "group": "coding",
-      "title": "Composer + menu › Teams",
-      "blurb": "#EXP-1715: the Assistant's Teams pick (composer-menu.json row `teams`, `teamsPick`): the teams the viewer belongs to as multi picker rows (team mark + name), nothing picked = every team; a narrowed pick rides as the composer's removable team chips and the row reads its value.",
+      "title": "Composer scope pill › Teams",
+      "blurb": "#EXP-1715 / #EXP-2321: the Assistant's Teams pick (composer-menu.json `teamsPick`, scope-picker.json `multiPick`): THE scope pill opens a search, the All teams / Only this team chips and the teams as multi rows (team mark + name, check); it stays open while toggling (Done on phones); the pill alone shows the pick, no chip row.",
       "order": 87,
       "web": {
         "route": "/home",
         "anchor": {
-          "testId": "agent-composer-menu",
+          "testId": "scope-shortcut-all",
           "timeoutMs": 20000
         },
         "recipe": "openComposerTeamsMenu",
@@ -6880,7 +6880,7 @@
       "webMobile": {
         "route": "/t/$teamSlug/agent",
         "anchor": {
-          "testId": "agent-composer-menu",
+          "testId": "scope-shortcut-all",
           "timeoutMs": 20000
         },
         "recipe": "openComposerTeamsMenu",
@@ -6899,7 +6899,7 @@
       "notes": {
         "ios": "#EXP-1715: no styleguide capture wired yet (the Teams page needs a demo user in more than one team; the seed has one).",
         "android": "#EXP-1715: no styleguide capture wired yet (the Teams page needs a demo user in more than one team; the seed has one).",
-        "web": "`openComposerTeamsMenu`: the agent row keeps the viewer's Assistant, + › Teams opens (to the side at md+, a pushed page on phones) and the last team is unchecked, so two of three stay picked and their chips show. Needs a demo user in more than one team.",
+        "web": "`openComposerTeamsMenu` (#EXP-2321): the agent row keeps the viewer's Assistant, the scope pill opens the multi picker (a popover at md+, a sheet with Done on phones) and the last team is unchecked while it stays open. Needs a demo user in more than one team.",
         "desktop": "#EXP-2262: `EXP_DEV_COMPOSER_MENU=teams` opens the scope pill of Home's composer (the agent row on the viewer's Assistant: checkboxes), once it painted (the viewer in more than one team)."
       }
     },
