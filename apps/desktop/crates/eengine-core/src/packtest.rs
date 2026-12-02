@@ -78,12 +78,38 @@ pub fn state_from_json(j: &Json, body: &Body, kinds: &BTreeMap<String, PortKind>
     for (kind, rows) in o {
         for r in rows.as_array().ok_or_else(|| format!("state.{kind}"))? {
             let id = r.get("id").and_then(Json::as_str).ok_or_else(|| format!("state.{kind}: a row without id"))?.to_string();
-            match from_json(r, &Ty::Named(kind.clone()), &Shp(body, kinds)) {
-                Ok(Value::Record(rec)) => {
-                    st.kinds.entry(kind.clone()).or_default().insert(id, rec);
+            let rec = match body.records.get(kind) {
+                // a package kind: missing stored fields take their default
+                // (null when optional), computed fields are never stored
+                Some(k) => {
+                    let row = r.as_object().ok_or_else(|| format!("state.{kind}.{id}"))?;
+                    for key in row.keys() {
+                        if key != "id" && !k.fields.contains_key(key) {
+                            return Err(format!("state.{kind}.{id}.{key}"));
+                        }
+                    }
+                    let mut rec = crate::eval::Record::new();
+                    for (name, f) in &k.fields {
+                        if f.computed.is_some() {
+                            continue;
+                        }
+                        let ty = f.ty.clone().ok_or_else(|| format!("state.{kind}.{id}.{name}"))?;
+                        let j = match (row.get(name), &f.default) {
+                            (Some(v), _) => v.clone(),
+                            (None, Some(d)) => d.clone(),
+                            (None, None) => Json::Null,
+                        };
+                        let v = from_json(&j, &ty, &Shp(body, kinds)).map_err(|_| format!("state.{kind}.{id}.{name}"))?;
+                        rec.insert(name.clone(), v);
+                    }
+                    rec
                 }
-                _ => return Err(format!("state.{kind}.{id}")),
-            }
+                None => match from_json(r, &Ty::Named(kind.clone()), &Shp(body, kinds)) {
+                    Ok(Value::Record(rec)) => rec,
+                    _ => return Err(format!("state.{kind}.{id}")),
+                },
+            };
+            st.kinds.entry(kind.clone()).or_default().insert(id, rec);
         }
     }
     Ok(st)
