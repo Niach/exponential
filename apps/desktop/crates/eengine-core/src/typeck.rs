@@ -59,6 +59,9 @@ impl Shapes for Typer<'_> {
     fn fields(&self, name: &str) -> Option<Vec<(String, Ty)>> {
         shape_fields(self.body, self.kinds, name)
     }
+    fn default(&self, name: &str, field: &str) -> Option<serde_json::Value> {
+        self.body.records.get(name)?.fields.get(field)?.default.clone()
+    }
 }
 
 /// Fields of a record kind or a port-kind shape.
