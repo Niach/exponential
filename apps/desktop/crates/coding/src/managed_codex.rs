@@ -99,6 +99,45 @@ pub const ASSETS: [PinnedAsset; 6] = [
     },
 ];
 
+/// #EXP-2312: codex 0.160 runs every tool (shell, MCP, apply_patch) through
+/// a separate `codex-code-mode-host` executable it looks for BESIDE itself
+/// (feature `code_mode_host`, stable and on). Without it every tool call
+/// fails with "failed to spawn code-mode host …: No such file or directory",
+/// so the managed build is the pair: the CLI tarball plus this one, same
+/// release, one per target.
+pub const HOST_ASSETS: [PinnedAsset; 6] = [
+    PinnedAsset {
+        target: "aarch64-apple-darwin",
+        asset: "codex-code-mode-host-aarch64-apple-darwin.tar.gz",
+        sha256: "6e502df69d9220fa305b0c3c7c17ba8f31ab1d4591fc140084dbb823e800c7db",
+    },
+    PinnedAsset {
+        target: "x86_64-apple-darwin",
+        asset: "codex-code-mode-host-x86_64-apple-darwin.tar.gz",
+        sha256: "cd0ae67e1c2c6cab9c065e3287a56f068961c5592e114c1ccd6e9a4909bba147",
+    },
+    PinnedAsset {
+        target: "aarch64-unknown-linux-musl",
+        asset: "codex-code-mode-host-aarch64-unknown-linux-musl.tar.gz",
+        sha256: "e5e027e6689efda2e3570aa600179f0ebb18632803350e152ed6c9b97dcf9741",
+    },
+    PinnedAsset {
+        target: "x86_64-unknown-linux-musl",
+        asset: "codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz",
+        sha256: "8a69207d97545ac753b6585974e1e67a4c51ae5deacf06517db512bb25e0e3c2",
+    },
+    PinnedAsset {
+        target: "aarch64-pc-windows-msvc",
+        asset: "codex-code-mode-host-aarch64-pc-windows-msvc.exe.tar.gz",
+        sha256: "dfdae157916c3479f840f087cd06a21f7cd748cac5dcfcc221f190d368f85cd0",
+    },
+    PinnedAsset {
+        target: "x86_64-pc-windows-msvc",
+        asset: "codex-code-mode-host-x86_64-pc-windows-msvc.exe.tar.gz",
+        sha256: "40f9fa92d6d1366d12b67c6668e3bf69324efae02bd5f58e069c8a6c5c161b15",
+    },
+];
+
 /// The doctor's `error` while the fetch runs — the launch gate's refusal and
 /// `device_doctor`'s key for the `Downloading…` row.
 pub const DOWNLOADING_MESSAGE: &str = "Codex is downloading on this machine. Try again in a minute.";
@@ -147,6 +186,11 @@ pub fn host_asset() -> Option<&'static PinnedAsset> {
     ASSETS.iter().find(|asset| asset.target == target)
 }
 
+/// The pinned code-mode host for `target` ([`HOST_ASSETS`]).
+fn code_mode_host_asset(target: &str) -> Option<&'static PinnedAsset> {
+    HOST_ASSETS.iter().find(|asset| asset.target == target)
+}
+
 /// [`DEFAULT_RELEASE_BASE`] or the [`RELEASE_BASE_ENV`] override, without a
 /// trailing slash.
 pub fn release_base() -> String {
@@ -181,6 +225,15 @@ pub fn binary_name() -> &'static str {
     }
 }
 
+/// The code-mode host's name beside the binary (codex looks it up there).
+pub fn code_mode_host_name() -> &'static str {
+    if cfg!(windows) {
+        "codex-code-mode-host.exe"
+    } else {
+        "codex-code-mode-host"
+    }
+}
+
 fn version_dir(data_dir: &Path) -> PathBuf {
     install_root(data_dir).join(PINNED_VERSION)
 }
@@ -190,9 +243,16 @@ pub fn binary_path(data_dir: &Path) -> PathBuf {
     version_dir(data_dir).join(binary_name())
 }
 
-/// Whether the pinned build is in place.
+/// Where the code-mode host goes: beside [`binary_path`].
+pub fn code_mode_host_path(data_dir: &Path) -> PathBuf {
+    version_dir(data_dir).join(code_mode_host_name())
+}
+
+/// Whether the pinned build is in place: the CLI AND its code-mode host
+/// (#EXP-2312: an install from before the host was fetched is missing it,
+/// so the host fetches it on its own like any missing build).
 pub fn installed(data_dir: &Path) -> bool {
-    binary_path(data_dir).is_file()
+    binary_path(data_dir).is_file() && code_mode_host_path(data_dir).is_file()
 }
 
 /// Whether this machine has any Codex login — the ambient `$CODEX_HOME` /
@@ -366,7 +426,7 @@ fn ensure_with(
     fetch: Fetch,
 ) -> Result<PathBuf, String> {
     let path = binary_path(data_dir);
-    if path.is_file() {
+    if installed(data_dir) {
         return Ok(path);
     }
     let root = install_root(data_dir);
@@ -430,15 +490,58 @@ fn wait_for_peer(data_dir: &Path) -> Result<PathBuf, String> {
     Err("Waited too long for the Codex download running in another window.".to_string())
 }
 
-/// Download → verify → unpack into `<version>.tmp` → rename into place →
-/// prune older pins. The version dir appears atomically, so a reader never
-/// sees a half-written binary.
+/// Download → verify → unpack the CLI and its code-mode host into
+/// `<version>.tmp` → rename into place → prune older pins. The version dir
+/// appears atomically, so a reader never sees a half-written binary. An
+/// install that has the CLI but not the host (#EXP-2312: fetched before the
+/// host was) only gets the host, renamed in beside the CLI a live run may
+/// be using.
 fn fetch(
     data_dir: &Path,
     asset: &PinnedAsset,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<PathBuf, String> {
     let root = install_root(data_dir);
+    let host = code_mode_host_asset(asset.target)
+        .ok_or_else(|| format!("Codex has no code-mode host for {}.", asset.target))?;
+    if binary_path(data_dir).is_file() {
+        let stage = root.join(format!("{PINNED_VERSION}.host.tmp"));
+        let _ = fs::remove_dir_all(&stage);
+        let placed = fetch_into(&root, host, &stage, code_mode_host_name(), progress).and_then(|()| {
+            fs::rename(stage.join(code_mode_host_name()), code_mode_host_path(data_dir))
+                .map_err(|err| format!("could not place the code-mode host: {err}"))
+        });
+        let _ = fs::remove_dir_all(&stage);
+        placed?;
+        log::info!("managed codex: code-mode host added to {}", version_dir(data_dir).display());
+        return Ok(binary_path(data_dir));
+    }
+    let stage = root.join(format!("{PINNED_VERSION}.tmp"));
+    let _ = fs::remove_dir_all(&stage);
+    let unpacked = fetch_into(&root, asset, &stage, binary_name(), progress)
+        .and_then(|()| fetch_into(&root, host, &stage, code_mode_host_name(), progress));
+    if let Err(reason) = unpacked {
+        let _ = fs::remove_dir_all(&stage);
+        return Err(reason);
+    }
+    let final_dir = version_dir(data_dir);
+    let _ = fs::remove_dir_all(&final_dir);
+    fs::rename(&stage, &final_dir)
+        .map_err(|err| format!("could not move the build into place: {err}"))?;
+    prune_other_versions(&root);
+    log::info!("managed codex: {} in place", final_dir.display());
+    Ok(binary_path(data_dir))
+}
+
+/// One pinned tarball → `<stage>/<name>`, executable: download, verify the
+/// digest, unpack its single file into a scratch dir and rename it.
+fn fetch_into(
+    root: &Path,
+    asset: &PinnedAsset,
+    stage: &Path,
+    name: &str,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<(), String> {
     let archive = root.join(DOWNLOADS_DIR).join(asset.asset);
     let url = asset_url(asset);
     log::info!("managed codex: fetching {url}");
@@ -453,31 +556,20 @@ fn fetch(
             asset.asset, asset.sha256
         ));
     }
-    let stage = root.join(format!("{PINNED_VERSION}.tmp"));
-    let _ = fs::remove_dir_all(&stage);
-    fs::create_dir_all(&stage).map_err(|err| format!("could not create {}: {err}", stage.display()))?;
-    let unpacked = (|| -> Result<(), String> {
-        unpack(&archive, &stage)?;
-        let file = single_file(&stage)?;
-        let target = stage.join(binary_name());
-        if file != target {
-            fs::rename(&file, &target).map_err(|err| format!("could not place the binary: {err}"))?;
-        }
-        make_executable(&target)?;
-        Ok(())
+    let scratch = stage.join(format!(".unpack-{name}"));
+    let _ = fs::remove_dir_all(&scratch);
+    let placed = (|| -> Result<(), String> {
+        fs::create_dir_all(&scratch)
+            .map_err(|err| format!("could not create {}: {err}", scratch.display()))?;
+        unpack(&archive, &scratch)?;
+        let file = single_file(&scratch)?;
+        let target = stage.join(name);
+        fs::rename(&file, &target).map_err(|err| format!("could not place {name}: {err}"))?;
+        make_executable(&target)
     })();
     let _ = fs::remove_file(&archive);
-    if let Err(reason) = unpacked {
-        let _ = fs::remove_dir_all(&stage);
-        return Err(reason);
-    }
-    let final_dir = version_dir(data_dir);
-    let _ = fs::remove_dir_all(&final_dir);
-    fs::rename(&stage, &final_dir)
-        .map_err(|err| format!("could not move the build into place: {err}"))?;
-    prune_other_versions(&root);
-    log::info!("managed codex: {} in place", final_dir.display());
-    Ok(binary_path(data_dir))
+    let _ = fs::remove_dir_all(&scratch);
+    placed
 }
 
 fn sha256_file(path: &Path) -> std::io::Result<String> {
@@ -670,6 +762,15 @@ mod tests {
         let mut targets: Vec<_> = ASSETS.iter().map(|asset| asset.target).collect();
         targets.dedup();
         assert_eq!(targets.len(), 6);
+        // #EXP-2312: every CLI build has its code-mode host, same target.
+        for asset in ASSETS {
+            let host = code_mode_host_asset(asset.target).expect("a host per target");
+            assert!(host.asset.starts_with(&format!("codex-code-mode-host-{}", asset.target)), "{}", host.asset);
+            assert!(host.asset.ends_with(".tar.gz"));
+            assert_eq!(host.sha256.len(), 64, "{}", host.target);
+            assert!(host.sha256.chars().all(|c| c.is_ascii_hexdigit()));
+            assert_ne!(host.sha256, asset.sha256);
+        }
     }
 
     #[test]
@@ -711,6 +812,12 @@ mod tests {
 
         fs::create_dir_all(version_dir(data_dir)).unwrap();
         fs::write(binary_path(data_dir), b"#!/bin/sh\n").unwrap();
+        // #EXP-2312: the CLI alone runs no tool: not installed until its
+        // code-mode host is beside it (a login then fetches the host).
+        assert!(!installed(data_dir));
+        assert_eq!(state_in(data_dir, || true), State::Downloading);
+        assert!(should_fetch_in(&Settings::default(), data_dir, SystemTime::now(), || true));
+        fs::write(code_mode_host_path(data_dir), b"#!/bin/sh\n").unwrap();
         assert_eq!(state_in(data_dir, || false), State::Installed);
     }
 
@@ -777,6 +884,7 @@ mod tests {
     ) -> Result<PathBuf, String> {
         fs::create_dir_all(version_dir(data_dir)).unwrap();
         fs::write(binary_path(data_dir), b"#!/bin/sh\n").unwrap();
+        fs::write(code_mode_host_path(data_dir), b"#!/bin/sh\n").unwrap();
         Ok(binary_path(data_dir))
     }
 
@@ -868,6 +976,7 @@ mod tests {
         let dir = TempDir::new("real-fetch");
         let path = ensure(&dir.0, &mut |_, _| {}).unwrap();
         assert_eq!(path, binary_path(&dir.0));
+        assert!(code_mode_host_path(&dir.0).is_file(), "the code-mode host sits beside codex");
         let check = crate::doctor::check_tool(crate::doctor::Tool::Codex, &path.to_string_lossy());
         assert_eq!(check.version.as_deref(), Some(PINNED_VERSION), "{:?}", check.error);
         crate::codex_app_server::probe(
