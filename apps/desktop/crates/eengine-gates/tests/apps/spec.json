@@ -1,0 +1,1 @@
+{"fields": ["Account.name", "Account.balance", "Account.status"], "actions": ["open", "deposit", "withdraw", "close"]}
