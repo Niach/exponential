@@ -104,6 +104,8 @@ mod app_csv_import_dialog;
 mod app_data_tab;
 mod app_import_dialog;
 mod app_screen;
+// #VAPP-324: a synced app read as format 7 (projection + engine runs).
+mod app_express;
 // The phone bottom bar's capsule + tab cell (the app preview's Phone frame).
 mod phone_bar;
 mod apps_view;

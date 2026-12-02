@@ -14038,6 +14038,7 @@ dependencies = [
  "domain",
  "eengine",
  "eengine-core",
+ "eengine-express",
  "elocal",
  "emcp",
  "enet-core",
