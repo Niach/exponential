@@ -37,7 +37,7 @@ describe(`design-system-pages.json (#EXP-2329)`, () => {
 
   test(`every token field path names a known kind and the colour group switches modes`, () => {
     for (const group of fixture.tokenGroups) {
-      for (const field of group.fields) expect([`select`, `color`, `number`, `slider`]).toContain(field.kind)
+      for (const field of group.fields) expect([`select`, `color`, `number`]).toContain(field.kind)
       expect(group.fields.some((field) => field.path.includes(`{mode}`))).toBe(group.modeSwitch === true)
     }
   })

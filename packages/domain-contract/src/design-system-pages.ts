@@ -24,7 +24,7 @@ export type DesignSystemEditorTab = `chat` | `preview` | `tokens` | `details`
 export interface TokenField {
   path: string
   label: string
-  kind: `select` | `color` | `number` | `slider`
+  kind: `select` | `color` | `number`
   options?: string
   min?: number
   max?: number
@@ -150,12 +150,24 @@ export function stampTheme(
   name: string,
   version: DesignSystemVersionPick
 ): Record<string, unknown> {
-  return {
+  const stamped: Record<string, unknown> = {
     $schema: fixture.themeSchema,
     id: `ds-${systemId.slice(0, 8).toLowerCase()}-${version === `draft` ? `draft` : `v${version}`}`,
     name: name || fixture.copy.untitled,
     ...document.theme,
   }
+  // FONTS: every named family gets an entry (eUI refuses one without).
+  const tokens = document.theme.tokens as { type?: { family?: Record<string, unknown> } } | undefined
+  const families = tokens?.type?.family ?? {}
+  const declared = (document.theme.fonts ?? {}) as Record<string, unknown>
+  const fonts: Record<string, unknown> = { ...declared }
+  for (const [slot, family] of Object.entries(families)) {
+    if (typeof family !== `string` || family in fonts) continue
+    const known = (fixture.fontSpecs as Record<string, unknown>)[family]
+    fonts[family] = known ?? { fallback: slot === `mono` ? fixture.fontFallbacks.mono : fixture.fontFallbacks.sans, source: `system` }
+  }
+  if (Object.keys(fonts).length > 0) stamped.fonts = fonts
+  return stamped
 }
 
 // ── The token editor ──────────────────────────────────────────────────────
