@@ -24,16 +24,12 @@ export interface ExpressApp {
   /** `<id>@<hash>`: the engine's package name. */
   packageRef: string
   body: Record<string, unknown>
-  /** The body the engine reads: its IR keys only (`exposes`, `upstreams`,
-   *  `extensions`… are the screens' and the broker's; engine 1 refuses them). */
+  /** `hostView`'s `engineBody`: the keys engine 1 parses. */
   engineBody: Record<string, unknown>
   actions: string[]
   /** `hostView`'s view (marked `express: {actions}` for the host's validator). */
   view: Record<string, unknown>
 }
-
-/** The body keys with engine semantics (eengine-core `parse_body`). */
-const ENGINE_KEYS = new Set([`records`, `fns`, `invariants`, `ports`, `actions`])
 
 /** The envelope's app, or null (no envelope, or `hostView` refuses it). */
 export function expressApp(envelope: unknown, hash?: string | null): ExpressApp | null {
@@ -47,7 +43,7 @@ export function expressApp(envelope: unknown, hash?: string | null): ExpressApp 
     id,
     packageRef: `${id}@${contentHash}`,
     body: envelope.body as Record<string, unknown>,
-    engineBody: Object.fromEntries(Object.entries(envelope.body as Record<string, unknown>).filter(([key]) => ENGINE_KEYS.has(key))),
+    engineBody: projected.engineBody,
     actions: projected.actions,
     view: projected.view,
   }
