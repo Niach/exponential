@@ -186,7 +186,8 @@ describe.skipIf(!ready.ok)(`sessions.send — a new root`, () => {
       rootId: root.id,
       depth: 0,
       shared: false,
-      cli: null,
+      // #FEED-342: every start stores its agent (nothing named = claude).
+      cli: `claude`,
     })
     // NEW-1: the host is derived from the devices rows: the starter's own.
     expect(await resolveSessionHost(root)).toBe(w.owner)
@@ -705,22 +706,31 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
       sendSession({ userId: w.owner, input: { sessionId: codex.sessionId, account: `dddd4444` } })
     ).rejects.toMatchObject({ code: `BAD_REQUEST` })
 
-    // A session with NO cli runs the device's default agent: a codex
-    // default refuses the switch too; an unknowable one is left to the device.
+    // #FEED-342: a start naming no agent stores claude, and a legacy row
+    // with NO cli is claude's too: the device's default (last used) agent
+    // moving to codex changes neither.
     const defaulted = await sendSession({
       userId: w.owner,
       input: { teamId: w.teamId, deviceId: w.deviceId, text: `default agent` },
     })
-    expect((await row(defaulted.sessionId)).cli).toBeNull()
-    await sendSession({ userId: w.owner, input: { sessionId: defaulted.sessionId, account: `ffff6666` } })
-    expect((await row(defaulted.sessionId)).account).toBe(`ffff6666`)
+    expect((await row(defaulted.sessionId)).cli).toBe(`claude`)
+    await db.update(sessions).set({ cli: null }).where(eq(sessions.id, defaulted.sessionId))
     await db
       .update(devices)
       .set({ launchDefaults: { defaultAgent: `codex` } })
       .where(eq(devices.deviceId, w.deviceId))
+    await sendSession({ userId: w.owner, input: { sessionId: defaulted.sessionId, account: `ffff6666` } })
+    expect((await row(defaulted.sessionId)).account).toBe(`ffff6666`)
+    // A claude login + model on a codex-default device still starts claude.
+    const named = await sendSession({
+      userId: w.owner,
+      input: { teamId: w.teamId, deviceId: w.deviceId, account: `aaaa1111`, model: `opus`, text: `claude please` },
+    })
+    expect(await row(named.sessionId)).toMatchObject({ cli: `claude`, account: `aaaa1111`, model: `opus` })
+    // A codex session refuses a claude model, saying its agent never changes.
     await expect(
-      sendSession({ userId: w.owner, input: { sessionId: defaulted.sessionId, account: `gggg7777` } })
-    ).rejects.toMatchObject({ code: `BAD_REQUEST` })
+      sendSession({ userId: w.owner, input: { sessionId: codex.sessionId, model: `opus` } })
+    ).rejects.toThrow(/runs codex.*never changes/)
 
     // An ended chat: a switch alone is refused; with a message the
     // revived root runs on the new login (FEED-134).

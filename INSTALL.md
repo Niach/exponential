@@ -141,6 +141,12 @@ To go **back** to the stock image after the extension was created, drop it first
 
 Do not use the upstream `pgvector/pgvector` image on an existing volume: it is Debian-based, and a different C library under an existing data directory silently changes text sort order and corrupts text indexes.
 
+### Electric: the patched image and its volume
+
+The compose file's Electric image changed from `electricsql/electric:1.8.1` to `ghcr.io/niach/exponential-electric:1.8.1-p1`: the same Electric release with its Debian packages upgraded for security fixes (built from [`infra/electric/Dockerfile`](https://github.com/Niach/exponential/blob/master/infra/electric/Dockerfile)). Keeping the upstream image works exactly the same; put it back in `image:` if you prefer.
+
+Electric's shape storage now lives on a named volume, `electric_data` (`/app/persistent`), instead of inside the container, and `ELECTRIC_MAX_SHAPES` (default 2000, set in `.env`) caps how many shapes it keeps, so it no longer grows without bound. The first start after `docker compose pull && docker compose up -d` begins with an empty volume: every client resyncs once on its own. The old storage inside the replaced container goes with it.
+
 ### PostgreSQL 17 → 18 (one time)
 
 The compose file runs PostgreSQL 18 (`postgres:18-alpine`, since the section above with pgvector added) on a new volume, `pgdata`, mounted at `/var/lib/postgresql`. A PG 18 server cannot open a PG 17 data directory, so the data moves over with a dump and a restore. The old `postgres_data` volume is never touched, which is also the rollback. Do this **before** pulling the new compose file:
@@ -171,7 +177,7 @@ Development checkouts: the same steps against the repo's `docker-compose.yaml` (
 
 Session content is end-to-end encrypted on the clients: the database holds ciphertext for message bodies, cards, titles and previews, and only the members' devices hold the keys. A backup restores what the clients can open again; it never makes that content readable on the server. MCP call audit rows (`mcp_calls`) are kept 90 days and purged by a daily sweep.
 
-Three named volumes (`pgdata`, `caddy_data`, `caddy_config`) plus your
+Four named volumes (`pgdata`, `electric_data`, `caddy_data`, `caddy_config`) plus your
 external S3 bucket hold all state; `.env` holds the secrets that make them
 readable.
 
@@ -187,9 +193,10 @@ Back up `.env` alongside the dump. A lost `BETTER_AUTH_SECRET` invalidates
 every session, and lost `S3_*` credentials orphan every attachment. Attachments
 live in your S3 bucket, so back that up with your provider's tooling.
 `caddy_data` only holds Let's Encrypt certificates, which re-issue
-automatically.
+automatically, and `electric_data` only a cache of shapes that Electric
+rebuilds from the database (clients resync once).
 
-> **`docker compose down -v` deletes all three volumes, including the
+> **`docker compose down -v` deletes all four volumes, including the
 > database.** Use `docker compose down` to stop the stack.
 
 ## Troubleshooting

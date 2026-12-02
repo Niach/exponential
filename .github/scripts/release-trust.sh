@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../workflows"
 bad=0
 fail() { echo "::error::$1"; bad=1; }
-releases=(build-android.yml build-cli.yml build-desktop.yml build-ios.yml build-ede.yml desktop-build.yml glitchtip-symbols.yml release-e*.yml)
+releases=(build-android.yml build-cli.yml build-electric.yml build-desktop.yml build-ios.yml build-ede.yml desktop-build.yml glitchtip-symbols.yml release-e*.yml)
 for f in "${releases[@]}"; do
   if grep -nE 'pick-runner|self-hosted|exp-(linux|mac)|sccache|RUSTC_WRAPPER' <(sed 's/#.*//' "$f"); then
     fail "$f: a release workflow runs GitHub-hosted only"
