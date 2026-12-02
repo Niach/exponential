@@ -439,7 +439,7 @@ export const sessionsRouter = router({
     .mutation(({ ctx, input }) => dismissReplies(ctx.session.user.id, input.messageId, input.itemIds)),
 
   /** EXP-1334: change a live session's launch options mid-session (plan
-   *  mode, effort, ultracode, computer use, MCP picks). Same rule as
+   *  mode, effort, computer use, MCP picks). Same rule as
    *  messaging it; an ended session refuses. The host device applies them:
    *  claude's plan mode at once, the rest at the next turn. */
   configure: authedProcedure

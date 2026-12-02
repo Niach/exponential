@@ -113,7 +113,7 @@ object DomainContract {
     const val issueStatusStartedMax: Int = 4
     const val codingSessionStaleMs: Long = 7200000L
     const val codingSessionIdleReleaseMs: Long = 1800000L
-    val codingSessionLaunchKeys: List<String> = listOf("agent", "model", "effort", "ultracode", "mcpServerIds", "account", "computerUse")
+    val codingSessionLaunchKeys: List<String> = listOf("agent", "model", "effort", "mcpServerIds", "account", "computerUse")
     const val codingSessionComputerUseCap: String = "computer-use-run"
     const val deviceOnlineWindowMs: Long = 90000L
     const val sessionsSendTextMax: Int = 16384

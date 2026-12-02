@@ -1,0 +1,1045 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://exponential.at/schemas/app-format-7.json",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "kind",
+    "id",
+    "packageVersion",
+    "engine",
+    "name",
+    "body"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "exponential-app"
+    },
+    "version": {
+      "const": 7
+    },
+    "kind": {
+      "enum": [
+        "app",
+        "catalog",
+        "component"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+    },
+    "packageVersion": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"
+    },
+    "engine": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "icon": {
+      "type": "object"
+    },
+    "requires": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_.]*$",
+        "$comment": "a port kind (namespaced kinds: device.photos, erechner.invoice)"
+      },
+      "uniqueItems": true
+    },
+    "uses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "major",
+          "hash"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "app",
+              "catalog"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,63}$"
+          },
+          "major": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "hash": {
+            "$ref": "#/$defs/hash"
+          }
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "mime",
+          "size",
+          "hash"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "mime": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "hash": {
+            "$ref": "#/$defs/hash"
+          }
+        }
+      }
+    },
+    "body": {
+      "type": "object"
+    },
+    "hash": {
+      "$ref": "#/$defs/hash"
+    },
+    "signature": {
+      "type": "object",
+      "required": [
+        "alg",
+        "key",
+        "sig"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "alg": {
+          "const": "ed25519"
+        },
+        "key": {
+          "type": "string"
+        },
+        "sig": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "app"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "body": {
+        "$ref": "#/$defs/appBody"
+      }
+    }
+  },
+  "$defs": {
+    "ident": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+      "$comment": "a leading `_` is the compiler's temporaries (express-grammar.json `lowering`)"
+    },
+    "kindName": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9_]{0,63}$"
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^blake3:[0-9a-f]{64}$"
+    },
+    "type": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "$comment": "the type grammar: express-grammar.json `typeGrammar`"
+    },
+    "cel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "labels": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_.-]*(:[A-Za-z0-9_.-]+)?$"
+      },
+      "uniqueItems": true
+    },
+    "appBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/kindName"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/record"
+          }
+        },
+        "fns": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/ident"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/fn"
+          }
+        },
+        "invariants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/invariant"
+          }
+        },
+        "ports": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/ident"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/port"
+          }
+        },
+        "actions": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/ident"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/action"
+          }
+        },
+        "screens": {
+          "type": "array"
+        },
+        "templates": {
+          "type": "object"
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/test"
+          }
+        },
+        "catalogId": {
+          "type": "string",
+          "$comment": "VAPP-315: the format 6 UI keys screens need, unchanged (docs/spec/apps.md Part II §2, §4.1, §9.4)"
+        },
+        "theme": {},
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "queries": {
+          "type": "object"
+        },
+        "share": {
+          "type": "array"
+        },
+        "exposes": {
+          "type": "array",
+          "$comment": "VAPP-315: format 6 records READ exposes (run.records list/get), served by the records service as in Part II §8"
+        },
+        "queryTests": {
+          "type": "array",
+          "$comment": "VAPP-315: format 6 expression and query tests (Part II §11, exponential-ui host/tests.ts), kept for the UI side the format 6 runner checks"
+        }
+      }
+    },
+    "record": {
+      "type": "object",
+      "required": [
+        "fields"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/ident"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "sync": {
+          "enum": [
+            "local",
+            "mergeable",
+            "coordinated"
+          ],
+          "default": "local"
+        },
+        "singleton": {
+          "type": "boolean",
+          "default": false
+        },
+        "labels": {
+          "$ref": "#/$defs/labels"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "policy": {
+          "type": "object",
+          "$comment": "VAPP-315: the format 6 per-kind policy, unchanged (Part II §3.4)"
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/type"
+        },
+        "default": {
+          "$comment": "a literal in the field's JSON form (express-values.json `jsonForms`), never CEL"
+        },
+        "unique": {
+          "enum": [
+            "all",
+            "nonNull"
+          ]
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "computed": {
+          "$ref": "#/$defs/cel"
+        },
+        "labels": {
+          "$ref": "#/$defs/labels"
+        }
+      }
+    },
+    "fn": {
+      "type": "object",
+      "required": [
+        "params",
+        "result",
+        "expr"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "params": {
+          "$ref": "#/$defs/params"
+        },
+        "result": {
+          "$ref": "#/$defs/type"
+        },
+        "expr": {
+          "$ref": "#/$defs/cel"
+        }
+      }
+    },
+    "params": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "type"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/ident"
+          },
+          "type": {
+            "$ref": "#/$defs/type"
+          },
+          "max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          }
+        }
+      }
+    },
+    "invariant": {
+      "type": "object",
+      "required": [
+        "name",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9_]*\\.[A-Za-z][A-Za-z0-9_]*$"
+        },
+        "kind": {
+          "$ref": "#/$defs/kindName"
+        },
+        "expr": {
+          "$ref": "#/$defs/cel"
+        },
+        "transition": {
+          "type": "object",
+          "required": [
+            "field",
+            "edges"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/ident"
+            },
+            "edges": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "expr"
+          ]
+        },
+        {
+          "required": [
+            "transition"
+          ]
+        }
+      ]
+    },
+    "port": {
+      "type": "object",
+      "required": [
+        "kind",
+        "ops"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.]*$"
+        },
+        "ops": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9_.]*$"
+          },
+          "uniqueItems": true
+        },
+        "scope": {
+          "type": "object"
+        },
+        "optional": {
+          "type": "boolean",
+          "default": false
+        },
+        "why": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "clearance": {
+          "$ref": "#/$defs/labels"
+        },
+        "target": {
+          "type": "object",
+          "required": [
+            "id",
+            "major",
+            "hash"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "major": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "hash": {
+              "$ref": "#/$defs/hash"
+            }
+          }
+        },
+        "imports": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "records": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/kindName"
+              }
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ident"
+              }
+            }
+          }
+        }
+      }
+    },
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schedule": {
+          "type": "string"
+        },
+        "event": {
+          "type": "string"
+        },
+        "webhook": {
+          "$ref": "#/$defs/ident"
+        },
+        "record": {
+          "type": "object",
+          "required": [
+            "kind",
+            "change"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/kindName"
+            },
+            "change": {
+              "enum": [
+                "insert",
+                "update",
+                "delete"
+              ]
+            }
+          }
+        },
+        "debounce": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h)$"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "schedule"
+          ]
+        },
+        {
+          "required": [
+            "event"
+          ]
+        },
+        {
+          "required": [
+            "webhook"
+          ]
+        },
+        {
+          "required": [
+            "record"
+          ]
+        }
+      ]
+    },
+    "action": {
+      "type": "object",
+      "required": [
+        "params",
+        "uses",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "params": {
+          "$ref": "#/$defs/params"
+        },
+        "requires": {
+          "$ref": "#/$defs/cel"
+        },
+        "uses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ident"
+          },
+          "uniqueItems": true
+        },
+        "on": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/trigger"
+          }
+        },
+        "expose": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "access": {
+              "enum": [
+                "read",
+                "write"
+              ]
+            }
+          }
+        },
+        "steps": {
+          "$ref": "#/$defs/steps"
+        },
+        "ensures": {
+          "$ref": "#/$defs/cel"
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    },
+    "branch": {
+      "type": "object",
+      "required": [
+        "steps",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "$ref": "#/$defs/steps"
+        },
+        "value": {
+          "$ref": "#/$defs/cel"
+        }
+      }
+    },
+    "celMap": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/ident"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/cel"
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "op"
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "op": {
+              "const": "let"
+            },
+            "name": {
+              "$ref": "#/$defs/ident"
+            },
+            "type": {
+              "$ref": "#/$defs/type"
+            },
+            "expr": {
+              "$ref": "#/$defs/cel"
+            },
+            "query": {
+              "type": "object",
+              "required": [
+                "kind",
+                "limit"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "$ref": "#/$defs/kindName"
+                },
+                "where": {
+                  "$ref": "#/$defs/cel"
+                },
+                "orderBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "field"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "field": {
+                        "$ref": "#/$defs/ident"
+                      },
+                      "desc": {
+                        "type": "boolean",
+                        "default": false
+                      }
+                    }
+                  }
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000
+                }
+              }
+            },
+            "singleton": {
+              "$ref": "#/$defs/kindName"
+            },
+            "if": {
+              "type": "object",
+              "required": [
+                "cond",
+                "then",
+                "else"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "cond": {
+                  "$ref": "#/$defs/cel"
+                },
+                "then": {
+                  "$ref": "#/$defs/branch"
+                },
+                "else": {
+                  "$ref": "#/$defs/branch"
+                }
+              }
+            }
+          },
+          "required": [
+            "op",
+            "name"
+          ],
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "expr"
+              ]
+            },
+            {
+              "required": [
+                "query"
+              ]
+            },
+            {
+              "required": [
+                "singleton"
+              ]
+            },
+            {
+              "required": [
+                "if"
+              ]
+            }
+          ]
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "require"
+            },
+            "expr": {
+              "$ref": "#/$defs/cel"
+            },
+            "else": {
+              "$ref": "#/$defs/cel"
+            }
+          },
+          "required": [
+            "op",
+            "expr"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "set"
+            },
+            "target": {
+              "$ref": "#/$defs/ident"
+            },
+            "field": {
+              "$ref": "#/$defs/ident"
+            },
+            "expr": {
+              "$ref": "#/$defs/cel"
+            }
+          },
+          "required": [
+            "op",
+            "target",
+            "field",
+            "expr"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "insert"
+            },
+            "kind": {
+              "$ref": "#/$defs/kindName"
+            },
+            "fields": {
+              "$ref": "#/$defs/celMap"
+            },
+            "by": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/ident"
+              }
+            },
+            "let": {
+              "$ref": "#/$defs/ident"
+            }
+          },
+          "required": [
+            "op",
+            "kind",
+            "fields"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "update"
+            },
+            "target": {
+              "$ref": "#/$defs/ident"
+            },
+            "fields": {
+              "$ref": "#/$defs/celMap"
+            }
+          },
+          "required": [
+            "op",
+            "target",
+            "fields"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "delete"
+            },
+            "target": {
+              "$ref": "#/$defs/ident"
+            }
+          },
+          "required": [
+            "op",
+            "target"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "port"
+            },
+            "port": {
+              "$ref": "#/$defs/ident"
+            },
+            "call": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_.]*$"
+            },
+            "args": {
+              "$ref": "#/$defs/celMap"
+            },
+            "let": {
+              "$ref": "#/$defs/ident"
+            }
+          },
+          "required": [
+            "op",
+            "port",
+            "call",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "call"
+            },
+            "action": {
+              "$ref": "#/$defs/ident"
+            },
+            "port": {
+              "$ref": "#/$defs/ident"
+            },
+            "args": {
+              "$ref": "#/$defs/celMap"
+            }
+          },
+          "required": [
+            "op",
+            "action",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "for"
+            },
+            "var": {
+              "$ref": "#/$defs/ident"
+            },
+            "in": {
+              "$ref": "#/$defs/cel"
+            },
+            "where": {
+              "$ref": "#/$defs/cel"
+            },
+            "steps": {
+              "$ref": "#/$defs/steps"
+            }
+          },
+          "required": [
+            "op",
+            "var",
+            "in",
+            "steps"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "if"
+            },
+            "cond": {
+              "$ref": "#/$defs/cel"
+            },
+            "then": {
+              "$ref": "#/$defs/steps"
+            },
+            "else": {
+              "$ref": "#/$defs/steps"
+            }
+          },
+          "required": [
+            "op",
+            "cond",
+            "then"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "declassify"
+            },
+            "name": {
+              "$ref": "#/$defs/ident"
+            },
+            "expr": {
+              "$ref": "#/$defs/cel"
+            },
+            "drop": {
+              "$ref": "#/$defs/labels"
+            }
+          },
+          "required": [
+            "op",
+            "name",
+            "expr",
+            "drop"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "test": {
+      "type": "object",
+      "$comment": "VAPP-315 (final, agreed with eengine-core #3826 and the VAPP-314 compiler): `given` = {state?: {Kind: [rows in the JSON form with id]}, inputs?: [{port, op, args?, result}]}; `run` = {action, args, inputs?, origin?, now?, rand?, device?, fuel?} (an invocation, express-actions.json); the port answers are `given.inputs` then `run.inputs`, answered in call order, and an input without `args` answers any args; `expect` = {outcome: committed | rolledBack | refused, code?, message?, state?, outbox?, records?, effects?, checks?}: `state`/`outbox` exact as express-actions.json; `records` = {Kind: [partial rows]}: the kind's rows after, an EXACT MULTISET of that many rows, each partial row matching a distinct row (every key it names equal, null = missing, lists elementwise); `effects` = [partial {port, op, args}]: each matches a distinct outbox entry (more entries may exist); `checks` = [CEL Bool] evaluated over the committed state with the run's args and `now` in scope. The converter (express-convert.json) writes `given`, `run`, `outcome`, `code`, `message`, `records` and `effects`.",
+      "required": [
+        "name",
+        "run",
+        "expect"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "given": {
+          "type": "object"
+        },
+        "run": {
+          "type": "object"
+        },
+        "expect": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

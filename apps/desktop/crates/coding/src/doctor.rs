@@ -436,7 +436,6 @@ impl DoctorReport {
                         AgentLaunchDefaults {
                             model: options.model,
                             effort: options.effort,
-                            ultracode: options.ultracode,
                             plan_mode: options.plan_mode,
                         },
                     )
@@ -657,7 +656,6 @@ pub struct AgentAdvertisement {
 pub struct AgentLaunchDefaults {
     pub model: String,
     pub effort: String,
-    pub ultracode: bool,
     pub plan_mode: bool,
 }
 
@@ -1643,7 +1641,7 @@ mod tests {
     }
 
     /// EXP-437: the advertisement carries the machine's per-agent launch
-    /// defaults — capability-masked (codex never plan/ultracode), blank
+    /// defaults — capability-masked (no plan-mode default), blank
     /// efforts preserved, only RUNNABLE agents listed, and the
     /// default agent passed through even when it is not installed.
     #[test]
@@ -1656,7 +1654,6 @@ mod tests {
         let settings = Settings {
             claude_model: "opus".into(),
             claude_effort: "".into(),
-            claude_ultracode: true,
             codex_model: "".into(),
             codex_effort: "high".into(),
             ..Settings::default()
@@ -1672,15 +1669,13 @@ mod tests {
         let claude = &advert.launch_defaults["claude"];
         assert_eq!(claude.model, "opus");
         assert_eq!(claude.effort, "");
-        assert!(claude.ultracode);
         // S-3: no plan-mode default.
         assert!(!claude.plan_mode);
-        // Capability masking: codex can never carry ultracode/plan, but its
-        // blank model rides through.
+        // Codex carries no plan default either, and its blank model rides
+        // through.
         let codex = &advert.launch_defaults["codex"];
         assert_eq!(codex.model, "");
         assert_eq!(codex.effort, "high");
-        assert!(!codex.ultracode);
         assert!(!codex.plan_mode);
 
         // A default agent that is NOT runnable still passes through as an id

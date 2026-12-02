@@ -19,8 +19,6 @@ public struct SessionLaunchOptions: Sendable, Equatable {
     public var effort: String?
     /// nil = the device's own `launch_defaults.computerUse`.
     public var computerUse: Bool?
-    /// Claude only.
-    public var ultracode: Bool?
     /// The team MCP servers the session gets; nil = none picked.
     public var mcpServerIds: [String]?
     /// #EXP-1661: the team skills the session runs with; nil or empty = none
@@ -33,7 +31,6 @@ public struct SessionLaunchOptions: Sendable, Equatable {
         model: String? = nil,
         effort: String? = nil,
         computerUse: Bool? = nil,
-        ultracode: Bool? = nil,
         mcpServerIds: [String]? = nil,
         skillIds: [String]? = nil
     ) {
@@ -42,7 +39,6 @@ public struct SessionLaunchOptions: Sendable, Equatable {
         self.model = model
         self.effort = effort
         self.computerUse = computerUse
-        self.ultracode = ultracode
         self.mcpServerIds = mcpServerIds
         self.skillIds = skillIds
     }
@@ -140,7 +136,7 @@ public enum SessionsSendInput: Sendable, Equatable {
 extension SessionsSendInput: Encodable {
     private enum Keys: String, CodingKey {
         case teamId, sessionId, parentId, deviceId
-        case cli, account, model, effort, computerUse, ultracode, mcpServerIds, skillIds
+        case cli, account, model, effort, computerUse, mcpServerIds, skillIds
         case text, attachmentIds, issueIds, promptId, repositoryId, agentId, appId, scopeTeamIds, name
     }
 
@@ -161,7 +157,6 @@ extension SessionsSendInput: Encodable {
             try c.encodeIfPresent(options.model.flatMap { $0.isEmpty ? nil : $0 }, forKey: .model)
             try c.encodeIfPresent(options.effort, forKey: .effort)
             try c.encodeIfPresent(options.computerUse, forKey: .computerUse)
-            try c.encodeIfPresent(options.ultracode, forKey: .ultracode)
             try c.encodeIfPresent(options.mcpServerIds, forKey: .mcpServerIds)
             // #EXP-1661: only while the pick is non-empty.
             try c.encodeIfPresent(options.skillIds.flatMap { $0.isEmpty ? nil : $0 }, forKey: .skillIds)

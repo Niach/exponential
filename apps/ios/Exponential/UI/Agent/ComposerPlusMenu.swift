@@ -6,9 +6,8 @@ import SwiftUI
 /// sheet of the same rows web's dropdown draws
 /// (`ComposerMenu.composerMenuLayout(_, surface: .launch)`, fixture-locked
 /// ×4): Photo or file · Issue › | Device › · Account › · Model › ·
-/// Repository › | Effort › · Ultracode | MCP servers › ·
-/// Computer use. The "+" is the composer's ONLY tool (no options line under
-/// the card). The runner submenus (Device, Account, Model, Repository) and
+/// Repository › | Effort › | MCP servers › · Computer use. The "+" is the
+/// composer's ONLY tool (no options line under the card). The runner submenus (Device, Account, Model, Repository) and
 /// Issue PUSH their page inside this sheet over THE existing pickers' rows,
 /// a back row on top; the value column names the pick. While the agent row
 /// (composer-home.json) picks an agent instead of Temporary session, the
@@ -45,7 +44,6 @@ struct ComposerPlusMenu: View {
             account: temporary && model.device != nil,
             model: temporary,
             repositories: model.repos.count > 1,
-            ultracode: launch.agent == "claude",
             mcp: !mcpServers.isEmpty,
             mcpPick: temporary,
             skills: !skills.isEmpty,
@@ -117,8 +115,7 @@ struct ComposerPlusMenu: View {
             .frame(minHeight: 48)
             .accessibilityIdentifier(ComposerMenu.rowTestId(row.id))
         case .submenu, .item:
-            let disabled = row.id == .effort && launch.agent == "claude" && launch.ultracode
-                || row.id == .addFile && (model.attachFull || model.sending)
+            let disabled = row.id == .addFile && (model.attachFull || model.sending)
             Button {
                 if Self.pushes(row.id) {
                     page = row.id
@@ -246,17 +243,13 @@ struct ComposerPlusMenu: View {
 
     private func toggleBinding(_ id: ComposerMenu.RowId) -> Binding<Bool> {
         let launch = launch
-        switch id {
-        case .ultracode:
-            return Binding(get: { launch.ultracode }, set: { launch.ultracode = $0 })
-        default:
-            // #EXP-1899: on until the person opts out (the row shows only
-            // where the device's switch is on); only an opt-out rides out.
-            return Binding(
-                get: { launch.computerUse ?? true },
-                set: { launch.computerUse = $0 }
-            )
-        }
+        // The one toggle row is Computer use. #EXP-1899: on until the person
+        // opts out (the row shows only where the device's switch is on); only
+        // an opt-out rides out.
+        return Binding(
+            get: { launch.computerUse ?? true },
+            set: { launch.computerUse = $0 }
+        )
     }
 
     /// The fixture's concept ids → this client's generated icon names.

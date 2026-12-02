@@ -105,7 +105,6 @@ class DraftStartTest {
             account = string("account"),
             mcpServerIds = set("mcpServerIds"),
             computerUse = bool("computerUse"),
-            ultracode = bool("ultracode"),
             resume = bool("resume") ?: false,
         )
     }

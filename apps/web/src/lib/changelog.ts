@@ -34,6 +34,22 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Back on**: machines that were written off as too slow test their GPU again.`,
   },
   {
+    id: `2026-12-02-ultracode-removed`,
+    date: `2026-12-02`,
+    title: `Ultracode is gone`,
+    summary: `The Ultracode switch is removed from the composer, device settings and agent settings on every platform.`,
+    body: `- **One less switch**: the + menu, launch options and device settings no longer offer Ultracode; pick an effort instead.
+- **Older apps keep working**: a session started from an older app runs at its picked effort.`,
+  },
+  {
+    id: `2026-12-02-desktop-cli-0-14-192`,
+    date: `2026-12-02`,
+    title: `Desktop and CLI 0.14.192: your desktop app runs your team's git jobs`,
+    summary: `Desktop and CLI 0.14.192: share the desktop app with a team, and its CI runner runs eCode's git jobs like the server daemon.`,
+    body: `- **Share your desktop app with a team**: like a server; agents can share or unshare a device and switch its CI runner. See "Share your desktop app with a team" below.
+- **The desktop runner runs eCode's git jobs**: pushes and merge-train landings on repositories hosted by Exponential run on a team's desktop app, not only on a server daemon.`,
+  },
+  {
     id: `2026-12-02-desktop-sharing`,
     date: `2026-12-02`,
     title: `Share your desktop app with a team`,

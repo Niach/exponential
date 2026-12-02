@@ -1354,7 +1354,7 @@ mod tests {
         // #EXP-1793: the MCP servers row opens THE composer MCP picker.
         assert_eq!(plus_action("mcp-servers"), Some(PlusAction::McpServers));
         assert_eq!(plus_action("mcp-servers:s1"), Some(PlusAction::McpServer("s1".into())));
-        assert_eq!(plus_action("ultracode"), None);
+        assert_eq!(plus_action("ultracode"), None, "#EXP-2306: no Ultracode row");
     }
 
     /// The strip: the picked teams lead, then the staged files (a picture

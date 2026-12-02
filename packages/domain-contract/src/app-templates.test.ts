@@ -5,7 +5,7 @@ import fixture from "../fixtures/app-templates.json" with { type: "json" }
 import exportFixture from "../fixtures/app-export.json" with { type: "json" }
 import { parseAppImport } from "./app-export"
 import { templateImportFile } from "./app-templates"
-import { SIGNED_SAMPLES, checkAppTemplates, checkSignedSamples } from "../scripts/sign-app-templates"
+import { SIGNED_SAMPLES, checkAppTemplates, checkFormat7Samples, checkSignedSamples } from "../scripts/sign-app-templates"
 import { signPackageFile, verifyPackageFile } from "../../exponential-ui/src/host/signature"
 
 const root = join(import.meta.dir, `..`, `..`, `..`)
@@ -17,6 +17,10 @@ describe(`app templates (VAPP-234)`, () => {
   })
   test(`every template is signed by the pinned signer`, async () => {
     expect(await checkAppTemplates()).toEqual([])
+  })
+  // VAPP-315: and ships as format 7, signed by the same key, its assets covered.
+  test(`every template's format 7 envelope verifies against the pinned signer`, async () => {
+    expect(await checkFormat7Samples()).toEqual([])
   })
   test.each(fixture.templates)(`$id: the list entry is the file's identity, and it imports cleanly`, (t) => {
     const file = JSON.parse(read(t.id))

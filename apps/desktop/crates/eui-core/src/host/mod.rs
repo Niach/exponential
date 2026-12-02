@@ -20,6 +20,10 @@ pub use crate::express::ExpressDecoder;
 pub mod exposes;
 pub mod expressions;
 pub mod package;
+/// VAPP-315: the format 7 envelope (kinds, content address, signature, uses).
+pub mod package7;
+/// VAPP-315: the mechanical format 6 → 7 converter.
+pub mod convert;
 pub mod policy;
 pub mod calendar;
 pub mod capabilities;

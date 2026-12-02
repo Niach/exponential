@@ -756,7 +756,6 @@ fn prepared(session_id: &str, worktree: PathBuf) -> coding::PreparedLaunch {
                 agent: coding::CodingAgent::Claude,
                 model: String::new(),
                 effort: String::new(),
-                ultracode: false,
                 plan_mode: false,
                 subagent_model: String::new(),
                 mcp_server_ids: Vec::new(),

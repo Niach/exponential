@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "a2ui-express"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "050f47d5bf9559d9ba79a75e205ef04ae36957f50a081dbe93d7121791c4bc02"
+checksum = "6d821eba92686ff092f455a529facb5aa810c876248a0249caa824f1a6d2e018"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
@@ -365,6 +365,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake3"
+version = "1.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68fe79e887dd9b3d00ffb29973ff39df3d99b81e6fefbde49636989bd56264d6"
+dependencies = [
+ "arrayvec",
+ "cc",
+ "cfg-if",
+ "constant_time_eq",
+ "cpufeatures 0.3.1",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -621,6 +634,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
 
 [[package]]
+name = "constant_time_eq"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "convert_case"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -701,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "crash-monitor"
-version = "0.14.191"
+version = "0.14.192"
 dependencies = [
  "crash-handler",
  "futures-executor",
@@ -994,7 +1016,7 @@ dependencies = [
 
 [[package]]
 name = "ede-protocol"
-version = "0.14.191"
+version = "0.14.192"
 dependencies = [
  "ecore",
  "libc",
@@ -1167,6 +1189,7 @@ name = "eui-core"
 version = "0.22.0"
 dependencies = [
  "a2ui-express",
+ "blake3",
  "indexmap",
  "libc",
  "rustc-hash",

@@ -6284,7 +6284,7 @@ internal fun SessionComposer(
     val hostLaunchDefaults by viewModel.hostLaunchDefaults.collectAsStateWithLifecycle()
 
     // EXP-1334: THE session composer's "+" = composer-menu.json's rows; in a
-    // running session Plan / Effort / Ultracode / Computer use / MCP servers
+    // running session Plan / Effort / Computer use / MCP servers
     // change live (`sessions.configure`).
     val picks by viewModel.configurePicks.collectAsStateWithLifecycle()
     val mcpServers by viewModel.mcpServers.collectAsStateWithLifecycle()
@@ -6371,7 +6371,6 @@ internal fun SessionComposer(
     val plusMenu = SessionComposerMenu(
         agent = composerAgent,
         effort = picks.effort ?: session?.effort.orEmpty(),
-        ultracode = picks.ultracode ?: (session?.ultracode == true),
         computerUse = picks.computerUse ?: (session?.computerUse == true),
         canComputerUse = canComputerUse,
         mcpServers = mcpServers,
@@ -6992,7 +6991,6 @@ private const val COMPOSER_MENU_SCOPE = "scope"
 internal data class SessionComposerMenu(
     val agent: String,
     val effort: String,
-    val ultracode: Boolean,
     val computerUse: Boolean,
     val canComputerUse: Boolean,
     val mcpServers: List<McpServerOption>,
@@ -7244,13 +7242,11 @@ private fun ExpandedSteerComposer(
             ),
             codex = menu.agent == "codex",
             effortValue = null,
-            effortEnabled = false,
             // #EXP-1793: an agent chat's MCP pick rides its next send, which
             // continues an ended conversation: never read-only there.
             rowsReadOnly = menu.readOnly && menu.onToggleMcp == null,
             // #EXP-1729: a refused Account › stays, disabled, saying why.
             refusedRows = menu.account?.refusal?.let { mapOf(ComposerMenuRowId.Account to it) }.orEmpty(),
-            ultracode = menu.ultracode,
             mcpValue = if (menu.onToggleMcp != null) mcpPickValue(menu.mcpServerIds.size) else null,
             computerUse = menu.computerUse,
             canAttach = pendingImages.count { it.isImage } < MAX_STEER_IMAGES ||
@@ -7266,7 +7262,6 @@ private fun ExpandedSteerComposer(
                     else -> Unit
                 }
             },
-            onUltracodeChange = {},
             onComputerUseChange = {},
             onDismiss = closePlus,
             // S-3: Issue › on a session's / an agent chat's composer = THE

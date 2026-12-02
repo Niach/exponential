@@ -336,11 +336,11 @@ describe(`devices.register`, () => {
     expect(seeded).toEqual({
       defaultAgent: `claude`,
       agents: {
-        // #NEW-14: a pre-S-3 device's planMode is stripped.
+        // #NEW-14: a pre-S-3 device's planMode is stripped (#EXP-2306:
+        // ultracode too).
         claude: {
           model: `fable`,
           effort: ``,
-          ultracode: false,
         },
         // Every model is explicit: a blank codex model is dropped (it reads
         // as the contract default), a blank effort is still CLI default.
@@ -1273,7 +1273,8 @@ describe(`devices.setLaunchDefaults`, () => {
     expect(result.launchDefaults).toEqual({
       defaultAgent: `codex`,
       agents: {
-        claude: { model: `fable`, ultracode: true },
+        // #EXP-2306: an old client's ultracode is stripped, never stored.
+        claude: { model: `fable` },
         codex: { effort: `high` },
       },
     })

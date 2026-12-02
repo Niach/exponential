@@ -57,7 +57,29 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
 
 /// An earlier head entry, kept so the mirror's history reads in place.
 #[allow(dead_code)]
+const PREVIOUS_416_ULTRACODE: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-ultracode-removed",
+    date: "2026-12-02",
+    title: "Ultracode is gone",
+    summary: "The Ultracode switch is removed from the composer, device settings and agent settings on every platform.",
+    body: r#"- **One less switch**: the + menu, launch options and device settings no longer offer Ultracode; pick an effort instead.
+- **Older apps keep working**: a session started from an older app runs at its picked effort."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
 const PREVIOUS_415_SHARING: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-desktop-cli-0-14-192",
+    date: "2026-12-02",
+    title: "Desktop and CLI 0.14.192: your desktop app runs your team's git jobs",
+    summary: "Desktop and CLI 0.14.192: share the desktop app with a team, and its CI runner runs eCode's git jobs like the server daemon.",
+    body: r##"- **Share your desktop app with a team**: like a server; agents can share or unshare a device and switch its CI runner. See "Share your desktop app with a team" below.
+- **The desktop runner runs eCode's git jobs**: pushes and merge-train landings on repositories hosted by Exponential run on a team's desktop app, not only on a server daemon."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_415: ChangelogEntry = ChangelogEntry {
     id: "2026-12-02-desktop-sharing",
     date: "2026-12-02",
     title: "Share your desktop app with a team",

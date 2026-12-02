@@ -10,7 +10,6 @@ import {
   agentEffortValues,
   agentModelValues,
   agentSupportsAccountRotation,
-  agentSupportsUltracode,
 } from "@/lib/coding-launch-prefs"
 
 import { deviceAgentNotReady, type SteerDevice } from "@/lib/steer-devices"
@@ -74,8 +73,6 @@ export function effortLabel(value: string): string {
 /** The launch variant's run-time switches — never rendered for a trigger,
  * which has nobody to steer a plan. */
 interface LaunchToggleProps {
-  ultracode: boolean
-  onUltracodeChange: (value: boolean) => void
   /** EXP-1005: the device-settings toggle only — absent in the launch
    * composer, which never shows it. Start every run on the login with the
    * most headroom and move a rate-limited run to another one between turns. */
@@ -179,23 +176,11 @@ export function AgentOptionsFields(props: AgentOptionsFieldsProps) {
           onEffortChange(trigger && value === effortSentinel ? `` : value)
         }
         efforts={effortOptions}
-        disabled={
-          trigger
-            ? !pinned
-            : toggles!.ultracode && agentSupportsUltracode(agent)
-        }
+        disabled={trigger && !pinned}
       />
       {/* EXP-694: the run-time switches are rows of the SAME card now — a
           trigger never gets them (nobody is there to steer a plan), and a
           capability the agent lacks simply drops its row. */}
-      {toggles && agentSupportsUltracode(agent) && (
-        <GlassToggleRow
-          id={`${idPrefix}-ultracode`}
-          label="Ultracode"
-          checked={toggles.ultracode}
-          onCheckedChange={toggles.onUltracodeChange}
-        />
-      )}
       {toggles &&
         agentSupportsAccountRotation(agent) &&
         toggles.autoRotateAccounts !== undefined &&
