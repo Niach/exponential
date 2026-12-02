@@ -5,3 +5,4 @@
 export * from "./blake3"
 export * from "./envelope"
 export * from "./convert6to7"
+export { catalogExtensionId, catalogFromEnvelope, resolveCatalogUses, type CatalogResolution } from "./catalogs"

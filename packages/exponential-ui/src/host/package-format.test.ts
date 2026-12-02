@@ -28,7 +28,6 @@ import {
   catalogHash,
   packageCatalogs,
 } from "."
-import { sha256Hex } from "./sha256"
 import { reduceSurface } from "../reducer"
 import { coreCatalog } from "../catalog"
 import type { AppPackage, AvailableExtension, PackageTool } from "."
@@ -99,11 +98,6 @@ describe(`package format (VAPP-161)`, () => {
     // Macro-only: every node left after expansion is a core component.
     for (const name of names) expect(coreCatalog.components[name]?.kind === `native` || name === `TreeGuides`).toBe(true)
     expect(names.has(`Table`)).toBe(true)
-  })
-  test(`sha256 matches the FIPS 180-4 vectors`, () => {
-    expect(sha256Hex(``)).toBe(`e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`)
-    expect(sha256Hex(`abc`)).toBe(`ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad`)
-    expect(sha256Hex(`abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq`)).toBe(`248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1`)
   })
   test.each(fixture.canonical)(`canonicalJson %#`, (c) => {
     expect(canonicalJson(JSON.parse(c.text))).toBe(c.expected)

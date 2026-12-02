@@ -430,7 +430,7 @@ function validateExtensions(list: unknown, catalogIds: readonly string[], availa
     if (!components) issues.push({ path: `${at}/components`, message: `components is a list of component names` })
     // #VAPP-316: `hash` pins a bundled catalog's exact content.
     const hash = ext.hash
-    if (hash !== undefined && typeof hash !== `string`) issues.push({ path: `${at}/hash`, message: `hash is sha256:<64 hex>` })
+    if (hash !== undefined && typeof hash !== `string`) issues.push({ path: `${at}/hash`, message: `hash is blake3:<64 hex>` })
     if (!id) return
     const own = bundled.find((b) => b.id === id) as (ExtensionDef & { hash?: string }) | undefined
     if (typeof hash === `string` && own?.hash !== hash) issues.push({ path: `${at}/hash`, message: own ? `catalog ${id} is ${own.hash}, not ${hash}` : `only a bundled catalog is pinned by hash: ${id}` })

@@ -1055,15 +1055,30 @@ package. A catalog is an extension definition (`id`, `name`, `extends` = the
 core, `components`, `macros`, `enums?`, `defs?`, `instructions?`) plus
 `kind: "catalog"`, `version` (`MAJOR.MINOR.PATCH`), `uses?: [{id, version}]`
 (the host's extensions or catalogs bundled EARLIER in the list its macros
-build on) and `hash` = `sha256:` + the hex SHA-256 of the RFC 8785 JSON of the
-catalog without `hash` (`catalogHash`). The package uses one like any
-extension: an `extensions` entry `{id, version, components?, hash?}` (the
-`uses-catalog name@major (hash)` pin: caret on the version, `hash` = exactly
-this content) and template entries with `"@catalogId": <id>` (or the
-package's `catalogId`). A host registers the valid ones before it installs the
-package (`packageCatalogs`; Rust `package_catalog_jsons`), so every renderer
-expands them into core components and paints them with the painters it has:
-no new native ever arrives in a package (#FEED-325 holds by construction).
+build on) and `hash` = `blake3:` + the hex BLAKE3 of `exp.catalog.v1` + the
+RFC 8785 JSON of the catalog without `hash` (`catalogHash`). The package uses
+one like any extension: an `extensions` entry `{id, version, components?,
+hash?}` (the `uses-catalog name@major (hash)` pin: caret on the version,
+`hash` = exactly this content) and template entries with `"@catalogId": <id>`
+(or the package's `catalogId`). A host registers the valid ones before it
+installs the package (`packageCatalogs`), so every renderer expands them into
+core components and paints them with the painters it has: no new native ever
+arrives in a package (#FEED-325 holds by construction).
+
+**Format 7.** A catalog is its own envelope (`kind: "catalog"`, docs/spec/apps.md
+A3): `body` = `{components, macros?, enums?, defs?, instructions?, theme?}`. An
+app pins it in `uses` (`{kind: "catalog", id, major, hash}`, `hash` = the
+catalog envelope's `blake3:` address) and delivers it in `body.catalogs`.
+`hostView` (`@exp/eengine/express-host`, `resolveCatalogUses`) loads each
+delivered envelope, checks its content address and every catalog pin
+(`usesMissing`, `usesHash`, `usesMajor`, `catalogHash`), and hands the
+renderers the screens' package above: the used catalogs as `catalogs` (id
+`https://ui.exponential.at/catalogs/packages/<id>/v<major>`, what a template's
+`@catalogId` names), their pins in `extensions`, and the first used catalog's
+`theme` when the app's body has none. The engine never sees `catalogs`
+(`engineBody`). A format 6 write with `catalogs` is refused (the converter has
+no form for it); `samples/apps/v7/invoices/package.json` is the worked
+example.
 
 A catalog is pure, so install refuses (pointers under `/catalogs/<i>`):
 
@@ -1085,7 +1100,8 @@ A catalog is pure, so install refuses (pointers under `/catalogs/<i>`):
 - more than 200 parts in one macro, its own macros nested more than 4 deep or
   in a cycle, more than 8 catalogs in one package;
 - a `hash` that does not match its content; an `extensions` pin with another
-  hash (`catalog <id> is <hash>, not <pin>`).
+  hash (`catalog <id> is <hash>, not <pin>`); a pin on a catalog the package
+  does not bundle (`only a bundled catalog is pinned by hash`).
 
 **Theme.** The package's `theme` may be a theme JSON (`catalog/theme.schema.json`)
 that `extends` a built-in theme (`neutral`, `exponential`, …): install loads it

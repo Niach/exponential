@@ -482,7 +482,7 @@ fn validate_extensions<S: AsRef<str>>(list: &Value, catalog_ids: &[S], available
         // #VAPP-316: `hash` pins a bundled catalog's exact content.
         let hash = ext.get("hash");
         if hash.is_some_and(|h| !h.is_string()) {
-            issues.push(issue(format!("{at}/hash"), "hash is sha256:<64 hex>"));
+            issues.push(issue(format!("{at}/hash"), "hash is blake3:<64 hex>"));
         }
         let Some(id) = id else { continue };
         if let Some(want) = hash.and_then(Value::as_str) {

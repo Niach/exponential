@@ -912,7 +912,7 @@
               }
             }
           },
-          "hash": "sha256:7880dab467695debef18891b4450ffcbe206890fa1d31673d0366f36fa92bf67"
+          "hash": "blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d"
         }
       ],
       "extensions": [
@@ -922,7 +922,7 @@
           "components": [
             "Callout"
           ],
-          "hash": "sha256:7880dab467695debef18891b4450ffcbe206890fa1d31673d0366f36fa92bf67"
+          "hash": "blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d"
         }
       ],
       "components": [
@@ -1010,20 +1010,20 @@
               }
             }
           },
-          "hash": "sha256:7880dab467695debef18891b4450ffcbe206890fa1d31673d0366f36fa92bf67"
+          "hash": "blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d"
         }
       ],
       "extensions": [
         {
           "id": "https://catalogs.example.com/notes/v1",
           "version": "1.0.0",
-          "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          "hash": "blake3:0000000000000000000000000000000000000000000000000000000000000000"
         }
       ],
       "expected": [
         {
           "path": "/extensions/0/hash",
-          "message": "catalog https://catalogs.example.com/notes/v1 is sha256:7880dab467695debef18891b4450ffcbe206890fa1d31673d0366f36fa92bf67, not sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          "message": "catalog https://catalogs.example.com/notes/v1 is blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d, not blake3:0000000000000000000000000000000000000000000000000000000000000000"
         }
       ]
     },
@@ -1099,13 +1099,13 @@
               }
             }
           },
-          "hash": "sha256:7880dab467695debef18891b4450ffcbe206890fa1d31673d0366f36fa92bf67"
+          "hash": "blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d"
         }
       ],
       "expected": [
         {
           "path": "/catalogs/0/hash",
-          "message": "hash does not match the catalog's content (sha256:463d950d933887d853d5617ca7d3dbddb74a7a372d39b67ef9ab8a3013af78eb)"
+          "message": "hash does not match the catalog's content (blake3:19e72797e4c8ff9630bab322bc7e33357cfea16f273fffcaf4ad7be3e757e0d2)"
         }
       ]
     },
@@ -1181,7 +1181,7 @@
               }
             }
           },
-          "hash": "sha256:78606d47ed6b0eed246a6895f92abe73cd094c493613f8c1e2a1cb9809c06db6"
+          "hash": "blake3:72b49730d0ea4203a3c6e2412bafee4801875bedd4f1a808408bdee7fba4b37d"
         }
       ],
       "extensions": [
@@ -1233,7 +1233,7 @@
               ]
             }
           },
-          "hash": "sha256:9315b8d8548c327d18dbcdf6941f91fb10fe838e78f75edd4b66343e92916dd8"
+          "hash": "blake3:c69b1c838a7baeba4a67ca535c202d566872caa48f416ad5a7da7da57faa1dc6"
         }
       ],
       "expected": [
@@ -1322,7 +1322,7 @@
               }
             }
           },
-          "hash": "sha256:7804a392855e2af01d81a95ff5f2ee97439d3d3dba2448028c82f484ea2a2f00"
+          "hash": "blake3:e2189579e1e198728cd8d863c7c0912c4043b3a3e303c3e7d6bb8aba266f3307"
         }
       ],
       "expected": [
@@ -1417,7 +1417,7 @@
               "version": "1.0.0"
             }
           ],
-          "hash": "sha256:0bb21f12d662701e7f9371f2765a106ce787831f468760a3803d455fb4f64429"
+          "hash": "blake3:44e280bd3cbe46286433e9f538f015d8e2b915732c8432695016a2c84322d1a7"
         }
       ],
       "extensionIds": [
@@ -1520,7 +1520,7 @@
               "version": "1.0.0"
             }
           ],
-          "hash": "sha256:0bb21f12d662701e7f9371f2765a106ce787831f468760a3803d455fb4f64429"
+          "hash": "blake3:44e280bd3cbe46286433e9f538f015d8e2b915732c8432695016a2c84322d1a7"
         }
       ],
       "extensionIds": [
@@ -1606,7 +1606,7 @@
               "version": "2.0.0"
             }
           ],
-          "hash": "sha256:2c32a5a9bab8affdde115dc514016e38dca7d870881afb3d85da40f742728a73"
+          "hash": "blake3:d231180367918d24878859d6028ce6886118b158c5cc834c2feb6fb6117dcd4c"
         }
       ],
       "extensionIds": [
@@ -1700,7 +1700,7 @@
               }
             }
           },
-          "hash": "sha256:a1c468e27c893e83951564f7eb9f94e3f7eb0e19993b1669fa29aa7262ba7189"
+          "hash": "blake3:cddd58e04c63f4276ebb38c938454229820eba36612c44c10e4087af283eeda7"
         }
       ],
       "extensionIds": [
@@ -1853,7 +1853,7 @@
               }
             }
           },
-          "hash": "sha256:186e76f58e899171548985ddcfe5a279bab63819043af7b6e8471e17dfc97910"
+          "hash": "blake3:7e163ccb74467f734151181017d7c84c15f4b0218b560d820d91483c925f3d98"
         }
       ],
       "extensionIds": [
@@ -1947,7 +1947,7 @@
               }
             }
           },
-          "hash": "sha256:4e5cb5aece87934a33bebb886609a918eb7d9ff616c91e5b0a3d96bc3e104121"
+          "hash": "blake3:c51d346e4612b24de3e4b5d61dfa2a9fafd043cdeff65d7f23ca85cd0fc417c9"
         }
       ],
       "expected": [
@@ -2030,7 +2030,7 @@
               }
             }
           },
-          "hash": "sha256:c54849e24260fda9f28c2a3f71be2b858b7dd5fecb57d6b945b908b1e9bc35ef"
+          "hash": "blake3:f28acc38349605732b6eca7bae8023976145390708b094eaf514b556adb1f794"
         }
       ],
       "expected": [
@@ -2112,7 +2112,7 @@
               }
             }
           },
-          "hash": "sha256:ef5e6dfe679942d438eb7ad94d0df22c8d29c9cd7cceb7beaae9ee04cf511eb1"
+          "hash": "blake3:98b2c901e3c3e0b8c1ff91cd959e50a58f1154d3287e4e11e2db2b6de2ca061b"
         }
       ],
       "expected": [
@@ -2196,7 +2196,7 @@
               }
             }
           },
-          "hash": "sha256:94df941aa756b05f0d2cf7eb69bde36b6d542687ca4c3b6f7e34ecefa0742b84"
+          "hash": "blake3:9f83fa4319701376a7ea7eaafee1f987caa86df7573eecb43ada6e1f832e187c"
         }
       ],
       "expected": [
@@ -2281,7 +2281,7 @@
               }
             }
           },
-          "hash": "sha256:e53c8a38742b16ed62a05c3dbdc946a95adc1d71a82c40031bfcc8255d0ba677"
+          "hash": "blake3:a5e71172ead636ebadad3d31f56dd658af0b4f016e44120aa325c31a866e58dd"
         }
       ],
       "expected": [
@@ -2372,7 +2372,7 @@
               }
             }
           },
-          "hash": "sha256:f42577704a8b7395a809819ebea955cbd0f8aa5f3c96d2b489ee87bf31bb5047"
+          "hash": "blake3:9f21253ec2096ce8eece8d589eda635e381f1b8cb1c9ada960af95d79d877743"
         }
       ],
       "expected": [
@@ -2461,7 +2461,7 @@
               }
             }
           },
-          "hash": "sha256:f463c93d987792fa26d58a1ab5b60625cbe40e2c36b52c4766e507946627bf75"
+          "hash": "blake3:c810c5fa79e1f417519c7652bd47fb1c2c747855924e86dac06bf865c346de95"
         }
       ],
       "expected": [
@@ -2543,7 +2543,7 @@
               }
             }
           },
-          "hash": "sha256:4857654b0482ef7af9f87623f966121dea457d67a5fe1975d8eed5a2ecc26cbf"
+          "hash": "blake3:736b4ae3d2b4853b7f5215aab137b98917487ba399dce32dc383a0e0eeaa70db"
         }
       ],
       "expected": [
@@ -2625,7 +2625,7 @@
               }
             }
           },
-          "hash": "sha256:155e288b40ca51a8b8a52726fb7feb7656d5ce697e22e6b66b757d6ab4e4a508"
+          "hash": "blake3:0be6741496e72b24f6afc2ae7a00d61b02c1dd17594aad8486d928755c9e7f2f"
         }
       ],
       "expected": [
@@ -2714,7 +2714,7 @@
               }
             }
           },
-          "hash": "sha256:eb992bb433bd1708dc5d54acc6cca6b7b906302523e061f032239e0c20218761"
+          "hash": "blake3:260e2dc90a09d2dfd5af666366d90c63fc2c8486fc0b6f8b6c93ddb96965bb85"
         }
       ],
       "expected": [
@@ -2800,7 +2800,7 @@
               }
             }
           },
-          "hash": "sha256:b9ae6703571c5ba1061f8342318f353aa84d26275e485d39537b29511e827cf2"
+          "hash": "blake3:0a16ebef9a8553aba49693a984c5f5af5e3357bd7976b8d5b7f76c18e62db462"
         }
       ],
       "expected": [
@@ -2894,7 +2894,7 @@
               }
             }
           },
-          "hash": "sha256:2aa97125c59c78e472f0784469c60abdeaf34d1c8526fe1a21bdcc279755dd95"
+          "hash": "blake3:e80baf9b1e6acd21c93666e3144851a972b36b4023538bcb418507881a4ecd51"
         }
       ],
       "expected": [
@@ -2915,7 +2915,7 @@
           "extends": "https://ui.exponential.at/catalogs/core/v1",
           "components": {},
           "macros": {},
-          "hash": "sha256:3e98e7f400b5c83d2685bb87acdaa8560b73c91f18caa4dcef4537ed64b76761"
+          "hash": "blake3:4f4cf8cf39e4c135b59b7baf764c4901755371c9bd1423ff48dbf564acd6c554"
         }
       ],
       "expected": [
@@ -3005,7 +3005,7 @@
               }
             }
           },
-          "hash": "sha256:7880dab467695debef18891b4450ffcbe206890fa1d31673d0366f36fa92bf67"
+          "hash": "blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d"
         },
         {
           "kind": "catalog",
@@ -3054,7 +3054,7 @@
               "version": "1.0.0"
             }
           ],
-          "hash": "sha256:4ddfc49edfa926d2ef0b66817b1982fb81a40e0cd5011c03d5c6970cc7d9f081"
+          "hash": "blake3:f13a70bd1d7f420c735f1f11f56b7911f4fc209d19578cdd240c23929aaae9a9"
         }
       ],
       "expected": []
@@ -3109,7 +3109,7 @@
               "version": "1.0.0"
             }
           ],
-          "hash": "sha256:4ddfc49edfa926d2ef0b66817b1982fb81a40e0cd5011c03d5c6970cc7d9f081"
+          "hash": "blake3:f13a70bd1d7f420c735f1f11f56b7911f4fc209d19578cdd240c23929aaae9a9"
         },
         {
           "kind": "catalog",
@@ -3180,7 +3180,7 @@
               }
             }
           },
-          "hash": "sha256:7880dab467695debef18891b4450ffcbe206890fa1d31673d0366f36fa92bf67"
+          "hash": "blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d"
         }
       ],
       "expected": [

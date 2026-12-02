@@ -77,6 +77,11 @@ export interface VersionWrite {
 export async function versionWrite(pkg: unknown, triggers: unknown = null): Promise<VersionWrite> {
   if (isExpressEnvelope(pkg)) return { envelope: await validateExpressPackage(pkg), package6: null, warnings: [] }
   const package6 = validateAppPackage(pkg) as unknown as Record<string, unknown>
+  // #VAPP-316: format 7 delivers a catalog as its own envelope (kind
+  // `catalog`, pinned in `uses`, sent in `body.catalogs`); the converter has
+  // no form for format 6 `catalogs`, so it never drops them silently.
+  if (Array.isArray(package6.catalogs) && package6.catalogs.length > 0)
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `This format 6 package bundles catalogs, which do not convert to format 7: send a format 7 envelope whose body.catalogs carries each catalog envelope (kind "catalog") and whose uses pins it ({kind: "catalog", id, major, hash}).` })
   const converted = convertPackage6({ package: package6, triggers })
   // An issue the records service still covers from the format 6 source
   // until the cutover (`serverKept`: a test, a kind's transitions, R8

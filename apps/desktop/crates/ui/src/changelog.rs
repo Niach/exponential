@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-app-catalogs",
+    date: "2026-12-03",
+    title: "Apps can bring their own components and theme",
+    summary: "An app package can now ship its own components, built from the standard ones, and its own theme, and they look the same on the web, desktop, iPhone and Android.",
+    body: r#"- **Own components**: an app brings a catalog of components composed from the standard set (an invoice page, a booking table), pinned to its exact content.
+- **Safe by design**: these components only arrange what the app hands them; they never load data, call out or bring new drawing code.
+- **Own theme**: an app's or catalog's theme builds on a built-in one and changes its colours, corners and spacing everywhere the app runs."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_418: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-apps-format-7",
     date: "2026-12-03",
     title: "Apps run on App Express (format 7)",

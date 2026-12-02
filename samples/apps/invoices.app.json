@@ -21,7 +21,7 @@
     "catalogs": [
       {
         "kind": "catalog",
-        "id": "https://catalogs.example.com/invoice/v1",
+        "id": "https://ui.exponential.at/catalogs/packages/invoice/v1",
         "name": "Invoice",
         "version": "1.0.0",
         "extends": "https://ui.exponential.at/catalogs/core/v1",
@@ -557,18 +557,18 @@
             }
           }
         },
-        "hash": "sha256:162e461289172179be030da016022342dfc8d6859e893ab67b691bd8115f357f"
+        "hash": "blake3:4d5a77499a3ce9c90472d51f0a99e0cdee3e05b5a11ba3b8e55c9a9ca955b7cf"
       }
     ],
     "extensions": [
       {
-        "id": "https://catalogs.example.com/invoice/v1",
+        "id": "https://ui.exponential.at/catalogs/packages/invoice/v1",
         "version": "1.0.0",
         "components": [
           "InvoicePaper",
           "MappingTable"
         ],
-        "hash": "sha256:162e461289172179be030da016022342dfc8d6859e893ab67b691bd8115f357f"
+        "hash": "blake3:4d5a77499a3ce9c90472d51f0a99e0cdee3e05b5a11ba3b8e55c9a9ca955b7cf"
       }
     ],
     "theme": {
@@ -650,7 +650,7 @@
           {
             "id": "paper",
             "component": "InvoicePaper",
-            "@catalogId": "https://catalogs.example.com/invoice/v1",
+            "@catalogId": "https://ui.exponential.at/catalogs/packages/invoice/v1",
             "number": "2026-0042",
             "date": "2 Dec 2026",
             "seller": "Acme Studio, Linz",
@@ -672,7 +672,7 @@
           {
             "id": "mapping",
             "component": "MappingTable",
-            "@catalogId": "https://catalogs.example.com/invoice/v1",
+            "@catalogId": "https://ui.exponential.at/catalogs/packages/invoice/v1",
             "title": "Booking",
             "rows": {
               "@path": "/mapping"

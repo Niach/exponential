@@ -468,7 +468,7 @@
     },
     "catalogs": {
       "kind": "catalog",
-      "hashPrefix": "sha256:",
+      "hashPrefix": "blake3:",
       "maxCatalogs": 8,
       "maxParts": 200,
       "maxChain": 4

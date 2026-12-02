@@ -2,7 +2,7 @@
 //! only). The twin of TS `src/host/catalogs.ts`: a package's `catalogs` are
 //! extension catalogs of kind `catalog` whose components are all macros over
 //! the core (and the extensions they `use`), content-addressed by `hash`
-//! (`sha256:` over the RFC 8785 JSON without `hash`) and pinned from
+//! (`blake3:` over "exp.catalog.v1" + the RFC 8785 JSON without `hash`) and pinned from
 //! `extensions` (`{id, version, hash}`). Templates read only their props, call
 //! only pure core functions, re-emit only declared events, style with tokens
 //! only and stay under the expansion caps. The package `theme` may be a theme
@@ -10,7 +10,6 @@
 //! replays both.
 
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
 use super::package::{version_satisfies, AvailableExtension, PackageIssue};
@@ -19,7 +18,8 @@ use crate::catalog::{CatalogView, CORE};
 use crate::types::ExtensionDef;
 
 pub const CATALOG_KIND: &str = "catalog";
-pub const CATALOG_HASH_PREFIX: &str = "sha256:";
+pub const CATALOG_HASH_PREFIX: &str = "blake3:";
+pub const CATALOG_HASH_DOMAIN: &str = "exp.catalog.v1";
 pub const MAX_PACKAGE_CATALOGS: usize = 8;
 pub const MAX_CATALOG_PARTS: usize = 200;
 pub const MAX_CATALOG_CHAIN: usize = 4;
@@ -45,13 +45,13 @@ fn is_hash(h: &str) -> bool {
     h.strip_prefix(CATALOG_HASH_PREFIX).is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
-/// The content hash of a catalog: `sha256:` + hex over its RFC 8785 JSON
-/// without `hash`.
+/// The content hash of a catalog: `blake3:` + hex over "exp.catalog.v1" +
+/// its RFC 8785 JSON without `hash`.
 pub fn catalog_hash(catalog: &serde_json::Map<String, Value>) -> String {
     let rest: serde_json::Map<String, Value> = catalog.iter().filter(|(k, _)| *k != "hash").map(|(k, v)| (k.clone(), v.clone())).collect();
-    let digest = Sha256::digest(canonical_json(&Value::Object(rest)).as_bytes());
+    let digest = blake3::hash(format!("{CATALOG_HASH_DOMAIN}{}", canonical_json(&Value::Object(rest))).as_bytes());
     let mut out = String::from(CATALOG_HASH_PREFIX);
-    for b in digest {
+    for b in digest.as_bytes() {
         out.push_str(&format!("{b:02x}"));
     }
     out
@@ -202,7 +202,7 @@ pub fn validate_catalog_package(catalog: &Value, at: &str, provided: &[Available
                 issues.push(issue(format!("{at}/hash"), format!("hash does not match the catalog's content ({want})")));
             }
         }
-        _ => issues.push(issue(format!("{at}/hash"), "hash is sha256:<64 hex>")),
+        _ => issues.push(issue(format!("{at}/hash"), "hash is blake3:<64 hex>")),
     }
     let components = c.get("components").and_then(Value::as_object);
     let macros_ok = c.get("macros").is_none_or(Value::is_object);

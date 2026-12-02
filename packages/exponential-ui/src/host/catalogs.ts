@@ -4,9 +4,12 @@
 // all MACROS over the core (and the extensions they `use`), so every renderer
 // paints them with the painters it already has (#FEED-325 holds by
 // construction: no new native ever arrives in a package). Each one is
-// content-addressed (`hash` = sha256 over the RFC 8785 JSON of the catalog
-// without `hash`), and the app pins it in `extensions` (`{id, version, hash}`:
-// `uses-catalog name@major (hash)`). A catalog is pure: props are data (CEL
+// content-addressed (`hash` = blake3 over "exp.catalog.v1" + the RFC 8785
+// JSON of the catalog without `hash`), and the app pins it in `extensions`
+// (`{id, version, hash}`: `uses-catalog name@major (hash)`). In format 7 a
+// catalog is its own envelope (kind `catalog`, body = the definition): an app
+// pins it in `uses` and delivers it in `body.catalogs`; `resolveCatalogUses`
+// checks the pins (`checkUses`) and turns each into the screens' form above. A catalog is pure: props are data (CEL
 // expressions and bindings the AUTHOR passes), its templates read only their
 // props (no `@path`, no host or write functions, no literal URL), re-emit only
 // the events their component declares, style with theme tokens only (no
@@ -21,13 +24,15 @@ import { tryLoadTheme } from "../theme"
 import { BUILTIN_THEMES } from "../themes"
 import type { ExtensionDef, MacroDef } from "../types"
 import type { AvailableExtension, PackageIssue } from "./package"
-import { sha256Hex } from "./sha256"
+import { blake3Hash } from "./blake3"
+import { checkEnvelope, checkUses, envelopeHash, type EnvelopeUse } from "./envelope"
 import { canonicalJson } from "./signature"
 
 /** The package kind of a catalog (format 7's envelope `kind`). */
 export const CATALOG_KIND = `catalog`
-/** The content hash's algorithm prefix. */
-export const CATALOG_HASH_PREFIX = `sha256:`
+/** The content hash's algorithm prefix and domain. */
+export const CATALOG_HASH_PREFIX = `blake3:`
+export const CATALOG_HASH_DOMAIN = `exp.catalog.v1`
 /** At most this many catalogs in one package. */
 export const MAX_PACKAGE_CATALOGS = 8
 /** At most this many template parts in one catalog macro (every part,
@@ -39,7 +44,7 @@ export const MAX_CATALOG_CHAIN = 4
 const IMPURE_FUNCTIONS = [`set`, `openUrl`, `bind`]
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
-const HASH = /^sha256:[0-9a-f]{64}$/
+const HASH = /^blake3:[0-9a-f]{64}$/
 const COLOR_LITERAL = /^\s*(#[0-9a-fA-F]{3,8}|(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\s*\()/
 const URL_LITERAL = /^\s*([a-zA-Z][a-zA-Z0-9+.-]*:)?\/\//
 const COLOR_KEY = /^(color|[A-Za-z]+Color)$/
@@ -52,17 +57,17 @@ const esc = (key: string) => key.replace(/~/g, `~0`).replace(/\//g, `~1`)
 export interface CatalogPackage extends ExtensionDef {
   kind: `catalog`
   version: string
-  /** `sha256:` + the hex digest of the catalog's canonical JSON without `hash`. */
+  /** `catalogHash`: blake3 of the catalog's canonical JSON without `hash`. */
   hash: string
   /** Other catalogs (bundled before it, or the host's) its macros use. */
   uses?: { id: string; version: string }[]
 }
 
-/** The content hash of a catalog: `sha256:` + hex over its RFC 8785 JSON
- *  without `hash`. */
+/** The content hash of a catalog: `blake3:` + hex over "exp.catalog.v1" +
+ *  its RFC 8785 JSON without `hash`. */
 export function catalogHash(catalog: Record<string, unknown>): string {
   const { hash: _hash, ...rest } = catalog
-  return `${CATALOG_HASH_PREFIX}${sha256Hex(canonicalJson(rest))}`
+  return blake3Hash(new TextEncoder().encode(CATALOG_HASH_DOMAIN + canonicalJson(rest)))
 }
 
 /** Caret: same major, not lower. */
@@ -135,7 +140,7 @@ export function validateCatalogPackage(catalog: unknown, at: string, provided: r
   const issues: PackageIssue[] = []
   if (catalog.kind !== CATALOG_KIND) issues.push({ path: `${at}/kind`, message: `kind is "${CATALOG_KIND}"` })
   if (typeof catalog.version !== `string` || !SEMVER.test(catalog.version)) issues.push({ path: `${at}/version`, message: `version is MAJOR.MINOR.PATCH` })
-  if (typeof catalog.hash !== `string` || !HASH.test(catalog.hash)) issues.push({ path: `${at}/hash`, message: `hash is sha256:<64 hex>` })
+  if (typeof catalog.hash !== `string` || !HASH.test(catalog.hash)) issues.push({ path: `${at}/hash`, message: `hash is blake3:<64 hex>` })
   else if (catalog.hash !== catalogHash(catalog)) issues.push({ path: `${at}/hash`, message: `hash does not match the catalog's content (${catalogHash(catalog)})` })
   if (!isObject(catalog.components) || (catalog.macros !== undefined && !isObject(catalog.macros)) || typeof catalog.id !== `string` || typeof catalog.extends !== `string`) {
     issues.push({ path: at, message: `a catalog is {kind: "catalog", id, name, version, extends, components, macros, hash}` })
@@ -270,4 +275,84 @@ export function packageThemeIssues(theme: unknown, extensions: readonly Extensio
  *  only writes components and props that exist where the package runs. */
 export function packageGrammarCatalogs(pkg: unknown, host: readonly ExtensionDef[] = []): { core: string; extensions: ExtensionDef[] } {
   return { core: CORE_CATALOG_ID, extensions: [...host, ...packageCatalogs(pkg, host.map(provides)).defs] }
+}
+
+// ---- format 7: catalog envelopes (kind `catalog`) ---------------------------
+
+/** The extension catalog id a catalog package `id`, major `major` renders as
+ *  (what a template's `@catalogId` names). */
+export function catalogExtensionId(id: string, major: number): string {
+  return `https://ui.exponential.at/catalogs/packages/${id}/v${major}`
+}
+
+const majorOf = (version: string) => Number(version.split(`.`)[0])
+
+/** A catalog envelope as the screens' catalog (the form above): its body
+ *  (`components`, `macros?`, `enums?`, `defs?`, `instructions?`) under the id
+ *  `catalogExtensionId(id, major)`, its catalog `uses` as `uses`, hashed. */
+export function catalogFromEnvelope(env: Record<string, unknown>): CatalogPackage {
+  const body = isObject(env.body) ? env.body : {}
+  const version = typeof env.packageVersion === `string` ? env.packageVersion : `0.0.0`
+  const out: Record<string, unknown> = {
+    kind: CATALOG_KIND,
+    id: catalogExtensionId(String(env.id), majorOf(version)),
+    name: typeof env.name === `string` ? env.name : String(env.id),
+    version: version.replace(/-.*$/, ``),
+    extends: CORE_CATALOG_ID,
+    components: isObject(body.components) ? body.components : {},
+  }
+  for (const key of [`macros`, `enums`, `defs`, `instructions`]) if (body[key] !== undefined) out[key] = body[key]
+  const uses = Array.isArray(env.uses) ? (env.uses as EnvelopeUse[]).filter((u) => isObject(u) && u.kind === `catalog`) : []
+  if (uses.length > 0) out.uses = uses.map((u) => ({ id: catalogExtensionId(u.id, u.major), version: `${u.major}.0.0` }))
+  out.hash = catalogHash(out)
+  return out as unknown as CatalogPackage
+}
+
+export type CatalogResolution =
+  | { ok: true; catalogs: CatalogPackage[]; extensions: { id: string; version: string; hash: string }[]; theme?: unknown }
+  | { refused: string; detail?: string }
+
+/** #VAPP-316: an app envelope's catalogs. `installed` = the catalog envelopes
+ *  this host has (v1: the app's own `body.catalogs`): each loads
+ *  (`checkEnvelope`, kind `catalog`) and carries its content address
+ *  (`hash` = `envelopeHash`, refused `catalogHash` otherwise), and every
+ *  catalog `uses` pin of the app and of each catalog names one of them with
+ *  that hash and major (`checkUses`). The result is what the screens' package
+ *  carries: `catalogs` (the used ones and what they use, in `installed`
+ *  order), their `extensions` pins, and the first used catalog's `theme`. */
+export function resolveCatalogUses(app: Record<string, unknown>, installed: readonly unknown[]): CatalogResolution {
+  const envs: Record<string, unknown>[] = []
+  for (const env of installed) {
+    if (!isObject(env)) return { refused: `catalogs` }
+    const check = checkEnvelope(env)
+    if (`refused` in check) return { refused: `catalogs`, detail: `${String(env.id)}: ${check.refused}` }
+    if (env.kind !== CATALOG_KIND) return { refused: `catalogs`, detail: `${String(env.id)}: kind` }
+    if (env.hash !== envelopeHash(env)) return { refused: `catalogHash`, detail: String(env.id) }
+    envs.push(env)
+  }
+  const pinned = (e: Record<string, unknown>) => (Array.isArray(e.uses) ? (e.uses as EnvelopeUse[]).filter((u) => u.kind === `catalog`) : [])
+  const list = envs.map((e) => ({ kind: String(e.kind), id: String(e.id), packageVersion: String(e.packageVersion), hash: String(e.hash) }))
+  for (const e of [app, ...envs]) {
+    const check = checkUses({ uses: pinned(e) }, list)
+    if (`refused` in check) return check
+  }
+  // What the app uses, transitively, in `installed` order.
+  const wanted = new Set<string>()
+  const visit = (e: Record<string, unknown>) => {
+    for (const u of pinned(e)) {
+      if (wanted.has(u.id)) continue
+      wanted.add(u.id)
+      const dep = envs.find((x) => x.id === u.id)
+      if (dep) visit(dep)
+    }
+  }
+  visit(app)
+  const used = envs.filter((e) => wanted.has(String(e.id)))
+  const catalogs = used.map(catalogFromEnvelope)
+  const extensions = pinned(app).map((u) => {
+    const c = catalogs.find((x) => x.id === catalogExtensionId(u.id, u.major))!
+    return { id: c.id, version: c.version, hash: c.hash }
+  })
+  const themed = used.find((e) => isObject(e.body) && e.body.theme !== undefined)
+  return { ok: true, catalogs, extensions, ...(themed ? { theme: (themed.body as Record<string, unknown>).theme } : {}) }
 }
