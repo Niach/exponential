@@ -1,0 +1,37 @@
+{
+  "$comment": "#EXP-2305 THE SHARING SECTION of a device's settings (and its CI runner switch), x4: web (dialog at desktop width, sheet at phone width), desktop gpui (device_settings.rs), iOS and Android (DeviceSettingsSheet). TS reference src/device-sharing.ts; web, desktop, iOS and Android replay `sectionCases` and `confirmCases` and compare `copy` byte for byte. WHERE: the device settings of YOUR OWN device, right under Default device, above the Sandbox group (device-sandbox.json) and, further down, the CI runner section (runner-settings.json, unchanged: its `Run CI jobs` switch is THE runner toggle everywhere). WHAT SHOWS (`sectionCases`, `sharingSection`): a device you do not own shows no Sharing section (`hidden`); your device of kind `desktop` (the desktop app) shows the section header and `copy.desktop` only (`desktop`: the server shares only `server` machines, the Exponential daemon); your server with no team shows `copy.noTeams` (`noTeams`); else (`teams`) ONE switch per team you are a member of, labelled with the team's name, in name order (case-insensitive, then id), checked when `shared_team_ids` holds it, each followed (while shared) by member-space.json's indented Assistants opt-in row; then the caption `copy.caption`. The section header is `copy.section` on every platform and every state but `hidden`. WRITES: a switch = ONE `devices.setShared {deviceId, teamId, shared}`; the rows render off the synced row (no optimistic state). CONFIRMS (`confirmCases`, `shareConfirm`): turning a team ON asks `share` (device-sandbox.json copy.shareTitle/shareBody/shareConfirm, {team} = the team's name) only while the device has no team yet and its sandbox is off (the first share turns the sandbox on), else nothing; turning a team OFF always asks `unshare` (prompts.json `unshare-device`, {team} = the team's name): teammates' sessions on it end. Cancel leaves the switch as it was. AGENTS (`tools`): exponential_devices {op: share|unshare, deviceId, teamId} and {op: runner, deviceId, enabled} call the same procedures with the caller's rights (the device's owner only; a share needs the caller in that team and the connection's grant of it; runner keeps the other runner settings, `defaults` fill a never-set-up one); exponential_devices {op: list} gives your own devices' full `sharedTeamIds` (the teams this connection may see) and `runnerEnabled`, a teammate's server only this team's id and `runnerEnabled: null`. The MCP ops never ask: the agent's caller decided.",
+  "copy": {
+    "section": "Sharing",
+    "caption": "Teammates of a shared team can start sessions on this device. Removing a team ends its sessions on it.",
+    "noTeams": "Join a team to share this device.",
+    "desktop": "Only a server running the Exponential daemon can be shared with teams."
+  },
+  "testIds": { "section": "device-sharing", "switch": "device-settings-share-{teamId}" },
+  "sectionCases": [
+    { "name": "a teammate's device", "mine": false, "kind": "server", "teams": 2, "expect": "hidden" },
+    { "name": "my desktop app", "mine": true, "kind": "desktop", "teams": 2, "expect": "desktop" },
+    { "name": "my desktop app, no team", "mine": true, "kind": "desktop", "teams": 0, "expect": "desktop" },
+    { "name": "my server, no team", "mine": true, "kind": "server", "teams": 0, "expect": "noTeams" },
+    { "name": "my server", "mine": true, "kind": "server", "teams": 3, "expect": "teams" }
+  ],
+  "orderCases": [
+    {
+      "name": "name order, case-insensitive, then id",
+      "teams": [
+        { "id": "t3", "name": "zeta" },
+        { "id": "t2", "name": "Alpha" },
+        { "id": "t1", "name": "alpha" },
+        { "id": "t4", "name": "Beta" }
+      ],
+      "expect": ["t1", "t2", "t4", "t3"]
+    }
+  ],
+  "confirmCases": [
+    { "name": "first share, sandbox off", "sharedTeamIds": [], "sandbox": false, "shared": true, "expect": "share" },
+    { "name": "first share, sandbox already on", "sharedTeamIds": [], "sandbox": true, "shared": true, "expect": "none" },
+    { "name": "a second team", "sharedTeamIds": ["t1"], "sandbox": false, "shared": true, "expect": "none" },
+    { "name": "remove a team", "sharedTeamIds": ["t1", "t2"], "sandbox": true, "shared": false, "expect": "unshare" },
+    { "name": "remove the last team", "sharedTeamIds": ["t1"], "sandbox": false, "shared": false, "expect": "unshare" }
+  ],
+  "tools": ["devices_list", "devices_share", "devices_unshare", "devices_runner"]
+}

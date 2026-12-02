@@ -18,7 +18,8 @@
 // "Remove device" is a plain row of the shell rather than a section of its
 // own.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
-import { promptActions, removeDevicePrompt, WEB_PROMPTS } from "@/lib/prompts"
+import { promptActions, removeDevicePrompt, unshareDevicePrompt, WEB_PROMPTS } from "@/lib/prompts"
+import { DEVICE_SHARING_COPY, DEVICE_SHARING_TEST_IDS, shareConfirm as shareConfirmFor, sharingSection, sharingTeamOrder } from "@exp/domain-contract/device-sharing"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import { contract } from "@exp/domain-contract"
 import {
@@ -82,7 +83,6 @@ import { DeviceModelsSection } from "@/components/devices/device-models-section"
 import {
   DeviceSandboxSection,
   SandboxShareConfirm,
-  shareNeedsSandboxConfirm,
 } from "@/components/devices/device-sandbox"
 import { workScreenPickerItems } from "@/lib/work-screen-picker"
 
@@ -238,18 +238,16 @@ export function DeviceSettingsBody({
   const { data: teamRows } = useLiveQuery(
     (query) => (open ? query.from({ t: teamCollection }) : undefined)
   )
+  // #EXP-2305 (device-sharing.json): name order, then id, ×4.
   const teams = useMemo(
-    () =>
-      [...(teamRows ?? [])].sort((a, b) => a.name.localeCompare(b.name)) as {
-        id: string
-        name: string
-      }[],
+    () => sharingTeamOrder((teamRows ?? []) as { id: string; name: string }[]),
     [teamRows]
   )
 
   const now = useNow(30_000)
   const online = row ? deviceRowIsOnline(row.lastSeenAt, now) : false
   const kind = row?.kind ?? device?.kind
+  const sharing = sharingSection({ mine: !device?.owner, kind, teams: teams.length })
   const label = row?.label ?? device?.deviceLabel ?? ``
 
   // ── Drafts, seeded from the live row (EXP-437's seededDeviceRef pattern) ─
@@ -444,9 +442,14 @@ export function DeviceSettingsBody({
     })
   // #EXP-2231 (device-sandbox.json): the first share turns the sandbox on,
   // so it asks first (`copy.share*`); see `shareNeedsSandboxConfirm`.
+  // #EXP-2305 (device-sharing.json `confirmCases`): turning a team off asks
+  // too (prompts.json `unshare-device`): teammates' sessions on it end.
   const [shareConfirm, setShareConfirm] = useState<{ id: string; name: string } | null>(null)
+  const [unshareConfirm, setUnshareConfirm] = useState<{ id: string; name: string } | null>(null)
   const toggleShared = (team: { id: string; name: string }, shared: boolean) => {
-    if (shareNeedsSandboxConfirm(row, shared)) setShareConfirm(team)
+    const ask = shareConfirmFor({ sharedTeamIds: row?.sharedTeamIds, sandbox: row?.sandbox, shared })
+    if (ask === `share`) setShareConfirm(team)
+    else if (ask === `unshare`) setUnshareConfirm(team)
     else void setShared(team.id, shared)
   }
 
@@ -787,6 +790,7 @@ export function DeviceSettingsBody({
   const promptName = label || deviceId || `this device`
   const updateCopy = WEB_PROMPTS.updateDevice(promptName)
   const removeCopy = removeDevicePrompt(promptName)
+  const unshareCopy = unshareDevicePrompt(unshareConfirm?.name ?? ``)
 
   return (
     <>
@@ -857,18 +861,20 @@ export function DeviceSettingsBody({
               />
             </GlassGroup>
 
-            {/* ── Sharing (EXP-432/FEED-33; #EXP-2305: desktop apps too) ── */}
-            {kind && (
-              <>
-                <GlassSectionHeader label="Sharing" />
-                {teams.length > 0 ? (
+            {/* ── Sharing (#EXP-2305 device-sharing.json; EXP-432/FEED-33) ── */}
+            {sharing !== `hidden` && (
+              <div className="contents" data-testid={DEVICE_SHARING_TEST_IDS.section}>
+                <GlassSectionHeader label={DEVICE_SHARING_COPY.section} />
+                {sharing === `desktop` ? (
+                  <p className="px-1 text-xs text-muted-foreground">{DEVICE_SHARING_COPY.desktop}</p>
+                ) : sharing === `teams` ? (
                   /* EXP-939: a long roster scrolls INSIDE the group instead of
                      pushing the agent card off the column. */
                   <GlassGroup scroll className="max-h-56 *:shrink-0">
                     {teams.map((team) => (
                       <Fragment key={team.id}>
                         <GlassToggleRow
-                          id={`device-settings-share-${team.id}`}
+                          id={DEVICE_SHARING_TEST_IDS.switch.replace(`{teamId}`, team.id)}
                           label={team.name}
                           checked={row?.sharedTeamIds?.includes(team.id) ?? false}
                           onCheckedChange={(checked) => toggleShared(team, checked)}
@@ -888,14 +894,15 @@ export function DeviceSettingsBody({
                     ))}
                   </GlassGroup>
                 ) : (
-                  <p className="px-1 text-xs text-muted-foreground">
-                    Join a team to share this device.
-                  </p>
+                  <p className="px-1 text-xs text-muted-foreground">{DEVICE_SHARING_COPY.noTeams}</p>
                 )}
-                <p className="px-1 text-xs text-muted-foreground">
-                  Teammates of a shared team can start coding sessions on this
-                  device.
-                </p>
+                {sharing !== `desktop` && (
+                  <p className="px-1 text-xs text-muted-foreground">{DEVICE_SHARING_COPY.caption}</p>
+                )}
+              </div>
+            )}
+            {kind === `server` && (
+              <>
                 {/* #EXP-2231: the Sandbox group, right under Sharing. */}
                 {deviceId && row && (
                   <DeviceSandboxSection
@@ -1153,6 +1160,26 @@ export function DeviceSettingsBody({
             await setShared(shareConfirm.id, true)
             setShareConfirm(null)
           }}
+        />
+
+        {/* #EXP-2305: turning a team off ends its sessions here. */}
+        <Prompt
+          open={unshareConfirm !== null}
+          onOpenChange={(next) => {
+            if (!next) setUnshareConfirm(null)
+          }}
+          busy={busySection === `sharing`}
+          {...unshareCopy}
+          actions={promptActions(unshareCopy, {
+            unshare: {
+              busy: busySection === `sharing`,
+              onSelect: async () => {
+                if (!unshareConfirm) return
+                await setShared(unshareConfirm.id, false)
+                setUnshareConfirm(null)
+              },
+            },
+          })}
         />
 
         <Prompt

@@ -184,6 +184,12 @@ export const removeDeviceSharePrompt = (name: string) =>
     name,
   })
 
+/** #EXP-2305 (device-sharing.json): a device's owner turns a team off. */
+export const unshareDevicePrompt = (team: string) =>
+  copyOf(P[`unshare-device`], P[`unshare-device`].title, P[`unshare-device`].body, {
+    team,
+  })
+
 export const deleteTeamPrompt = (name: string) =>
   copyOf(P[`delete-team`], P[`delete-team`].title, P[`delete-team`].body, {
     name,
