@@ -11,7 +11,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import coil3.SingletonImageLoader
 import coil3.asImage
-import coil3.memory.MemoryCache
 import com.exponential.app.domain.PendingAttachment
 import com.exponential.app.domain.PlanCard
 import com.exponential.app.ui.agent.ComposerPick
@@ -254,9 +253,31 @@ class DecisionCardUiTest {
         shoot("decision-attach-review")
     }
 
+    private val answerPictures = HashMap<String, Bitmap>()
+
+    /** No server here: the app's image loader answers `/api/attachments/<id>`
+     *  with a drawn picture (the real loader resolves it on the instance). */
     private fun seedAnswerPicture(id: String, hue: Int) {
-        val cache = SingletonImageLoader.get(InstrumentationRegistry.getInstrumentation().targetContext).memoryCache ?: return
-        cache[MemoryCache.Key("/api/attachments/$id")] = MemoryCache.Value(picture(hue).asImage())
+        answerPictures[id] = picture(hue)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        SingletonImageLoader.setUnsafe(
+            coil3.ImageLoader.Builder(context)
+                .components {
+                    add(
+                        coil3.intercept.Interceptor { chain ->
+                            val data = chain.request.data.toString()
+                            val hit = answerPictures.entries.firstOrNull { data.contains(it.key) }
+                                ?: return@Interceptor chain.proceed()
+                            coil3.request.SuccessResult(
+                                image = hit.value.asImage(),
+                                request = chain.request,
+                                dataSource = coil3.decode.DataSource.MEMORY,
+                            )
+                        },
+                    )
+                }
+                .build(),
+        )
     }
 
     private fun stamped(vararg entries: Triple<String, String, Boolean>) = JsonArray(
@@ -267,7 +288,7 @@ class DecisionCardUiTest {
 
     @Test
     fun anAnsweredCardShowsItsAttachments() {
-        seedAnswerPicture("att-crop", 0xFF6366F1.toInt())
+        seedAnswerPicture("11111111-2222-3333-4444-555555555555", 0xFF6366F1.toInt())
         val question = SessionTree.SessionChatRow.Question(
             id = "attach-answered",
             sessionId = "a",
@@ -280,15 +301,17 @@ class DecisionCardUiTest {
             answer = "Crop it like [Image #1]",
             answered = true,
             answerAttachments = listOf(
-                PlanCard.AnswerAttachment("att-crop", "crop.png", image = true),
-                PlanCard.AnswerAttachment("att-spec", "store-spec.pdf", image = false),
+                PlanCard.AnswerAttachment("11111111-2222-3333-4444-555555555555", "crop.png", image = true),
+                PlanCard.AnswerAttachment("cccccccc-dddd-eeee-ffff-000000000000", "store-spec.pdf", image = false),
             ),
         )
         composeRule.setContent {
             ExponentialTheme {
                 AppBackground {
-                    Column(Modifier.fillMaxSize().padding(16.dp)) {
-                        PlanAskCard(question, onAnswer = { _, _, s -> s(false) }, onDecidePlan = { _, _, s -> s(false) })
+                    WithToaster {
+                        Column(Modifier.fillMaxSize().padding(16.dp)) {
+                            PlanAskCard(question, onAnswer = { _, _, s -> s(false) }, onDecidePlan = { _, _, s -> s(false) })
+                        }
                     }
                 }
             }
@@ -300,29 +323,38 @@ class DecisionCardUiTest {
 
     @Test
     fun anAnsweredPlanPageShowsItsAttachments() {
-        seedAnswerPicture("att-before", 0xFF22C55E.toInt())
-        seedAnswerPicture("att-after", 0xFFF97316.toInt())
+        seedAnswerPicture("66666666-7777-8888-9999-aaaaaaaaaaaa", 0xFF22C55E.toInt())
+        seedAnswerPicture("bbbbbbbb-cccc-dddd-eeee-ffffffffffff", 0xFFF97316.toInt())
         val card = JsonObject(
             PlanPageSpecimenCard + mapOf(
                 "decision" to JsonPrimitive("rejected"),
                 "feedback" to JsonPrimitive("Match [Image #2], not [Image #1]; the spec is attached."),
                 "answers" to JsonObject(mapOf("endpoint" to JsonArray(listOf(JsonPrimitive("One endpoint per team"))))),
                 "answerAttachments" to stamped(
-                    Triple("att-before", "before.png", true),
-                    Triple("att-after", "after.png", true),
-                    Triple("att-spec", "mcp-spec.pdf", false),
+                    Triple("66666666-7777-8888-9999-aaaaaaaaaaaa", "before.png", true),
+                    Triple("bbbbbbbb-cccc-dddd-eeee-ffffffffffff", "after.png", true),
+                    Triple("cccccccc-dddd-eeee-ffff-000000000000", "mcp-spec.pdf", false),
                 ),
             ),
         )
         composeRule.setContent {
             ExponentialTheme {
                 AppBackground {
-                    PlanPageContent(state = planPageSpecimenState(card), onDecidePlan = { _, _, settled -> settled(false) }, initialStep = 7)
+                    WithToaster {
+                        PlanPageContent(state = planPageSpecimenState(card), onDecidePlan = { _, _, settled -> settled(false) }, initialStep = 7)
+                    }
                 }
             }
         }
         composeRule.onNodeWithTag(DecisionCard.TestIds.ATTACHMENTS).assertExists()
         shoot("decision-attach-plan-page")
+    }
+
+    /** The app's toaster (AppNavHost's), which the file rows read. */
+    @androidx.compose.runtime.Composable
+    private fun WithToaster(content: @androidx.compose.runtime.Composable () -> Unit) {
+        val toaster = androidx.compose.runtime.remember { Toaster() }
+        androidx.compose.runtime.CompositionLocalProvider(LocalToaster provides toaster, LocalOverlayToaster provides toaster) { content() }
     }
 
     private val SPECIMEN_TEST_ACTIONS = DecisionActions(
