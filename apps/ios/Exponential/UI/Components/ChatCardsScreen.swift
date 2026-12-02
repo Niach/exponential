@@ -601,8 +601,6 @@ private struct AskDockSpecimens: View {
             section("A waiting plan over the composer: its second page") { card(page) }
             section("Review: the answers, notes, Request changes or Approve") { card(review) }
             section("A question") { card(question) }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("ask-dock-question")
             section("Folded: the one-row card in the pile") {
                 DockPile(rows: pile, expanded: .constant(true), onOpen: { _ in })
             }

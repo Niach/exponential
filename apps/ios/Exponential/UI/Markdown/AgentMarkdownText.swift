@@ -123,7 +123,7 @@ struct AppMarkdownStyle: Equatable {
     var planCardPictures = false
     /// #EXP-2326 (decision-card.json headline): the open card's question,
     /// semibold (`AppMarkdownHost`'s headline theme).
-    var headline = false
+    var headlineWeight = false
 
     /// A chat's block picture cap (pt); documents have none.
     static let chatImageMaxHeight: CGFloat = 240
@@ -149,10 +149,10 @@ struct AppMarkdownStyle: Equatable {
         return s
     }
 
-    /// The decision card's headline weight (`headline`).
+    /// The decision card's headline weight (`headlineWeight`).
     var headline: AppMarkdownStyle {
         var s = self
-        s.headline = true
+        s.headlineWeight = true
         return s
     }
 
@@ -202,7 +202,7 @@ struct AgentMarkdownText: View {
 
     var body: some View {
         #if canImport(ExponentialUI)
-        if let host = AppMarkdownHost.host(context, deps: deps, planCard: style.planCardPictures, headline: style.headline) {
+        if let host = AppMarkdownHost.host(context, deps: deps, planCard: style.planCardPictures, headline: style.headlineWeight) {
             let source = host.prepare(text, autolink: style.autolink)
             MarkdownText(
                 source,
