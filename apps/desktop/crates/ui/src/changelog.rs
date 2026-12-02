@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-voice-busy-gpu",
+    date: "2026-12-02",
+    title: "Voice no longer gives up on a busy GPU",
+    summary: "A GPU that was busy for a few minutes no longer turns the voice off for a month, and No usable GPU now says what was found and why.",
+    body: r#"- **Busy is not slow**: a GPU that spoke fine here before is retried while another job keeps it busy, never written off; a warm-up that still beats real time speaks.
+- **Says why**: the Speech row reads what the device found, such as `No usable GPU · Intel UHD Graphics found: the voice runs on NVIDIA GPUs only on Linux` or `… has 2.1 GB: the voice needs 4.0 GB of GPU memory`.
+- **Back on**: machines that were written off as too slow test their GPU again."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_413_PLANS: ChangelogEntry = ChangelogEntry {
     id: "2026-12-02-plans-stay-open",
     date: "2026-12-02",
     title: "A new plan no longer closes a waiting one",

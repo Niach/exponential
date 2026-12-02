@@ -191,6 +191,8 @@ pub(crate) struct VoiceRows {
     /// THIS device is the voice device and the worker answered: the
     /// `speech` row (S-3: speak-back is always on).
     pub speech: Option<device_doctor::SpeechState>,
+    /// #EXP-2308: the worker's reason for no usable GPU (the row's detail).
+    pub no_gpu_reason: Option<String>,
     /// S-3: THIS device is the voice device with the wake word on: the
     /// `wake` row.
     pub wake: Option<WakeRow>,
@@ -253,6 +255,7 @@ pub(crate) fn voice_rows(cx: &gpui::App) -> VoiceRows {
         listening: device_id.as_deref().is_some_and(|id| etalk_gpui::push_to_talk::listens_here(&settings, id)),
         // EXP-1857: every desktop of the member's reports its own speech.
         speech: crate::talk_host::speech_state(cx),
+        no_gpu_reason: etalk_gpui::speak_replies::no_gpu_reason(cx),
         wake: (voice_device && settings.wake_word).then(|| WakeRow {
             agent: settings.agent_id.is_some(),
             state: if wake_word { etalk_gpui::push_to_talk::wake_state(cx) } else { None },
@@ -268,7 +271,7 @@ pub(crate) fn voice_rows(cx: &gpui::App) -> VoiceRows {
 pub(crate) fn add_voice_rows(doctor: &mut DeviceDoctor, rows: VoiceRows) {
     add_microphone_row(doctor, rows.listening);
     if let Some(speech) = rows.speech {
-        device_doctor::add_speech(doctor, speech);
+        device_doctor::add_speech(doctor, speech, rows.no_gpu_reason.as_deref());
     }
     if let Some(wake) = rows.wake {
         let (listening, detail) = wake_row(wake);

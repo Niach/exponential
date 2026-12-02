@@ -999,12 +999,17 @@ pub enum SpeechState {
 /// NEW-55: append the voice group's `speech` row (pure). The IDE calls it
 /// on the member's voice device (S-3: speak-back is always on), once the
 /// worker answered; callers read it to enable the telephone (voice-call.json).
-pub fn add_speech(doctor: &mut DeviceDoctor, state: SpeechState) {
+/// #EXP-2308: `no_gpu_reason` = what the worker found and why it can't
+/// speak, appended to No usable GPU (`No usable GPU · CUDA found no GPU`).
+pub fn add_speech(doctor: &mut DeviceDoctor, state: SpeechState, no_gpu_reason: Option<&str>) {
     let row = |state| item(KEY_SPEECH, DoctorGroup::Voice, state);
     doctor.items.push(match state {
         SpeechState::Ready => row(DoctorState::Ok).detail(READY),
         SpeechState::Downloading => row(DoctorState::Off).detail(DOWNLOADING),
-        SpeechState::NoGpu => row(DoctorState::Missing).detail(NO_USABLE_GPU),
+        SpeechState::NoGpu => row(DoctorState::Missing).detail(&match no_gpu_reason.map(str::trim).filter(|reason| !reason.is_empty()) {
+            Some(reason) => format!("{NO_USABLE_GPU} · {reason}"),
+            None => NO_USABLE_GPU.to_string(),
+        }),
         SpeechState::Failed => row(DoctorState::Error).detail(DOWNLOAD_FAILED),
     });
 }
@@ -1326,7 +1331,7 @@ mod tests {
                 add_microphone(&mut doctor, microphone);
             }
             if let Some(speech) = case_speech(index) {
-                add_speech(&mut doctor, speech);
+                add_speech(&mut doctor, speech, None);
             }
             if let Some((free, kept)) = case_storage(index) {
                 add_storage(&mut doctor, Some(free), &kept, crate::worktree_lifecycle::LOW_DISK_BYTES);
@@ -1747,11 +1752,18 @@ mod tests {
         ];
         for (state, expect, detail) in cases {
             let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
-            add_speech(&mut doctor, state);
+            add_speech(&mut doctor, state, None);
             let row = &doctor.items[0];
             assert_eq!((row.key.as_str(), row.group, row.state), (KEY_SPEECH, DoctorGroup::Voice, expect));
             assert_eq!((row.detail.as_deref(), row.action), (Some(detail), None));
         }
+        // #EXP-2308: the worker's reason follows No usable GPU.
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        add_speech(&mut doctor, SpeechState::NoGpu, Some("Intel UHD Graphics found: the voice runs on NVIDIA GPUs only on Linux"));
+        add_speech(&mut doctor, SpeechState::NoGpu, Some(" "));
+        add_speech(&mut doctor, SpeechState::Ready, Some("ignored"));
+        let details: Vec<_> = doctor.items.iter().map(|row| row.detail.as_deref().unwrap()).collect();
+        assert_eq!(details, ["No usable GPU · Intel UHD Graphics found: the voice runs on NVIDIA GPUs only on Linux", "No usable GPU", "Ready"]);
     }
 
     #[test]
