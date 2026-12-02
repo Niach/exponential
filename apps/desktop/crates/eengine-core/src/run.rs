@@ -1,0 +1,672 @@
+//! An action as one transaction (spec A6, `express-actions.json`).
+
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
+use serde_json::{Map, Value as Json};
+
+use crate::eval::{err, text_of, Ctx, Env, EvalError, Record, State};
+use crate::ir::{Action, Body, Cel, InvariantRule, LetSource, OpClass, PortKind, Step, StepKind};
+use crate::root::state_root;
+use crate::typeck::{shape_fields, FUEL};
+use crate::value::{blake3, from_json, hex, text_bytes, to_json, value_hash, Shapes, Ty, Value};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Gesture,
+    Trigger,
+    Agent,
+    Call,
+}
+
+impl Origin {
+    pub fn parse(s: &str) -> Option<Origin> {
+        Some(match s {
+            "gesture" => Origin::Gesture,
+            "trigger" => Origin::Trigger,
+            "agent" => Origin::Agent,
+            "call" => Origin::Call,
+            _ => return None,
+        })
+    }
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Origin::Gesture => "gesture",
+            Origin::Trigger => "trigger",
+            Origin::Agent => "agent",
+            Origin::Call => "call",
+        }
+    }
+}
+
+/// One invocation: everything the run may read besides the state and ports.
+#[derive(Debug, Clone)]
+pub struct Invocation {
+    pub action: String,
+    /// The args in the JSON form, by param name.
+    pub args: Map<String, Json>,
+    pub origin: Origin,
+    /// The only clock (ms since the epoch).
+    pub now: i64,
+    /// The only randomness.
+    pub rand: [u8; 32],
+    pub device: String,
+    pub fuel: Option<u64>,
+}
+
+/// The host side of `read` and `reserve` ops (`prepare`). The answer is the
+/// op's result in the JSON form, or the host's error text.
+pub trait PortHost {
+    fn call(&mut self, port: &str, op: &str, args: &Json) -> Result<Json, String>;
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutboxEntry {
+    pub key: String,
+    pub port: String,
+    pub op: String,
+    pub args: Json,
+    pub args_value: Value,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct InputRecord {
+    pub port: String,
+    pub op: String,
+    pub hash: [u8; 32],
+    pub class: OpClass,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Committed {
+    pub state: State,
+    pub outbox: Vec<OutboxEntry>,
+    pub inputs: Vec<InputRecord>,
+    pub blobs: BTreeMap<[u8; 32], Vec<u8>>,
+    pub pre_root: [u8; 32],
+    pub post_root: [u8; 32],
+    pub args_hash: [u8; 32],
+    pub declassify: Vec<(String, Vec<String>)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub code: String,
+    pub message: Option<String>,
+    pub path: Option<String>,
+    pub invariant: Option<String>,
+    pub field: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    Committed(Committed),
+    /// Nothing ran: origin, args or `requires`.
+    Refused(Failure),
+    /// Steps ran and were dropped; the host aborts what it prepared.
+    RolledBack { failure: Failure, prepared: Vec<InputRecord> },
+}
+
+fn fail(code: &str) -> Failure {
+    Failure { code: code.to_string(), message: None, path: None, invariant: None, field: None }
+}
+
+fn at(e: EvalError, path: &str) -> Failure {
+    Failure { code: e.code.to_string(), message: e.message, path: Some(path.to_string()), invariant: None, field: None }
+}
+
+pub const SEQ: &str = "$seq";
+pub const SEQ_END: i64 = i64::MAX;
+
+pub fn seq_id(name: &str, prefix: &str, device: &str) -> String {
+    hex(&blake3(&[b"exp.seq.v1", &text_bytes(name), &text_bytes(prefix), &text_bytes(device)]))[..32].to_string()
+}
+
+pub fn record_id(rand: &[u8; 32], n: u32) -> String {
+    hex(&blake3(&[b"exp.id.v1", rand, &n.to_be_bytes()]))[..32].to_string()
+}
+
+pub fn outbox_key(pre: &[u8; 32], args_hash: &[u8; 32], index: u32) -> String {
+    hex(&blake3(&[b"exp.outbox.v1", pre, args_hash, &index.to_be_bytes()]))[..32].to_string()
+}
+
+struct Shp<'a>(&'a Body, &'a BTreeMap<String, PortKind>);
+impl Shapes for Shp<'_> {
+    fn fields(&self, name: &str) -> Option<Vec<(String, Ty)>> {
+        shape_fields(self.0, self.1, name)
+    }
+}
+
+struct Tx<'a> {
+    package: &'a str,
+    body: &'a Body,
+    kinds: &'a BTreeMap<String, PortKind>,
+    pre: State,
+    state: State,
+    fuel: u64,
+    inv: &'a Invocation,
+    host: &'a mut dyn PortHost,
+    inserts: u32,
+    touched: BTreeSet<(String, String)>,
+    outbox: Vec<(String, String, Value)>,
+    inputs: Vec<InputRecord>,
+    blobs: BTreeMap<[u8; 32], Vec<u8>>,
+    declassify: Vec<(String, Vec<String>)>,
+}
+
+type Vars = Vec<(String, Value)>;
+
+impl Tx<'_> {
+    fn eval(&mut self, cel: &Cel, vars: &[(String, Value)], this: Option<&Record>) -> Result<Value, Failure> {
+        let ast = cel.ast.as_ref().map_err(|_| at(err("syntax"), &cel.path))?;
+        let mut ctx = Ctx { body: self.body, state: &self.state, fuel: &mut self.fuel, blobs: &mut self.blobs };
+        ctx.eval(ast, &Env { vars, this }).map_err(|e| at(e, &cel.path))
+    }
+
+    fn truth(&mut self, cel: &Cel, vars: &[(String, Value)], this: Option<&Record>) -> Result<bool, Failure> {
+        match self.eval(cel, vars, this)? {
+            Value::Bool(b) => Ok(b),
+            Value::Null => Err(at(err("null"), &cel.path)),
+            _ => Err(at(err("typeMismatch"), &cel.path)),
+        }
+    }
+
+    fn spend(&mut self, path: &str) -> Result<(), Failure> {
+        if self.fuel == 0 {
+            return Err(at(err("fuel"), path));
+        }
+        self.fuel -= 1;
+        Ok(())
+    }
+
+    fn field_ty(&self, kind: &str, field: &str) -> Option<Ty> {
+        self.body.records.get(kind)?.fields.get(field)?.ty.clone()
+    }
+
+    /// Store a value into a field, checking list bounds and text size.
+    fn check_bound(&self, kind: &str, field: &str, v: &Value, path: &str) -> Result<(), Failure> {
+        if let (Some(Ty::List(_, Some(max))), Value::List(l)) = (self.field_ty(kind, field).map(|t| t.strip_opt().clone()), v) {
+            if l.len() as u64 > max {
+                return Err(at(err("listBound"), path));
+            }
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, kind: &str, id: &str, field: &str, v: Value, path: &str) -> Result<(), Failure> {
+        self.check_bound(kind, field, &v, path)?;
+        let v = match (self.field_ty(kind, field), v) {
+            (Some(t), Value::Int(i)) if matches!(t.strip_opt(), Ty::Dec) => Value::Dec(crate::dec::Dec::from_int(i)),
+            (_, v) => v,
+        };
+        let rec = self.state.kinds.get_mut(kind).and_then(|k| k.get_mut(id)).ok_or_else(|| at(err("dangling"), path))?;
+        rec.insert(field.to_string(), v);
+        self.touched.insert((kind.to_string(), id.to_string()));
+        Ok(())
+    }
+
+    fn defaults(&self, kind: &str) -> Result<Record, Failure> {
+        let shp = Shp(self.body, self.kinds);
+        let mut rec = Record::new();
+        for (name, f) in &self.body.records.get(kind).ok_or_else(|| fail("unknownKind"))?.fields {
+            if f.computed.is_some() {
+                continue;
+            }
+            let v = match (&f.default, &f.ty) {
+                (Some(d), Some(t)) => from_json(d, t, &shp).map_err(|_| fail("defaultType"))?,
+                _ => Value::Null,
+            };
+            rec.insert(name.clone(), v);
+        }
+        Ok(rec)
+    }
+
+    fn target(&self, vars: &Vars, name: &str, path: &str) -> Result<(String, String), Failure> {
+        match vars.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v) {
+            Some(Value::Ref(k, id)) => Ok((k.clone(), id.clone())),
+            Some(Value::Null) => Err(at(err("null"), path)),
+            _ => Err(at(err("notARecord"), path)),
+        }
+    }
+
+    fn steps(&mut self, action: &str, steps: &[Step], vars: &mut Vars) -> Result<(), Failure> {
+        let mark = vars.len();
+        for s in steps {
+            self.step(action, s, vars)?;
+        }
+        vars.truncate(mark);
+        Ok(())
+    }
+
+    fn step(&mut self, action: &str, s: &Step, vars: &mut Vars) -> Result<(), Failure> {
+        let p = s.path.as_str();
+        self.spend(p)?;
+        match &s.kind {
+            StepKind::Let { name, source } => {
+                let v = match source {
+                    LetSource::Expr(c) => self.eval(c, vars, None)?,
+                    LetSource::Query(q) => {
+                        let ids: Vec<(String, Record)> = self.state.kinds.get(&q.kind).map(|m| m.iter().map(|(i, r)| (i.clone(), r.clone())).collect()).unwrap_or_default();
+                        let mut hits: Vec<(String, Record)> = Vec::new();
+                        for (id, rec) in ids {
+                            self.spend(p)?;
+                            let keep = match &q.where_ {
+                                Some(w) => self.truth(w, vars, Some(&rec))?,
+                                None => true,
+                            };
+                            if keep {
+                                hits.push((id, rec));
+                            }
+                        }
+                        if !q.order_by.is_empty() {
+                            hits.sort_by(|a, b| {
+                                for (f, desc) in &q.order_by {
+                                    let (x, y) = (a.1.get(f).unwrap_or(&Value::Null), b.1.get(f).unwrap_or(&Value::Null));
+                                    let o = match (x, y) {
+                                        (Value::Null, Value::Null) => core::cmp::Ordering::Equal,
+                                        (Value::Null, _) => core::cmp::Ordering::Less,
+                                        (_, Value::Null) => core::cmp::Ordering::Greater,
+                                        (Value::Enum(x), Value::Enum(y)) => x.as_bytes().cmp(y.as_bytes()),
+                                        _ => x.compare(y).unwrap_or(core::cmp::Ordering::Equal),
+                                    };
+                                    let o = if *desc { o.reverse() } else { o };
+                                    if o != core::cmp::Ordering::Equal {
+                                        return o;
+                                    }
+                                }
+                                core::cmp::Ordering::Equal
+                            });
+                        }
+                        hits.truncate(q.limit as usize);
+                        Value::List(hits.into_iter().map(|(id, _)| Value::Ref(q.kind.clone(), id)).collect())
+                    }
+                    LetSource::Singleton(kind) => {
+                        if self.state.get(kind, "singleton").is_none() {
+                            let rec = self.defaults(kind).map_err(|f| Failure { path: Some(p.to_string()), ..f })?;
+                            self.state.kinds.entry(kind.clone()).or_default().insert("singleton".into(), rec);
+                            self.touched.insert((kind.clone(), "singleton".into()));
+                        }
+                        Value::Ref(kind.clone(), "singleton".into())
+                    }
+                    LetSource::If { cond, then, else_ } => {
+                        let br = if self.truth(cond, vars, None)? { then } else { else_ };
+                        let mark = vars.len();
+                        for st in &br.steps {
+                            self.step(action, st, vars)?;
+                        }
+                        let v = self.eval(&br.value, vars, None)?;
+                        vars.truncate(mark);
+                        v
+                    }
+                };
+                vars.push((name.clone(), v));
+            }
+            StepKind::Require { expr, else_ } => {
+                if !self.truth(expr, vars, None)? {
+                    let message = match else_ {
+                        Some(e) => text_of(&self.eval(e, vars, None)?),
+                        None => "requirement failed".into(),
+                    };
+                    return Err(Failure { code: "require".into(), message: Some(message), path: Some(p.into()), invariant: None, field: None });
+                }
+            }
+            StepKind::Set { target, field, expr } => {
+                let (k, id) = self.target(vars, target, p)?;
+                let v = self.eval(expr, vars, None)?;
+                self.write(&k, &id, field, v, &expr.path)?;
+            }
+            StepKind::Update { target, fields } => {
+                let (k, id) = self.target(vars, target, p)?;
+                let mut vals = Vec::new();
+                for (f, c) in fields {
+                    vals.push((f.clone(), self.eval(c, vars, None)?, c.path.clone()));
+                }
+                for (f, v, path) in vals {
+                    self.write(&k, &id, &f, v, &path)?;
+                }
+            }
+            StepKind::Delete { target } => {
+                let (k, id) = self.target(vars, target, p)?;
+                let gone = self.state.kinds.get_mut(&k).and_then(|m| m.remove(&id));
+                if gone.is_none() {
+                    return Err(at(err("dangling"), p));
+                }
+                self.touched.remove(&(k, id));
+            }
+            StepKind::Insert { kind, fields, by, let_ } => {
+                let mut vals = Vec::new();
+                for (f, c) in fields {
+                    vals.push((f.clone(), self.eval(c, vars, None)?, c.path.clone()));
+                }
+                let found = if by.is_empty() {
+                    None
+                } else {
+                    self.state.kinds.get(kind).and_then(|m| {
+                        m.iter().find(|(_, r)| by.iter().all(|b| vals.iter().find(|(f, _, _)| f == b).is_some_and(|(_, v, _)| !v.is_null() && r.get(b).is_some_and(|x| x.equals(v))))).map(|(id, _)| id.clone())
+                    })
+                };
+                let id = match found {
+                    Some(id) => id,
+                    None => {
+                        let id = record_id(&self.inv.rand, self.inserts);
+                        self.inserts += 1;
+                        let rec = self.defaults(kind).map_err(|f| Failure { path: Some(p.to_string()), ..f })?;
+                        self.state.kinds.entry(kind.clone()).or_default().insert(id.clone(), rec);
+                        id
+                    }
+                };
+                self.touched.insert((kind.clone(), id.clone()));
+                for (f, v, path) in vals {
+                    self.write(kind, &id, &f, v, &path)?;
+                }
+                if let Some(l) = let_ {
+                    vars.push((l.clone(), Value::Ref(kind.clone(), id)));
+                }
+            }
+            StepKind::Port { port, call, args, let_ } => {
+                let decl = self.body.ports.get(port).ok_or_else(|| at(err("portNotDeclared"), p))?;
+                let kind = self.kinds.get(&decl.kind).ok_or_else(|| at(err("portKindUnknown"), p))?;
+                let sig = kind.ops.get(call).ok_or_else(|| at(err("opUnknown"), p))?.clone();
+                let shp = Shp(self.body, self.kinds);
+                // every param of the op, defaults filled
+                let mut given = BTreeMap::new();
+                for (name, c) in args {
+                    given.insert(name.clone(), (self.eval(c, vars, None)?, c.path.clone()));
+                }
+                let mut record = BTreeMap::new();
+                let mut json_given = Map::new();
+                for prm in &sig.params {
+                    let v = match given.remove(&prm.name) {
+                        Some((v, _)) => {
+                            json_given.insert(prm.name.clone(), to_json(&v));
+                            v
+                        }
+                        None => match &prm.default {
+                            Some(d) => from_json(d, &prm.ty, &shp).map_err(|_| at(err("defaultType"), p))?,
+                            None => Value::Null,
+                        },
+                    };
+                    record.insert(prm.name.clone(), v);
+                }
+                let args_value = Value::Record(record);
+                if decl.kind == "seq" {
+                    let v = self.seq_next(&args_value, p)?;
+                    if let Some(l) = let_ {
+                        vars.push((l.clone(), v));
+                    }
+                    return Ok(());
+                }
+                match sig.class {
+                    OpClass::Effect => {
+                        self.outbox.push((port.clone(), call.clone(), args_value));
+                    }
+                    OpClass::Read | OpClass::Reserve => {
+                        let answer = self.host.call(port, call, &Json::Object(json_given));
+                        let result = match answer {
+                            Ok(j) => j,
+                            Err(msg) => return Err(Failure { code: "portFailed".into(), message: Some(msg), path: Some(p.into()), invariant: None, field: None }),
+                        };
+                        let ty = sig.result.clone().unwrap_or(Ty::Null);
+                        let v = from_json(&result, &ty, &shp).map_err(|e| Failure { code: "portFailed".into(), message: Some(e.0), path: Some(p.into()), invariant: None, field: None })?;
+                        // the bound: a literal limit arg, else maxItems
+                        let bound = sig
+                            .max_items_arg
+                            .as_ref()
+                            .and_then(|a| args.iter().find(|(n, _)| n == a))
+                            .and_then(|(_, c)| match &c.ast {
+                                Ok(crate::cel::Expr::Lit(crate::cel::Lit::Int(n))) => Some(*n as u64),
+                                _ => None,
+                            })
+                            .or(sig.max_items);
+                        if let (Some(b), Value::List(l)) = (bound, &v) {
+                            if l.len() as u64 > b {
+                                return Err(at(err("listBound"), p));
+                            }
+                        }
+                        self.inputs.push(InputRecord { port: port.clone(), op: call.clone(), hash: value_hash(&v), class: sig.class });
+                        if let Some(l) = let_ {
+                            vars.push((l.clone(), v));
+                        }
+                    }
+                }
+            }
+            StepKind::Call { action: callee, port, args } => {
+                if port.is_some() {
+                    // cross-app calls run through the host's composed install (VAPP-313)
+                    return Err(at(err("crossAppUnavailable"), p));
+                }
+                let target = self.body.actions.get(callee).ok_or_else(|| at(err("unknownName"), p))?;
+                let mut cvars: Vars = Vec::new();
+                for prm in &target.params {
+                    let c = args.iter().find(|(n, _)| n == &prm.name).map(|(_, c)| c).ok_or_else(|| at(err("args"), p))?;
+                    let v = self.eval(c, vars, None)?;
+                    cvars.push((prm.name.clone(), v));
+                }
+                cvars.push(("now".into(), Value::DateTime(self.inv.now)));
+                if let Some(r) = &target.requires {
+                    let ok = self.truth(r, &cvars, None).map_err(|f| Failure { path: Some(p.into()), ..f })?;
+                    if !ok {
+                        return Err(Failure { code: "requires".into(), message: None, path: Some(p.into()), invariant: None, field: None });
+                    }
+                }
+                self.steps(callee, &target.steps, &mut cvars)?;
+                if let Some(e) = &target.ensures {
+                    if !self.truth(e, &cvars, None)? {
+                        return Err(Failure { code: "ensures".into(), message: None, path: Some(e.path.clone()), invariant: None, field: None });
+                    }
+                }
+            }
+            StepKind::For { var, in_, where_, steps } => {
+                let items = match self.eval(in_, vars, None)? {
+                    Value::List(l) => l,
+                    Value::Null => return Err(at(err("null"), &in_.path)),
+                    _ => return Err(at(err("typeMismatch"), &in_.path)),
+                };
+                for item in items {
+                    vars.push((var.clone(), item));
+                    let keep = match where_ {
+                        Some(w) => self.truth(w, vars, None)?,
+                        None => true,
+                    };
+                    if keep {
+                        self.steps(action, steps, vars)?;
+                    }
+                    vars.pop();
+                }
+            }
+            StepKind::If { cond, then, else_ } => {
+                if self.truth(cond, vars, None)? {
+                    self.steps(action, then, vars)?;
+                } else {
+                    self.steps(action, else_, vars)?;
+                }
+            }
+            StepKind::Declassify { name, expr, drop } => {
+                if self.inv.origin != Origin::Gesture {
+                    return Err(at(err("declassifyNeedsGesture"), p));
+                }
+                let v = self.eval(expr, vars, None)?;
+                self.declassify.push((p.to_string(), drop.clone()));
+                vars.push((name.clone(), v));
+            }
+        }
+        Ok(())
+    }
+
+    fn seq_next(&mut self, args: &Value, p: &str) -> Result<Value, Failure> {
+        let Value::Record(a) = args else { return Err(at(err("args"), p)) };
+        let name = text_of(a.get("name").unwrap_or(&Value::Null));
+        let prefix = text_of(a.get("prefix").unwrap_or(&Value::Null));
+        let width = match a.get("width") {
+            Some(Value::Int(w)) => (*w).clamp(1, 32) as usize,
+            _ => 1,
+        };
+        let id = seq_id(&name, &prefix, &self.inv.device);
+        if self.state.get(SEQ, &id).is_none() {
+            if self.body.records.values().any(|k| k.sync == "coordinated") {
+                return Err(at(err("seqExhausted"), p));
+            }
+            let mut rec = Record::new();
+            rec.insert("name".into(), Value::Text(name.clone()));
+            rec.insert("prefix".into(), Value::Text(prefix.clone()));
+            rec.insert("device".into(), Value::Text(self.inv.device.clone()));
+            rec.insert("next".into(), Value::Int(1));
+            rec.insert("end".into(), Value::Int(SEQ_END));
+            self.state.kinds.entry(SEQ.into()).or_default().insert(id.clone(), rec);
+        }
+        let rec = self.state.kinds.get_mut(SEQ).and_then(|m| m.get_mut(&id)).ok_or_else(|| at(err("seqExhausted"), p))?;
+        let (next, end) = match (rec.get("next"), rec.get("end")) {
+            (Some(Value::Int(n)), Some(Value::Int(e))) => (*n, *e),
+            _ => return Err(at(err("seqExhausted"), p)),
+        };
+        if next >= end {
+            return Err(at(err("seqExhausted"), p));
+        }
+        rec.insert("next".into(), Value::Int(next + 1));
+        let mut digits = format!("{next}");
+        while digits.len() < width {
+            digits.insert(0, '0');
+        }
+        Ok(Value::Text(format!("{prefix}{digits}")))
+    }
+
+    /// Transitions, invariants, unique, per touched record in (kind, id) order.
+    fn invariants(&mut self) -> Result<(), Failure> {
+        let touched: Vec<(String, String)> = self.touched.iter().cloned().collect();
+        for (kind, id) in touched {
+            if kind == SEQ {
+                continue;
+            }
+            let Some(rec) = self.state.get(&kind, &id).cloned() else { continue };
+            let pre = self.pre.get(&kind, &id).cloned();
+            let invs: Vec<_> = self.body.invariants.iter().filter(|i| i.kind == kind).cloned().collect();
+            for inv in &invs {
+                if let InvariantRule::Transition { field, edges } = &inv.rule {
+                    let new = rec.get(field).cloned().unwrap_or(Value::Null);
+                    let ok = match &pre {
+                        Some(old) => {
+                            let old = old.get(field).cloned().unwrap_or(Value::Null);
+                            old.equals(&new) || edges.iter().any(|(a, b)| text_of(&old) == *a && text_of(&new) == *b)
+                        }
+                        None => {
+                            let def = self.defaults(&kind)?.get(field).cloned().unwrap_or(Value::Null);
+                            def.is_null() || def.equals(&new)
+                        }
+                    };
+                    if !ok {
+                        return Err(Failure { code: "transition".into(), message: None, path: None, invariant: Some(inv.name.clone()), field: None });
+                    }
+                }
+            }
+            for inv in &invs {
+                if let InvariantRule::Expr(c) = &inv.rule {
+                    let ok = self.truth(c, &[], Some(&rec)).map_err(|f| Failure { invariant: Some(inv.name.clone()), ..f })?;
+                    if !ok {
+                        return Err(Failure { code: "invariant".into(), message: None, path: None, invariant: Some(inv.name.clone()), field: None });
+                    }
+                }
+            }
+            if let Some(k) = self.body.records.get(&kind) {
+                for (fname, f) in &k.fields {
+                    let Some(mode) = &f.unique else { continue };
+                    let v = rec.get(fname).cloned().unwrap_or(Value::Null);
+                    if v.is_null() && mode == "nonNull" {
+                        continue;
+                    }
+                    let clash = self.state.kinds.get(&kind).is_some_and(|m| m.iter().any(|(other, r)| other != &id && r.get(fname).unwrap_or(&Value::Null).equals(&v)));
+                    if clash {
+                        return Err(Failure { code: "unique".into(), message: None, path: None, invariant: None, field: Some(format!("{kind}.{fname}")) });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Typed args of an action from their JSON form.
+pub fn bind_args(body: &Body, kinds: &BTreeMap<String, PortKind>, action: &Action, args: &Map<String, Json>) -> Result<Vars, Failure> {
+    let shp = Shp(body, kinds);
+    let mut vars = Vec::new();
+    for prm in &action.params {
+        let path = format!("/{}", prm.name);
+        let ty = prm.ty.clone().ok_or_else(|| Failure { path: Some(path.clone()), ..fail("args") })?;
+        let j = args.get(&prm.name).cloned().unwrap_or(Json::Null);
+        let v = from_json(&j, &ty, &shp).map_err(|_| Failure { path: Some(path.clone()), ..fail("args") })?;
+        vars.push((prm.name.clone(), v));
+    }
+    for k in args.keys() {
+        if !action.params.iter().any(|p| &p.name == k) {
+            return Err(Failure { path: Some(format!("/{k}")), ..fail("args") });
+        }
+    }
+    Ok(vars)
+}
+
+/// Run one top-level action as a transaction over `state`.
+pub fn run(package: &str, body: &Body, kinds: &BTreeMap<String, PortKind>, state: &State, inv: &Invocation, host: &mut dyn PortHost) -> Outcome {
+    let Some(action) = body.actions.get(&inv.action) else { return Outcome::Refused(fail("unknownAction")) };
+    let allowed = match inv.origin {
+        Origin::Gesture => true,
+        Origin::Trigger => action.has_on,
+        Origin::Agent => action.expose,
+        Origin::Call => false,
+    };
+    if !allowed {
+        return Outcome::Refused(fail("origin"));
+    }
+    let mut vars = match bind_args(body, kinds, action, &inv.args) {
+        Ok(v) => v,
+        Err(f) => return Outcome::Refused(f),
+    };
+    let args_hash = value_hash(&Value::Record(vars.iter().cloned().collect()));
+    vars.push(("now".into(), Value::DateTime(inv.now)));
+    let mut tx = Tx {
+        package,
+        body,
+        kinds,
+        pre: state.clone(),
+        state: state.clone(),
+        fuel: inv.fuel.unwrap_or(FUEL),
+        inv,
+        host,
+        inserts: 0,
+        touched: BTreeSet::new(),
+        outbox: Vec::new(),
+        inputs: Vec::new(),
+        blobs: BTreeMap::new(),
+        declassify: Vec::new(),
+    };
+    if let Some(r) = &action.requires {
+        match tx.truth(r, &vars, None) {
+            Ok(true) => {}
+            Ok(false) => return Outcome::Refused(fail("requires")),
+            Err(f) => return Outcome::Refused(Failure { path: None, ..f }),
+        }
+    }
+    let result = tx.steps(&inv.action, &action.steps, &mut vars).and_then(|_| tx.invariants()).and_then(|_| match &action.ensures {
+        Some(e) => {
+            if tx.truth(e, &vars, None)? {
+                Ok(())
+            } else {
+                Err(Failure { code: "ensures".into(), message: None, path: Some(e.path.clone()), invariant: None, field: None })
+            }
+        }
+        None => Ok(()),
+    });
+    if let Err(failure) = result {
+        let prepared = tx.inputs.iter().filter(|i| i.class == OpClass::Reserve).cloned().collect();
+        return Outcome::RolledBack { failure, prepared };
+    }
+    let pre_root = state_root(tx.package, &tx.pre, body, kinds);
+    let post_root = state_root(tx.package, &tx.state, body, kinds);
+    let outbox = tx
+        .outbox
+        .iter()
+        .enumerate()
+        .map(|(i, (port, op, v))| OutboxEntry { key: outbox_key(&pre_root, &args_hash, i as u32), port: port.clone(), op: op.clone(), args: to_json(v), args_value: v.clone() })
+        .collect();
+    Outcome::Committed(Committed { state: tx.state, outbox, inputs: tx.inputs, blobs: tx.blobs, pre_root, post_root, args_hash, declassify: tx.declassify })
+}

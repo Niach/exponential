@@ -3124,6 +3124,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "eengine-core"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "serde_json",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "eengine-desktop"
 version = "0.1.1"
 dependencies = [

@@ -184,7 +184,7 @@ Same package + same pre state + same invocation (`args`, `now`, `rand`, `origin`
 
 ## A11. `eengine-core` (#VAPP-312)
 
-A new crate `apps/desktop/crates/eengine-core`: `#![no_std]` + `alloc`, no floats (a test greps for `f32`/`f64`), no I/O, no threads, no clock. Its surface: `load(ir) -> Result<Package, Refusals>`, `run(&Package, &dyn Store, Invocation, &mut dyn PortHost) -> Outcome`, `state_root`, `entry_hash`. It replays every `express-*.json` case; Kani proves the Decimal and Int arithmetic and the CVE encoder free of panics and overflow. The `eengine` crate wraps it with the stores, the broker and the port SDK (#VAPP-313); `eengine-ffi` and the wasm build expose it (#VAPP-317).
+A new crate `apps/desktop/crates/eengine-core`: `#![no_std]` + `alloc`, no floats (a test greps for `f32`/`f64`), no I/O, no threads, no clock. Its surface: `envelope::load` (the refusals of A3), `check::check(body, port kinds, install) -> Verdict` (A5, A7, A8), `run::run(package, body, kinds, &State, &Invocation, &mut dyn PortHost) -> Outcome` (A6), `root::state_root` and `log::entry_hash` (A10). It replays every `express-*.json` case; Kani harnesses (`src/proofs.rs`, `dec.rs`) prove the Decimal and Int arithmetic and the CVE encoder free of panics and overflow; `tests/dependency_gate.rs` keeps the sources free of `std`, floats, threads and unsafe, and CI builds it for a bare-metal target. The `eengine` crate wraps it with the stores, the broker and the port SDK (#VAPP-313); `eengine-ffi` and the wasm build expose it (#VAPP-317).
 
 ## A12. Limits (engine 1)
 
