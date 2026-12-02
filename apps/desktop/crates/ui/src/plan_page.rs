@@ -190,8 +190,10 @@ enum Piece {
 /// long plan's wrapped paragraphs, tables and code painted taller than their
 /// boxes and over the next block. The display-block column inside a
 /// full-width item resolves its width first (`issue_detail::centered_column`,
-/// EXP-179).
-pub(crate) fn plan_column(element: AnyElement, max_width: f32) -> gpui::Div {
+/// EXP-179). Only #EXP-1728's height test paints it now (the page
+/// column takes its own max width).
+#[cfg(test)]
+fn plan_column(element: AnyElement, max_width: f32) -> gpui::Div {
     div().flex_shrink_0().w_full().child(div().w_full().max_w(px(max_width)).mx_auto().min_w_0().child(element))
 }
 

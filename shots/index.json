@@ -6714,8 +6714,8 @@
         "file": "shots/plan-page/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 45696,
-        "sha256": "497850a8b9f0d1330e889a693513aa8008f5a077258cec753eaceaa72464ead9"
+        "bytes": 45954,
+        "sha256": "2bf8b63e14b062971280b2a5ce26b7d74f4c99345ca9d76f72bbc71201b6c394"
       },
       "ios": {
         "file": "shots/plan-page/ios.webp",
