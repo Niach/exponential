@@ -38,3 +38,17 @@ describe(`versionWrite`, () => {
     expect(await expressIssue({ formatVersion: 6 })).toBe(FORMAT6_RETIRED)
   })
 })
+
+describe(`mergeKind (records service, until the cutover)`, async () => {
+  const { mergeKind } = await import(`@/lib/apps/records-service`)
+  it(`keeps format 6 field constraints and refs on the fields both declare`, () => {
+    const seven = { schema: { type: `object`, properties: { email: { type: `string` }, owner: { type: `string` }, added: { type: `number` } } }, title: `Lead` }
+    const six = { schema: { type: `object`, properties: { email: { type: `string`, maxLength: 40 }, owner: { type: `string` } } }, refs: { owner: `member` } }
+    expect(mergeKind(seven, six)).toEqual({
+      schema: { type: `object`, properties: { email: { type: `string`, maxLength: 40 }, owner: { type: `string` }, added: { type: `number` } } },
+      title: `Lead`,
+      refs: { owner: `member` },
+    })
+    expect(mergeKind(seven, undefined)).toBe(seven)
+  })
+})

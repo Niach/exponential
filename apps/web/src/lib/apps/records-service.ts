@@ -150,6 +150,23 @@ function expressRecords(app: RecordsApp, envelope: unknown): Record<string, unkn
   return Object.fromEntries(Object.entries(recordsOf(view.view)).map(([kind, k]) => [storedKind(kind, stored), k]))
 }
 
+/** #VAPP-324: a format 7 kind (`hostView`'s format 6 shape) with what its
+ *  format 6 definition says and the converter does not carry yet: the
+ *  format 6 field schemas of the fields both declare (refs' targets,
+ *  `format: attachment`, `maxLength`), its `refs` and `transitions`. */
+export function mergeKind(seven: unknown, six: unknown): unknown {
+  if (!isObj(seven) || !isObj(six)) return seven
+  const s7 = isObj(seven.schema) ? seven.schema : {}
+  const s6 = isObj(six.schema) ? six.schema : {}
+  const p7 = isObj(s7.properties) ? s7.properties : {}
+  const p6 = isObj(s6.properties) ? s6.properties : {}
+  const properties = Object.fromEntries(Object.entries(p7).map(([name, f]) => [name, Object.hasOwn(p6, name) ? p6[name] : f]))
+  const out: Record<string, unknown> = { ...seven, schema: { ...s7, properties } }
+  for (const key of [`refs`, `transitions`]) if (six[key] !== undefined && out[key] === undefined) out[key] = six[key]
+  return out
+}
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)
+
 /** #VAPP-324: a kind as a caller names it (`entry` from a format 6 client,
  *  `Entry` from a format 7 host) → its stored spelling. */
 export function storedKindOf(app: RecordsApp, kind: string): string {
@@ -162,17 +179,27 @@ export function storedKindOf(app: RecordsApp, kind: string): string {
  *  does not declare yet (an editor seeds them before publishing); a kind in
  *  both keeps the published definition (its policy). */
 function effectiveRecords(app: RecordsApp): Record<string, unknown> {
-  // #VAPP-324: the format 7 envelopes win over the frozen format 6 package
-  // (published over head, like format 6).
-  return { ...recordsOf(app.draftPackage), ...recordsOf(app.package), ...expressRecords(app, app.expressDraft), ...expressRecords(app, app.express) }
+  // #VAPP-324: the format 7 envelopes win (published over head), but until
+  // the cutover a kind the format 6 package still declares keeps what the
+  // converter does not carry yet (`mergeKind`: refs, attachment formats,
+  // maxLength on the fields both declare).
+  const six = { ...recordsOf(app.draftPackage), ...recordsOf(app.package) }
+  const seven = { ...expressRecords(app, app.expressDraft), ...expressRecords(app, app.express) }
+  const out: Record<string, unknown> = { ...six }
+  for (const [kind, k] of Object.entries(seven)) out[kind] = mergeKind(k, six[kind])
+  return out
 }
 
 /** eApps V1: the schemas a record of `kind` may satisfy, the published one
  *  first, then the draft's (a draft that reshapes a kind accepts records of
  *  either shape until it is published). */
 function kindSchemas(app: RecordsApp, kind: string): RecordSchema[] {
-  const express = (pkg: unknown) => recordKindSchema({ records: expressRecords(app, pkg) }, kind)
-  return [express(app.express), express(app.expressDraft), recordKindSchema(app.package, kind), recordKindSchema(app.draftPackage, kind)].filter(
+  const six = recordsOf(app.package)[kind] ?? recordsOf(app.draftPackage)[kind]
+  const express = (pkg: unknown) => recordKindSchema({ records: { [kind]: mergeKind(expressRecords(app, pkg)[kind], six) } }, kind)
+  // A format 7 kind keeps its format 6 field constraints (mergeKind); format 6 alone only where no envelope declares the kind.
+  const sevens = [express(app.express), express(app.expressDraft)].filter((schema): schema is RecordSchema => schema !== null)
+  if (sevens.length > 0) return sevens
+  return [recordKindSchema(app.package, kind), recordKindSchema(app.draftPackage, kind)].filter(
     (schema): schema is RecordSchema => schema !== null
   )
 }
