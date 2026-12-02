@@ -293,7 +293,8 @@
           "detect",
           "decode"
         ],
-        "scope": {}
+        "scope": {},
+        "why": "Schreibt und prüft E-Rechnungen (XRechnung, ZUGFeRD)"
       },
       "pdf": {
         "kind": "pdf",
@@ -301,7 +302,8 @@
           "render",
           "extract"
         ],
-        "scope": {}
+        "scope": {},
+        "why": "PDF/A-3 mit eingebetteter Rechnung"
       },
       "archive": {
         "kind": "archive",
@@ -309,7 +311,8 @@
           "put",
           "since"
         ],
-        "scope": {}
+        "scope": {},
+        "why": "GoBD-Archiv, 8 Jahre aufbewahrt"
       },
       "out": {
         "kind": "files",
@@ -318,7 +321,8 @@
         ],
         "scope": {
           "scope": "picked-folder"
-        }
+        },
+        "why": "Speichert den DATEV-Export"
       },
       "inbox": {
         "kind": "mail",
@@ -328,7 +332,8 @@
         ],
         "scope": {
           "account": "Rechnungseingang"
-        }
+        },
+        "why": "Holt eingehende E-Rechnungen ab"
       },
       "outbox": {
         "kind": "mail",
@@ -337,7 +342,8 @@
         ],
         "scope": {
           "account": "Versand"
-        }
+        },
+        "why": "Versendet Rechnungen an Kunden"
       },
       "nas": {
         "kind": "storage",
@@ -346,7 +352,8 @@
         ],
         "scope": {
           "target": "webdav"
-        }
+        },
+        "why": "Tägliche Sicherung des Archivs"
       },
       "ui": {
         "kind": "ui",
@@ -2170,10 +2177,10 @@
       }
     ]
   },
-  "hash": "blake3:8644fb4045a2eb49ad0248d4f72d6ea4bcdca3cb7924a57951c17961b95a8006",
+  "hash": "blake3:a3db62128e97000a7d739d9ddda50627dd2a9561a057410f814eb1f414289ddf",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "5y2dIQOGyqMgIRAA1FDZCvCgOdOAspr1f0hAynW19bhmROC3Pmy8GJDOL11r8S1e7oHYuP_4DnwBYcToRbgADA"
+    "sig": "h7IoMvR1cZJjHOkbYbWt9lntoboL9ZsanJCedRUtNiHvE55hWP3PYkXtBgN-NPqVJeWMJGNuYkGycDcrOlaMDQ"
   }
 }

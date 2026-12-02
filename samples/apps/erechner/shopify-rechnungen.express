@@ -4,8 +4,8 @@
 
 app "shopify-rechnungen" { name: "Shopify-Bestellungen", version: "0.6.0", requires: [net, webhook] }
 
-port shop: net(https.get, origins: ["https://{shop}.myshopify.com"])
-port hook: webhook(path: "shopify/orders-paid", hmac: "shopify")
+port shop: net(https.get, origins: ["https://{shop}.myshopify.com"]) why "Prüft die Verbindung zum Shop"
+port hook: webhook(path: "shopify/orders-paid", hmac: "shopify") why "Hört bezahlte Bestellungen"
 uses-app "rechnungen" @1 (invoiceOrder)
 
 record ShopCustomer { name: Text, email: Text }

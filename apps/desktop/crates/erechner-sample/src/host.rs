@@ -19,7 +19,8 @@ use eengine_core::eval::State;
 use eengine_core::run::{Invocation, Origin};
 use serde_json::{json, Value};
 
-use crate::blobs::{put_file, HashBlobStore};
+use crate::blobs::put_file;
+use eengine::stores::FsBlobStore;
 use crate::mail::Account;
 use crate::mailserver::TestMailServer;
 use crate::{package_hash, test_ports, TestPorts};
@@ -35,7 +36,7 @@ pub struct Installed {
 
 pub struct SampleHost {
     pub root: PathBuf,
-    pub blobs: HashBlobStore,
+    pub blobs: FsBlobStore,
     pub mail: TestMailServer,
     pub ports: TestPorts,
     pub outbox: EffectOutbox,
@@ -58,7 +59,7 @@ impl SampleHost {
         ports.files.set_folder("rechnungen", "out", root.join("datev"));
         Ok(SampleHost {
             root: root.to_path_buf(),
-            blobs: HashBlobStore::new(root.join("blobs")),
+            blobs: FsBlobStore::new(root.join("blobs")),
             mail,
             ports,
             outbox: EffectOutbox::new(Arc::new(MemoryEffectStore::default())),

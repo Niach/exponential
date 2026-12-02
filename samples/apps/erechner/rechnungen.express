@@ -32,9 +32,9 @@ invariant Invoice.total: status == draft || total != null
 
 // (1) issue: number, XML, validation, PDF/A-3, archive. One transaction.
 port seq: seq(next)
-port codec: invoice(encode, validate, detect, decode)
-port pdf: pdf(render, extract)
-port archive: archive(put, since)
+port codec: invoice(encode, validate, detect, decode) why "Schreibt und prüft E-Rechnungen (XRechnung, ZUGFeRD)"
+port pdf: pdf(render, extract) why "PDF/A-3 mit eingebetteter Rechnung"
+port archive: archive(put, since) why "GoBD-Archiv, 8 Jahre aufbewahrt"
 
 action issue(inv: Ref<Invoice>)
   requires inv.status == draft
@@ -72,7 +72,7 @@ action importFile(f: File) uses [pdf, codec, archive] {
 }
 
 // (3) DATEV export: pure, apart from one file write (an effect, after commit).
-port out: files(write, scope: "picked-folder")
+port out: files(write, scope: "picked-folder") why "Speichert den DATEV-Export"
 
 fn de(d: Dec): Text = replace(text(round(d, 2)), ".", ",")
 fn extfRow(i: Invoice): Text = join([de(i.total ?? 0), "S", "EUR", "", "", "", text(i.buyer.datevAccount ?? 10000), "8400", "",
@@ -89,8 +89,8 @@ action datevExport(from: Date, to: Date) uses [out] {
 }
 
 // (4) IMAP intake + SMTP send.
-port inbox: mail(imap.fetch, imap.move, account: "Rechnungseingang")
-port outbox: mail(smtp.send, account: "Versand")
+port inbox: mail(imap.fetch, imap.move, account: "Rechnungseingang") why "Holt eingehende E-Rechnungen ab"
+port outbox: mail(smtp.send, account: "Versand") why "Versendet Rechnungen an Kunden"
 
 action pollInbox() on schedule("*/10 * * * *") uses [inbox] {
   for m in inbox.imap.fetch(folder: "INBOX", unseen: true, limit: 50) {
@@ -112,7 +112,7 @@ action sendInvoice(inv: Ref<Invoice>)
 }
 
 // (5) Backup: every archived object to the NAS, resumable by cursor.
-port nas: storage(put, target: "webdav")
+port nas: storage(put, target: "webdav") why "Tägliche Sicherung des Archivs"
 
 action backup() on schedule("0 18 * * *") on event("archive.put", debounce: "10m") uses [nas, archive] {
   let st = singleton(BackupState)
