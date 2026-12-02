@@ -34,6 +34,8 @@
 | `if` | `cond`, `then`, `else?` | branch |
 | `declassify` | `name`, `expr`, `drop: [label]` | bind a copy with labels removed (gesture only, logged) |
 
+**Computed fields** (`Field.computed`, a CEL expression over the kind's fields, `self` and `id`) are never stored: a host sends none, and the engine evaluates one on every read against the record's current fields in the transaction, so a value written earlier in the same action counts (#VAPP-324). They are read off a stored record: through a `Ref`, or bare / `self.f` in the kind's own scope (a query `where` or `orderBy`, an invariant, another computed field); a failing one fails the reading expression with its code. Cases: `express-actions.json` (`computed-*`).
+
 Names starting with `_` are the compiler's temporaries (`for m in inbox.fetch(…)` lowers to a `port` step binding `_0`, then `for`). The `.express` grammar (EBNF) and source → IR pairs are `express-grammar.json`; the decompiler (#VAPP-314) is their inverse.
 
 
