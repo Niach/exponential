@@ -22,6 +22,7 @@ pub mod mime;
 pub mod shopify;
 pub mod stubs;
 pub mod storage;
+pub mod ui;
 
 use std::sync::Arc;
 
@@ -44,6 +45,7 @@ pub struct TestPorts {
     pub files: Arc<FilesPort>,
     pub mail: Arc<mail::MailPort>,
     pub shopify: Arc<shopify::RecordedShopify>,
+    pub ui: Arc<ui::UiPort>,
 }
 
 /// Register erechner's test ports (+ the Engine's builtins `files`, `net` over a recorded Shopify, `webhook`) for a
@@ -62,7 +64,10 @@ pub fn test_ports(imap: std::net::SocketAddr, smtp: std::net::SocketAddr, storag
     let shopify = Arc::new(shopify::RecordedShopify::new(&[("acme", "Acme Tassen")]));
     registry.register(Arc::new(NetPort::new(shopify.clone()))).expect("net");
     registry.register(Arc::new(WebhookPort)).expect("webhook");
-    TestPorts { registry, archive, files, mail, shopify }
+    // The core's built-in `ui` kind, served by the host (eengine lists only app + seq yet).
+    let ui = Arc::new(ui::UiPort::default());
+    registry.register(ui.clone()).expect("ui");
+    TestPorts { registry, archive, files, mail, shopify, ui }
 }
 
 /// The screens' compiler (genUI's core catalog).

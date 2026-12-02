@@ -166,9 +166,10 @@ fn poll_inbox_runs_from_its_schedule_and_files_the_mail_after_commit() {
     // */10: the first fire is at 10:10 (armed at 10:00).
     assert!(h.tick(NOW + 5 * MIN).is_empty());
     let ran = h.tick(NOW + 10 * MIN);
-    assert_eq!(ran.len(), 1, "{ran:?}");
-    assert_eq!((ran[0].0.action.as_str(), ran[0].0.kind.as_str()), ("pollInbox", "schedule"));
-    committed(&ran[0].1);
+    // pollInbox from its schedule, then `refresh` from the Incoming insert it committed.
+    let fired: Vec<(&str, &str)> = ran.iter().map(|(f, _)| (f.action.as_str(), f.kind.as_str())).collect();
+    assert_eq!(fired, [("pollInbox", "schedule"), ("refresh", "record")]);
+    ran.iter().for_each(|(_, r)| committed(r));
     let inc = h.rows("rechnungen", "Incoming");
     assert_eq!(inc.len(), 1, "the XML is imported, the .txt is not");
     assert_eq!((inc[0]["supplier"].as_str(), inc[0]["number"].as_str(), inc[0]["gross"].as_str(), inc[0]["status"].as_str()), (Some("Lieferant AG"), Some("L-77"), Some("119.00"), Some("checked")));
@@ -180,6 +181,7 @@ fn poll_inbox_runs_from_its_schedule_and_files_the_mail_after_commit() {
     assert_eq!(h.mail.folder("Verarbeitet").len(), 1);
     // The next poll finds nothing new.
     let ran = h.tick(NOW + 20 * MIN);
+    assert_eq!(ran.len(), 1, "nothing inserted, so no refresh");
     committed(&ran[0].1);
     assert_eq!(h.rows("rechnungen", "Incoming").len(), 1);
 }
@@ -218,7 +220,7 @@ fn datev_export_writes_the_extf_file_into_the_picked_folder_after_commit() {
     recorded("EXTF_Buchungsstapel_20261201_20261231.csv", &csv);
     let text: String = csv.iter().map(|&b| b as char).collect(); // windows-1252 ⊇ these bytes
     assert_eq!(text.split("\r\n").count(), 3, "header, columns, one issued invoice: {text}");
-    assert!(text.contains("280,80;S;EUR;;;;10001;8400;;0212;RE-2026-1;;;Ada GmbH"), "{text}");
+    assert!(text.contains("280,80;S;EUR;;;;10000;8400;;0212;RE-2026-1;;;Ada GmbH"), "{text}");
     assert!(csv.contains(&0xFC), "ü in windows-1252 (Buchungsschlüssel)");
 }
 

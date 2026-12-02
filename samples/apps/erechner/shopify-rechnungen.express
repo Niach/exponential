@@ -46,13 +46,13 @@ $/orders = []
 
 test "toggleAuto switches it off" {
   run toggleAuto(false)
-  expect true
+  expect ShopSettings[0].auto == false
 }
 
 test "connect checks the shop" {
   run connect("acme")
   port shop.https.get -> {status: 200, body: "{\"shop\":{\"name\":\"Acme\"}}"}
-  expect true
+  expect ShopSettings[0].shop == "acme"
 }
 
 test "connect refuses an unknown shop" {

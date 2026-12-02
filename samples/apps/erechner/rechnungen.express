@@ -160,16 +160,17 @@ action refresh()
   let invs = query(Invoice, orderBy: due desc, limit: 200)
   let incs = query(Incoming, orderBy: issued desc, limit: 200)
   let cs = query(Contact, orderBy: name, limit: 500)
-  ui.setSurface("/invoices", invs.map(i, {id: i.id, title: row(i), due: fill("fällig {d}", {d: formatDate(i.due, "dd.MM.yyyy")}),
+  ui.setSurface(path: "/invoices", value: invs.map(i, {id: i.id, title: row(i), due: fill("fällig {d}", {d: formatDate(i.due, "dd.MM.yyyy")}),
     total: i.total == null ? "–" : fill("{g} EUR", {g: de(i.total ?? 0)}), status: text(i.status),
     canIssue: i.status == draft, canSend: i.status == issued && i.buyer.email != null, canPay: i.status == issued || i.status == sent}))
-  ui.setSurface("/incoming", incs.map(x, {title: fill("{s} · {n}", {s: x.supplier, n: x.number}), gross: fill("{g} EUR", {g: de(x.gross)}),
+  ui.setSurface(path: "/incoming", value: incs.map(x, {title: fill("{s} · {n}", {s: x.supplier, n: x.number}), gross: fill("{g} EUR", {g: de(x.gross)}),
     status: text(x.status), findings: join(x.findings, " · ")}))
-  ui.setSurface("/contacts", cs.map(c, {label: c.name, value: c.id}))
+  ui.setSurface(path: "/contacts", value: cs.map(c, {label: c.name, value: c.id}))
 }
 
-action draftOne(buyer: Ref<Contact>, text: Text, qty: Dec, price: Money, vat: Dec, due: Date) uses [] {
-  insert Invoice { buyer: buyer, lines: [{text: text, qty: qty, unit: "C62", price: price, vat: vat}], due: due, format: zugferd_en16931 }
+action draftOne(buyer: Ref<Contact>, line: Line, due: Date) uses [] {
+  require size(trim(line.text)) > 0 else "Position fehlt"
+  insert Invoice { buyer: buyer, lines: [line], due: due, format: zugferd_en16931 }
 }
 
 root = Page(title="Rechnungen", children=[
@@ -189,7 +190,7 @@ root = Page(title="Rechnungen", children=[
       Input(label="USt %", name="vat", value=$/draft/vat)]),
     DatePicker(label="Fällig", name="due", value=$/draft/due),
     FormActions(submit="Entwurf anlegen", on={cancel: Event("refresh")})],
-    on={submit: Event("draftOne", {buyer: $/draft/buyer, text: $/draft/text, qty: $/draft/qty, price: $/draft/price, vat: $/draft/vat, due: $/draft/due})})]),
+    on={submit: Event("draftOne", {buyer: $/draft/buyer, line: {text: $/draft/text, qty: $/draft/qty, price: $/draft/price, vat: $/draft/vat}, due: $/draft/due})})]),
   Card(title="Neuer Kunde", children=[Form(name="contact", children=[
     FieldGroup(columns=2, children=[
       Input(label="Name", name="name", value=$/contact/name),
@@ -252,7 +253,7 @@ test "importFile reads an XRechnung" {
   port codec.decode -> {seller: {name: "Lieferant AG"}, number: "L-77", issued: "2026-11-30", totals: {gross: "119.00"}}
   port codec.validate -> {errors: [], warnings: [{code: "W1", message: "Skonto ohne Frist"}]}
   port archive.put -> {hash: "3333333333333333333333333333333333333333333333333333333333333333", name: "lieferant.xml", mime: "application/xml", size: 3000}
-  expect true
+  expect size(Incoming) == 1 && Incoming[0].supplier == "Lieferant AG" && Incoming[0].status == checked
 }
 
 test "importFile refuses a PDF without an e-invoice" {
@@ -266,7 +267,7 @@ test "datevExport writes one file after commit" {
   given Invoice { buyer: "00000000000000000000000000000001", due: "2026-12-16", format: "xrechnung_cii", status: "issued", total: "238.00",
                   number: "RE-2026-1", issued: "2026-12-02", lines: [{text: "Beratung", qty: "2", price: "100.00", vat: "19", unit: "C62"}] }
   run datevExport(from: "2026-12-01", to: "2026-12-31")
-  expect true
+  expect Invoice[0].status == issued
 }
 
 test "sendInvoice queues the mail" {
@@ -286,13 +287,13 @@ test "pollInbox imports the attachments" {
   port codec.decode -> {seller: {name: "Lieferant AG"}, number: "L-77", issued: "2026-11-30", totals: {gross: "119.00"}}
   port codec.validate -> {errors: [], warnings: []}
   port archive.put -> {hash: "3333333333333333333333333333333333333333333333333333333333333333", name: "L-77.xml", mime: "application/xml", size: 3000}
-  expect true
+  expect size(Incoming) == 1
 }
 
 test "backup copies a batch and moves the cursor" {
   run backup()
   port archive.since -> {items: [{path: "outgoing/RE-2026-1.pdf", file: {hash: "2222222222222222222222222222222222222222222222222222222222222222", name: "RE-2026-1.pdf", mime: "application/pdf", size: 52000}}], next: "c1"}
-  expect true
+  expect BackupState[0].cursor == "c1"
 }
 
 test "addContact refuses an empty name" {
