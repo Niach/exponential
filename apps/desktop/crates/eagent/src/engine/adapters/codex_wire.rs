@@ -734,6 +734,62 @@ pub fn thread_compact_start_params(thread_id: &str) -> Value {
     json!({ "threadId": thread_id })
 }
 
+/// #EXP-2312: the rate-limit WALL an `account/rateLimits/updated` implies,
+/// as the slot the mapper reads (`{"status", "resetsAt"?}`, unix ms): codex
+/// says a limit is reached (`rateLimitReachedType`), or a window stands at
+/// 100 %, → `rejected` until the latest such window resets. `None` = no wall
+/// (a window that reopened lifts one that is up).
+pub fn rate_limit_wall(params: &Value) -> Option<Value> {
+    let limits = params.get("rateLimits").unwrap_or(params);
+    let reached = limits
+        .get("rateLimitReachedType")
+        .is_some_and(|value| !value.is_null());
+    let mut resets_at: Option<i64> = None;
+    let mut full = false;
+    for field in ["primary", "secondary"] {
+        let Some(window) = limits.get(field).filter(|window| !window.is_null()) else {
+            continue;
+        };
+        let used = window.get("usedPercent").and_then(Value::as_f64).unwrap_or(0.0);
+        let reset = window.get("resetsAt").and_then(Value::as_i64).map(|secs| secs * 1000);
+        if used >= 100.0 {
+            full = true;
+            resets_at = resets_at.max(reset);
+        } else if reached && resets_at.is_none() {
+            resets_at = reset;
+        }
+    }
+    if !reached && !full {
+        return None;
+    }
+    let mut slot = serde_json::Map::new();
+    slot.insert("status".to_string(), json!("rejected"));
+    if let Some(at) = resets_at {
+        slot.insert("resetsAt".to_string(), json!(at));
+    }
+    Some(Value::Object(slot))
+}
+
+/// #EXP-2312: the wall a turn's `error` raises when codex refused it for the
+/// plan's usage limit (`codexErrorInfo: usageLimitExceeded`): `rejected`
+/// carrying codex's own sentence. Any other error is no wall.
+pub fn usage_limit_wall(params: &Value) -> Option<Value> {
+    let error = params.get("error")?;
+    let info = error.get("codexErrorInfo")?;
+    let limited = info.as_str() == Some("usageLimitExceeded")
+        || info.get("usageLimitExceeded").is_some();
+    if !limited {
+        return None;
+    }
+    let message = error
+        .get("message")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|message| !message.is_empty())
+        .unwrap_or("Codex usage limit reached");
+    Some(json!({ "status": "rejected", "message": message }))
+}
+
 /// Everything one `turn/start` carries. Model, effort, mode and service tier
 /// all ride the TURN, never the thread: codex-acp passes neither
 /// `approvalPolicy` nor `sandbox` at `thread/start`, and every turn override
@@ -1222,6 +1278,51 @@ fn parse_range_start(range: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2312: codex's rate-limit report → the wall claude's
+    /// `rate_limit_event` raises (the slot the mapper reads).
+    #[test]
+    fn a_reached_codex_limit_is_a_wall_until_its_window_resets() {
+        let free = json!({ "rateLimits": {
+            "primary": { "usedPercent": 37, "windowDurationMins": 43200, "resetsAt": 1798803885 },
+            "secondary": null, "rateLimitReachedType": null,
+        }});
+        assert_eq!(rate_limit_wall(&free), None);
+        let full = json!({ "rateLimits": {
+            "primary": { "usedPercent": 100, "windowDurationMins": 300, "resetsAt": 1798000000 },
+            "secondary": { "usedPercent": 100, "windowDurationMins": 10080, "resetsAt": 1798500000 },
+        }});
+        assert_eq!(
+            rate_limit_wall(&full),
+            Some(json!({ "status": "rejected", "resetsAt": 1_798_500_000_000_i64 })),
+            "the wall stands until the LATEST full window reopens"
+        );
+        let reached = json!({ "rateLimits": {
+            "primary": { "usedPercent": 92, "resetsAt": 1798000000 },
+            "rateLimitReachedType": "rateLimitReached",
+        }});
+        assert_eq!(
+            rate_limit_wall(&reached),
+            Some(json!({ "status": "rejected", "resetsAt": 1_798_000_000_000_i64 }))
+        );
+        // A flat snapshot (no `rateLimits` wrapper) reads the same.
+        assert_eq!(rate_limit_wall(&full["rateLimits"]), rate_limit_wall(&full));
+    }
+
+    #[test]
+    fn only_a_usage_limit_error_is_a_wall() {
+        let limited = json!({ "error": {
+            "message": "You've hit your usage limit. Try again in 3 days.",
+            "codexErrorInfo": "usageLimitExceeded",
+        }, "willRetry": false });
+        assert_eq!(
+            usage_limit_wall(&limited),
+            Some(json!({ "status": "rejected", "message": "You've hit your usage limit. Try again in 3 days." }))
+        );
+        let other = json!({ "error": { "message": "boom", "codexErrorInfo": "serverOverloaded" } });
+        assert_eq!(usage_limit_wall(&other), None);
+        assert_eq!(usage_limit_wall(&json!({ "error": { "message": "boom" } })), None);
+    }
 
     #[test]
     fn skills_extra_roots_names_the_one_session_root() {
