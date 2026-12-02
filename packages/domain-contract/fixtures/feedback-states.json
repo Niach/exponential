@@ -344,7 +344,6 @@
         "account",
         "mcpServerIds (set)",
         "computerUse",
-        "ultracode",
         "resume (the composer's Resume toggle; absent = false)"
       ],
       "cases": [
@@ -370,8 +369,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "b": {
             "deviceId": "d1",
@@ -393,8 +391,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "same": true
         },
@@ -420,8 +417,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "b": {
             "deviceId": "d1",
@@ -443,8 +439,7 @@
               "m2",
               "m1"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "same": true
         },
@@ -470,8 +465,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "b": {
             "deviceId": "d1",
@@ -493,8 +487,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "same": false
         },
@@ -520,8 +513,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "b": {
             "deviceId": "d1",
@@ -543,8 +535,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "same": false
         },
@@ -570,8 +561,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "b": {
             "deviceId": "d1",
@@ -593,8 +583,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "same": false
         },
@@ -620,8 +609,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "b": {
             "deviceId": "d1",
@@ -643,8 +631,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "same": false
         },
@@ -670,8 +657,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "b": {
             "deviceId": "d1",
@@ -692,8 +678,7 @@
             "mcpServerIds": [
               "m1"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "same": false
         },
@@ -719,8 +704,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "b": {
             "deviceId": "d1",
@@ -742,8 +726,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": true,
-            "ultracode": false
+            "computerUse": true
           },
           "same": false
         },
@@ -769,8 +752,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "b": {
             "deviceId": "d2",
@@ -792,8 +774,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "same": false
         },
@@ -819,8 +800,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "b": {
             "deviceId": "d1",
@@ -842,8 +822,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "same": false
         },
@@ -869,8 +848,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "b": {
             "deviceId": "d1",
@@ -893,8 +871,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "same": false
         },
@@ -920,8 +897,7 @@
               "m1",
               "m2"
             ],
-            "computerUse": null,
-            "ultracode": false
+            "computerUse": null
           },
           "b": {
             "deviceId": "d1",
@@ -944,7 +920,6 @@
               "m2"
             ],
             "computerUse": null,
-            "ultracode": false,
             "resume": true
           },
           "same": false
