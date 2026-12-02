@@ -1051,15 +1051,15 @@
         "file": "shots/ask-dock/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 63762,
-        "sha256": "93f98e0604bbb4acf8e0ceeb8e109d7587596b526ef867c42655eb21cb085f3f"
+        "bytes": 77862,
+        "sha256": "8937228fa708be9c1f8f9cfe9d136fc4408766d70068598f52d273c3ddc14fd8"
       },
       "web-mobile": {
         "file": "shots/ask-dock/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 66838,
-        "sha256": "97be2f70aeeb3c3bf25136eaefe48f06855348a79635ef8c978026f1b233b6fd"
+        "bytes": 76696,
+        "sha256": "87bc2ad4acb72c4bf39c2fd2d939cee4ee592521bc410a2f32ee31138f436be5"
       }
     },
     "assistant-tab": {
