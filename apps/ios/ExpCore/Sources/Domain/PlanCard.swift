@@ -280,11 +280,14 @@ public enum PlanCard {
     /// `upload:<label>` renders NOTHING until its upload lands.
     public static func renderableMarkdown(_ markdown: String) -> String {
         guard markdown.contains("](\(uploadScheme)") else { return markdown }
-        let pattern = #"!\[[^\]]*\]\(upload:[^)]*\)"#
+        let pattern = #"!\[([^\]]*)\]\(upload:[^)]*\)"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return markdown }
-        return regex.stringByReplacingMatches(
-            in: markdown, range: NSRange(markdown.startIndex..., in: markdown), withTemplate: ""
-        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        let pending = regex.stringByReplacingMatches(
+            in: markdown,
+            range: NSRange(markdown.startIndex..., in: markdown),
+            withTemplate: "**Picture upload pending: $1**"
+        )
+        return pending.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

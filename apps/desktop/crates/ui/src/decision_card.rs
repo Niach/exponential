@@ -147,7 +147,22 @@ fn card_json(row: &SessionChatRow, cx: &App) -> Value {
 pub(crate) fn model_of(row: &SessionChatRow, cx: &App) -> DecisionModel {
     let card = card_json(row, cx);
     let raw = domain::plan_card::plan_pages(&card);
-    let pages = domain::decision_card::titled_pages(raw.iter().map(DecisionPage::from).collect());
+    let pictures = card.get("pictures");
+    let pages = domain::decision_card::titled_pages(raw.iter().map(|page| {
+        let mut page = DecisionPage::from(page);
+        let images = page.pictures.iter().map(|label| {
+            match domain::plan_card::picture_for(pictures, Some(label)) {
+                Some(id) => format!("![{label}](/api/attachments/{id})"),
+                None => format!("![{label}](upload:{label})"),
+            }
+        }).collect::<Vec<_>>();
+        if !images.is_empty() {
+            let mut blocks = page.text.take().into_iter().collect::<Vec<_>>();
+            blocks.extend(images);
+            page.text = Some(blocks.join("\n\n"));
+        }
+        page
+    }).collect());
     let (kind, questions) = match row {
         // Stored pages carry their own questions; a legacy card's are the row's.
         SessionChatRow::Plan { questions, .. } if card.get("pages").and_then(Value::as_array).is_none_or(Vec::is_empty) => {
