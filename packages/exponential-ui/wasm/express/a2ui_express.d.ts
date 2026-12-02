@@ -103,6 +103,28 @@ export class StreamCompiler {
 
 
 
+/** What `compilePatch` returns: the messages that change the surface, and the new screen. */
+export interface Patch {
+    messages: A2uiMessage[];
+    /** The screen with the patch applied: the state to patch next. */
+    screen: string;
+}
+/**
+ * Compiles `patch` (reassignments, `$/path = v`, `style(...)`, `theme(...)`, `del(name)`) against
+ * `screen`, the Express of a surface that exists. Needs a catalog that declares the
+ * `at_exponential_express` extension.
+ */
+export function compilePatch(catalogs: CatalogDocuments, screen: string, patch: string, options?: CompileOptions): Patch;
+/** Expands `theme(...)` arguments (colours as `"#rrggbb"`) into the eUI theme `theme(...)` compiles to. */
+export function expandTheme(seeds: Record<string, unknown>): Record<string, unknown>;
+/** The style shorthand table (`s="col g12 p16"`), for grammar generators. */
+export function styleTable(): Record<string, unknown>;
+export interface Catalogs {
+    compilePatch(screen: string, patch: string, options?: CompileOptions): Patch;
+}
+
+
+
 export interface DecompileOptions {
     /** Write arguments as `name=value` instead of positionally. */
     keywordArgs?: boolean;
@@ -153,6 +175,7 @@ export interface InitOutput {
     readonly agentCallableFunctions: (a: any) => [number, number, number];
     readonly catalogs_agentCallableFunctions: (a: number) => [number, number];
     readonly catalogs_compile: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly catalogs_compilePatch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly catalogs_decompile: (a: number, b: any, c: number) => [number, number, number, number];
     readonly catalogs_generatePrompt: (a: number, b: number) => [number, number, number, number];
     readonly catalogs_ids: (a: number) => [number, number];
@@ -161,7 +184,9 @@ export interface InitOutput {
     readonly catalogs_stream: (a: number, b: number) => [number, number, number];
     readonly catalogs_version: (a: number) => [number, number];
     readonly compile: (a: any, b: number, c: number, d: number) => [number, number, number];
+    readonly compilePatch: (a: any, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly decompile: (a: any, b: any, c: number) => [number, number, number, number];
+    readonly expandTheme: (a: any) => [number, number, number];
     readonly generatePrompt: (a: any, b: number) => [number, number, number, number];
     readonly hasFormatContent: (a: number, b: number, c: number) => number;
     readonly parseResponse: (a: any, b: number, c: number, d: number) => [number, number, number];
@@ -169,6 +194,7 @@ export interface InitOutput {
     readonly streamcompiler_in_block: (a: number) => number;
     readonly streamcompiler_new: (a: any, b: number) => [number, number, number];
     readonly streamcompiler_push: (a: number, b: number, c: number) => [number, number, number];
+    readonly styleTable: () => any;
     readonly unwrap: (a: number, b: number) => any;
     readonly wrap: (a: any) => [number, number, number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
