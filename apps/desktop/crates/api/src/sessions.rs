@@ -89,6 +89,11 @@ pub struct SendInput {
     /// continues).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_id: Option<String>,
+    /// #EXP-2329 (design-system-pages.json EDITOR CHAT): a message to a
+    /// DESIGN SYSTEM = into the caller's own editor chat with it (a new root
+    /// on `device_id`, else the default device; an ended one continues).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub design_system_id: Option<String>,
     /// NEW-57: a meeting turn (`meeting.json` RESIDENCY): the server stamps
     /// the message's `expires_at` (`contract.meeting.retentionDays`).
     #[serde(skip_serializing_if = "Option::is_none")]
