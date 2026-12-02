@@ -1142,7 +1142,7 @@ export async function sweepRecordsBatch(appId: string, number: number, opts: { f
   const app = await loadApp(executor, { id: appId })
   if (app.publishedVersion !== number) return { superseded: app.publishedVersion }
   const labels = new Map(
-    (await executor.select({ number: appVersions.number, version: sql<string | null>`${appVersions.package}->>'version'` }).from(appVersions).where(eq(appVersions.appId, appId))).map((v) => [v.number, v.version ?? ``])
+    (await executor.select({ number: appVersions.number, version: sql<string | null>`coalesce(${appVersions.package6}->>'version', ${appVersions.package}->>'packageVersion', ${appVersions.package}->>'version')` }).from(appVersions).where(eq(appVersions.appId, appId))).map((v) => [v.number, v.version ?? ``])
   )
   const migrations = packageMigrations(app.package)
   const limit = opts.limit ?? RECORD_SWEEP_BATCH

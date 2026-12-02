@@ -21,15 +21,15 @@ import { router, authedProcedure, generateTxId, type Context } from "@/lib/trpc"
 import { agents, appVersions, apps, mcpCalls, mcpServers, sessions, teams, type App } from "@/db/schema"
 import { assertTeamMember, getTeamMember } from "@/lib/auth/membership"
 import { resolveTeamAccess } from "@/lib/auth/access"
-import { appPackageIssues, packageBytes, recordKindSchema } from "@/lib/apps/package"
+import { appPackageIssues, packageBytes, recordKindSchema, upstreamIssues } from "@/lib/apps/package"
 import { FORMAT6_RETIRED, isExpressEnvelope, validateExpressPackage, versionWrite, type ExpressEnvelope } from "@/lib/apps/express"
 import { kindName7 } from "@exponential_app/eui/host/package7"
 import { APP_TEMPLATES_COPY } from "@exp/domain-contract/app-templates"
 import { APP_EXPORT_COPY, APP_EXPORT_LIMITS, parseAppImportShape, type ImportIssue, type ParsedAppImport } from "@exp/domain-contract/app-export"
-import { ACTION_LIMITS, validateRecord, verifyPackageFile } from "@exponential_app/eui"
+import { ACTION_LIMITS, validateRecord, verifyPackageFile, type AppPackage } from "@exponential_app/eui"
 import { teamAppLevels } from "@/lib/apps/app-access-level"
 import { appAccessLevel, commitRecordBatch, deleteRecord, importRecords, listRecordEvents, listRecords, loadApp, queryRecords, restoreRecord, teamMemberIds, undoEvents, upsertRecord, type RecordWriteVia } from "@/lib/apps/records-service"
-import { RECORD_POLICY_COPY } from "@exponential_app/eui/host"
+import { RECORD_POLICY_COPY, migrationRefusal, packageMigrations } from "@exponential_app/eui/host"
 import { APP_RECORD_KIND_PATTERN, APP_RECORD_MAX_BYTES } from "@exp/domain-contract/apps"
 import { APP_CSV_IMPORT, importAuthor } from "@exp/domain-contract/app-records"
 import { VIA_APP_RECORDS_FUNCTION, type ViaAppClaim } from "@exp/domain-contract/via-app"
@@ -40,7 +40,7 @@ import { isUniqueViolation, uniqueViolationConstraint } from "@/lib/trpc/db-erro
 import type { Tx } from "@/lib/sessions/tx"
 import { readUpstreamBinding } from "@/lib/emcp/upstream-reads"
 import { recordMcpCalls, type McpCallRow } from "@/lib/emcp/audit"
-import { declaredUpstreams, writeUpstreamMappings } from "@/lib/apps/upstream-mapping"
+import { bindingsOf, declaredUpstreams, writeUpstreamMappings } from "@/lib/apps/upstream-mapping"
 import { resolveUpstreamServer } from "@exp/emcp/upstream"
 import { runVia, validateExposes, type AgentRun, type Expose } from "@exp/emcp/exposes"
 import { handOff } from "@/lib/apps/agent-handoff"
@@ -64,7 +64,16 @@ const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/)
 const packageSchema = z.record(z.string(), z.unknown())
 
 const uuid = z.string().uuid()
-const kindSchema = z.string().trim().regex(APP_RECORD_KIND_PATTERN, `a kind is lowercase letters, digits and underscores`)
+// #VAPP-324: a format 7 host names a kind in PascalCase (`Entry`); the records service stores it under the app's spelling.
+const KIND7 = /^[A-Z][A-Za-z0-9]{0,31}$/
+const kindSchema = z
+  .string()
+  .trim()
+  .refine((k) => APP_RECORD_KIND_PATTERN.test(k) || KIND7.test(k), `a kind is lowercase letters, digits and underscores (format 6) or PascalCase (format 7)`)
+// #VAPP-324: a record id is any 8-4-4-4-12 hex (Postgres uuid): a format 7
+// engine's insert ids carry no RFC version bits, and a Ref in the same run
+// already points at them.
+const recordIdSchema = z.string().regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/, `a record id is a uuid`)
 const recordDataSchema = z.record(z.string(), z.unknown())
 
 /** VAPP-215: where a client says its write came from (the Data tab =
@@ -130,6 +139,17 @@ function grantPackage(app: Pick<App, `package` | `draftPackage`>): unknown {
   return app.package ?? app.draftPackage
 }
 
+/** VAPP-120: the grants follow the package that RUNS: a name it no longer
+ *  declares loses its grant (review of #1222: a grant is a person's choice
+ *  about THIS package, never inherited). Only an OWNER keeps the
+ *  still-declared grants; anyone else (`byOwner: false`) starts with none.
+ *  #VAPP-324: until the cutover, over a version's format 6 source. */
+function carriedGrants(current: readonly string[] | null | undefined, pkg: unknown, byOwner: boolean): string[] {
+  const declared = packageActions(pkg)
+  // VAPP-158: a stored grant that is no longer grantable is dropped on the way.
+  return byOwner ? (current ?? []).filter((name) => declared.includes(name) && actionGrantable(name)) : []
+}
+
 /** A new version row = the new HEAD (the editor's draft), in one
  *  transaction. eApps V1 (#VAPP-210): it never touches the published
  *  `package`; members keep running the published version until a Publish
@@ -153,6 +173,13 @@ export async function writeVersionInTx(
   // `express_draft`, never on the frozen format 6 `draft_package`.
   if (isExpressEnvelope(pkg)) {
     const hash = typeof pkg.hash === `string` ? pkg.hash : null
+    // Until the cutover a version written as format 6 keeps the format 6
+    // rules on its source: R8's migration check against the published
+    // format 6 package, the grants following its `functions`.
+    const six = args.package6 ?? null
+    const refusal = six && !unpublished ? migrationRefusal(locked?.package ?? app.package, six) : null
+    if (refusal) throw new TRPCError({ code: `BAD_REQUEST`, message: refusal })
+    const grants = unpublished ? { grantedTools: six ? carriedGrants(locked?.grantedTools ?? app.grantedTools, six, args.byOwner) : [] } : {}
     const [version] = await tx
       .insert(appVersions)
       .values({ appId: app.id, teamId: app.teamId, number, package: pkg, format: 7, packageHash: hash, package6: args.package6 ?? null, note: args.note, sessionId: args.sessionId, createdBy: args.createdBy })
@@ -160,7 +187,7 @@ export async function writeVersionInTx(
     await tx
       .update(apps)
       // A format 6 write keeps the old clients' draft on its source.
-      .set({ expressDraft: pkg, headVersion: number, ...(args.package6 ? { draftPackage: args.package6 } : {}), ...(unpublished ? { grantedTools: [] } : {}), updatedAt: new Date() })
+      .set({ expressDraft: pkg, headVersion: number, ...(six ? { draftPackage: six } : {}), ...grants, updatedAt: new Date() })
       .where(eq(apps.id, app.id))
     return { number, versionId: version!.id }
   }
@@ -179,7 +206,7 @@ export async function publishVersionInTx(
   args: { number?: number; byOwner: boolean; userId: string | null }
 ): Promise<{ published: number; head: number }> {
   const [locked] = await tx
-    .select({ headVersion: apps.headVersion, publishedVersion: apps.publishedVersion, express: apps.express, expressDraft: apps.expressDraft })
+    .select({ headVersion: apps.headVersion, publishedVersion: apps.publishedVersion, express: apps.express, expressDraft: apps.expressDraft, grantedTools: apps.grantedTools })
     .from(apps)
     .where(eq(apps.id, app.id))
     .for(`update`)
@@ -211,10 +238,22 @@ export async function publishVersionInTx(
       // Until the cutover: a version written as format 6 keeps old clients and
       // the server's format 6 readers (automations, exposes, share links) on
       // its source; a format 7-only version leaves them on the last one.
-      ...(row.package6 ? { package: row.package6, draftPackage: head?.package6 ?? null } : {}),
+      ...(row.package6 ? { package: row.package6, draftPackage: head?.package6 ?? null, grantedTools: carriedGrants(locked.grantedTools, row.package6, args.byOwner) } : {}),
       updatedAt: new Date(),
     })
     .where(eq(apps.id, app.id))
+  // eApps R8 (#VAPP-233), format 6 sources until the cutover: a version with
+  // migrations sweeps the app's records into its shape; a sweep still
+  // running for an earlier publish stops there (superseded).
+  await tx
+    .update(appVersions)
+    .set({ migrationState: `superseded` })
+    .where(and(eq(appVersions.appId, app.id), eq(appVersions.migrationState, `running`)))
+  if (row.package6 && locked.publishedVersion > 0 && number !== locked.publishedVersion && packageMigrations(row.package6).length > 0)
+    await tx
+      .update(appVersions)
+      .set({ migrationState: `running`, migrationFrom: locked.publishedVersion, migrationTotal: 0, migrationDone: 0, migrationError: null, migrationBy: args.userId })
+      .where(and(eq(appVersions.appId, app.id), eq(appVersions.number, number)))
   return { published: number, head: locked.headVersion }
 }
 
@@ -298,6 +337,17 @@ export async function checkAppImport(
     })
   }
   return issues.length > 0 ? { issues, file: null } : { issues: [], file, ...(Array.isArray(automations) && automations.length > 0 ? { automations: automations as Automation[] } : {}) }
+}
+
+/** VAPP-180: a written package's `upstreams` are MCP servers of the app's
+ *  team (an import keeps its names: an unknown one answers upstreamMissing
+ *  until an owner adds the server or maps one). #VAPP-254: `known` = names
+ *  the app already maps or declares. #VAPP-324: a format 6 write's source. */
+async function assertTeamUpstreams(db: Pick<Tx, `select`>, teamId: string, pkg: AppPackage, known: readonly string[] = []): Promise<void> {
+  if (!pkg.upstreams?.length) return
+  const rows = await db.select({ name: mcpServers.name }).from(mcpServers).where(eq(mcpServers.teamId, teamId))
+  const issue = upstreamIssues(pkg, rows.map((r) => r.name), known)[0]
+  if (issue) throw new TRPCError({ code: `BAD_REQUEST`, message: issue.message })
 }
 
 const IMPORT_SLUG_ATTEMPTS = 5
@@ -532,6 +582,7 @@ export const appsRouter = router({
       await assertTeamMember(userId, input.teamId)
       // #VAPP-324: format 7, or format 6 converted (until the cutover).
       const written = input.package ? await versionWrite(input.package) : null
+      if (written?.package6) await assertTeamUpstreams(ctx.db, input.teamId, written.package6 as unknown as AppPackage)
       const pkg = written?.envelope ?? null
       // Release train 2026-10-23: hoisted so the CONFLICT message names a derived slug too.
       let slug = input.slug
@@ -667,6 +718,7 @@ export const appsRouter = router({
       // #VAPP-324: format 7, or format 6 converted with the app agent's triggers (until the cutover).
       const triggers = app.agentId ? ((await ctx.db.select({ triggers: agents.triggers }).from(agents).where(eq(agents.id, app.agentId)))[0]?.triggers ?? null) : null
       const written = await versionWrite(input.package, triggers)
+      if (written.package6) await assertTeamUpstreams(ctx.db, app.teamId, written.package6 as unknown as AppPackage, [...(await bindingsOf(ctx.db, app.id)).keys(), ...declaredUpstreams(app.package), ...declaredUpstreams(app.draftPackage)])
       const pkg = written.envelope
       // Release train 2026-10-23: the version always names its author; the
       // session is kept only when it is the caller's own editor session for
@@ -779,7 +831,7 @@ export const appsRouter = router({
         appRefSchema.and(
           // VAPP-235 (O1): an outbox replay brings its client write id
           // (`writeId`, the dedupe key) and a create its client id (`newId`).
-          z.object({ kind: kindSchema, data: recordDataSchema, recordId: uuid.optional(), newId: uuid.optional(), writeId: uuid.optional(), author: z.string().min(1).max(64).optional(), via: clientVia, viaApp: viaAppClaimSchema })
+          z.object({ kind: kindSchema, data: recordDataSchema, recordId: recordIdSchema.optional(), newId: recordIdSchema.optional(), writeId: uuid.optional(), author: z.string().min(1).max(64).optional(), via: clientVia, viaApp: viaAppClaimSchema })
         )
       )
       .mutation(async ({ ctx, input }) => {
@@ -788,19 +840,19 @@ export const appsRouter = router({
       }),
 
     delete: authedProcedure
-      .input(appRefSchema.and(z.object({ recordId: uuid, writeId: uuid.optional(), via: clientVia })))
+      .input(appRefSchema.and(z.object({ recordId: recordIdSchema, writeId: uuid.optional(), via: clientVia })))
       .mutation(({ ctx, input }) => deleteRecord(ctx.session.user.id, input, input.recordId, ctx.db, writeVia(ctx, input.via), input.writeId)),
 
     /** VAPP-215 (R4, app-records.json `history`): a record's events, newest
      *  first (its read policy; a deleted record keeps its history). */
     history: authedProcedure
-      .input(appRefSchema.and(z.object({ recordId: uuid })))
+      .input(appRefSchema.and(z.object({ recordId: recordIdSchema })))
       .query(({ ctx, input }) => listRecordEvents(ctx.session.user.id, input, input.recordId, ctx.db)),
 
     /** VAPP-215: History's Restore: the record as that event left it, as a
      *  new write (update policy). */
     restore: authedProcedure
-      .input(appRefSchema.and(z.object({ recordId: uuid, eventId: uuid, via: clientVia })))
+      .input(appRefSchema.and(z.object({ recordId: recordIdSchema, eventId: uuid, via: clientVia })))
       .mutation(({ ctx, input }) => restoreRecord(ctx.session.user.id, input, { recordId: input.recordId, eventId: input.eventId, via: writeVia(ctx, input.via) }, ctx.db)),
 
     /** VAPP-215: the toast's Undo: each event's `before` as a new write,
@@ -819,8 +871,8 @@ export const appsRouter = router({
             writes: z
               .array(
                 z.discriminatedUnion(`op`, [
-                  z.object({ op: z.literal(`upsert`), kind: kindSchema, data: recordDataSchema, id: uuid.optional(), newId: uuid.optional(), author: z.string().min(1).max(64).optional() }),
-                  z.object({ op: z.literal(`delete`), id: uuid }),
+                  z.object({ op: z.literal(`upsert`), kind: kindSchema, data: recordDataSchema, id: recordIdSchema.optional(), newId: recordIdSchema.optional(), author: z.string().min(1).max(64).optional() }),
+                  z.object({ op: z.literal(`delete`), id: recordIdSchema }),
                 ])
               )
               .min(1)

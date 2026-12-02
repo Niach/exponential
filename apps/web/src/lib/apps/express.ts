@@ -53,6 +53,12 @@ export function expressView(pkg: unknown): Record<string, unknown> | null {
   return `ok` in view ? view.view : null
 }
 
+/** Converter issues the server still covers from a version's format 6
+ *  source until the cutover: a dropped test, a kind's `transitions` (the
+ *  records service enforces them, `mergeKind`), R8 `migrations` (the publish
+ *  sweep runs them). */
+export const serverKept = (path: string) => path.startsWith(`/tests`) || path === `/migrations` || path.startsWith(`/migrations/`) || /^\/records\/[^/]+\/transitions/.test(path)
+
 /** What a version write stores: the format 7 envelope, and its format 6
  *  source when the caller wrote format 6 (`package6`; the converter's
  *  `warnings` go back to the caller). */
@@ -72,16 +78,17 @@ export async function versionWrite(pkg: unknown, triggers: unknown = null): Prom
   if (isExpressEnvelope(pkg)) return { envelope: await validateExpressPackage(pkg), package6: null, warnings: [] }
   const package6 = validateAppPackage(pkg) as unknown as Record<string, unknown>
   const converted = convertPackage6({ package: package6, triggers })
-  // An issue under `/tests` only drops that test (a record-policy test the
-  // records service still enforces): returned with the warnings. Any other
-  // issue changes what the app does: refused.
-  const refusing = converted.issues.filter((i) => !i.path.startsWith(`/tests`))
+  // An issue the records service still covers from the format 6 source
+  // until the cutover (`serverKept`: a test, a kind's transitions, R8
+  // migrations) comes back with the warnings. Any other issue changes what
+  // the app does: refused.
+  const refusing = converted.issues.filter((i) => !serverKept(i.path))
   if (refusing.length > 0) {
     const listed = refusing.slice(0, 10).map((i) => `${i.path}: ${i.code}${i.detail ? ` (${i.detail})` : ``}`)
     const more = refusing.length > 10 ? `; and ${refusing.length - 10} more` : ``
     throw new TRPCError({ code: `BAD_REQUEST`, message: `This format 6 package does not convert to format 7 (App Express) cleanly, so it is refused: ${listed.join(`; `)}${more}. Rework those parts, or send a format 7 envelope.` })
   }
   if (Object.keys(converted.assets).length > 0) throw new TRPCError({ code: `BAD_REQUEST`, message: `the converted package carries assets, which synced apps do not store yet` })
-  const dropped = converted.issues.filter((i) => i.path.startsWith(`/tests`)).map((i) => ({ ...i, code: `testDropped:${i.code}` }))
+  const dropped = converted.issues.filter((i) => serverKept(i.path)).map((i) => ({ ...i, code: `${i.path.startsWith(`/tests`) ? `testDropped` : `serverKept`}:${i.code}` }))
   return { envelope: await validateExpressPackage(converted.envelope), package6, warnings: [...dropped, ...converted.warnings] }
 }
