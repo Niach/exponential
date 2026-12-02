@@ -57,7 +57,31 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
 
 /// An earlier head entry, kept so the mirror's history reads in place.
 #[allow(dead_code)]
+const PREVIOUS_BEFORE_LOCAL_APPS: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-merge-train-run-gates",
+    date: "2026-12-02",
+    title: "The merge train never lands a red batch",
+    summary: "A batch lands only once every check of its train run is green, also on a repository that names no required check, and a lock file merged into duplicate entries bounces.",
+    body: r#"- **Its own run gates it**: when the base names no required check, every check of the train's run must pass before the batch lands; a red one bounces it, a queued one waits.
+- **Exactly what was tested**: the base moves to the tested commit itself, and no CI runner online is no longer read as a pass.
+- **Lock files**: a `Cargo.lock` two PRs both changed that git merged into the same package listed twice bounces that PR on `Cargo.lock` instead of breaking the base."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
 const PREVIOUS_417_VOICE_GPU: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-desktop-cli-0-14-193-android",
+    date: "2026-12-02",
+    title: "Desktop and CLI 0.14.193 and Android 0.14.165: a GPU that's busy is never written off",
+    summary: "Desktop and CLI 0.14.193 and Android 0.14.165: the desktop app keeps a busy GPU, and Android gets free 500 MB teams, file drops, one team picker and plans above the composer.",
+    body: r##"- **A busy GPU is never written off**: the desktop app no longer falls back to software rendering when the GPU is only busy, and "No usable GPU" says what it found and why.
+- **Android catches up**: Exponential is free with 500 MB per team, drop files into any composer, one team picker everywhere with issue moves between teams, plans and questions above the composer, card links that open where they point, and the # menu listing every team.
+- **Ultracode is gone** from every app."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_417: ChangelogEntry = ChangelogEntry {
     id: "2026-12-02-voice-busy-gpu",
     date: "2026-12-02",
     title: "Voice no longer gives up on a busy GPU",

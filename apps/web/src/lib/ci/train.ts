@@ -99,6 +99,10 @@ export async function compose(host: EcodeHost, repo: ForgeRepo, inputs: TrainPip
     if (outcome.checks !== `dispatched`) return outcome
     const { startRun } = await import(`@/lib/ci/runs`)
     const run = await startRun({ repositoryId: repo.id, sha: outcome.head, trigger: `merge_train`, ref: branch })
+    // #FEED-340: a dispatched tree lands only once its run is green. No
+    // runner online is no proof: the attempt errors (backed off, re-composed
+    // later) instead of landing the tree untested.
+    if (!run.started && run.reason === `no_runner`) return { ...outcome, error: `no CI runner online for the merge_train run on ${branch}` }
     if (!run.started && run.reason !== `exists`) outcome.checks = `none`
     return outcome
   } catch (err) {

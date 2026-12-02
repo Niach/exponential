@@ -85,6 +85,8 @@ class FakeForge {
   /** The pipeline reports nothing yet: a run stays live across passes. */
   hold = false
   refuseFastForward = false
+  /** #FEED-340: the forge's `checksSettled` (GitHub's check suites); null = absent. */
+  settled: boolean | null = null
   /** Every commit a branch ever pointed at (#FEED-212: `branchContains`). */
   history = new Set<string>([`base0`])
   /** #FEED-222: reads after a fast-forward that still see the old base
@@ -160,6 +162,7 @@ class FakeForge {
         const outcome = this.hold ? null : (this.outcomes.get(trainId) ?? null)
         return { outcome, finished: !!outcome }
       },
+      ...(this.settled !== null ? { checksSettled: async () => this.settled } : {}),
       checksAt: async (_repo, sha) => {
         this.checksReads++
         return this.checks.get(sha) ?? []
@@ -354,6 +357,36 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect((await lines(w.children[101]!)).map((l) => l.body)).toEqual([`Merged #101 into main.`])
     const [run] = await db.select().from(mergeTrains).where(eq(mergeTrains.id, d!.inputs.train_id))
     expect(run!.state).toBe(`landed`)
+  })
+
+  // #FEED-340: a base naming no required check gates on every check of the
+  // run, and (GitHub) only once every started check suite finished: a job
+  // waiting on `needs` has no check run yet, so the runs alone read green.
+  it(`#FEED-340: no required names: a red run check bounces, an unsettled suite waits, then it lands`, async () => {
+    const w = await world()
+    fake.required = []
+    fake.judge = () => ({ red: true })
+    const a = await w.pr(3401)
+    await w.idle()
+    await pass(w.repoId, 2)
+    expect(fake.branch.get(`main`)).toBe(`base0`)
+    expect((await prRow(a)).state).toBe(`open`)
+    const [red] = await db.select().from(mergeTrains).where(eq(mergeTrains.id, fake.dispatches[0]!.inputs.train_id))
+    expect(red!.state).toBe(`red`)
+
+    const w2 = await world()
+    fake.judge = () => ({})
+    fake.settled = false
+    const b = await w2.pr(3402)
+    await w2.idle()
+    await pass(w2.repoId, 2)
+    expect(fake.branch.get(`main`)).toBe(`base0`)
+    expect((await prRow(b)).mergeState).toBe(`testing`)
+    fake.settled = true
+    await pass(w2.repoId)
+    const d = fake.dispatches.at(-1)!
+    expect(fake.branch.get(`main`)).toBe(`train-${d.inputs.train_id.slice(0, 8)}`)
+    expect((await prRow(b)).state).toBe(`merged`)
   })
 
   it(`a pipeline error keeps its message and backs off: no re-run every pass (#EXP-1711)`, async () => {

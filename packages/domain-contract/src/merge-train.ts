@@ -570,11 +570,18 @@ export function trainVerdict(input: {
   const base = { head: o.head, composed, conflicts }
   if (o.error) return { state: `error`, head: o.head, composed: [], conflicts: [] }
   if (composed.length === 0) return { state: `conflict`, ...base }
-  if (o.checks !== `dispatched` || input.required.length === 0) return { state: `green`, ...base }
+  if (o.checks !== `dispatched`) return { state: `green`, ...base }
   const latest = new Map<string, TrainCheck>()
   for (const c of input.checks) latest.set(c.name, c)
+  // #FEED-340: a dispatched run IS the test of the composed tree. No
+  // required names (an unprotected base, an eCode repo whose CI settings
+  // name none) = every check at the head gates but the pipeline's own
+  // result, and nothing reported yet = pending, never "lands untested"
+  // (erechner #4 landed with its train run's `test` red, `desktop` queued).
+  const gates = input.required.length > 0 ? input.required : [...latest.keys()].filter((name) => name !== TRAIN_PIPELINE_CHECK)
+  if (gates.length === 0) return { state: `pending`, ...base }
   let pending = false
-  for (const name of input.required) {
+  for (const name of gates) {
     const c = latest.get(name)
     if (!c || c.status !== `completed`) pending = true
     else if (!PASSING.has(c.conclusion ?? ``)) return { state: `red`, ...base }

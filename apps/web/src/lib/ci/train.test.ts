@@ -9,7 +9,9 @@ import type { BranchMove, EcodeHost, EcodeJob } from "@/lib/ecode/forge-ecode"
 // outcome the engine would.
 
 vi.mock(`@/db/connection`, () => ({ db: {} }))
-const startRun = vi.fn(async (_args: unknown) => ({ started: true as const, runId: `run-1` }))
+const startRun = vi.fn(
+  async (_args: unknown): Promise<{ started: true; runId: string } | { started: false; reason: string }> => ({ started: true, runId: `run-1` })
+)
 vi.mock(`@/lib/ci/runs`, () => ({ startRun }))
 
 const { compose, dispatchEcodeTrain, readEcodeTrain, releaseEcodeTrains } = await import(`@/lib/ci/train`)
@@ -73,6 +75,21 @@ describe(`the ecode merge train`, () => {
     expect(outcome).toEqual({ train: `t1`, base_sha: BASE, head: HEAD, checks: `dispatched`, units: COMPOSED, error: null })
     expect(moves).toEqual([[{ branch: `exp-train/t1`, expected: null, sha: HEAD }]])
     expect(startRun).toHaveBeenCalledWith({ repositoryId: `repo-1`, sha: HEAD, trigger: `merge_train`, ref: `exp-train/t1` })
+  })
+
+  // #FEED-340: a dispatched tree lands only once its run is green; no runner
+  // online is no proof (it used to read `none` = green = landed untested).
+  it(`no CI runner online errors the attempt instead of landing it untested; not triggered stays none`, async () => {
+    startRun.mockClear()
+    startRun.mockResolvedValueOnce({ started: false, reason: `no_runner` })
+    const { fake } = host({ answer: engine(`dispatched`, COMPOSED) })
+    const units = [{ prs: [pr(1), pr(2)] }, { prs: [pr(3)] }]
+    const errored = await compose(fake, repo, inputs(units), [`.exponential/ci.json`])
+    expect(errored.error).toBe(`no CI runner online for the merge_train run on exp-train/t1`)
+    expect(errored.checks).toBe(`dispatched`)
+    startRun.mockResolvedValueOnce({ started: false, reason: `not_triggered` })
+    const skipped = await compose(host({ answer: engine(`dispatched`, COMPOSED) }).fake, repo, inputs(units), [`.exponential/ci.json`])
+    expect([skipped.error, skipped.checks]).toEqual([null, `none`])
   })
 
   it(`keeps the engine's mode: a clean Merge now is skipped, a proven unit needs no run`, async () => {
