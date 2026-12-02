@@ -65,6 +65,10 @@ rustc-hash = "2"
 # #EDE-95: search marks fold per scalar through NFD (`text_highlight`); the
 # version already in apps/desktop/Cargo.lock.
 unicode-normalization = "0.1"
+# VAPP-315: the format 7 content address (envelope hash, asset hashes); the
+# version already in apps/desktop/Cargo.lock. `pure`: no C/asm build step, so
+# the wasm, iOS and Android builds of the core stay plain Rust.
+blake3 = { version = "1.8.7", default-features = false, features = ["std", "pure"] }
 
 # VAPP-124: stacker has no Android or iOS stack-limit backend; `src/stack.rs`
 # asks pthread there.
@@ -78,5 +82,9 @@ a2ui-express = { version = "=0.3.0", optional = true } # rev = "006eff1827b19997
 libc = "0.2"
 
 [dev-dependencies]
+# VAPP-315: the fixture replay verifies the format 7 signatures with a real
+# Ed25519 (the core itself takes the host's verifier); the version already in
+# apps/desktop/Cargo.lock.
+ed25519-dalek = "3"
 # VAPP-105: examples/bench_suite.rs reads the process's resident size (macOS).
 libc = "0.2"
