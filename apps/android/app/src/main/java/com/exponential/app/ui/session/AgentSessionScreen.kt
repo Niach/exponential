@@ -1145,6 +1145,7 @@ private fun RunFaceContent(
                 answer = a.answer,
                 answers = a.answers?.let(AnswerInput::questionAnswers),
                 surfaceData = a.surfaceData,
+                attachmentIds = a.attachmentIds,
             ),
             "question",
             settled,
@@ -1159,6 +1160,7 @@ private fun RunFaceContent(
                 feedback = d.feedback,
                 answers = d.answers?.let(AnswerInput::planAnswers),
                 surfaceData = d.surfaceData,
+                attachmentIds = d.attachmentIds,
             ),
             "plan",
             settled,
@@ -1178,13 +1180,18 @@ private fun RunFaceContent(
     // still load, an answered card with no call in the feed waits for the
     // page that brings its call (never a pile above the transcript).
     val olderTranscript = viewModel.hasOlderTranscript()
-    val cardSlots = remember(feed, sessionCards, olderTranscript) {
-        val anchors = AskDock.anchorSessionCards(AskDock.feedCalls(feed), sessionCards.map { it.first }, older = olderTranscript)
+    // #EXP-2293: a WAITING plan or question is the band's (THE decision
+    // card), never inline; answered, dismissed or superseded it returns.
+    val docked = remember(sessionCards) {
+        com.exponential.app.ui.components.waitingDecisionAsks(sessionCards.map { it.second }).map { it.id }.toSet()
+    }
+    val cardSlots = remember(feed, sessionCards, olderTranscript, docked) {
+        val inline = sessionCards.filter { it.first.id !in docked }
+        val anchors = AskDock.anchorSessionCards(AskDock.feedCalls(feed), inline.map { it.first }, older = olderTranscript)
         SessionCardSlots(anchors, sessionCards.associate { it.first.id to it.second })
     }
-    // S-3 (dock.json, ask-dock.json): a waiting plan or question is
-    // never a DockCard: no plan/question source, no auto-open; the
-    // card stays inline in the transcript, answerable.
+    // #EXP-2293 (dock.json): a waiting plan or question is THE decision
+    // card in the band (rememberSessionDock's `asks`), not inline.
     val dock: @Composable (SessionDock) -> Unit = dockOverride ?: { sessionDock -> SessionDockCards(sessionDock) }
     // The placeholder states (no feed yet): connecting, an ended run's
     // history fetch, an old desktop (S-3: no paused host).
@@ -1296,10 +1303,14 @@ private fun RunFaceContent(
     // #EXP-1785 (waiting-cards.json NO FEED): a placeholder has no transcript
     // to hold the cards; the session's WAITING ones draw under it, so a header
     // chip or a Needs-you row always reaches an answerable card.
-    val waitingCardRows = remember(sessionCards) {
+    // #EXP-2293: NO FEED: the band holds the waiting cards; nothing draws
+    // under the placeholder but an ask the band cannot hold (an elicitation).
+    val waitingCardRows = remember(sessionCards, docked) {
         sessionCards.map { it.second }.filter { row ->
-            (row is SessionTree.SessionChatRow.Plan && row.decision == null) ||
-                (row is SessionTree.SessionChatRow.Question && !row.answered)
+            row.id !in docked && (
+                (row is SessionTree.SessionChatRow.Plan && row.decision == null) ||
+                    (row is SessionTree.SessionChatRow.Question && !row.answered)
+                )
         }
     }
     // waiting-cards.json NO FEED + DEEP LINKS: a jump into one of the cards
@@ -3848,6 +3859,9 @@ internal class SessionDock(
     val sources: List<Dock.Source>,
     val sheet: @Composable ColumnScope.(Dock.Row, DockSheetScope, () -> Unit) -> Unit,
     val action: @Composable (Dock.Row) -> Unit,
+    /** #EXP-2293: the session's waiting plans/questions = THE decision card(s). */
+    val asks: List<com.exponential.app.ui.components.DecisionAsk> = emptyList(),
+    val decide: com.exponential.app.ui.components.DecisionActions? = null,
 )
 
 /** #EXP-1538 (dock.json LOCAL FIRST): whether the Dock draws the stream's
@@ -3958,7 +3972,48 @@ internal fun rememberSessionDock(viewModel: AgentSessionViewModel, onOpenUsage: 
             )
         }
     }
+    // #EXP-2293: the session's OWN waiting cards are the band's decision
+    // card(s), answered through THE answer path (`sessions.answer`).
+    val cardRows by viewModel.sessionCards.collectAsStateWithLifecycle()
+    val asks = remember(cardRows) { com.exponential.app.ui.components.waitingDecisionAsks(cardRows.map { it.second }) }
+    val openPlan = com.exponential.app.ui.plan.LocalOpenPlanPage.current
+    val decide = remember(viewModel, openPlan) {
+        com.exponential.app.ui.components.DecisionActions(
+            onAnswer = { messageId, a, settled ->
+                viewModel.answerCard(
+                    AnswerInput(
+                        messageId = messageId,
+                        answer = a.answer,
+                        answers = a.answers?.let(AnswerInput::questionAnswers),
+                        surfaceData = a.surfaceData,
+                        attachmentIds = a.attachmentIds,
+                    ),
+                    "question",
+                    settled,
+                )
+            },
+            onDecidePlan = { messageId, d, settled ->
+                viewModel.answerCard(
+                    AnswerInput(
+                        messageId = messageId,
+                        decision = if (d.approved) "approved" else "rejected",
+                        fresh = if (d.approved && d.fresh) true else null,
+                        feedback = d.feedback,
+                        answers = d.answers?.let(AnswerInput::planAnswers),
+                        surfaceData = d.surfaceData,
+                        attachmentIds = d.attachmentIds,
+                    ),
+                    "plan",
+                    settled,
+                )
+            },
+            onDismiss = { messageId, settled -> viewModel.answerCard(AnswerInput.dismiss(messageId), "card", settled) },
+            onOpenFull = { sessionId, messageId -> openPlan.open(sessionId, messageId) },
+        )
+    }
     return SessionDock(
+        asks = asks,
+        decide = decide,
         sources = sources,
         sheet = { row, _, _ ->
             when (row.kind) {
@@ -4058,6 +4113,20 @@ internal fun SessionDockCards(
     autoOpen: Boolean = true,
     autoOpenReady: Boolean = true,
 ) {
+    val decide = sessionDock.decide
+    if (decide != null && asks.isEmpty()) {
+        // #EXP-2293: the waiting asks = THE decision card over the composer.
+        val band = remember { com.exponential.app.ui.components.DecisionBandState() }
+        DecisionBandFocus(band, sessionDock.asks)
+        com.exponential.app.ui.components.DecisionDock(
+            asks = sessionDock.asks,
+            sources = sessionDock.sources,
+            actions = decide,
+            state = band,
+            action = sessionDock.action,
+        ) { row, scope, close -> sessionDock.sheet(this, row, scope, close) }
+        return
+    }
     val rows = Dock.dockRows(asks + sessionDock.sources)
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     DockAutoOpen(rows, autoOpen, autoOpenReady) { openId = it }
@@ -4068,6 +4137,23 @@ internal fun SessionDockCards(
         action = sessionDock.action,
     ) { row, scope, close ->
         if (row.kind.isAsk && askSheet != null) askSheet(row, scope, close) else sessionDock.sheet(this, row, scope, close)
+    }
+}
+
+/** waiting-cards.json (#EXP-2293): a pending deep link naming one of the
+ *  band's asks makes it the front card, unfolded, and settles the link. */
+@Composable
+internal fun DecisionBandFocus(
+    band: com.exponential.app.ui.components.DecisionBandState,
+    asks: List<com.exponential.app.ui.components.DecisionAsk>,
+) {
+    val link = LocalCardScrollRequest.current
+    val settle = LocalCardScrollSettled.current
+    val has = link != null && asks.any { it.id == link.id }
+    LaunchedEffect(link, has) {
+        if (link == null || !has) return@LaunchedEffect
+        band.bringToFront(link.id)
+        settle?.invoke(link)
     }
 }
 
@@ -6183,7 +6269,7 @@ internal fun SessionComposer(
     // N-12: the composer never yields its slot; THE Dock sits above it.
     val composerHidden = false
     val sessionDock = rememberSessionDock(viewModel, onOpenUsage).let { sd ->
-        if (showQueue) sd else SessionDock(sd.sources.filter { it !is Dock.Source.Queued }, sd.sheet, sd.action)
+        if (showQueue) sd else SessionDock(sd.sources.filter { it !is Dock.Source.Queued }, sd.sheet, sd.action, sd.asks, sd.decide)
     }
     // EXP-790: mid-turn, the empty field's send glyph is a Stop.
     val agentWorking = agentWorking(
@@ -6202,7 +6288,7 @@ internal fun SessionComposer(
     val hostLaunchDefaults by viewModel.hostLaunchDefaults.collectAsStateWithLifecycle()
 
     // EXP-1334: THE session composer's "+" = composer-menu.json's rows; in a
-    // running session Plan / Effort / Ultracode / Computer use / MCP servers
+    // running session Plan / Effort / Computer use / MCP servers
     // change live (`sessions.configure`).
     val picks by viewModel.configurePicks.collectAsStateWithLifecycle()
     val mcpServers by viewModel.mcpServers.collectAsStateWithLifecycle()
@@ -6289,7 +6375,6 @@ internal fun SessionComposer(
     val plusMenu = SessionComposerMenu(
         agent = composerAgent,
         effort = picks.effort ?: session?.effort.orEmpty(),
-        ultracode = picks.ultracode ?: (session?.ultracode == true),
         computerUse = picks.computerUse ?: (session?.computerUse == true),
         canComputerUse = canComputerUse,
         mcpServers = mcpServers,
@@ -6313,6 +6398,7 @@ internal fun SessionComposer(
                 state.picked,
                 viewModel::setTeamsPick,
                 state.own?.let { com.exponential.app.domain.TeamsPick.Owner.Root(it) } ?: com.exponential.app.domain.TeamsPick.Owner.Assistant,
+                current = state.current,
             )
         },
     )
@@ -6910,7 +6996,6 @@ private const val COMPOSER_MENU_SCOPE = "scope"
 internal data class SessionComposerMenu(
     val agent: String,
     val effort: String,
-    val ultracode: Boolean,
     val computerUse: Boolean,
     val canComputerUse: Boolean,
     val mcpServers: List<McpServerOption>,
@@ -7046,10 +7131,6 @@ private fun ExpandedSteerComposer(
         // #EXP-2253: dropped files stage like a pick.
         onDrop = attach::drop,
         strip = {
-            // #EXP-1715: the Assistant's picked teams (a subset only).
-            menu.teams?.let {
-                com.exponential.app.ui.agent.TeamPickChips(it, enabled = !sending, modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp))
-            }
             PendingAttachmentStrip(
                 items = pendingImages,
                 enabled = !sending,
@@ -7162,13 +7243,11 @@ private fun ExpandedSteerComposer(
             ),
             codex = menu.agent == "codex",
             effortValue = null,
-            effortEnabled = false,
             // #EXP-1793: an agent chat's MCP pick rides its next send, which
             // continues an ended conversation: never read-only there.
             rowsReadOnly = menu.readOnly && menu.onToggleMcp == null,
             // #EXP-1729: a refused Account › stays, disabled, saying why.
             refusedRows = menu.account?.refusal?.let { mapOf(ComposerMenuRowId.Account to it) }.orEmpty(),
-            ultracode = menu.ultracode,
             mcpValue = if (menu.onToggleMcp != null) mcpPickValue(menu.mcpServerIds.size) else null,
             computerUse = menu.computerUse,
             canAttach = pendingImages.count { it.isImage } < MAX_STEER_IMAGES ||
@@ -7184,7 +7263,6 @@ private fun ExpandedSteerComposer(
                     else -> Unit
                 }
             },
-            onUltracodeChange = {},
             onComputerUseChange = {},
             onDismiss = closePlus,
             // S-3: Issue › on a session's / an agent chat's composer = THE

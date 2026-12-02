@@ -1,0 +1,13 @@
+[package]
+name = "eengine-express"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "App Express engine 1 for the bindings (#VAPP-317): eengine-core as JSON in, JSON out (load, check, run with the host's ports, CEL, Decimal, the state root and log hash), the one surface eengine-ffi (Swift, Kotlin) and eengine-express-wasm (the web) wrap. no_std like the core."
+repository = "https://github.com/Niach/exponential"
+readme = "README.md"
+publish = false
+
+[dependencies]
+eengine-core = { path = "../eengine-core" }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }

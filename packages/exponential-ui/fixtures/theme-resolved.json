@@ -15539,6 +15539,11 @@
               "style": {
                 "gap": "$spacing.sm"
               }
+            },
+            {
+              "style": {
+                "gap": "$spacing.xs"
+              }
             }
           ],
           "previous": [
@@ -15614,6 +15619,23 @@
               },
               "style": {
                 "backgroundColor": "$color.primary"
+              }
+            },
+            {
+              "style": {
+                "width": 5,
+                "height": 5,
+                "borderRadius": "$radius.full",
+                "backgroundColor": "$color.border"
+              }
+            },
+            {
+              "when": {
+                "state": "selected"
+              },
+              "style": {
+                "width": 14,
+                "backgroundColor": "$color.foreground"
               }
             }
           ],
@@ -19581,12 +19603,49 @@
                 "color": "$color.primaryForeground",
                 "borderColor": "$color.primary"
               }
+            },
+            {
+              "style": {
+                "width": 20,
+                "height": 20,
+                "backgroundColor": "$color.background",
+                "color": "$color.mutedForeground",
+                "borderWidth": "$border.hairline",
+                "borderColor": "$color.borderStrong"
+              }
+            },
+            {
+              "when": {
+                "status": "current"
+              },
+              "style": {
+                "backgroundColor": "$color.foreground",
+                "color": "$color.background",
+                "borderColor": "$color.foreground"
+              }
+            },
+            {
+              "when": {
+                "status": "done"
+              },
+              "style": {
+                "backgroundColor": "$color.muted",
+                "color": "$color.foreground",
+                "borderColor": "$color.muted"
+              }
             }
           ],
           "check": [
             {
               "style": {
                 "color": "$color.primaryForeground"
+              }
+            },
+            {
+              "style": {
+                "width": 12,
+                "height": 12,
+                "color": "$color.foreground"
               }
             }
           ],
@@ -19604,6 +19663,21 @@
               "style": {
                 "color": "$color.primaryForeground"
               }
+            },
+            {
+              "style": {
+                "fontSize": "$type.size.xs",
+                "fontWeight": "$type.weight.medium",
+                "color": "$color.mutedForeground"
+              }
+            },
+            {
+              "when": {
+                "status": "current"
+              },
+              "style": {
+                "color": "$color.background"
+              }
             }
           ],
           "label": [
@@ -19619,11 +19693,35 @@
               "style": {
                 "color": "$color.mutedForeground"
               }
+            },
+            {
+              "style": {
+                "fontSize": "$type.size.sm",
+                "fontWeight": "$type.weight.regular",
+                "color": "$color.foreground"
+              }
+            },
+            {
+              "when": {
+                "status": "upcoming"
+              },
+              "style": {
+                "color": "$color.mutedForeground"
+              }
             }
           ],
           "description": [
             {
               "style": {
+                "color": "$color.mutedForeground"
+              }
+            }
+          ],
+          "line": [
+            {
+              "style": {
+                "fontSize": "$type.size.xs",
+                "fontWeight": "$type.weight.regular",
                 "color": "$color.mutedForeground"
               }
             }
@@ -37227,6 +37325,11 @@
               "style": {
                 "gap": "$spacing.sm"
               }
+            },
+            {
+              "style": {
+                "gap": "$spacing.xs"
+              }
             }
           ],
           "previous": [
@@ -37302,6 +37405,23 @@
               },
               "style": {
                 "backgroundColor": "$color.primary"
+              }
+            },
+            {
+              "style": {
+                "width": 5,
+                "height": 5,
+                "borderRadius": "$radius.full",
+                "backgroundColor": "$color.border"
+              }
+            },
+            {
+              "when": {
+                "state": "selected"
+              },
+              "style": {
+                "width": 14,
+                "backgroundColor": "$color.foreground"
               }
             }
           ],
@@ -41269,12 +41389,49 @@
                 "color": "$color.primaryForeground",
                 "borderColor": "$color.primary"
               }
+            },
+            {
+              "style": {
+                "width": 20,
+                "height": 20,
+                "backgroundColor": "$color.background",
+                "color": "$color.mutedForeground",
+                "borderWidth": "$border.hairline",
+                "borderColor": "$color.borderStrong"
+              }
+            },
+            {
+              "when": {
+                "status": "current"
+              },
+              "style": {
+                "backgroundColor": "$color.foreground",
+                "color": "$color.background",
+                "borderColor": "$color.foreground"
+              }
+            },
+            {
+              "when": {
+                "status": "done"
+              },
+              "style": {
+                "backgroundColor": "$color.muted",
+                "color": "$color.foreground",
+                "borderColor": "$color.muted"
+              }
             }
           ],
           "check": [
             {
               "style": {
                 "color": "$color.primaryForeground"
+              }
+            },
+            {
+              "style": {
+                "width": 12,
+                "height": 12,
+                "color": "$color.foreground"
               }
             }
           ],
@@ -41292,6 +41449,21 @@
               "style": {
                 "color": "$color.primaryForeground"
               }
+            },
+            {
+              "style": {
+                "fontSize": "$type.size.xs",
+                "fontWeight": "$type.weight.medium",
+                "color": "$color.mutedForeground"
+              }
+            },
+            {
+              "when": {
+                "status": "current"
+              },
+              "style": {
+                "color": "$color.background"
+              }
             }
           ],
           "label": [
@@ -41307,11 +41479,35 @@
               "style": {
                 "color": "$color.mutedForeground"
               }
+            },
+            {
+              "style": {
+                "fontSize": "$type.size.sm",
+                "fontWeight": "$type.weight.regular",
+                "color": "$color.foreground"
+              }
+            },
+            {
+              "when": {
+                "status": "upcoming"
+              },
+              "style": {
+                "color": "$color.mutedForeground"
+              }
             }
           ],
           "description": [
             {
               "style": {
+                "color": "$color.mutedForeground"
+              }
+            }
+          ],
+          "line": [
+            {
+              "style": {
+                "fontSize": "$type.size.xs",
+                "fontWeight": "$type.weight.regular",
                 "color": "$color.mutedForeground"
               }
             }

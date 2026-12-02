@@ -488,6 +488,8 @@ final class AgentComposerModel {
             owner: .assistant,
             teams: ComposerTeamsBinding.teams(teamRows),
             picked: teamsPicked,
+            // #EXP-2321: `Only this team` = the screen's team.
+            current: teamId,
             onChange: { [weak self] next in self?.teamsPicked = next }
         )
     }

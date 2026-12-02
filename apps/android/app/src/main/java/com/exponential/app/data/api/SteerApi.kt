@@ -44,16 +44,13 @@ data class DeviceOwner(
  * One agent's launch defaults as a machine has them configured (EXP-437).
  * [model]/[effort] are contract values where an EMPTY string is the explicit
  * "CLI default" (omit the flag) — the same convention the start options use.
- * The booleans ride only when true, so an absent one IS false; capability
- * clamping (ultracode is claude-only since EXP-849; S-3: no plan mode, a
- * legacy stored `planMode` key is ignored on decode and never sent back)
- * stays the reader's job.
+ * S-3: no plan mode (a legacy stored `planMode` key is ignored on decode
+ * and never sent back); a legacy `ultracode` key is ignored the same way.
  */
 @Serializable
 data class AgentLaunchDefaults(
     @SerialName("model") val model: String? = null,
     @SerialName("effort") val effort: String? = null,
-    @SerialName("ultracode") val ultracode: Boolean = false,
     /**
      * EXP-1005: the desktop's auto-rotate-accounts toggle (claude only). This
      * client owns no UI for it and never invents a value: the synced one is
@@ -329,6 +326,12 @@ data class SteerDevice(
      * up (the section shows `RunnerSettings.DEFAULTS`).
      */
     @kotlinx.serialization.Transient val runner: com.exponential.app.domain.RunnerSettings.Settings? = null,
+    /**
+     * #EXP-2248: the synced local models report (`devices.models`). Only the
+     * DeviceEntity → SteerDevice mapping stamps it. Null = never reported
+     * (no Models section).
+     */
+    @kotlinx.serialization.Transient val models: com.exponential.app.domain.DeviceModels.Report? = null,
 ) {
     /** A headless `exponential` daemon rather than the desktop IDE. */
     val isServer: Boolean get() = kind == KIND_SERVER

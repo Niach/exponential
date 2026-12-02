@@ -65,6 +65,10 @@ pub struct RegisterDevice<'a> {
     /// `DeviceDoctor`, as a raw value). Skipped when absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub doctor: Option<&'a serde_json::Value>,
+    /// #EXP-2248: the device's Models report (`etalk::device_models`, as a
+    /// raw value). Skipped when absent (the column stays as it was).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub models: Option<&'a serde_json::Value>,
     /// EXP-1417: the first register of a fresh LAUNCH of this build. Only a
     /// launch brings back a machine its owner removed; a heartbeat-miss
     /// recovery, a re-dial or an advertisement refresh sends `false`.
@@ -148,6 +152,10 @@ pub struct HeartbeatInput<'a> {
     /// CHANGED since the last send (like `agent_usage`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub doctor: Option<&'a serde_json::Value>,
+    /// #EXP-2248: the Models report, sent only when it CHANGED since the
+    /// last accepted beat (like `doctor`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub models: Option<&'a serde_json::Value>,
     /// NEW-5: the session ids this host process runs right now (cap
     /// [`LIVE_SESSION_IDS_CAP`]). Present = the server treats a `busy`
     /// session on this device that is NOT listed as a dead process
@@ -435,6 +443,29 @@ pub fn request_update(trpc: &TrpcClient, device_id: &str, end_sessions: bool) ->
         &RequestUpdateInput { device_id, end_sessions },
     )?;
     Ok(())
+}
+
+/// #EXP-2248 `devices.modelCommand` (device-models.json `commands`): queue
+/// `action` (`download` | `retry` | `remove` | `activate`) on `model_id` for
+/// one of the caller's OWN machines (`device_id` = its steer id). The
+/// device runs it on its next beat, re-reports and completes the row.
+/// Returns the queued command's id.
+pub fn model_command(trpc: &TrpcClient, device_id: &str, action: &str, model_id: &str) -> Result<String, ApiError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        device_id: &'a str,
+        action: &'a str,
+        model_id: &'a str,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Queued {
+        #[serde(default)]
+        command_id: String,
+    }
+    let queued: Queued = trpc.mutation("devices.modelCommand", &Input { device_id, action, model_id })?;
+    Ok(queued.command_id)
 }
 
 /// `devices.setShared` (EXP-432, FEED-33): toggle ONE team in or out of a
@@ -1155,6 +1186,7 @@ mod tests {
                 agent_accounts: Some(&accounts),
                 agent_usage: Some(&usage),
                 doctor: None,
+                models: None,
                 live_session_ids: None,
                 session_activity: None,
                 draining_for_update: false,
@@ -1303,6 +1335,7 @@ mod tests {
                 agent_accounts: Some(&accounts),
                 version: None,
                 doctor: None,
+                models: None,
                 launch: false,
                 key: None,
             },
@@ -1330,6 +1363,7 @@ mod tests {
                 agent_accounts: None,
                 version: None,
                 doctor: None,
+                models: None,
                 launch: false,
                 key: None,
             },
@@ -1367,6 +1401,7 @@ mod tests {
                 agent_accounts: None,
                 version: None,
                 doctor: None,
+                models: None,
                 launch: true,
                 key: Some(&proof),
             },
@@ -1410,6 +1445,7 @@ mod tests {
                 agent_accounts: None,
                 version: None,
                 doctor: None,
+                models: None,
                 launch: false,
                 key: None,
             },
@@ -1437,6 +1473,7 @@ mod tests {
                 agent_accounts: None,
                 version: None,
                 doctor: None,
+                models: None,
                 launch: false,
                 key: None,
             },

@@ -249,42 +249,24 @@ pub(crate) struct StripFile<'a> {
     pub is_file: bool,
 }
 
-/// The strip's key of a team chip (its removal = the team leaves the pick).
-const TEAM_KEY: &str = "team:";
-
-/// `/chatFiles`: the Assistant's picked teams (a subset only) lead the
-/// strip, then the staged files: an image's own picture (`data:`), else
-/// its glyph; every chip removable but a `fixed` team's (a plain chat's own,
-/// [`crate::teams_pick::removable_chips`]).
-pub(crate) fn strip(teams: &[&crate::teams_pick::PickTeam], removable: &[&str], files: &[StripFile]) -> Value {
+/// `/chatFiles`: the staged files: an image's own picture (`data:`), else
+/// its glyph. #EXP-2321: no team chips (the scope pill shows the pick).
+pub(crate) fn strip(files: &[StripFile]) -> Value {
     use base64::Engine as _;
-    let mut items: Vec<Value> = teams
-        .iter()
-        .map(|team| json!({"key": format!("{TEAM_KEY}{}", team.id), "label": team.name, "image": team.icon_url.clone().unwrap_or_default(), "icon": "ui-team", "fixed": !removable.contains(&team.id.as_str())}))
-        .collect();
-    items.extend(files.iter().map(|file| {
+    let items: Vec<Value> = files.iter().map(|file| {
         let picture = if !file.is_file && file.bytes.len() <= CHIP_PICTURE_MAX {
             format!("data:{};base64,{}", file.content_type, base64::engine::general_purpose::STANDARD.encode(file.bytes))
         } else {
             String::new()
         };
         json!({"key": file.key.to_string(), "label": file.filename, "image": picture, "icon": if file.is_file { "file" } else { "image" }})
-    }));
+    }).collect();
     json!({"open": !items.is_empty(), "items": items})
 }
 
-/// A chip's key: a team's, or a staged file's.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum StripKey {
-    Team(String),
-    File(u64),
-}
-
-pub(crate) fn strip_key(key: &str) -> Option<StripKey> {
-    match key.strip_prefix(TEAM_KEY) {
-        Some(team) => Some(StripKey::Team(team.to_string())),
-        None => key.parse().ok().map(StripKey::File),
-    }
+/// A staged file's chip key.
+pub(crate) fn strip_key(key: &str) -> Option<u64> {
+    key.parse().ok()
 }
 
 /// The chat document narrowed to its footer, in THE Dock band's box: no
@@ -751,19 +733,13 @@ impl SteerSessionView {
     fn composer_frame(&mut self, cx: &mut gpui::Context<Self>) -> ComposerFrame {
         let draft = self.input.read(cx).value().to_string();
         let menu = self.composer_menu(&draft, cx);
-        let teams = crate::teams_pick::pick_teams(cx);
-        let picked = self.teams_shown(&teams, cx).flatten();
-        let chips = crate::teams_pick::chip_teams(picked.as_deref(), &teams);
         let files: Vec<StripFile> = self
             .pending_images
             .items()
             .iter()
             .map(|item| StripFile { key: item.key, filename: &item.filename, content_type: &item.content_type, bytes: &item.preview.bytes, is_file: item.is_file })
             .collect();
-        let own = self.plain_team(cx);
-        let owner = own.as_deref().map_or(crate::teams_pick::PickOwner::Assistant, crate::teams_pick::PickOwner::Root);
-        let ids: Vec<&str> = chips.iter().map(|team| team.id.as_str()).collect();
-        let files = strip(&chips, &crate::teams_pick::removable_chips(owner, &ids), &files);
+        let files = strip(&files);
         let ring = !self.source.read_only() && !self.session_over() && crate::usage_bar::context_percent(self.usage().as_ref()).is_some();
         let input = uicore_model::chat::ChatInput {
             session_id: Some(self.session_id.to_string()),
@@ -798,7 +774,9 @@ impl SteerSessionView {
         let on_change: crate::teams_pick::OnTeamsPick = Rc::new(move |next, _window, cx| {
             let _ = view.update(cx, |this, cx| this.set_teams(next, cx));
         });
-        crate::teams_pick::multi_pill("steer", picked, self.sending, on_change, cx)
+        // A plain root's own team: Only this team's, and never unchecked.
+        let own = self.plain_team(cx);
+        crate::teams_pick::multi_pill("steer", picked, own.clone(), own, self.sending, on_change, cx)
     }
 
     /// `/chatMenu`: the `@`/`#`/`:` typeahead over the draft's last token,
@@ -1048,17 +1026,11 @@ impl SteerSessionView {
             ComposerEvent::Key(key) => self.composer_key(&key, window, cx),
             ComposerEvent::Attach { pasted: true } => {}
             ComposerEvent::Attach { pasted: false } | ComposerEvent::Plus(PlusAction::AddFile) => self.pick_files(window, cx),
-            ComposerEvent::Unattach(key) => match strip_key(&key) {
-                Some(StripKey::File(key)) => self.remove_pending(key, window, cx),
-                Some(StripKey::Team(id)) => {
-                    let teams = crate::teams_pick::pick_teams(cx);
-                    let picked = self.teams_shown(&teams, cx).flatten();
-                    let rest: Vec<String> = crate::teams_pick::chip_teams(picked.as_deref(), &teams).iter().filter(|team| team.id != id).map(|team| team.id.clone()).collect();
-                    let next = if rest.is_empty() { None } else { crate::teams_pick::next_teams_pick(&rest, &teams) };
-                    self.set_teams(next, cx);
+            ComposerEvent::Unattach(key) => {
+                if let Some(key) = strip_key(&key) {
+                    self.remove_pending(key, window, cx);
                 }
-                None => {}
-            },
+            }
             ComposerEvent::Plus(action) => self.composer_plus(action, window, cx),
             ComposerEvent::Reply { message_id, reply_id } => crate::composer::send_quick_reply(&message_id, &reply_id, cx),
             ComposerEvent::DismissReplies(message_id) => crate::composer::dismiss_quick_replies(&message_id, cx),
@@ -1354,30 +1326,27 @@ mod tests {
         // #EXP-1793: the MCP servers row opens THE composer MCP picker.
         assert_eq!(plus_action("mcp-servers"), Some(PlusAction::McpServers));
         assert_eq!(plus_action("mcp-servers:s1"), Some(PlusAction::McpServer("s1".into())));
-        assert_eq!(plus_action("ultracode"), None);
+        assert_eq!(plus_action("ultracode"), None, "#EXP-2306: no Ultracode row");
     }
 
-    /// The strip: the picked teams lead, then the staged files (a picture
-    /// for an image, the glyph for a file); a chip's key names what it is.
+    /// The strip: the staged files (a picture for an image, the glyph for
+    /// a file); #EXP-2321: no team chips.
     #[test]
-    fn the_strip_leads_with_the_teams_then_the_files() {
-        let team = crate::teams_pick::PickTeam { id: "t1".into(), name: "Core".into(), icon_url: None };
+    fn the_strip_holds_the_files() {
         let files = [
             StripFile { key: 1, filename: "shot.png", content_type: "image/png", bytes: &[1, 2, 3], is_file: false },
             StripFile { key: 2, filename: "log.txt", content_type: "text/plain", bytes: &[4], is_file: true },
         ];
-        let strip = strip(&[&team], &["t1"], &files);
-        assert_eq!(super::strip(&[&team], &[], &[])["items"][0]["fixed"], true);
+        let strip = strip(&files);
         assert_eq!(strip["open"], true);
         let items = strip["items"].as_array().unwrap();
-        assert_eq!(items[0], json!({"key": "team:t1", "label": "Core", "image": "", "icon": "ui-team", "fixed": false}));
-        assert_eq!(items[1]["image"], "data:image/png;base64,AQID");
-        assert_eq!(items[1]["icon"], "image");
-        assert_eq!(items[2], json!({"key": "2", "label": "log.txt", "image": "", "icon": "file"}));
-        assert_eq!(super::strip(&[], &[], &[]), json!({"open": false, "items": []}));
-        assert_eq!(strip_key("team:t1"), Some(StripKey::Team("t1".into())));
-        assert_eq!(strip_key("7"), Some(StripKey::File(7)));
-        assert_eq!(strip_key("x"), None);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["image"], "data:image/png;base64,AQID");
+        assert_eq!(items[0]["icon"], "image");
+        assert_eq!(items[1], json!({"key": "2", "label": "log.txt", "image": "", "icon": "file"}));
+        assert_eq!(super::strip(&[]), json!({"open": false, "items": []}));
+        assert_eq!(strip_key("7"), Some(7));
+        assert_eq!(strip_key("team:t1"), None);
     }
 
     /// The footer is the chat document's own `chat_footer` (its Composer,

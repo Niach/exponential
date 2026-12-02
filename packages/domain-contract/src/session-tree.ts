@@ -13,7 +13,7 @@ import listFixture from "../fixtures/chat-list.json" with { type: "json" }
 import chats from "../fixtures/chats.json" with { type: "json" }
 import mergeTrainFixture from "../fixtures/merge-train.json" with { type: "json" }
 import { sessionTitles, titleIndex } from "./session-title"
-import { pictureFor, type CardSurface, type PlanCardPicture } from "./plan-card"
+import { pictureFor, planPages, type CardSurface, type PlanCardPicture } from "./plan-card"
 import { chatTimeLabel, commandDivider } from "./chats"
 import type { LockedReason } from "./sealed-content"
 import type { ElicitationSidecar } from "./elicitation-card"
@@ -855,6 +855,9 @@ export type SessionChatRow =
       /** #NEW-146 (elicitation-card.json): a third-party MCP server's
        *  elicitation; present only on such a card. */
       elicitation?: ElicitationSidecar
+      /** #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the answer's
+       *  pictures and files; present only when it carried some. */
+      answerAttachments?: ChatAnswerAttachment[]
     }
   | {
       type: `plan`
@@ -871,6 +874,13 @@ export type SessionChatRow =
       answers: Record<string, string[]> | null
       feedback: string | null
       surfaceData: Record<string, unknown> | null
+      /** #EXP-2294/#EXP-2293: a paged card's stored pages (planPages), its
+       *  pictures resolved; absent = a legacy card (its `plan` splits). */
+      pages?: ChatPlanPage[]
+      /** The paged card's title. */
+      title?: string | null
+      /** #EXP-2324: the answer's pictures and files (present only when some). */
+      answerAttachments?: ChatAnswerAttachment[]
     }
   | { type: `subagent`; id: string; title: string; status: string }
   | {
@@ -921,6 +931,7 @@ function askRow(
       answered: message.answeredAt !== null,
       ...(card.dismissed === true ? { dismissed: true as const } : {}),
       ...elicitationField(card.elicitation),
+      ...answerAttachmentsField(card.answerAttachments),
     }
   }
   return {
@@ -935,7 +946,50 @@ function askRow(
     answers: planAnswers(card.answers),
     feedback: typeof card.feedback === `string` && card.feedback !== `` ? card.feedback : null,
     surfaceData: dataRecord(card.surfaceData),
+    ...pagedFields(card),
+    ...answerAttachmentsField(card.answerAttachments),
   }
+}
+
+/** #EXP-2324: one picture or file an answer carries. */
+export interface ChatAnswerAttachment {
+  id: string
+  name: string
+  image: boolean
+}
+
+/** #EXP-2324: the card's `answerAttachments` (well-formed entries only),
+ *  as a field present only when there are some. */
+function answerAttachmentsField(value: unknown): { answerAttachments?: ChatAnswerAttachment[] } {
+  if (!Array.isArray(value)) return {}
+  const list = value.flatMap((entry) => {
+    if (!entry || typeof entry !== `object`) return []
+    const { id, name, image } = entry as Record<string, unknown>
+    return typeof id === `string` && id !== `` ? [{ id, name: typeof name === `string` ? name : ``, image: image === true }] : []
+  })
+  return list.length > 0 ? { answerAttachments: list } : {}
+}
+
+/** #EXP-2293: one page of a paged plan in the row form. */
+export interface ChatPlanPage {
+  title: string | null
+  text: string | null
+  /** The page's pictures (their labels resolved; an unresolved one = null). */
+  pictures: { label: string; attachmentId: string | null }[]
+  /** The id of the page's question (in the row's `questions`), else null. */
+  questionId: string | null
+}
+
+function pagedFields(card: Record<string, unknown>): { pages?: ChatPlanPage[]; title?: string | null } {
+  if (!Array.isArray(card.pages) || card.pages.length === 0) return {}
+  const pictures = Array.isArray(card.pictures) ? (card.pictures as PlanCardPicture[]) : null
+  const pages = planPages({ kind: `plan`, plan: String(card.plan ?? ``), pages: card.pages } as never).map((page) => ({
+    title: page.title,
+    text: page.text,
+    pictures: page.pictures.map((label) => ({ label, attachmentId: pictureFor(pictures, label) })),
+    questionId: page.question?.id ?? null,
+  }))
+  return { pages, title: typeof card.title === `string` && card.title.trim() ? card.title.trim() : null }
 }
 
 /** #NEW-146: the card's elicitation sidecar, when it is a well-formed one. */

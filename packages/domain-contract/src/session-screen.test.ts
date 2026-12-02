@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import fixture from "../fixtures/session-screen.json" with { type: "json" }
-import { sessionScreen, sessionScreenKind, sessionScreenMenu, sessionScreenStatus, sessionScreenSubtitle, sessionScreenTone, sessionScreenWaiting, sessionScreenWall, type SessionScreenAsk, type SessionScreenWaiting } from "./session-screen"
+import { sessionDetailsRows, sessionScreen, sessionScreenKind, sessionScreenMenu, sessionScreenStatus, sessionScreenSubtitle, sessionScreenTone, sessionScreenWaiting, sessionScreenWall, type SessionScreenAsk, type SessionScreenWaiting } from "./session-screen"
 
 describe(`session-screen.json`, () => {
   for (const c of fixture.cases) {
@@ -11,6 +11,11 @@ describe(`session-screen.json`, () => {
   for (const c of fixture.menuCases) {
     test(`menu: ${c.name}`, () => {
       expect(sessionScreenMenu(c.input)).toEqual(c.expected as ReturnType<typeof sessionScreenMenu>)
+    })
+  }
+  for (const c of fixture.detailsCases) {
+    test(`details (#EXP-2295): ${c.name}`, () => {
+      expect(sessionDetailsRows(c.input)).toEqual(c.expected as ReturnType<typeof sessionDetailsRows>)
     })
   }
   for (const c of fixture.kindCases) {

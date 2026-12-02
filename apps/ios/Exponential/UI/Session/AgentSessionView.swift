@@ -133,6 +133,8 @@ struct AgentSessionView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.toaster) private var toaster
     @Environment(\.pushRoute) private var pushRoute
+    /// #EXP-2293: the chat's plan page (the decision card's open-full glyph).
+    @Environment(\.chatPlanOutlet) private var planOutlet
     /// EXP-1347: inside a chat, an issue that is one of its tabs opens
     /// that tab (the innermost outlet).
     @Environment(\.chatIssueOutlet) private var chatIssueOutlet
@@ -199,6 +201,14 @@ struct AgentSessionView: View {
     /// mirrored ACP ask) — the relay has no open ask for them, so they answer
     /// through `sessions.answer`, in the ask dock like a chat's.
     @State private var toolAsks: [SessionChatRow] = []
+    /// #EXP-2293 (decision-card.json): THE TREE's waiting plans and
+    /// questions for a root (ask-dock `chatPendingAsks`), this session's own
+    /// otherwise: THE decision cards of the band; they leave the transcript.
+    @State private var treeAsks: [SessionChatRow] = []
+    /// The asking session's name of a child's ask in a root's band.
+    @State private var askSessionNames: [String: String] = [:]
+    /// The screen's height (the decision card's body caps at a fraction).
+    @State private var faceHeight: CGFloat = 700
     /// EXP-1398: this session's cards (`AskDock.sessionCards`: the tool-posted
     /// plan / question cards above plus its `surface` cards), oldest first.
     @State private var sessionCards: [AskDock.SessionCard] = []
@@ -360,6 +370,9 @@ struct AgentSessionView: View {
                 bottomBandHeight = height
             }
         }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+            if abs(height - faceHeight) > 1 { faceHeight = height }
+        }
     }
 
     /// N-12: THE Dock on the feed's bottom edge (fixtures/dock.json): the
@@ -374,7 +387,12 @@ struct AgentSessionView: View {
             rows: rows,
             openId: $dockOpenId,
             renderSheet: { row, close in dockSheet(row, model: model, close: close) },
-            renderAction: { row in dockAction(row, model: model) }
+            renderAction: { row in dockAction(row, model: model) },
+            renderDecision: { row, fold in decisionCard(row, model: model, fold: fold) },
+            focus: waitingFocus.flatMap { focus in
+                Date().timeIntervalSince(focus.at) < WaitingFocus.freshness
+                    ? WaitingFocusRequest(id: focus.id, at: focus.at) : nil
+            }
         ) {
             // EXP-1211: the agent's quick replies, directly above the
             // composer; gone whenever the composer is.
@@ -2185,7 +2203,9 @@ struct AgentSessionView: View {
     @ViewBuilder
     private func inlineToolCards(_ ids: [String], model: AgentSessionModel) -> some View {
         let canAnswerCards = model.mayPost && !model.sessionEnded
-        ForEach(ids, id: \.self) { id in
+        // #EXP-2293: a waiting card is the band's while it waits.
+        let docked = Set(bandAsks.map(\.id))
+        ForEach(ids.filter { !docked.contains($0) }, id: \.self) { id in
             if case let .surface(_, _, title, surface)? = surfaceRows[id] {
                 SurfaceCardRow(
                     surface: surface,
@@ -2252,7 +2272,7 @@ struct AgentSessionView: View {
                     originSessionId = nil
                     continue
                 }
-                let (link, suggestions) = await Task.detached(priority: .utility) {
+                let (link, suggestions, asks, names) = await Task.detached(priority: .utility) {
                     let view = rows.view(now: Date(), focus: id == rows.root.id ? nil : id)
                     // EXP-1323: only a ROOT's own Conversation holds them.
                     let suggestions: [SessionChatRow] = id == rows.root.id
@@ -2261,11 +2281,34 @@ struct AgentSessionView: View {
                             return false
                         }
                         : []
-                    return (view.origin, suggestions)
+                    // #EXP-2293: a root's band holds THE TREE's waiting asks.
+                    let asks: [SessionChatRow] = id == rows.root.id
+                        ? view.rows.filter { row in
+                            switch row {
+                            case let .plan(card): return card.decision == nil
+                            case let .question(card): return !card.answered && card.elicitation == nil
+                            default: return false
+                            }
+                        }
+                        : []
+                    var names: [String: String] = [:]
+                    for row in asks {
+                        let sessionId: String? = switch row {
+                        case let .plan(card): card.sessionId
+                        case let .question(card): card.sessionId
+                        default: nil
+                        }
+                        if let sessionId, sessionId != rows.root.id {
+                            names[row.id] = rows.session(id: sessionId)?.title ?? SessionTitle.Copy.untitled
+                        }
+                    }
+                    return (view.origin, suggestions, asks, names)
                 }.value
                 transcriptRows = rows
                 originSessionId = link?.sessionId
                 suggestionRows = suggestions
+                if asks != treeAsks { treeAsks = asks }
+                if names != askSessionNames { askSessionNames = names }
             }
         } catch {}
     }
@@ -2409,17 +2452,12 @@ struct AgentSessionView: View {
         guard toolAnsweringId == nil else { return }
         toolAnsweringId = card.messageId
         let api = deps.sessionsApi
+        let attachmentsApi = deps.attachmentsApi
         let accountId = accountId
         Task {
             do {
-                if card.dismissed {
-                    try await api.dismissCard(accountId: accountId, messageId: card.messageId)
-                } else {
-                    try await api.answer(
-                        accountId: accountId, messageId: card.messageId, answer: card.answer, decision: card.decision,
-                        fresh: card.fresh, feedback: card.feedback, answers: card.answers, surfaceData: card.surfaceData
-                    )
-                }
+                // #EXP-2324: a decision uploads its card's strip first.
+                try await card.send(accountId: accountId, sessionsApi: api, attachmentsApi: attachmentsApi)
             } catch {
                 toaster.error(
                     card.dismissed
@@ -2510,13 +2548,75 @@ struct AgentSessionView: View {
         }
     }
 
-    /// N-12: THE Dock's rows: THE Queue and the banners (`SessionDock`). S-3 (dock.json): a waiting plan or question
-    /// is never a DockCard; it stays inline in the transcript.
+    /// N-12: THE Dock's rows: THE Queue and the banners (`SessionDock`).
+    /// #EXP-2293 (dock.json): the waiting plans and questions are back in
+    /// the band, last (oldest first), painted as THE decision card (the
+    /// front one open, the rest folded: `Needs you · Plan`, the counts line).
     private func dockRows(_ model: AgentSessionModel) -> [Dock.Row] {
         // EXP-1323 / #EXP-1732: a root's suggested tasks with an open item
         // lead (the old Conversation's order), for a viewer who may act.
         let suggestions = canSuggest(model) ? Dock.suggestionSources(suggestionRows) : []
-        return Dock.rows(suggestions + SessionDock.sources(model, session: session))
+        let asks = bandAsks
+        let sources = asks.enumerated().compactMap { index, row -> Dock.Source? in
+            switch row {
+            case let .plan(card):
+                .plan(id: card.id, text: card.plan, sessionName: nil, questions: 0, createdAt: Double(index))
+            case let .question(card):
+                .question(id: card.id, text: card.question, sessionName: nil, createdAt: Double(index))
+            default:
+                nil
+            }
+        }
+        let models = Dictionary(asks.compactMap { DecisionModel($0) }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return Dock.rows(suggestions + SessionDock.sources(model, session: session) + sources).map { row in
+            guard let decision = models[row.id], row.kind == .plan || row.kind == .question else { return row }
+            return decision.dockRow(row, sessionName: askSessionNames[row.id])
+        }
+    }
+
+    /// #EXP-2293: the band's waiting asks (no elicitation: it keeps its own
+    /// card), the tree's for a root, this session's own otherwise.
+    private var bandAsks: [SessionChatRow] {
+        guard agentTab == nil else { return [] }
+        var seen = Set<String>()
+        return (treeAsks + toolAsks).filter { row in
+            switch row {
+            case let .plan(card) where card.decision == nil: return seen.insert(card.id).inserted
+            case let .question(card) where !card.answered && card.elicitation == nil:
+                return seen.insert(card.id).inserted
+            default: return false
+            }
+        }
+    }
+
+    /// #EXP-2293: THE decision card of a band row (nil = not an ask).
+    private func decisionCard(_ row: Dock.Row, model: AgentSessionModel, fold: @escaping () -> Void) -> AnyView? {
+        guard let ask = bandAsks.first(where: { $0.id == row.id }), let decision = DecisionModel(ask) else { return nil }
+        let sessionId: String? = switch ask {
+        case let .plan(card): card.sessionId
+        case let .question(card): card.sessionId
+        default: nil
+        }
+        return AnyView(DecisionCardView(
+            model: decision,
+            sessionName: askSessionNames[row.id],
+            canAnswer: model.mayPost && !model.sessionEnded,
+            busy: toolAnsweringId == row.id,
+            markdownContext: markdownContext,
+            maxBodyHeight: max(160, faceHeight * CGFloat(DecisionCard.Layout.maxBodyFraction)),
+            onFold: fold,
+            onOpenFull: { openPlanPage(row.id, sessionId: sessionId ?? session.id) },
+            onSubmit: submitToolAnswer
+        ))
+    }
+
+    /// The open-full glyph: THE plan page (the chat's own item when inside it).
+    private func openPlanPage(_ messageId: String, sessionId: String) {
+        UIApplication.endEditing()
+        if planOutlet?.open(messageId) == true { return }
+        let deps = deps
+        let accountId = accountId
+        Task { pushRoute(await AppRoute.openingPlan(sessionId, messageId: messageId, accountId: accountId, deps: deps)) }
     }
 
     /// A DockCard's sheet: THE Queue / the queued messages their lists.
@@ -3286,6 +3386,8 @@ struct AgentSessionView: View {
             owner: .assistant,
             teams: teams,
             picked: teamsPicked,
+            // #EXP-2321: `Only this team` = the screen's (the conversation's) team.
+            current: session.teamId,
             onChange: { teamsDraft.pick($0) }
         )
     }

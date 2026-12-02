@@ -65,14 +65,25 @@ public enum DockMetrics {
 /// THE band: the pile (when any card waits), then THE composer. `rows` =
 /// `Dock.rows(sources)`, top to bottom. `renderSheet` = an expandable card's
 /// sheet content (a `DockSheetChrome`), `renderAction` = a banner's button.
+/// #EXP-2293 (decision-card.json): `renderDecision` draws THE decision card
+/// of a waiting plan or question row; the band's FRONT ask (the last ask, or
+/// the one pressed / `focus`ed) is drawn OPEN directly above the composer,
+/// the other cards pile above it; its fold glyph folds it back into the pile
+/// (THE folded DockCard), pressing a folded ask unfolds it as the front.
+/// Fold state is view state per card id; a newly arriving ask arrives open.
 public struct DockView<Composer: View>: View {
     let rows: [Dock.Row]
     @Binding var openId: String?
     let renderSheet: (Dock.Row, @escaping () -> Void) -> AnyView?
     let renderAction: (Dock.Row) -> AnyView?
+    let renderDecision: ((Dock.Row, @escaping () -> Void) -> AnyView?)?
+    let focus: WaitingFocusRequest?
     let composer: Composer
 
     @State private var expanded: Bool
+    @State private var folded: Set<String> = []
+    @State private var promoted: String?
+    @State private var knownAsks: Set<String> = []
     @Environment(\.motion) private var motion
 
     public init(
@@ -81,6 +92,8 @@ public struct DockView<Composer: View>: View {
         initialExpanded: Bool = false,
         renderSheet: @escaping (Dock.Row, @escaping () -> Void) -> AnyView?,
         renderAction: @escaping (Dock.Row) -> AnyView? = { _ in nil },
+        renderDecision: ((Dock.Row, @escaping () -> Void) -> AnyView?)? = nil,
+        focus: WaitingFocusRequest? = nil,
         @ViewBuilder composer: () -> Composer
     ) {
         self.rows = rows
@@ -88,13 +101,42 @@ public struct DockView<Composer: View>: View {
         _expanded = State(initialValue: initialExpanded)
         self.renderSheet = renderSheet
         self.renderAction = renderAction
+        self.renderDecision = renderDecision
+        self.focus = focus
         self.composer = composer()
     }
 
-    private var view: Dock.View { Dock.view(rows: rows, expanded: expanded, openId: openId) }
+    private static func isAsk(_ row: Dock.Row) -> Bool { row.kind == .plan || row.kind == .question }
+
+    /// The rows with the pressed / focused ask moved to the front (last).
+    private var ordered: [Dock.Row] {
+        guard let promoted, let index = rows.firstIndex(where: { $0.id == promoted }) else { return rows }
+        var out = rows
+        out.append(out.remove(at: index))
+        return out
+    }
+
+    private func fold(_ id: String) {
+        withAnimation(motion.slow) { _ = folded.insert(id) }
+    }
+
+    private func unfold(_ id: String) {
+        withAnimation(motion.slow) {
+            folded.remove(id)
+            promoted = id
+            expanded = false
+        }
+    }
 
     public var body: some View {
-        let view = view
+        let ordered = ordered
+        let front = ordered.last
+        let decision: AnyView? = front.flatMap { row in
+            guard Self.isAsk(row), !folded.contains(row.id), let renderDecision else { return nil }
+            return renderDecision(row, { fold(row.id) })
+        }
+        let pileRows = decision != nil ? Array(ordered.dropLast()) : ordered
+        let view = Dock.view(rows: pileRows, expanded: expanded, openId: openId)
         VStack(spacing: DockMetrics.bandGap) {
             if view.mode != .none {
                 DockPile(
@@ -104,7 +146,12 @@ public struct DockView<Composer: View>: View {
                     }),
                     single: view.mode == .single,
                     onOpen: { row in
-                        // A card opens its sheet; a banner re-piles the fan.
+                        // A folded ask unfolds as the front card; a card
+                        // opens its sheet; a banner re-piles the fan.
+                        if Self.isAsk(row), renderDecision != nil {
+                            unfold(row.id)
+                            return
+                        }
                         if row.expandable { openId = row.id }
                         withAnimation(motion.slow) { expanded = false }
                     },
@@ -116,11 +163,37 @@ public struct DockView<Composer: View>: View {
                 .frame(maxWidth: .infinity)
                 .transition(.opacity)
             }
+            if let decision, let front {
+                decision
+                    .id(front.id)
+                    .padding(.horizontal, DockMetrics.gutter)
+                    .frame(maxWidth: DesignTokens.Transcript.maxWidth)
+                    .frame(maxWidth: .infinity)
+                    .transition(.opacity)
+            }
             composer
         }
         .animation(motion.standard, value: rows.map(\.id))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Dock.TestIds.dock)
+        .onAppear { knownAsks = Set(rows.filter(Self.isAsk).map(\.id)) }
+        .onChange(of: rows.filter(Self.isAsk).map(\.id)) { _, ids in
+            // A newly arriving ask is the newest: it takes the front, open.
+            let live = Set(ids)
+            if !live.subtracting(knownAsks).isEmpty { promoted = nil }
+            knownAsks = live
+            folded = folded.intersection(live)
+            if let promoted, !live.contains(promoted) { self.promoted = nil }
+        }
+        // waiting-cards.json: a pick naming a waiting card (Needs you, a
+        // push, the inbox) makes THAT card the band's front, unfolded.
+        .onChange(of: focus) { _, focus in
+            guard let id = focus?.id, rows.contains(where: { $0.id == id && Self.isAsk($0) }) else { return }
+            unfold(id)
+        }
+        .onAppear {
+            if let id = focus?.id, rows.contains(where: { $0.id == id && Self.isAsk($0) }) { unfold(id) }
+        }
         // Release train 2026-10-23 (N-12 F2): the open card vanished (the
         // run ended, the ask was answered): forget its id, or a later row
         // with the same fixed id (`tasks`, `queued`, `banner:*`) reopens the
@@ -137,6 +210,18 @@ public struct DockView<Composer: View>: View {
                 sheet
             }
         }
+    }
+}
+
+/// #EXP-2293: a request to bring a waiting card to the band's front (its id
+/// + when it was asked, so the same card asked twice still lands).
+public struct WaitingFocusRequest: Equatable, Sendable {
+    public let id: String
+    public let at: Date
+
+    public init(id: String, at: Date) {
+        self.id = id
+        self.at = at
     }
 }
 
@@ -251,15 +336,23 @@ public struct DockCard: View {
     }
 
     public var body: some View {
+        // #EXP-2293 (decision-card.json FOLD): a waiting plan or question
+        // is THE folded decision card: the muted icon, the status dot, the
+        // muted `Needs you · Plan` caption; no tint anywhere.
+        let decision = row.kind == .plan || row.kind == .question
         let content = HStack(alignment: .top, spacing: 8) {
             AppIcon(DockMetrics.glyph(row.icon), size: 14)
-                .foregroundStyle(row.tint.color)
+                .foregroundStyle(decision ? DesignTokens.Palette.mutedForeground : row.tint.color)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if decision {
+                        DecisionStatusDot()
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 0.5 }
+                    }
                     Text(row.label)
-                        .font(.expCaption.weight(.medium))
-                        .foregroundStyle(row.tint.color)
+                        .font(decision ? .expCaption : .expCaption.weight(.medium))
+                        .foregroundStyle(decision ? DesignTokens.Palette.mutedForeground : row.tint.color)
                         .lineLimit(1)
                         .layoutPriority(1)
                     if let caption = row.caption, !caption.isEmpty {

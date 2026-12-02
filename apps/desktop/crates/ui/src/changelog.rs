@@ -46,6 +46,222 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-answer-attachments",
+    date: "2026-12-03",
+    title: "Attach pictures and files when you answer",
+    summary: "Answering a question or a plan, you can attach pictures and files the way you do in the composer: pick them, paste them or drop them on the card.",
+    body: r#"- **Where**: in a question's free text, a plan question's own answer and the plan's notes, on the pinned card and the plan page.
+- **Like the composer**: a picture leaves an [Image #N] marker where you typed, the X takes it back out, and the same limits apply.
+- **The agent gets them**: they reach it with your answer, as files it can open and pass on."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_ANSWER_ATTACHMENTS: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-team-scope-picker",
+    date: "2026-12-03",
+    title: "Pick several teams without the picker closing",
+    summary: "The composer's team pill now stays open while you check teams, has All teams and Only this team shortcuts, and is the one place the pick shows.",
+    body: r#"- **Stays open**: check and uncheck as many teams as you like; Escape, a click outside or Done on phones closes it.
+- **Shortcuts**: All teams and Only this team sit above the list; on a computer Space toggles the highlighted team and Enter closes.
+- **One pill**: the row of team chips above the composer is gone; hover the pill (or ask VoiceOver/TalkBack) for every picked team."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_SCOPE_PICKER: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-decision-card-full-question",
+    date: "2026-12-03",
+    title: "Read a long question in full",
+    summary: "A question pinned over the composer now shows all of it, wrapped and formatted, with its answers right below.",
+    body: r#"- **The whole question**: the open card wraps a long question over as many lines as it needs, with its formatting; a very long one scrolls inside the card while the answers stay in view.
+- **Folded stays one line**: the folded card still shows the question's first line; a tap anywhere on it opens it."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_FULL_QUESTION: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-apps-format-7",
+    date: "2026-12-03",
+    title: "Apps run on App Express (format 7)",
+    summary: "Every app now runs as a format 7 App Express package: actions run as one checked transaction, and app editors write format 7 versions.",
+    body: r#"- **One engine**: on the web, an app's actions run in the App Express engine; a check that fails changes nothing and its message shows as a toast.
+- **Your apps moved**: each app's published version and draft were converted to format 7; the old versions stay in its history.
+- **Templates**: the gallery's apps install as signed format 7 packages.
+- **Older apps on phones and desktop**: until those update, they keep running each app's last version from before today."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_FORMAT_7: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-local-app-install",
+    date: "2026-12-02",
+    title: "Install signed App Express apps from a file",
+    summary: "Desktop: New, App, Install from file installs a signed format 7 app on this device, after a consent sheet for its ports.",
+    body: r#"- **Install from file**: New, App, Install from file… checks the package's signature and content address, then shows what its ports may do; you allow each one.
+- **Runs on this device**: actions run as one transaction each; a failed check changes nothing and its message shows as a toast. Mail and file writes leave only after a commit.
+- **Local for now**: these apps stay on the device that installed them."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_LOCAL_APPS: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-merge-train-run-gates",
+    date: "2026-12-02",
+    title: "The merge train never lands a red batch",
+    summary: "A batch lands only once every check of its train run is green, also on a repository that names no required check, and a lock file merged into duplicate entries bounces.",
+    body: r#"- **Its own run gates it**: when the base names no required check, every check of the train's run must pass before the batch lands; a red one bounces it, a queued one waits.
+- **Exactly what was tested**: the base moves to the tested commit itself, and no CI runner online is no longer read as a pass.
+- **Lock files**: a `Cargo.lock` two PRs both changed that git merged into the same package listed twice bounces that PR on `Cargo.lock` instead of breaking the base."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_417_VOICE_GPU: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-desktop-cli-0-14-193-android",
+    date: "2026-12-02",
+    title: "Desktop and CLI 0.14.193 and Android 0.14.165: a GPU that's busy is never written off",
+    summary: "Desktop and CLI 0.14.193 and Android 0.14.165: the desktop app keeps a busy GPU, and Android gets free 500 MB teams, file drops, one team picker and plans above the composer.",
+    body: r##"- **A busy GPU is never written off**: the desktop app no longer falls back to software rendering when the GPU is only busy, and "No usable GPU" says what it found and why.
+- **Android catches up**: Exponential is free with 500 MB per team, drop files into any composer, one team picker everywhere with issue moves between teams, plans and questions above the composer, card links that open where they point, and the # menu listing every team.
+- **Ultracode is gone** from every app."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_417: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-voice-busy-gpu",
+    date: "2026-12-02",
+    title: "Voice no longer gives up on a busy GPU",
+    summary: "A GPU that was busy for a few minutes no longer turns the voice off for a month, and No usable GPU now says what was found and why.",
+    body: r#"- **Busy is not slow**: a GPU that spoke fine here before is retried while another job keeps it busy, never written off; a warm-up that still beats real time speaks.
+- **Says why**: the Speech row reads what the device found, such as `No usable GPU · Intel UHD Graphics found: the voice runs on NVIDIA GPUs only on Linux` or `… has 2.1 GB: the voice needs 4.0 GB of GPU memory`.
+- **Back on**: machines that were written off as too slow test their GPU again."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_416_ULTRACODE: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-ultracode-removed",
+    date: "2026-12-02",
+    title: "Ultracode is gone",
+    summary: "The Ultracode switch is removed from the composer, device settings and agent settings on every platform.",
+    body: r#"- **One less switch**: the + menu, launch options and device settings no longer offer Ultracode; pick an effort instead.
+- **Older apps keep working**: a session started from an older app runs at its picked effort."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_415_SHARING: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-desktop-cli-0-14-192",
+    date: "2026-12-02",
+    title: "Desktop and CLI 0.14.192: your desktop app runs your team's git jobs",
+    summary: "Desktop and CLI 0.14.192: share the desktop app with a team, and its CI runner runs eCode's git jobs like the server daemon.",
+    body: r##"- **Share your desktop app with a team**: like a server; agents can share or unshare a device and switch its CI runner. See "Share your desktop app with a team" below.
+- **The desktop runner runs eCode's git jobs**: pushes and merge-train landings on repositories hosted by Exponential run on a team's desktop app, not only on a server daemon."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_415: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-desktop-sharing",
+    date: "2026-12-02",
+    title: "Share your desktop app with a team",
+    summary: "The desktop app can now be shared with your teams like a server, and the agent can share or unshare a device and switch its CI runner for you.",
+    body: r#"- **Desktop sharing**: turn a team on under Sharing in a desktop device's settings; teammates' sessions on it run in the sandbox.
+- **CI for shared teams**: a device's CI runner also serves the teams it is shared with.
+- **Agents**: exponential_devices can share and unshare a device and switch its CI runner, with the owner's rights."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_414_ECODE: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-desktop-runner-ecode-jobs",
+    date: "2026-12-02",
+    title: "Your desktop runner now also runs hosted repositories' git jobs",
+    summary: "A Linux computer running CI in its Exponential app now also plans, composes and lands CI for repositories hosted on Exponential, so they no longer need a separate daemon.",
+    body: r#"- **Hosted repositories work again**: the app's runner reads a push's pipeline, composes the merge train and squashes or rebases the pull requests it lands.
+- **Same limits as jobs**: these git jobs run apart from the app's data, with your runner's memory cap.
+- **Out of your way**: the heavy ones wait while a game or a full-screen app runs; quick reads always answer."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_413_PLANS: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-plans-stay-open",
+    date: "2026-12-02",
+    title: "A new plan no longer closes a waiting one",
+    summary: "When an agent posts a second plan while another still waits on you, both stay open until you answer each.",
+    body: r#"- **Nothing lost**: an earlier plan, with its open questions, stays waiting above the composer and in Needs you when the agent posts another one.
+- **Answer each**: step between the waiting plans and decide them one at a time.
+- **Revisions stay one card**: an agent that rewrites its latest plan edits that card in place."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_412_DC: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-decision-card",
+    date: "2026-12-02",
+    title: "Plans and questions wait above the composer",
+    summary: "A waiting plan or question now sits open right above the chat box, one page at a time, and the plan page reads the same way.",
+    body: r#"- **Right where you type**: a plan or question waiting on you is a quiet card directly above the composer, in every chat and session. Fold it to one row when you want the room.
+- **One page at a time**: Back and Next step through the plan's pages; the last page, Review, lists your answers with a notes field, then Request changes or Approve.
+- **The plan page pages too**: an outline of the pages on the left, the page with its steps on top, and the same Review at the end.
+- **Fewer chips**: the waiting chips in the chat header are gone; Needs you shows how many pages and questions a plan has."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_411_TAP: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-phone-tap-areas",
+    date: "2026-12-02",
+    title: "Easier to tap on phones",
+    summary: "Buttons, checkboxes, switches, chips and rows in agent cards now answer a tap anywhere within 44 points, without changing how they look.",
+    body: r#"- **Bigger tap areas**: on phones, small controls in agent cards answer taps around them up to 44 points, so you hit them more easily.
+- **Same look**: nothing moves or grows on screen, and a tap that lands right on a neighbour still goes to that neighbour.
+- **Everywhere**: the same in the phone-sized web app, on iPhone and on Android. The desktop app and wide windows stay as they are."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_411_DM: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-device-models",
+    date: "2026-12-01",
+    title: "See and manage your device's local models",
+    summary: "Settings on the desktop app gain This device › Models: every model the machine holds, its size, state and download progress, also from your phone and the web.",
+    body: r#"- **This device › Models**: voice models (speech to text, voice activity, speech, wake word) and the speech runtime, each with its version, size and hardware need, plus how much disk they take.
+- **Progress and errors**: a download shows its progress; a failed one shows why and can be retried right away.
+- **From anywhere**: a desktop's settings on the web, iPhone and Android show the same list, and Retry reaches the machine."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_411: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-no-side-pane",
+    date: "2026-12-02",
+    title: "No more side pane: tabs, details and settings as pages",
+    summary: "A chat's Issues, Sessions and Results tabs now fill the screen, and an opened issue, session or plan is its own page with Back.",
+    body: r#"- **Whole pages**: Issues, Sessions and Results switch the whole content instead of opening next to the chat.
+- **Back**: an issue, a session or a plan you open is its own page; Back returns to where you were.
+- **Session details**: the … menu of a chat has Session details: its device, model, account, branch, pull request and issues.
+- **Settings pages**: Agent settings and App settings open as their own pages.
+- **Apps**: the app editor keeps the chat next to the live Preview; Data, Events and Versions fill the screen."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_411_A: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-card-links-open-chats",
+    date: "2026-12-01",
+    title: "Links in agent cards open where they point",
+    summary: "A row, link or button in an agent's card that points at a chat of another of your teams now opens that chat.",
+    body: r#"- **Cards that link**: an agent's card (like the Assistant's Needs you list) opens the chat a row, link or button points at, also when that chat is in another of your teams.
+- **Everywhere**: the same on the web, the desktop app, iPhone and Android."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_411_B: ChangelogEntry = ChangelogEntry {
     id: "2026-12-01-code-mode-built-ins",
     date: "2026-12-01",
     title: "Agents' scripts run commands and edit files",

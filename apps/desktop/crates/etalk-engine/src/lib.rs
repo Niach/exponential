@@ -65,6 +65,7 @@
 
 pub mod builtin;
 pub mod capture;
+pub mod device_models;
 pub mod echo;
 pub mod listen;
 pub mod listener;
@@ -128,6 +129,9 @@ enum Job {
     Speak { id: String, text: String, generation: u64 },
     /// S-3: a call starts: bring the current voice up if it is not yet.
     Warm,
+    /// #EXP-2248: the owner's Retry: the backoff was skipped, try now (only
+    /// when the host asked for the voice before).
+    Retry,
 }
 
 /// Lines a host logs at debug (`talk` reads the prefix).
@@ -586,6 +590,10 @@ fn serve<H: listener::Hearing>(input: impl BufRead, data_dir: PathBuf, hearing: 
             Request::Prepare { voice } => {
                 let _ = tx.send(Job::Prepare(voice));
             }
+            Request::Retry => {
+                skip_backoffs();
+                let _ = tx.send(Job::Retry);
+            }
             Request::Speak { id, .. } if listening.refuses_speech() => {
                 // Never into the open microphone: a reply that arrives
                 // mid-Listen is dropped, as barge-in would have stopped it.
@@ -775,6 +783,21 @@ fn silence(shared: &Shared) {
     }
 }
 
+/// #EXP-2248: what the owner's Retries skipped of the backoffs, in ms.
+static SKIPPED_MS: AtomicU64 = AtomicU64::new(0);
+
+/// #EXP-2248: the clock every download and load backoff runs on: now plus
+/// what the owner's Retries skipped, so a Retry ends every backoff running
+/// (each is at most an hour) and the next ones run as before.
+pub(crate) fn backoff_now() -> Instant {
+    Instant::now() + Duration::from_millis(SKIPPED_MS.load(Ordering::SeqCst))
+}
+
+/// #EXP-2248: end every backoff running now ([`Request::Retry`]).
+pub(crate) fn skip_backoffs() {
+    SKIPPED_MS.fetch_add(3_601_000, Ordering::SeqCst);
+}
+
 /// The wait after the `failures`-th failed download or load: 1 min,
 /// doubling, at most 1 h. A changed or broken upstream asset is fetched
 /// again on that schedule, never on every reply.
@@ -828,8 +851,8 @@ enum State {
     /// Not tried yet, or backing off until `retry_at`.
     Idle { failures: u32, retry_at: Option<Instant> },
     /// No usable GPU on this machine: nothing is ever spoken (until the
-    /// worker restarts).
-    NoGpu,
+    /// worker restarts). #EXP-2308: what was found and why it can't speak.
+    NoGpu(String),
     Ready(Loaded),
 }
 
@@ -838,8 +861,12 @@ enum State {
 /// then the empty `Voices`.
 fn not_up(state: &State, now: Instant) -> Vec<Event> {
     let mut events = Vec::new();
-    if let State::Idle { retry_at: Some(at), .. } = state {
-        events.push(Event::VoiceRetry { in_ms: at.saturating_duration_since(now).as_millis() as u64 });
+    match state {
+        State::Idle { retry_at: Some(at), .. } => {
+            events.push(Event::VoiceRetry { in_ms: at.saturating_duration_since(now).as_millis() as u64 });
+        }
+        State::NoGpu(reason) => events.push(Event::NoGpu { reason: reason.clone() }),
+        _ => {}
     }
     events.push(Event::Voices { voices: Vec::new() });
     events
@@ -856,7 +883,7 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
         // every reply: the wait ends in a Prepare of the current choice.
         let first = match state {
             State::Idle { retry_at: Some(at), .. } if wanted => {
-                match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                match rx.recv_timeout(at.saturating_duration_since(backoff_now())) {
                     Ok(job) => job,
                     Err(RecvTimeoutError::Timeout) => Job::Prepare(choice.clone()),
                     Err(RecvTimeoutError::Disconnected) => break,
@@ -867,14 +894,18 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
                 Err(_) => break,
             },
         };
+        // #EXP-2248: a Retry never brings up a voice nobody asked for.
+        if matches!(first, Job::Retry) && !wanted {
+            continue;
+        }
         wanted = true;
         let job = coalesce(first, rx.try_iter(), &mut choice);
         if let State::Idle { failures, retry_at } = state {
-            if retry_at.is_some_and(|at| Instant::now() < at) {
+            if retry_at.is_some_and(|at| backoff_now() < at) {
                 // Backing off: the voice is not tried again yet (settled:
                 // a call need not wait for it).
                 shared.voice_settled.store(true, Ordering::SeqCst);
-                for event in not_up(&state, Instant::now()) {
+                for event in not_up(&state, backoff_now()) {
                     emit(&event);
                 }
                 if let Job::Speak { id, .. } = job {
@@ -884,33 +915,36 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
             }
             shared.voice_settled.store(false, Ordering::SeqCst);
             state = match bring_up(data_dir) {
-                Ok(Some(loaded)) => {
+                Ok(loaded) => {
                     emit(&Event::ModelReady);
                     // Also when a Speak swallowed the Prepare behind it.
                     emit(&Event::Voices { voices: builtin::languages() });
                     State::Ready(loaded)
                 }
-                Ok(None) => State::NoGpu,
+                Err(NotUp::NoGpu(reason)) => {
+                    eprintln!("no usable GPU: {reason}");
+                    State::NoGpu(reason)
+                }
                 // Never a download toast: the voice is only not up yet.
                 Err(NotUp::Slow(why)) => {
                     let failures = failures + 1;
                     let wait = retry_after(failures);
                     eprintln!("voice not up (attempt {failures}, next in {}s): {why}", wait.as_secs());
-                    State::Idle { failures, retry_at: Some(Instant::now() + wait) }
+                    State::Idle { failures, retry_at: Some(backoff_now() + wait) }
                 }
                 Err(NotUp::Failed(err)) => {
                     let failures = failures + 1;
                     let wait = retry_after(failures);
                     eprintln!("voice unavailable (attempt {failures}, next in {}s): {err}", wait.as_secs());
                     emit(&Event::DownloadFailed { error: err.clone() });
-                    State::Idle { failures, retry_at: Some(Instant::now() + wait) }
+                    State::Idle { failures, retry_at: Some(backoff_now() + wait) }
                 }
             };
         }
         let State::Ready(loaded) = &mut state else {
             // Unavailable (no GPU, or backing off): settled all the same.
             shared.voice_settled.store(true, Ordering::SeqCst);
-            for event in not_up(&state, Instant::now()) {
+            for event in not_up(&state, backoff_now()) {
                 emit(&event);
             }
             if let Job::Speak { id, .. } = job {
@@ -927,7 +961,7 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
         shared.voice_settled.store(true, Ordering::SeqCst);
         match job {
             Job::Prepare(_) => emit(&Event::Voices { voices: builtin::languages() }),
-            Job::Warm => {}
+            Job::Warm | Job::Retry => {}
             Job::Speak { id, text, generation } => speak(loaded, shared, &id, &text, generation),
         }
     }
@@ -951,15 +985,17 @@ fn coalesce(first: Job, rest: impl Iterator<Item = Job>, choice: &mut VoiceChoic
                 }
             }
             // Any job brings the voice up.
-            Job::Warm => {}
+            Job::Warm | Job::Retry => {}
             speak => job = speak,
         }
     }
     job
 }
 
-/// Why [`bring_up`] did not finish; both are retried later.
+/// Why [`bring_up`] did not finish; all but `NoGpu` are retried later.
 enum NotUp {
+    /// #EXP-2308: no usable GPU, and why (the doctor's detail).
+    NoGpu(String),
     /// A download, verify or load failed (`DownloadFailed`).
     Failed(String),
     /// The warm-up ran over [`MAX_WARMUP_RTF`] (fewer than
@@ -973,12 +1009,14 @@ impl From<String> for NotUp {
     }
 }
 
-/// Probe, download, verify, load and warm up. `Ok(None)` = no usable GPU
-/// (permanent for this worker); `Err` = worth retrying later.
-fn bring_up(data_dir: &Path) -> Result<Option<Loaded>, NotUp> {
-    if !etalk_crispasr::platform::supported() || !etalk_crispasr::platform::gpu_driver_present() {
-        eprintln!("no usable GPU: no GPU driver for the voice on this machine");
-        return Ok(None);
+/// Probe, download, verify, load and warm up. `NotUp::NoGpu` = no usable
+/// GPU (permanent for this worker); any other `Err` = worth retrying later.
+fn bring_up(data_dir: &Path) -> Result<Loaded, NotUp> {
+    if !etalk_crispasr::platform::supported() {
+        return Err(NotUp::NoGpu(etalk_crispasr::platform::unsupported_reason()));
+    }
+    if !etalk_crispasr::platform::gpu_driver_present() {
+        return Err(NotUp::NoGpu(etalk_crispasr::platform::no_driver_reason()));
     }
     let models_dir = data_dir.join("talk").join(models::MODELS_DIR);
     // NEW-78: no runtime bytes to fetch when the transcriber loaded it.
@@ -1001,16 +1039,22 @@ fn bring_up(data_dir: &Path) -> Result<Option<Loaded>, NotUp> {
     let runtime = runtime::get(data_dir, Build::Gpu, |received, _| report(received))?;
     let gpus = runtime.gpus();
     let Some(gpu) = gpus.iter().filter(|gpu| gpu.total_bytes >= MIN_GPU_BYTES).max_by_key(|gpu| gpu.free_bytes) else {
+        if let Some(biggest) = gpus.iter().max_by_key(|gpu| gpu.total_bytes) {
+            device_models::remember_gpu(data_dir, &biggest.description, biggest.total_bytes);
+        }
         let seen: Vec<String> = gpus.iter().map(|gpu| format!("{} ({} MB)", gpu.description, gpu.total_bytes / 1_000_000)).collect();
-        eprintln!("no usable GPU: ggml found {}", if seen.is_empty() { "none".to_string() } else { seen.join(", ") });
-        return Ok(None);
+        eprintln!("ggml found {}", if seen.is_empty() { "none".to_string() } else { seen.join(", ") });
+        return Err(NotUp::NoGpu(too_small_reason(&gpus, etalk_crispasr::platform::GPU_BACKEND)));
     };
     eprintln!("voice GPU: {} ({} MB, {} MB free)", gpu.description, gpu.total_bytes / 1_000_000, gpu.free_bytes / 1_000_000);
+    // #EXP-2248: the Models section's hardware line.
+    device_models::remember_gpu(data_dir, &gpu.description, gpu.total_bytes);
     let fingerprint = gpu_fingerprint(gpu, etalk_crispasr::platform::driver_version().as_deref());
     let cache = no_gpu_cache_path(data_dir);
-    if no_gpu_cached(&cache, &fingerprint, SystemTime::now()) {
-        eprintln!("no usable GPU: this GPU and driver were too slow before (cached; a driver change or 30 days re-test)");
-        return Ok(None);
+    let fast_here = gpu_was_fast(&gpu_ok_path(data_dir), &fingerprint);
+    if let Some(rtf) = no_gpu_cached(&cache, &fingerprint, SystemTime::now()).filter(|_| !fast_here) {
+        eprintln!("this GPU and driver were too slow before (cached; a driver change or 30 days re-test)");
+        return Err(NotUp::NoGpu(too_slow_reason(&gpu.description, rtf)));
     }
     // #NEW-80: under the runtime's download lock (the transcriber fetches
     // into the same dir).
@@ -1050,21 +1094,91 @@ fn bring_up(data_dir: &Path) -> Result<Option<Loaded>, NotUp> {
         }
     }
     eprintln!("voice warm-up: real-time factor {best:.2}");
-    if best > MAX_WARMUP_RTF {
-        if retry_slow_warmup() {
+    let slow_in_a_row = if best > MAX_WARMUP_RTF { SLOW_WARMUPS.fetch_add(1, Ordering::SeqCst) + 1 } else { 0 };
+    match warmup_verdict(best, slow_in_a_row, fast_here) {
+        Warmup::Ready => {}
+        Warmup::Retry => {
             return Err(NotUp::Slow(format!("the warm-up ran at {best:.2} of real time (over {MAX_WARMUP_RTF}; a busy machine?)")));
         }
-        eprintln!("no usable GPU: the voice runs slower than {MAX_WARMUP_RTF} of real time, {SLOW_WARMUPS_TO_CACHE} times in a row");
-        remember_no_gpu(&cache, &fingerprint, SystemTime::now());
-        return Ok(None);
+        Warmup::TooSlow => {
+            eprintln!("the voice runs slower than real time, {SLOW_WARMUPS_TO_CACHE} times in a row");
+            remember_no_gpu(&cache, &fingerprint, SystemTime::now(), best);
+            return Err(NotUp::NoGpu(too_slow_reason(&gpu.description, best)));
+        }
+    }
+    if best <= MAX_WARMUP_RTF {
+        remember_gpu_fast(&gpu_ok_path(data_dir), &fingerprint);
+    } else {
+        eprintln!("voice up although slow: {best:.2} of real time, still faster than real time");
     }
     SLOW_WARMUPS.store(0, Ordering::SeqCst);
-    Ok(Some(loaded))
+    Ok(loaded)
 }
 
-/// Count a slow warm-up: `true` = retry, not yet a verdict.
-fn retry_slow_warmup() -> bool {
-    SLOW_WARMUPS.fetch_add(1, Ordering::SeqCst) + 1 < SLOW_WARMUPS_TO_CACHE
+/// #EXP-2308: what a warm-up decides.
+#[derive(Debug, PartialEq, Eq)]
+enum Warmup {
+    /// The voice is up.
+    Ready,
+    /// Not up yet: tried again on [`retry_after`]'s schedule.
+    Retry,
+    /// Slower than real time [`SLOW_WARMUPS_TO_CACHE`] times in a row on a
+    /// GPU that never passed here: cached for [`NO_GPU_TTL`].
+    TooSlow,
+}
+
+/// #EXP-2308 (pure): `best` = this warm-up's real-time factor,
+/// `slow_in_a_row` = the warm-ups over [`MAX_WARMUP_RTF`] in a row counting
+/// this one, `fast_here` = this GPU and driver passed on this machine
+/// before. A busy GPU (another job on it) ran a 4090 and an M4 Pro over the
+/// bar three times in four minutes, and that verdict stood for 30 days: so
+/// the third slow warm-up that still beats real time speaks (playback keeps
+/// up), and a GPU that ever passed here is never cached as too slow.
+fn warmup_verdict(best: f64, slow_in_a_row: u32, fast_here: bool) -> Warmup {
+    if best <= MAX_WARMUP_RTF {
+        Warmup::Ready
+    } else if slow_in_a_row < SLOW_WARMUPS_TO_CACHE {
+        Warmup::Retry
+    } else if best < MAX_CACHED_RTF {
+        Warmup::Ready
+    } else if fast_here {
+        Warmup::Retry
+    } else {
+        Warmup::TooSlow
+    }
+}
+
+/// #EXP-2308: only a GPU slower than real time is ever cached as too slow.
+const MAX_CACHED_RTF: f64 = 1.0;
+
+/// #EXP-2308: the doctor's reason when no GPU has room for the model.
+fn too_small_reason(gpus: &[etalk_crispasr::Gpu], backend: &str) -> String {
+    let backend = match backend {
+        "cuda" => "CUDA",
+        "metal" => "Metal",
+        "vulkan" => "Vulkan",
+        other => other,
+    };
+    match gpus.iter().max_by_key(|gpu| gpu.total_bytes) {
+        None => format!("{backend} found no GPU"),
+        Some(gpu) => format!(
+            "{} has {}: the voice needs {} of GPU memory",
+            gpu.description,
+            gigabytes(gpu.total_bytes),
+            gigabytes(MIN_GPU_BYTES)
+        ),
+    }
+}
+
+/// #EXP-2308: the doctor's reason for a GPU slower than real time.
+fn too_slow_reason(description: &str, rtf: f64) -> String {
+    format!("{description} speaks slower than real time ({rtf:.2}×)")
+}
+
+/// Decimal GB, one decimal below 10 (the doctor's disk row style).
+fn gigabytes(bytes: u64) -> String {
+    let gb = bytes as f64 / 1e9;
+    if gb < 10.0 { format!("{:.1} GB", (gb * 10.0).floor() / 10.0) } else { format!("{} GB", gb.floor() as u64) }
 }
 
 /// How long a "too slow" verdict stands before the GPU is tried again.
@@ -1073,7 +1187,7 @@ const NO_GPU_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 /// The GPU and driver a "too slow" verdict is about.
 fn gpu_fingerprint(gpu: &etalk_crispasr::Gpu, driver: Option<&str>) -> String {
     format!(
-        "{} | {} | {} MB | {} | max rtf {MAX_WARMUP_RTF}",
+        "{} | {} | {} MB | {} | slower than real time",
         etalk_crispasr::platform::RUNTIME_DIR,
         gpu.description,
         gpu.total_bytes / 1_000_000,
@@ -1085,21 +1199,40 @@ fn no_gpu_cache_path(data_dir: &Path) -> PathBuf {
     data_dir.join("talk").join("no-gpu.txt")
 }
 
-/// The cache: the fingerprint on line one, the unix time on line two.
-fn no_gpu_cached(path: &Path, fingerprint: &str, now: SystemTime) -> bool {
-    let Ok(text) = std::fs::read_to_string(path) else { return false };
-    let mut lines = text.lines();
-    let (Some(cached), Some(at)) = (lines.next(), lines.next().and_then(|at| at.trim().parse::<u64>().ok())) else {
-        return false;
-    };
-    let age = now.duration_since(UNIX_EPOCH).map(|now| now.as_secs().saturating_sub(at)).unwrap_or(u64::MAX);
-    cached == fingerprint && age < NO_GPU_TTL.as_secs()
+/// #EXP-2308: the GPU and driver that passed a warm-up here.
+fn gpu_ok_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("talk").join("gpu-ok.txt")
 }
 
-fn remember_no_gpu(path: &Path, fingerprint: &str, now: SystemTime) {
+/// The cache: the fingerprint on line one, the unix time on line two, the
+/// measured real-time factor on line three. Some(rtf) = a standing verdict.
+fn no_gpu_cached(path: &Path, fingerprint: &str, now: SystemTime) -> Option<f64> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut lines = text.lines();
+    let cached = lines.next()?;
+    let at = lines.next()?.trim().parse::<u64>().ok()?;
+    let rtf = lines.next()?.trim().parse::<f64>().ok()?;
+    let age = now.duration_since(UNIX_EPOCH).map(|now| now.as_secs().saturating_sub(at)).unwrap_or(u64::MAX);
+    (cached == fingerprint && age < NO_GPU_TTL.as_secs()).then_some(rtf)
+}
+
+fn remember_no_gpu(path: &Path, fingerprint: &str, now: SystemTime, rtf: f64) {
     let at = now.duration_since(UNIX_EPOCH).map(|now| now.as_secs()).unwrap_or(0);
-    if let Err(err) = std::fs::write(path, format!("{fingerprint}\n{at}\n")) {
+    if let Err(err) = std::fs::write(path, format!("{fingerprint}\n{at}\n{rtf:.2}\n")) {
         eprintln!("could not remember the slow GPU: {err}");
+    }
+}
+
+fn gpu_was_fast(path: &Path, fingerprint: &str) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|text| text.lines().next() == Some(fingerprint))
+}
+
+fn remember_gpu_fast(path: &Path, fingerprint: &str) {
+    if gpu_was_fast(path, fingerprint) {
+        return;
+    }
+    if let Err(err) = std::fs::write(path, format!("{fingerprint}\n")) {
+        eprintln!("could not remember the fast GPU: {err}");
     }
 }
 
@@ -1556,6 +1689,7 @@ mod tests {
                 }
                 Job::Speak { .. } => "speak",
                 Job::Warm => "warm",
+                Job::Retry => "retry",
             };
             (kind, choice.language)
         };
@@ -1585,27 +1719,73 @@ mod tests {
         let gpu = etalk_crispasr::Gpu { description: "GT 1030".into(), integrated: false, total_bytes: 4_294_967_296, free_bytes: 0 };
         let print = gpu_fingerprint(&gpu, Some("cuda 12080"));
         let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-        assert!(!no_gpu_cached(&path, &print, now));
-        remember_no_gpu(&path, &print, now);
-        assert!(no_gpu_cached(&path, &print, now + Duration::from_secs(3600)));
-        assert!(!no_gpu_cached(&path, &gpu_fingerprint(&gpu, Some("cuda 12090")), now), "a new driver re-tests");
+        assert_eq!(no_gpu_cached(&path, &print, now), None);
+        remember_no_gpu(&path, &print, now, 1.37);
+        assert_eq!(no_gpu_cached(&path, &print, now + Duration::from_secs(3600)), Some(1.37));
+        assert_eq!(no_gpu_cached(&path, &gpu_fingerprint(&gpu, Some("cuda 12090")), now), None, "a new driver re-tests");
         let other = etalk_crispasr::Gpu { description: "RTX 4090".into(), ..gpu.clone() };
-        assert!(!no_gpu_cached(&path, &gpu_fingerprint(&other, Some("cuda 12080")), now), "another GPU re-tests");
-        assert!(!no_gpu_cached(&path, &print, now + NO_GPU_TTL), "after 30 days it re-tests");
+        assert_eq!(no_gpu_cached(&path, &gpu_fingerprint(&other, Some("cuda 12080")), now), None, "another GPU re-tests");
+        assert_eq!(no_gpu_cached(&path, &print, now + NO_GPU_TTL), None, "after 30 days it re-tests");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// eTalk device pass: a busy machine's slow warm-up is retried; only
-    /// the third in a row is the cached verdict.
+    /// #EXP-2308: the verdict mint's 4090 and the MacBook's M4 Pro cached
+    /// before (two lines, `max rtf 0.6`) never stands again.
     #[test]
-    fn only_three_slow_warmups_in_a_row_are_a_verdict() {
-        SLOW_WARMUPS.store(0, Ordering::SeqCst);
-        assert!(retry_slow_warmup());
-        assert!(retry_slow_warmup());
-        assert!(!retry_slow_warmup(), "the third is the verdict");
-        SLOW_WARMUPS.store(0, Ordering::SeqCst);
-        assert!(retry_slow_warmup(), "a fast warm-up starts the count again");
-        SLOW_WARMUPS.store(0, Ordering::SeqCst);
+    fn an_old_verdict_never_stands() {
+        let dir = std::env::temp_dir().join(format!("voice-old-verdict-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("no-gpu.txt");
+        std::fs::write(&path, "crispasr-0.8.45 | NVIDIA GeForce RTX 4090 | 25243 MB | cuda 13020 | max rtf 0.6\n1795883760\n").unwrap();
+        let gpu = etalk_crispasr::Gpu { description: "NVIDIA GeForce RTX 4090".into(), integrated: false, total_bytes: 25_243_000_000, free_bytes: 0 };
+        let now = UNIX_EPOCH + Duration::from_secs(1_795_883_760 + 3600);
+        assert_eq!(no_gpu_cached(&path, &gpu_fingerprint(&gpu, Some("cuda 13020")), now), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #EXP-2308: a GPU that passed here once is remembered per GPU and driver.
+    #[test]
+    fn a_fast_gpu_is_remembered() {
+        let dir = std::env::temp_dir().join(format!("voice-gpu-ok-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("gpu-ok.txt");
+        assert!(!gpu_was_fast(&path, "a"));
+        remember_gpu_fast(&path, "a");
+        assert!(gpu_was_fast(&path, "a"));
+        assert!(!gpu_was_fast(&path, "b"), "a new driver or GPU must pass again");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// eTalk device pass + #EXP-2308: a busy machine's slow warm-up is
+    /// retried; the third in a row speaks when it still beats real time,
+    /// is retried forever on a GPU that passed here, else is the verdict.
+    #[test]
+    fn warmup_verdicts() {
+        assert_eq!(warmup_verdict(0.18, 0, false), Warmup::Ready);
+        assert_eq!(warmup_verdict(1.25, 1, true), Warmup::Retry);
+        assert_eq!(warmup_verdict(1.27, 2, false), Warmup::Retry);
+        // The MacBook's M4 Pro on 2026-11-16: 0.63, 0.78, 0.61.
+        assert_eq!(warmup_verdict(0.61, 3, false), Warmup::Ready, "faster than real time speaks");
+        // mint's 4090 under another GPU job on 2026-11-28: 1.25, 1.27, 1.37.
+        assert_eq!(warmup_verdict(1.37, 3, true), Warmup::Retry, "a GPU that passed here is busy, never too slow");
+        assert_eq!(warmup_verdict(2.1, 3, false), Warmup::TooSlow);
+        assert_eq!(warmup_verdict(2.1, 7, true), Warmup::Retry);
+    }
+
+    /// #EXP-2308: the doctor names what was found and why it can't speak.
+    #[test]
+    fn no_gpu_reasons_name_the_gpu() {
+        let gpu = |description: &str, total_bytes| etalk_crispasr::Gpu { description: description.into(), integrated: false, total_bytes, free_bytes: 0 };
+        assert_eq!(too_small_reason(&[], "cuda"), "CUDA found no GPU");
+        assert_eq!(too_small_reason(&[], "vulkan"), "Vulkan found no GPU");
+        assert_eq!(
+            too_small_reason(&[gpu("NVIDIA GeForce GTX 1050", 2_147_483_648), gpu("Intel UHD", 1_000_000_000)], "cuda"),
+            "NVIDIA GeForce GTX 1050 has 2.1 GB: the voice needs 4.0 GB of GPU memory"
+        );
+        assert_eq!(too_slow_reason("NVIDIA GeForce GT 1030", 2.137), "NVIDIA GeForce GT 1030 speaks slower than real time (2.14×)");
+        assert_eq!(gigabytes(25_243_000_000), "25 GB");
     }
 
     #[test]
@@ -1770,13 +1950,14 @@ mod tests {
 
     /// EXP-1930 (voice-engine-speak-2): a voice that will be tried again
     /// (a slow warm-up, a failed load) says so before its empty `Voices`; no
-    /// GPU says only the empty `Voices`.
+    /// GPU says why (#EXP-2308), then the empty `Voices`.
     #[test]
     fn a_voice_not_up_yet_is_told_apart_from_no_gpu() {
         let now = Instant::now();
         let slow = State::Idle { failures: 1, retry_at: Some(now + Duration::from_secs(60)) };
         assert_eq!(not_up(&slow, now), vec![Event::VoiceRetry { in_ms: 60_000 }, Event::Voices { voices: Vec::new() }]);
-        assert_eq!(not_up(&State::NoGpu, now), vec![Event::Voices { voices: Vec::new() }]);
+        let no_gpu = State::NoGpu("CUDA found no GPU".into());
+        assert_eq!(not_up(&no_gpu, now), vec![Event::NoGpu { reason: "CUDA found no GPU".into() }, Event::Voices { voices: Vec::new() }]);
     }
 
     /// NEW-55: the first clause of a reply is synthesized on its own.

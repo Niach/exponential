@@ -16,7 +16,7 @@ vi.mock(`@/db/connection`, () => ({
 vi.mock(`@/lib/integrations/fcm`, () => ({ sendToUsers: vi.fn(async () => {}) }))
 
 import { sendToUsers } from "@/lib/integrations/fcm"
-import { dismissReadNotifications } from "./notification-dismiss"
+import { dismissReadNotifications, readCardNotificationsInTx } from "./notification-dismiss"
 
 const row = (id: string, extra: Partial<{ issueId: string; sessionId: string; type: string }> = {}) => ({
   id,
@@ -57,5 +57,52 @@ describe(`dismissReadNotifications`, () => {
   it(`one team's mark all read: all of that team`, async () => {
     await dismissReadNotifications({ userId: `u1`, rows: [row(`n1`)], all: true, teamId: `t1` })
     expect(vi.mocked(sendToUsers).mock.calls[0]![1].data).toEqual({ type: `dismiss`, all: `1`, teamId: `t1` })
+  })
+})
+
+// #EXP-2292 (notification-actions.json CLEARS): a card that stops waiting
+// reads its rows; their push leaves the phones once the write committed.
+describe(`readCardNotificationsInTx`, () => {
+  const tx = (returned: unknown[]) => {
+    const calls: unknown[] = []
+    const chain = {
+      set: (v: unknown) => (calls.push(v), chain),
+      where: () => chain,
+      returning: async () => returned,
+    }
+    return { tx: { update: () => chain } as never, calls }
+  }
+
+  it(`no rows of the card: nothing scheduled`, async () => {
+    vi.useFakeTimers()
+    const { tx: t } = tx([])
+    await readCardNotificationsInTx(t, [`m1`], new Date())
+    await vi.runAllTimersAsync()
+    expect(sendToUsers).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+
+  it(`committed: one dismiss per reader naming its rows`, async () => {
+    vi.useFakeTimers()
+    const { tx: t } = tx([{ ...row(`n1`, { sessionId: `s1` }), userId: `u1` }])
+    selectResults.push([{ id: `n1` }], [{ id: `s1`, rootId: `r1` }])
+    await readCardNotificationsInTx(t, [`m1`], new Date())
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(sendToUsers).toHaveBeenCalledWith([{ userId: `u1` }], {
+      title: ``,
+      data: { type: `dismiss`, ids: `n1` },
+      silent: true,
+    })
+    vi.useRealTimers()
+  })
+
+  it(`rolled back (still unread on both looks): nothing pulled`, async () => {
+    vi.useFakeTimers()
+    const { tx: t } = tx([{ ...row(`n1`), userId: `u1` }])
+    selectResults.push([], [])
+    await readCardNotificationsInTx(t, [`m1`], new Date())
+    await vi.runAllTimersAsync()
+    expect(sendToUsers).not.toHaveBeenCalled()
+    vi.useRealTimers()
   })
 })

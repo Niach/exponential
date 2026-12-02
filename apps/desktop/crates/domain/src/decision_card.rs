@@ -1,0 +1,535 @@
+//! #EXP-2293 THE DECISION CARD ×4 (`packages/domain-contract/src/decision-card.ts`'s
+//! twin, iOS ExpCore `DecisionCard.swift`, Android `domain/DecisionCard.kt`):
+//! a waiting plan or question pinned over the composer, paged (one step per
+//! plan page, then Review), folding to the one-row DockCard. Its steps,
+//! counter, footer, Review rows, counts line and title. Byte-locked by
+//! `fixtures/decision-card.json` (its `$comment` is the spec); pure.
+
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+use serde::{Deserialize, Serialize};
+
+
+const DECISION_CARD_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/decision-card.json");
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct DecisionCounts {
+    pub pages: [String; 2],
+    pub questions: [String; 2],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionCopy {
+    pub needs_you: String,
+    pub plan: String,
+    pub question: String,
+    pub separator: String,
+    pub counter: String,
+    pub page_n: String,
+    pub review: String,
+    pub not_answered: String,
+    pub notes: String,
+    pub notes_placeholder: String,
+    pub back: String,
+    pub next: String,
+    pub approve: String,
+    pub approve_fresh: String,
+    pub request_changes: String,
+    pub answer: String,
+    pub dismiss: String,
+    pub fold: String,
+    pub open_full: String,
+    pub counts: DecisionCounts,
+    /// #EXP-2324 ATTACH: the answer fields' attach button.
+    pub attach: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionIcons {
+    pub fold: String,
+    pub open_full: String,
+    pub answered: String,
+    pub unanswered: String,
+    pub approve_menu: String,
+    /// #EXP-2324 ATTACH (`ui-attach`).
+    pub attach: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionLayout {
+    pub radius: f32,
+    pub padding: f32,
+    pub gap: f32,
+    pub status_dot: f32,
+    pub header_gap: f32,
+    pub option_row_radius: f32,
+    /// (vertical, horizontal).
+    pub option_row_padding: [f32; 2],
+    pub option_gap: f32,
+    pub radio: f32,
+    pub radio_dot: f32,
+    pub page_dot: f32,
+    pub page_dot_current: f32,
+    pub page_dot_gap: f32,
+    pub max_body_fraction: f32,
+    /// #EXP-2326: the open headline's scroll cap (px).
+    pub max_title_height: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionTestIds {
+    pub card: String,
+    pub step: String,
+    pub counter: String,
+    pub dots: String,
+    pub fold: String,
+    pub open_full: String,
+    pub back: String,
+    pub next: String,
+    pub approve: String,
+    pub request_changes: String,
+    pub answer: String,
+    pub dismiss: String,
+    pub notes: String,
+    pub review_row: String,
+    pub option: String,
+    /// #EXP-2324 ATTACH: the attach button, the card's strip.
+    pub attach: String,
+    pub attachments: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionCardSpec {
+    pub copy: DecisionCopy,
+    pub icons: DecisionIcons,
+    pub layout: DecisionLayout,
+    pub test_ids: DecisionTestIds,
+}
+
+pub static DECISION_CARD: LazyLock<DecisionCardSpec> =
+    LazyLock::new(|| serde_json::from_str(DECISION_CARD_JSON).expect("decision-card.json parses"));
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DecisionKind {
+    Plan,
+    Question,
+}
+
+/// A page's question (the fields the card reads; the host looks the full
+/// question up by `id`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct DecisionPageQuestion {
+    pub id: String,
+    pub prompt: String,
+}
+
+/// One page of a card (planPages, #EXP-2294).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct DecisionPage {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    /// Picture labels.
+    #[serde(default)]
+    pub pictures: Vec<String>,
+    #[serde(default)]
+    pub question: Option<DecisionPageQuestion>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DecisionStepKind {
+    Page,
+    Review,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionStep {
+    pub kind: DecisionStepKind,
+    pub index: usize,
+    pub label: String,
+    pub question_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DecisionSecondary {
+    RequestChanges,
+    Dismiss,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DecisionPrimary {
+    Next,
+    Approve,
+    Answer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DecisionFooter {
+    pub back: bool,
+    pub secondary: Option<DecisionSecondary>,
+    pub primary: DecisionPrimary,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionReviewRow {
+    pub question_id: String,
+    /// The step (page index) holding the question.
+    pub step: usize,
+    pub prompt: String,
+    /// The picked labels joined, else `None` (`copy.notAnswered`).
+    pub answer: Option<String>,
+}
+
+fn fill(template: &str, values: &[(&str, String)]) -> String {
+    let mut out = template.to_string();
+    for (key, value) in values {
+        out = out.replace(&format!("{{{key}}}"), value);
+    }
+    out
+}
+
+/// A step's label: the page's title, else its question's prompt, else `Page n`.
+pub fn page_label(page: &DecisionPage, index: usize) -> String {
+    if let Some(title) = page.title.as_deref().map(str::trim).filter(|title| !title.is_empty()) {
+        return title.to_string();
+    }
+    if let Some(prompt) = page.question.as_ref().map(|question| question.prompt.trim()).filter(|prompt| !prompt.is_empty()) {
+        return prompt.to_string();
+    }
+    fill(&DECISION_CARD.copy.page_n, &[("n", (index + 1).to_string())])
+}
+
+/// One `page` step per page, then (a plan) the `review` step.
+pub fn decision_steps(kind: DecisionKind, pages: &[DecisionPage]) -> Vec<DecisionStep> {
+    let mut steps: Vec<DecisionStep> = pages
+        .iter()
+        .enumerate()
+        .map(|(index, page)| DecisionStep {
+            kind: DecisionStepKind::Page,
+            index,
+            label: page_label(page, index),
+            question_id: page.question.as_ref().map(|question| question.id.clone()),
+        })
+        .collect();
+    if kind == DecisionKind::Plan {
+        steps.push(DecisionStep {
+            kind: DecisionStepKind::Review,
+            index: steps.len(),
+            label: DECISION_CARD.copy.review.clone(),
+            question_id: None,
+        });
+    }
+    steps
+}
+
+fn counted(n: usize, [one, many]: &[String; 2]) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// THE `N pages · M questions` line.
+pub fn decision_counts_line(pages: &[DecisionPage]) -> String {
+    let copy = &DECISION_CARD.copy;
+    let questions = pages.iter().filter(|page| page.question.is_some()).count();
+    let mut parts: Vec<String> = Vec::new();
+    if pages.len() > 1 {
+        parts.push(counted(pages.len(), &copy.counts.pages));
+    }
+    if questions > 0 {
+        parts.push(counted(questions, &copy.counts.questions));
+    }
+    parts.join(&copy.separator)
+}
+
+fn clamp(step: i64, steps: usize) -> usize {
+    step.clamp(0, steps.saturating_sub(1) as i64) as usize
+}
+
+/// The header's `n / m`, `None` with one step.
+pub fn decision_counter(step: i64, steps: usize) -> Option<String> {
+    if steps <= 1 {
+        return None;
+    }
+    Some(fill(&DECISION_CARD.copy.counter, &[("n", (clamp(step, steps) + 1).to_string()), ("m", steps.to_string())]))
+}
+
+pub fn decision_footer(kind: DecisionKind, step: i64, steps: usize) -> DecisionFooter {
+    let at = clamp(step, steps);
+    let last = at + 1 >= steps;
+    let (secondary, primary) = match kind {
+        DecisionKind::Question => (DecisionSecondary::Dismiss, DecisionPrimary::Answer),
+        DecisionKind::Plan => (DecisionSecondary::RequestChanges, DecisionPrimary::Approve),
+    };
+    DecisionFooter {
+        back: at > 0,
+        secondary: last.then_some(secondary),
+        primary: if last { primary } else { DecisionPrimary::Next },
+    }
+}
+
+/// Review's rows: every question in page order with its answer.
+pub fn review_rows(pages: &[DecisionPage], answers: &BTreeMap<String, Vec<String>>) -> Vec<DecisionReviewRow> {
+    pages
+        .iter()
+        .enumerate()
+        .filter_map(|(step, page)| {
+            let question = page.question.as_ref()?;
+            let labels: Vec<&str> = answers
+                .get(&question.id)
+                .map(|labels| labels.iter().map(|label| label.trim()).filter(|label| !label.is_empty()).collect())
+                .unwrap_or_default();
+            Some(DecisionReviewRow {
+                question_id: question.id.clone(),
+                step,
+                prompt: question.prompt.clone(),
+                answer: (!labels.is_empty()).then(|| labels.join(", ")),
+            })
+        })
+        .collect()
+}
+
+/// A plan's leading `# ` h1 (its first non-blank line), if any: it names
+/// the card even when its page is dropped ([`titled_pages`]).
+pub fn plan_h1(plan: &str) -> Option<String> {
+    let line = plan.lines().find(|line| !line.trim().is_empty())?.trim_start();
+    let h1 = line.strip_prefix("# ")?.trim().trim_end_matches('#').trim();
+    (!h1.is_empty()).then(|| h1.to_string())
+}
+
+/// The card's title: the first page's title, else the plan's first plain line.
+pub fn plan_title(pages: &[DecisionPage], plan: &str) -> String {
+    match pages.first().and_then(|page| page.title.as_deref()).map(str::trim).filter(|title| !title.is_empty()) {
+        Some(title) => title.to_string(),
+        None => crate::ask_dock::ask_dock_title(plan),
+    }
+}
+
+/// #EXP-2326 THE HEADLINE of a card (decision-card.json `headlineCases`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionHeadline {
+    pub text: String,
+    /// `None` = wrapped over as many lines as it takes.
+    pub lines: Option<u32>,
+    /// A question's prompt renders as markdown; a plan's title stays plain.
+    pub markdown: bool,
+    /// The open headline's scroll cap (`layout.maxTitleHeight`).
+    pub max_height: Option<f32>,
+}
+
+/// THE headline: open = the whole title wrapped (a question's prompt as
+/// markdown) under `layout.maxTitleHeight`; folded = one plain line.
+pub fn decision_headline(kind: DecisionKind, title: &str, folded: bool) -> DecisionHeadline {
+    if folded {
+        let first = crate::ask_dock::ask_dock_title(title);
+        let text = if first.is_empty() { title.trim().to_string() } else { first };
+        return DecisionHeadline { text, lines: Some(1), markdown: false, max_height: None };
+    }
+    DecisionHeadline {
+        text: title.trim().to_string(),
+        lines: None,
+        markdown: kind == DecisionKind::Question,
+        max_height: Some(DECISION_CARD.layout.max_title_height),
+    }
+}
+
+impl From<&crate::plan_card::PlanPage> for DecisionPage {
+    fn from(page: &crate::plan_card::PlanPage) -> Self {
+        DecisionPage {
+            title: page.title.clone(),
+            text: page.text.clone(),
+            pictures: page.pictures.clone(),
+            question: page.question.as_ref().map(|question| DecisionPageQuestion { id: question.id.clone(), prompt: question.prompt.clone() }),
+        }
+    }
+}
+
+/// THE pages of a card (#EXP-2294 `planPages`, plan-card.json): stored
+/// `pages`, else the legacy plan split; a question card = ONE page.
+pub fn decision_pages(card: &serde_json::Value) -> Vec<DecisionPage> {
+    titled_pages(crate::plan_card::plan_pages(card).iter().map(DecisionPage::from).collect())
+}
+
+/// An untitled FIRST page whose text opens with a `# ` h1 line takes that
+/// h1 as its title and drops the line (decision-card.json); an h1 with
+/// nothing under it stays a titled page (web, iOS and Android alike).
+pub fn titled_pages(mut pages: Vec<DecisionPage>) -> Vec<DecisionPage> {
+    let Some(first) = pages.first_mut() else { return pages };
+    if first.title.as_deref().is_some_and(|title| !title.trim().is_empty()) {
+        return pages;
+    }
+    let Some(text) = first.text.clone() else { return pages };
+    let trimmed = text.trim_start();
+    let (line, rest) = trimmed.split_once('\n').unwrap_or((trimmed, ""));
+    if let Some(h1) = line.strip_prefix("# ") {
+        let h1 = h1.trim().trim_end_matches('#').trim();
+        if !h1.is_empty() {
+            first.title = Some(h1.to_string());
+            let rest = rest.trim();
+            first.text = (!rest.is_empty()).then(|| rest.to_string());
+        }
+    }
+    pages
+}
+
+/// THE counts line of a plan card as a digest carries it (needs-you.json
+/// HOST rule): `decisionCountsLine` over `pageCount` pages, the first
+/// `questionCount` of them asking; a legacy card without `pageCount` = the
+/// questions part alone. Anything but a plan = empty.
+pub fn card_counts_line(card: &serde_json::Value) -> String {
+    use serde_json::Value;
+    if card.get("kind").and_then(Value::as_str) != Some("plan") {
+        return String::new();
+    }
+    let questions = card
+        .get("questionCount")
+        .and_then(Value::as_u64)
+        .map(|n| n as usize)
+        .unwrap_or_else(|| card.get("questions").and_then(Value::as_array).map_or(0, Vec::len));
+    let count = card.get("pageCount").and_then(Value::as_u64).map(|n| n as usize);
+    let pages: Vec<DecisionPage> = (0..count.unwrap_or(0))
+        .map(|at| DecisionPage {
+            question: (at < questions).then(|| DecisionPageQuestion { id: format!("q{at}"), prompt: String::new() }),
+            ..DecisionPage::default()
+        })
+        .collect();
+    match count {
+        Some(_) => decision_counts_line(&pages),
+        // No page count: the questions part alone.
+        None if questions > 0 => counted(questions, &DECISION_CARD.copy.counts.questions),
+        None => String::new(),
+    }
+}
+
+/// #EXP-2293 (needs-you.json): a `plan` row's meta = the counts line of its
+/// card (`messages` = the fold's input); question and PR rows keep theirs.
+pub fn with_plan_counts(rows: &mut [crate::needs_you::NeedsYouRow], messages: &[crate::needs_you::NeedsYouMessageInput]) {
+    for row in rows.iter_mut().filter(|row| row.kind == crate::needs_you::NeedsYouKind::Plan) {
+        if let Some(card) = messages.iter().find(|message| message.id == row.message_id).and_then(|message| message.card.as_ref()) {
+            row.meta = card_counts_line(card);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    fn fixture() -> Value {
+        serde_json::from_str(DECISION_CARD_JSON).unwrap()
+    }
+
+    fn pages(value: &Value) -> Vec<DecisionPage> {
+        serde_json::from_value(value.clone()).unwrap()
+    }
+
+    fn kind(value: &Value) -> DecisionKind {
+        serde_json::from_value(value.clone()).unwrap()
+    }
+
+    #[test]
+    fn spec_parses() {
+        let spec = &*DECISION_CARD;
+        assert_eq!(spec.copy.needs_you, "Needs you");
+        assert_eq!(spec.icons.fold, "ui-chevron-down");
+        assert_eq!(spec.layout.radio_dot, 8.);
+        assert_eq!(spec.layout.option_row_padding, [6., 10.]);
+        assert_eq!(spec.layout.max_title_height, 160.);
+        assert_eq!(spec.test_ids.card, "decision-card");
+    }
+
+    #[test]
+    fn steps_match_the_fixture() {
+        for case in fixture()["stepsCases"].as_array().unwrap() {
+            let actual = serde_json::to_value(decision_steps(kind(&case["kind"]), &pages(&case["pages"]))).unwrap();
+            assert_eq!(actual, case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn counts_match_the_fixture() {
+        for case in fixture()["countsCases"].as_array().unwrap() {
+            assert_eq!(decision_counts_line(&pages(&case["pages"])), case["expected"].as_str().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn counter_matches_the_fixture() {
+        for case in fixture()["counterCases"].as_array().unwrap() {
+            let actual = decision_counter(case["step"].as_i64().unwrap(), case["steps"].as_u64().unwrap() as usize);
+            assert_eq!(serde_json::to_value(actual).unwrap(), case["expected"], "{case}");
+        }
+    }
+
+    #[test]
+    fn footer_matches_the_fixture() {
+        for case in fixture()["footerCases"].as_array().unwrap() {
+            let actual = decision_footer(kind(&case["kind"]), case["step"].as_i64().unwrap(), case["steps"].as_u64().unwrap() as usize);
+            assert_eq!(serde_json::to_value(actual).unwrap(), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn review_matches_the_fixture() {
+        for case in fixture()["reviewCases"].as_array().unwrap() {
+            let answers: BTreeMap<String, Vec<String>> = serde_json::from_value(case["answers"].clone()).unwrap();
+            let actual = serde_json::to_value(review_rows(&pages(&case["pages"]), &answers)).unwrap();
+            assert_eq!(actual, case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn title_matches_the_fixture() {
+        for case in fixture()["titleCases"].as_array().unwrap() {
+            let actual = plan_title(&pages(&case["pages"]), case["plan"].as_str().unwrap());
+            assert_eq!(actual, case["expected"].as_str().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn headline_matches_the_fixture() {
+        for case in fixture()["headlineCases"].as_array().unwrap() {
+            let actual = decision_headline(kind(&case["kind"]), case["title"].as_str().unwrap(), case["folded"].as_bool().unwrap());
+            // The whole expected value (parsed: the fixture's `160` = 160.0 px).
+            let expected: DecisionHeadline = serde_json::from_value(case["expected"].clone()).unwrap();
+            assert_eq!(actual, expected, "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn the_first_pages_h1_is_its_title() {
+        let pages = decision_pages(&serde_json::json!({"kind": "plan", "plan": "# Lazy-load it\n\nIntro.\n\n## Next\nMore."}));
+        assert_eq!(pages[0].title.as_deref(), Some("Lazy-load it"));
+        assert_eq!(pages[0].text.as_deref(), Some("Intro."));
+        let alone = decision_pages(&serde_json::json!({"kind": "plan", "plan": "# Only\n\n## Next\nMore."}));
+        assert_eq!(alone.len(), 2, "the h1 alone stays a titled page");
+        assert_eq!(alone[0].title.as_deref(), Some("Only"));
+        assert_eq!(alone[0].text, None);
+    }
+
+    #[test]
+    fn a_synced_plan_card_reads_its_counts() {
+        let card = serde_json::json!({"kind": "plan", "plan": "x", "pageCount": 4, "questionCount": 2});
+        assert_eq!(card_counts_line(&card), "4 pages · 2 questions");
+        assert_eq!(card_counts_line(&serde_json::json!({"kind": "plan", "pageCount": 1, "questionCount": 1})), "1 question");
+        assert_eq!(card_counts_line(&serde_json::json!({"kind": "plan", "pageCount": 3, "questionCount": 0})), "3 pages");
+        // A legacy card: the questions part alone.
+        let legacy = serde_json::json!({"kind": "plan", "plan": "# T\n\n## One\n\n## Two", "questions": [{"id": "q", "prompt": "?"}]});
+        assert_eq!(card_counts_line(&legacy), "1 question");
+        assert_eq!(card_counts_line(&serde_json::json!({"kind": "plan", "plan": "x"})), "");
+        assert_eq!(card_counts_line(&serde_json::json!({"kind": "question", "question": "?"})), "");
+    }
+}

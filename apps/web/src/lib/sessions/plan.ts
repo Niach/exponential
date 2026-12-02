@@ -5,19 +5,21 @@ import { A2UI_VERSION } from "@exponential_app/eui"
 import {
   MESSAGE_BODY_MAX,
   PLAN_CARD_DESCRIPTION_MAX,
+  PLAN_CARD_PAGES_MAX,
+  PLAN_CARD_QUESTIONS_MAX,
   PLAN_CARD_UPLOAD_SCHEME,
   type MessageCard,
   type PlanCardPicture,
   type PlanCardQuestion,
   sealedBodyMax,
 } from "@exp/db-schema/domain"
-import { PLAN_CARD_COPY, resolveUpload, type AskCardLike } from "@exp/domain-contract/plan-card"
+import { PLAN_CARD_COPY, legacyPlan, resolveUpload, type AskCardLike, type PlanPage, type PlanPageQuestion } from "@exp/domain-contract/plan-card"
 import { isPrPictureCard } from "@exp/domain-contract/results-tab"
 import { parseSealedValue } from "@exp/domain-contract/sealed-content"
 import { db } from "@/db/connection"
 import { attachments, messages, sessions } from "@/db/schema"
 import { generateTxId } from "@/lib/trpc"
-import { askText, busAsk, closeAskMirrors, type ListenerCopy } from "@/lib/sessions/bus"
+import { askText, busAsk, type ListenerCopy } from "@/lib/sessions/bus"
 import { isSealedBody, isSealedCard, validSealedBody, validSealedCard } from "@/lib/sessions/sealed"
 import { isSessionPrincipal, loadSessionForUser } from "@/lib/sessions/access"
 import { isAssistantConversation, statusCardTarget } from "@/lib/agents/assistant-chat"
@@ -64,8 +66,20 @@ export interface PlanQuestionInput {
   options: CardOptionInput[]
 }
 
+/** #EXP-2294: one page of a paged plan (plan-card.json `pages`). */
+export interface PlanPageInput {
+  title?: string
+  text?: string
+  /** Labels in `pictures`. */
+  pictures?: string[]
+  question?: PlanQuestionInput
+}
+
+/** `plan` (the markdown, + `questions`) OR `pages` (+ `title`). */
 export interface PlanProposeInput {
-  plan: string
+  plan?: string
+  title?: string
+  pages?: PlanPageInput[]
   pictures?: CardPictureInput[]
   questions?: PlanQuestionInput[]
   surface?: CardSurfaceInput
@@ -76,6 +90,9 @@ export interface SessionsAskInput {
   options: CardOptionInput[]
   multi?: boolean
   custom?: boolean
+  /** #EXP-2294: GFM above the question + its picture labels (in `pictures`). */
+  text?: string
+  textPictures?: string[]
   pictures?: CardPictureInput[]
   surface?: CardSurfaceInput
 }
@@ -257,32 +274,56 @@ export function uploadEmbeds(markdown: string): string[] {
 
 /** `exponential_plan_propose`'s card (pure; BAD_REQUEST names the fix). */
 export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { kind: `plan` }> {
-  const plan = input.plan.trim()
-  if (!plan) throw bad(`plan is required: the plan as markdown`)
   const pictures = cardPictures(input.pictures)
   const declared = new Set(pictures.map((picture) => picture.label))
-  for (const label of uploadEmbeds(plan)) assertDeclared(declared, label, `plan's ![…](upload:${label})`)
-  const questionsInput = input.questions ?? []
-  const twice = duplicate(questionsInput.map((question) => question.id.trim()))
+  const paged = input.pages !== undefined
+  if (paged && (input.plan !== undefined || input.questions !== undefined)) {
+    throw bad(`plan: pass text (+ questions) or pages, not both`)
+  }
+  const title = input.title?.trim() || null
+  let pages: PlanPage[] | null = null
+  let plan: string
+  let questions: PlanCardQuestion[]
+  if (paged) {
+    // #EXP-2294 (plan-card.json `pages`): stored as pages AND as the legacy
+    // join, so an old client renders the markdown + every question.
+    const list = input.pages ?? []
+    if (list.length === 0) throw bad(`plan.pages: at least one page`)
+    if (list.length > PLAN_CARD_PAGES_MAX) throw bad(`plan.pages: at most ${PLAN_CARD_PAGES_MAX} pages`)
+    pages = list.map((page, index) => {
+      const where = `plan.pages[${index}]`
+      const text = page.text?.trim() || null
+      const labels = page.pictures ?? []
+      if (!text && labels.length === 0 && !page.question) throw bad(`${where} is empty: give it text, pictures or a question`)
+      if (text) for (const label of uploadEmbeds(text)) assertDeclared(declared, label, `${where}.text's ![…](upload:${label})`)
+      const twice = duplicate(labels)
+      if (twice) throw bad(`${where}.pictures: "${twice}" is listed twice`)
+      for (const label of labels) assertDeclared(declared, label, `${where}.pictures`)
+      return {
+        title: page.title?.trim() || null,
+        text,
+        pictures: labels,
+        question: page.question ? planQuestion(page.question, declared, `${where}.question`) : null,
+      }
+    })
+    const legacy = legacyPlan(title, pages)
+    plan = legacy.plan
+    questions = legacy.questions
+    if (questions.length > PLAN_CARD_QUESTIONS_MAX) throw bad(`plan.pages: at most ${PLAN_CARD_QUESTIONS_MAX} questions over all pages`)
+    if (plan.length > MESSAGE_BODY_MAX) throw bad(`plan.pages: the text of all pages together is too long`)
+  } else {
+    plan = input.plan?.trim() ?? ``
+    if (!plan) throw bad(`plan is required: the plan as markdown`)
+    for (const label of uploadEmbeds(plan)) assertDeclared(declared, label, `plan's ![…](upload:${label})`)
+    questions = (input.questions ?? []).map((question, index) => planQuestion(question, declared, `questions[${index}]`))
+  }
+  const twice = duplicate(questions.map((question) => question.id))
   if (twice) throw bad(`questions: the id "${twice}" is used twice`)
-  const questions: PlanCardQuestion[] = questionsInput.map((question, index) => {
-    const custom = question.custom !== false
-    checkOptions(question.options, custom, declared, `questions[${index}]`)
-    return {
-      id: question.id.trim(),
-      prompt: question.prompt.trim(),
-      multi: question.multi === true,
-      custom,
-      options: question.options.map((option) => ({
-        label: option.label.trim(),
-        description: option.description?.trim() || null,
-        picture: option.picture ?? null,
-      })),
-    }
-  })
   return {
     kind: `plan`,
     plan,
+    ...(title ? { title } : {}),
+    ...(pages ? { pages } : {}),
     pictures,
     questions,
     surface: validateCardSurface(input.surface),
@@ -291,6 +332,26 @@ export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { k
     feedback: null,
     answers: null,
     surfaceData: null,
+  }
+}
+
+function planQuestion(
+  question: PlanQuestionInput,
+  declared: ReadonlySet<string>,
+  where: string
+): PlanPageQuestion {
+  const custom = question.custom !== false
+  checkOptions(question.options, custom, declared, where)
+  return {
+    id: question.id.trim(),
+    prompt: question.prompt.trim(),
+    multi: question.multi === true,
+    custom,
+    options: question.options.map((option) => ({
+      label: option.label.trim(),
+      description: option.description?.trim() || null,
+      picture: option.picture ?? null,
+    })),
   }
 }
 
@@ -303,11 +364,20 @@ export function buildQuestionCard(input: SessionsAskInput): Extract<MessageCard,
   const declared = new Set(pictures.map((picture) => picture.label))
   const custom = input.custom !== false
   checkOptions(input.options, custom, declared, `options`)
+  // #EXP-2294: the text above the question and its pictures.
+  const text = input.text?.trim() || null
+  if (text) for (const label of uploadEmbeds(text)) assertDeclared(declared, label, `ask.text's ![…](upload:${label})`)
+  const textPictures = input.textPictures ?? []
+  const twicePictured = duplicate(textPictures)
+  if (twicePictured) throw bad(`ask.pictures: "${twicePictured}" is listed twice`)
+  for (const label of textPictures) assertDeclared(declared, label, `ask.pictures`)
   const descriptions = input.options.map((option) => option.description?.trim() || null)
   const optionPictures = input.options.map((option) => option.picture ?? null)
   return {
     kind: `question`,
     question,
+    ...(text ? { text } : {}),
+    ...(textPictures.length > 0 ? { textPictures } : {}),
     options: input.options.map((option) => option.label.trim()),
     ...(descriptions.some(Boolean) ? { optionDescriptions: descriptions } : {}),
     ...(optionPictures.some(Boolean) ? { optionPictures } : {}),
@@ -642,18 +712,15 @@ export async function postShowCard(args: {
       })
     : null
   if (replaced) {
-    return {
+    // Only the labels still waiting: a carried picture is already filed.
+    const uploads = mintCardUploads({
+      userId: args.userId,
+      sessionId: args.sessionId,
       messageId: replaced.id,
-      replaced: true,
-      // Only the labels still waiting: a carried picture is already filed.
-      uploads: mintCardUploads({
-        userId: args.userId,
-        sessionId: args.sessionId,
-        messageId: replaced.id,
-        labels: (replaced.card.pictures ?? []).filter((picture) => !picture.attachmentId).map((picture) => picture.label),
-      }),
-      ...(isAsk(args.card) ? { next: PLAN_CARD_COPY.proposeNext } : {}),
-    }
+      labels: (replaced.card.pictures ?? []).filter((picture) => !picture.attachmentId).map((picture) => picture.label),
+    })
+    const next = nextWithUploads(uploads, isAsk(args.card) ? PLAN_CARD_COPY.proposeNext : undefined)
+    return { messageId: replaced.id, replaced: true, uploads, ...(next ? { next } : {}) }
   }
   if (isAsk(args.card)) {
     const posted = await postAskCard({
@@ -669,16 +736,14 @@ export async function postShowCard(args: {
     card: args.card as Extract<MessageCard, { kind: `surface` }>,
     userId: args.userId,
   })
-  return {
-    ...posted,
-    replaced: false,
-    uploads: mintCardUploads({
-      userId: args.userId,
-      sessionId: args.sessionId,
-      messageId: posted.messageId,
-      labels: (args.card.pictures ?? []).filter((picture) => !picture.attachmentId).map((picture) => picture.label),
-    }),
-  }
+  const uploads = mintCardUploads({
+    userId: args.userId,
+    sessionId: args.sessionId,
+    messageId: posted.messageId,
+    labels: (args.card.pictures ?? []).filter((picture) => !picture.attachmentId).map((picture) => picture.label),
+  })
+  const next = nextWithUploads(uploads)
+  return { ...posted, replaced: false, uploads, ...(next ? { next } : {}) }
 }
 
 /** EXP-1458: a replaced SEALED ask's mirrors take the device's new copies:
@@ -711,6 +776,17 @@ async function updateSealedAskMirrors(
   }
 }
 
+/** #EXP-2322: the show reply's `next` while pictures still wait: the curls
+ *  come FIRST (an agent told only "end your turn" skipped them and the card
+ *  showed no pictures), then the usual next step. */
+export function nextWithUploads(uploads: readonly CardUpload[], next?: string): string | undefined {
+  if (uploads.length === 0) return next
+  const first = PLAN_CARD_COPY.uploadsPending
+    .replace(`{n}`, String(uploads.length))
+    .replace(`{labels}`, uploads.map((upload) => upload.label).join(`, `))
+  return next ? `${first} ${next.replace(/^Posted\. /, `Then: `)}` : first
+}
+
 /** One signed upload per picture label of the card. */
 export function mintCardUploads(args: {
   userId: string
@@ -731,50 +807,40 @@ export function mintCardUploads(args: {
       label,
       uploadUrl,
       // `--retry` (FEED-75) re-sends on the store's 503 throttling.
-      curl: `curl -sS --retry 4 -F file=@${label}.png "${uploadUrl}"`,
+      // #EXP-2322: `--fail-with-body` = a refused or expired upload exits
+      // non-zero (plain curl exits 0 on an HTTP error, so a missed picture
+      // went unnoticed). Never combined with `-f`: curl refuses the pair.
+      curl: `curl -sS --fail-with-body --retry 4 -F file=@${label}.png "${uploadUrl}"`,
     }
   })
 }
 
 /**
- * FEED-140: a new `plan` SUPERSEDES the plan this session posted that still
- * waits: the old card closes with decision `superseded` (answered AND
- * consumed, so the device never feeds it to the agent as an answer; plan
- * mode and needs-you stay as they are: the new card waits next). Only
- * TOOL-posted plans: an engine's plan card (it carries the parked ask's
- * `questionId`) stays open for its ask.
+ * #FEED-338: how many cards this session posted ITSELF still wait on an
+ * answer besides `except`. A new plan or question never closes one (FEED-140
+ * superseded a waiting plan silently and its open questions were lost): they
+ * all wait, THE band pages them, and the tool's result names the count.
  */
-export async function supersedeWaitingPlans(tx: Tx, sessionId: string): Promise<string[]> {
-  const now = new Date()
-  const superseded = await tx
-    .update(messages)
-    .set({
-      card: sql`${messages.card} || '{"decision": "superseded"}'::jsonb`,
-      answeredAt: now,
-      consumedAt: now,
-      updatedAt: now,
-    })
+async function otherWaitingAsks(tx: Tx, sessionId: string, except: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(messages)
     .where(
       and(
         inSession(sessionId),
         eq(messages.authorSessionId, sessionId),
         isNull(messages.answeredAt),
-        sql`${messages.card}->>'kind' = 'plan'`,
-        // An ENGINE-posted plan (a parked ExitPlanMode ask, `questionId`)
-        // is answered through its ask: superseding it would strand the ask.
-        sql`${messages.card}->>'questionId' is null`
+        sql`${messages.card}->>'kind' IN ('question', 'plan')`,
+        sql`${messages.id} <> ${except}`
       )
     )
-    .returning({ id: messages.id })
-  const ids = superseded.map((row) => row.id)
-  await closeAskMirrors(tx, sessionId, ids, now)
-  return ids
+  return row?.n ?? 0
 }
 
 /**
  * Posts a built plan/question card on the caller's OWN session (the MCP
- * layer resolved it). A live session only; ONE open plan at a time (a
- * second SUPERSEDES the waiting one, FEED-140). → the card's message id +
+ * layer resolved it). A live session only; a waiting card stays open next to
+ * it (#FEED-338). → the card's message id +
  * the picture uploads + what to do next.
  */
 export async function postAskCard(args: {
@@ -784,6 +850,7 @@ export async function postAskCard(args: {
   /** EXP-1458: a sealed card's extras (`SealedShowExtras`). */
   sealed?: SealedShowExtras
 }): Promise<{ messageId: string; uploads: CardUpload[]; next: string }> {
+  let waiting = 0
   const messageId = await db.transaction(async (tx) => {
     const [session] = await tx
       .select({
@@ -805,8 +872,8 @@ export async function postAskCard(args: {
     }
     await assertSealedCardForTree(tx, session.rootId, args.card, session.id)
     await generateTxId(tx)
-    if (args.card.kind === `plan`) await supersedeWaitingPlans(tx, session.id)
     const messageId = await postOwnAskCard(tx, session, args.card)
+    waiting = await otherWaitingAsks(tx, session.id, messageId)
     if (isSealedCard(args.card)) {
       await claimCardAttachments(tx, {
         ids: sealedCardAttachmentIds(args.card),
@@ -831,16 +898,20 @@ export async function postAskCard(args: {
   })
   // #VAPP-45: a root's ask pushes its owner (the question text sealed).
   void notifySessionAsk({ sessionId: args.sessionId, messageId, card: args.card, sealedAskText: args.sealed?.askText })
+  // EXP-1458: a sealed card's clear `{label}` entries still to upload.
+  const uploads = mintCardUploads({
+    userId: args.userId,
+    sessionId: args.sessionId,
+    messageId,
+    labels: (args.card.pictures ?? []).filter((picture) => !picture.attachmentId).map((picture) => picture.label),
+  })
   return {
     messageId,
-    // EXP-1458: a sealed card's clear `{label}` entries still to upload.
-    uploads: mintCardUploads({
-      userId: args.userId,
-      sessionId: args.sessionId,
-      messageId,
-      labels: (args.card.pictures ?? []).filter((picture) => !picture.attachmentId).map((picture) => picture.label),
-    }),
-    next: PLAN_CARD_COPY.proposeNext,
+    uploads,
+    next: nextWithUploads(
+      uploads,
+      waiting > 0 ? PLAN_CARD_COPY.proposeNextWaiting.replace(`{n}`, String(waiting)) : PLAN_CARD_COPY.proposeNext
+    )!,
   }
 }
 

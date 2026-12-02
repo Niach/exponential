@@ -446,6 +446,7 @@ pub const SHAPES: [ShapeSpec; 40] = [
             "effort",
             "plan_mode",
             "computer_use",
+            // Read by nothing (#EXP-2306); kept until #EXP-2307.
             "ultracode",
             // EXP-1583: the launch's subagent model.
             "subagent_model",
@@ -707,6 +708,9 @@ pub const SHAPES: [ShapeSpec; 40] = [
             // `heal_missing_columns` ALTERs it onto existing store tables and
             // stamps a refetch so old rows get real values, not NULLs.
             "doctor",
+            // #EXP-2248 (device-models.json): the device's local models
+            // report (NULL = never reported); healed onto old stores.
+            "models",
             "active_sessions",
             "last_seen_at",
             // FEED-33: `uuid[]`, every team the machine is shared with
@@ -1508,6 +1512,7 @@ mod tests {
                 "agent_usage",
                 "agent_usage_at",
                 "doctor",
+                "models",
                 "active_sessions",
                 "last_seen_at",
                 "shared_team_ids",

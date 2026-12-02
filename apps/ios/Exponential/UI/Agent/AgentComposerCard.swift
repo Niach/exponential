@@ -17,8 +17,8 @@ import UIKit
 ///   since wave D, the pending files (a file tile each);
 /// - tools: EXP-1249 / S-3 — the ONE "+" (`ComposerPlusMenu`, a bottom
 ///   sheet: Photo or file · Issue › | Device › · Account › · Model › ·
-///   Repository › (pushed pages) | Effort › · Ultracode | MCP
-///   servers › · Computer use) and NOTHING else: no options line under the
+///   Repository › (pushed pages) | Effort › | MCP servers › ·
+///   Computer use) and NOTHING else: no options line under the
 ///   card, no inline image/file/#/emoji buttons. The agent row above the
 ///   card (composer-home.json, the host's) picks the recipient through
 ///   `model.pickAgent` / `model.clearAgent`; while an agent is picked
@@ -86,13 +86,6 @@ struct AgentComposerCard: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("agent-composer-field")
         } strip: {
-            // #EXP-1715: the Assistant's picked teams (a subset of more
-            // than one: one team is the pill's own label).
-            if let teamsPick = model.teamsPick {
-                TeamsPickChips(binding: teamsPick, disabled: model.sending)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 4)
-            }
             if !model.pendingImages.isEmpty || !model.pendingFiles.isEmpty {
                 PendingAttachmentStrip(
                     items: PendingStripItem.steer(images: model.pendingImages, files: model.pendingFiles)
@@ -230,7 +223,7 @@ struct AgentComposerCard: View {
         case .mcpServers: showMcpPicker = true
         case .skills: showSkillsPicker = true
         // Issue and the runner submenus are pages of the sheet itself.
-        case .implementIssue, .prompts, .teams, .device, .account, .model, .repository, .ultracode, .computerUse: break
+        case .implementIssue, .prompts, .teams, .device, .account, .model, .repository, .computerUse: break
         }
     }
 

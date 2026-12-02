@@ -32,8 +32,6 @@ pub struct AgentDefaultsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ultracode: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub plan_mode: Option<bool>,
     /// EXP-1082: `Settings.auto_rotate_accounts` — claude-only, so it is
     /// OMITTED for every other agent and applied only from claude's entry.
@@ -295,11 +293,6 @@ pub fn apply_defaults_patch(settings: &mut Settings, patch: &DefaultsPatch) -> b
                 set_string(slot, effort, &mut changed);
             }
         }
-        if let Some(ultracode) = entry.ultracode {
-            if agent.supports_ultracode() {
-                set_bool(&mut settings.claude_ultracode, ultracode, &mut changed);
-            }
-        }
         // S-3: a pushed `planMode` default lands nowhere (no plan toggle).
         if let Some(auto_rotate) = entry.auto_rotate_accounts {
             if agent == CodingAgent::Claude {
@@ -333,7 +326,6 @@ pub fn overlay_launch_defaults(onto: &mut Settings, from: &Settings) {
     onto.claude_effort = from.claude_effort.clone();
     onto.codex_model = from.codex_model.clone();
     onto.codex_effort = from.codex_effort.clone();
-    onto.claude_ultracode = from.claude_ultracode;
     onto.auto_rotate_accounts = from.auto_rotate_accounts;
     onto.computer_use = from.computer_use;
     onto.computer_use_model = from.computer_use_model.clone();
@@ -352,9 +344,6 @@ pub fn defaults_wire(settings: &Settings) -> DefaultsPatch {
             AgentDefaultsPatch {
                 model: Some(settings.model_for(agent).to_string()),
                 effort: Some(settings.effort_for(agent).to_string()),
-                ultracode: agent
-                    .supports_ultracode()
-                    .then_some(settings.claude_ultracode),
                 // S-3: no plan-mode default.
                 plan_mode: None,
                 auto_rotate_accounts: (agent == CodingAgent::Claude)
@@ -413,17 +402,16 @@ mod tests {
         assert!(apply_defaults_patch(&mut settings, &patch));
         assert_eq!(settings.default_agent, CodingAgent::Codex);
         assert_eq!(settings.claude_model, "opus");
-        assert!(settings.claude_ultracode);
-        assert_eq!(settings.codex_model, "gpt-5.6-sol", "invalid model left untouched");
-        // ultracode is claude-only — the codex entry's true was masked.
-        // (claude's own entry set it; reset and re-check the mask alone.)
+        assert_eq!(settings.codex_model, "gpt-6-luna", "invalid model left untouched");
+        // #EXP-2306: an old copy's `ultracode` (and S-3's `planMode`) still
+        // deserializes and lands nowhere.
         let mut fresh = Settings::default();
-        let codex_only: DefaultsPatch = serde_json::from_value(serde_json::json!({
-            "agents": { "codex": { "ultracode": true, "planMode": true } }
+        let retired: DefaultsPatch = serde_json::from_value(serde_json::json!({
+            "agents": { "claude": { "ultracode": true, "planMode": true } }
         }))
         .unwrap();
-        assert!(!apply_defaults_patch(&mut fresh, &codex_only));
-        assert!(!fresh.claude_ultracode);
+        assert!(!apply_defaults_patch(&mut fresh, &retired));
+        assert_eq!(fresh, Settings::default());
     }
 
     #[test]
@@ -653,13 +641,13 @@ mod tests {
         let rendered = serde_json::to_string(&wire).unwrap();
         assert!(!rendered.contains("null"), "no nulls on the wire: {rendered}");
         let codex = &wire["agents"]["codex"];
-        assert!(codex.get("ultracode").is_none(), "ultracode is claude-only");
         assert!(codex.get("planMode").is_none(), "S-3: no plan-mode default");
         // EXP-690: the retired key is never advertised on any agent.
         assert!(codex.get("skipPermissions").is_none());
         let claude = &wire["agents"]["claude"];
         assert!(claude.get("skipPermissions").is_none());
         assert!(claude.get("planMode").is_none(), "S-3: no plan-mode default");
+        assert!(claude.get("ultracode").is_none(), "#EXP-2306: the mode is gone");
         // EXP-849: pi is gone from the wire entirely.
         assert!(wire["agents"].get("pi").is_none());
     }
@@ -669,14 +657,12 @@ mod tests {
         let mut source = Settings::default();
         source.default_agent = CodingAgent::Codex;
         source.claude_model = "sonnet".into();
-        source.claude_ultracode = true;
         source.codex_effort = "high".into();
         let wire = defaults_wire(&source);
         let mut target = Settings::default();
         assert!(apply_defaults_patch(&mut target, &wire));
         assert_eq!(target.default_agent, CodingAgent::Codex);
         assert_eq!(target.claude_model, "sonnet");
-        assert!(target.claude_ultracode);
         assert_eq!(target.codex_effort, "high");
     }
 
@@ -696,7 +682,6 @@ mod tests {
             claude_effort: "xhigh".into(),
             codex_model: "gpt-5.6-terra".into(),
             codex_effort: "high".into(),
-            claude_ultracode: true,
             auto_rotate_accounts: false,
             computer_use: true,
             computer_use_model: "opus".into(),

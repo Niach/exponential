@@ -938,6 +938,8 @@ private fun AuthenticatedNav(
                 // #FEED-239: an agent row's `…` › Agent settings opens that
                 // agent's chat with its settings item open.
                 onOpenAgentSettings = { id, rootId -> navController.open(Routes.agentChatSettings(id, rootId), tabSwitch) },
+                // #EXP-2295: … › Session details opens it with the details page.
+                onOpenAgentDetails = { id, rootId -> navController.open(Routes.agentChatDetails(id, rootId), tabSwitch) },
                 inboxUnread = unreadCountLatest.value,
                 // #EXP-1388: the Archived entry pushes the Archived page.
                 onOpenArchived = { navController.navigate(Routes.CHATS_ARCHIVED) { launchSingleTop = true } },
@@ -1360,6 +1362,7 @@ private fun AuthenticatedNav(
             // screen's agent channel, which replaces this entry.
             AgentConversationScreen(
                 openSettings = entry.arguments?.getString("open") == "settings",
+                openDetails = entry.arguments?.getString("open") == "details",
                 onBack = { navController.popBackStack() },
                 // #EXP-1849: an app's agent opens as its app, replacing this entry.
                 onOpenApp = { id -> navController.replaceWith(Routes.app(id)) },

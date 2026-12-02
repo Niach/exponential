@@ -134,7 +134,17 @@ class NotificationActionReceiver : BroadcastReceiver() {
             }
             actionId.startsWith(NotificationActions.OPTION_PREFIX) -> {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: return false
-                AnswerInput(messageId = messageId, answer = label, answers = AnswerInput.questionAnswers(listOf(label)))
+                val questionId = intent.getStringExtra(EXTRA_QUESTION)
+                if (questionId.isNullOrEmpty()) {
+                    AnswerInput(messageId = messageId, answer = label, answers = AnswerInput.questionAnswers(listOf(label)))
+                } else {
+                    // #EXP-2292: answer the plan's one question and approve it.
+                    AnswerInput(
+                        messageId = messageId,
+                        decision = DECISION_APPROVED,
+                        answers = AnswerInput.planAnswers(mapOf(questionId to listOf(label))),
+                    )
+                }
             }
             else -> return false
         }
@@ -173,6 +183,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         private const val EXTRA_MESSAGE = "messageId"
         private const val EXTRA_ROOT = "rootId"
         private const val EXTRA_LABEL = "label"
+        private const val EXTRA_QUESTION = "questionId"
         private const val EXTRA_SEALED = "sealed"
         private const val EXTRA_NOTIFICATION = "notificationId"
         private const val EXTRA_TAG = "notificationTag"
@@ -228,6 +239,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     putExtra(EXTRA_NOTIFICATION, notificationId)
                     putExtra(EXTRA_TAG, notificationTag)
                     if (action.id.startsWith(NotificationActions.OPTION_PREFIX)) putExtra(EXTRA_LABEL, action.title)
+                    // #EXP-2292: a paged plan's one question: the option approves too.
+                    if (data[NotificationActions.KEY_CARD_KIND] == "plan") putExtra(EXTRA_QUESTION, data[NotificationActions.KEY_QUESTION_ID])
                 }
                 val text = action.kind == NotificationActions.Kind.Text
                 // A RemoteInput fills the intent in: mutable; a button: immutable.

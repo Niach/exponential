@@ -59,6 +59,17 @@ pub trait AgentProvider: Send + Sync {
 
 eagent takes eCore (`ecore`, serde-only types) by path, the one path dependency the gate allows.
 
+### Custom Codex Responses backends (#EXP-2317)
+
+Set `EXP_RESPONSES_UPSTREAM` to an unauthenticated OpenAI-compatible server origin (for example
+`http://127.0.0.1:8080`) on the session's Codex process. The launcher starts a loopback proxy for
+that Codex run, passes its `/v1` URL as a temporary Responses provider override, and stops it when
+the app-server connection ends. The proxy flattens Codex namespace tools to `namespace__tool`,
+drops `web_search`, and restores `namespace` on returned function calls in both JSON and SSE.
+The upstream value is an origin; do not include `/v1` or `/responses`. It is passed through as the
+request path. This opt-in currently has no separate API-key setting, so use it with local
+unauthenticated servers such as llama.cpp. No credentials are read or copied.
+
 ## Seams
 
 Server coupling becomes traits the hosts implement. Each lands with the first module that needs it.

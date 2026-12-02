@@ -17,7 +17,7 @@
 //! ```
 //!
 //! EXP-1249: the "+" is the composer's ONE tool — a menu (Implement issue ›,
-//! Add file or image | Effort ›, Ultracode |
+//! Add file or image | Effort › |
 //! MCP servers ›, Computer use). #EXP-1734: no Subagents › row (subagents
 //! run on the session's model).
 //!
@@ -58,7 +58,6 @@ use gpui::{
     Window,
 };
 use gpui_component::input::{self as input, InputEvent, TextareaState};
-use gpui_component::menu::PopupMenuItem;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{
     h_flex, v_flex, ActiveTheme as _, Disableable as _, ElementExt as _, Icon, Sizable as _,
@@ -126,7 +125,6 @@ pub(crate) const MENU_DEVICE: &str = "Device";
 pub(crate) const MENU_ACCOUNT: &str = "Account";
 pub(crate) const MENU_MODEL: &str = "Model";
 pub(crate) const MENU_REPOSITORY: &str = "Repository";
-pub(crate) const MENU_ULTRACODE: &str = "Ultracode";
 pub(crate) const MENU_MCP_SERVERS: &str = "MCP servers";
 pub(crate) const MENU_COMPUTER_USE: &str = "Computer use";
 
@@ -1442,7 +1440,7 @@ impl ChatScreenView {
                     });
                 }
             });
-            let pill = crate::teams_pick::multi_pill("chat", self.teams_picked.clone(), self.sending, on_change, cx)?;
+            let pill = crate::teams_pick::multi_pill("chat", self.teams_picked.clone(), None, None, self.sending, on_change, cx)?;
             let pill = crate::scope_pill::ScopePill { host: Some(self.focus_handle.clone()), ..pill };
             return Some(pill.render(cx));
         }
@@ -1462,6 +1460,7 @@ impl ChatScreenView {
             disabled: self.sending,
             flash: self.scope_flash,
             host: Some(self.focus_handle.clone()),
+            multi_pick: None,
             on_pick: Rc::new(move |team, window, cx| {
                 if let Some(view) = view.upgrade() {
                     view.update(cx, |this, cx| this.pick_scope(team, window, cx));
@@ -1469,25 +1468,6 @@ impl ChatScreenView {
             }),
         };
         Some(pill.render(cx))
-    }
-
-    /// #EXP-1715: the Assistant's picked teams as the strip's chips (several
-    /// of them: the pill names a single one).
-    fn render_team_chips(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
-        if !self.to_assistant(cx) {
-            return None;
-        }
-        let teams = crate::teams_pick::pick_teams(cx);
-        let view = cx.entity().downgrade();
-        let on_change: crate::teams_pick::OnTeamsPick = Rc::new(move |next, _window, cx| {
-            if let Some(view) = view.upgrade() {
-                view.update(cx, |this, cx| {
-                    this.teams_picked = next;
-                    cx.notify();
-                });
-            }
-        });
-        crate::teams_pick::chips_row("chat-chip", &teams, self.teams_picked.as_deref(), crate::teams_pick::PickOwner::Assistant, self.sending, on_change, cx)
     }
 
     /// A tap on the agent row (tapping the selected circle keeps it).
@@ -2943,13 +2923,6 @@ impl ChatScreenView {
             self.images
                 .render_strip("chat-pending-remove", self.sending, Self::remove_image, cx)
         });
-        // #EXP-1715: the Assistant's picked teams lead the strip.
-        let strip = match (self.render_team_chips(cx), strip) {
-            (None, strip) => strip,
-            (Some(chips), strip) => {
-                Some(v_flex().w_full().min_w_0().gap_1p5().child(chips).children(strip).into_any_element())
-            }
-        };
         // N-6: in the DIALOG the "+" menu's MCP servers picker opens INLINE
         // in the card, above the tools (the host rule: a dialog's pickers
         // open in its flow and the window follows its content, EXP-1155),
@@ -3274,7 +3247,6 @@ pub(crate) enum ComposerMenuRow {
     Model,
     Repository,
     Effort,
-    Ultracode,
     McpServers,
     /// #EXP-1660 (skills.json `menuRow`): right after MCP servers.
     Skills,
@@ -3294,7 +3266,6 @@ impl ComposerMenuRow {
             Self::Model => registry::CODING_ASSISTANT,
             Self::Repository => registry::SETTINGS_REPOSITORIES,
             Self::Effort => registry::UI_ESTIMATE,
-            Self::Ultracode => registry::ACTION_DEFAULT,
             Self::McpServers => registry::UI_MCP,
             Self::Skills => registry::UI_DOCS,
             Self::ComputerUse => registry::NAV_COMPUTER,
@@ -3318,7 +3289,6 @@ impl ComposerMenuRow {
             Self::Model => MENU_MODEL,
             Self::Repository => MENU_REPOSITORY,
             Self::Effort => "Effort",
-            Self::Ultracode => MENU_ULTRACODE,
             Self::McpServers => MENU_MCP_SERVERS,
             Self::Skills => domain::skills::MENU_LABEL,
             Self::ComputerUse => MENU_COMPUTER_USE,
@@ -3354,7 +3324,6 @@ impl ComposerMenuRow {
             Self::Model => c.model,
             Self::Repository => c.temporary && c.repositories,
             Self::Effort => c.temporary,
-            Self::Ultracode => c.temporary && c.ultracode,
             Self::McpServers => c.mcp_pick && c.mcp,
             Self::Skills => c.temporary && c.skills,
             Self::ComputerUse => c.temporary && c.computer_use,
@@ -3380,7 +3349,6 @@ pub(crate) struct ComposerMenuConditions {
     pub(crate) model: bool,
     /// The team has more than one repository.
     pub(crate) repositories: bool,
-    pub(crate) ultracode: bool,
     pub(crate) mcp: bool,
     /// #EXP-1793: the MCP servers pick can change here: launch while
     /// temporary; an agent chat, always.
@@ -3407,7 +3375,6 @@ impl ComposerMenuConditions {
             account: temporary,
             model: temporary,
             repositories: repositories > 1,
-            ultracode: options.ultracode.is_some(),
             mcp: !options.mcp_servers.is_empty(),
             mcp_pick: temporary,
             skills: options.skills_count > 0,
@@ -3422,7 +3389,7 @@ impl ComposerMenuConditions {
 /// the separators TIDIED (never leading, trailing or doubled). Pure.
 pub(crate) fn composer_menu_rows(surface: ComposerSurface, conditions: ComposerMenuConditions) -> Vec<ComposerMenuRow> {
     use ComposerMenuRow::*;
-    const ALL: [ComposerMenuRow; 16] = [
+    const ALL: [ComposerMenuRow; 15] = [
         AddFile,
         ImplementIssue,
         Prompts,
@@ -3433,7 +3400,6 @@ pub(crate) fn composer_menu_rows(surface: ComposerSurface, conditions: ComposerM
         Repository,
         Separator,
         Effort,
-        Ultracode,
         Separator,
         McpServers,
         Skills,
@@ -3603,7 +3569,7 @@ pub(crate) fn plus_menu(
     cx: &mut gpui::Context<gpui_component::menu::PopupMenu>,
 ) -> gpui_component::menu::PopupMenu {
     use crate::controls::{
-        menu_row, menu_row_value, pointer_check_item, pointer_menu_item, pointer_toggle_item,
+        menu_row_value, pointer_check_item, pointer_menu_item, pointer_toggle_item,
     };
     let open = |picker: ComposerPicker| {
         let view = view.clone();
@@ -3796,59 +3762,30 @@ pub(crate) fn plus_menu(
             (ComposerMenuRow::Effort, Some(options)) => {
                 let effort_label = SharedString::from(options.effort_label);
                 let effort_value = SharedString::from(options.effort_value());
-                if options.effort_locked {
-                    // Ultracode IS the effort level: the row says so and opens nothing.
-                    menu.item(
-                        PopupMenuItem::element(move |_, cx| {
-                            let value = menu_row_value(Some(effort_value.clone()), false, cx);
-                            menu_row(None, effort_label.clone(), Some(value), true, cx)
-                        })
-                            .disabled(true)
-                            .icon(row.menu_icon()),
-                    )
-                } else {
-                    let choices = options.effort_choices;
-                    let picked = options.effort_picked.clone();
-                    let view = view.clone();
-                    menu.submenu_with_value(
-                        Some(row.menu_icon()),
-                        effort_label,
-                        Some(effort_value),
-                        window,
-                        cx,
-                        move |mut sub, _, _| {
-                            for (label, value) in choices {
-                                let view = view.clone();
-                                let value = (*value).to_string();
-                                sub = sub.item(pointer_check_item(*label, picked == value, move |window, cx| {
-                                    if let Some(view) = view.upgrade() {
-                                        view.update(cx, |this, cx| {
-                                            ChatScreenView::launch_access(this).pick_effort(&value, window, cx);
-                                            cx.notify();
-                                        });
-                                    }
-                                }));
-                            }
-                            sub
-                        },
-                    )
-                }
-            }
-            (ComposerMenuRow::Ultracode, Some(options)) => {
-                let Some(on) = options.ultracode else {
-                    continue;
-                };
+                let choices = options.effort_choices;
+                let picked = options.effort_picked.clone();
                 let view = view.clone();
-                menu.item(
-                    pointer_toggle_item("chat-menu-ultracode", None, MENU_ULTRACODE, on, move |on, _, cx| {
-                        if let Some(view) = view.upgrade() {
-                            view.update(cx, |this, cx| {
-                                ChatScreenView::launch_access(this).ultracode = on;
-                                cx.notify();
-                            });
+                menu.submenu_with_value(
+                    Some(row.menu_icon()),
+                    effort_label,
+                    Some(effort_value),
+                    window,
+                    cx,
+                    move |mut sub, _, _| {
+                        for (label, value) in choices {
+                            let view = view.clone();
+                            let value = (*value).to_string();
+                            sub = sub.item(pointer_check_item(*label, picked == value, move |window, cx| {
+                                if let Some(view) = view.upgrade() {
+                                    view.update(cx, |this, cx| {
+                                        ChatScreenView::launch_access(this).pick_effort(&value, window, cx);
+                                        cx.notify();
+                                    });
+                                }
+                            }));
                         }
-                    })
-                    .icon(row.menu_icon()),
+                        sub
+                    },
                 )
             }
             (ComposerMenuRow::McpServers, Some(options)) => {
@@ -4120,7 +4057,6 @@ mod tests {
             "model" => R::Model,
             "repository" => R::Repository,
             "effort" => R::Effort,
-            "ultracode" => R::Ultracode,
             "mcp-servers" => R::McpServers,
             "skills" => R::Skills,
             "computer-use" => R::ComputerUse,
@@ -4173,7 +4109,6 @@ mod tests {
             account: true,
             model: true,
             repositories: true,
-            ultracode: true,
             mcp: true,
             mcp_pick: true,
             skills: true,
@@ -4191,7 +4126,6 @@ mod tests {
                 account: flag("account"),
                 model: flag("model"),
                 repositories: flag("repositories"),
-                ultracode: flag("ultracode"),
                 mcp: flag("mcp"),
                 mcp_pick: flag("mcpPick"),
                 skills: flag("skills"),
@@ -4215,8 +4149,6 @@ mod tests {
                 effort_label: "Effort",
                 effort_choices: &[("High", "high")],
                 effort_picked: "high".into(),
-                effort_locked: false,
-                ultracode: conditions.ultracode.then_some(false),
                 mcp_servers: if conditions.mcp {
                     vec![launch_options::McpServerOption {
                         id: "m-1".into(),

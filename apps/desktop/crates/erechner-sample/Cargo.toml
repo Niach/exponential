@@ -1,0 +1,23 @@
+[package]
+name = "erechner-sample"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "#VAPP-318: the erechner MVP (samples/apps/erechner) as App Express packages, with erechner's TEST native ports registered through the host port SDK: invoice codec, pdf and archive stubs over recorded fixtures, mail over a local IMAP/SMTP test server, storage to a folder. Sample code: erechner ships its real ports itself; nothing here goes upstream into the Engine."
+publish = false
+
+[dependencies]
+eengine = { path = "../eengine" }
+eengine-core = { path = "../eengine-core" }
+# The format 7 envelope: content address, verification (#VAPP-315).
+eui-core = { path = "../eui-core", default-features = false }
+# Ed25519 for signing the sample envelopes (the curve is the host's).
+ring = "0.17"
+# The App Express compiler (#VAPP-314), the version eui-core pins.
+a2ui-express = "0.4"
+serde_json = { workspace = true }
+blake3 = "1.8"
+base64 = "0.22"
+
+[dev-dependencies]
+tempfile = "3"

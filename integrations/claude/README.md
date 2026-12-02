@@ -5,11 +5,12 @@
 ## What the plugin contains
 
 - **The Exponential connector**: a remote MCP server at `https://app.exponential.at/api/mcp` (Streamable HTTP, OAuth sign-in). Every area of the tracker is a pair of tools: a read tool such as `exponential_issues` that never changes anything, and its write twin such as `exponential_issues_write`. Each tool takes an `op` plus that operation's fields. The issue list, an issue's detail, your notifications inbox and your devices open as interactive views where Claude supports MCP Apps.
-- **Four skills**:
+- **Five skills**:
   - `exponential`: how to work the tracker well (resolving ids, Markdown, mentions, the views, starting coding agents).
   - `exponential-genui`: writing genUI surfaces, the cards Exponential draws on every platform.
   - `exponential-apps`: building and changing Exponential apps (declarative genUI packages with their own records).
   - `exponential-motion`: Motion animations, the readable dialect that compiles to Lottie.
+  - `exponential-express`: building, testing, signing and installing App Express apps (one `.express` source, typed records, transactions and ports).
 
 There are no hooks, no commands, no agents, no scripts and no executables in this plugin.
 
@@ -46,4 +47,4 @@ Exponential runs on your own server too. This plugin points at the hosted servic
 
 ## License
 
-Apache-2.0, see [LICENSE](LICENSE). The skills `exponential-genui`, `exponential-apps` and `exponential-motion` are generated from Exponential's SDK documentation in the main repository and mirrored here.
+Apache-2.0, see [LICENSE](LICENSE). The skills `exponential-genui`, `exponential-apps`, `exponential-motion` and `exponential-express` are generated from Exponential's SDK documentation in the main repository and mirrored here.

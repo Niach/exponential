@@ -56,6 +56,8 @@ struct AnswerMessageInput: Encodable {
     let feedback: String?
     var answers: CardAnswers? = nil
     var surfaceData: CardJSON? = nil
+    /// #EXP-2324: the answer's uploaded pictures and files, strip order.
+    var attachmentIds: [String]? = nil
 }
 
 /// #EXP-1561 (waiting-cards.json DISMISS): `sessions.answer({messageId,
@@ -134,20 +136,17 @@ private struct UnlinkIssueInput: Encodable {
 public struct SessionConfigureInput: Encodable, Sendable, Equatable {
     public let sessionId: String
     public var effort: String?
-    public var ultracode: Bool?
     public var computerUse: Bool?
     public var mcpServerIds: [String]?
 
     public init(
         sessionId: String,
         effort: String? = nil,
-        ultracode: Bool? = nil,
         computerUse: Bool? = nil,
         mcpServerIds: [String]? = nil
     ) {
         self.sessionId = sessionId
         self.effort = effort
-        self.ultracode = ultracode
         self.computerUse = computerUse
         self.mcpServerIds = mcpServerIds
     }
@@ -318,7 +317,7 @@ public final class SessionsApi: Sendable {
         )
     }
 
-    /// EXP-1334: change a running session's Plan / Effort / Ultracode /
+    /// EXP-1334: change a running session's Plan / Effort /
     /// Computer use / MCP servers (the composer's "+" and options line).
     public func configure(accountId: String, _ input: SessionConfigureInput) async throws {
         try await trpc.mutationVoid(accountId: accountId, path: "sessions.configure", input: input)
@@ -342,7 +341,9 @@ public final class SessionsApi: Sendable {
 
     /// Answer a `question` card (`answer` / `answers`) or decide a `plan`
     /// card (`decision` + optional `answers`, `feedback`) IN the card;
-    /// `surfaceData` = the inline surface's data model (EXP-1280).
+    /// `surfaceData` = the inline surface's data model (EXP-1280);
+    /// `attachmentIds` = the answer's files (#EXP-2324, clear beside a
+    /// sealed card too: the server stamps them).
     public func answer(
         accountId: String,
         messageId: String,
@@ -352,12 +353,14 @@ public final class SessionsApi: Sendable {
         feedback: String? = nil,
         answers: CardAnswers? = nil,
         surfaceData: CardJSON? = nil,
+        attachmentIds: [String]? = nil,
         sealedOnly: Bool = false
     ) async throws {
         let input = AnswerMessageInput(
             messageId: messageId, answer: answer, decision: decision,
             fresh: decision == .approved && fresh ? true : nil, feedback: feedback,
-            answers: answers, surfaceData: surfaceData
+            answers: answers, surfaceData: surfaceData,
+            attachmentIds: attachmentIds?.isEmpty == false ? attachmentIds : nil
         )
         // EXP-1459: a sealed card is answered by re-sealing it whole.
         if let sealed = try await sealer?.sealAnswer(accountId: accountId, input) {

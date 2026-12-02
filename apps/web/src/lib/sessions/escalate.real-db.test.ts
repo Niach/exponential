@@ -232,14 +232,14 @@ describe.skipIf(!ready.ok)(`escalate: a managed chat's card in its agent's conve
     ).rejects.toMatchObject({ code: `BAD_REQUEST` })
   })
 
-  it(`a superseded plan closes its mirrors`, async () => {
+  it(`#FEED-338: a second plan leaves the first one's mirror waiting`, async () => {
     const w = await managed()
     const first = await postAskCard({ userId: w.owner, sessionId: w.chat, card: buildPlanCard({ plan: `One` }) })
     await postAskCard({ userId: w.owner, sessionId: w.chat, card: buildPlanCard({ plan: `Two` }) })
     const mirrors = await asks(w.conversation)
     const old = mirrors.find((m) => (m.card as { messageId: string }).messageId === first.messageId)
-    expect(old!.answeredAt).not.toBeNull()
-    expect(mirrors.filter((m) => m.answeredAt === null)).toHaveLength(1)
+    expect(old!.answeredAt).toBeNull()
+    expect(mirrors.filter((m) => m.answeredAt === null)).toHaveLength(2)
   })
 })
 

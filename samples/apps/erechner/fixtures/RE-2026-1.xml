@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100">
+  <ram:GuidelineID>xrechnung_cii</ram:GuidelineID>
+  <ram:ID>RE-2026-1</ram:ID>
+  <ram:IssueDate>2026-12-02</ram:IssueDate>
+  <ram:DueDate>2026-12-16</ram:DueDate>
+  <ram:SellerTradeParty><ram:Name>erechner Test GmbH</ram:Name></ram:SellerTradeParty>
+  <ram:BuyerTradeParty><ram:Name>Ada GmbH</ram:Name><ram:Public>false</ram:Public><ram:BuyerReference></ram:BuyerReference></ram:BuyerTradeParty>
+  <ram:LineItem><ram:ItemName>Beratung</ram:ItemName><ram:Quantity>2</ram:Quantity><ram:Price>100.00</ram:Price><ram:VAT>19</ram:VAT></ram:LineItem>
+  <ram:LineItem><ram:ItemName>Fahrtkosten</ram:ItemName><ram:Quantity>1</ram:Quantity><ram:Price>40.00</ram:Price><ram:VAT>7</ram:VAT></ram:LineItem>
+  <ram:Totals><ram:Net>240.00</ram:Net><ram:Tax>40.80</ram:Tax><ram:Gross>280.80</ram:Gross><ram:Currency>EUR</ram:Currency></ram:Totals>
+</rsm:CrossIndustryInvoice>

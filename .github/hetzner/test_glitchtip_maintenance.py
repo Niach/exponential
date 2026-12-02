@@ -28,46 +28,63 @@ def dropped(symbols, floor, tag_map=TAGS, now=NOW):
 
 
 class Selection(unittest.TestCase):
-    def test_keeps_the_floor_and_above(self):
+    # keep_releases 3 (prod): the last 3 releases are 0.14.4, 0.14.5, 0.14.10.
+    def test_keeps_the_last_three_and_the_floor_release(self):
         self.assertEqual(dropped(ALL, "0.14.3"), [0, 1])
+        # 0.14.3 sits between the floor release and the last three: it goes.
+        self.assertEqual(dropped(ALL, "0.14.2"), [0, 2])
 
-    def test_keeps_the_last_two_releases_below_the_floor(self):
-        # The floor is the newest release itself (prod, 2026-11-25): 5 and 10 stay.
-        self.assertEqual(dropped(ALL, "0.14.10"), [0, 1, 2, 3])
-        self.assertEqual(dropped(ALL, "0.15.0"), [0, 1, 2, 3])
+    def test_a_floor_between_tags_keeps_the_oldest_release_above_it(self):
+        self.assertEqual(dropped(ALL, "0.14.6"), [0, 1, 2])
+        self.assertEqual(dropped(ALL, "0.14.1"), [1, 2])
+
+    def test_the_floor_at_or_above_the_newest_keeps_the_last_three(self):
+        self.assertEqual(dropped(ALL, "0.14.10"), [0, 1, 2])
+        self.assertEqual(dropped(ALL, "0.15.0"), [0, 1, 2])
+
+    def test_a_static_floor_no_longer_keeps_every_release_above_it(self):
+        # ERR-40: one release a day under a floor that stays put.
+        many = {"desktop": tags(*[f"0.14.{n}" for n in range(1, 11)])}
+        files = [symbol(i, i) for i in range(10)]
+        self.assertEqual(dropped(files, "0.14.2", many), [0, 2, 3, 4, 5, 6])
 
     def test_versions_compare_as_numbers(self):
-        self.assertEqual(dropped(ALL, "0.14.9"), [0, 1, 2, 3])
+        self.assertEqual(dropped(ALL, "0.14.9"), [0, 1, 2])
         self.assertGreater(m.parse_version("0.14.10"), m.parse_version("0.14.9"))
 
     def test_reports_the_version(self):
-        self.assertEqual([v for _, v in m.select_by_version(ALL, {"desktop": "0.14.2"}, TAGS, NOW)], [(0, 14, 1)])
+        self.assertEqual([v for _, v in m.select_by_version(ALL, {"desktop": "0.14.3"}, TAGS, NOW)], [(0, 14, 1), (0, 14, 2)])
 
     def test_a_file_older_than_every_known_tag_is_kept(self):
         self.assertEqual(dropped([symbol(99, -3)] + ALL, "0.14.3"), [0, 1])
 
-    def test_an_upload_during_the_next_release_counts_as_the_later_version(self):
-        late = symbol(98, 0, hours=25)  # 0.14.1's upload, after 0.14.2's tag
-        self.assertNotIn(98, dropped([late] + ALL, "0.14.2"))
+    def test_an_upload_soon_after_the_next_tag_counts_as_the_kept_release(self):
+        # 0.14.3's build uploads 1 h after 0.14.4's tag... with 0.14.3 the floor release.
+        late = symbol(98, 3, hours=1)
+        self.assertNotIn(98, dropped([late] + ALL, "0.14.3"))
+
+    def test_an_upload_long_after_a_tag_is_that_tags(self):
+        late = symbol(98, 2, hours=5)  # 0.14.3's, which goes under floor 0.14.2
+        self.assertIn(98, dropped([late] + ALL, "0.14.2"))
 
     def test_a_hotfix_tag_on_an_older_commit_never_makes_a_file_older(self):
         tag_map = {"desktop": TAGS["desktop"] + [("0.14.0", DAY0 + timedelta(days=5, hours=1))]}
-        self.assertEqual(dropped(ALL, "0.14.5", tag_map), [0, 1, 2, 3])
+        self.assertEqual(dropped(ALL, "0.14.5", tag_map), [0, 1, 2])
 
     def test_an_unchanged_library_uploaded_once_long_ago_is_kept(self):
         # sentry-cli skips a build-id the server has: the one upload serves every later version.
         library = symbol(97, 0, project="android", name="libfoo.so")
         apps = [symbol(100 + i, i, project="android", name="libapp.so") for i in range(6)]
         got = m.select_by_version([library] + apps, {"android": "0.14.10"}, {"android": TAGS["desktop"]}, NOW)
-        self.assertEqual([s.id for s, _ in got], [100, 101, 102, 103])
+        self.assertEqual([s.id for s, _ in got], [100, 101, 102])
 
     def test_unknown_files_and_projects_are_kept(self):
-        strange = [symbol(90, 0, name="libmystery.so"), symbol(91, 0, project="web"), symbol(92, 0, project="ede")]
+        strange = [symbol(90, 0, name="libmystery.so"), symbol(91, 0, project="web")]
         self.assertEqual(dropped(strange + ALL, "0.14.3"), [0, 1])
 
     def test_a_fresh_upload_is_kept(self):
         now = DAY0 + timedelta(days=3, hours=4)
-        self.assertEqual(dropped(ALL[:4], "0.14.10", now=now), [0, 1])
+        self.assertEqual(dropped(ALL[:4], "0.14.10", now=now), [0])
         self.assertEqual(dropped([symbol(i, 0, hours=20 + i) for i in range(4)] + ALL[4:], "0.15.0", now=DAY0 + timedelta(hours=24)), [])
 
 
@@ -82,7 +99,7 @@ class Refusal(unittest.TestCase):
             m.select_by_version(ALL + [symbol(50, 1, project="ios", name="Exponential")], {"desktop": "0.14.3"}, TAGS, NOW)
 
     def test_no_or_too_few_releases(self):
-        for tag_map in ({}, {"desktop": tags("0.14.1")}, {"desktop": tags("nightly", "x")}):
+        for tag_map in ({}, {"desktop": tags("0.14.1", "0.14.2")}, {"desktop": tags("nightly", "x")}):
             with self.assertRaises(m.Refused):
                 dropped(ALL, "0.14.3", tag_map)
 
@@ -103,13 +120,85 @@ class Platforms(unittest.TestCase):
             ("desktop", "exponential-shot", None),
             ("ios", "NotificationService", "ios"),
             ("android", "proguard", "android"),
-            ("ede", "exponential-desktop", None),
+            ("ede", "exponential-desktop", "ede"),
         ]:
             self.assertEqual(m.platform_of(symbol(1, 1, project=project, name=name)), platform, name)
 
-    def test_ede_keeps_the_newest_of_a_family(self):
-        files = [symbol(i, i, project="ede", name="exponential-desktop") for i in range(8)]
-        self.assertEqual(sorted(s.id for s in m.select_by_count(files + ALL, NOW)), list(range(8 - m.KEEP)))
+
+class Ede(unittest.TestCase):
+    COMPONENTS = {"0.2.1": "0.14.1", "0.2.2": "0.14.2", "0.2.3": "0.14.3", "0.2.4": "0.14.4", "0.2.5": "0.14.5", "0.2.6": "0.14.10"}
+    VERSIONS = list(COMPONENTS)
+
+    def floor(self, desktop_floor):
+        asked = []
+        found = m.ede_floor(desktop_floor, self.VERSIONS, lambda v: asked.append(v) or self.COMPONENTS[v])
+        return found, asked
+
+    def test_the_oldest_ede_whose_desktop_meets_the_floor(self):
+        self.assertEqual(self.floor("0.14.3"), ("0.2.3", ["0.2.6", "0.2.5", "0.2.4", "0.2.3", "0.2.2"]))
+        self.assertEqual(self.floor("0.14.6")[0], "0.2.6")
+
+    def test_no_ede_meets_the_floor(self):
+        self.assertEqual(self.floor("0.15.0")[0], "0.2.6")
+
+    def test_no_desktop_floor(self):
+        self.assertEqual(self.floor(None), (None, []))
+
+    def test_ede_files_follow_the_same_rule(self):
+        files = [symbol(i, i, project="ede", name="exponential-app.debug") for i in range(6)]
+        floor, _ = self.floor("0.14.2")
+        got = m.select_by_version(files, {"ede": floor}, {"ede": tags(*self.VERSIONS)}, NOW)
+        self.assertEqual([s.id for s, _ in got], [0, 2])
+
+
+class Tags(unittest.TestCase):
+    """fetch_tags against a fake GitHub (#EXP-2147: a 403 refused every run)."""
+
+    def github(self, releases, ios=(), fail=False):
+        calls = []
+
+        def get_json(url):
+            calls.append(url)
+            if fail:
+                raise m.urllib.error.HTTPError(url, 403, "rate limit exceeded", None, None)
+            if "/releases?" in url:
+                page = int(url.rsplit("=", 1)[1])
+                return releases[(page - 1) * 100 : page * 100]
+            if "matching-refs" in url:
+                return [{"ref": f"refs/tags/{tag}"} for tag in ios]
+            return {"commit": {"committer": {"date": "2026-11-20T10:00:00Z"}}}
+
+        original = m.get_json
+        m.get_json = get_json
+        self.addCleanup(setattr, m, "get_json", original)
+        return calls
+
+    def release(self, tag, draft=False):
+        return {"tag_name": tag, "draft": draft, "created_at": "2026-11-21T10:00:00Z"}
+
+    def test_a_first_run_reads_every_page_and_dates_the_ios_tags(self):
+        calls = self.github([self.release(f"desktop-v0.14.{n}") for n in range(150)] + [self.release("eui-v1.0.0"), self.release("cli-v0.14.9", draft=True)], ios=["ios-v0.14.1", "ios-vX"])
+        found = m.fetch_tags({})
+        self.assertEqual(len(found), 151)
+        self.assertEqual(found["ios-v0.14.1"], "2026-11-20T10:00:00Z")
+        self.assertEqual(sum("/releases?" in url for url in calls), 2)
+
+    def test_a_cached_run_stops_at_the_first_page_without_news(self):
+        releases = [self.release(f"desktop-v0.14.{n}") for n in range(250)]
+        known = {r["tag_name"]: r["created_at"] for r in releases} | {"ios-v0.14.1": "2026-11-20T10:00:00Z"}
+        calls = self.github(releases, ios=["ios-v0.14.1"])
+        self.assertEqual(m.fetch_tags(known), known)
+        self.assertEqual(len(calls), 2)  # one releases page + the iOS refs, no commit call
+
+    def test_github_failing_falls_back_to_the_cache(self):
+        self.github([], fail=True)
+        self.assertEqual(m.fetch_tags({"desktop-v0.14.1": "2026-11-20T10:00:00Z"}), {"desktop-v0.14.1": "2026-11-20T10:00:00Z"})
+        with self.assertRaises(m.Refused):
+            m.fetch_tags({})
+
+    def test_by_platform_keeps_desktop_and_cli_apart(self):
+        tags = m.tags_by_platform({"desktop-v0.14.2": "2026-11-20T10:00:00Z", "cli-v0.14.2": "2026-11-20T10:00:00Z", "eui-v1.0.0": "2026-11-20T10:00:00Z"})
+        self.assertEqual(sorted(tags), ["cli", "desktop"])
 
 
 if __name__ == "__main__":

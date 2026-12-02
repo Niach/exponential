@@ -555,6 +555,18 @@ export const githubForge: Forge & {
     return checks
   },
 
+  async checksSettled(repo, sha) {
+    const { res } = await call(repo, `/repos/${repo.fullName}/commits/${encodeURIComponent(sha)}/check-suites?per_page=100`)
+    if (!res.ok) return null
+    const data = (await res.json().catch(() => null)) as {
+      check_suites?: Array<{ status?: string | null; latest_check_runs_count?: number }>
+    } | null
+    if (!data) return null
+    // A suite that never started a run (an App that posts nothing) stays
+    // queued forever: only the suites with runs count.
+    return (data.check_suites ?? []).every((suite) => (suite.latest_check_runs_count ?? 0) === 0 || suite.status === `completed`)
+  },
+
   async branchContains(repo, branch, sha) {
     // compare/{sha}...{branch}: `identical` = the branch IS sha, `ahead` =
     // sha is an ancestor of it; `behind`/`diverged` = it is not on it.

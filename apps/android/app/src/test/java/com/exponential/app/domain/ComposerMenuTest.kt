@@ -81,7 +81,6 @@ class ComposerMenuTest {
                     account = b("account"),
                     model = b("model"),
                     repositories = b("repositories"),
-                    ultracode = b("ultracode"),
                     mcp = b("mcp"),
                     mcpPick = b("mcpPick"),
                     skills = b("skills"),
@@ -97,6 +96,21 @@ class ComposerMenuTest {
                 layout.map { if (it is ComposerMenuEntry.Row) it.id.wire else "-" },
             )
         }
+    }
+
+    /** #EXP-2306: no Ultracode row on any surface, Effort never locked. */
+    @Test
+    fun `the plus menu never lists an ultracode row`() {
+        val all = ComposerMenuConditions(
+            temporary = true, device = true, account = true, model = true, repositories = true,
+            mcp = true, mcpPick = true, skills = true, computerUse = true, prompts = true,
+        )
+        for (surface in ComposerMenuSurface.entries) {
+            val ids = ComposerMenu.composerMenuLayout(surface, all)
+                .filterIsInstance<ComposerMenuEntry.Row>().map { it.id.wire }
+            assertTrue(ids.none { it.contains("ultracode") })
+        }
+        assertTrue(ComposerMenuCondition.entries.none { it.wire == "ultracode" })
     }
 
     @Test
@@ -203,33 +217,5 @@ class ComposerMenuTest {
         }
         assertEquals(listOf("t2", "t3"), TeamsPick.plainPicked("t1", null, listOf("t1", "t2", "t3")))
         assertEquals(emptyList<String>(), TeamsPick.plainPicked("t1", listOf("t1"), listOf("t1", "t2", "t3")))
-    }
-
-    @Test
-    fun `removableCases match the fixture (EXP-2122)`() {
-        val cases = fixture.getValue("teamsPick").jsonObject.getValue("removableCases").jsonArray.map { it.jsonObject }
-        assertTrue(cases.isNotEmpty())
-        fun ids(case: kotlinx.serialization.json.JsonObject, key: String) = case.getValue(key).jsonArray.map { it.jsonPrimitive.content }
-        for (case in cases) {
-            val owner = when (case.string("kind")) {
-                "assistant" -> TeamsPick.Owner.Assistant
-                "root" -> TeamsPick.Owner.Root(case.string("own"))
-                else -> TeamsPick.Owner.Home
-            }
-            assertEquals(case.string("name"), ids(case, "expected"), TeamsPick.removable(owner, ids(case, "chips")))
-        }
-    }
-
-    @Test
-    fun `the teams pick never empties and every team reads as null (EXP-1715)`() {
-        val ids = listOf("t1", "t2", "t3")
-        assertEquals(null, TeamsPick.next(listOf("t3", "t1", "t2"), ids))
-        assertEquals(null, TeamsPick.next(emptyList(), ids))
-        assertEquals(listOf("t1", "t3"), TeamsPick.next(listOf("t3", "t1"), ids))
-        assertEquals(listOf("t2"), TeamsPick.remove(listOf("t1", "t2"), ids, "t1"))
-        assertEquals(null, TeamsPick.remove(listOf("t2"), ids, "t2"))
-        assertEquals(emptyList<String>(), TeamsPick.chips(null, ids) { it })
-        assertEquals(emptyList<String>(), TeamsPick.chips(ids, ids) { it })
-        assertEquals(listOf("t2"), TeamsPick.chips(listOf("t2", "t9"), ids) { it })
     }
 }

@@ -17,7 +17,8 @@ Components and their props are NOT listed here: read exponential_apps {op: "cata
 
 ## Checklist
 
-- `formatVersion` is exactly 6; `sources` lists every source a binding follows (`[]` for none) and `functions` every function a press calls.
+- New versions are FORMAT 7 (App Express): write the envelope (or compile the .express source) as the `exponential-express` skill teaches and upsert it; `get` returns format 7. A format 6 package (`formatVersion` 6, below) still writes until the cutover: the server converts it, returns `format7Warnings`, and refuses one whose actions would change.
+- In a format 6 package, `sources` lists every source a binding follows (`[]` for none) and `functions` every function a press calls.
 - Declare every record kind with a schema; pick its `policy` (read/create/update/delete: member | author | owners; create never author) before writing screens.
 - A kind's add/edit form or its list of records = ONE `RecordForm` / `RecordTable` node (`references/records.md`, Record macros), never a hand-built Form or Table.
 - Prefer a named query (group, aggregate, running) over summing rows in expressions.

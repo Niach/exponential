@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server"
 import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm"
 import { attachments, messages } from "@/db/schema"
 import { copyObject, deleteObject } from "@/lib/storage"
@@ -132,4 +133,47 @@ export function retargetBody(body: string, forwarded: Map<string, string>): stri
   let next = body
   for (const [from, to] of forwarded) next = next.split(buildAttachmentUrl(from)).join(buildAttachmentUrl(to))
   return next
+}
+
+/** Claims `ids` onto the message `messageId` (eager uploads of the sender,
+ *  else readable message files FORWARDED under new ids), every id once or
+ *  BAD_REQUEST. Returns the final ids in request order and the forwards.
+ *  #EXP-2324: an answer's files go onto its CARD's message this way. */
+export async function claimFilesOnto(
+  tx: Tx,
+  args: { ids: string[]; messageId: string; teamId: string; uploaderIds: string[] }
+): Promise<{ ids: string[]; forwarded: Map<string, string> }> {
+  const requested = [...new Set(args.ids)]
+  if (requested.length === 0) return { ids: [], forwarded: new Map() }
+  const claimed = await tx
+    .update(attachments)
+    .set({ messageId: args.messageId })
+    .where(
+      and(
+        inArray(attachments.id, requested),
+        eq(attachments.teamId, args.teamId),
+        isNull(attachments.issueId),
+        isNull(attachments.draftId),
+        isNull(attachments.messageId),
+        // VAPP-221: an app's record file is never a message's.
+        isNull(attachments.appId),
+        inArray(attachments.uploaderId, args.uploaderIds)
+      )
+    )
+    .returning({ id: attachments.id })
+  const claimedIds = new Set(claimed.map((row) => row.id))
+  const forwarded = await forwardMessageFiles(tx, {
+    ids: requested.filter((id) => !claimedIds.has(id)),
+    teamId: args.teamId,
+    readerIds: args.uploaderIds,
+    uploaderId: args.uploaderIds[0]!,
+    owner: { kind: `message`, messageId: args.messageId },
+  })
+  if (claimed.length + forwarded.size !== requested.length) {
+    throw new TRPCError({
+      code: `BAD_REQUEST`,
+      message: `Attach files you uploaded to this team, or files of messages you can read (each file once)`,
+    })
+  }
+  return { ids: requested.map((id) => forwarded.get(id) ?? id), forwarded }
 }

@@ -2,7 +2,9 @@
 //! advertises `ci-runner` only where its namespace sandbox can hide its data
 //! directory from a job (#EXP-2181); macOS and Windows desktops cannot yet, so
 //! they never advertise it and their runner switch says why (runner-settings
-//! fixture). The runner itself is the `ci-runner` crate the daemon shares.
+//! fixture). The runner itself is the `ci-runner` crate the daemon shares,
+//! and since #EXP-2304 it also runs eCode's git jobs (`ecode_job`, cap
+//! `ecode-jobs`) in a child inside the same sandbox.
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import {
   agentSeed,
-  agentSupportsUltracode,
   DEFAULT_LAUNCH_AGENT,
   loadMcpServerPick,
   loadSkillPick,
@@ -72,8 +71,6 @@ export interface LaunchOptions {
   setModel: (model: string) => void
   effortValue: string
   setEffortValue: (effort: string) => void
-  ultracode: boolean
-  setUltracode: (value: boolean) => void
   /** EXP-792: the picked team MCP servers (row ids, list order). Seeded from
    * the team's last pick or its `enabledByDefault` rows once the list loads —
    * only servers the caller has connected (or that need no sign-in); every
@@ -141,7 +138,6 @@ export function useLaunchOptions({
   const [agent, setAgent] = useState<string>(DEFAULT_LAUNCH_AGENT)
   const [model, setModel] = useState(``)
   const [effortValue, setEffortValue] = useState(CLI_DEFAULT_EFFORT)
-  const [ultracode, setUltracode] = useState(false)
   // EXP-1249: the person's explicit per-run flip, null = untouched (the run
   // follows the device's CURRENT default and the start omits the key).
   const [computerUsePick, setComputerUsePick] = useState<boolean | null>(null)
@@ -191,7 +187,6 @@ export function useLaunchOptions({
     setAgent(DEFAULT_LAUNCH_AGENT)
     setModel(seed.model)
     setEffortValue(CLI_DEFAULT_EFFORT)
-    setUltracode(seed.ultracode)
     setComputerUsePick(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
@@ -223,7 +218,6 @@ export function useLaunchOptions({
     const seed = agentSeed(next, deviceAgentLaunchDefaults(device, next))
     setModel(seed.model)
     setEffortValue(seed.effort === `` ? CLI_DEFAULT_EFFORT : seed.effort)
-    setUltracode(seed.ultracode)
   }
 
   // EXP-437: seed the launch options from the selected device's advertised
@@ -256,7 +250,6 @@ export function useLaunchOptions({
     setAccountKeyState(lastUsed ? accountOptionKey(lastUsed) : undefined)
     setModel(seed.model)
     setEffortValue(seed.effort === `` ? CLI_DEFAULT_EFFORT : seed.effort)
-    setUltracode(seed.ultracode)
     // EXP-1249: a per-DEVICE switch, so a device change drops the flip —
     // an agent switch keeps whatever the person set.
     setComputerUsePick(null)
@@ -392,7 +385,6 @@ export function useLaunchOptions({
     agent,
     model,
     effort: effortValue === CLI_DEFAULT_EFFORT ? `` : effortValue,
-    ultracode: ultracode && agentSupportsUltracode(agent),
     // EXP-792: omitted when nothing is picked — the server treats an absent
     // list and an empty one alike.
     ...(mcpServerIds.length > 0
@@ -424,8 +416,6 @@ export function useLaunchOptions({
     setModel,
     effortValue,
     setEffortValue,
-    ultracode,
-    setUltracode,
     mcpServerIds,
     setMcpServerIds,
     toggleMcpServer,

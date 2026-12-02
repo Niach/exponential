@@ -677,8 +677,19 @@ internal fun needsYouRead(
         // #EXP-1990 (needs-you.json): a team agent's group chat counts for every member.
         groupChatIds = definitions.mapNotNull { it.groupChatId?.takeIf { id -> id.isNotEmpty() } },
     )
+    // #EXP-2293 (needs-you.json HOST rule): a plan row's meta = THE `N pages
+    // · M questions` line over the digest's `pageCount` / `questionCount`.
+    val cards = messages.associate { it.id to it.card }
+    val counted = rows.map { row ->
+        val card = cards[row.messageId]
+        if (row.kind != NeedsYou.Kind.Plan || row.meta.isNotEmpty() || card == null) return@map row
+        val pageCount = (card["pageCount"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+        val questionCount = (card["questionCount"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+            ?: (card["questions"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+        row.copy(meta = com.exponential.app.domain.DecisionCard.countsLine(pageCount, questionCount))
+    }
     return NeedsYouRead(
-        rows = rows,
+        rows = counted,
         teamOf = rows.mapNotNull { row -> sessionsById[row.sessionId]?.let { row.messageId to it.teamId } }.toMap(),
         teams = teams.map { it.id },
     )

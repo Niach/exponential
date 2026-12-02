@@ -1,0 +1,383 @@
+// #VAPP-317: App Express's engine (eengine-core) through the Swift binding.
+// Replays every packages/eengine/fixtures/express-*.json case the way the
+// Rust, Kotlin and wasm replayers do: build the request from the case,
+// compare with `expect`; then one action case through the app's `AppExpress`
+// wrapper (apps/ios/Exponential/UI/Apps/AppExpress.swift).
+//   bash apps/desktop/crates/eengine-ffi/run-binding-tests.sh swift
+import ExponentialEngine
+import Foundation
+
+var failures = 0
+var checks = 0
+
+func check(_ ok: Bool, _ message: @autoclosure () -> String) {
+    checks += 1
+    if !ok {
+        failures += 1
+        print("FAIL: \(message())")
+    }
+}
+
+/// A JSON object in insertion order; equality ignores the order.
+struct Obj: Equatable {
+    private(set) var keys: [String] = []
+    private var values: [String: J] = [:]
+
+    init(_ pairs: [(String, J)] = []) { for (k, v) in pairs { self[k] = v } }
+    func has(_ key: String) -> Bool { values[key] != nil }
+    var pairs: [(String, J)] { keys.map { ($0, values[$0]!) } }
+    subscript(key: String) -> J? {
+        get { values[key] }
+        set {
+            if let newValue {
+                if values[key] == nil { keys.append(key) }
+                values[key] = newValue
+            } else if values.removeValue(forKey: key) != nil {
+                keys.removeAll { $0 == key }
+            }
+        }
+    }
+    static func == (a: Obj, b: Obj) -> Bool { a.values == b.values }
+}
+
+// A tiny JSON reader/writer: numbers stay their text (ids, i64 bounds, hashes
+// never pass through a Double) and compare as Decimals.
+indirect enum J: Equatable {
+    case null, bool(Bool), num(String), str(String), arr([J]), obj(Obj)
+
+    static func == (a: J, b: J) -> Bool {
+        switch (a, b) {
+        case (.null, .null): return true
+        case let (.bool(x), .bool(y)): return x == y
+        case let (.num(x), .num(y)): return x == y || (Decimal(string: x).map { $0 == Decimal(string: y) } ?? false)
+        case let (.str(x), .str(y)): return x == y
+        case let (.arr(x), .arr(y)): return x == y
+        case let (.obj(x), .obj(y)): return x == y
+        default: return false
+        }
+    }
+
+    var o: Obj { if case let .obj(o) = self { return o }; return Obj() }
+    var l: [J] { if case let .arr(l) = self { return l }; return [] }
+    var s: String? { if case let .str(s) = self { return s }; return nil }
+    subscript(key: String) -> J { o[key] ?? .null }
+
+    static func parse(_ text: String) -> J {
+        var p = Parser(bytes: Array(text.utf8))
+        return p.value()
+    }
+
+    var text: String {
+        var out = ""
+        emit(self, &out)
+        return out
+    }
+
+    private func emit(_ v: J, _ out: inout String) {
+        switch v {
+        case .null: out += "null"
+        case let .bool(b): out += b ? "true" : "false"
+        case let .num(n): out += n
+        case let .str(s):
+            out += "\""
+            for u in s.unicodeScalars {
+                switch u {
+                case "\"": out += "\\\""
+                case "\\": out += "\\\\"
+                case "\n": out += "\\n"
+                case "\r": out += "\\r"
+                case "\t": out += "\\t"
+                default: out += u.value < 0x20 ? String(format: "\\u%04x", u.value) : String(u)
+                }
+            }
+            out += "\""
+        case let .arr(l):
+            out += "["
+            for (i, x) in l.enumerated() { if i > 0 { out += "," }; emit(x, &out) }
+            out += "]"
+        case let .obj(o):
+            out += "{"
+            for (i, (k, x)) in o.pairs.enumerated() { if i > 0 { out += "," }; emit(.str(k), &out); out += ":"; emit(x, &out) }
+            out += "}"
+        }
+    }
+
+    private struct Parser {
+        let bytes: [UInt8]
+        var i = 0
+
+        mutating func ws() { while i < bytes.count, [0x20, 0x0a, 0x0d, 0x09].contains(bytes[i]) { i += 1 } }
+
+        mutating func value() -> J {
+            ws()
+            switch bytes[i] {
+            case UInt8(ascii: "{"):
+                i += 1
+                var o = Obj()
+                ws()
+                if bytes[i] == UInt8(ascii: "}") { i += 1; return .obj(o) }
+                while true {
+                    ws(); let k = str(); ws(); i += 1
+                    o[k] = value(); ws()
+                    if bytes[i] == UInt8(ascii: ",") { i += 1; continue }
+                    i += 1; return .obj(o)
+                }
+            case UInt8(ascii: "["):
+                i += 1
+                var l: [J] = []
+                ws()
+                if bytes[i] == UInt8(ascii: "]") { i += 1; return .arr(l) }
+                while true {
+                    l.append(value()); ws()
+                    if bytes[i] == UInt8(ascii: ",") { i += 1; continue }
+                    i += 1; return .arr(l)
+                }
+            case UInt8(ascii: "\""): return .str(str())
+            case UInt8(ascii: "t"): i += 4; return .bool(true)
+            case UInt8(ascii: "f"): i += 5; return .bool(false)
+            case UInt8(ascii: "n"): i += 4; return .null
+            default:
+                let start = i
+                while i < bytes.count, (0x30...0x39).contains(bytes[i]) || "+-.eE".utf8.contains(bytes[i]) { i += 1 }
+                return .num(String(decoding: bytes[start..<i], as: UTF8.self))
+            }
+        }
+
+        mutating func hex4() -> UInt32 {
+            let v = UInt32(String(decoding: bytes[(i + 1)...(i + 4)], as: UTF8.self), radix: 16)!
+            i += 4
+            return v
+        }
+
+        mutating func str() -> String {
+            i += 1
+            var out: [UInt8] = []
+            while bytes[i] != UInt8(ascii: "\"") {
+                guard bytes[i] == UInt8(ascii: "\\") else { out.append(bytes[i]); i += 1; continue }
+                i += 1
+                switch bytes[i] {
+                case UInt8(ascii: "n"): out.append(0x0a)
+                case UInt8(ascii: "t"): out.append(0x09)
+                case UInt8(ascii: "r"): out.append(0x0d)
+                case UInt8(ascii: "b"): out.append(0x08)
+                case UInt8(ascii: "f"): out.append(0x0c)
+                case UInt8(ascii: "u"):
+                    var u = hex4()
+                    if (0xD800..<0xDC00).contains(u), bytes[i + 1] == UInt8(ascii: "\\"), bytes[i + 2] == UInt8(ascii: "u") {
+                        i += 2
+                        u = 0x10000 + ((u - 0xD800) << 10) + (hex4() - 0xDC00)
+                    }
+                    out += Array(String(Unicode.Scalar(u).map(Character.init) ?? "\u{FFFD}").utf8)
+                default: out.append(bytes[i])
+                }
+                i += 1
+            }
+            i += 1
+            return String(decoding: out, as: UTF8.self)
+        }
+    }
+}
+
+func obj(_ pairs: (String, J)...) -> J { .obj(Obj(pairs)) }
+
+/// Every key of `expect` matches the answer (`state: "unchanged"` = no state).
+func matches(_ id: String, _ got: J, _ expect: J) {
+    for (k, want) in expect.o.pairs {
+        if k == "state" && want == .str("unchanged") { check(!got.o.has("state"), "\(id): state changed") }
+        else { check(got[k] == want, "\(id): \(k): got \(got[k].text), want \(want.text)") }
+    }
+}
+
+/// The fixture's `base` with a case's `body` merged in (sections by name; `invariants` appended, `[]` clears).
+func merged(_ base: J, _ body: J) -> J {
+    var b = base.o
+    for (k, v) in body.o.pairs {
+        if k == "invariants" { b[k] = .arr(v.l.isEmpty ? [] : (b[k]?.l ?? []) + v.l) }
+        else {
+            var section = b[k]?.o ?? Obj()
+            for (sk, sv) in v.o.pairs { section[sk] = sv }
+            b[k] = .obj(section)
+        }
+    }
+    return .obj(b)
+}
+
+func sortedDiags(_ v: J) -> J {
+    .arr(v.l.sorted { a, b in
+        let (ca, cb) = (a["code"].s ?? "", b["code"].s ?? "")
+        return ca != cb ? ca < cb : (a["path"].s ?? "") < (b["path"].s ?? "")
+    })
+}
+
+func call(_ id: String, _ f: () throws -> String) -> J {
+    do { return J.parse(try f()) } catch {
+        check(false, "\(id): \(error)")
+        return .null
+    }
+}
+
+let dir = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "packages/eengine/fixtures")
+func fixture(_ name: String) -> J { J.parse(try! String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)) }
+
+/// Answers a run's port ops from a case's recorded inputs, in order.
+final class RecordedPorts: ExpressPorts, @unchecked Sendable {
+    let id: String
+    let inputs: [J]
+    var next = 0
+    init(_ id: String, _ inputs: [J]) { self.id = id; self.inputs = inputs }
+
+    func call(package: String, port: String, op: String, argsJson: String) -> PortAnswer {
+        let n = next
+        next += 1
+        guard n < inputs.count else {
+            check(false, "\(id): no recorded input for \(port).\(op)")
+            return .error(message: "no recorded input for \(port).\(op)")
+        }
+        let i = inputs[n]
+        check(i["port"] == .str(port) && i["op"] == .str(op) && i["args"] == J.parse(argsJson), "\(id): input \(port).\(op) \(argsJson)")
+        if let e = i.o["error"] { return .error(message: e.s ?? "") }
+        return .result(json: i["result"].text)
+    }
+}
+
+check(expressEngine() == 1, "engine 1")
+
+// express-package: envelope refusals
+for c in fixture("express-package.json")["envelopeCases"].l {
+    let kinds = c["hostPortKinds"] == .null ? J.arr([.str("seq"), .str("app")]) : c["hostPortKinds"]
+    let id = c["id"].s!
+    matches(id, call(id) { try expressLoad(packageJson: c["package"].text, hostPortKindsJson: kinds.text) }, c["expect"])
+}
+
+// express-grammar: the lowered IR loads
+for c in fixture("express-grammar.json")["cases"].l {
+    let id = c["id"].s!
+    let got = call(id) { try expressParseIr(bodyJson: c["ir"]["body"].text) }
+    check(got == obj(("ok", .bool(true))), "\(id): \(got.text)")
+}
+
+// express-values: Decimal and CEL
+let values = fixture("express-values.json")
+for c in values["decimalCases"].l {
+    let id = c["id"].s!
+    let got = call(id) { try expressDecimal(a: c["a"].s!, op: c["op"].s!, b: c["b"].s!) }
+    let want = c.o.has("value") ? obj(("value", c["value"])) : obj(("error", c["error"]))
+    check(got == want, "\(id): \(got.text)")
+}
+for c in values["celCases"].l {
+    let id = c["id"].s!
+    let got = call(id) { try expressEval(requestJson: obj(("records", values["shapes"]), ("expr", c["expr"]), ("env", c["env"])).text) }
+    let exp = c["expect"]
+    if exp.o.has("error") { check(got == obj(("error", exp["error"])), "\(id): \(got.text)") }
+    else {
+        check(got["value"] == exp["value"], "\(id): \(got.text)")
+        // types compare without a trailing `?` on either side (coalesce answers `T?`)
+        var type = exp["type"].s ?? ""
+        if type.hasSuffix("?") { type.removeLast() }
+        var have = got["type"].s ?? ""
+        if have.hasSuffix("?") { have.removeLast() }
+        check(have == type, "\(id): type \(got["type"].text)")
+    }
+}
+
+// express-check: the checker's verdicts
+let chk = fixture("express-check.json")
+let base = chk["base"]
+var n = 0
+for name in ["typeCases", "totalityCases", "portCases", "labelCases", "syncCases"] {
+    for c in chk[name].l {
+        n += 1
+        let id = c["id"].s!
+        var req = Obj([("body", merged(base, c["body"])), ("portKinds", chk["portKinds"])])
+        for k in ["uses", "installed", "grants"] where c.o.has(k) { req[k] = c[k] }
+        var want = c["expect"].o
+        for k in ["errors", "refused", "warnings"] where want.has(k) { want[k] = sortedDiags(want[k]!) }
+        let got = call(id) { try expressCheck(requestJson: J.obj(req).text) }
+        check(got == .obj(want), "\(id): \(got.text), want \(J.obj(want).text)")
+    }
+}
+check(n > 60, "check cases: \(n)")
+
+// express-actions: one transaction per action, the ports answering the recorded inputs
+let acts = fixture("express-actions.json")
+var actionBaseObj = base.o
+var actionPorts = base["ports"].o
+for (k, v) in acts["extraPorts"].o.pairs { actionPorts[k] = v }
+var actionActions = base["actions"].o
+for (k, v) in acts["extraActions"].o.pairs { actionActions[k] = v }
+actionBaseObj["ports"] = .obj(actionPorts)
+actionBaseObj["actions"] = .obj(actionActions)
+let actionBase = J.obj(actionBaseObj)
+func actionRequest(_ c: J) -> J {
+    obj(("package", acts["package"]), ("body", merged(actionBase, c["body"])), ("portKinds", chk["portKinds"]), ("state", c["state"]), ("invocation", c["invocation"]))
+}
+for c in acts["cases"].l {
+    let id = c["id"].s!
+    let ports = RecordedPorts(id, c["inputs"].l)
+    let got = call(id) { try expressRun(requestJson: actionRequest(c).text, ports: ports) }
+    matches(id, got, c["expect"])
+    if got["outcome"] == .str("committed") { check(ports.next == ports.inputs.count, "\(id): every input consumed (\(ports.next) of \(ports.inputs.count))") }
+}
+
+// express-actions: cross-app calls run inside the caller's transaction (no recorded inputs)
+for c in acts["crossAppCases"].l {
+    let id = c["id"].s!
+    var imports = Obj()
+    for (k, i) in c["imports"].o.pairs {
+        var imp = i.o
+        if imp["body"] == .str("base") { imp["body"] = actionBase }
+        imports[k] = .obj(imp)
+    }
+    let req = obj(("package", c["callerPackage"]), ("body", acts["crossAppBody"]), ("portKinds", chk["portKinds"]), ("state", c["state"]), ("imports", .obj(imports)), ("invocation", c["invocation"]))
+    matches(id, call(id) { try expressRun(requestJson: req.text, ports: RecordedPorts(id, [])) }, c["expect"])
+}
+
+// express-log: CVE, state roots, entry hashes
+let log = fixture("express-log.json")
+check(expressEmptyRoot() == log["emptyRoot"].s, "emptyRoot")
+for c in log["cveCases"].l {
+    let id = c["id"].s!
+    check((try? expressCveHex(taggedJson: c["value"].text)) == c["hex"].s, "\(id): cve")
+}
+for c in log["rootCases"].l {
+    let id = c["id"].s!
+    let got = call(id) { try expressRoot(recordsJson: c["records"].text) }
+    check(got == obj(("leaves", c["leaves"]), ("root", c["root"])), "\(id): \(got.text)")
+}
+for c in log["entryCases"].l {
+    let id = c["id"].s!
+    check((try? expressEntryHash(entryJson: c["entry"].text)) == c["entry"]["hash"].s, "\(id): entry hash")
+}
+
+// A malformed request is an EngineError, never a crash.
+do { _ = try expressCheck(requestJson: "{}"); check(false, "malformed check") }
+catch EngineError.Invalid { check(true, "") }
+catch { check(false, "malformed check: \(error)") }
+
+// The app's wrapper (AppExpress): the i64 case commits through it, `end` exact.
+final class WrapperPorts: AppExpressPorts {
+    func call(package: String, port: String, op: String, argsJson: String) throws -> String {
+        throw AppExpressPortError("no recorded input for \(port).\(op)")
+    }
+}
+if let c = acts["cases"].l.first(where: { $0["id"] == .str("issue-commits") }) {
+    switch try AppExpress.run(requestJson: actionRequest(c).text, ports: WrapperPorts()) {
+    case let .committed(answer):
+        let got = J.parse(answer.json)
+        matches("AppExpress issue-commits", got, c["expect"])
+        check(answer.postRoot == c["expect"]["postRoot"].s, "AppExpress postRoot")
+        check(got["state"]["$seq"].l.first?["end"] == .num("9223372036854775807") && answer.json.contains("\"end\":9223372036854775807"), "AppExpress i64 end")
+    case let other: check(false, "AppExpress issue-commits: \(other)")
+    }
+} else { check(false, "issue-commits case") }
+if let c = acts["cases"].l.first(where: { $0["id"] == .str("requires-refuses") }) {
+    let got = try AppExpress.run(requestJson: actionRequest(c).text, ports: WrapperPorts())
+    check(got == .refused(code: "requires"), "AppExpress requires-refuses: \(got)")
+}
+if case .ok = try AppExpress.check(requestJson: obj(("body", base), ("portKinds", chk["portKinds"])).text) {} else { check(false, "AppExpress check base") }
+let firstLoad = fixture("express-package.json")["envelopeCases"].l[0]
+if case .ok = try AppExpress.load(packageJson: firstLoad["package"].text, hostPortKinds: ["seq", "app"]) {} else { check(false, "AppExpress load") }
+check(AppExpress.engine == 1, "AppExpress engine")
+
+print("express: \(checks) checks, \(failures) failures")
+if failures > 0 { exit(1) }

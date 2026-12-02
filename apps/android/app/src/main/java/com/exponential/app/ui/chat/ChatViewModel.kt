@@ -538,6 +538,25 @@ class ChatViewModel @Inject constructor(
     fun sendAction(sessionId: String, post: com.exponential.app.domain.ChatExpress.ActionResult.Post) =
         run("send", "the message") { sender.send(SessionsSendInput.action(sessionId, post.body, post.card.toJson())) }
 
+    /** #EXP-2293: answer a waiting question card of the tree (THE decision
+     *  card's Send answer) through THE answer path. */
+    fun answerQuestion(
+        messageId: String,
+        answer: com.exponential.app.ui.chat.AskAnswer,
+        settled: (Boolean) -> Unit = {},
+    ) = run("answer", "the question", settled = settled) { accountId ->
+        sessionsApi.answer(
+            accountId,
+            AnswerInput(
+                messageId = messageId,
+                answer = answer.answer,
+                answers = answer.answers?.let(AnswerInput::questionAnswers),
+                surfaceData = answer.surfaceData,
+                attachmentIds = answer.attachmentIds,
+            ),
+        )
+    }
+
     /** #EXP-1561 (waiting-cards.json DISMISS): dismiss a waiting question or
      *  plan card through THE answer path (`dismissed: true` alone). */
     fun dismissCard(messageId: String, settled: (Boolean) -> Unit = {}) =
@@ -792,6 +811,8 @@ class ChatViewModel @Inject constructor(
         settled: (Boolean) -> Unit = {},
         answers: Map<String, List<String>>? = null,
         surfaceData: JsonObject? = null,
+        /** #EXP-2324: the answer's uploaded pictures and files. */
+        attachmentIds: List<String>? = null,
     ) =
         run("answer", "the plan", settled = settled) { accountId ->
             sessionsApi.answer(
@@ -805,6 +826,7 @@ class ChatViewModel @Inject constructor(
                     // EXP-1280: the questions' picks (empty ones left out).
                     answers = answers?.filterValues { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.let(AnswerInput::planAnswers),
                     surfaceData = surfaceData,
+                    attachmentIds = attachmentIds?.takeIf { it.isNotEmpty() },
                 ),
             )
         }

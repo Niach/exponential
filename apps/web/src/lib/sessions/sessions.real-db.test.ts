@@ -186,7 +186,8 @@ describe.skipIf(!ready.ok)(`sessions.send — a new root`, () => {
       rootId: root.id,
       depth: 0,
       shared: false,
-      cli: null,
+      // #FEED-342: every start stores its agent (nothing named = claude).
+      cli: `claude`,
     })
     // NEW-1: the host is derived from the devices rows: the starter's own.
     expect(await resolveSessionHost(root)).toBe(w.owner)
@@ -367,6 +368,7 @@ describe.skipIf(!ready.ok)(`sessions.send — a root works on its own picks`, ()
         cli: `claude`,
         model: `opus`,
         effort: `high`,
+        // #EXP-2306: an old client's ultracode is accepted and ignored.
         ultracode: true,
         computerUse: true,
         text: `build it`,
@@ -376,7 +378,7 @@ describe.skipIf(!ready.ok)(`sessions.send — a root works on its own picks`, ()
       cli: `claude`,
       model: `opus`,
       effort: `high`,
-      ultracode: true,
+      ultracode: false,
       computerUse: true,
     }
     expect(await row(root.sessionId)).toMatchObject(picks)
@@ -704,22 +706,31 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
       sendSession({ userId: w.owner, input: { sessionId: codex.sessionId, account: `dddd4444` } })
     ).rejects.toMatchObject({ code: `BAD_REQUEST` })
 
-    // A session with NO cli runs the device's default agent: a codex
-    // default refuses the switch too; an unknowable one is left to the device.
+    // #FEED-342: a start naming no agent stores claude, and a legacy row
+    // with NO cli is claude's too: the device's default (last used) agent
+    // moving to codex changes neither.
     const defaulted = await sendSession({
       userId: w.owner,
       input: { teamId: w.teamId, deviceId: w.deviceId, text: `default agent` },
     })
-    expect((await row(defaulted.sessionId)).cli).toBeNull()
-    await sendSession({ userId: w.owner, input: { sessionId: defaulted.sessionId, account: `ffff6666` } })
-    expect((await row(defaulted.sessionId)).account).toBe(`ffff6666`)
+    expect((await row(defaulted.sessionId)).cli).toBe(`claude`)
+    await db.update(sessions).set({ cli: null }).where(eq(sessions.id, defaulted.sessionId))
     await db
       .update(devices)
       .set({ launchDefaults: { defaultAgent: `codex` } })
       .where(eq(devices.deviceId, w.deviceId))
+    await sendSession({ userId: w.owner, input: { sessionId: defaulted.sessionId, account: `ffff6666` } })
+    expect((await row(defaulted.sessionId)).account).toBe(`ffff6666`)
+    // A claude login + model on a codex-default device still starts claude.
+    const named = await sendSession({
+      userId: w.owner,
+      input: { teamId: w.teamId, deviceId: w.deviceId, account: `aaaa1111`, model: `opus`, text: `claude please` },
+    })
+    expect(await row(named.sessionId)).toMatchObject({ cli: `claude`, account: `aaaa1111`, model: `opus` })
+    // A codex session refuses a claude model, saying its agent never changes.
     await expect(
-      sendSession({ userId: w.owner, input: { sessionId: defaulted.sessionId, account: `gggg7777` } })
-    ).rejects.toMatchObject({ code: `BAD_REQUEST` })
+      sendSession({ userId: w.owner, input: { sessionId: codex.sessionId, model: `opus` } })
+    ).rejects.toThrow(/runs codex.*never changes/)
 
     // An ended chat: a switch alone is refused; with a message the
     // revived root runs on the new login (FEED-134).
@@ -1872,6 +1883,7 @@ describe.skipIf(!ready.ok)(`the sessions router: device procedures and answers`,
       sessionId: child.sessionId,
       model: `sonnet`,
       effort: `high`,
+      // #EXP-2306: accepted, never stored.
       ultracode: true,
       computerUse: true,
       mcpServerIds: [server!.id, server!.id],
@@ -1880,7 +1892,7 @@ describe.skipIf(!ready.ok)(`the sessions router: device procedures and answers`,
     expect(await row(child.sessionId)).toMatchObject({
       model: `sonnet`,
       effort: `high`,
-      ultracode: true,
+      ultracode: false,
       computerUse: true,
       mcpServerIds: [server!.id],
     })
@@ -1890,8 +1902,7 @@ describe.skipIf(!ready.ok)(`the sessions router: device procedures and answers`,
     expect(await row(child.sessionId)).toMatchObject({ effort: null, mcpServerIds: null })
     expect(await owner.mcpPicks({ sessionId: child.sessionId })).toEqual({ mcpServerIds: [] })
 
-    // Validation: the agent's own effort set, ultracode on claude only, the
-    // team's own MCP servers.
+    // Validation: the agent's own effort set, the team's own MCP servers.
     await expect(owner.configure({ sessionId: child.sessionId, effort: `ludicrous` })).rejects.toMatchObject({
       code: `BAD_REQUEST`,
     })
@@ -1905,9 +1916,9 @@ describe.skipIf(!ready.ok)(`the sessions router: device procedures and answers`,
       userId: w.owner,
       input: { parentId: root.sessionId, cli: `codex`, text: `codex work` },
     })
-    await expect(owner.configure({ sessionId: codex.sessionId, ultracode: true })).rejects.toMatchObject({
-      code: `BAD_REQUEST`,
-    })
+    // #EXP-2306: an old client's ultracode-only configure is a successful no-op.
+    await owner.configure({ sessionId: codex.sessionId, ultracode: true })
+    expect((await row(codex.sessionId)).ultracode).toBe(false)
     await owner.configure({ sessionId: codex.sessionId, model: `gpt-5.6-luna` })
     expect((await row(codex.sessionId)).model).toBe(`gpt-5.6-luna`)
 
@@ -3032,6 +3043,7 @@ describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async (
   const { buildPlanCard, buildQuestionCard, postAskCard, publishCardPicture, assertCardPictureOpen } =
     await import(`@/lib/sessions/plan`)
   const { getSessionAttachmentTeamContext } = await import(`@/lib/team-membership`)
+  const { PLAN_CARD_COPY } = await import(`@exp/domain-contract/plan-card`)
   const caller = (userId: string) =>
     sessionsRouter.createCaller({
       session: { user: { id: userId } },
@@ -3050,7 +3062,7 @@ describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async (
     height: 400,
   })
 
-  it(`FEED-140: a second plan supersedes the waiting one, never delivered as an answer`, async () => {
+  it(`FEED-338: a second plan never closes the waiting one; both wait and the result says so`, async () => {
     const w = await world({ shared: true })
     const sent = await sendSession({
       userId: w.mate,
@@ -3058,45 +3070,24 @@ describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async (
     })
     const host = caller(w.owner)
     await host.claim({ sessionId: sent.sessionId, deviceId: w.deviceId })
-    const first = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. Old` }) })
-    const second = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. New` }) })
-    const old = await message(first.messageId)
-    expect(old.card).toMatchObject({ kind: `plan`, plan: `1. Old`, decision: `superseded` })
-    expect(old.answeredAt).not.toBeNull()
-    // Consumed with it: the device never feeds a superseded card as an answer.
-    expect(old.consumedAt).not.toBeNull()
-    expect(await message(second.messageId)).toMatchObject({ answeredAt: null, consumedAt: null, card: { decision: null } })
-    expect(await row(sent.sessionId)).toMatchObject({ needsInput: true })
-    // A superseded card takes no answer.
-    await expect(caller(w.mate).answer({ messageId: first.messageId, decision: `approved` })).rejects.toMatchObject({
-      code: `CONFLICT`,
-    })
-    // A question never supersedes a plan.
-    await postAskCard({
+    const first = await postAskCard({
       userId: w.mate,
       sessionId: sent.sessionId,
-      card: buildQuestionCard({ question: `Q?`, options: [{ label: `A` }] }),
+      card: buildPlanCard({ plan: `1. Old`, questions: [{ id: `q1`, prompt: `Which?`, options: [{ label: `A` }, { label: `B` }] }] }),
     })
+    expect(first.next).toBe(PLAN_CARD_COPY.proposeNext)
+    const second = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. New` }) })
+    expect(second.next).toBe(PLAN_CARD_COPY.proposeNextWaiting.replace(`{n}`, `1`))
+    const old = await message(first.messageId)
+    expect(old.card).toMatchObject({ kind: `plan`, plan: `1. Old`, decision: null })
+    expect(old.answeredAt).toBeNull()
+    expect(old.consumedAt).toBeNull()
+    expect(await message(second.messageId)).toMatchObject({ answeredAt: null, consumedAt: null, card: { decision: null } })
+    expect(await row(sent.sessionId)).toMatchObject({ needsInput: true })
+    // Each stays answerable on its own.
+    await caller(w.mate).answer({ messageId: first.messageId, decision: `approved`, answers: { q1: [`A`] } })
+    expect((await message(first.messageId)).card).toMatchObject({ decision: `approved` })
     expect((await message(second.messageId)).answeredAt).toBeNull()
-  })
-
-  it(`FEED-140: a tool plan never supersedes an ENGINE plan card (its parked ask stays answerable)`, async () => {
-    const w = await world({ shared: true })
-    const sent = await sendSession({
-      userId: w.mate,
-      input: { teamId: w.teamId, deviceId: w.deviceId, text: `plan it` },
-    })
-    await caller(w.owner).claim({ sessionId: sent.sessionId, deviceId: w.deviceId })
-    const engine = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. Engine` }) })
-    await db
-      .update(messages)
-      .set({ card: sql`${messages.card} || '{"questionId": "q-engine"}'::jsonb` })
-      .where(eq(messages.id, engine.messageId))
-    await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. Tool` }) })
-    const parked = await message(engine.messageId)
-    expect(parked.answeredAt).toBeNull()
-    expect(parked.consumedAt).toBeNull()
-    expect(parked.card).toMatchObject({ questionId: `q-engine`, decision: null })
   })
 
   it(`proposes, takes its picture, is approved with answers and consumed by the device`, async () => {

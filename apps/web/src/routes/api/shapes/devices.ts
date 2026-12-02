@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router"
 import {
-  andClauses,
   buildArrayOverlapClause,
   getUserTeamIds,
   orClauses,
@@ -44,6 +43,8 @@ export const DEVICE_COLUMNS = [
   `agent_usage_at`,
   // EXP-1196: the device's readiness report (NULL = not reported yet).
   `doctor`,
+  // #EXP-2248: the local models report (device-models.json).
+  `models`,
   `active_sessions`,
   `last_seen_at`,
   // FEED-33: uuid[] — every team the server is shared with (`{}` = private).
@@ -65,9 +66,8 @@ export const DEVICE_COLUMNS = [
   `updated_at`,
 ]
 
-// Own rows always; teammates' rows only when shared with a common team AND
-// server-kind (the static literal arm keeps a desktop share — impossible by
-// router rule, but never trust one layer — out of every teammate's shape).
+// Own rows always; teammates' rows only when shared with a common team
+// (#EXP-2305: a desktop app shares like a server).
 // Identity: `user_id = me` is static, the team id list is sorted — the shape
 // rotates ONLY on the caller's team-membership changes (REV2-5 legitimacy
 // class, same as the teams shape). Individual share/unshare moves rows
@@ -86,10 +86,7 @@ export const Route = createFileRoute(`/api/shapes/devices`)({
           const teamIds = await getUserTeamIds(userId)
           return orClauses(
             `"user_id" = ${sqlStringLiteral(userId)}`,
-            andClauses(
-              buildArrayOverlapClause(`shared_team_ids`, teamIds),
-              `"kind" = 'server'`
-            )
+            buildArrayOverlapClause(`shared_team_ids`, teamIds)
           )
         },
       }),

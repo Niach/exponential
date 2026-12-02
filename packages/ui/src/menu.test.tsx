@@ -77,7 +77,7 @@ function entries(spies: {
         />
       ),
     },
-    { kind: `toggle`, label: `Ultracode`, checked: false, onChange: spies.onToggle ?? (() => {}) },
+    { kind: `toggle`, label: `Wrap lines`, checked: false, onChange: spies.onToggle ?? (() => {}) },
     { kind: `item`, label: `Delete`, destructive: true, onSelect: spies.onDelete ?? (() => {}) },
     { kind: `separator` },
   ]

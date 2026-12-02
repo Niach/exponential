@@ -1232,6 +1232,8 @@ export const questionCardOptionDescriptionsSchema = z
 // Hand-mirrors contract.json `planCard` (parity-locked by the web
 // domain-contract test); the behaviour = fixtures/plan-card.json.
 export const PLAN_CARD_QUESTIONS_MAX = 10
+/** #EXP-2294: a paged plan's pages (plan-card.json `pages`). */
+export const PLAN_CARD_PAGES_MAX = 20
 export const PLAN_CARD_OPTIONS_MAX = 12
 export const PLAN_CARD_PICTURES_MAX = 10
 export const PLAN_CARD_PROMPT_MAX = 500
@@ -1278,6 +1280,16 @@ export const planCardQuestionSchema = z.object({
 })
 export type PlanCardQuestion = z.infer<typeof planCardQuestionSchema>
 
+/** #EXP-2294 (plan-card.json `pages`): one page of a paged plan as stored
+ *  (every field spelled out; `pictures` = labels in the card's `pictures`). */
+export const planPageSchema = z.object({
+  title: z.string().nullable(),
+  text: z.string().nullable(),
+  pictures: z.array(pictureLabelSchema).max(PLAN_CARD_PICTURES_MAX),
+  question: planCardQuestionSchema.nullable(),
+})
+export type PlanPage = z.infer<typeof planPageSchema>
+
 /** An Exponential UI core surface the agent authored (validated against
  *  the catalog server-side; `root` = a NestedNode). */
 export const cardSurfaceSchema = z.object({
@@ -1301,6 +1313,9 @@ export const planCardSchema = z
   .object({
     kind: z.literal(`plan`),
     plan: z.string(),
+    // #EXP-2294: a paged plan; `plan` + `questions` stay its legacy join.
+    title: z.string().nullish(),
+    pages: z.array(planPageSchema).max(PLAN_CARD_PAGES_MAX).nullish(),
     pictures: z.array(planCardPictureSchema).max(PLAN_CARD_PICTURES_MAX).nullish(),
     questions: z.array(planCardQuestionSchema).max(PLAN_CARD_QUESTIONS_MAX).nullish(),
     surface: cardSurfaceSchema.nullish(),
@@ -1342,6 +1357,9 @@ export const questionCardSchema = z
   .object({
     kind: z.literal(`question`),
     question: z.string(),
+    // #EXP-2294: GFM above the question + its picture labels.
+    text: z.string().nullish(),
+    textPictures: z.array(pictureLabelSchema).max(PLAN_CARD_PICTURES_MAX).nullish(),
     options: z.array(questionCardOptionSchema).max(QUESTION_CARD_OPTIONS_MAX).optional(),
     optionDescriptions: questionCardOptionDescriptionsSchema.nullish(),
     // EXP-1280: the rich question (exponential_sessions_ask).
@@ -1370,6 +1388,11 @@ export const questionCardSchema = z
     { message: `optionPictures must be parallel to options`, path: [`optionPictures`] },
   )
 
+/** #EXP-2324: one file an answer carries (plan-card.json ANSWER
+ *  ATTACHMENTS): `image` = an inline image type. */
+export const answerAttachmentRefSchema = z.object({ id: z.string(), name: z.string(), image: z.boolean() })
+export type AnswerAttachmentRef = z.infer<typeof answerAttachmentRefSchema>
+
 /** messages.card: what a non-text conversation row shows. `session` = ONE
  *  child session's card (the Work card header row, EXP-1240; opens that
  *  session), `thread_started` = an agent channel's "started ▸ Chat" card,
@@ -1381,6 +1404,9 @@ export type MessageCard =
       /** #EXP-2119: the person who answered (server-written, clear). */
       answeredBy?: string | null
       question: string
+      /** #EXP-2294: GFM above the question + its picture labels (in `pictures`). */
+      text?: string | null
+      textPictures?: string[] | null
       options?: QuestionCardOption[]
       /** EXP-1322 sidecar, parallel to `options`; absent when no option has a description. */
       optionDescriptions?: QuestionCardOptionDescriptions | null
@@ -1403,12 +1429,18 @@ export type MessageCard =
       dismissed?: boolean | null
       /** #NEW-146: a third-party MCP server's elicitation (elicitation-card.json). */
       elicitation?: ElicitationCardSidecar | null
+      /** #EXP-2324: the answer's pictures and files (server-stamped). */
+      answerAttachments?: AnswerAttachmentRef[] | null
     }
   | {
       kind: `plan`
       /** #EXP-2119: the person who answered (server-written, clear). */
       answeredBy?: string | null
+      /** #EXP-2294: on a paged plan, the legacy join of `pages` (old clients). */
       plan: string
+      /** #EXP-2294: a paged plan's title and pages (plan-card.json `pages`). */
+      title?: string | null
+      pages?: PlanPage[] | null
       /** EXP-1280: the upload namespace, the choice questions, the inline surface. */
       pictures?: PlanCardPicture[] | null
       questions?: PlanCardQuestion[] | null
@@ -1427,6 +1459,8 @@ export type MessageCard =
       surfaceData?: Record<string, unknown> | null
       /** #EXP-1561: a person dismissed it (decision `dismissed` too). */
       dismissed?: boolean | null
+      /** #EXP-2324: the answer's pictures and files (server-stamped). */
+      answerAttachments?: AnswerAttachmentRef[] | null
     }
   | { kind: `subagent`; title: string; status: string; summary?: string | null }
   | { kind: `session`; sessionId: string }
@@ -1590,6 +1624,9 @@ export const messageCardSchema = z
 // ── sessions.send (THE entrypoint) ──────────────────────────────────────────
 export const SESSIONS_SEND_TEXT_MAX = 16384
 export const SESSIONS_SEND_MAX_ATTACHMENTS = 10
+/** #EXP-2324: an answer's files (plan-card.json `answerAttachmentsCaps`:
+ *  four pictures + four files). */
+export const ANSWER_ATTACHMENTS_MAX = 8
 export const SESSIONS_SEND_MAX_ISSUES = 30
 export const SESSION_BRIEF_MAX_BYTES = 65536
 export const MESSAGE_BODY_MAX = 65536
@@ -1712,6 +1749,10 @@ export const sessionAnswerSchema = z.object({
     .object({ kind: z.string().max(32), sealed: z.string().min(1).max(sealedBodyMax(MESSAGE_BODY_MAX)) })
     .passthrough()
     .optional(),
+  // #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the answer's pictures
+  // and files (uploaded ids, or files of messages the caller can read);
+  // the agent reads them like a message's attachments.
+  attachmentIds: z.array(sendUuid).max(ANSWER_ATTACHMENTS_MAX).optional(),
 })
 export type SessionAnswerInput = z.infer<typeof sessionAnswerSchema>
 
@@ -1761,6 +1802,7 @@ export const sessionsSendInputSchema = z
     // EXP-1583: claude only, a NEW session's subagent model (fixed at start).
     subagentModel: z.string().max(64).optional(),
     computerUse: z.boolean().optional(),
+    // #EXP-2306: accepted, ignored until #EXP-2307 (old clients send it).
     ultracode: z.boolean().optional(),
     mcpServerIds: z.array(sendUuid).max(20).optional(),
     // #EXP-1656: the team skills the session runs with (fixtures/skills.json
@@ -1917,6 +1959,8 @@ export const sessionsConfigureInputSchema = z
     // switches at once (`/model`), a resume launches on it.
     model: z.string().min(1).max(64).optional(),
     effort: z.string().max(32).nullable().optional(),
+    // #EXP-2306: accepted, ignored until #EXP-2307 (an ultracode-only
+    // configure from an old client is a successful no-op).
     ultracode: z.boolean().optional(),
     computerUse: z.boolean().optional(),
     mcpServerIds: z.array(sendUuid).max(20).optional(),

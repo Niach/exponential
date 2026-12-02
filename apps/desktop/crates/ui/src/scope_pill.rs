@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use domain::scope_picker::{
-    record_scope_use, resolve_scope_default, scope_options, scope_pill_label, scope_recent_key, scope_text_cues, ScopeBoard, ScopeContext, ScopeCues, ScopeDefault,
+    record_scope_use, resolve_scope_default, scope_multi_names, scope_multi_shortcuts, ScopeMultiShortcut, ScopeMultiShortcutId, scope_options, scope_pill_label, scope_recent_key, scope_text_cues, ScopeBoard, ScopeContext, ScopeCues, ScopeDefault,
     ScopeEntry, ScopeIssue, ScopeMode, ScopeOptionsInput, ScopePillInput, ScopeReason, ScopeRepository, ScopeResolveInput, ScopeTeam, ScopeValue,
     ScopeWorld, SCOPE_PICKER,
 };
@@ -369,7 +369,23 @@ pub(crate) struct ScopePill {
     pub(crate) flash: u32,
     /// The surface the pill belongs to (the shortcut asks who has the focus).
     pub(crate) host: Option<FocusHandle>,
+    /// #EXP-2321 (`multiPick`): the multi arm's shortcuts and its lock.
+    pub(crate) multi_pick: Option<MultiPick>,
     pub(crate) on_pick: OnScopePick,
+}
+
+/// A whole new checked set (`None` = every team), a shortcut chip's press.
+pub(crate) type OnScopeSet = Rc<dyn Fn(Option<Vec<String>>, &mut Window, &mut App)>;
+
+/// #EXP-2321: what the multi arm knows beyond its rows.
+#[derive(Clone)]
+pub(crate) struct MultiPick {
+    /// `Only this team`'s team (a plain chat's own); `None` = the window's
+    /// team ([`crate::navigation::screen_team_id`]), the Assistant's.
+    pub(crate) current: Option<String>,
+    /// The team that never unchecks (a plain chat's own).
+    pub(crate) locked: Option<String>,
+    pub(crate) on_set: OnScopeSet,
 }
 
 impl ScopePill {
@@ -401,6 +417,8 @@ impl ScopePill {
 
     fn build(self, window: &mut Window, cx: &mut App) -> AnyElement {
         let label = self.label(cx);
+        // #EXP-2321: a multi pill's tooltip names its checked teams.
+        let names = self.multi.then(|| SharedString::from(self.names(cx).join(", ")));
         let chosen = self.multi || self.value.board_id.is_some() || (self.surface == Surface::Chat && self.value.team_id.is_some());
         let hint = reason_hint(self.resolved.as_ref().and_then(|resolved| resolved.reason));
         let flash = self.flash;
@@ -421,7 +439,7 @@ impl ScopePill {
             })))
             .child(Icon::new(crate::icons::registry::UI_CHEVRON_DOWN).size(px(12.)).text_color(cx.theme().muted_foreground))
             .disabled(self.disabled)
-            .when_some(hint.clone(), |trigger, hint| trigger.tooltip(hint));
+            .when_some(names.or(hint.clone()), |trigger, tip| trigger.tooltip(tip));
         // Where the pill painted: the popup opens to the side with the room.
         let slot = window
             .use_keyed_state(SharedString::from(format!("{}-scope-bounds", self.id)), cx, |_, _| {
@@ -432,7 +450,8 @@ impl ScopePill {
         let fit = crate::picker::issue_picker::popover_fit(slot.get(), window.viewport_size(), POPUP_WANTED_H);
         let view = window.current_view();
         let measured = slot.get().size.height > px(0.);
-        let mut picker = self.picker(trigger.into_any_element(), cx).fit(fit);
+        let current = self.multi_current(window, cx);
+        let mut picker = self.picker_at(trigger.into_any_element(), current, cx).fit(fit);
         if measured && self.surface != Surface::Move && crate::screens::dev_scope_picker(self.surface == Surface::Chat) {
             picker = picker.open(Rc::new(|_, _| {}));
         } else if measured && shortcut_open {
@@ -468,8 +487,27 @@ impl ScopePill {
             .into_any_element()
     }
 
+    /// #EXP-2321 `scopeMultiNames`: the checked teams' names, sidebar order.
+    pub(crate) fn names(&self, cx: &App) -> Vec<String> {
+        scope_multi_names(&world(self.only.as_deref(), cx).teams, self.value.team_ids.as_deref())
+    }
+
+    /// The multi arm's `current` team: its own, else the window's.
+    fn multi_current(&self, window: &Window, cx: &App) -> Option<String> {
+        let multi = self.multi_pick.as_ref().filter(|_| self.multi)?;
+        multi.current.clone().or_else(|| {
+            let nav = crate::navigation::nav_for_window_id(window.window_handle().window_id(), cx)?;
+            crate::navigation::screen_team_id(&nav, cx)
+        })
+    }
+
     /// THE popup on a trigger of the host's own ([`crate::issue_move`]).
     pub(crate) fn picker(&self, trigger: AnyElement, cx: &mut App) -> Picker<String> {
+        self.picker_at(trigger, None, cx)
+    }
+
+    /// [`Self::picker`] with the multi arm's `current` team resolved.
+    fn picker_at(&self, trigger: AnyElement, current: Option<String>, cx: &mut App) -> Picker<String> {
         let mode = self.mode();
         let world = world(self.only.as_deref(), cx);
         let recents = if self.multi { Vec::new() } else { recents(self.surface, cx) };
@@ -513,10 +551,21 @@ impl ScopePill {
                 on_pick(picked, window, cx);
             }
         });
-        let picker = match multi {
-            true => Picker::multi(items, checked.clone(), trigger, on_change),
+        let mut picker = match multi {
+            true => Picker::multi(items, checked.clone(), trigger, on_change).toggle_keys(),
             false => Picker::single(items, checked.first().cloned(), trigger, on_change).search(true),
         };
+        // #EXP-2321: All teams / Only this team under the search field.
+        if let Some(pick) = self.multi_pick.clone().filter(|_| multi) {
+            let teams = input.world.teams.clone();
+            let team_ids = self.value.team_ids.clone();
+            let id = self.id.clone();
+            let disabled = self.disabled;
+            picker = picker.header(move |_, cx| {
+                let chips = scope_multi_shortcuts(&teams, team_ids.as_deref(), current.as_deref());
+                Some(shortcut_chips(&id, chips, disabled, &pick.on_set, cx))
+            });
+        }
         let marks = checked;
         picker
             .id(SharedString::from(format!("{}-scope-picker", self.id)))
@@ -535,6 +584,40 @@ impl ScopePill {
             })
             .render_item(move |item, cx| row_body(mode, item, prefixes.get(&item.value).cloned(), multi && marks.contains(&item.value), cx))
     }
+}
+
+/// #EXP-2321: the multi arm's two shortcut chips (THE select pill), over
+/// the rows.
+fn shortcut_chips(id: &SharedString, chips: Vec<ScopeMultiShortcut>, disabled: bool, on_set: &OnScopeSet, cx: &App) -> AnyElement {
+    let test_ids = &SCOPE_PICKER.multi_pick.test_ids;
+    h_flex()
+        .w_full()
+        .px_2()
+        .pb_1()
+        .gap_1p5()
+        .children(chips.into_iter().map(|chip| {
+            let test_id = match chip.id {
+                ScopeMultiShortcutId::All => &test_ids.all,
+                ScopeMultiShortcutId::Only => &test_ids.only,
+            };
+            let enabled = chip.enabled && !disabled;
+            let on_set = on_set.clone();
+            let team_ids = chip.team_ids.clone();
+            crate::surface::glass_pill(
+                SharedString::from(format!("{id}-{test_id}")),
+                crate::surface::PillSize::Sm,
+                match enabled {
+                    true => crate::surface::PillMode::Select { selected: chip.active },
+                    false => crate::surface::PillMode::Readonly,
+                },
+                cx,
+            )
+            .aria_label(SharedString::from(chip.label.clone()))
+            .child(SharedString::from(chip.label))
+            .when(!enabled, |pill| pill.opacity(0.5))
+            .when(enabled, |pill| pill.on_click(move |_, window, cx| on_set(team_ids.clone(), window, cx)))
+        }))
+        .into_any_element()
 }
 
 /// The pill painted: the shortcut finds it, the last painted last.

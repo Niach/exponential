@@ -358,14 +358,21 @@ impl Builder<'_, '_> {
             let i = b.part_in(controls, &owner, part, "Button", NodeKind::Leaf, json!({"flexShrink": 0}), props, "");
             b.nodes[i as usize].pressable = true;
         };
-        nav(self, "previous", if page == 0 { if wraps { last } else { 0 } } else { page - 1 }, !wraps && page == 0);
+        // #EXP-2293: `arrows: false` = the host pages itself (its own Back /
+        // Next): no previous / next buttons, the dots stay.
+        let arrows = owner.props.get("arrows").and_then(Value::as_bool).unwrap_or(true);
+        if arrows {
+            nav(self, "previous", if page == 0 { if wraps { last } else { 0 } } else { page - 1 }, !wraps && page == 0);
+        }
         if owner.props.get("indicators").and_then(Value::as_bool).unwrap_or(true) {
             let row = self.part_in(controls, &owner, "indicator", "Box", NodeKind::Leaf, json!({"alignSelf": "center"}), json!({"count": count, "page": page}), "");
             // The `Carousel/indicator` recipe styles each DOT (the painter
             // applies it per dot); the part is the row of them.
             self.nodes[row as usize].part_query = None;
         }
-        nav(self, "next", if page == last { if wraps { 0 } else { last } } else { page + 1 }, !wraps && page == last);
+        if arrows {
+            nav(self, "next", if page == last { if wraps { 0 } else { last } } else { page + 1 }, !wraps && page == last);
+        }
     }
 
     /// A List (round 2 §5): one axis (`direction: horizontal` windows on

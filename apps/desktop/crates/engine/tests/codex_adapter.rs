@@ -245,6 +245,12 @@ impl LineSink for FakeServer {
                         // and takes the next script with it.
                         "turn/steer" => state.turns.pop_front().unwrap_or_default(),
                         "turn/interrupt" => std::mem::take(&mut state.late),
+                        // #EXP-2312: a compaction completes the way codex 0.160 reports it.
+                        "thread/compact/start" => vec![json!({
+                            "jsonrpc": "2.0",
+                            "method": "thread/compacted",
+                            "params": { "threadId": "thread_1", "turnId": "turn_c" },
+                        })],
                         _ => Vec::new(),
                     }
                 };
@@ -278,6 +284,17 @@ impl LineSink for FakeServer {
                                 { "reasoningEffort": "high", "description": "" },
                             ],
                             "additionalSpeedTiers": ["fast"],
+                        }, {
+                            // #EXP-2312: a second model the account offers.
+                            "id": "gpt-6-luna",
+                            "model": "gpt-6-luna",
+                            "displayName": "GPT-6-Luna",
+                            "isDefault": false,
+                            "defaultReasoningEffort": "low",
+                            "supportedReasoningEfforts": [
+                                { "reasoningEffort": "low", "description": "" },
+                                { "reasoningEffort": "max", "description": "" },
+                            ],
                         }],
                         "nextCursor": Value::Null,
                     }),
@@ -333,7 +350,6 @@ fn spec() -> engine::adapters::AdapterSpec {
             agent: coding::CodingAgent::Codex,
             model: String::new(),
             effort: String::new(),
-            ultracode: false,
             plan_mode: false,
             subagent_model: String::new(),
             mcp_server_ids: Vec::new(),
@@ -1512,5 +1528,165 @@ async fn the_skills_folder_is_an_extra_root_before_the_thread_starts() {
         } else {
             assert_eq!(set, None, "no skills, no call: {seen:?}");
         }
+    }
+}
+
+/// #EXP-2312 (EXP-1280's codex half): a prompt asking for a FRESH context (a
+/// plan approved "in a fresh context") starts a new thread first, the twin of
+/// claude's injected `/clear`, and its turn rides that thread; a plain prompt
+/// stays in the running conversation.
+#[tokio::test]
+async fn a_fresh_context_prompt_starts_a_new_thread_first() {
+    let _session = one_session_at_a_time();
+    let fresh_turn: Vec<Value> = frames("second-turn.jsonl")
+        .into_iter()
+        .map(|frame| serde_json::from_str(&frame.to_string().replace("thread_1", "thread_2")).unwrap())
+        .collect();
+    let (fake, connection) = FakeServer::new(vec![frames("turn.jsonl"), fresh_turn], Vec::new(), Vec::new());
+    let agent = CodexAgent::with_connection(spec(), connection);
+
+    Client
+        .v1()
+        .connect_with(agent, async move |cx: ConnectionTo<agent_client_protocol::Agent>| {
+            cx.send_request(
+                InitializeRequest::new(ProtocolVersion::V1)
+                    .client_capabilities(ClientCapabilities::new()),
+            )
+            .block_task()
+            .await?;
+            let session = cx
+                .send_request(NewSessionRequest::new(PathBuf::from("/work/tree")))
+                .block_task()
+                .await?;
+            let first = cx
+                .send_request(PromptRequest::new(session.session_id.clone(), vec![text("plan it")]))
+                .block_task()
+                .await?;
+            assert_eq!(first.stop_reason, StopReason::EndTurn);
+            let mut meta = serde_json::Map::new();
+            meta.insert(engine::host::FRESH_CONTEXT_META_KEY.to_string(), Value::Bool(true));
+            let approved = cx
+                .send_request(
+                    PromptRequest::new(session.session_id.clone(), vec![text("Plan approved. Go ahead.")])
+                        .meta(meta),
+                )
+                .block_task()
+                .await?;
+            assert_eq!(approved.stop_reason, StopReason::EndTurn);
+            Ok(())
+        })
+        .await
+        .expect("the session runs");
+
+    assert_eq!(fake.params_of("thread/start").len(), 2, "the session's thread, then the fresh one");
+    let turns = fake.params_of("turn/start");
+    assert_eq!(turns.len(), 2, "{turns:?}");
+    assert_eq!(turns[0]["threadId"], "thread_1");
+    assert_eq!(turns[1]["threadId"], "thread_2", "the approved plan runs in the fresh thread");
+}
+
+/// #EXP-2312: `/compact <keep>` reaches codex as a developer message injected
+/// into the thread right before `thread/compact/start` (which takes no
+/// instructions); a bare `/compact` injects nothing. Neither is ever a turn.
+#[tokio::test]
+async fn compact_instructions_are_injected_before_the_compaction() {
+    for (line, injected) in [("/compact keep the open questions", true), (" /compact ", false)] {
+        let _session = one_session_at_a_time();
+        let (fake, connection) = FakeServer::new(Vec::new(), Vec::new(), Vec::new());
+        let agent = CodexAgent::with_connection(spec(), connection);
+
+        Client
+            .v1()
+            .connect_with(agent, async move |cx: ConnectionTo<agent_client_protocol::Agent>| {
+                cx.send_request(
+                    InitializeRequest::new(ProtocolVersion::V1)
+                        .client_capabilities(ClientCapabilities::new()),
+                )
+                .block_task()
+                .await?;
+                let session = cx
+                    .send_request(NewSessionRequest::new(PathBuf::from("/work/tree")))
+                    .block_task()
+                    .await?;
+                let done = cx
+                    .send_request(PromptRequest::new(session.session_id.clone(), vec![text(line)]))
+                    .block_task()
+                    .await?;
+                assert_eq!(done.stop_reason, StopReason::EndTurn);
+                Ok(())
+            })
+            .await
+            .expect("the session runs");
+
+        let seen = fake.seen();
+        let compact_at = seen.iter().position(|method| method == "thread/compact/start");
+        assert!(compact_at.is_some(), "{seen:?}");
+        assert!(!seen.iter().any(|method| method == "turn/start"), "a /compact is never a turn: {seen:?}");
+        let injections = fake.params_of("thread/inject_items");
+        if injected {
+            let inject_at = seen.iter().position(|method| method == "thread/inject_items").unwrap();
+            assert!(inject_at < compact_at.unwrap(), "{seen:?}");
+            assert_eq!(injections.len(), 1);
+            assert_eq!(injections[0]["threadId"], "thread_1");
+            assert_eq!(injections[0]["items"][0]["role"], "developer");
+            let body = injections[0]["items"][0]["content"][0]["text"].as_str().unwrap_or_default();
+            assert!(body.ends_with("keep the open questions"), "{body}");
+        } else {
+            assert!(injections.is_empty(), "{injections:?}");
+        }
+    }
+}
+
+/// #EXP-2312: the model and effort picked at launch reach codex on the first
+/// turn (and the model chip), instead of CODEX_HOME's default. A pick this
+/// codex/account does not offer (`model/list`) keeps the thread's model (a
+/// ChatGPT account refuses an unlisted one on every turn); an effort the
+/// model does not support becomes the model's default; blank keeps the
+/// thread's own.
+#[tokio::test]
+async fn the_launch_model_and_effort_reach_the_first_turn() {
+    for (model, effort, want_model, want_effort) in [
+        ("gpt-6-luna", "max", "gpt-6-luna", "max"),
+        ("gpt-6-luna", "", "gpt-6-luna", "low"),
+        ("gpt-5.6-sol", "low", "gpt-5.4-codex", "low"),
+        ("gpt-5.4-codex", "minimal", "gpt-5.4-codex", "medium"),
+        ("", "", "gpt-5.4-codex", "medium"),
+    ] {
+        let _session = one_session_at_a_time();
+        let (fake, connection) = FakeServer::new(vec![frames("turn.jsonl")], Vec::new(), Vec::new());
+        let mut launch = spec();
+        launch.options.model = model.to_string();
+        launch.options.effort = effort.to_string();
+        let agent = CodexAgent::with_connection(launch, connection);
+        let chip: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let seen = chip.clone();
+
+        Client
+            .v1()
+            .connect_with(agent, async move |cx: ConnectionTo<agent_client_protocol::Agent>| {
+                cx.send_request(
+                    InitializeRequest::new(ProtocolVersion::V1)
+                        .client_capabilities(ClientCapabilities::new()),
+                )
+                .block_task()
+                .await?;
+                let session = cx
+                    .send_request(NewSessionRequest::new(PathBuf::from("/work/tree")))
+                    .block_task()
+                    .await?;
+                *seen.lock().unwrap() = session.config_options.as_deref().and_then(model_value);
+                cx.send_request(PromptRequest::new(session.session_id.clone(), vec![text("go")]))
+                    .block_task()
+                    .await?;
+                Ok(())
+            })
+            .await
+            .expect("the session runs");
+
+        let turns = fake.params_of("turn/start");
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0]["model"], want_model, "{turns:?}");
+        assert_eq!(turns[0]["effort"], want_effort, "{turns:?}");
+        assert_eq!(chip.lock().unwrap().as_deref(), Some(want_model));
     }
 }

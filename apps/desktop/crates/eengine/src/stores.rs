@@ -201,7 +201,29 @@ fn io(e: std::io::Error) -> Failure {
     Failure::new("IO", e.to_string())
 }
 
+/// A uuid (`put`) or a 64-hex content id (`put_content`): never a path.
+fn blob_id_ok(id: &str) -> bool {
+    uuid::Uuid::parse_str(id).is_ok() || (id.len() == 64 && id.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')))
+}
+
 impl BlobStore for FsBlobStore {
+    fn put_content(&self, app: &str, name: &str, mime: &str, bytes: &[u8]) -> Result<String, Failure> {
+        let dir = self.dir(app)?;
+        std::fs::create_dir_all(&dir).map_err(io)?;
+        let id = crate::providers::content_id(bytes);
+        // The same bytes are the same blob: write once.
+        if !dir.join(&id).exists() {
+            let tmp = dir.join(format!("{id}.partial"));
+            std::fs::write(&tmp, bytes).map_err(io)?;
+            std::fs::rename(&tmp, dir.join(&id)).map_err(io)?;
+        }
+        let mut meta = Map::new();
+        meta.insert("name".into(), Value::String(name.into()));
+        meta.insert("mime".into(), Value::String(mime.into()));
+        std::fs::write(dir.join(format!("{id}.json")), Value::Object(meta).to_string()).map_err(io)?;
+        Ok(id)
+    }
+
     fn put(&self, app: &str, name: &str, mime: &str, bytes: &[u8]) -> Result<String, Failure> {
         let dir = self.dir(app)?;
         std::fs::create_dir_all(&dir).map_err(io)?;
@@ -215,7 +237,9 @@ impl BlobStore for FsBlobStore {
     }
 
     fn get(&self, app: &str, id: &str) -> Result<Option<Vec<u8>>, Failure> {
-        if uuid::Uuid::parse_str(id).is_err() {
+        // A format 7 File's hash may come as `blake3:<hex>` (the core's JSON form).
+        let id = id.strip_prefix("blake3:").unwrap_or(id);
+        if !blob_id_ok(id) {
             return Ok(None);
         }
         match std::fs::read(self.dir(app)?.join(id)) {
@@ -226,7 +250,9 @@ impl BlobStore for FsBlobStore {
     }
 
     fn delete(&self, app: &str, id: &str) -> Result<(), Failure> {
-        if uuid::Uuid::parse_str(id).is_err() {
+        // A format 7 File's hash may come as `blake3:<hex>` (the core's JSON form).
+        let id = id.strip_prefix("blake3:").unwrap_or(id);
+        if !blob_id_ok(id) {
             return Ok(());
         }
         let dir = self.dir(app)?;

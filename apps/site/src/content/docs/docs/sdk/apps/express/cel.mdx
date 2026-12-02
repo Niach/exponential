@@ -1,0 +1,66 @@
+---
+title: "Expressions (CEL)"
+description: "App Express's CEL subset in engine 1, exact Decimal arithmetic instead of doubles, and the standard library."
+---
+
+Every expression in an `.express` file (a `require`, a `where`, a field value, a `fn` body, an invariant, a test's `expect`) is [CEL](https://cel.dev). App Express uses the subset of genUI's format 6 expressions with one change: **no doubles**. Numbers are exact. The cases are in `packages/eengine/fixtures/express-values.json` (`decimalCases`, `stdlib`, `celCases`).
+
+## Operators
+
+| | |
+|---|---|
+| Arithmetic | `+ - * / %` |
+| Comparison | `== != < <= > >=` (numeric across `Int` and `Dec`) |
+| Logic | `&& \|\| !`, `c ? a : b` |
+| Membership | `x in list` |
+| Null | `a ?? b` (the left value unless null) |
+| Access | `r.field` (dereferences a `Ref`), `list[i]`, `{key: value}` maps, `[a, b]` lists |
+| Lists | `+` concatenates (the bounds add) |
+
+## Numbers
+
+- `1` is an `Int`, `1.5` a `Dec`. `+ - *` on two `Int`s stay `Int` and fail with `overflow` outside 64 bits.
+- Any `Dec` operand makes a `Dec`. `+` and `-` keep the larger scale; `*` adds the scales (rounded HALF_UP past 18).
+- `/` always yields a `Dec`: rounded HALF_UP at scale 18, then trailing zeros stripped down to the larger input scale. `7 / 2` = `3.5`, `10.00 / 4` = `2.50`, `1 / 3` = `0.333333333333333333`.
+- `round(x, n)` rounds HALF_UP (ties away from zero) to exactly `n` decimals. `text(dec)` writes exactly its scale, never an exponent.
+- Division by zero fails with `divisionByZero`; a result beyond 38 digits with `overflow`.
+
+In JSON (records, args, test values) a `Dec` is a string: `"12.50"`.
+
+## Comprehensions
+
+`l.map(x, e)`, `l.filter(x, e)`, `l.all(x, e)`, `l.exists(x, e)`, `l.exists_one(x, e)`, plus `l.fold(x, acc, init, body)`, `l.groupBy(x, key)` (groups `{key, items}` in first-occurrence order) and `l.sortBy(x, key)` (stable, ascending).
+
+## Standard library (engine 1)
+
+| Function | Signature | Notes |
+|---|---|---|
+| `size` | `(Text \| List<T>) → Int` | code points for `Text` |
+| `dec`, `money`, `int` | `(Int \| Dec \| Text) → Dec \| Money \| Int` | `int` of a fraction fails |
+| `text` | `(any scalar) → Text` | `Date`/`DateTime` in the JSON form |
+| `round` | `(N, Int) → Dec` | HALF_UP, exact scale |
+| `floor`, `ceil`, `abs` | `(N) → …` | |
+| `min`, `max` | `(N, N…) → N` | |
+| `sum` | `(List<N>) → N` | empty = 0 |
+| `distinct` | `(List<T>) → List<T>` | first occurrence kept |
+| `join` | `(List<Text>, Text = "") → Text` | |
+| `split` | `(Text, Text) → List<Text>` | |
+| `replace` | `(Text, Text, Text) → Text` | every occurrence, left to right |
+| `fill` | `(Text, {name: any}) → Text` | `{name}` placeholders, `{{` `}}` escape |
+| `startsWith`, `endsWith`, `contains` | `(Text, Text) → Bool` | |
+| `trim` | `(Text) → Text` | |
+| `lower`, `upper` | `(Text) → Text` | ASCII only |
+| `formatDate` | `(Date \| DateTime, Text) → Text` | tokens `yyyy yy MM dd HH mm ss SSS`, no locale names |
+| `encode` | `(Text, charset) → File` | `utf-8`, `windows-1252`, `iso-8859-1`; a blob the transaction carries |
+| `year`, `month`, `day` | `(Date) → Int` | |
+| `date` | `(DateTime, Int) → Date` | the day at that UTC offset in minutes |
+| `dateAdd` | `(Date, Int, unit) → Date` | `day week month quarter year`; month ends clamp |
+| `dateDiff` | `(Date, Date, unit) → Int` | whole units |
+| `weekday`, `isoWeek` | `(Date) → Int` | Monday = 1 |
+| `orElse`, `coalesce` | | format 6 carry-overs of `??` |
+
+Removed from format 6: `now()` and `today()` (time is the action's `now` input), doubles, `sumOf`/`avgOf`/`minOf`/`maxOf`/`countOf` (use `sum`, `fold`, `size`), `hours` and `formatDuration` (write your own `fn`).
+
+## Why this subset
+
+Everything here is deterministic on every host: no floating point, no locale, no Unicode case tables that change between versions, no clock and no random. The same package, state and inputs give the same result on a phone, a desktop and in the browser, which is what lets a peer [replay the log](/docs/sdk/apps/express/security/#the-transition-log).

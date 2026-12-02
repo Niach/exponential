@@ -1,0 +1,526 @@
+{
+  "$comment": "VAPP-311 (epic VAPP-310, docs/spec/apps.md Part I A9 + A10, decisions 1 and 4): DETERMINISM, THE STATE ROOT AND THE TRANSITION LOG. DETERMINISM (`determinism`): same package hash + same pre state + same invocation + same input values => the same outcome, post root, outbox (keys included), blobs and entry hash, on every host and in a zkVM guest. The interpreter reads ONLY `inputs`; everything in `never` does not exist inside it. CVE, the canonical value encoding (`cveTags`, `cveCases`: a typed value -> lowercase hex): one tag byte, then the payload, all integers big-endian: null 00; bool 01 + 00|01; int 02 + i64; dec 03 + scale u8 + mantissa i128 (the scale is kept: 12.50 and 12.5 differ, their text differs too); text 04 + u32 byte length + UTF-8; date 05 + i32 days since 1970-01-01; datetime 06 + i64 ms since the epoch; enum 07 + text payload; ref 08 + text payload; list 09 + u32 count + items; record value 0A + u32 count + (text payload name, value) pairs sorted by the name's UTF-8 bytes, null fields OMITTED (so adding an optional field to a kind does not change old roots), the record's id is never inside; file 0B + the 32 hash bytes + name text + mime text + u64 size. Typed values here are `{t, v}` (t = null|bool|int|dec|text|date|datetime|enum|ref|list|record|file, date = days, datetime = ms, file hash = bare hex); in the store they come from the JSON form through the field types. THE STATE ROOT (`rootCases`): leaf = blake3(\"exp.leaf.v1\" || text(package) || text(kind) || text(id) || CVE(record)) where text = u32 length + UTF-8; the leaves sorted by (package, kind, id) comparing UTF-8 bytes; each level pairs neighbours, node = blake3(\"exp.node.v1\" || left || right), an odd last node moves up UNCHANGED; one leaf = the root; no records = blake3(\"exp.empty.v1\") (`emptyRoot`). The store is every record of the packages one install graph wires together (a lone app = a graph of one), system kinds (`$seq`) included. THE ENTRY (`entryCases`), one per committed TOP-LEVEL action (refusals and rollbacks append nothing): {v: 1, seq (0, 1, ... per store), prev (the previous entry's hash, 64 zeros first), author (\"ed25519:\" + base64url device public key: the eNet install key or the Rerusted device cert), package (\"<id>@blake3:<hex>\", the envelope hash), action, origin, args (express-actions.json `argsHash`), inputs ([{port, op, hash}] in call order, hash = blake3(CVE(result))), now (ms), rand (hex), pre, post (roots, hex), effects ([{key, port, op, args}] = the outbox in order, args = blake3(CVE(args as a record value typed by the op's params)) hex), declassify ([{path, drop}] for each declassify step run), imports ([{package, pre, post}] for every import a cross-app call touched, by binding order; the key is LEFT OUT when empty, so entries without cross-app calls hash as before), hash, sig}. hash = blake3(\"exp.entry.v1\" || JCS(the entry without `hash` and `sig`)) (RFC 8785; every number in an entry is an integer < 2^53). sig = Ed25519 over the 32 hash bytes by the author key; the HOST signs (the core never holds keys) and verifies on import. REPLAY: a peer with the package, the pre state (or its root and the touched records) and the entry plus the input VALUES (carried beside the entry, never inside it) re-runs `run` and compares post, effects and hash; a mismatch is a signed contradiction. A GoBD bonus: the log is an append-only, verifiable record of every change.",
+  "engine": 1,
+  "determinism": {
+    "inputs": [
+      "the package (by envelope hash) and its installed `app` dependencies (by hash)",
+      "the pre state (the store snapshot)",
+      "invocation.action, args, origin, device",
+      "invocation.now (DateTime): the only clock; `now` is a name every action can read",
+      "invocation.rand (32 bytes): the only randomness; ids derive from it (express-actions.json)",
+      "invocation.fuel",
+      "every read/reserve port result, in call order"
+    ],
+    "never": [
+      "a wall clock (`now()`, `today()` do not exist)",
+      "random numbers outside rand",
+      "floating point (the crate has no f32/f64)",
+      "locale (formatDate has no names; lower/upper are ASCII)",
+      "time zones (date(dt, offsetMinutes) takes the offset as a value)",
+      "hash-map iteration order (records by id, maps by key bytes)",
+      "the host's environment, files, network or threads",
+      "Unicode tables beyond UTF-8 decoding"
+    ],
+    "pins": {
+      "engine": 1,
+      "note": "a package states the engine it was checked against; a host runs it with exactly that engine's stdlib and semantics, or refuses it (express-package.json `engine`)"
+    }
+  },
+  "cveTags": {
+    "null": "00",
+    "bool": "01",
+    "int": "02",
+    "dec": "03",
+    "text": "04",
+    "date": "05",
+    "datetime": "06",
+    "enum": "07",
+    "ref": "08",
+    "list": "09",
+    "record": "0a",
+    "file": "0b"
+  },
+  "domains": {
+    "leaf": "exp.leaf.v1",
+    "node": "exp.node.v1",
+    "empty": "exp.empty.v1",
+    "entry": "exp.entry.v1",
+    "outbox": "exp.outbox.v1",
+    "id": "exp.id.v1",
+    "seq": "exp.seq.v1",
+    "package": "exp.package.v1"
+  },
+  "emptyRoot": "03faa3d71ad36ff8b0c8172cf08009d17d54bae7c1627346b13d466f7613bc9b",
+  "cveCases": [
+    {
+      "id": "null",
+      "value": {
+        "t": "null"
+      },
+      "hex": "00"
+    },
+    {
+      "id": "bool-true",
+      "value": {
+        "t": "bool",
+        "v": true
+      },
+      "hex": "0101"
+    },
+    {
+      "id": "int-negative",
+      "value": {
+        "t": "int",
+        "v": -2
+      },
+      "hex": "02fffffffffffffffe"
+    },
+    {
+      "id": "int-max",
+      "value": {
+        "t": "int",
+        "v": 9223372036854775807
+      },
+      "hex": "027fffffffffffffff"
+    },
+    {
+      "id": "dec-keeps-scale",
+      "value": {
+        "t": "dec",
+        "v": "12.50"
+      },
+      "hex": "0302000000000000000000000000000004e2"
+    },
+    {
+      "id": "dec-other-scale",
+      "value": {
+        "t": "dec",
+        "v": "12.5"
+      },
+      "hex": "03010000000000000000000000000000007d"
+    },
+    {
+      "id": "dec-negative",
+      "value": {
+        "t": "dec",
+        "v": "-0.01"
+      },
+      "hex": "0302ffffffffffffffffffffffffffffffff"
+    },
+    {
+      "id": "text-utf8",
+      "value": {
+        "t": "text",
+        "v": "Grüße"
+      },
+      "hex": "04000000074772c3bcc39f65"
+    },
+    {
+      "id": "date",
+      "value": {
+        "t": "date",
+        "v": 20789
+      },
+      "hex": "0500005135"
+    },
+    {
+      "id": "datetime",
+      "value": {
+        "t": "datetime",
+        "v": 1796205600000
+      },
+      "hex": "06000001a236325d00"
+    },
+    {
+      "id": "enum",
+      "value": {
+        "t": "enum",
+        "v": "draft"
+      },
+      "hex": "07000000056472616674"
+    },
+    {
+      "id": "ref",
+      "value": {
+        "t": "ref",
+        "v": "cccccccccccccccccccccccccccccccc"
+      },
+      "hex": "08000000206363636363636363636363636363636363636363636363636363636363636363"
+    },
+    {
+      "id": "list",
+      "value": {
+        "t": "list",
+        "v": [
+          {
+            "t": "int",
+            "v": 1
+          },
+          {
+            "t": "text",
+            "v": "a"
+          }
+        ]
+      },
+      "hex": "0900000002020000000000000001040000000161"
+    },
+    {
+      "id": "record-sorted-nulls-omitted",
+      "value": {
+        "t": "record",
+        "v": {
+          "name": {
+            "t": "text",
+            "v": "Ada"
+          },
+          "email": {
+            "t": "null"
+          },
+          "age": {
+            "t": "int",
+            "v": 36
+          }
+        }
+      },
+      "hex": "0a0000000200000003616765020000000000000024000000046e616d650400000003416461"
+    },
+    {
+      "id": "file",
+      "value": {
+        "t": "file",
+        "v": {
+          "hash": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
+          "name": "a.xml",
+          "mime": "application/xml",
+          "size": 0
+        }
+      },
+      "hex": "0baf1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f326200000005612e786d6c0000000f6170706c69636174696f6e2f786d6c0000000000000000"
+    }
+  ],
+  "rootCases": [
+    {
+      "id": "empty",
+      "records": [],
+      "leaves": [],
+      "root": "03faa3d71ad36ff8b0c8172cf08009d17d54bae7c1627346b13d466f7613bc9b"
+    },
+    {
+      "id": "one-leaf-is-the-root",
+      "records": [
+        {
+          "package": "app",
+          "kind": "T",
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 1
+              }
+            }
+          }
+        }
+      ],
+      "leaves": [
+        "4b70e9d04ae8b3d1a6c34219205117f30940b3b2a6785cae2556b927a513516b"
+      ],
+      "root": "4b70e9d04ae8b3d1a6c34219205117f30940b3b2a6785cae2556b927a513516b"
+    },
+    {
+      "id": "two",
+      "note": "input order does not matter: sorted by (package, kind, id)",
+      "records": [
+        {
+          "package": "app",
+          "kind": "T",
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 2
+              }
+            }
+          }
+        },
+        {
+          "package": "app",
+          "kind": "T",
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 1
+              }
+            }
+          }
+        }
+      ],
+      "leaves": [
+        "4b70e9d04ae8b3d1a6c34219205117f30940b3b2a6785cae2556b927a513516b",
+        "dcf7f126a939613e0b2c76fbc88479e4ed55c616019221e08ed8c6a452d2bbcd"
+      ],
+      "root": "536268f30dac2acec604e52bfc7905bfead72e94b59f4ad5c60905f0716b1749"
+    },
+    {
+      "id": "three-odd-promoted",
+      "records": [
+        {
+          "package": "app",
+          "kind": "T",
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 1
+              }
+            }
+          }
+        },
+        {
+          "package": "app",
+          "kind": "T",
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 2
+              }
+            }
+          }
+        },
+        {
+          "package": "app",
+          "kind": "U",
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 3
+              }
+            }
+          }
+        }
+      ],
+      "leaves": [
+        "4b70e9d04ae8b3d1a6c34219205117f30940b3b2a6785cae2556b927a513516b",
+        "dcf7f126a939613e0b2c76fbc88479e4ed55c616019221e08ed8c6a452d2bbcd",
+        "744d55c3f28678ff3417ee4d63a806cc39d73928ebf613ceeaab3f05c83a7a8f"
+      ],
+      "root": "a63a0b09f5c1778b75a9c53839d148da94e39a8b6755036363de11452af0b824"
+    },
+    {
+      "id": "packages-sort-first",
+      "note": "`$` (0x24) sorts before letters",
+      "records": [
+        {
+          "package": "b",
+          "kind": "A",
+          "id": "00000000000000000000000000000000",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 1
+              }
+            }
+          }
+        },
+        {
+          "package": "a",
+          "kind": "Z",
+          "id": "ffffffffffffffffffffffffffffffff",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 2
+              }
+            }
+          }
+        },
+        {
+          "package": "a",
+          "kind": "$seq",
+          "id": "11111111111111111111111111111111",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 3
+              }
+            }
+          }
+        }
+      ],
+      "leaves": [
+        "734ba0cb74db9e2cb2b0e170559a5090a1ecee5ec3bec89b6f00d1c770efd8c3",
+        "55d93aa801cc80f3528a845f5378de463d83fcb834a9e8e55db32628695d3ae5",
+        "d1ff432e9d371d4435eb166f7c3f96effbb4a23a4f73c80966794b41d3babf76"
+      ],
+      "root": "8776785655e443a5f4dd9a90a3d4ba45fbbbf20c1a5dd098bf8874160c672081"
+    },
+    {
+      "id": "five",
+      "records": [
+        {
+          "package": "app",
+          "kind": "T",
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 0
+              }
+            }
+          }
+        },
+        {
+          "package": "app",
+          "kind": "T",
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 1
+              }
+            }
+          }
+        },
+        {
+          "package": "app",
+          "kind": "T",
+          "id": "cccccccccccccccccccccccccccccccc",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 2
+              }
+            }
+          }
+        },
+        {
+          "package": "app",
+          "kind": "T",
+          "id": "dddddddddddddddddddddddddddddddd",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 3
+              }
+            }
+          }
+        },
+        {
+          "package": "app",
+          "kind": "T",
+          "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "value": {
+            "t": "record",
+            "v": {
+              "n": {
+                "t": "int",
+                "v": 4
+              }
+            }
+          }
+        }
+      ],
+      "leaves": [
+        "4bc12b5fa8f6074bf2500a194c3e996bf679c92344058d457d88be4ea4ed57a1",
+        "9ad41cc2eb7cbd7bb27ce89f5e462504dfeb65dbf3877a4df4f07ebe8511d503",
+        "0b5d978a42695672a8ef61da930c01a604f2437c299b7daf55b08f20441ecd35",
+        "ea7a371c97ecc4d4da60cb0e63cb32c26211f35df45983665cd4b4c85766baf0",
+        "51d84bb0a34b25faeb7af192008cbfb1d314c10e3eb8aa027ac106ed6fda74d6"
+      ],
+      "root": "b63950a7bc652b138c1bf429c20bc53ea0504ac42800c84d8b172b2f3148913f"
+    }
+  ],
+  "entryCases": [
+    {
+      "id": "first-entry",
+      "from": "express-actions.json issue-commits",
+      "entry": {
+        "v": 1,
+        "seq": 0,
+        "prev": "0000000000000000000000000000000000000000000000000000000000000000",
+        "author": "ed25519:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+        "package": "fixture@blake3:2222222222222222222222222222222222222222222222222222222222222222",
+        "action": "issue",
+        "origin": "gesture",
+        "args": "4aaad4349602c6f5da382498feab32c027b4618ab3e99d843efc4714bbbd4fff",
+        "inputs": [],
+        "now": 1796205600000,
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "pre": "6b8939f79a38690315670b75bc8303254b1c50ae3c0227b7ab39d92cb0d02803",
+        "post": "73d0c7b7ef217f3dca3428a0f981339996c337bc1de365f3327f2d04ead90eee",
+        "effects": [],
+        "declassify": [],
+        "hash": "576532e6192d65c8bb704370765ad2dbf6c48f1432cbec54b8bb7622cf703095"
+      }
+    },
+    {
+      "id": "chained-with-inputs-and-effects",
+      "from": "express-actions.json read-input-then-effects",
+      "entry": {
+        "v": 1,
+        "seq": 1,
+        "prev": "576532e6192d65c8bb704370765ad2dbf6c48f1432cbec54b8bb7622cf703095",
+        "author": "ed25519:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+        "package": "fixture@blake3:2222222222222222222222222222222222222222222222222222222222222222",
+        "action": "poll",
+        "origin": "trigger",
+        "args": "f1394138d442f55c6adb2b20a1d265a6df6869091961eee4170543c95c527f02",
+        "inputs": [
+          {
+            "port": "mail",
+            "op": "fetch",
+            "hash": "f4f867242d3e4588a6452209959c2e1cd5945d69f862b3de9f2be89578c65d7c"
+          }
+        ],
+        "now": 1796205600000,
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "pre": "03faa3d71ad36ff8b0c8172cf08009d17d54bae7c1627346b13d466f7613bc9b",
+        "post": "8b995837cf83187967c5ce6786ad6f295812ea624b255cd50e73afde6a2718dd",
+        "effects": [
+          {
+            "key": "d68f3e3d8bea7da3152e13203b4906b9",
+            "port": "mail",
+            "op": "move",
+            "args": "7b019d7737906d2899635c90563dca9f5b4e419a7d8b924c37626032f5d12553"
+          },
+          {
+            "key": "a72a1541e70d4443782247e46f46663d",
+            "port": "mail",
+            "op": "move",
+            "args": "7b019d7737906d2899635c90563dca9f5b4e419a7d8b924c37626032f5d12553"
+          }
+        ],
+        "declassify": [],
+        "hash": "47dd78fc8d36c8569ce318496ea30a541fbe4f036ebec46364a4decff3b9abdd"
+      }
+    }
+  ]
+}

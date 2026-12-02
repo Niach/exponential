@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { APP_TEMPLATES } from "@exp/domain-contract/app-templates"
 import { templateImportText } from "@/lib/apps/templates"
 import { checkAppImport } from "@/lib/trpc/apps"
+import { expressIssue } from "@/lib/apps/express"
 
 // VAPP-234 (fixtures/app-templates.json): every gallery template verifies
 // against the pinned signer and passes the full import check (package
@@ -19,6 +20,9 @@ describe(`templateImportText`, () => {
       expect(file!.app.name).toBe(APP_TEMPLATES.find((t) => t.id === id)!.name)
       expect(file!.records.length > 0).toBe(includeRecords)
       expect(found.text).not.toContain(`"signature"`)
+      // #VAPP-324: v1 is the signed format 7 envelope of samples/apps/v7.
+      expect(found.envelope).toMatchObject({ format: `exponential-app`, version: 7 })
+      expect(await expressIssue(found.envelope)).toBeNull()
     }
   })
 

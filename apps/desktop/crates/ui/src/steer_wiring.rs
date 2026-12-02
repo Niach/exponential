@@ -198,7 +198,11 @@ pub fn start_control_channel(account: &api::Account, cx: &mut App) {
         // is now the ONLY path the agent lists and launch defaults take to the
         // server; the online frame carries neither.
         // NEW-78 / NEW-55: the voice rows the doctor carries.
-        let voice = cx.update(|cx| crate::device_readiness::voice_rows(cx));
+        // #EXP-2248: and what the Models report reads of the worker.
+        let voice = cx.update(|cx| {
+            crate::device_sync::publish_models_live(cx);
+            crate::device_readiness::voice_rows(cx)
+        });
         let enet_node = cx.update(|cx| crate::enet_wiring::node(&account_id, cx));
         register_device(
             Arc::clone(&trpc),
@@ -373,7 +377,11 @@ pub fn refresh_device_advertisement(cx: &mut App) {
         &settings,
         Some(&report),
         &auth.data_dir,
-        crate::device_readiness::voice_rows(cx),
+        {
+            // #EXP-2248: what the Models report reads of the worker.
+            crate::device_sync::publish_models_live(cx);
+            crate::device_readiness::voice_rows(cx)
+        },
         crate::enet_wiring::node(&account.id, cx),
         &cx.background_executor(),
     );
@@ -416,9 +424,12 @@ fn device_caps_with(advertisement: &coding::AgentAdvertisement, key_holder: bool
     }
     // #FEED-295: it sends and receives files between its owner's machines.
     caps.push(steer::file_transfer::CAP.to_string());
-    // #EXP-2174: it runs CI jobs where it can hide its data from them.
+    // #EXP-2174: it runs CI jobs where it can hide its data from them;
+    // #EXP-2304: and eCode's git jobs (CI planning, the merge train's
+    // compose, squash and rebase) for the team's hosted repositories.
     if crate::ci_runner_host::available() {
         caps.push(ci_runner::CI_RUNNER_CAP.to_string());
+        caps.push(ci_runner::ECODE_JOBS_CAP.to_string());
     }
     caps
 }
@@ -502,8 +513,11 @@ fn register_device(
     // probe has landed). NEW-78: its microphone row probes the OS, so it is
     // added on the background executor.
     let doctor = report.map(|report| coding::device_doctor::current(settings, data_dir, report));
+    let models_dir = data_dir.to_path_buf();
     executor
         .spawn(async move {
+            // #EXP-2248: the Models report, always on register.
+            let models = serde_json::to_value(etalk_engine::device_models::report(&models_dir)).ok();
             let doctor = doctor.and_then(|mut doctor| {
                 crate::device_readiness::add_voice_rows(&mut doctor, voice);
                 serde_json::to_value(doctor).ok()
@@ -524,6 +538,7 @@ fn register_device(
                     agent_accounts: agent_accounts.as_ref(),
                     version: Some(domain::client_version::current_version()),
                     doctor: doctor.as_ref(),
+                    models: models.as_ref(),
                     launch,
                     // FEED-154: a desktop row is never shareable, so it
                     // proves no machine key.
@@ -656,5 +671,17 @@ mod tests {
         assert!(refresh_due(same, &advertisement, Some(&with), &without), "the holder went: the cap leaves the row");
         assert!(!refresh_due(same, &advertisement, None, &with), "no register yet: the channel's start carries them");
         assert!(refresh_due(None, &advertisement, Some(&with), &with), "a changed advertisement, as before");
+    }
+
+    /// #EXP-2304: a runner that runs CI jobs here also runs eCode's git jobs
+    /// (a hosted repository's CI plan and merge train need both); where the
+    /// sandbox cannot hide the app's data, neither.
+    #[test]
+    fn the_runner_serves_ecode_jobs_wherever_it_serves_ci_jobs() {
+        let caps = device_caps_with(&coding::AgentAdvertisement::default(), false);
+        let ci = caps.contains(&ci_runner::CI_RUNNER_CAP.to_string());
+        let ecode = caps.contains(&ci_runner::ECODE_JOBS_CAP.to_string());
+        assert_eq!(ci, ecode, "{caps:?}");
+        assert_eq!(ci, crate::ci_runner_host::available());
     }
 }

@@ -1,6 +1,7 @@
 package com.exponential.app.ui.scope
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.exponential.app.data.scope.ScopeSource
@@ -30,6 +33,7 @@ import com.exponential.app.ui.components.BoardIcon
 import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.PillMode
 import com.exponential.app.ui.components.PillSize
+import com.exponential.app.ui.components.SheetPrimaryAction
 import com.exponential.app.ui.components.TeamAvatar
 import com.exponential.app.ui.components.picker.Picker
 import com.exponential.app.ui.components.picker.PickerDefaults
@@ -56,6 +60,8 @@ fun ScopePill(
     enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
     flash: Int = 0,
+    /** #EXP-2321: the accessibility label (multi: the checked teams' names). */
+    description: String? = null,
 ) {
     var flashing by remember { mutableStateOf(false) }
     var flashed by remember { mutableIntStateOf(flash) }
@@ -87,7 +93,9 @@ fun ScopePill(
         },
         shrinkLabel = true,
         flash = accent,
-        modifier = modifier.testTag(ScopePicker.TEST_ID_PILL),
+        modifier = modifier
+            .testTag(ScopePicker.TEST_ID_PILL)
+            .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
     )
 }
 
@@ -105,7 +113,7 @@ private fun ScopeLead(source: ScopeSource, teamId: String, boardId: String?) {
 }
 
 @Composable
-private fun RowScope.ScopeRowBody(source: ScopeSource, item: PickerItem<String>, option: ScopePicker.Option) {
+private fun RowScope.ScopeRowBody(source: ScopeSource, item: PickerItem<String>, option: ScopePicker.Option, check: Boolean) {
     ScopeLead(source, option.team, option.board)
     Spacer(Modifier.width(PickerDefaults.LeadingGap))
     androidx.compose.foundation.layout.Row(
@@ -124,11 +132,47 @@ private fun RowScope.ScopeRowBody(source: ScopeSource, item: PickerItem<String>,
             )
         }
     }
+    if (check) {
+        // #EXP-2321: a checked multi row wears the row's highlight (the
+        // primitive's) PLUS the trailing check, the single arm's glyph.
+        Spacer(Modifier.width(PickerDefaults.LeadingGap))
+        Icon(
+            ExpIcons.uiCheck,
+            contentDescription = "Selected",
+            modifier = Modifier.size(PickerDefaults.CheckSize),
+            tint = Color.White.copy(alpha = TextEmphasis.Secondary),
+        )
+    }
+}
+
+/** #EXP-2321 (`multiPick`): the two shortcut chips over the rows. */
+@Composable
+private fun ScopeShortcuts(shortcuts: List<ScopePicker.MultiShortcut>, onSet: (List<String>?) -> Unit) {
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        shortcuts.forEach { shortcut ->
+            GlassPill(
+                shortcut.label,
+                size = PillSize.Sm,
+                mode = PillMode.Select,
+                selected = shortcut.active,
+                enabled = shortcut.enabled,
+                onClick = { if (shortcut.enabled) onSet(shortcut.teamIds) },
+                modifier = Modifier.testTag(
+                    if (shortcut.id == "all") ScopePicker.TEST_ID_SHORTCUT_ALL else ScopePicker.TEST_ID_SHORTCUT_ONLY,
+                ),
+            )
+        }
+    }
 }
 
 /**
  * The sheet: search, Suggested, then the sections. Single picks report the
- * option; multi ([onToggle] set) the whole checked set of team ids.
+ * option and close. Multi ([onToggle] set, #EXP-2321 `multiPick`) STAYS OPEN:
+ * the shortcut chips under the search, every row press applies at once
+ * ([ScopePicker.multiToggle]: the new set, null = every team), Done closes.
  */
 @Composable
 fun ScopePickerSheet(
@@ -141,8 +185,13 @@ fun ScopePickerSheet(
     /** The default this draft opened on: it leads Suggested and, while it is
      *  still the value, says why under the rows ([ScopePicker.REASON_HINTS]). */
     resolved: ScopePicker.Default? = null,
+    /** Multi: the checked team ids, null = every team. */
     checked: List<String>? = null,
-    onToggle: ((Set<String>) -> Unit)? = null,
+    onToggle: ((List<String>?) -> Unit)? = null,
+    /** Multi: the team that never unchecks (a plain chat's own). */
+    locked: String? = null,
+    /** Multi: the `Only this team` shortcut's team; null = disabled. */
+    current: String? = null,
     /** The sheet's headline (a move must not read as a plain board switch). */
     title: String = if (mode == ScopePicker.Mode.TEAM_BOARD) "Board" else "Team",
 ) {
@@ -162,22 +211,26 @@ fun ScopePickerSheet(
             }
         }
     }
-    val current = if (mode == ScopePicker.Mode.TEAM_BOARD) value.boardId else value.teamId
-    val picked = options.filterValues { if (multi) it.team in checked.orEmpty() else it.id == current }.keys
+    val selected = if (mode == ScopePicker.Mode.TEAM_BOARD) value.boardId else value.teamId
+    // null, or none of the viewer's teams left, = every team checked.
+    val checkedTeams = source.world.teams.map { it.id }.let { all ->
+        all.filter { checked?.contains(it) == true }.ifEmpty { all }
+    }
+    val picked = options.filterValues { if (multi) it.team in checkedTeams else it.id == selected }.keys
     val hint = resolved?.reason
         ?.takeIf { !multi && resolved.teamId == value.teamId && resolved.boardId == value.boardId }
         ?.let { ScopePicker.REASON_HINTS[it] }
     Picker(
         items = items,
         mode = if (multi) PickerMode.Multi else PickerMode.Single,
-        checkMarks = true,
+        // Multi = the row's highlight (+ the body's trailing check).
+        checkMarks = !multi,
         value = picked,
         onChange = { next ->
             if (onToggle != null) {
-                val hidden = checked.orEmpty().filter { id -> options.values.none { it.team == id } }
-                // The last checked team stays: a turn always touches one.
-                val teams = (hidden + next.mapNotNull { options[it]?.team }).toSet()
-                if (teams.isNotEmpty()) onToggle(teams)
+                // The pressed row is the one the set gained or lost.
+                val pressed = ((next - picked) + (picked - next)).firstOrNull()?.let { options[it] }
+                if (pressed != null) onToggle(ScopePicker.multiToggle(source.world.teams, checked, pressed.team, locked))
             } else {
                 next.firstOrNull()?.let { options[it] }?.let(onPick)
             }
@@ -190,6 +243,14 @@ fun ScopePickerSheet(
         emptyText = if (mode == ScopePicker.Mode.TEAM_BOARD) "No boards" else "No teams",
         open = true,
         onOpenChange = { open -> if (!open) onDismiss() },
+        header = if (onToggle == null) null else {
+            { ScopeShortcuts(ScopePicker.multiShortcuts(source.world.teams, checked, current), onToggle) }
+        },
+        primaryAction = if (multi) {
+            SheetPrimaryAction(ScopePicker.MULTI_COPY_DONE, onClick = onDismiss, testTag = ScopePicker.TEST_ID_DONE)
+        } else {
+            null
+        },
         caption = hint?.let { text ->
             {
                 Text(
@@ -200,7 +261,7 @@ fun ScopePickerSheet(
                 )
             }
         },
-        renderItem = { item -> options[item.value]?.let { ScopeRowBody(source, item, it) } },
+        renderItem = { item -> options[item.value]?.let { ScopeRowBody(source, item, it, check = multi && item.value in picked) } },
     )
 }
 

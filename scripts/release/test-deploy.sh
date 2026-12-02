@@ -56,7 +56,7 @@ u="${@: -1}"; for h in $(cat $STUB/unhealthy 2>/dev/null); do [[ $u == *$h* ]] &
 echo '{"ok":true,"db":true,"electric":true}'
 EOF
   chmod +x "$ST/bin/"*; }
-run() { PATH="$ST/bin:$PATH" STUB=$ST REAL_SLEEP=$REAL_SLEEP EXP_RELEASE_ENV=$ST/release.env SHARES_TIMEOUT=${SHARES_TIMEOUT:-2} "$@" 2>&1; }
+run() { EXPOSURE_FIXTURES=$R/fixtures/exposure/clean PATH="$ST/bin:$PATH" STUB=$ST REAL_SLEEP=$REAL_SLEEP EXP_RELEASE_ENV=$ST/release.env SHARES_TIMEOUT=${SHARES_TIMEOUT:-2} "$@" 2>&1; }
 deployed() { grep -q "^coolify deploy uuid $1" "$ST/calls" 2>/dev/null; }
 tagged() { grep -q "^coolify app update $1 --docker-tag sha-bbbbbbb" "$ST/calls" 2>/dev/null; }
 

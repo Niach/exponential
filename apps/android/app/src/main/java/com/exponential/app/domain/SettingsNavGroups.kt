@@ -29,7 +29,7 @@ object SettingsNavGroups {
         Group("boards", "Boards", items = listOf(BOARDS, NEW_BOARD, "all-boards")),
         Group("agents", "Agents", items = listOf(AGENTS, NEW_AGENT, "mcp", "skills")),
         Group("apps", "Apps", items = listOf(APPS, NEW_APP)),
-        Group("device", "This device", platforms = listOf("desktop"), items = listOf("tools", "coding-clis", "worktrees", "sessions")),
+        Group("device", "This device", platforms = listOf("desktop"), items = listOf("tools", "coding-clis", "worktrees", "sessions", "models")),
         Group("personal", "Personal", items = listOf("account", ASSISTANT, "notifications", "security", "about")),
     )
 
@@ -43,6 +43,7 @@ object SettingsNavGroups {
         "coding-clis" to Page("Coding CLIs", "settings-agents", "all", listOf("desktop")),
         "worktrees" to Page("Worktrees", "settings-local-repos", "all", listOf("desktop")),
         "sessions" to Page("Sessions", "settings-sessions", "all", listOf("desktop")),
+        "models" to Page("Models", "settings-models", "all", listOf("desktop")),
         "account" to Page("Account", "settings-account", "all"),
         ASSISTANT to Page("Assistant", "settings-agents", "all"),
         "notifications" to Page("Notifications", "settings-notifications", "all"),

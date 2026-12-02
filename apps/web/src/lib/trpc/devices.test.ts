@@ -336,11 +336,11 @@ describe(`devices.register`, () => {
     expect(seeded).toEqual({
       defaultAgent: `claude`,
       agents: {
-        // #NEW-14: a pre-S-3 device's planMode is stripped.
+        // #NEW-14: a pre-S-3 device's planMode is stripped (#EXP-2306:
+        // ultracode too).
         claude: {
           model: `fable`,
           effort: ``,
-          ultracode: false,
         },
         // Every model is explicit: a blank codex model is dropped (it reads
         // as the contract default), a blank effort is still CLI default.
@@ -517,6 +517,26 @@ describe(`devices.requestUpdate + heartbeat`, () => {
     await expect(
       caller.requestUpdate({ deviceId: `dev-x`, endSessions: true })
     ).rejects.toMatchObject({ code: `NOT_FOUND` })
+  })
+})
+
+// #EXP-2248: an owner's Models action from another client.
+describe(`devices.modelCommand`, () => {
+  const report = { dir: `d`, items: [{ id: `ui.2b`, kind: `ui`, role: `ui`, name: `Express 2B`, bytes: 1, state: `absent` }] }
+  it(`queues model_download {modelId} for a capable device that reported the model`, async () => {
+    h.state.selectQueue = [[{ id: `row-1`, caps: [`models`], models: report }], []]
+    h.state.insertReturning = [[{ id: `cmd-m` }]]
+    expect(await caller.modelCommand({ deviceId: `dev-1`, action: `download`, modelId: `ui.2b` })).toEqual({ commandId: `cmd-m` })
+    expect(h.state.inserted[0]).toMatchObject({ deviceRowId: `row-1`, userId: `actor`, kind: `model_download`, payload: { modelId: `ui.2b` } })
+  })
+  it(`refuses a build without the cap, an unknown model and another member's device`, async () => {
+    h.state.selectQueue = [[{ id: `row-1`, caps: [], models: report }]]
+    await expect(caller.modelCommand({ deviceId: `dev-1`, action: `remove`, modelId: `ui.2b` })).rejects.toMatchObject({ code: `PRECONDITION_FAILED` })
+    h.state.selectQueue = [[{ id: `row-1`, caps: [`models`], models: report }]]
+    await expect(caller.modelCommand({ deviceId: `dev-1`, action: `remove`, modelId: `ui.4b` })).rejects.toMatchObject({ code: `NOT_FOUND` })
+    h.state.selectQueue = [[]]
+    await expect(caller.modelCommand({ deviceId: `dev-x`, action: `remove`, modelId: `ui.2b` })).rejects.toMatchObject({ code: `NOT_FOUND` })
+    expect(h.state.inserted).toHaveLength(0)
   })
 })
 
@@ -855,17 +875,23 @@ describe(`devices.setShared`, () => {
     expect(h.state.updates[0]?.set).toMatchObject({ sharedTeamIds: [] })
   })
 
-  it(`rejects desktop devices — only servers are shareable`, async () => {
+  // #EXP-2305: a desktop app shares like a server; it proves no machine key
+  // yet, so a keyless desktop row shares while no CLI key is pinned.
+  it(`shares a keyless desktop row (#EXP-2305)`, async () => {
     h.state.selectQueue = [
-      [{ id: `row-1`, kind: `desktop`, sharedTeamIds: [] }],
+      [{ id: `row-1`, kind: `desktop`, label: `mint`, sharedTeamIds: [], publicKey: null, pinnedKey: null, sandbox: false, sandboxDecidedAt: null }],
     ]
+    await caller
+      .setShared({ deviceId: `dev-1`, teamId: `11111111-1111-4111-8111-111111111111`, shared: true })
+      .catch(() => null)
+    expect(h.state.updates.length).toBeGreaterThan(0)
+  })
+
+  it(`refuses a keyless desktop row when a CLI key is pinned for its machine id (#EXP-2305)`, async () => {
+    h.state.selectQueue = [[{ id: `row-1`, kind: `desktop`, label: `mint`, sharedTeamIds: [], publicKey: null, pinnedKey: `ab`.repeat(32) }]]
     await expect(
-      caller.setShared({
-        deviceId: `dev-1`,
-        teamId: `11111111-1111-4111-8111-111111111111`,
-        shared: true,
-      })
-    ).rejects.toMatchObject({ code: `PRECONDITION_FAILED` })
+      caller.setShared({ deviceId: `dev-1`, teamId: `11111111-1111-4111-8111-111111111111`, shared: true })
+    ).rejects.toMatchObject({ code: `PRECONDITION_FAILED`, message: `Update Exponential on this machine to share it` })
     expect(h.state.updates).toHaveLength(0)
   })
 
@@ -1247,7 +1273,8 @@ describe(`devices.setLaunchDefaults`, () => {
     expect(result.launchDefaults).toEqual({
       defaultAgent: `codex`,
       agents: {
-        claude: { model: `fable`, ultracode: true },
+        // #EXP-2306: an old client's ultracode is stripped, never stored.
+        claude: { model: `fable` },
         codex: { effort: `high` },
       },
     })
@@ -1428,12 +1455,12 @@ describe(`devices.setLaunchDefaults`, () => {
       launchDefaults: {
         agents: {
           claude: { model: `opus`, subagentModel: `haiku`, threadModel: `haiku` },
-          codex: { model: `gpt-5.6-sol`, threadModel: `gpt-5.6-luna` },
+          codex: { model: `gpt-6-luna`, threadModel: `gpt-5.6-luna` },
         },
       } as never,
     })
     expect(result.launchDefaults).toEqual({
-      agents: { claude: { model: `opus` }, codex: { model: `gpt-5.6-sol` } },
+      agents: { claude: { model: `opus` }, codex: { model: `gpt-6-luna` } },
     })
   })
 

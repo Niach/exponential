@@ -3621,6 +3621,24 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v121 (#EXP-2248, device-models.json): `devices.models` (jsonb as
+        // JSON text, like `doctor`); the devices cursor resets only when the
+        // column was added, so synced rows re-arrive carrying it.
+        migrator.registerMigration("v121_device_models") { db in
+            guard try db.tableExists("devices") else { return }
+            guard try db.columns(in: "devices").contains(where: { $0.name == "models" }) == false else { return }
+            try db.alter(table: "devices") { t in
+                t.add(column: "models", .text)
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'devices'
+                    """)
+            }
+        }
+
         return migrator
     }
 
@@ -3991,7 +4009,7 @@ public final class DatabaseManager: @unchecked Sendable {
             t.column("effort", .text)
             t.column("plan_mode", .boolean).notNull().defaults(to: false)
             t.column("computer_use", .boolean).notNull().defaults(to: false)
-            t.column("ultracode", .boolean).notNull().defaults(to: false)
+            t.column("ultracode", .boolean).notNull().defaults(to: false) // kept until #EXP-2307, never read
             t.column("repository_id", .text)
             t.column("branch", .text)
             // queued | running | idle | ended (contract sessionStatus).

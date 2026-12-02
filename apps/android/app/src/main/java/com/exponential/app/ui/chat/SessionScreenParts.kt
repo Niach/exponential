@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -264,7 +265,13 @@ fun sessionScreenMenuItems(
 fun AgentSettingsItem(agentId: String, onClose: () -> Unit, onDeleted: () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onClose)
     com.exponential.app.ui.apps.ArgsStore("agentId", agentId) {
-        com.exponential.app.ui.settings.AgentSettingsScreen(onBack = onClose, onCreated = {}, onDeleted = onDeleted)
+        // #EXP-2295: a settings-style page: the agent's name over `Agent settings`.
+        com.exponential.app.ui.settings.AgentSettingsScreen(
+            onBack = onClose,
+            onCreated = {},
+            onDeleted = onDeleted,
+            subtitle = SessionScreen.menuLabel(SessionScreen.Kind.Agent, SessionScreen.MenuEntry.Settings),
+        )
     }
 }
 
@@ -390,35 +397,141 @@ fun SessionIssuesBody(
         contentPadding = contentPadding,
     ) {
         itemsIndexed(issues, key = { _, issue -> issue.issueId }) { index, issue ->
-            TreeGuidesRow(depth = issue.depth, guide = guides.getOrNull(index)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp)
-                        .combinedClickable(
-                            onClick = { onOpen(issue.issueId) },
-                            onLongClick = onMenu?.let { menu -> { menu(issue) } },
-                        )
-                        .padding(horizontal = GlassTokens.RowPaddingH, vertical = GlassTokens.RowPaddingV)
-                        .testTag("${SessionScreen.TestIds.ISSUES}-row"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            SessionIssueRow(
+                issue = issue,
+                guide = guides.getOrNull(index),
+                status = issueStatus(issue.issueId),
+                title = issueTitle(issue.issueId),
+                onOpen = { onOpen(issue.issueId) },
+                onMenu = onMenu?.let { menu -> { menu(issue) } },
+                testTag = "${SessionScreen.TestIds.ISSUES}-row",
+            )
+        }
+    }
+}
+
+/** THE issue row of the Issues tab (status glyph, mono identifier, title;
+ *  nested ones on the tree guides): the tab and the session details page. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SessionIssueRow(
+    issue: SessionScreenIssue,
+    guide: com.exponential.app.domain.TreeGuide?,
+    status: ResolvedIssueStatus?,
+    title: String?,
+    onOpen: () -> Unit,
+    onMenu: (() -> Unit)?,
+    testTag: String,
+) {
+    TreeGuidesRow(depth = issue.depth, guide = guide) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .combinedClickable(onClick = onOpen, onLongClick = onMenu)
+                .padding(horizontal = GlassTokens.RowPaddingH, vertical = GlassTokens.RowPaddingV)
+                .testTag(testTag),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            status?.let { StatusIcon(it, size = 16.dp) }
+            Text(
+                issue.identifier,
+                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = ExpMono,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            Text(
+                title.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/**
+ * #EXP-2295 (session-screen.json DETAILS): THE session details page
+ * (`open: details`), a settings-style pushed page in the agent settings
+ * page's look: `‹` + [title] over `copy.details.title`; the band
+ * `copy.details.section` over [rows] ([SessionScreen.detailsRows]; the pull
+ * request row opens its review, [onPullRequest]); then the band
+ * `copy.details.issues` + the count over THE issue rows of the Issues tab
+ * (a row opens that issue, [onIssue]; no band while there are none).
+ * Read-only. [onClose] = its back (system Back too).
+ */
+@Composable
+fun SessionDetailsPage(
+    title: String,
+    rows: List<SessionScreen.DetailsRow>,
+    issues: List<SessionScreenIssue>,
+    issueStatus: (String) -> ResolvedIssueStatus?,
+    issueTitle: (String) -> String?,
+    onPullRequest: (() -> Unit)?,
+    onIssue: (issueId: String) -> Unit,
+    onClose: () -> Unit,
+) {
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    com.exponential.app.ui.components.PinnedScaffold(
+        topBar = {
+            com.exponential.app.ui.components.PageHeader(
+                title = title,
+                subtitle = SessionScreen.Copy.Details.TITLE,
+                onBack = onClose,
+                modifier = Modifier.statusBarsPadding(),
+            )
+        },
+    ) { padding ->
+        val guides = remember(issues) { TreeGuides.compute(issues.map { it.depth }) }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 24.dp)
+                .testTag(SessionScreen.TestIds.DETAILS),
+        ) {
+            com.exponential.app.ui.components.SectionHeader(
+                SessionScreen.Copy.Details.SECTION,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            com.exponential.app.ui.components.OptionGroup {
+                rows.forEachIndexed { index, row ->
+                    if (index > 0) com.exponential.app.ui.components.GroupDivider()
+                    com.exponential.app.ui.components.PickerValueRow(
+                        label = row.label,
+                        value = row.value,
+                        onClick = if (row.id == SessionScreen.DetailsRowId.PullRequest) onPullRequest else null,
+                        valueMono = row.id == SessionScreen.DetailsRowId.Branch,
+                        modifier = Modifier.testTag("${SessionScreen.TestIds.DETAILS}-${row.id.wire}"),
+                    )
+                }
+            }
+            if (issues.isNotEmpty()) {
+                Spacer(Modifier.height(20.dp))
+                com.exponential.app.ui.components.SectionHeader(
+                    SessionScreen.Copy.Details.ISSUES,
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 ) {
-                    issueStatus(issue.issueId)?.let { StatusIcon(it, size = 16.dp) }
                     Text(
-                        issue.identifier,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontFamily = ExpMono,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        "${issues.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
                         maxLines = 1,
                     )
-                    Text(
-                        issueTitle(issue.issueId).orEmpty(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                }
+                issues.forEachIndexed { index, issue ->
+                    SessionIssueRow(
+                        issue = issue,
+                        guide = guides.getOrNull(index),
+                        status = issueStatus(issue.issueId),
+                        title = issueTitle(issue.issueId),
+                        onOpen = { onIssue(issue.issueId) },
+                        onMenu = null,
+                        testTag = "${SessionScreen.TestIds.DETAILS}-issue",
                     )
                 }
             }

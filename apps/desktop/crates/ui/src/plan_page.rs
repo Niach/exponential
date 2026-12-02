@@ -2,15 +2,12 @@
 //! `$comment` is the spec; web `packages/ui/src/plan-page.tsx`, iOS ExpUI
 //! `PlanPage.swift`, Android `ui/plan/PlanPage.kt`): the BODY of a chat's
 //! plan tab, under the chat's own header + strip, on its ground, no page
-//! header. The IDE is WIDE: THE Outline ([`crate::outline`], scroll-spy, the
-//! Questions row) + THE document (one scroll, a `layout.columnMaxWidth`
-//! column: the big title, THE chat markdown, h2 anchors, picture groups as
-//! THE Mosaic [`crate::mosaic`]). #FEED-191: THE questions = THE RAIL on the
-//! right (`layout.railWidth`, [`crate::plan_card::plan_rail`]). #EXP-1786:
-//! the columns follow the body's OWN width ([`plan_pane_layout`]): beside the
-//! chat the outline yields, then the rail floats as THE panel. Any picture opens THE
-//! lightbox over every picture of the plan
-//! ([`crate::image_preview::open_picture_gallery`]).
+//! header. #EXP-2293 (plan-page.json): the body is PAGED like THE decision
+//! card ([`crate::decision_card`]): the header (title, counts line), THE
+//! outline of the steps (wide) beside the page column (the step, the footer
+//! Back · dots · Next / Request changes · Approve; no Stepper, #EXP-2301);
+//! narrow = no outline, the Stepper collapsed. Any picture opens THE lightbox over
+//! every picture of the plan ([`crate::image_preview::open_picture_gallery`]).
 //!
 //! [`open`] is every way in that names a plan (a Conversation row, a Needs you
 //! row, the Dock sheet glyph); [`prime_session`] + [`screen_for_session`]
@@ -22,7 +19,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use domain::plan_page::{plan_blocks, plan_outline, plan_pane_layout, PlanBlock, PLAN_PAGE};
+use domain::decision_card::{decision_counts_line, decision_steps, DecisionStep, DecisionStepKind, DECISION_CARD};
+use domain::plan_page::{plan_blocks, PlanBlock, PLAN_PAGE};
 use domain::rows::MessageRow;
 use domain::session_tree::SessionChatRow;
 use gpui::{
@@ -39,12 +37,8 @@ use gpui_component::{
 use crate::image_preview::GalleryPicture;
 use crate::markdown::{attachment_natural_size, ImageCache, ImageSlot};
 use crate::navigation::Screen;
-use crate::outline::{OnOutlineSelect, OutlineEntry};
 use crate::session_chat::ChatText;
 
-/// How far under the column's top a heading still reads as passed (web
-/// `PlanPage`'s scroll-spy slack).
-const SPY_SLACK: f32 = 16.;
 
 // ---------------------------------------------------------------------------
 // Ways in
@@ -196,8 +190,10 @@ enum Piece {
 /// long plan's wrapped paragraphs, tables and code painted taller than their
 /// boxes and over the next block. The display-block column inside a
 /// full-width item resolves its width first (`issue_detail::centered_column`,
-/// EXP-179).
-pub(crate) fn plan_column(element: AnyElement, max_width: f32) -> gpui::Div {
+/// EXP-179). Only #EXP-1728's height test paints it now (the page
+/// column takes its own max width).
+#[cfg(test)]
+fn plan_column(element: AnyElement, max_width: f32) -> gpui::Div {
     div().flex_shrink_0().w_full().child(div().w_full().max_w(px(max_width)).mx_auto().min_w_0().child(element))
 }
 
@@ -257,14 +253,9 @@ fn document_pictures(blocks: &[PlanBlock]) -> Vec<GalleryPicture> {
             PlanBlock::Title { .. } | PlanBlock::Section { .. } => {}
         }
     }
+    // #EXP-2322: a pending picture paints a placeholder, never a lightbox slide.
+    out.retain(|picture| !picture.url.starts_with("upload:"));
     out
-}
-
-/// The scroll-spy (plan-page.json): the LAST section whose heading passed
-/// the top of the column (`tops` = each section's offset in the content,
-/// `scrolled` = the column's scroll); none yet = no active row.
-fn spy<'a>(tops: impl IntoIterator<Item = (&'a str, f32)>, scrolled: f32) -> Option<&'a str> {
-    tops.into_iter().filter(|(_, top)| *top <= scrolled + SPY_SLACK).map(|(id, _)| id).last()
 }
 
 // ---------------------------------------------------------------------------
@@ -278,7 +269,6 @@ fn spy<'a>(tops: impl IntoIterator<Item = (&'a str, f32)>, scrolled: f32) -> Opt
 pub(crate) struct PlanPageState {
     pub scroll: ScrollHandle,
     width: Rc<Cell<f32>>,
-    panel_height: Rc<Cell<f32>>,
 }
 
 /// A probe filling its parent that stores the parent's last painted
@@ -307,50 +297,62 @@ pub(crate) struct PlanPageProps<'a> {
     pub text: &'a ChatText,
     pub images: &'a Entity<ImageCache>,
     pub state: &'a PlanPageState,
-    /// The outline's active row; `None` = the scroll-spy's.
-    pub active: Option<String>,
     /// The reader may decide (a non-member reads).
     pub answer: bool,
 }
 
-/// THE plan tab's body, wide.
+/// The collapsed Stepper's line: THE genUI string `stepCompact`
+/// (`Step {step} of {total} · {label}`).
+fn collapsed_step(step: usize, steps: &[DecisionStep]) -> String {
+    let label = steps.get(step).map(|step| step.label.as_str()).unwrap_or_default();
+    let template = eui_core::strings::DEFAULT_STRINGS.get("stepCompact").map(String::as_str).unwrap_or("Step {step} of {total} · {label}");
+    template.replace("{step}", &(step + 1).to_string()).replace("{total}", &steps.len().to_string()).replace("{label}", label)
+}
+
+/// THE Stepper collapsed (genUI `collapse: always`), narrow only: wide
+/// reads the outline column instead (#EXP-2301).
+fn stepper(message_id: &str, step: usize, steps: &[DecisionStep], cx: &App) -> AnyElement {
+    div()
+        .id(SharedString::from(format!("plan-stepper-{message_id}")))
+        .w_full()
+        .truncate()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(SharedString::from(collapsed_step(step, steps)))
+        .into_any_element()
+}
+
+/// THE plan page body (plan-page.json #EXP-2293): PAGED like the decision
+/// card. The header (the plan's title over the counts line, `Needs you`
+/// with the status dot leading it while it waits); wide = THE outline
+/// column (one row per step, the current one barred) beside the page
+/// column (the step, the footer Back · dots · Next / Request changes ·
+/// Approve); narrow = no outline, the Stepper collapsed.
 pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> AnyElement {
     let Some((message_id, plan, facts)) = crate::session_chat::plan_facts(props.row) else {
         return div().into_any_element();
     };
-    let facts = crate::plan_card::PlanFacts { on_tab: true, ..facts };
+    let row = props.row;
     let layout = &PLAN_PAGE.layout;
-    let panel = &PLAN_PAGE.panel;
     let ids = &PLAN_PAGE.test_ids;
     let copy = &PLAN_PAGE.copy;
-    let blocks = plan_blocks(plan);
-    let outline = plan_outline(plan);
-    let pictures = Rc::new(document_pictures(&blocks));
-    let (foreground, border) = {
-        let theme = cx.theme();
-        (theme.foreground, theme.border)
-    };
-    let scroll = &props.state.scroll;
-
-    // Section → its child index in the document's scroll.
-    let sections: Vec<(String, usize)> = blocks
-        .iter()
-        .enumerate()
-        .filter_map(|(ix, block)| match block {
-            PlanBlock::Section { id, .. } => Some((id.clone(), ix)),
-            _ => None,
-        })
-        .collect();
-    let active = props.active.clone().or_else(|| {
-        let column_top = scroll.bounds().top();
-        let tops: Vec<(&str, f32)> = sections
-            .iter()
-            .filter_map(|(id, ix)| {
-                scroll.bounds_for_item(*ix).map(|bounds| (id.as_str(), f32::from(bounds.top() - column_top)))
-            })
-            .collect();
-        spy(tops, -f32::from(scroll.offset().y)).map(str::to_string)
-    });
+    let crate::decision_card::DecisionModel { kind, pages, questions } = crate::decision_card::model_of(row, cx);
+    let steps = decision_steps(kind, &pages);
+    let step = crate::plan_card::current_step(message_id, cx).min(steps.len().saturating_sub(1));
+    let decided = facts.decision.is_some();
+    let interactive = props.answer && !decided && !crate::session_chat::answering(message_id, cx);
+    if decided {
+        crate::plan_card::ensure_closed_surface(message_id, facts.surface, facts.surface_data, window, cx);
+    } else {
+        crate::decision_card::prepare(row, &questions, window, cx);
+    }
+    let theme = cx.theme();
+    let (foreground, muted, muted_fill, border) = (theme.foreground, theme.muted_foreground, theme.muted, theme.border);
+    let blocks_all = plan_blocks(plan);
+    let pictures = Rc::new(document_pictures(&blocks_all));
+    let measured = props.state.width.get();
+    let width = if measured > 0. { measured } else { f32::from(window.viewport_size().width) };
+    let wide = width >= layout.outline_width + layout.document_min_width;
 
     // ── the lightbox over every picture ──
     let open_picture: Rc<dyn Fn(&str, &mut Window, &mut App)> = {
@@ -362,28 +364,49 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
     };
     let open_picture = Some(open_picture);
 
-    // ── the outline ──
-    let entries: Vec<OutlineEntry> = outline
-        .iter()
-        .map(|section| OutlineEntry { id: section.id.clone(), title: section.title.clone(), count: section.pictures })
-        .collect();
-    let question_count = facts.questions.len();
-    let has_outline = !entries.is_empty() || question_count > 0;
-    // #EXP-1786: the columns the body's own width holds; unmeasured (the
-    // first frame) = the window's.
-    let measured = props.state.width.get();
-    let pane = plan_pane_layout(if measured > 0. { measured } else { f32::from(window.viewport_size().width) });
-    let outline_column = (has_outline && pane.outline).then(|| {
-        let on_select: OnOutlineSelect = {
-            let (scroll, sections) = (scroll.clone(), sections.clone());
-            Rc::new(move |id: &str, window: &mut Window, _: &mut App| {
-                if let Some((_, ix)) = sections.iter().find(|(section, _)| section == id) {
-                    scroll.scroll_to_top_of_item(*ix);
-                    window.refresh();
-                }
-            })
-        };
-        let footer = (question_count > 0).then(|| crate::outline::outline_footer_row(&copy.questions, question_count, cx));
+    // ── the outline: one row per step ──
+    let outline_column = wide.then(|| {
+        let mut rows = v_flex().w_full().gap_0p5();
+        for (at, item) in steps.iter().enumerate() {
+            let active = at == step;
+            let id = message_id.to_string();
+            rows = rows.child(
+                h_flex()
+                    .id(SharedString::from(format!("{}-{at}", ids.outline_row)))
+                    .role(gpui::Role::Button)
+                    .aria_label(item.label.clone())
+                    .w_full()
+                    .min_w_0()
+                    .h(px(layout.outline_row_height))
+                    .items_center()
+                    .gap_2()
+                    .pr_2()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .hover(|row| row.bg(theme::tokens::glass::FILL_ACTIVE.to_hsla()))
+                    .when(active, |row| row.bg(muted_fill))
+                    .child(div().flex_shrink_0().w(px(layout.outline_active_bar)).h(px(16.)).rounded_full().when(active, |bar| bar.bg(foreground)))
+                    // The step's number (web's outline; Review has none).
+                    .child(div().flex_shrink_0().w(px(16.)).text_xs().text_color(muted).child(SharedString::from(match item.kind {
+                        DecisionStepKind::Review => String::new(),
+                        DecisionStepKind::Page => (at + 1).to_string(),
+                    })))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .text_color(if active { foreground } else { muted })
+                            .when(active, |label| label.font_weight(FontWeight::MEDIUM))
+                            .child(SharedString::from(item.label.clone())),
+                    )
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        crate::plan_card::set_step(&id, at, cx);
+                    }),
+            );
+        }
         v_flex()
             .id(SharedString::from(ids.outline.clone()))
             .flex_shrink_0()
@@ -394,174 +417,126 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
             .border_color(border)
             .px_3()
             .py_5()
-            .child(crate::outline::outline(
-                &ids.outline_row,
-                Some(&copy.outline),
-                &entries,
-                active.as_deref(),
-                Some(on_select),
-                footer,
-                cx,
-            ))
+            .gap_2()
+            .child(div().px_2().text_xs().text_color(muted).child(SharedString::from(copy.outline.clone())))
+            .child(rows)
     });
 
-    // ── the document ──
-    let pad = layout.column_padding.wide;
-    let column = |element: AnyElement| plan_column(element, layout.column_max_width);
-    let mut document = v_flex()
-        .id(SharedString::from(ids.document.clone()))
-        .size_full()
-        .overflow_y_scroll()
-        .track_scroll(scroll)
-        .items_center()
-        .p(px(pad))
-        .gap(px(layout.block_gap))
-        // The scroll-spy re-reads the headings after a scroll.
-        .on_scroll(|_, window, _| window.refresh());
-    for (ix, block) in blocks.iter().enumerate() {
-        let element = match block {
-            PlanBlock::Title { text } => div()
+    // ── the header ──
+    let counts = decision_counts_line(&pages);
+    // One muted caption line, as web: the dot, then `Needs you · counts`.
+    let mut line = h_flex().gap_1p5().items_center().text_xs().text_color(muted);
+    if !decided {
+        line = line.child(div().flex_shrink_0().size(px(DECISION_CARD.layout.status_dot)).rounded_full().bg(theme::tokens::YELLOW.to_hsla()));
+    }
+    let caption = [(!decided).then(|| copy.needs_you.clone()), (!counts.is_empty()).then(|| counts.clone())]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(DECISION_CARD.copy.separator.as_str());
+    if !caption.is_empty() {
+        line = line.child(SharedString::from(caption));
+    }
+    let header = v_flex()
+        .w_full()
+        .gap_1()
+        .child(
+            div()
                 .id(SharedString::from(format!("plan-title-{message_id}")))
                 .w_full()
                 .text_size(px(layout.title_size))
                 .line_height(relative(1.25))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(foreground)
-                .child(SharedString::from(text.clone()))
-                .into_any_element(),
-            PlanBlock::Section { id, title } => {
-                let heading = crate::session_chat::message_markdown(
-                    SharedString::from(format!("plan-page-{message_id}-h2-{id}")),
-                    &format!("## {title}"),
-                    props.text,
-                    props.images,
-                );
-                div()
-                    .id(SharedString::from(format!("plan-section-{id}")))
-                    .w_full()
-                    .pt_2()
-                    .child(crate::steer_viewer::ask_body_text(cx).child(heading))
-                    .into_any_element()
-            }
-            PlanBlock::Pictures { pictures } => {
-                let urls: Vec<String> = pictures.iter().map(|picture| picture.src.clone()).collect();
-                let on_open = open_picture.clone().map(|open| {
-                    let urls = urls.clone();
-                    Rc::new(move |index: usize, window: &mut Window, cx: &mut App| {
-                        if let Some(url) = urls.get(index) {
-                            open(url, window, cx);
-                        }
-                    }) as crate::mosaic::OnMosaicOpen
-                });
-                crate::mosaic::mosaic(&format!("{message_id}-{ix}"), pictures, Some(props.images), on_open, cx)
-            }
-            PlanBlock::Markdown { text } => {
-                let mut prose = v_flex().w_full().min_w_0().gap(px(layout.block_gap));
-                for (at, piece) in prose_pieces(text).into_iter().enumerate() {
-                    prose = prose.child(match piece {
-                        Piece::Text(text) => {
-                            let mut view = crate::session_chat::message_markdown(
-                                SharedString::from(format!("plan-page-{message_id}-{ix}-{at}")),
-                                &crate::plan_card::strip_pending_uploads(&text),
-                                props.text,
-                                props.images,
-                            );
-                            // An inline picture (mid-sentence) opens THE plan
-                            // lightbox too, never the lone image preview.
-                            if let Some(open) = open_picture.clone() {
-                                view = view.on_open_image(move |src, window, cx| open(src, window, cx));
-                            }
-                            crate::steer_viewer::ask_body_text(cx).child(view).into_any_element()
-                        }
-                        // #EXP-1947: a picture the source rule refuses is
-                        // never fetched: the Markdown paints its link or alt.
-                        Piece::Picture { alt, src } if !crate::image_actions::source_allowed(&src, cx) => {
-                            let view = crate::session_chat::message_markdown(
-                                SharedString::from(format!("plan-page-{message_id}-{ix}-{at}")),
-                                &format!("![{alt}]({src})"),
-                                props.text,
-                                props.images,
-                            );
-                            crate::steer_viewer::ask_body_text(cx).child(view).into_any_element()
-                        }
-                        Piece::Picture { alt, src } => {
-                            lone_picture(&format!("{message_id}-{ix}-{at}"), &alt, &src, &props, open_picture.clone(), cx)
-                        }
-                    });
-                }
-                prose.into_any_element()
-            }
-        };
-        document = document.child(column(element));
-    }
-    if let Some(surface) = facts.surface {
-        document = document.child(column(crate::plan_card::surface_block(message_id, surface, cx)));
-    }
+                .child(SharedString::from(crate::decision_card::card_title(row, &pages))),
+        )
+        .child(line);
 
-    // ── #FEED-191: the questions = THE RAIL on the right: full height beside
-    // the document, sticky, the sidebar ground. #EXP-1786: a pane too narrow
-    // for it floats them over the document's foot (THE panel). ──
-    let questions = crate::plan_card::plan_rail(&facts, props.answer, pane.rail, props.images, window, cx);
-    let panel_height = props.state.panel_height.clone();
-    let (questions, floating) = if pane.rail { (questions, None) } else { (None, questions) };
-    if floating.is_none() {
-        panel_height.set(0.);
+    // ── the step ──
+    let mut content = v_flex().w_full().min_w_0().gap(px(layout.block_gap));
+    match steps.get(step).map(|step| step.kind) {
+        Some(DecisionStepKind::Review) => {
+            let answers = crate::decision_card::plan_answers(row, &questions, cx);
+            content = content.child(crate::decision_card::review_block(message_id, &pages, &answers, interactive, window, cx));
+            if let Some(decision) = facts.decision {
+                content = content.child(crate::plan_card::closed_decision(&facts, decision, cx));
+                // #EXP-2324: the decision's pictures and files, read-only.
+                content = content.children(crate::answer_attachments::answered_files(message_id, props.text, props.images, cx));
+            }
+        }
+        Some(DecisionStepKind::Page) => {
+            let page = &pages[step];
+            // Omitted when it IS the plan's title (the header's).
+            let card_title = crate::decision_card::card_title(row, &pages);
+            if let Some(title) = page.title.as_deref().filter(|title| title.trim() != card_title.trim()) {
+                content = content.child(
+                    div()
+                        .w_full()
+                        .text_size(px(20.))
+                        .line_height(relative(1.3))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(foreground)
+                        .child(SharedString::from(title.to_string())),
+                );
+            }
+            if let Some(text) = page.text.as_deref() {
+                for (ix, block) in plan_blocks(text).iter().enumerate() {
+                    content = content.child(page_block(message_id, step, ix, block, &props, open_picture.clone(), cx));
+                }
+            }
+            if step == 0 {
+                if let Some(surface) = facts.surface {
+                    content = content.child(crate::plan_card::surface_block(message_id, surface, cx));
+                }
+            }
+            if let Some(question) = crate::decision_card::page_question(&questions, page) {
+                let closed = decided.then(|| facts.answers.and_then(|answers| answers.get(&question.id).cloned()).unwrap_or_default());
+                content = content.child(crate::decision_card::question_block(
+                    message_id,
+                    &question.id,
+                    Some(&question.prompt),
+                    &question.options,
+                    question.multi,
+                    question.custom,
+                    interactive,
+                    closed.as_deref(),
+                    props.images,
+                    window,
+                    cx,
+                ));
+            }
+        }
+        None => {}
     }
-    let floating = floating.map(|rail| {
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .bottom_0()
-            .p(px(panel.gap))
-            .flex()
-            .items_end()
-            .justify_center()
-            .child(
-                v_flex()
-                    .id(SharedString::from(format!("plan-questions-panel-{message_id}")))
-                    .relative()
-                    .occlude()
-                    .w_full()
-                    .max_w(px(panel.max_width))
-                    .max_h(relative(panel.max_height_fraction))
-                    .overflow_hidden()
-                    .p(px(panel.padding))
-                    .rounded(px(panel.radius))
-                    .border_1()
-                    .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
-                    .bg(crate::dock::card_fill())
-                    .shadow_lg()
-                    .child(probe(panel_height.clone(), |bounds| f32::from(bounds.size.height)))
-                    .child(rail),
-            )
-    });
-    // The document scrolls clear of the panel (its padding + the block gap
-    // are already under the last block).
-    let clearance = if floating.is_some() { panel_height.get() + 2. * panel.gap } else { 0. };
-    if clearance > 0. {
-        document = document.child(div().flex_shrink_0().h(px((clearance - pad - layout.block_gap).max(0.))));
-    }
-    let rail = questions.map(|rail| {
-        v_flex()
-            .id(SharedString::from(format!("plan-questions-rail-{message_id}")))
-            .flex_shrink_0()
-            .w(px(layout.rail_width))
-            .h_full()
-            .min_h_0()
-            .overflow_hidden()
-            .border_l_1()
-            .border_color(border)
-            .bg(cx.theme().sidebar)
-            .p(px(panel.padding))
-            .child(rail)
-    });
+    let footer = crate::decision_card::footer(
+        crate::decision_card::FooterFacts { row, questions: &questions, kind, step, steps: steps.len(), interactive, on_tab: true },
+        cx,
+    );
+
+    // ── the page column ──
+    let pad = if wide { layout.column_padding.wide } else { layout.column_padding.phone };
+    let column = v_flex()
+        .w_full()
+        .max_w(px(layout.column_max_width))
+        .min_w_0()
+        .gap(px(layout.block_gap + 6.))
+        .child(header)
+        .when(!wide, |column| column.child(stepper(message_id, step, &steps, cx)))
+        .child(content);
+    let scroll = &props.state.scroll;
+    let document = v_flex()
+        .id(SharedString::from(ids.document.clone()))
+        .size_full()
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+        .items_center()
+        .p(px(pad))
+        .child(column);
     let document = div()
         .relative()
         .flex_1()
-        .min_w_0()
-        .h_full()
+        .min_h_0()
+        .w_full()
         .child(document)
         .child(
             div()
@@ -571,9 +546,45 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                 .right_0()
                 .bottom_0()
                 .child(Scrollbar::new(scroll).axis(ScrollbarAxis::Vertical)),
-        )
-        .children(floating);
-
+        );
+    // The footer pinned under the scroll, a hairline over it (as web, iOS,
+    // Android): Back · dots · Next / Request changes · Approve.
+    // #EXP-2324 ATTACH: THE strip over the pinned footer.
+    let strip = interactive.then(|| crate::answer_attachments::strip(message_id, cx)).flatten();
+    let foot = v_flex()
+        .flex_shrink_0()
+        .w_full()
+        .max_w(px(layout.column_max_width + 2. * pad))
+        .border_t_1()
+        .border_color(border)
+        .px(px(pad))
+        .py_3()
+        .gap_3()
+        .children(strip)
+        .child(footer);
+    // #EXP-2324 ATTACH: a drop on the page stages into the current step's
+    // field (THE composer card's drop look on the document).
+    let drop_field = interactive.then(|| {
+        let current = steps.get(step).map(|step| step.kind);
+        let question = (current == Some(DecisionStepKind::Page))
+            .then(|| pages.get(step).and_then(|page| crate::decision_card::page_question(&questions, page)).map(|q| q.id.clone()))
+            .flatten();
+        crate::answer_attachments::step_field(message_id, question.as_deref(), current == Some(DecisionStepKind::Review), cx)
+    });
+    let document = v_flex()
+        .id(SharedString::from(format!("{}-{message_id}-drop", ids.page)))
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .items_center()
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .child(document)
+        .child(foot);
+    let document = match drop_field {
+        Some(field) => crate::answer_attachments::drop_target(document, message_id, field).into_any_element(),
+        None => document.into_any_element(),
+    };
     h_flex()
         .id(SharedString::from(format!("{}-{message_id}", ids.page)))
         .relative()
@@ -583,8 +594,78 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         .child(probe(props.state.width.clone(), |bounds| f32::from(bounds.size.width)))
         .children(outline_column)
         .child(document)
-        .children(rail)
         .into_any_element()
+}
+
+/// One block of a page's markdown: prose (lone pictures as their own tile),
+/// a picture group as THE Mosaic.
+fn page_block(
+    message_id: &str,
+    step: usize,
+    ix: usize,
+    block: &PlanBlock,
+    props: &PlanPageProps,
+    open_picture: Option<Rc<dyn Fn(&str, &mut Window, &mut App)>>,
+    cx: &mut App,
+) -> AnyElement {
+    let layout = &PLAN_PAGE.layout;
+    let key = format!("{message_id}-{step}-{ix}");
+    match block {
+        PlanBlock::Title { text } | PlanBlock::Section { title: text, .. } => {
+            let heading = crate::session_chat::message_markdown(
+                SharedString::from(format!("plan-page-{key}-h")),
+                &format!("### {text}"),
+                props.text,
+                props.images,
+            );
+            crate::steer_viewer::ask_body_text(cx).child(heading).into_any_element()
+        }
+        PlanBlock::Pictures { pictures } => {
+            let urls: Vec<String> = pictures.iter().map(|picture| picture.src.clone()).collect();
+            let on_open = open_picture.map(|open| {
+                Rc::new(move |index: usize, window: &mut Window, cx: &mut App| {
+                    if let Some(url) = urls.get(index) {
+                        open(url, window, cx);
+                    }
+                }) as crate::mosaic::OnMosaicOpen
+            });
+            crate::mosaic::mosaic(&key, pictures, Some(props.images), on_open, cx)
+        }
+        PlanBlock::Markdown { text } => {
+            let mut prose = v_flex().w_full().min_w_0().gap(px(layout.block_gap));
+            for (at, piece) in prose_pieces(text).into_iter().enumerate() {
+                prose = prose.child(match piece {
+                    Piece::Text(text) => {
+                        let mut view = crate::session_chat::message_markdown(
+                            SharedString::from(format!("plan-page-{key}-{at}")),
+                            &crate::plan_card::strip_pending_uploads(&text),
+                            props.text,
+                            props.images,
+                        );
+                        // An inline picture (mid-sentence) opens THE plan
+                        // lightbox too, never the lone image preview.
+                        if let Some(open) = open_picture.clone() {
+                            view = view.on_open_image(move |src, window, cx| open(src, window, cx));
+                        }
+                        crate::steer_viewer::ask_body_text(cx).child(view).into_any_element()
+                    }
+                    // #EXP-1947: a picture the source rule refuses is
+                    // never fetched: the Markdown paints its link or alt.
+                    Piece::Picture { alt, src } if !crate::image_actions::source_allowed(&src, cx) => {
+                        let view = crate::session_chat::message_markdown(
+                            SharedString::from(format!("plan-page-{key}-{at}")),
+                            &format!("![{alt}]({src})"),
+                            props.text,
+                            props.images,
+                        );
+                        crate::steer_viewer::ask_body_text(cx).child(view).into_any_element()
+                    }
+                    Piece::Picture { alt, src } => lone_picture(&format!("{key}-{at}"), &alt, &src, props, open_picture.clone(), cx),
+                });
+            }
+            prose.into_any_element()
+        }
+    }
 }
 
 /// A lone picture of the prose: full column width at its own aspect (the
@@ -689,15 +770,6 @@ mod tests {
         let pictures = document_pictures(&blocks);
         assert_eq!(picture_index(&pictures, "/api/attachments/a"), 0);
         assert_eq!(picture_index(&pictures, "/api/attachments/b"), 1);
-    }
-
-    #[test]
-    fn plan_page_scroll_spy_is_the_last_passed_heading() {
-        let tops = [("a", 28.), ("b", 400.), ("c", 900.)];
-        assert_eq!(spy(tops, 0.), None);
-        assert_eq!(spy(tops, 20.), Some("a"));
-        assert_eq!(spy(tops, 500.), Some("b"));
-        assert_eq!(spy(tops, 2000.), Some("c"));
     }
 
     /// #EXP-1728: every plan block's box is as tall as its content at the

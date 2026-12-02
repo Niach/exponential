@@ -118,7 +118,7 @@ export function InPlaceSession({
 }: {
   /** #EXP-1732: the Chat tab's extras (the ROOT's view): the tree, its
    *  issues, the Dock's children, the suggestions' actions. */
-  chat?: Pick<ComponentProps<typeof AgentSessionView>, `tree` | `issues` | `dockChildren` | `suggestions` | `renderIssueRef`>
+  chat?: Pick<ComponentProps<typeof AgentSessionView>, `tree` | `issues` | `dockChildren` | `suggestions` | `renderIssueRef` | `bandAsks` | `frontRequest`>
   /** The reply box's + menu surface (an agent's conversation: `agent`). */
   surface?: `agent` | `session`
   /** Replaces the reply box (an app editor's, with its device menu);

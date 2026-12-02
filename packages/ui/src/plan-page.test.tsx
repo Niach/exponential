@@ -1,46 +1,56 @@
 import { fireEvent, render, screen, within } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
-import { PLAN_PAGE_SPECIMEN, PLAN_PAGE_TEST_IDS, planOutline } from "@exp/domain-contract/plan-page"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { resetDecisionDrafts } from "./decision-card"
+import { decisionPagesOf, type DecisionRow } from "./decision-card"
+import { PLAN_PAGE_TEST_IDS } from "@exp/domain-contract/plan-page"
 import { chatAskRow } from "@exp/domain-contract/session-tree"
 import { PlanPage } from "./plan-page"
 import { PlanPageSpecimen } from "./plan-page-specimen"
+import { TooltipProvider } from "./tooltip"
 
 describe(`PlanPage`, () => {
-  it(`wide: the outline lists the sections (the specimen's active one marked), a group of pictures = THE Mosaic, the rail on question 1`, () => {
-    render(<PlanPageSpecimen />)
+  afterEach(() => resetDecisionDrafts())
+
+  it(`preserves unresolved pictures on paged cards for placeholder rendering`, () => {
+    const row = {
+      type: `plan`, plan: ``, title: `Screens`, questions: [],
+      pages: [{ title: `Screens`, text: null, pictures: [{ label: `web-team-menu`, attachmentId: null }], questionId: null }],
+    } as unknown as DecisionRow
+    expect(decisionPagesOf(row)[0]?.text).toBe(`![web-team-menu](upload:web-team-menu)`)
+  })
+
+  it(`#EXP-2293 wide: the outline lists every step (the pages, then Review), no Stepper (#EXP-2301), Next in the footer`, () => {
+    render(
+      <TooltipProvider>
+        <PlanPageSpecimen />
+      </TooltipProvider>
+    )
     const outline = screen.getByTestId(PLAN_PAGE_TEST_IDS.outline)
     const rows = within(outline).getAllByRole(`button`)
-    const sections = planOutline(PLAN_PAGE_SPECIMEN.card.plan)
-    expect(rows.map((row) => row.dataset.id)).toEqual(sections.map((section) => section.id))
-    expect(outline.querySelector(`[data-active]`)!.getAttribute(`data-id`)).toBe(PLAN_PAGE_SPECIMEN.activeSection)
-    expect(screen.getAllByTestId(PLAN_PAGE_TEST_IDS.mosaic)).toHaveLength(1)
-    expect(screen.queryByTestId(PLAN_PAGE_TEST_IDS.carousel)).toBeNull()
-    expect(screen.getByTestId(`plan-rail`).textContent).toContain(PLAN_PAGE_SPECIMEN.card.questions[0]!.prompt)
+    expect(rows.at(-1)!.textContent).toBe(`Review`)
+    expect(rows[0]!.getAttribute(`aria-current`)).toBe(`step`)
+    expect(document.querySelector(`[data-slot=decision-stepper]`)).toBeNull()
+    expect(document.querySelector(`[data-slot=plan-questions-rail]`)).toBeNull()
+    fireEvent.click(screen.getByTestId(`decision-card-next`))
+    expect(within(outline).getAllByRole(`button`)[1]!.getAttribute(`aria-current`)).toBe(`step`)
+    fireEvent.click(rows.at(-1)!)
+    expect(screen.getByTestId(`decision-card-notes`)).toBeTruthy()
   })
 
-  it(`#EXP-1786: a narrow pane (beside the chat) drops the outline column and floats the questions; the document keeps the pane`, () => {
-    for (const [width, outline, rail] of [[640, false, false], [800, false, true], [1000, true, true]] as const) {
-      const measured = vi.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockReturnValue({ width } as DOMRect)
-      const { unmount } = render(<PlanPageSpecimen />)
-      expect(screen.queryByTestId(PLAN_PAGE_TEST_IDS.outline) !== null).toBe(outline)
-      expect(document.querySelector(`[data-slot=plan-questions-rail]`) !== null).toBe(rail)
-      expect(document.querySelector(`[data-slot=plan-questions-panel]`) !== null).toBe(!rail)
-      expect(screen.queryByTestId(PLAN_PAGE_TEST_IDS.outlineToggle)).toBeNull()
-      expect(screen.getAllByTestId(PLAN_PAGE_TEST_IDS.mosaic)).toHaveLength(1)
-      unmount()
-      measured.mockRestore()
-    }
+  it(`a narrow body drops the outline column; the Stepper collapses to one line`, () => {
+    const measured = vi.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockReturnValue({ width: 500 } as DOMRect)
+    render(<PlanPageSpecimen />)
+    expect(screen.queryByTestId(PLAN_PAGE_TEST_IDS.outline)).toBeNull()
+    expect(document.querySelector(`[data-slot=decision-stepper]`)!.textContent).toMatch(/^Step 1 of \d+ · /)
+    measured.mockRestore()
   })
 
-  it(`phone: the group = THE Carousel, the questions float (no Dock, no composer), ☰ opens the outline`, () => {
+  it(`phone: no outline, the collapsed Stepper, no notes field before Review`, () => {
     render(<PlanPageSpecimen size="phone" />)
-    expect(screen.getByTestId(PLAN_PAGE_TEST_IDS.carousel)).toBeTruthy()
-    expect(screen.queryByTestId(PLAN_PAGE_TEST_IDS.mosaic)).toBeNull()
-    expect(document.querySelector(`[data-slot=plan-questions-panel]`)).toBeTruthy()
+    expect(screen.queryByTestId(PLAN_PAGE_TEST_IDS.outline)).toBeNull()
+    expect(document.querySelector(`[data-slot=decision-stepper]`)!.textContent).toMatch(/^Step 1 of /)
     expect(screen.queryByTestId(`dock-card`)).toBeNull()
     expect(document.querySelector(`textarea`)).toBeNull()
-    fireEvent.click(screen.getByTestId(PLAN_PAGE_TEST_IDS.outlineToggle))
-    expect(screen.getAllByTestId(`outline`).length).toBeGreaterThan(0)
   })
 
   it(`a picture inside the prose (mid-sentence) opens THE lightbox, never the renderer's own preview`, () => {

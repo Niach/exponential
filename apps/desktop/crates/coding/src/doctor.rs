@@ -94,10 +94,13 @@ pub(crate) use eagent::detect::{
 /// - `update-now` (FEED-36) — this build runs `update_now`: ends every live
 ///   session and applies a queued self-update right away (the CLI daemon;
 ///   the desktop advertises it too but updates through its own updater).
+/// - `models` (#EXP-2248) — this build reports `devices.models` and runs the
+///   `model_*` commands (device-models.json `cap`); clients offer the Models
+///   actions only with it.
 ///
 /// Ceiling check: `devices.register`'s caps input accepts 24 caps
-/// (`apps/web/src/lib/trpc/devices.ts`); this is 7 + 2 = 9.
-pub const DEVICE_CAPS: [&str; 7] = [
+/// (`apps/web/src/lib/trpc/devices.ts`); this is 8 + 3 = 11.
+pub const DEVICE_CAPS: [&str; 8] = [
     "agent-login",
     "acp",
     ACCOUNT_SWITCH_CAP,
@@ -105,6 +108,7 @@ pub const DEVICE_CAPS: [&str; 7] = [
     ACCOUNT_SIGN_OUT_CAP,
     "agent-usage-refresh",
     "update-now",
+    etalk::device_models::CAP,
 ];
 
 /// EXP-849's account-switch cap, by name: the ONE place the literal lives, so
@@ -432,7 +436,6 @@ impl DoctorReport {
                         AgentLaunchDefaults {
                             model: options.model,
                             effort: options.effort,
-                            ultracode: options.ultracode,
                             plan_mode: options.plan_mode,
                         },
                     )
@@ -653,7 +656,6 @@ pub struct AgentAdvertisement {
 pub struct AgentLaunchDefaults {
     pub model: String,
     pub effort: String,
-    pub ultracode: bool,
     pub plan_mode: bool,
 }
 
@@ -1458,6 +1460,8 @@ mod tests {
     fn device_caps_include_usage_refresh_under_the_ceiling() {
         assert!(!DEVICE_CAPS.contains(&"mcp"));
         assert!(DEVICE_CAPS.contains(&"agent-usage-refresh"));
+        // #EXP-2248: device-models.json `cap`.
+        assert!(DEVICE_CAPS.contains(&"models"));
         // FEED-36: the web's "Update now" shows only for a build that runs it.
         assert!(DEVICE_CAPS.contains(&"update-now"));
         assert!(!RUN_CAPS.contains(&"update-now"));
@@ -1637,7 +1641,7 @@ mod tests {
     }
 
     /// EXP-437: the advertisement carries the machine's per-agent launch
-    /// defaults — capability-masked (codex never plan/ultracode), blank
+    /// defaults — capability-masked (no plan-mode default), blank
     /// efforts preserved, only RUNNABLE agents listed, and the
     /// default agent passed through even when it is not installed.
     #[test]
@@ -1650,7 +1654,6 @@ mod tests {
         let settings = Settings {
             claude_model: "opus".into(),
             claude_effort: "".into(),
-            claude_ultracode: true,
             codex_model: "".into(),
             codex_effort: "high".into(),
             ..Settings::default()
@@ -1666,15 +1669,13 @@ mod tests {
         let claude = &advert.launch_defaults["claude"];
         assert_eq!(claude.model, "opus");
         assert_eq!(claude.effort, "");
-        assert!(claude.ultracode);
         // S-3: no plan-mode default.
         assert!(!claude.plan_mode);
-        // Capability masking: codex can never carry ultracode/plan, but its
-        // blank model rides through.
+        // Codex carries no plan default either, and its blank model rides
+        // through.
         let codex = &advert.launch_defaults["codex"];
         assert_eq!(codex.model, "");
         assert_eq!(codex.effort, "high");
-        assert!(!codex.ultracode);
         assert!(!codex.plan_mode);
 
         // A default agent that is NOT runnable still passes through as an id

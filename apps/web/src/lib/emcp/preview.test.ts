@@ -66,7 +66,7 @@ import { contract } from "@exp/domain-contract"
 import fixture from "@exp/domain-contract/fixtures/tool-result-preview.json"
 
 function registeredToolNames(): string[] {
-  // NEW-4 → EXP-1657: the surface is 23 tools; a result's preview is keyed by the
+  // NEW-4 → EXP-1657: the surface is 24 tools; a result's preview is keyed by the
   // display row `<noun>_<op>` the engine composes (nouns.ts).
   return displayRowNames()
     .map((row) => `${contract.expToolDisplay.prefix}${row}`)
@@ -124,11 +124,23 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_comments_update: [`comment`, `issue`],
   exponential_devices_account_login: [],
   exponential_devices_list: [`list`, `device`],
+  exponential_devices_share: [],
+  exponential_devices_unshare: [],
+  exponential_devices_runner: [],
   // #FEED-295
   exponential_transfers_send: [],
   exponential_transfers_list: [],
   exponential_transfers_status: [],
   exponential_transfers_cancel: [],
+  // #EXP-2328
+  exponential_design_systems_list: [],
+  exponential_design_systems_get: [],
+  exponential_design_systems_render_draft: [],
+  exponential_design_systems_export: [],
+  exponential_design_systems_create: [],
+  exponential_design_systems_update: [],
+  exponential_design_systems_publish: [],
+  exponential_design_systems_set_default: [],
   exponential_people_invites_create: [`invite`],
   exponential_people_invites_list: [`list`, `invite`],
   exponential_people_invites_revoke: [],

@@ -489,6 +489,9 @@ struct ChatsView: View {
                 // #FEED-239: never the Settings screen: the agent's chat
                 // with its settings opened over it.
                 pushRoute(.agentChannel(accountId: accountId, agentId: agentId, settings: true))
+            case .details:
+                // #EXP-2295: the agent's chat with its session details over it.
+                pushRoute(.agentChannel(accountId: accountId, agentId: agentId, details: true))
             case .delete:
                 deleteTarget = pick.target.id
             case .linkIssue, .publish, .export, .separator:

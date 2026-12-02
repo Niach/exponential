@@ -1044,7 +1044,14 @@ object SessionTree {
             /** #NEW-146 (elicitation-card.json): a third-party MCP server's
              *  elicitation; present only on such a card. */
             val elicitation: ElicitationCard.Sidecar? = null,
-        ) : SessionChatRow
+            /** #EXP-2324: the answer's pictures and files (server-stamped). */
+            val answerAttachments: List<PlanCard.AnswerAttachment> = emptyList(),
+        ) : SessionChatRow {
+            /** #EXP-2294: the card's pages (plan-card.json `pages`), set by
+             *  [askRow]; outside equality (derived from the card). */
+            var pages: List<PlanCard.Page>? = null
+                internal set
+        }
 
         /** One choice of a question card: the answer is the [label] (EXP-1322);
          *  [attachmentId] = its picture (EXP-1280 plan-card.json `pictureFor`). */
@@ -1074,7 +1081,14 @@ object SessionTree {
             val feedback: String? = null,
             /** EXP-1280: the surface's data model as the person answered it. */
             val surfaceData: JsonObject? = null,
-        ) : SessionChatRow
+            /** #EXP-2324: the answer's pictures and files (server-stamped). */
+            val answerAttachments: List<PlanCard.AnswerAttachment> = emptyList(),
+        ) : SessionChatRow {
+            /** #EXP-2294: the card's pages (plan-card.json `pages`), set by
+             *  [askRow]; outside equality (derived from the card). */
+            var pages: List<PlanCard.Page>? = null
+                internal set
+        }
 
         data class Subagent(override val id: String, val title: String, val status: String) : SessionChatRow
 
@@ -1198,7 +1212,8 @@ object SessionTree {
                 surfaceData = card["surfaceData"] as? JsonObject,
                 dismissed = if (card.isTrue("dismissed")) true else null,
                 elicitation = ElicitationCard.sidecar(card["elicitation"]),
-            )
+                answerAttachments = PlanCard.answerAttachments(card),
+            ).also { it.pages = PlanCard.paintedPages(card) }
             DomainContract.messageCardKindPlan -> SessionChatRow.Plan(
                 id = message.id,
                 sessionId = message.sessionId,
@@ -1210,7 +1225,8 @@ object SessionTree {
                 answers = planAnswers(card["answers"]),
                 feedback = card.str("feedback")?.takeIf { it.isNotEmpty() },
                 surfaceData = card["surfaceData"] as? JsonObject,
-            )
+                answerAttachments = PlanCard.answerAttachments(card),
+            ).also { it.pages = PlanCard.paintedPages(card) }
             else -> null
         }
     }

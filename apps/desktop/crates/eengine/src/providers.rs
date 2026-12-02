@@ -111,6 +111,17 @@ pub trait BlobStore: Send + Sync {
     fn put(&self, app: &str, name: &str, mime: &str, bytes: &[u8]) -> Result<String, Failure>;
     fn get(&self, app: &str, id: &str) -> Result<Option<Vec<u8>>, Failure>;
     fn delete(&self, app: &str, id: &str) -> Result<(), Failure>;
+    /// Store bytes CONTENT-ADDRESSED (App Express, #VAPP-313): the id is the
+    /// lowercase hex BLAKE3 of the bytes, the `hash` of a format 7 `File`,
+    /// and `get` answers it. A store that cannot answers `UNSUPPORTED`.
+    fn put_content(&self, _app: &str, _name: &str, _mime: &str, _bytes: &[u8]) -> Result<String, Failure> {
+        Err(Failure::new("UNSUPPORTED", "this blob store is not content-addressed"))
+    }
+}
+
+/// The content id of bytes: lowercase hex BLAKE3 (a format 7 `File`'s `hash`).
+pub fn content_id(bytes: &[u8]) -> String {
+    eengine_core::value::hex(&eengine_core::value::blake3(&[bytes]))
 }
 
 /// An optional transport to an authority (Exponential: Electric in, tRPC

@@ -121,6 +121,11 @@ object Routes {
     fun agentChatSettings(agentId: String, rootSessionId: String?): String =
         if (rootSessionId != null) chat(rootSessionId, "settings") else agentDm(agentId, "settings")
 
+    /** #EXP-2295: an agent row's `…` › Session details = that agent's chat
+     *  with its session details page open. */
+    fun agentChatDetails(agentId: String, rootSessionId: String?): String =
+        if (rootSessionId != null) chat(rootSessionId, "details") else agentDm(agentId, "details")
+
     /** NEW-7: Settings → Prompts (prompts replaced actions). */
     const val PROMPT_SETTINGS_PATTERN = "settings/prompt/{promptId}"
     fun promptSettings(promptId: String): String = "settings/prompt/$promptId"

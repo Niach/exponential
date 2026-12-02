@@ -15,12 +15,22 @@ staging = ["api/staging"]
 # always-on bookkeeping into gpui (per-frame histograms, a per-task counter),
 # so it stays opt-in: without it the lag sampler records stalls but no frames.
 frame-stats = ["gpui/profiler"]
+# #VAPP-318: register erechner's TEST ports (samples/apps/erechner: invoice/pdf/archive
+# stubs, mail to an in-process IMAP/SMTP test server) so its signed sample packages
+# install from a file; for the acceptance pictures, never in a release.
+erechner-sample = ["dep:erechner-sample"]
 
 [dependencies]
 theme = { path = "../theme" }
 app-painters = { path = "../app-painters" }
 domain = { path = "../domain" }
 eengine = { path = "../eengine" }
+# #VAPP-318: local format 7 apps (the core's State and Invocation).
+eengine-core = { path = "../eengine-core" }
+erechner-sample = { path = "../erechner-sample", optional = true }
+# Ed25519 for the format 7 envelope check (the curve is the host's).
+ring = "0.17"
+blake3 = "1.8"
 sync = { path = "../sync" }
 # #EDE-105: every chat on disk + its search index.
 chat-store = { path = "../chat-store" }
@@ -41,6 +51,9 @@ steer = { path = "../steer" }
 enet-core = { path = "../enet-core" }
 # NEW-53: the speech worker's wire and the voice/call/meeting state machines.
 etalk = { path = "../etalk" }
+# #EXP-2248: the device's Models report (`etalk_engine::device_models`, the
+# CLI daemon builds the same one); the app links the engine anyway.
+etalk-engine = { path = "../etalk-engine" }
 # #EXP-1422: the tray, push to talk, the overlay, the call UI, spoken replies
 # and meeting mode (shared with spezl); `talk_host.rs` is their host.
 etalk-gpui = { path = "../etalk-gpui" }

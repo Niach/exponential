@@ -409,7 +409,6 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
     public let effort: String?
     public let planMode: Bool
     public let computerUse: Bool
-    public let ultracode: Bool
     public let repositoryId: String?
     /// The working branch, device-written at claim.
     public let branch: String?
@@ -498,7 +497,6 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
         effort: String? = nil,
         planMode: Bool = false,
         computerUse: Bool = false,
-        ultracode: Bool = false,
         repositoryId: String? = nil,
         branch: String? = nil,
         status: String = DomainContract.sessionStatusQueued,
@@ -556,7 +554,6 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
         self.effort = effort
         self.planMode = planMode
         self.computerUse = computerUse
-        self.ultracode = ultracode
         self.repositoryId = repositoryId
         self.branch = branch
         self.status = status
@@ -584,7 +581,7 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
     public var isLive: Bool { status != DomainContract.sessionStatusEnded }
 
     enum CodingKeys: String, CodingKey {
-        case id, depth, cli, account, model, effort, ultracode, branch, status
+        case id, depth, cli, account, model, effort, branch, status
         case busy, background, blocked, shared, title, guide, digest, watching
         case teamId = "team_id"
         case parentId = "parent_id"
@@ -637,7 +634,6 @@ extension SessionEntity: Codable {
         effort = try c.decodeIfPresent(String.self, forKey: .effort)
         planMode = c.decodeWireBool(forKey: .planMode, default: false)
         computerUse = c.decodeWireBool(forKey: .computerUse, default: false)
-        ultracode = c.decodeWireBool(forKey: .ultracode, default: false)
         repositoryId = try c.decodeIfPresent(String.self, forKey: .repositoryId)
         branch = try c.decodeIfPresent(String.self, forKey: .branch)
         status = try c.decodeIfPresent(String.self, forKey: .status) ?? DomainContract.sessionStatusQueued
@@ -3183,6 +3179,11 @@ public struct DeviceEntity: FetchableRecord, PersistableRecord, Identifiable, Eq
     /// timeoutMin}`, fixture runner-settings.json), stored as JSON text; NULL =
     /// never set up (`RunnerSettings.Settings(json:)` fills the defaults).
     public let runner: String?
+    /// #EXP-2248 (device-models.json): the device's model report (`{dir,
+    /// freeBytes, hardware, items[]}`), stored as JSON text and decoded by
+    /// `DeviceModels.Report.decode`; NULL = never reported = no block.
+    /// READ-ONLY here: the device is the writer.
+    public let models: String?
     public let activeSessions: Int
     public let lastSeenAt: String?
     /// FEED-33: the teams this machine is shared with (`uuid[]`, sorted +
@@ -3230,6 +3231,7 @@ public struct DeviceEntity: FetchableRecord, PersistableRecord, Identifiable, Eq
         agentUsageAt: String? = nil,
         doctor: String? = nil,
         runner: String? = nil,
+        models: String? = nil,
         activeSessions: Int = 0,
         lastSeenAt: String? = nil,
         sharedTeamIds: [String] = [],
@@ -3262,6 +3264,7 @@ public struct DeviceEntity: FetchableRecord, PersistableRecord, Identifiable, Eq
         self.agentUsageAt = agentUsageAt
         self.doctor = doctor
         self.runner = runner
+        self.models = models
         self.activeSessions = activeSessions
         self.lastSeenAt = lastSeenAt
         self.sharedTeamIds = sharedTeamIds
@@ -3277,7 +3280,7 @@ public struct DeviceEntity: FetchableRecord, PersistableRecord, Identifiable, Eq
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, label, kind, icon, platform, version, agents, caps, doctor, runner
+        case id, label, kind, icon, platform, version, agents, caps, doctor, runner, models
         case userId = "user_id"
         case deviceId = "device_id"
         case unauthedAgents = "unauthed_agents"
@@ -3338,6 +3341,8 @@ extension DeviceEntity: Codable {
         doctor = c.decodeWireJsonString(forKey: .doctor)
         // #EXP-1804: jsonb like doctor; absent on an older server.
         runner = c.decodeWireJsonString(forKey: .runner)
+        // #EXP-2248: jsonb like doctor; absent on an older server.
+        models = c.decodeWireJsonString(forKey: .models)
         // SE-0230 flattens the try?-of-optional; unparseable text degrades to
         // 0 rather than dropping the row (activeSessions only gates a badge).
         activeSessions = (try? c.decodeWireInt(forKey: .activeSessions)) ?? 0

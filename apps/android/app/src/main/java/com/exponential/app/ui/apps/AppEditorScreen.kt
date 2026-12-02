@@ -278,12 +278,17 @@ fun AppEditorScreen(
                     modifier = Modifier.testTag(Apps.TestIds.EDITOR),
                     topBar = {
                         com.exponential.app.ui.chat.ChatHeader(
+                            // #EXP-2295: settings = a settings-style page, the app's name over `App settings`.
                             title = when (screen.open) {
-                                SessionScreen.Open.Settings -> SessionScreen.menuLabel(SessionScreen.Kind.App, SessionScreen.MenuEntry.Settings)
+                                SessionScreen.Open.Settings -> entry.name
                                 SessionScreen.Open.Session -> openId?.let { items.session(it)?.name }.orEmpty()
                                 else -> ""
                             },
-                            subtitle = null,
+                            subtitle = if (screen.open == SessionScreen.Open.Settings) {
+                                SessionScreen.menuLabel(SessionScreen.Kind.App, SessionScreen.MenuEntry.Settings)
+                            } else {
+                                null
+                            },
                             lead = {},
                             onBack = closeItem,
                         )
@@ -409,7 +414,9 @@ fun AppEditorScreen(
                                             }
                                             SessionScreen.MenuEntry.Export -> exportOpen = true
                                             SessionScreen.MenuEntry.Delete -> deleteOpen = true
-                                            SessionScreen.MenuEntry.Separator, SessionScreen.MenuEntry.LinkIssue -> Unit
+                                            SessionScreen.MenuEntry.Separator,
+                                            SessionScreen.MenuEntry.LinkIssue,
+                                            SessionScreen.MenuEntry.Details -> Unit
                                         }
                                     },
                                 )
@@ -1163,13 +1170,10 @@ private fun AppChatPane(
                 .filter { it is ComposerMenuEntry.Row && it.id in editorRows },
             codex = runner.agent == "codex",
             effortValue = null,
-            effortEnabled = false,
-            ultracode = false,
             mcpValue = null,
             computerUse = false,
             canAttach = false,
             onRow = {},
-            onUltracodeChange = {},
             onComputerUseChange = {},
             onDismiss = { plusOpen = false },
             issuePage = {},

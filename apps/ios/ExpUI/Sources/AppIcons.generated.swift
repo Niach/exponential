@@ -601,6 +601,7 @@ public enum AppIcons {
         "settings-local-repos": "hard-drive",
         "settings-mcp": "plug",
         "settings-members": "users",
+        "settings-models": "brain",
         "settings-notifications": "bell",
         "settings-rate": "star",
         "settings-repositories": "github",
@@ -1134,6 +1135,8 @@ public enum AppIcons {
     public static let settingsMcp: String = "plug"
     /// Concept `settings-members`.
     public static let settingsMembers: String = "users"
+    /// Concept `settings-models`.
+    public static let settingsModels: String = "brain"
     /// Concept `settings-notifications`.
     public static let settingsNotifications: String = "bell"
     /// Concept `settings-rate`.

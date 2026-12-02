@@ -73,7 +73,7 @@ describe(`height/orientation conditions read the VIEWPORT height, never the cont
   })
   it(`the viewportHeight prop wins (a host panel)`, () => {
     const out = surfaceLayout({ width: 400, height: undefined, measured: true }, { ...inputs, viewportHeight: 500 })
-    expect(out).toEqual({ breakpoint: null, xq: `orientation-portrait` })
+    expect(out).toEqual({ breakpoint: null, xq: `orientation-portrait`, touch: true })
     const root = tree({ id: `n`, component: `Box`, style: { "@media (orientation: portrait)": { gap: 4 } } })
     const { container } = render(<ExponentialSurface root={root} theme="neutral" width={300} viewportHeight={800} id="vh" />)
     expect((container.firstElementChild as HTMLElement).dataset.xq).toBe(`orientation-portrait`)
@@ -91,6 +91,16 @@ describe(`VAPP-218: form-factor conditions`, () => {
     const root = tree({ id: `n`, component: `Box`, style: { "@media (form-factor: phone)": { gap: 4 } } })
     const { container } = render(<ExponentialSurface root={root} theme="neutral" width={1280} formFactor="phone" id="ff" />)
     expect((container.firstElementChild as HTMLElement).dataset.xq).toBe(`form-factor-phone`)
+  })
+  it(`#EXP-2303: a phone surface marks data-xui-touch (the controls' hit areas); wide and unmeasured never`, () => {
+    expect(surfaceLayout({ width: 390, height: undefined, measured: true }, inputs).touch).toBe(true)
+    expect(surfaceLayout({ width: 1024, height: undefined, measured: true }, inputs).touch).toBe(false)
+    expect(surfaceLayout({ width: 0, height: undefined, measured: false }, inputs).touch).toBe(false)
+    const root = tree({ id: `n`, component: `Button`, props: { label: `Go` } })
+    const phone = render(<ExponentialSurface root={root} theme="neutral" width={1280} formFactor="phone" id="t1" />)
+    expect((phone.container.firstElementChild as HTMLElement).dataset.xuiTouch).toBe(``)
+    const wide = render(<ExponentialSurface root={root} theme="neutral" width={390} formFactor="wide" id="t2" />)
+    expect((wide.container.firstElementChild as HTMLElement).dataset.xuiTouch).toBeUndefined()
   })
 })
 

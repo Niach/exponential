@@ -2,6 +2,7 @@ import {
   type AnyPgColumn,
   bigint,
   bigserial,
+  smallint,
   doublePrecision,
   index,
   integer,
@@ -1107,7 +1108,6 @@ export const liveActivityFollows = pgTable(
 export interface DeviceAgentLaunchDefaults {
   model?: string
   effort?: string
-  ultracode?: boolean
   /** EXP-1082 §6: rotate to another logged-in account of this agent when
    * the active one hits its usage wall (claude only in practice; the
    * schema just allows the key). Absent = off. Seam only: no UI yet. */
@@ -1167,9 +1167,8 @@ export const deviceLaunchDefaultsSchema = z.object({
         model: z.string().max(64).nullish(),
         effort: z.string().max(64).nullish(),
         // #EXP-1734: old devices may still send subagentModel/threadModel
-        // (and pre-S-3 ones planMode); z.object strips them (the settings
-        // are gone, every model = opus).
-        ultracode: z.boolean().nullish(),
+        // (and pre-S-3 ones planMode, #EXP-2306 ultracode); z.object
+        // strips them (the settings are gone, every model = opus).
         // EXP-1082 §6: see DeviceAgentLaunchDefaults.autoRotateAccounts.
         autoRotateAccounts: z.boolean().nullish(),
       })
@@ -1503,6 +1502,71 @@ export interface CiJobSpec {
   }>
 }
 
+// #EXP-2248: the device's local models (`devices.models`), domain-contract
+// fixtures/device-models.json. Bundled pins only: the build knows every model
+// it can hold; this is what it holds. Vocabulary lenient (clients skip an
+// unknown kind, draw an unknown state as Unknown); strings length-capped.
+export interface DeviceModelItem {
+  id: string
+  kind: `voice` | `ui` | `llm` | `runtime` | (string & {})
+  role: string
+  name: string
+  version?: string
+  quant?: string
+  bytes: number
+  state: `installed` | `bundled` | `downloading` | `queued` | `failed` | `absent` | `unsupported` | (string & {})
+  received?: number
+  error?: string
+  active?: boolean
+  needs?: { vramMb?: number; ramMb?: number }
+}
+export interface DeviceModels {
+  dir: string
+  freeBytes?: number
+  hardware?: { gpu?: string; vramMb?: number; ramMb?: number }
+  items: DeviceModelItem[]
+}
+export const MAX_DEVICE_MODEL_ITEMS = 32
+const modelCut = (max: number) => z.string().max(4096).transform((v) => v.slice(0, max))
+const modelOptCut = (max: number) =>
+  z
+    .string()
+    .max(4096)
+    .nullish()
+    .transform((v) => (v == null || v.length === 0 ? undefined : v.slice(0, max)))
+const modelOptCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullish().transform((v) => v ?? undefined)
+export const deviceModelItemSchema = z.object({
+  id: z.string().min(1).max(64),
+  kind: z.string().min(1).max(32),
+  role: z.string().min(1).max(32),
+  name: modelCut(80),
+  version: modelOptCut(32),
+  quant: modelOptCut(32),
+  bytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  state: z.string().min(1).max(32),
+  received: modelOptCount,
+  // Truncated, never refused: the device's own sentence.
+  error: modelOptCut(200),
+  active: z.boolean().nullish().transform((v) => v ?? undefined),
+  needs: z
+    .object({ vramMb: modelOptCount, ramMb: modelOptCount })
+    .nullish()
+    .transform((v) => (v && (v.vramMb !== undefined || v.ramMb !== undefined) ? v : undefined)),
+})
+export const deviceModelsSchema = z.object({
+  dir: modelCut(512),
+  freeBytes: modelOptCount,
+  hardware: z
+    .object({ gpu: modelOptCut(80), vramMb: modelOptCount, ramMb: modelOptCount })
+    .nullish()
+    .transform((v) => v ?? undefined),
+  // Extra items are dropped, not refused.
+  items: z
+    .array(deviceModelItemSchema)
+    .max(128)
+    .transform((items) => items.slice(0, MAX_DEVICE_MODEL_ITEMS)),
+})
+
 export interface DeviceDoctor {
   checkedAt: string
   items: DeviceDoctorItem[]
@@ -1740,6 +1804,10 @@ export const devices = pgTable(
     // on register + heartbeat. NULL = not reported yet: clients render
     // no readiness block.
     doctor: jsonb().$type<DeviceDoctor>(),
+    // #EXP-2248: the device's local models (DeviceModels above), sent on
+    // register and on a heartbeat whose report changed. NULL = never
+    // reported: no Models block anywhere (device-models.json).
+    models: jsonb().$type<DeviceModels>(),
     // FEED-154: the machine's ed25519 public key (64 hex chars) the LAST
     // register PROVED it holds (a fresh signature over user + device id).
     // Server-only, outside the shape allowlist. A share needs it to equal
@@ -2126,6 +2194,11 @@ export const notifications = pgTable(
     deviceId: uuid(`device_id`).references(() => devices.id, {
       onDelete: `set null`,
     }),
+    // #EXP-2292 (notification-actions.json CLEARS): the question/plan card a
+    // push is about; answering the card anywhere reads the row and pulls
+    // the push off every phone. Server-only (not in the shape allowlist), no
+    // FK: the card's message may be pruned while the row stays.
+    messageId: uuid(`message_id`),
     type: notificationTypeEnum().notNull(),
     title: varchar({ length: 500 }).notNull(),
     body: text(),
@@ -2169,6 +2242,10 @@ export const notifications = pgTable(
     index(`idx_notifications_device`)
       .on(table.deviceId)
       .where(sql`device_id IS NOT NULL`),
+    // #EXP-2292: an answered card reads its rows.
+    index(`idx_notifications_message`)
+      .on(table.messageId)
+      .where(sql`message_id IS NOT NULL`),
   ]
 )
 
@@ -2326,6 +2403,7 @@ export const sessions = pgTable(
     // (`CLAUDE_CODE_SUBAGENT_MODEL`); NULL = the device's own default.
     subagentModel: varchar(`subagent_model`, { length: 64 }),
     computerUse: boolean(`computer_use`).notNull().default(false),
+    // #EXP-2306: never set, kept for old clients until #EXP-2307.
     ultracode: boolean().notNull().default(false),
     // SERVER-ONLY (EXP-1140): the team MCP servers this session picked —
     // the only ids `mcpServers.resolveForLaunch` hands credentials for.
@@ -2334,6 +2412,15 @@ export const sessions = pgTable(
     // an agent's defaults, or inherited from the parent) — the only ids
     // `skills.resolveForLaunch` hands bodies for.
     skillIds: jsonb(`skill_ids`).$type<string[]>(),
+    // SERVER-ONLY (#EXP-2328, fixtures/design-systems.json `pickup`): the
+    // design system this session resolved at its first brief (repository
+    // override → team default → none), pinned for its whole life; a child
+    // takes its parent's pin. `design_system_pinned_at` null = not resolved
+    // yet; set with a null version = resolved to none.
+    designSystemVersionId: uuid(`design_system_version_id`).references((): AnyPgColumn => designSystemVersions.id, {
+      onDelete: `set null`,
+    }),
+    designSystemPinnedAt: timestamp(`design_system_pinned_at`, { withTimezone: true }),
     // DEPRECATED (#NEW-49): read by nothing since `session_watches` took
     // the watched sessions over (migrated there); dropped in a later release
     // so an older image can still roll back onto this schema.
@@ -2857,6 +2944,83 @@ export const skills = pgTable(
   ]
 )
 
+// #EXP-2328 (phase 1 of #EXP-2323; spec: packages/domain-contract
+// fixtures/design-systems.json): TEAM DESIGN SYSTEMS, the genUI theme as a
+// team object (tokens, guidance, catalogue extensions, provenance). Members
+// read, create, edit, publish and set defaults like any team object. `draft`
+// = THE one editable draft (null after a publish until the next edit);
+// `revision` = the optimistic counter every update and publish checks and
+// bumps; `published_version` = the newest number in `design_system_versions`
+// (0 = never published).
+export type DesignSystemDocumentJson = Record<string, unknown>
+export const designSystems = pgTable(
+  `design_systems`,
+  {
+    id: uuidPk(),
+    teamId: uuid(`team_id`)
+      .notNull()
+      .references(() => teams.id, { onDelete: `cascade` }),
+    name: varchar({ length: 64 }).notNull(),
+    description: varchar({ length: 1024 }).notNull().default(``),
+    draft: jsonb().$type<DesignSystemDocumentJson>(),
+    revision: integer().notNull().default(1),
+    publishedVersion: integer(`published_version`).notNull().default(0),
+    createdById: text(`created_by_id`).references(() => users.id, { onDelete: `set null` }),
+    updatedById: text(`updated_by_id`).references(() => users.id, { onDelete: `set null` }),
+    ...timestamps,
+  },
+  (table) => [unique().on(table.teamId, table.name), index(`idx_design_systems_team`).on(table.teamId)]
+)
+
+// #EXP-2328: a design system's PUBLISHED versions, numbered from 1. Immutable:
+// no code path updates one and `design_system_versions_immutable`
+// (0001_triggers.sql) refuses an UPDATE.
+export const designSystemVersions = pgTable(
+  `design_system_versions`,
+  {
+    id: uuidPk(),
+    designSystemId: uuid(`design_system_id`)
+      .notNull()
+      .references(() => designSystems.id, { onDelete: `cascade` }),
+    teamId: uuid(`team_id`)
+      .notNull()
+      .references(() => teams.id, { onDelete: `cascade` }),
+    number: integer().notNull(),
+    document: jsonb().$type<DesignSystemDocumentJson>().notNull(),
+    note: varchar({ length: 1024 }),
+    publishedById: text(`published_by_id`).references(() => users.id, { onDelete: `set null` }),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique().on(table.designSystemId, table.number),
+    index(`idx_design_system_versions_team`).on(table.teamId),
+  ]
+)
+
+// #EXP-2328: the DEFAULTS. `repository_id` null = the team default (follows
+// the newest published version of `design_system_id`; null system = none);
+// a repository row = that repository's override: `state` inherit | pinned
+// (a published `version_id`) | none (explicit: no design system).
+export const designSystemDefaults = pgTable(
+  `design_system_defaults`,
+  {
+    id: uuidPk(),
+    teamId: uuid(`team_id`)
+      .notNull()
+      .references(() => teams.id, { onDelete: `cascade` }),
+    repositoryId: uuid(`repository_id`).references(() => repositories.id, { onDelete: `cascade` }),
+    state: varchar({ length: 16 }).$type<`inherit` | `pinned` | `none` | `team`>().notNull(),
+    designSystemId: uuid(`design_system_id`).references(() => designSystems.id, { onDelete: `cascade` }),
+    versionId: uuid(`version_id`).references(() => designSystemVersions.id, { onDelete: `cascade` }),
+    setById: text(`set_by_id`).references(() => users.id, { onDelete: `set null` }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex(`uniq_design_system_defaults_team`).on(table.teamId).where(sql`repository_id IS NULL`),
+    uniqueIndex(`uniq_design_system_defaults_repository`).on(table.repositoryId).where(sql`repository_id IS NOT NULL`),
+  ]
+)
+
 // VAPP-110: Exponential APPS. An app is a DECLARATIVE PACKAGE (the Exponential
 // UI SDK's package format: a manifest + A2UI templates + bindings + a
 // function allowlist, data never code) owned by a team and rendered inside
@@ -2921,6 +3085,15 @@ export const apps = pgTable(
     agentId: uuid(`agent_id`).references((): AnyPgColumn => agents.id, {
       onDelete: `set null`,
     }),
+    // #VAPP-324 (format 7 flag day, docs/spec/apps-flag-day.md): the
+    // PUBLISHED format 7 envelope (App Express), the head's while it is ahead
+    // (`expressDraft ?? express` = the head, like the format 6 pair), and the
+    // published one's content address (`blake3:<hex>`). Hosts that read
+    // format 7 read ONLY these; `package`/`draft_package` keep the last
+    // format 6 package for the clients older than the cutover. SYNCED.
+    express: jsonb().$type<AppPackageJson>(),
+    expressDraft: jsonb(`express_draft`).$type<AppPackageJson>(),
+    expressHash: varchar(`express_hash`, { length: 71 }),
     deletedAt: timestamp(`deleted_at`, { withTimezone: true }),
     ...timestamps,
   },
@@ -2974,9 +3147,23 @@ export const appVersions = pgTable(
     // every platform's walk finds it whenever it reaches the Versions tab.
     // Server-only; nothing but seed-screenshots.ts sets it.
     migrationPinned: boolean(`migration_pinned`).notNull().default(false),
+    // #VAPP-324: the package format of `package` (6 = the A2UI 1.0 package,
+    // 7 = an App Express envelope), a format 7 version's content address
+    // (`blake3:<hex>`, the lookup key with the app: the same id + hash the
+    // desktop's Install from file store uses; a Restore repeats a hash), and when the flag day superseded a
+    // format 6 version (kept for the rollback, never served to a format 7 host).
+    format: smallint().notNull().default(6),
+    packageHash: varchar(`package_hash`, { length: 71 }),
+    // A format 7 version written as format 6 (the converting upsert until the
+    // cutover, the flag-day script): that format 6 source, which a publish
+    // puts on `apps.package` so old clients and the server's format 6
+    // readers (automations, exposes, share links) follow the edit.
+    package6: jsonb(`package6`).$type<AppPackageJson>(),
+    supersededAt: timestamp(`superseded_at`, { withTimezone: true }),
   },
   (table) => [
     unique().on(table.appId, table.number),
+    index(`idx_app_versions_app_hash`).on(table.appId, table.packageHash).where(sql`package_hash IS NOT NULL`),
     index(`idx_app_versions_app`).on(table.appId),
     index(`idx_app_versions_team`).on(table.teamId),
   ]
@@ -5487,6 +5674,16 @@ export const selectSyncedPromptSchema = selectPromptSchema.omit({ body: true })
 // #EXP-1656
 export const selectSkillSchema = createSelectSchema(skills)
 export const selectSyncedSkillSchema = selectSkillSchema.omit({ body: true })
+// #EXP-2328: design systems (the draft rides along), their published versions
+// (the document stays server-side) and the defaults.
+export const selectDesignSystemSchema = createSelectSchema(designSystems, {
+  draft: z.custom<DesignSystemDocumentJson | null>((value) => value === null || (typeof value === `object` && !Array.isArray(value))),
+})
+export const selectDesignSystemVersionSchema = createSelectSchema(designSystemVersions, {
+  document: z.custom<DesignSystemDocumentJson>((value) => typeof value === `object` && value !== null && !Array.isArray(value)),
+})
+export const selectSyncedDesignSystemVersionSchema = selectDesignSystemVersionSchema.omit({ document: true })
+export const selectDesignSystemDefaultSchema = createSelectSchema(designSystemDefaults)
 // VAPP-110: apps (the head package rides along) and their versions (the
 // package stays server-side).
 export const selectAppSchema = createSelectSchema(apps, {
@@ -5616,6 +5813,15 @@ export const selectDeviceSchema = createSelectSchema(devices, {
         Array.isArray((value as { items?: unknown }).items)
     )
     .nullable(),
+  // #EXP-2248: taken as-is like `doctor`.
+  models: z
+    .custom<DeviceModels>(
+      (value) =>
+        typeof value === `object` &&
+        value !== null &&
+        Array.isArray((value as { items?: unknown }).items)
+    )
+    .nullable(),
 })
 
 export const selectDeviceWorktreeSchema = createSelectSchema(deviceWorktrees, {
@@ -5682,6 +5888,9 @@ export type SyncedAgent = Omit<Agent, `instructions` | `triggerState`>
 export type Event = InferSelectModel<typeof events>
 export type Prompt = InferSelectModel<typeof prompts>
 export type Skill = InferSelectModel<typeof skills>
+export type DesignSystem = InferSelectModel<typeof designSystems>
+export type DesignSystemVersion = InferSelectModel<typeof designSystemVersions>
+export type DesignSystemDefault = InferSelectModel<typeof designSystemDefaults>
 export type SyncedPrompt = Omit<Prompt, `body`>
 export type SyncedSkill = Omit<Skill, `body`>
 // VAPP-110

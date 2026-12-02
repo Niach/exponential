@@ -196,7 +196,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_teams · sg_teams-menu · sg_new-repository (#EXP-2171) · sg_assistant-tab · sg_app-run (VAPP-242) · sg_app · sg_chat-list · sg_phone-tab-bar · sg_chat-transcript ·
  *   sg_chat-menus · sg_chat-selection · sg_sealed-locked · sg_schedule-picker · sg_mention-pill · sg_app-consent ·
  *   sg_app-export · sg_app-import · sg_app-draft · sg_app-versions · sg_app-settings · sg_app-data · sg_voice-call · sg_call-controls · sg_call-pill · sg_settings-assistant · sg_device-readiness ·
- *   sg_session-synced-tail · sg_chat-results · sg_plan-page · sg_needs-you · sg_results-tab ·
+ *   sg_session-synced-tail · sg_chat-results · sg_session-details (#EXP-2295) · sg_plan-page · sg_needs-you · sg_results-tab ·
  *   sg_install-approval · sg_install-waiting (#EXP-1950) · sg_elicitation-card (#NEW-146) ·
  *   sg_add-server · sg_drafts · sg_composer-slash-menu · sg_session-slash-menu ·
  *   sg_settings-assistant-meeting · sg_settings-general · sg_settings-members ·
@@ -802,19 +802,40 @@ class StyleguideScreenshotsTest {
             // tab, the strip's last, icon-only: the Stack band + rail, the Changes
             // row over the real PR's GitHub diff, then the seeded results. The
             // Changes row is the gate (the diff is the walk's one network dependency).
-            if (ScreenshotFlow.isShotWanted("sg_chat-results")) {
+            // #EXP-2295: then sg_session-details: the same chat's `…` ›
+            // Session details (THE session details page: device, model,
+            // branch, the PR, the chat's issues).
+            if (ScreenshotFlow.anyRequested("sg_chat-results", "sg_session-details")) {
                 flow.waitFor(hasTestTag("issue-chat-chip"), SYNC_TIMEOUT)
                 composeRule.onAllNodes(hasTestTag("issue-chat-chip")).onFirst().performScrollTo()
                 composeRule.onAllNodes(hasTestTag("issue-chat-chip")).onFirst().performClick()
                 // #EXP-1732: THE session screen's Results tab.
                 val resultsTab = hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Results))
                 flow.waitFor(resultsTab, NAV_TIMEOUT)
-                composeRule.onNode(resultsTab).performClick()
-                flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.SECTION), SYNC_TIMEOUT)
-                flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.STACK), SYNC_TIMEOUT)
-                flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.CHANGES), NETWORK_TIMEOUT)
-                flow.settle(longer = true)
-                flow.screenshot("sg_chat-results")
+                if (ScreenshotFlow.isShotWanted("sg_chat-results")) {
+                    composeRule.onNode(resultsTab).performClick()
+                    flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.SECTION), SYNC_TIMEOUT)
+                    flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.STACK), SYNC_TIMEOUT)
+                    flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.CHANGES), NETWORK_TIMEOUT)
+                    flow.settle(longer = true)
+                    flow.screenshot("sg_chat-results")
+                }
+                if (ScreenshotFlow.isShotWanted("sg_session-details")) {
+                    val details = "${SessionScreen.TestIds.MENU}-${SessionScreen.MenuEntry.Details.wire}"
+                    composeRule.onNode(hasTestTag(SessionTree.ChatCopy.TEST_ID_GUIDE_MENU)).performClick()
+                    flow.waitFor(hasTestTag(details), NAV_TIMEOUT)
+                    composeRule.onNode(hasTestTag(details)).performClick()
+                    flow.waitFor(hasTestTag(SessionScreen.TestIds.DETAILS), NAV_TIMEOUT)
+                    // The seed's PR row + the chat's issue rows are the gate.
+                    flow.waitFor(hasTestTag("${SessionScreen.TestIds.DETAILS}-${SessionScreen.DetailsRowId.PullRequest.wire}"), SYNC_TIMEOUT)
+                    flow.waitFor(hasTestTag("${SessionScreen.TestIds.DETAILS}-issue"), SYNC_TIMEOUT)
+                    flow.settle(longer = true)
+                    flow.screenshot("sg_session-details")
+                    // Details → the chat.
+                    Espresso.pressBack()
+                    flow.waitForGone(hasTestTag(SessionScreen.TestIds.DETAILS), NAV_TIMEOUT)
+                    flow.settle()
+                }
                 // Chat → the issue page.
                 Espresso.pressBack()
                 flow.waitForGone(hasTestTag(SessionScreen.TestIds.TABS), NAV_TIMEOUT)

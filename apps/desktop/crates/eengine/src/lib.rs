@@ -14,6 +14,7 @@ pub mod broker;
 pub mod capability;
 pub mod consent;
 pub mod contract;
+pub mod express;
 #[cfg(feature = "hub")]
 pub mod hub;
 pub mod instance;
@@ -21,6 +22,7 @@ pub mod lifecycle;
 pub mod outbox;
 pub mod package;
 pub mod pdf;
+pub mod ports;
 pub mod providers;
 pub mod runner;
 #[cfg(feature = "sqlite")]

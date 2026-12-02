@@ -32,6 +32,7 @@
  *   bun run seed:screenshots --shared-dev-db  # the shared dev DB, on purpose
  *   bun run screenshots:desktop   # second shell, stays up during the capture
  */
+import { formatExpress7Report, runExpress7Migration } from "@/lib/apps/express-migrate"
 import { ASSISTANT_COPY, assistantScheduleTriggers } from "@exp/domain-contract/agent-settings"
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
@@ -139,6 +140,7 @@ import {
   DEMO_SERVER_DEVICE_ID,
   DEMO_DEVICE_LABEL,
   DEMO_DEVICE_VERSION,
+  DEMO_DEVICE_MODELS,
   DEMO_EMAIL,
   DEMO_INVITE_TOKEN,
   DEMO_PENDING_INVITE_EXPIRY,
@@ -3054,6 +3056,8 @@ async function main() {
     version: DEMO_DEVICE_VERSION,
     isDefault: true,
     agents: [`claude`, `codex`],
+    // #EXP-2248: its models report (the device settings' Models section).
+    models: DEMO_DEVICE_MODELS,
     lastSeenAt: hoursAgo(1),
     createdAt: daysAgo(58),
   })
@@ -3070,6 +3074,7 @@ async function main() {
         version: DEMO_DEVICE_VERSION,
         isDefault: true,
         agents: [`claude`, `codex`],
+        models: DEMO_DEVICE_MODELS,
         lastSeenAt: hoursAgo(1),
         createdAt: daysAgo(58),
       },
@@ -3415,6 +3420,11 @@ async function main() {
     .update(issues)
     .set({ deletedAt: daysAgo(3), deletedBy: demoId })
     .where(eq(issues.id, trashedIssue.id))
+
+  // #VAPP-324: hosts read ONLY format 7: every seeded app gets its `express`
+  // envelope the way the flag day's migration writes it (held ones published too).
+  const express7 = await runExpress7Migration(db, { apply: true, publishHeld: (await db.select({ slug: apps.slug }).from(apps)).map((a) => a.slug) })
+  if (!express7.ok) throw new Error(`the format 7 migration of the seeded apps failed:\n${formatExpress7Report(express7)}`)
 
   console.log(`
 Seeded screenshot demo data:

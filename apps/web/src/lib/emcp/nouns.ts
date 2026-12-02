@@ -19,7 +19,7 @@ import { HOST_CONFIRMS_META } from "@exp/mcp-apps/genui-result"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { withAppTeam } from "./app-team"
 
-// NEW-4 (plan 3.11): the MCP surface is 23 tools (#FEED-295: + transfers), the SAME set for every
+// NEW-4 (plan 3.11): the MCP surface is 24 tools (#FEED-295: + transfers, #EXP-2328: + design_systems), the SAME set for every
 // caller, no conditional registration. ONE tool per noun takes an `op` and
 // that op's parameters flat beside it (`{op: "get", id: "EXP-42"}`); two
 // verbs stay whole (`sessions_send`, S-3's `show`). EXP-1657 split the old
@@ -92,7 +92,7 @@ const PREFIX = `exponential_`
 export const NOUN_GROUPS = [`work`, `tracker`, `team`, `agents`, `sessions`, `apps`, `activity`] as const
 export type NounGroup = (typeof NOUN_GROUPS)[number]
 
-/** The 22. Order = the order the tools list = the group order. */
+/** The 24 (+ #EXP-2328 design_systems). Order = the order the tools list = the group order. */
 export const NOUN_TOOLS: readonly NounSpec[] = [
   // ── Work (always loaded) ──
   {
@@ -244,8 +244,14 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `devices`,
     label: `devices`,
     group: `team`,
-    blurb: `Devices (machines running sessions): list, account_login (sign a device's agent login in).`,
-    ops: { list: `devices_list`, account_login: `devices_account_login` },
+    blurb: `Devices (machines running sessions): list, account_login (sign a device's agent login in), share/unshare with a team, runner (its CI runner).`,
+    ops: {
+      list: `devices_list`,
+      account_login: `devices_account_login`,
+      share: `devices_share`,
+      unshare: `devices_unshare`,
+      runner: `devices_runner`,
+    },
   },
   // #FEED-295: its own noun, deferred like every tool outside ALWAYS_LOAD_TOOLS.
   {
@@ -357,6 +363,23 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
       records_history: `apps_records_history`,
       records_restore: `apps_records_restore`,
       handoff: `apps_handoff`,
+    },
+  },
+  // #EXP-2328: its own noun (deferred): a team's genUI theme objects.
+  {
+    name: `design_systems`,
+    label: `design systems`,
+    group: `apps`,
+    blurb: `A team's design systems (genUI theme: colours, type, radius, spacing, density, motion, icons; guidance; extensions): list, get, render_draft (a surface with one), export (CSS, Tailwind, SwiftUI, Compose, W3C tokens files + losses), create, update (draft; expectedRevision), publish (an immutable version), set_default (team or repository).`,
+    ops: {
+      list: `design_systems_list`,
+      get: `design_systems_get`,
+      render_draft: `design_systems_render_draft`,
+      export: `design_systems_export`,
+      create: `design_systems_create`,
+      update: `design_systems_update`,
+      publish: `design_systems_publish`,
+      set_default: `design_systems_set_default`,
     },
   },
   // ── Activity ──
@@ -651,7 +674,7 @@ export function nounHalves(spec: NounSpec, isRead: (op: string) => boolean): Nou
   return halves
 }
 
-/** Every wire name the 23 nouns and verbs register as, in surface order. */
+/** Every wire name the 24 nouns and verbs register as, in surface order. */
 export function wireToolNames(isRead: (row: string) => boolean): string[] {
   return NOUN_TOOLS.flatMap((spec) =>
     spec.verb ? [`${PREFIX}${spec.name}`] : nounHalves(spec, (op) => isRead(`${spec.name}_${op}`)).map((half) => half.name)

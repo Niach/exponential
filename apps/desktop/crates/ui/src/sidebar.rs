@@ -277,6 +277,7 @@ fn parse_dev_settings_section(spec: &str) -> Option<crate::settings::SettingsSec
         "new-skill" => Some(S::NewSkill),
         "local-repos" => Some(S::LocalRepos),
         "sessions" => Some(S::Sessions),
+        "models" => Some(S::Models),
         "account" => Some(S::Account),
         "notifications" => Some(S::Notifications),
         "voice" => Some(S::Voice),

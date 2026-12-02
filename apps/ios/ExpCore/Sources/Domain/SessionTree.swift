@@ -431,6 +431,15 @@ public struct TreeMessageCard: Equatable, Sendable {
     public let actionSurfaceId: String?
     public let actionBlock: String?
     public let actionContext: [String: CardJSON]?
+    /// #EXP-2293 (#EXP-2294) plan: a paged card's stored pages, their
+    /// picture labels resolved through `pictures` (nil = a legacy card).
+    public let pages: [ChatPlanPage]?
+    /// #EXP-2293 digest plan: the page and question counts (nil = none).
+    public let pageCount: Int?
+    public let questionCount: Int?
+    /// #EXP-2324 question / plan: the answer's pictures and files (strip
+    /// order, server-stamped).
+    public let answerAttachments: [PlanCard.AnswerAttachment]
 
     public init(
         kind: String?,
@@ -472,9 +481,17 @@ public struct TreeMessageCard: Equatable, Sendable {
         mergeOutcome: String? = nil,
         actionSurfaceId: String? = nil,
         actionBlock: String? = nil,
-        actionContext: [String: CardJSON]? = nil
+        actionContext: [String: CardJSON]? = nil,
+        pages: [ChatPlanPage]? = nil,
+        pageCount: Int? = nil,
+        questionCount: Int? = nil,
+        answerAttachments: [PlanCard.AnswerAttachment] = []
     ) {
         self.kind = kind
+        self.answerAttachments = answerAttachments
+        self.pages = pages
+        self.pageCount = pageCount
+        self.questionCount = questionCount
         self.actionSurfaceId = actionSurfaceId
         self.actionBlock = actionBlock
         self.actionContext = actionContext
@@ -533,6 +550,7 @@ public struct TreeMessageCard: Equatable, Sendable {
             else { return nil }
             return value.doubleValue
         }
+        func count(_ key: String) -> Int? { number(key).map { Int($0) } }
         let pictures = PlanCardPicture.list(object["pictures"])
         func sidecar(_ key: String, _ index: Int) -> String? {
             guard let list = object[key] as? [Any], index < list.count,
@@ -635,7 +653,11 @@ public struct TreeMessageCard: Equatable, Sendable {
             actionBlock: text("kind") == "action" ? text("block") : nil,
             actionContext: text("kind") == "action"
                 ? (object["context"] as? [String: Any]).flatMap(CardJSON.init(any:))?.objectValue
-                : nil
+                : nil,
+            pages: ChatPlanPage.paged(object, pictures: pictures),
+            pageCount: count("pageCount"),
+            questionCount: count("questionCount"),
+            answerAttachments: PlanCard.AnswerAttachment.list(object["answerAttachments"])
         )
     }
 
@@ -1062,7 +1084,8 @@ public enum SessionChatRow: Equatable, Sendable {
                 surfaceData: card.surfaceData,
                 answered: message.answeredAt != nil,
                 dismissed: card.dismissed ? true : nil,
-                elicitation: card.elicitation
+                elicitation: card.elicitation,
+                answerAttachments: card.answerAttachments
             ))
         case "plan":
             return .plan(ChatPlanRow(
@@ -1075,7 +1098,10 @@ public enum SessionChatRow: Equatable, Sendable {
                 fresh: card.fresh,
                 answers: card.planAnswers,
                 feedback: card.feedback,
-                surfaceData: card.surfaceData
+                surfaceData: card.surfaceData,
+                title: card.pages == nil ? nil : card.title.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 },
+                pages: card.pages,
+                answerAttachments: card.answerAttachments
             ))
         default:
             return nil
@@ -1126,6 +1152,8 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
     /// #NEW-146 (elicitation-card.json): a third-party MCP server's
     /// elicitation; present only on such a card.
     public let elicitation: ElicitationCard.Sidecar?
+    /// #EXP-2324: the answer's pictures and files (read-only once closed).
+    public let answerAttachments: [PlanCard.AnswerAttachment]
 
     public init(
         id: String,
@@ -1140,10 +1168,12 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
         surfaceData: CardJSON? = nil,
         answered: Bool,
         dismissed: Bool? = nil,
-        elicitation: ElicitationCard.Sidecar? = nil
+        elicitation: ElicitationCard.Sidecar? = nil,
+        answerAttachments: [PlanCard.AnswerAttachment] = []
     ) {
         self.dismissed = dismissed
         self.elicitation = elicitation
+        self.answerAttachments = answerAttachments
         self.id = id
         self.sessionId = sessionId
         self.question = question
@@ -1191,6 +1221,12 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
     public let feedback: String?
     /// EXP-1280: the surface's data model as the person answered it.
     public let surfaceData: CardJSON?
+    /// #EXP-2293: a paged card's stored title (trimmed, empty = nil) and
+    /// pages (nil = a legacy card: its `plan` split, then its questions).
+    public let title: String?
+    public let pages: [ChatPlanPage]?
+    /// #EXP-2324: the answer's pictures and files (read-only once decided).
+    public let answerAttachments: [PlanCard.AnswerAttachment]
 
     public init(
         id: String,
@@ -1202,11 +1238,17 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
         fresh: Bool = false,
         answers: [String: [String]]? = nil,
         feedback: String? = nil,
-        surfaceData: CardJSON? = nil
+        surfaceData: CardJSON? = nil,
+        title: String? = nil,
+        pages: [ChatPlanPage]? = nil,
+        answerAttachments: [PlanCard.AnswerAttachment] = []
     ) {
         self.id = id
         self.sessionId = sessionId
         self.plan = plan
+        self.answerAttachments = answerAttachments
+        self.title = title
+        self.pages = pages
         self.questions = questions
         self.surface = surface
         self.decision = decision
@@ -1214,6 +1256,47 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
         self.answers = answers
         self.feedback = feedback
         self.surfaceData = surfaceData
+    }
+}
+
+/// #EXP-2293: one page of a paged plan in the row form (TS `ChatPlanPage`).
+public struct ChatPlanPage: Equatable, Sendable {
+    public struct Picture: Equatable, Sendable {
+        public let label: String
+        /// nil = its upload has not landed.
+        public let attachmentId: String?
+
+        public init(label: String, attachmentId: String?) {
+            self.label = label
+            self.attachmentId = attachmentId
+        }
+    }
+
+    public let title: String?
+    public let text: String?
+    public let pictures: [Picture]
+    /// The id of the page's question (in the row's `questions`), else nil.
+    public let questionId: String?
+
+    public init(title: String?, text: String?, pictures: [Picture] = [], questionId: String? = nil) {
+        self.title = title
+        self.text = text
+        self.pictures = pictures
+        self.questionId = questionId
+    }
+
+    /// A plan card's stored pages (TS `pagedFields`): nil unless it has a
+    /// non-empty `pages`.
+    public static func paged(_ card: [String: Any], pictures: [PlanCardPicture]) -> [ChatPlanPage]? {
+        guard card["kind"] as? String == "plan", let stored = card["pages"] as? [Any], !stored.isEmpty else { return nil }
+        return PlanCard.pages(card).map { page in
+            ChatPlanPage(
+                title: page.title,
+                text: page.text,
+                pictures: page.pictures.map { Picture(label: $0, attachmentId: PlanCard.pictureFor(pictures, label: $0)) },
+                questionId: page.question?.id
+            )
+        }
     }
 }
 

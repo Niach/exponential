@@ -84,7 +84,7 @@ fn device_caps_with(advertised: &coding::AgentAdvertisement, key_holder: bool) -
     // #FEED-295: it sends and receives files between its owner's machines.
     caps.push(steer::file_transfer::CAP.to_string());
     // #EXP-1616: this daemon runs eCode's git jobs (`ecode_job`).
-    caps.push(crate::ecode_jobs::ECODE_JOBS_CAP.to_string());
+    caps.push(ci_runner::ECODE_JOBS_CAP.to_string());
     // #EXP-1617: this build runs `ci_job` commands (the server dispatches
     // only to a device whose owner enabled its runner).
     caps.push(ci_runner::CI_RUNNER_CAP.to_string());
@@ -282,11 +282,13 @@ fn update_seen(
 
 /// #EXP-2174: this daemon's CI runner: jobs under `{data_dir}/ci`, each step
 /// in a capped systemd scope. A server keeps its jobs unhidden (only Linux
-/// desktops require the namespace sandbox, #EXP-2181).
+/// desktops require the namespace sandbox, #EXP-2181). #EXP-2304: its eCode
+/// git jobs keep their caches where #EXP-1616 put them.
 fn ci_runner_for(ctx: &Ctx) -> Arc<ci_runner::Runner> {
     static RUNNER: std::sync::OnceLock<Arc<ci_runner::Runner>> = std::sync::OnceLock::new();
     Arc::clone(RUNNER.get_or_init(|| {
-        Arc::new(ci_runner::Runner::new(ctx.data_dir.join("ci"), ci_runner::Containment::default(), false))
+        let runner = ci_runner::Runner::new(ctx.data_dir.join("ci"), ci_runner::Containment::default(), false);
+        Arc::new(runner.with_ecode_cache(ctx.data_dir.join("ecode").join("repos")))
     }))
 }
 
@@ -626,6 +628,8 @@ fn run_daemon(args: &[String]) -> CommandResult {
     // EXP-1196: the readiness block's items as last ACCEPTED by a beat
     // (`device_doctor::items_key`, `checkedAt` excluded).
     let mut sent_doctor: Option<String> = None;
+    // #EXP-2248: the Models report as last ACCEPTED (`device_models::key`).
+    let mut sent_models: Option<String> = None;
     // EXP-1099: warn-level failure logging + the optional-payload back-off
     // (a 4xx on a beat carrying accounts/usage → the next goes out bare).
     let mut heartbeat_health = coding::logging::HeartbeatHealth::new();
@@ -1164,7 +1168,13 @@ fn run_daemon(args: &[String]) -> CommandResult {
             let doctor_json = send_doctor
                 .then(|| serde_json::to_value(&device_doctor).ok())
                 .flatten();
-            let carried_optional = send_accounts || send_usage || doctor_json.is_some();
+            // #EXP-2248: the Models report rides only when it changed.
+            let models_report = etalk_engine::device_models::report(&ctx.data_dir);
+            let models_key = etalk::device_models::key(&models_report);
+            let models_json = (include_optional && sent_models.as_ref() != Some(&models_key))
+                .then(|| serde_json::to_value(&models_report).ok())
+                .flatten();
+            let carried_optional = send_accounts || send_usage || doctor_json.is_some() || models_json.is_some();
             // NEW-5: the sessions this process runs — a busy row on this
             // device missing from it is a dead process to the server.
             let live_session_ids = pickup.heartbeat_live_ids();
@@ -1179,6 +1189,7 @@ fn run_daemon(args: &[String]) -> CommandResult {
                     agent_accounts: send_accounts.then_some(accounts_json.as_ref()).flatten(),
                     agent_usage: send_usage.then_some(usage_json.as_ref()).flatten(),
                     doctor: doctor_json.as_ref(),
+                    models: models_json.as_ref(),
                     live_session_ids: live_session_ids.as_deref(),
                     session_activity: Some(&session_activity),
                     draining_for_update: coding::pickup::turns_held(),
@@ -1200,6 +1211,9 @@ fn run_daemon(args: &[String]) -> CommandResult {
                     }
                     if doctor_json.is_some() {
                         sent_doctor = Some(doctor_key.clone());
+                    }
+                    if models_json.is_some() {
+                        sent_models = Some(models_key.clone());
                     }
                     // #EXP-2154: a team's agents hear of a low disk (opt-in).
                     let repos = coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir)).repos_root_path();
@@ -1828,6 +1842,8 @@ fn register_device(
         .flatten();
     let device_doctor =
         serde_json::to_value(coding::device_doctor::current(&settings, &ctx.data_dir, doctor)).ok();
+    // #EXP-2248: the Models report, always on register.
+    let models = serde_json::to_value(etalk_engine::device_models::report(&ctx.data_dir)).ok();
     let result = api::devices::register(
         &ctx.trpc,
         &api::devices::RegisterDevice {
@@ -1849,6 +1865,7 @@ fn register_device(
             version: Some(crate::cli_version()),
             // EXP-1196: the readiness block, always on register.
             doctor: device_doctor.as_ref(),
+            models: models.as_ref(),
             launch: registration.launch_pending,
             key: proof.as_ref(),
         },
@@ -2914,6 +2931,21 @@ fn run_device_command(
         // #EXP-1628: the Update click asks first; the server turns a
         // refusal into the clients' error toast (and withdraws the flag).
         "update_check" => super::update::update_check_answer(super::update::check_only()),
+        // #EXP-2248: a model command (device-models.json `commands`), run
+        // against this device's report now; refusals carry their sentence.
+        kind if etalk::device_models::action_of(kind).is_some() => {
+            let action = etalk::device_models::action_of(kind).unwrap_or_default();
+            match command.payload["modelId"].as_str().filter(|id| !id.is_empty()) {
+                None => (false, "Malformed command payload.".to_string()),
+                Some(model_id) => {
+                    let report = etalk_engine::device_models::report(&ctx.data_dir);
+                    match etalk::device_models::run(action, model_id, &report) {
+                        Ok(done) => (true, done),
+                        Err(refused) => (false, refused),
+                    }
+                }
+            }
+        }
         // FEED-36: the web's "Update now" — the loop applies the update at
         // once. EXP-1489: the restart suspends the live sessions only once a
         // new build is installed, and the new process continues every run
@@ -3001,37 +3033,12 @@ fn run_device_command(
             }
             return;
         }
-        // #EXP-1616: an eCode git job (merge, mergeability, backup, …) on
-        // its OWN thread, completing itself: a squash of a big repo must not
-        // hold the commands queued behind it. The claim set makes a
-        // redelivered id a no-op.
-        "ecode_job" => {
-            {
-                let Ok(mut guard) = logins_inflight.lock() else {
-                    return;
-                };
-                if !guard.insert(command.id.clone()) {
-                    return;
-                }
-            }
-            let (ctx, command_id, payload) = (Arc::clone(ctx), command.id.clone(), command.payload.clone());
-            let claimed = Arc::clone(logins_inflight);
-            let spawned = std::thread::Builder::new().name("exp-ecode-job".to_string()).spawn(move || {
-                let (ok, message) = crate::ecode_jobs::run(&ctx.account.instance_url, &ctx.data_dir, &payload);
-                if let Err(err) = api::devices::complete_command(&ctx.trpc, &command_id, ok, Some(&message)) {
-                    log::debug!("completeCommand failed (redelivery will retry): {err}");
-                }
-                if let Ok(mut guard) = claimed.lock() {
-                    guard.remove(&command_id);
-                }
-            });
-            if spawned.is_ok() {
-                return;
-            }
-            if let Ok(mut guard) = logins_inflight.lock() {
-                guard.remove(&command.id);
-            }
-            (false, "This machine could not start the eCode job.".to_string())
+        // #EXP-1616 / #EXP-2304: an eCode git job (merge, mergeability,
+        // backup, …) on its OWN thread, completing itself: the runner crate
+        // the desktop app shares runs it in a capped child process.
+        ci_runner::ECODE_JOB_COMMAND => {
+            ci_runner::ecode_jobs::handle(&ci_runner_for(ctx), &ctx.trpc, &command.id, &command.payload);
+            return;
         }
         // #FEED-295: one side of a device-to-device transfer; the task
         // completes the command itself (a redelivery while it runs is a no-op).
@@ -4949,7 +4956,6 @@ mod tests {
             codex_originator: None,
             model: String::new(),
             effort: String::new(),
-            ultracode: false,
             transport: None,
             acp_session_id: None,
             agent_native_session_id: None,
@@ -5161,7 +5167,7 @@ mod tests {
         shared.push(UPDATE_CHECK_CAP.to_string());
         // #FEED-295: device-to-device transfers.
         shared.push(steer::file_transfer::CAP.to_string());
-        shared.push(crate::ecode_jobs::ECODE_JOBS_CAP.to_string());
+        shared.push(ci_runner::ECODE_JOBS_CAP.to_string());
         shared.push(ci_runner::CI_RUNNER_CAP.to_string());
         if crate::actions_runner::platform_asset().is_some() {
             shared.push(crate::actions_runner::ACTIONS_RUNNER_CAP.to_string());

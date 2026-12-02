@@ -1105,13 +1105,41 @@ fun ChatDock(
     initialExpanded: Boolean = false,
     suggestions: ChatSuggestionActions? = null,
     onOpenSession: ((String) -> Unit)? = null,
+    /** #EXP-2293: THE tree's waiting plans/questions = THE decision card(s)
+     *  (null = none in the band, the styleguide's old states). */
+    decide: com.exponential.app.ui.components.DecisionActions? = null,
+    /** The asking child's name (a card's caption); the root = null. */
+    sessionName: (String) -> String? = { null },
+    band: com.exponential.app.ui.components.DecisionBandState? = null,
 ) {
     val suggested = remember(rows, suggestions != null) {
         if (suggestions != null) chatSuggestionSources(rows) else emptyList()
     }
+    val byId = remember(rows) { rows.associateBy { it.id } }
+    if (decide != null) {
+        val asks = remember(rows, sessionName) { com.exponential.app.ui.components.waitingDecisionAsks(rows, sessionName) }
+        val state = band ?: remember { com.exponential.app.ui.components.DecisionBandState() }
+        com.exponential.app.ui.components.DecisionDock(
+            asks = asks,
+            sources = suggested + sources,
+            actions = decide,
+            modifier = modifier,
+            state = state,
+            action = action,
+            initialExpanded = initialExpanded,
+            initialOpenId = initialOpenId,
+        ) { row, scope, close ->
+            val chatRow = byId[row.id]
+            if (chatRow is SessionTree.SessionChatRow.Suggestions) {
+                ChatSuggestionsSheet(chatRow, suggestions, onOpenSession)
+            } else {
+                sessionSheet?.invoke(this, row, scope, close)
+            }
+        }
+        return
+    }
     val docked = Dock.dockRows(suggested + sources)
     var openId by remember { mutableStateOf(initialOpenId) }
-    val byId = remember(rows) { rows.associateBy { it.id } }
     DockCards(
         rows = docked,
         openId = openId,

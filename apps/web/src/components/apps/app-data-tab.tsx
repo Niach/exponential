@@ -1,4 +1,5 @@
 import { useAppNames } from "@/hooks/use-apps"
+import { kindName7 } from "@exp/eengine/express-host"
 import { withViaApp } from "@exp/domain-contract/via-app"
 import { shareByline } from "@exp/domain-contract/app-share"
 import { useCallback, useEffect, useMemo, useState } from "react"
@@ -127,7 +128,8 @@ export function AppDataTab({
     () =>
       (synced ?? []).map((row) => ({
         id: row.id,
-        kind: row.kind,
+        // #VAPP-324: stored kinds read as the format 7 view's names (`entry` → `Entry`).
+        kind: kindName7(row.kind),
         data: (row.data ?? {}) as Record<string, unknown>,
         createdBy: row.createdBy ?? null,
         authorId: row.authorId ?? null,

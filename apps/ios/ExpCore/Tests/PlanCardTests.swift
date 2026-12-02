@@ -4,9 +4,10 @@ import XCTest
 
 // EXP-1280: THE plan / question card's model, locked ×4 against
 // packages/domain-contract/fixtures/plan-card.json (TS `plan-card.test.ts`,
-// desktop `domain::plan_card`, Android `PlanCardTest`). `answerTextCases` and
-// `resolveUploadCases` are the server's and the device's; the client replays
-// the rest and pins its constants.
+// desktop `domain::plan_card`, Android `PlanCardTest`). `resolveUploadCases`
+// are the server's and the device's; the client replays the rest (#EXP-2324:
+// `answerTextCases` too, for the answer's attachment block) and pins its
+// constants.
 final class PlanCardTests: XCTestCase {
     private func fixture() throws -> [String: Any] {
         let url = URL(fileURLWithPath: #filePath)
@@ -176,6 +177,27 @@ final class PlanCardTests: XCTestCase {
         }
     }
 
+    /// #EXP-2294: `planPagesCases`, the WHOLE page list.
+    func testPlanPagesCases() throws {
+        let fixture = try fixture()
+        let spec = try XCTUnwrap(fixture["pages"] as? [String: Any])
+        XCTAssertEqual(spec["questionId"] as? String, PlanCard.pageQuestionId)
+        for testCase in try cases("planPagesCases") {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let card = try XCTUnwrap(testCase["card"] as? [String: Any])
+            let pictures = PlanCardPicture.list(card["pictures"])
+            let expected = try XCTUnwrap(testCase["expected"] as? [[String: Any]]).map { page in
+                PlanCardPage(
+                    title: page["title"] as? String,
+                    text: page["text"] as? String,
+                    pictures: (page["pictures"] as? [String]) ?? [],
+                    question: page["question"].flatMap { ChatPlanQuestion.list([$0], pictures: pictures).first }
+                )
+            }
+            XCTAssertEqual(PlanCard.pages(card), expected, name)
+        }
+    }
+
     func testOptionRowsCases() throws {
         for testCase in try cases("optionRowsCases") {
             let name = try XCTUnwrap(testCase["name"] as? String)
@@ -242,11 +264,12 @@ final class PlanCardTests: XCTestCase {
         XCTAssertEqual(PlanCard.labelMax, 500)
     }
 
-    func testUnresolvedUploadsRenderNothing() {
+    func testUnresolvedUploadsShowPlaceholder() {
         XCTAssertEqual(
             PlanCard.renderableMarkdown("Before\n\n![b](/api/attachments/a1)\n\n![a](upload:after)"),
-            "Before\n\n![b](/api/attachments/a1)"
+            "Before\n\n![b](/api/attachments/a1)\n\n**Picture upload pending: a**"
         )
+        XCTAssertEqual(PlanCard.renderableMarkdown("![](upload:x)"), "**Picture upload pending: unnamed**")
         XCTAssertEqual(PlanCard.renderableMarkdown("no pictures"), "no pictures")
     }
 
@@ -264,5 +287,44 @@ final class PlanCardTests: XCTestCase {
         XCTAssertEqual(CardSurface.parse(["version": "1.0", "root": ["id": "r"]])?.version, "1.0")
         XCTAssertNil(CardSurface.parse(["nope": true]))
         XCTAssertNil(CardSurface.parse(["root": "text"]))
+    }
+
+    // #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the WHOLE steered text.
+    func testAnswerTextCases() throws {
+        for entry in try cases("answerTextCases") {
+            let name = entry["name"] as? String ?? "?"
+            let card = try XCTUnwrap(entry["card"] as? [String: Any], name)
+            XCTAssertEqual(PlanCard.answerText(card), entry["expected"] as? String, name)
+        }
+    }
+
+    func testAnswerTextStringsCapsAndLimitMatchTheFixture() throws {
+        let fixture = try fixture()
+        let t = try XCTUnwrap(fixture["answerText"] as? [String: String])
+        typealias A = PlanCard.AnswerText
+        XCTAssertEqual(t, [
+            "approved": A.approved, "approvedFresh": A.approvedFresh, "rejected": A.rejected,
+            "answers": A.answers, "answerLine": A.answerLine, "feedback": A.feedback,
+            "surfaceData": A.surfaceData, "question": A.question, "joiner": A.joiner,
+            "dismissedQuestion": A.dismissedQuestion, "dismissedPlan": A.dismissedPlan,
+            "attachmentImage": A.attachmentImage, "attachmentFile": A.attachmentFile,
+        ])
+        let caps = try XCTUnwrap(fixture["answerAttachmentsCaps"] as? [String: Any])
+        XCTAssertEqual(caps["images"] as? Int, PlanCard.AnswerAttachmentsCaps.images)
+        XCTAssertEqual(caps["files"] as? Int, PlanCard.AnswerAttachmentsCaps.files)
+        XCTAssertEqual(PlanCard.AnswerAttachmentsCaps.images, ComposerAttachments.maxImages)
+        XCTAssertEqual(PlanCard.AnswerAttachmentsCaps.files, ComposerAttachments.maxFiles)
+        let copy = try XCTUnwrap(fixture["copy"] as? [String: Any])
+        XCTAssertEqual(copy["answerAttachmentsLimit"] as? String, PlanCard.Copy.answerAttachmentsLimit)
+    }
+
+    func testAnswerAttachmentsParseFromTheCard() throws {
+        let card = try XCTUnwrap(TreeMessageCard.parse(
+            #"{"kind":"question","question":"Q","answerAttachments":[{"id":"a","name":"x.png","image":true},{"name":"no id"},{"id":"b","name":"spec.pdf","image":false}]}"#
+        ))
+        XCTAssertEqual(card.answerAttachments, [
+            PlanCard.AnswerAttachment(id: "a", name: "x.png", image: true),
+            PlanCard.AnswerAttachment(id: "b", name: "spec.pdf", image: false),
+        ])
     }
 }

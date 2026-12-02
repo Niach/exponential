@@ -161,6 +161,7 @@ describe(`desktop attribution`, () => {
       `composer-slash-menu`,
       `composer-teams-menu`,
       `search-list`,
+      `session-details`,
       `session-slash-menu`,
       `session-synced-tail`,
     ])
@@ -174,8 +175,9 @@ describe(`desktop attribution`, () => {
     // drives the same screen. EXP-1558: the
     // `session-row` styleguide twin shares the stem, and `session-slash-menu`
     // types into this screen's composer.
+    // #EXP-2295: `session-details` is its pushed Session details page.
     const result = scope(`apps/desktop/crates/ui/src/session_screen.rs`)
-    expect(views(result, `desktop`)).toEqual([`steering`, `session-row`, `work-card`, `script-card`, `comment-call-card`, `session`, `session-slash-menu`, `session-synced-tail`])
+    expect(views(result, `desktop`)).toEqual([`steering`, `session-row`, `work-card`, `script-card`, `comment-call-card`, `session`, `session-slash-menu`, `session-synced-tail`, `session-details`])
   })
 
   test(`a component reused across screens still widens`, () => {
@@ -743,7 +745,7 @@ describe(`fail-safe`, () => {
     expect(named.broad).toEqual([])
     // The two ui modules also draw EXP-1259's feed cards; the engine and
     // feed files alone claim the same feed-drawn shots.
-    expect(named.byPlatform.get(`desktop`)).toEqual([`steering`, `session-row`, `work-card`, `script-card`, `comment-call-card`, `session`, `session-slash-menu`, `session-synced-tail`])
+    expect(named.byPlatform.get(`desktop`)).toEqual([`steering`, `session-row`, `work-card`, `script-card`, `comment-call-card`, `session`, `session-slash-menu`, `session-synced-tail`, `session-details`])
     const feedOnly = affectedScope({
       changedFiles: [
         `apps/desktop/crates/steer/src/viewer.rs`,

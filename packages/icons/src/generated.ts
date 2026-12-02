@@ -635,6 +635,7 @@ export const SEMANTIC_ICONS = {
   "settings-local-repos": `hard-drive`,
   "settings-mcp": `plug`,
   "settings-members": `users`,
+  "settings-models": `brain`,
   "settings-notifications": `bell`,
   "settings-rate": `star`,
   "settings-repositories": `github`,

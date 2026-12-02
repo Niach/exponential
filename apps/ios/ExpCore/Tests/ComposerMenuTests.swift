@@ -50,7 +50,6 @@ final class ComposerMenuTests: XCTestCase {
                 account: c["account"] ?? false,
                 model: c["model"] ?? false,
                 repositories: c["repositories"] ?? false,
-                ultracode: c["ultracode"] ?? false,
                 mcp: c["mcp"] ?? false,
                 mcpPick: c["mcpPick"] ?? false,
                 skills: c["skills"] ?? false,
@@ -73,7 +72,7 @@ final class ComposerMenuTests: XCTestCase {
         // Separators sit where the fixture puts them.
         let layout = ComposerMenu.composerMenuLayout(ComposerMenu.Conditions(
             temporary: true, device: true, account: true, model: true, repositories: true,
-            ultracode: true, mcp: true, mcpPick: true, skills: true, computerUse: true, prompts: true,
+            mcp: true, mcpPick: true, skills: true, computerUse: true, prompts: true,
             assistant: true, teams: true
         ), surface: .launch)
         XCTAssertEqual(wire(layout), all.map { ($0["id"] as? String) ?? "-" })
@@ -91,6 +90,9 @@ final class ComposerMenuTests: XCTestCase {
         }
         XCTAssertEqual(ComposerMenu.row(.effort).label(codex: true), "Reasoning")
         XCTAssertNil(ComposerMenu.RowId(rawValue: "message-agent"))
+        // #EXP-2306: the Ultracode toggle row is gone.
+        XCTAssertNil(ComposerMenu.RowId(rawValue: "ultracode"))
+        XCTAssertNil(ComposerMenu.Condition(rawValue: "ultracode"))
     }
 
     /// #EXP-1899: the Computer use row shows only where the device's switch
@@ -188,43 +190,14 @@ final class ComposerMenuTests: XCTestCase {
         }
     }
 
-    /// #EXP-2122: `teamsPick.removableCases`, the chips with an ×.
-    func testRemovableTeamChipsReplaysEveryCase() throws {
-        let block = try XCTUnwrap(try fixture()["teamsPick"] as? [String: Any])
-        let cases = try XCTUnwrap(block["removableCases"] as? [[String: Any]])
-        XCTAssertFalse(cases.isEmpty)
-        for testCase in cases {
-            let name = try XCTUnwrap(testCase["name"] as? String)
-            let owner: ComposerMenu.TeamPickOwner
-            switch try XCTUnwrap(testCase["kind"] as? String) {
-            case "assistant": owner = .assistant
-            case "root": owner = .root(own: try XCTUnwrap(testCase["own"] as? String))
-            case "home": owner = .home
-            case let kind: return XCTFail("\(name): unknown kind \(kind)")
-            }
-            XCTAssertEqual(
-                ComposerMenu.removableTeamChips(owner: owner, chips: try XCTUnwrap(testCase["chips"] as? [String])),
-                testCase["expected"] as? [String],
-                name
-            )
-        }
-    }
-
-    /// #EXP-1715: every team (or none) stores as nil; chips only on a subset.
-    func testTeamsPickNextAndChips() {
+    /// #EXP-1715: every team = nil; the rows in switcher order.
+    func testTeamsPickOrder() {
         let teams = [
             ComposerMenu.PickTeam(id: "t1", name: "Acme"),
             ComposerMenu.PickTeam(id: "t2", name: "Feedback"),
             ComposerMenu.PickTeam(id: "t3", name: "Ops"),
         ]
-        XCTAssertNil(ComposerMenu.nextTeamsPick(["t3", "t1", "t2"], teams: teams))
-        XCTAssertNil(ComposerMenu.nextTeamsPick([], teams: teams))
-        XCTAssertEqual(ComposerMenu.nextTeamsPick(["t3", "t1"], teams: teams), ["t1", "t3"])
         XCTAssertEqual(ComposerMenu.pickedTeamIds(nil, teams: teams), ["t1", "t2", "t3"])
-        XCTAssertEqual(ComposerMenu.teamsPickChips(nil, teams: teams), [])
-        XCTAssertEqual(ComposerMenu.teamsPickChips(["t2"], teams: teams).map(\.id), ["t2"])
-        XCTAssertEqual(ComposerMenu.removingTeamChip("t1", picked: ["t1", "t3"], teams: teams), ["t3"])
-        XCTAssertNil(ComposerMenu.removingTeamChip("t2", picked: ["t2"], teams: teams))
         XCTAssertEqual(
             ComposerMenu.pickTeams([.init(id: "b", name: "ops"), .init(id: "a", name: "Acme")]).map(\.id),
             ["a", "b"]

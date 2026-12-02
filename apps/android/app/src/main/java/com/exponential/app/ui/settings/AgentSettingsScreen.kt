@@ -368,6 +368,8 @@ fun AgentSettingsScreen(
     onBack: () -> Unit,
     onCreated: (agentId: String) -> Unit,
     onDeleted: () -> Unit,
+    /** #EXP-2295: the header's second line (the chat's settings item: `Agent settings`). */
+    subtitle: String? = null,
     viewModel: AgentSettingsViewModel = hiltViewModel(),
 ) {
     val agent by viewModel.agent.collectAsStateWithLifecycle()
@@ -487,6 +489,7 @@ fun AgentSettingsScreen(
         topBar = {
             PageHeader(
                 title = if (isNew) AgentSettings.Copy.NEW_AGENT else agent?.name ?: name,
+                subtitle = subtitle,
                 onBack = onBack,
                 modifier = Modifier.statusBarsPadding(),
             )

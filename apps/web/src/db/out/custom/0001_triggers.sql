@@ -125,6 +125,16 @@ CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON agents FOR EACH ROW
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON prompts FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 -- #EXP-1656: team skills.
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON skills FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+-- #EXP-2328: design systems (a draft edit, a publish, a rename) and the
+-- defaults. Guarded: a schema from before migration 0321 (the migration
+-- suites replay older releases with today's file) has no such tables.
+DO $$
+BEGIN
+  IF to_regclass('design_systems') IS NOT NULL THEN
+    CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON design_systems FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+    CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON design_system_defaults FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+  END IF;
+END $$;
 -- VAPP-110: apps (rename, a new head version, trash).
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON apps FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 -- VAPP-122: an app's records; the app's trash mirror is bookkeeping.
@@ -629,6 +639,9 @@ RETURNS jsonb AS $$
       'question', CASE WHEN jsonb_typeof(m.card->'question') = 'string' THEN left(conversation_digest_text(m.card->>'question'), 500) END,
       'plan', CASE WHEN jsonb_typeof(m.card->'plan') = 'string' THEN left(conversation_digest_text(m.card->>'plan'), 500) END,
       'title', CASE WHEN jsonb_typeof(m.card->'title') = 'string' THEN left(m.card->>'title', 500) END,
+      -- #EXP-2293 (decision-card.json): a paged plan's page and question counts (Needs you's meta).
+      'pageCount', CASE WHEN jsonb_typeof(m.card->'pages') = 'array' AND jsonb_array_length(m.card->'pages') > 0 THEN jsonb_array_length(m.card->'pages') END,
+      'questionCount', CASE WHEN m.card->>'kind' = 'plan' AND jsonb_typeof(m.card->'questions') = 'array' AND jsonb_array_length(m.card->'questions') > 0 THEN jsonb_array_length(m.card->'questions') END,
       'sessionId', CASE WHEN m.card->>'kind' = 'ask' AND jsonb_typeof(m.card->'sessionId') = 'string' THEN m.card->>'sessionId' END,
       'messageId', CASE WHEN m.card->>'kind' = 'ask' AND jsonb_typeof(m.card->'messageId') = 'string' THEN m.card->>'messageId' END)) END,
     'answeredAt', CASE WHEN m.answered_at IS NULL THEN NULL ELSE conversation_digest_ms(m.answered_at) END,
@@ -1220,14 +1233,12 @@ CREATE OR REPLACE TRIGGER populate_issue_status_id
 -- 12. (EXP-481) Mirror owner + share onto device_worktrees so the shape's
 --     where clause stays single-table and its identity only rotates on
 --     team-membership changes (REV2-5 stance — no device-id lists in where
---     clauses). The CASE guard is belt-and-braces: setShared is
---     router-enforced server-kind-only, but a non-server share must never
---     scope a shape. FEED-33: the share is a uuid[] (several teams).
+--     clauses). FEED-33: the share is a uuid[] (several teams). #EXP-2305:
+--     a desktop shares like a server, so the mirror is the share as is.
 CREATE OR REPLACE FUNCTION populate_device_worktree_owner()
 RETURNS TRIGGER AS $$
 BEGIN
-  SELECT d.user_id,
-         CASE WHEN d.kind = 'server' THEN d.shared_team_ids ELSE '{}'::uuid[] END
+  SELECT d.user_id, d.shared_team_ids
     INTO NEW.user_id, NEW.shared_team_ids
   FROM devices d WHERE d.id = NEW.device_row_id;
   RETURN NEW;
@@ -1247,10 +1258,9 @@ CREATE OR REPLACE FUNCTION propagate_device_shared_team()
 RETURNS TRIGGER AS $$
 BEGIN
   UPDATE device_worktrees
-    SET shared_team_ids = (CASE WHEN NEW.kind = 'server' THEN NEW.shared_team_ids ELSE '{}'::uuid[] END)
+    SET shared_team_ids = NEW.shared_team_ids
     WHERE device_row_id = NEW.id
-      AND shared_team_ids IS DISTINCT FROM
-          (CASE WHEN NEW.kind = 'server' THEN NEW.shared_team_ids ELSE '{}'::uuid[] END);
+      AND shared_team_ids IS DISTINCT FROM NEW.shared_team_ids;
   RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
@@ -1266,12 +1276,11 @@ CREATE OR REPLACE TRIGGER propagate_device_shared_team
 -- the migrate→boot gap or under a pre-trigger binary.
 UPDATE device_worktrees w
   SET user_id = d.user_id,
-      shared_team_ids = CASE WHEN d.kind = 'server' THEN d.shared_team_ids ELSE '{}'::uuid[] END
+      shared_team_ids = d.shared_team_ids
   FROM devices d
   WHERE d.id = w.device_row_id
     AND (w.user_id IS DISTINCT FROM d.user_id
-      OR w.shared_team_ids IS DISTINCT FROM
-         CASE WHEN d.kind = 'server' THEN d.shared_team_ids ELSE '{}'::uuid[] END);
+      OR w.shared_team_ids IS DISTINCT FROM d.shared_team_ids);
 
 -- 14. (REV-37) Mirror each user's sorted team-id set onto users.team_ids so
 --     the users shape's where clause is `id = me OR team_ids && {my teams}` —
@@ -1461,3 +1470,18 @@ $$ LANGUAGE plpgsql;
 CREATE OR REPLACE TRIGGER populate_repository_slug
   BEFORE INSERT ON repositories
   FOR EACH ROW EXECUTE FUNCTION populate_repository_slug();
+
+-- #EXP-2328 (fixtures/design-systems.json): a PUBLISHED design system version
+-- is immutable; no code path updates one, and this refuses it anyway.
+CREATE OR REPLACE FUNCTION design_system_versions_immutable() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'design_system_versions are immutable once published (row %)', OLD.id;
+END;
+$$ LANGUAGE plpgsql;
+DO $$
+BEGIN
+  IF to_regclass('design_system_versions') IS NOT NULL THEN
+    CREATE OR REPLACE TRIGGER design_system_versions_immutable BEFORE UPDATE ON design_system_versions
+      FOR EACH ROW EXECUTE FUNCTION design_system_versions_immutable();
+  END IF;
+END $$;

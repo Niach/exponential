@@ -1,0 +1,219 @@
+---
+title: "Language reference"
+description: "The .express declarations (app, record, fn, invariant, port, uses-app, action, test) and screens, their types, the steps of an action and what each lowers to in the format 7 IR."
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+An `.express` file is a sequence of **declarations** and **screen statements** in any order. Declarations are `app`, `record`, `fn`, `invariant`, `port`, `uses-app`, `action` and `test`. Screen statements are genUI Express (`root = Page(…)`), unchanged. `//` starts a comment.
+
+Expressions are [CEL](/docs/sdk/apps/express/cel/), copied verbatim into the IR. The compiler only finds where each one ends; the engine type-checks it. The full EBNF and every source → IR pair are in `packages/eengine/fixtures/express-grammar.json`.
+
+## Names
+
+| Name | Form | Example |
+|---|---|---|
+| A record kind | `[A-Z][A-Za-z0-9_]*` | `Invoice` |
+| A field, fn, action, port or variable | `[a-z][A-Za-z0-9_]*` | `dueDate`, `issue` |
+| A port kind | `[a-z][a-z0-9_.]*` | `mail`, `erechner.invoice` |
+| An op | identifiers joined by `.` | `next`, `smtp.send` |
+
+Names starting with `_` are reserved for the compiler's temporaries.
+
+## Types
+
+```text
+Int   Dec   Money   Text   Bool   Date   DateTime   File
+enum(a, b, …)   Ref<Kind>   List<T>   T?   Kind
+```
+
+| Type | Holds | JSON form |
+|---|---|---|
+| `Int` | a 64-bit integer, overflow is an error | `42` |
+| `Dec`, `Money` | an exact decimal, up to 18 decimals; `Money` is `Dec` with a display hint | `"12.50"` |
+| `Text` | UTF-8, at most 1 MiB | `"Ada"` |
+| `Bool` | | `true` |
+| `Date` | a calendar day, years 1 to 9999 | `"2026-12-02"` |
+| `DateTime` | milliseconds since the epoch, UTC | `"2026-12-02T10:00:00.000Z"` |
+| `enum(a, b)` | one of the names; bare names resolve against the expected enum | `"draft"` |
+| `Ref<K>` | the id of a `K` record; reading a field dereferences it | `"0000…0001"` (32 hex digits) |
+| `List<T>` | a list with a static bound | `[…]` |
+| `T?` | `T` or null | |
+| `File` | a handle `{hash, name, mime, size}`; bytes never enter the interpreter | `{…}` |
+| `K` (a kind) | an embedded record value without an id | `{…}` |
+
+There are no floats anywhere. `1` is an `Int`, `1.5` a `Dec`.
+
+## app
+
+```text
+app "rechnungen" { name: "Rechnungen", version: "1.0.0", requires: [seq, invoice, mail] }
+```
+
+Sets the package's envelope: `id` (`^[a-z][a-z0-9-]{0,63}$`), `name`, `packageVersion` (SemVer) and `requires`, the port kinds a host must offer to install it. The compiler adds `format`, `version: 7`, `kind: "app"` and `engine: 1`. `description` and `icon` are optional.
+
+## record
+
+```text
+record Contact { name: Text, email: Text? @unique?, isPublic: Bool = false }
+record Line { text: Text, qty: Dec, price: Money, vat: Dec }
+record Invoice @sync(coordinated) @labels("finance") {
+  number: Text? @unique?, due: Date, buyer: Ref<Contact>, lines: List<Line> @max(500),
+  status: enum(draft, issued, sent, paid) = draft,
+  net: Money = computed sum(lines.map(l, l.qty * l.price))
+}
+record BackupState @singleton { cursor: Text?, lastRun: DateTime? }
+```
+
+| Modifier | Meaning | IR |
+|---|---|---|
+| `@unique` | unique over the kind | `unique: "all"` |
+| `@unique?` | unique among non-null values | `unique: "nonNull"` |
+| `@max(n)` | the bound of a list field | `max: n` |
+| `= literal` | the default | `default` |
+| `= computed CEL` | a read-only computed field | `computed` |
+| `@labels("pii", …)` | [labels](/docs/sdk/apps/express/security/#labels) on a kind or field | `labels` |
+| `@sync(local \| mergeable \| coordinated)` | the kind's sync class (default `local`) | `sync` |
+| `@singleton` | one record, id `"singleton"`, read with `singleton(K)` | `singleton: true` |
+
+Every record gets an `id`, read-only. A kind used only inside another (`Line` above) is a value type: `List<Line>` embeds values without ids.
+
+**Sync classes.** `local` records stay on the device. `mergeable` kinds merge across devices, so they may have no unique field, no transition invariant and no invariant that dereferences a `Ref`. `coordinated` kinds allow everything; the host coordinates them, for example by installing a number range per device.
+
+Limits: 64 kinds, 128 fields per kind.
+
+## fn
+
+```text
+fn lineNet(l: Line): Money = round(l.qty * l.price, 2)
+fn net(i: Invoice): Money = sum(i.lines.map(l, lineNet(l)))
+```
+
+A pure function: typed params, a result type, one CEL body. Functions may call each other but never recursively (the call graph is a DAG). A `List` param takes `@max(n)`.
+
+## invariant
+
+```text
+invariant Invoice.numbered: status == draft || number != null
+invariant Invoice.leitweg: status == draft || !(buyer.isPublic) || buyer.leitwegId != null
+invariant Invoice.flow: transition(draft -> issued, issued -> sent, sent -> paid, issued -> paid)
+```
+
+An expression invariant sees the record's fields bare and must hold for every record an action inserts or updates, checked once at the end of the action. A **transition** invariant names the allowed edges of the kind's one enum field that holds all those states; it is checked at each write, so one action may walk several edges (`draft → issued → sent`). An `insert` must start at the field's default.
+
+## port
+
+```text
+port seq: seq(next)
+port inbox: mail(imap.fetch, imap.move, account: "Rechnungseingang") why "Fetches incoming e-invoices"
+port out?: files(write, scope: "picked-folder") why "Saves the DATEV export"
+```
+
+`port <binding>: <kind>(<ops>, <scope key>: <value>, …)` declares an instance of a port kind under a binding name: the ops it may call, then its scope. `?` makes it optional: without a grant, the actions that use it are disabled instead of refusing the install. `why` is the line the consent sheet shows. See [Ports and permissions](/docs/sdk/apps/express/ports/).
+
+## uses-app
+
+```text
+uses-app "rechnungen" @1 (Invoice, Contact, invoiceOrder)
+```
+
+Imports record kinds and actions of another installed package, pinned to its major version and the hash the compiler resolves. It becomes an `app` port named after the package and an envelope `uses` entry. Call an imported action with `call rechnungen.invoiceOrder(…)`. See [Packages](/docs/sdk/apps/express/packages/#uses-app-cross-app-calls).
+
+## action
+
+```text
+action issue(inv: Ref<Invoice>)
+  requires inv.status == draft
+  uses [seq, codec]
+  on record(Invoice, insert)
+  expose "Issue a draft invoice"
+{
+  …steps…
+}
+ensures inv.number != null
+```
+
+| Clause | Meaning |
+|---|---|
+| `requires CEL` | checked before the transaction; false = **refused**, no log entry |
+| `uses [ports]` | the ports the steps call (a subset of the declared ports) |
+| `on schedule("cron")` | a cron trigger |
+| `on event("name", debounce: "10m")` | a host event (`screen.open`, `archive.put`, …) |
+| `on record(Kind, insert \| update \| delete)` | a record change committed by another action |
+| `on <binding>` | a `webhook` port's inbound call |
+| `expose ["description"]` | offered to agents as a tool |
+| `ensures CEL` | checked after the steps; false = rolled back `ensures` |
+
+Every `on` clause adds one trigger. A screen's `Event("issue", {…})` runs the action with origin `gesture`; triggers run it with origin `trigger`, agents with `agent`, and `call` with `call`.
+
+### Steps
+
+| Step | Meaning |
+|---|---|
+| `let x = CEL` | bind an immutable name (block scope, no shadowing) |
+| `let x: T = CEL` | the same, with a declared type |
+| `let x = port.op(args)` | call a `read` or `reserve` op and bind its result |
+| `let x = query(K, where: CEL, orderBy: f desc, limit: n)` | records of a kind; `where` sees fields bare; `limit` is required (≤ 100 000) |
+| `let x = singleton(K)` | the kind's one record, created with its defaults on first use |
+| `let x = if c { steps; v } else { steps; w }` | a value from a branch |
+| `require CEL else CEL` | false = roll back with that message |
+| `set r.f = CEL` | write one field of a `Ref` |
+| `update r with { f: CEL, … }` | write several fields |
+| `[let r =] insert K { f: CEL, … }` | a new record; every field without a default that is not optional must be given |
+| `[let r =] upsert K by f { … }` | insert, or update the record whose `@unique` field `f` matches |
+| `delete r` | remove a record |
+| `port.op(args)` | call an op without binding (an `effect` op's result is never usable) |
+| `call action(args)` / `call app.action(args)` | run another action inside this transaction |
+| `for x in list [where CEL] { … }` | bounded iteration, at most 4 deep |
+| `if CEL { … } else { … }` | a branch; `else if` nests |
+| `declassify x = CEL drop("label", …)` | a copy without the named labels; screen events only |
+
+Arguments of a port or action call are positional or named (`seq.next("invoice", prefix: "RE-")`). Positional ones are named by the callee's param order, which the compiler takes from the host's port kinds. A port call inside an expression (`for m in inbox.imap.fetch(…)`) is hoisted into its own step first.
+
+<Aside>
+Action inputs are values you pass, not ambient reads. `now` (the invocation's time, a `DateTime`) is always in scope; there is no `now()` or `today()` function. A local date is `date(now, 60)`, with an explicit UTC offset in minutes.
+</Aside>
+
+Limits: 1000 steps per action, a CEL source of 4000 characters, a static cost of 10 000 000.
+
+## test
+
+```text
+test "issue numbers the invoice" {
+  given Contact { name: "Ada GmbH", email: "ada@example.org" }
+  given Invoice { buyer: "00000000000000000000000000000001", due: "2026-12-16", format: "zugferd_en16931",
+                  lines: [{text: "Beratung", qty: "2", price: "100.00", vat: "19", unit: "C62"}] }
+  run issue(inv: "00000000000000000000000000000002")
+  port codec.validate -> {errors: [], warnings: []}
+  expect inv.status == issued
+  expect gross(inv) == 238.00
+}
+
+test "an empty name rolls back" {
+  run addContact(name: " ", email: "")
+  expect rollback "require"
+}
+```
+
+| Line | Meaning |
+|---|---|
+| `given K { … }` | a starting record (JSON values; a row without `id` gets the test's next id: `…0001`, `…0002`, in order) |
+| `run action(args) [at "<DateTime>"] [as gesture \| trigger \| agent] [rand "<64 hex>"]` | the invocation |
+| `port p.op -> JSON` | the result of the next call of that op, in call order |
+| `expect CEL` | a check after commit; it sees the args, `now` and every kind as the list of its rows (`size(Incoming) == 1`, `Invoice[0].status`) |
+| `expect rollback "code"` / `expect refused "code"` | the run must roll back or be refused with that code |
+| `expect effect port.op {json}` | the outbox holds that effect (partial args) |
+
+Tests run on the engine, at install and in your own test harness. A failing test refuses the package.
+
+## Screens
+
+Everything that is not a declaration is a genUI Express screen statement: `root = Page(…)`, named parts, and `$/path = value` data. See the [genUI Express](/docs/sdk/genui/express/) page and the [component catalogue](/docs/sdk/genui/). In an App Express package:
+
+- `Event("name", {…})` runs action `name` with origin `gesture`, its context as the args.
+- Screen data is written by actions through the engine's `ui` port: `port ui: ui(setSurface)`, then `ui.setSurface(path: "/invoices", value: …)`. An action with `on event("screen.open")` and `on record(…)` triggers keeps the screen current.
+- `ui.toast` and `ui.navigate` apply only after a person's gesture.
+
+## Compile errors
+
+The compiler answers a stable code with a 1-based line and column: `syntax`, `typeSyntax`, `transitionField` (no or several enum fields hold the named states), `duplicate`, `portArgs` (a positional call to a kind it does not know), `unresolvedApp`, `literal`, `screens`. Type and totality errors come from the engine's checker with a JSON pointer into the IR (`/actions/issue/steps/3/expr`).

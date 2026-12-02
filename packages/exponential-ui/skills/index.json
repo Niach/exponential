@@ -5,7 +5,7 @@
     {
       "name": "exponential-apps",
       "description": "Build or change an Exponential app (Apps): the package format (formatVersion 6), record kinds and their policies, named queries, CEL expressions and functions, optional values, actions with require, package tests, exposes, draft vs published, with three complete sample apps as worked examples. Use when writing or editing an app package (exponential_apps_write upsert) or its records.",
-      "bytes": 6624,
+      "bytes": 6967,
       "files": [
         "examples/crm.app.json",
         "examples/leave-planner.app.json",
@@ -19,6 +19,22 @@
         "references/records.md",
         "references/tests.md",
         "references/tools-and-exposes.md"
+      ]
+    },
+    {
+      "name": "exponential-express",
+      "description": "Build, test, sign and install an App Express app (format 7): one .express source with records, fn, invariants, ports, actions with steps, tests and genUI screens; the CEL subset with exact decimals; ports as the only permissions (op classes read, reserve, effect; grants; the outbox); the signed, content-addressed package envelope and uses-app; determinism, labels and the transition log; with erechner's invoicing app as the worked example. Use when writing or changing an app (format 7: a .express file or the envelope sent through exponential_apps_write upsert), or registering native ports for one.",
+      "bytes": 8529,
+      "files": [
+        "examples/rechnungen.md",
+        "examples/shopify-rechnungen.md",
+        "references/actions.md",
+        "references/gates.md",
+        "references/language.md",
+        "references/package.md",
+        "references/ports.md",
+        "references/security.md",
+        "references/values-and-cel.md"
       ]
     },
     {

@@ -601,6 +601,9 @@ struct AgentStatusSent {
     /// EXP-1196: the readiness block's `device_doctor::items_key` as last
     /// accepted (`checkedAt` excluded, so an unchanged block never rides).
     doctor_key: Option<String>,
+    /// #EXP-2248: the Models report's `etalk::device_models::key` as last
+    /// accepted (a download moves it at most in whole percent steps).
+    models_key: Option<String>,
 }
 
 /// What one beat has to write, with the accounts identity key that decides
@@ -652,6 +655,8 @@ fn snapshot_for(account_id: &str, cx: &mut App) -> Result<BeatSnapshot, Snapshot
             at: coding::agent_accounts::iso_from_system_time(engine.last_activity_at()),
         })
         .collect();
+    // #EXP-2248: what the Models report reads of the speech worker.
+    publish_models_live(cx);
     let hub = CodingHub::global(cx);
     let (settings, doctor) = {
         let hub = hub.read(cx);
@@ -827,7 +832,7 @@ fn beat(
     // the last accepted beat (and never before the first doctor probe).
     let device_doctor = snapshot.doctor.as_ref().map(|report| {
         let mut doctor = coding::device_doctor::current(&snapshot.settings, &snapshot.data_dir, report);
-        crate::device_readiness::add_voice_rows(&mut doctor, snapshot.voice);
+        crate::device_readiness::add_voice_rows(&mut doctor, snapshot.voice.clone());
         // #FEED-192: says so when the key holder is not running.
         coding::device_doctor::add_key_holder(
             &mut doctor,
@@ -843,8 +848,20 @@ fn beat(
         }
         serde_json::to_value(doctor).ok().map(|value| (value, key))
     });
-    let carried_optional =
-        writes.accounts.is_some() || writes.usage.is_some() || doctor_write.is_some();
+    // #EXP-2248: the Models report rides only when it changed.
+    let models_write = include_optional
+        .then(|| etalk_engine::device_models::report(&snapshot.data_dir))
+        .and_then(|report| {
+            let key = etalk::device_models::key(&report);
+            if lock_recover(sent_status).models_key.as_deref() == Some(key.as_str()) {
+                return None;
+            }
+            serde_json::to_value(&report).ok().map(|value| (value, key))
+        });
+    let carried_optional = writes.accounts.is_some()
+        || writes.usage.is_some()
+        || doctor_write.is_some()
+        || models_write.is_some();
 
     lap("status", &mut phases);
     let sent = api::devices::heartbeat(
@@ -858,6 +875,7 @@ fn beat(
             agent_accounts: writes.accounts.as_ref(),
             agent_usage: writes.usage.as_ref(),
             doctor: doctor_write.as_ref().map(|(value, _)| value),
+            models: models_write.as_ref().map(|(value, _)| value),
             // NEW-5: a busy row on this device missing from it is a dead
             // process to the server.
             live_session_ids: snapshot.heartbeat_live_ids.as_deref(),
@@ -880,6 +898,9 @@ fn beat(
             record_status_sent(&writes, sent_status);
             if let Some((_, key)) = &doctor_write {
                 lock_recover(sent_status).doctor_key = Some(key.clone());
+            }
+            if let Some((_, key)) = &models_write {
+                lock_recover(sent_status).models_key = Some(key.clone());
             }
             // #EXP-2154: a team's agents hear of a low disk (opt-in).
             coding::disk_alert::beat(
@@ -1206,12 +1227,33 @@ fn run_device_command(
         }
         return CommandDisposition::Deferred(command.clone());
     }
+    // #EXP-2248: a model command (device-models.json `commands`): run on
+    // this device against its report now, completed with its sentence.
+    if let Some(action) = etalk::device_models::action_of(&command.kind) {
+        let (ok, message) = run_model_command(&snapshot.data_dir, action, &command.payload);
+        complete(snapshot, &command.id, ok, &message);
+        return CommandDisposition::Completed;
+    }
     // #EXP-2174: one CI job; its own thread declines, or claims, runs and
     // finishes it (Linux only: elsewhere this app never advertised the cap).
     if command.kind == ci_runner::CI_JOB_COMMAND {
         match crate::ci_runner_host::runner() {
             Some(runner) => {
                 ci_runner::handle(&runner, &snapshot.trpc, &snapshot.device_id, &command.id, &command.payload);
+                return CommandDisposition::Spawned;
+            }
+            None => {
+                complete(snapshot, &command.id, false, crate::ci_runner_host::UNAVAILABLE);
+                return CommandDisposition::Completed;
+            }
+        }
+    }
+    // #EXP-2304: one eCode git job, like the daemon's: its own thread runs
+    // it in a child inside the CI sandbox and completes it with the answer.
+    if command.kind == ci_runner::ECODE_JOB_COMMAND {
+        match crate::ci_runner_host::runner() {
+            Some(runner) => {
+                ci_runner::ecode_jobs::handle(&runner, &snapshot.trpc, &command.id, &command.payload);
                 return CommandDisposition::Spawned;
             }
             None => {
@@ -1670,6 +1712,44 @@ fn change_agent_profile_here(
     Ok(())
 }
 
+/// #EXP-2248: one `model_*` command (`action` = its action) on this
+/// device: `(ok, sentence)` for the completion.
+pub(crate) fn run_model_command(data_dir: &std::path::Path, action: &str, payload: &serde_json::Value) -> (bool, String) {
+    let Some(model_id) = payload["modelId"].as_str().filter(|id| !id.is_empty()) else {
+        return (false, "Malformed command payload.".into());
+    };
+    let report = etalk_engine::device_models::report(data_dir);
+    match etalk::device_models::run(action, model_id, &report) {
+        Ok(done) => (true, done),
+        Err(refused) => (false, refused),
+    }
+}
+
+/// #EXP-2248: what the Models report reads of this app's speech worker
+/// (in use, no GPU, the last failure) and its Retry, published for the
+/// beat, the register and the This device › Models page. Main thread.
+pub(crate) fn publish_models_live(cx: &App) {
+    let settings = etalk_gpui::speak_replies::settings(cx);
+    let device_id = cx
+        .try_global::<crate::session::AuthContext>()
+        .map(|auth| steer::persistent_device_id(&auth.data_dir));
+    let voice = device_id
+        .as_deref()
+        .is_some_and(|id| etalk_gpui::speak_replies::voice_here(&settings, id).active());
+    let rows = crate::device_readiness::voice_rows(cx);
+    etalk::device_models::set_live(etalk::device_models::Live {
+        voice,
+        wake: rows.wake.is_some(),
+        no_gpu: etalk_gpui::speak_replies::speech_state(cx) == Some(etalk_gpui::SpeechState::NoGpu),
+        failure: etalk_gpui::speak_replies::download_failure(cx),
+    });
+    let client = etalk_gpui::speak_replies::client(cx);
+    etalk::device_models::set_retry(move || match &client {
+        Some(client) if client.retry() => Ok(()),
+        _ => Err("Voice is off on this device, so it downloads nothing.".into()),
+    });
+}
+
 fn complete(snapshot: &BeatSnapshot, command_id: &str, ok: bool, message: &str) {
     complete_with(&snapshot.trpc, command_id, ok, message);
 }
@@ -1870,7 +1950,6 @@ mod tests {
             codex_originator: None,
             model: String::new(),
             effort: String::new(),
-            ultracode: false,
             transport: None,
             acp_session_id: None,
             agent_native_session_id: None,
