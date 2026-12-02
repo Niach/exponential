@@ -146,8 +146,12 @@ class DecisionModel(val row: SessionTree.SessionChatRow) {
     val title: String = if (plan != null) {
         DecisionCard.planTitle(pages, plan.plan).ifEmpty { AskDock.Copy.PLAN_READY }
     } else {
-        pages.firstOrNull()?.question?.prompt.orEmpty().let { prompt -> AskDock.askDockTitle(prompt).ifEmpty { prompt.trim() } }
+        // #EXP-2326: a question's title = its WHOLE prompt (the headline).
+        pages.firstOrNull()?.question?.prompt.orEmpty().trim()
     }
+
+    /** THE headline (decision-card.json, #EXP-2326): open or folded. */
+    fun headline(folded: Boolean): DecisionCard.Headline = DecisionCard.decisionHeadline(kind, title, folded)
     val answered: Boolean = plan?.decision != null || question?.answered == true
     val surface: CardSurface? = plan?.surface ?: question?.surface
 
@@ -270,7 +274,9 @@ fun DecisionCardView(
 }
 
 /** The header: row 1 = the dot, the muted caption, the counter and glyphs;
- *  row 2 = the title, one line. */
+ *  row 2 = THE open headline (#EXP-2326): the whole title wrapped (a
+ *  question's prompt as markdown) in its own scroll region capped at
+ *  `maxTitleHeight`, so the body below keeps its room. */
 @Composable
 private fun DecisionHeader(
     model: DecisionModel,
@@ -302,13 +308,44 @@ private fun DecisionHeader(
             if (onOpenFull != null) GhostGlyph(ExpIcons.uiFullscreen, DecisionCard.Copy.OPEN_FULL, DecisionCard.TestIds.OPEN_FULL, onOpenFull)
             if (onFold != null) GhostGlyph(ExpIcons.uiChevronDown, DecisionCard.Copy.FOLD, DecisionCard.TestIds.FOLD, onFold)
         }
-        Text(
-            model.title,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        DecisionHeadline(model.headline(folded = false))
+    }
+}
+
+/** The open headline's test tag (Android-only; not a contract id). */
+internal const val DECISION_HEADLINE_TAG = "decision-card-headline"
+
+/** THE open headline: wrapped, semibold body size, foreground; scrolls inside
+ *  past its `maxHeight`. */
+@Composable
+private fun DecisionHeadline(headline: DecisionCard.Headline) {
+    val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .then(headline.maxHeight?.let { Modifier.heightIn(max = it.dp) } ?: Modifier)
+            .verticalScroll(rememberScrollState())
+            .testTag(DECISION_HEADLINE_TAG),
+    ) {
+        if (headline.markdown) {
+            CompositionLocalProvider(
+                LocalMarkdownBodyStyle provides TranscriptBodyStyle.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                LocalInlineCodeStyle provides MdStyle.Chat,
+            ) {
+                MarkdownView(PlanCard.withoutPendingUploads(headline.text))
+            }
+        } else {
+            Text(
+                headline.text,
+                style = style,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = headline.lines ?: Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -419,7 +456,7 @@ private fun DecisionQuestion(
     val picked = recorded?.toSet() ?: draft.picks[question.id].orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(DecisionCard.Layout.OPTION_GAP.dp)) {
         if (showPrompt && question.prompt.trim().contains('\n')) {
-            // A question card's markdown prompt (its first line is the title).
+            // A later page's markdown prompt (the card's own = the headline).
             CompositionLocalProvider(
                 LocalMarkdownBodyStyle provides TranscriptBodyStyle.copy(color = Muted),
                 LocalInlineCodeStyle provides MdStyle.Chat,
@@ -876,7 +913,7 @@ fun foldedRow(ask: DecisionAsk): Dock.Row {
         label = DecisionCard.caption(model.kind, ask.sessionName),
         caption = null,
         meta = DecisionCard.countsLine(model.pages).ifEmpty { null },
-        title = model.title,
+        title = model.headline(folded = true).text,
         expandable = true,
         action = null,
     )

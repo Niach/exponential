@@ -25,6 +25,14 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-decision-card-full-question`,
+    date: `2026-12-03`,
+    title: `Read a long question in full`,
+    summary: `A question pinned over the composer now shows all of it, wrapped and formatted, with its answers right below.`,
+    body: `- **The whole question**: the open card wraps a long question over as many lines as it needs, with its formatting; a very long one scrolls inside the card while the answers stay in view.
+- **Folded stays one line**: the folded card still shows the question's first line; a tap anywhere on it opens it.`,
+  },
+  {
     id: `2026-12-03-apps-format-7`,
     date: `2026-12-03`,
     title: `Apps run on App Express (format 7)`,
