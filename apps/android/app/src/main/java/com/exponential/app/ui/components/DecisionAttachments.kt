@@ -3,13 +3,20 @@ package com.exponential.app.ui.components
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,7 +42,7 @@ import com.exponential.app.ui.agent.ComposerAttachPicker
 import com.exponential.app.ui.agent.ComposerPick
 import com.exponential.app.ui.agent.rememberComposerAttachPicker
 import com.exponential.app.ui.icons.ExpIcons
-import com.exponential.app.ui.markdown.MarkdownView
+import com.exponential.app.ui.markdown.LocalMarkdownImageClick
 import com.exponential.app.ui.session.SteerFileRows
 import com.exponential.app.ui.theme.DesignTokens
 import dagger.hilt.EntryPoint
@@ -163,20 +170,42 @@ internal fun DecisionAttachmentStrip(draft: DecisionDraft, enabled: Boolean) {
     )
 }
 
-/** A closed card's `answerAttachments`, read-only: the images as a
- *  message's inline thumbnails (a press opens the lightbox), the files as
- *  its file rows. */
+/** A closed card's `answerAttachments`, read-only: THE strip's tiles
+ *  (web `AnsweredAttachments`), no X: the images as thumbnails (a press
+ *  opens the lightbox, a long press the image menu), then the files as a
+ *  message's file tiles (a press opens the file). */
 @Composable
 internal fun AnswerAttachmentsView(attachments: List<PlanCard.AnswerAttachment>, modifier: Modifier = Modifier) {
     if (attachments.isEmpty()) return
     val images = attachments.filter { it.image }
     val files = attachments.filter { !it.image }
-    Column(modifier.testTag(DecisionCard.TestIds.ATTACHMENTS)) {
-        if (images.isNotEmpty()) {
-            MarkdownView(images.joinToString("\n") { "![image](/api/attachments/${it.id})" }, softBreaksAsNewlines = true)
-        }
-        if (files.isNotEmpty()) SteerFileRows(files.map { SteerFile(it.id, it.name) })
-    }
+    val context = LocalContext.current
+    val onImage = LocalMarkdownImageClick.current
+    SteerFileRows(
+        files = files.map { SteerFile(it.id, it.name) },
+        modifier = modifier.testTag(DecisionCard.TestIds.ATTACHMENTS),
+        leading = {
+            images.forEach { image ->
+                val src = "/api/attachments/${image.id}"
+                var loaded by remember(image.id) { mutableStateOf(false) }
+                val bytes = remember(image.id) { attachmentImageBytes(context, image.id) }
+                ImageActionsBox(
+                    bytes = if (loaded) bytes else null,
+                    modifier = Modifier.size(AttachmentTileSize).clip(AttachmentTileShape),
+                    name = image.name,
+                    onClick = onImage?.let { press -> { press(src) } },
+                ) {
+                    AsyncImage(
+                        model = src,
+                        contentDescription = image.name,
+                        contentScale = ContentScale.Crop,
+                        onState = { loaded = it is AsyncImagePainter.State.Success },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        },
+    )
 }
 
 @EntryPoint

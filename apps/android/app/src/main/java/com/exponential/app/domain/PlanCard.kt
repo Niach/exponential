@@ -169,6 +169,74 @@ object PlanCard {
         return (images + files).joinToString("\n")
     }
 
+    /** #EXP-2324: plan-card.json `answerText`, the steered message an answer becomes. */
+    object AnswerText {
+        const val APPROVED = "Plan approved. Go ahead."
+        const val APPROVED_FRESH = "Plan approved. Implement the following plan:\n\n{plan}"
+        const val REJECTED = "Plan not approved. Keep planning."
+        const val ANSWERS = "Answers:"
+        const val ANSWER_LINE = "- {prompt}: {answer}"
+        const val FEEDBACK = "Feedback: {feedback}"
+        const val SURFACE_DATA = "Form data: {json}"
+        const val QUESTION = "Answer to \"{question}\": {answer}"
+        const val JOINER = ", "
+        const val DISMISSED_QUESTION = "Dismissed: \"{question}\" no longer needs an answer. Don't wait for it; carry on."
+        const val DISMISSED_PLAN = "Plan dismissed: it no longer needs a decision. Don't wait for it; carry on."
+    }
+
+    /** Compact JSON with sorted keys (TS `stableJson`). */
+    private fun stableJson(value: JsonElement): String = when (value) {
+        is JsonObject -> value.keys.sorted().joinToString(",", "{", "}") {
+            JsonPrimitive(it).toString() + ":" + stableJson(value.getValue(it))
+        }
+        is JsonArray -> value.joinToString(",", "[", "]") { stableJson(it) }
+        else -> value.toString()
+    }
+
+    /** #EXP-2324: the answer as the steered message (TS `answerText`, desktop
+     *  `domain::plan_card::answer_text`, iOS `PlanCard.answerText`) over the
+     *  answered card's JSON; replayed against `answerTextCases`. */
+    fun answerText(card: JsonObject): String {
+        fun str(key: String): String = (card[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        fun isTrue(key: String): Boolean = (card[key] as? JsonPrimitive)?.let { !it.isString && it.content == "true" } == true
+        fun strings(raw: JsonElement?): List<String> =
+            (raw as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        val t = AnswerText
+        val isPlan = str("kind") == "plan"
+        if (isTrue("dismissed") || (isPlan && str("decision") == "dismissed")) {
+            return if (isPlan) t.DISMISSED_PLAN else t.DISMISSED_QUESTION.replace("{question}", str("question"))
+        }
+        val parts = mutableListOf<String>()
+        if (isPlan) {
+            parts += if (str("decision") == "approved") {
+                if (isTrue("fresh")) t.APPROVED_FRESH.replace("{plan}", str("plan")) else t.APPROVED
+            } else {
+                t.REJECTED
+            }
+            val answers = card["answers"] as? JsonObject
+            val lines = (card["questions"] as? JsonArray).orEmpty().mapNotNull { raw ->
+                val question = raw as? JsonObject ?: return@mapNotNull null
+                val id = (question["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
+                val picked = strings(answers?.get(id)).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val prompt = (question["prompt"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+                t.ANSWER_LINE.replace("{prompt}", prompt).replace("{answer}", picked.joinToString(t.JOINER))
+            }
+            if (lines.isNotEmpty()) parts += (listOf(t.ANSWERS) + lines).joinToString("\n")
+        } else {
+            val labels = strings(card["answers"])
+            val picked = if (labels.isEmpty()) str("answer") else labels.joinToString(t.JOINER)
+            parts += t.QUESTION.replace("{question}", str("question")).replace("{answer}", picked)
+        }
+        (card["surfaceData"] as? JsonObject)?.let { parts += t.SURFACE_DATA.replace("{json}", stableJson(it)) }
+        if (isPlan) {
+            val feedback = str("feedback").trim()
+            if (feedback.isNotEmpty()) parts += t.FEEDBACK.replace("{feedback}", feedback)
+        }
+        val block = answerAttachmentBlock(answerAttachments(card))
+        if (block.isNotEmpty()) parts += block
+        return parts.joinToString("\n\n")
+    }
+
     /** Why an answer cannot be sent (fixture `copy.answerIssues`). */
     enum class AnswerIssue(val wire: String, val text: String) {
         Decision("decision", Copy.ISSUE_DECISION),

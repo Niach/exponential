@@ -251,9 +251,28 @@ class PlanCardTest {
         assertEquals("[a\\\\b\\].txt](/api/attachments/f)", fileOnly)
     }
 
+    /** #EXP-2324: the WHOLE steered text of every `answerTextCases` card. */
+    @Test
+    fun `answerText replays answerTextCases`() {
+        for (case in cases("answerTextCases")) {
+            assertEquals(case.str("name"), case.str("expected"), PlanCard.answerText(case.getValue("card").jsonObject))
+        }
+    }
+
     @Test
     fun `the answer attachment copy and caps equal the fixture`() {
         val t = fixture.getValue("answerText").jsonObject
+        val a = PlanCard.AnswerText
+        assertEquals(
+            mapOf(
+                "approved" to a.APPROVED, "approvedFresh" to a.APPROVED_FRESH, "rejected" to a.REJECTED,
+                "answers" to a.ANSWERS, "answerLine" to a.ANSWER_LINE, "feedback" to a.FEEDBACK,
+                "surfaceData" to a.SURFACE_DATA, "question" to a.QUESTION, "joiner" to a.JOINER,
+                "dismissedQuestion" to a.DISMISSED_QUESTION, "dismissedPlan" to a.DISMISSED_PLAN,
+                "attachmentImage" to PlanCard.ATTACHMENT_IMAGE_LINE, "attachmentFile" to PlanCard.ATTACHMENT_FILE_LINE,
+            ),
+            t.mapValues { it.value.jsonPrimitive.content },
+        )
         assertEquals(t.str("attachmentImage"), PlanCard.ATTACHMENT_IMAGE_LINE)
         assertEquals(t.str("attachmentFile"), PlanCard.ATTACHMENT_FILE_LINE)
         assertEquals(fixture.getValue("copy").jsonObject.str("answerAttachmentsLimit"), PlanCard.Copy.ANSWER_ATTACHMENTS_LIMIT)
