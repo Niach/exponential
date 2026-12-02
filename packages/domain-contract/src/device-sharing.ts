@@ -6,13 +6,13 @@ import fixture from "../fixtures/device-sharing.json" with { type: "json" }
 export const DEVICE_SHARING_COPY = fixture.copy
 export const DEVICE_SHARING_TEST_IDS = fixture.testIds
 
-export type SharingSection = `hidden` | `desktop` | `noTeams` | `teams`
+export type SharingSection = `hidden` | `noTeams` | `teams`
 export type ShareConfirm = `share` | `unshare` | `none`
 
-/** Which state the Sharing section of a device's settings renders. */
-export function sharingSection(input: { mine: boolean; kind: string | null | undefined; teams: number }): SharingSection {
+/** Which state the Sharing section of a device's settings renders (any
+ *  kind: #EXP-2309 made the desktop app shareable). */
+export function sharingSection(input: { mine: boolean; kind?: string | null; teams: number }): SharingSection {
   if (!input.mine) return `hidden`
-  if (input.kind !== `server`) return `desktop`
   return input.teams > 0 ? `teams` : `noTeams`
 }
 

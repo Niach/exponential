@@ -865,9 +865,7 @@ export function DeviceSettingsBody({
             {sharing !== `hidden` && (
               <div className="contents" data-testid={DEVICE_SHARING_TEST_IDS.section}>
                 <GlassSectionHeader label={DEVICE_SHARING_COPY.section} />
-                {sharing === `desktop` ? (
-                  <p className="px-1 text-xs text-muted-foreground">{DEVICE_SHARING_COPY.desktop}</p>
-                ) : sharing === `teams` ? (
+                {sharing === `teams` ? (
                   /* EXP-939: a long roster scrolls INSIDE the group instead of
                      pushing the agent card off the column. */
                   <GlassGroup scroll className="max-h-56 *:shrink-0">
@@ -896,12 +894,10 @@ export function DeviceSettingsBody({
                 ) : (
                   <p className="px-1 text-xs text-muted-foreground">{DEVICE_SHARING_COPY.noTeams}</p>
                 )}
-                {sharing !== `desktop` && (
-                  <p className="px-1 text-xs text-muted-foreground">{DEVICE_SHARING_COPY.caption}</p>
-                )}
+                <p className="px-1 text-xs text-muted-foreground">{DEVICE_SHARING_COPY.caption}</p>
               </div>
             )}
-            {kind === `server` && (
+            {sharing !== `hidden` && (
               <>
                 {/* #EXP-2231: the Sandbox group, right under Sharing. */}
                 {deviceId && row && (
