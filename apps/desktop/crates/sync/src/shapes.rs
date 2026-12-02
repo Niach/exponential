@@ -937,6 +937,11 @@ pub const SHAPES: [ShapeSpec; 40] = [
             "granted_tools",
             // #EXP-1730: the app's agent (NULL = standalone).
             "agent_id",
+            // #VAPP-324: the format 7 envelopes (published, head while
+            // ahead) and the published one's content address.
+            "express",
+            "express_draft",
+            "express_hash",
             "deleted_at",
             "created_at",
             "updated_at",
@@ -1400,7 +1405,7 @@ mod tests {
     fn the_apps_shapes_match_the_proxies() {
         assert_eq!(
             shape_by_name("apps").unwrap().columns,
-            &["id", "team_id", "slug", "name", "icon", "color", "description", "package", "head_version", "published_version", "draft_package", "created_by", "granted_tools", "agent_id", "deleted_at", "created_at", "updated_at"]
+            &["id", "team_id", "slug", "name", "icon", "color", "description", "package", "head_version", "published_version", "draft_package", "created_by", "granted_tools", "agent_id", "express", "express_draft", "express_hash", "deleted_at", "created_at", "updated_at"]
         );
         let versions = shape_by_name("app_versions").unwrap();
         assert_eq!(

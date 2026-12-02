@@ -24,6 +24,9 @@
 
 extern crate alloc;
 
+/// #VAPP-324: the host boundary of a synced format 7 app (express-host.json).
+pub mod host;
+
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
