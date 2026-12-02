@@ -12,10 +12,14 @@
 //!   [`port_decide`] (declared, granted, inside the effective scope) before
 //!   the port sees it; `reserve` ops run with the transaction's id.
 //! - **Commit**: the prepared reservations commit, the blobs are stored
-//!   (their `File` hashes in the outbox args become the store's handles),
+//!   content-addressed, so a `File`'s hash IS the store's id),
 //!   the outbox entries are released to the [`EffectOutbox`] under the
 //!   core's keys, and the record changes hit the `record` triggers.
 //!   **Rollback**: every prepared reservation aborts; nothing is released.
+//! - **`ui` effects** (the engine's `ui` kind: `toast`, `navigate`,
+//!   `setSurface`) never enter the outbox: right after commit they go to the
+//!   host's [`UiHost`] (`setSurface` for every origin; `toast` and
+//!   `navigate` only for a person's gesture).
 //! - **Effects** ([`ExpressApp::resolve`]): when the outbox runs an entry,
 //!   the call is decided again (a revoked grant answers `denied`).
 //! - **Cross-app calls**: the apps behind `app` ports run inside the
@@ -69,6 +73,8 @@ pub enum RunResult {
         outbox: Vec<String>,
         /// What the commit's record changes fired.
         fires: Vec<Fire>,
+        /// The `ui` effects applied (see [`Side::ui`]).
+        ui: Vec<UiEffect>,
         /// Each imported app's side, by binding (commit its state with this one).
         imported: BTreeMap<String, Side>,
     },
@@ -84,6 +90,28 @@ pub struct Side {
     pub post_root: String,
     pub outbox: Vec<String>,
     pub fires: Vec<Fire>,
+    /// The `ui` effects applied (or, without a [`UiHost`], to apply), in step order.
+    pub ui: Vec<UiEffect>,
+}
+
+/// One effect of the engine's `ui` port (`toast`, `navigate`, `setSurface`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UiEffect {
+    pub op: String,
+    pub args: Value,
+}
+
+/// The host's surface: `ui` effects are applied right after commit, never
+/// queued nor retried (they act on this device's screen, not the world).
+pub trait UiHost {
+    fn apply(&self, app: &str, effect: &UiEffect);
+}
+
+/// Does a `ui` op apply for this origin? `setSurface` always (a triggered
+/// `refresh` fills the screen's data); `toast` and `navigate` only when a
+/// person acted (`gesture`), never from a trigger or an agent.
+pub fn ui_applies(op: &str, origin: Origin) -> bool {
+    op == "setSurface" || origin == Origin::Gesture
 }
 
 fn issue(code: &str, path: &str) -> LoadIssue {
@@ -189,14 +217,12 @@ impl ExpressApp {
                 RunResult::RolledBack { code: failure.code, message: failure.message, path: failure.path }
             }
             Outcome::Committed(c) => {
-                // The blobs the transaction made, stored for every package in it; hashes → handles.
-                let mut handles: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+                // The blobs the transaction made, stored content-addressed for every package in it
+                // (a File's hash is the store's id; a store that cannot leaves effects to fail on them).
                 if let Some(blobs) = cx.blobs {
                     for app in &apps {
-                        for (hash, bytes) in &c.blobs {
-                            if let Ok(id) = blobs.put(&app.id, "", "application/octet-stream", bytes) {
-                                handles.entry(app.id.clone()).or_default().insert(hex(hash), id);
-                            }
+                        for bytes in c.blobs.values() {
+                            let _ = blobs.put_content(&app.id, "", "application/octet-stream", bytes);
                         }
                     }
                 }
@@ -213,10 +239,16 @@ impl ExpressApp {
                     for port in app.reserve_ports(cx.registry, reserved) {
                         port.commit(&app.id, &txn);
                     }
-                    let none = BTreeMap::new();
-                    let hs = handles.get(&app.id).unwrap_or(&none);
+                    // `ui` effects go to the surface now; every other effect to the outbox.
+                    let is_ui = |port: &str| app.kind_of(port).is_some_and(|d| d.kind == "ui");
+                    let ui: Vec<UiEffect> = outbox.iter().filter(|e| is_ui(&e.port) && ui_applies(&e.op, inv.origin)).map(|e| UiEffect { op: e.op.clone(), args: e.args.clone() }).collect();
+                    if let Some(host) = cx.ui {
+                        for effect in &ui {
+                            host.apply(&app.id, effect);
+                        }
+                    }
                     let effects: Vec<PendingEffect> =
-                        outbox.iter().map(|e| PendingEffect { key: e.key.clone(), port: e.port.clone(), op: e.op.clone(), args: with_handles(&e.args, hs) }).collect();
+                        outbox.iter().filter(|e| !is_ui(&e.port)).map(|e| PendingEffect { key: e.key.clone(), port: e.port.clone(), op: e.op.clone(), args: e.args.clone() }).collect();
                     let commit = hex(&post_root);
                     let keys = cx.outbox.map(|o| o.release(&app.id, &commit, &effects, inv.now)).unwrap_or_default();
                     let fires = match cx.triggers {
@@ -226,7 +258,7 @@ impl ExpressApp {
                         }
                         None => Vec::new(),
                     };
-                    let side = Side { state: post, pre_root: hex(&pre_root), post_root: commit, outbox: keys, fires };
+                    let side = Side { state: post, pre_root: hex(&pre_root), post_root: commit, outbox: keys, fires, ui };
                     match binding {
                         None => main = Some(side),
                         Some(b) => {
@@ -235,7 +267,7 @@ impl ExpressApp {
                     }
                 }
                 let main = main.expect("the caller's side");
-                RunResult::Committed { state: main.state, pre_root: main.pre_root, post_root: main.post_root, outbox: main.outbox, fires: main.fires, imported }
+                RunResult::Committed { state: main.state, pre_root: main.pre_root, post_root: main.post_root, outbox: main.outbox, fires: main.fires, ui: main.ui, imported }
             }
         }
     }
@@ -267,6 +299,8 @@ pub struct RunContext<'a> {
     pub blobs: Option<&'a dyn BlobStore>,
     pub outbox: Option<&'a EffectOutbox>,
     pub triggers: Option<&'a std::sync::Mutex<TriggerRunner>>,
+    /// Where `ui` effects go (none = they are only returned).
+    pub ui: Option<&'a dyn UiHost>,
 }
 
 /// The core's port host for one run.
@@ -293,21 +327,6 @@ impl PortHost for Host<'_> {
         let reserve = native.spec().op(op).is_some_and(|o| o.class == crate::ports::port::OpClass::Reserve);
         let cx = PortContext { app: &app.id, binding: port, scope: &scope, txn: reserve.then_some(self.txn), idempotency_key: None, blobs: self.blobs };
         native.call(&cx, op, args).map_err(|e| format!("{}: {}", serde_json::to_value(e.code).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(), e.message))
-    }
-}
-
-/// Replace each `File` (`{hash, …}`) whose hash the commit stored with the store's handle.
-fn with_handles(v: &Value, handles: &BTreeMap<String, String>) -> Value {
-    match v {
-        Value::Object(m) => {
-            let mut out: Map<String, Value> = m.iter().map(|(k, v)| (k.clone(), with_handles(v, handles))).collect();
-            if let Some(id) = m.get("hash").and_then(Value::as_str).and_then(|h| handles.get(h)) {
-                out.insert("hash".into(), Value::String(id.clone()));
-            }
-            Value::Object(out)
-        }
-        Value::Array(a) => Value::Array(a.iter().map(|v| with_handles(v, handles)).collect()),
-        other => other.clone(),
     }
 }
 
