@@ -949,6 +949,7 @@ struct ChatScreen: View {
         guard answeringId == nil else { return }
         answeringId = card.messageId
         let api = deps.sessionsApi
+        let attachmentsApi = deps.attachmentsApi
         let accountId = accountId
         // plan-page.json (#FEED-191): a decision taken ON the plan page returns
         // to the Chat, where the agent works on; one from there stays.
@@ -956,14 +957,8 @@ struct ChatScreen: View {
         if case .plan = opened, card.decision != nil { returnsToConversation = true }
         Task {
             do {
-                if card.dismissed {
-                    try await api.dismissCard(accountId: accountId, messageId: card.messageId)
-                } else {
-                    try await api.answer(
-                        accountId: accountId, messageId: card.messageId, answer: card.answer, decision: card.decision,
-                        fresh: card.fresh, feedback: card.feedback, answers: card.answers, surfaceData: card.surfaceData
-                    )
-                }
+                // #EXP-2324: a decision uploads its card's strip first.
+                try await card.send(accountId: accountId, sessionsApi: api, attachmentsApi: attachmentsApi)
                 if returnsToConversation, case .plan = opened { opened = nil }
             } catch {
                 toaster.error(

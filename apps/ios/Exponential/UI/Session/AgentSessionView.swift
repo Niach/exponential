@@ -2452,17 +2452,12 @@ struct AgentSessionView: View {
         guard toolAnsweringId == nil else { return }
         toolAnsweringId = card.messageId
         let api = deps.sessionsApi
+        let attachmentsApi = deps.attachmentsApi
         let accountId = accountId
         Task {
             do {
-                if card.dismissed {
-                    try await api.dismissCard(accountId: accountId, messageId: card.messageId)
-                } else {
-                    try await api.answer(
-                        accountId: accountId, messageId: card.messageId, answer: card.answer, decision: card.decision,
-                        fresh: card.fresh, feedback: card.feedback, answers: card.answers, surfaceData: card.surfaceData
-                    )
-                }
+                // #EXP-2324: a decision uploads its card's strip first.
+                try await card.send(accountId: accountId, sessionsApi: api, attachmentsApi: attachmentsApi)
             } catch {
                 toaster.error(
                     card.dismissed
