@@ -247,6 +247,7 @@ final class ExpAppHost {
         grants: Bool = true,
         readOnly: Bool = false,
         migrateFrom: String? = nil,
+        express: AppExpressHost.App? = nil,
         navigate: ((NavigateTarget) -> Bool)? = nil
     ) {
         self.consent = consent
@@ -371,6 +372,19 @@ final class ExpAppHost {
                 return AppRecordOutboxAnswer.value(json)
             }
         }
+        // #VAPP-324: a format 7 app's presses (`actions_<name>` and a plain
+        // `Event(name)` of its actions) run the engine (`ExpAppHost.express`);
+        // the surface's host is known only once it exists.
+        let box = ExpressHostBox()
+        let runExpress: (@MainActor (FunctionCallInfo, String) async -> FunctionOutcome?)? = express.map { app in
+            { call, action in
+                guard app.actions.contains(action) else { return nil }
+                return await ExpAppHost.express(
+                    app: app, action: action, call: call, appId: appId, accountId: accountId, pool: pool,
+                    batch: recordsBatch, host: box.host
+                )
+            }
+        }
         host = ExponentialHost(HostOptions(
             functions: actions.merging([
                 "harness_toast": { args, _ in
@@ -480,6 +494,18 @@ final class ExpAppHost {
             // VAPP-200: at app access `read` every surface is read-only.
             settings: readOnly ? SurfaceSettings(mode: .dark, readOnly: true) : nil,
             plugin: AppHostPlugin(origin: origin ?? "", uploads: uploads),
+            onSend: runExpress.map { run in
+                { message in
+                    // #VAPP-324: a plain `Event(name)` naming one of the app's actions.
+                    let action = JSONValue.parse(message)["action"]
+                    guard let name = action?["name"]?.string, let surfaceId = action?["surfaceId"]?.string else { return }
+                    let call = SurfaceFunctionCall(
+                        surfaceId: surfaceId, componentId: action?["sourceComponentId"]?.string ?? "",
+                        name: name, args: action?["context"]?.object ?? [:]
+                    )
+                    Task { @MainActor in _ = await run(call, name) }
+                }
+            },
             // VAPP-194: a package action runs as the viewer; one that landed
             // nothing = the failed-action toast. VAPP-201 (team-zone.json):
             // dates in the TEAM zone off the synced team row, else the device's.
@@ -496,10 +522,71 @@ final class ExpAppHost {
             // VAPP-218: `app_navigate` opens one of the package's screens
             // (the preview's screens shell; nil = refused).
             navigate: navigate,
+            runAction: runExpress,
             liftsLayers: true
         ))
+        box.host = host
         uploads?.host = host
         forms.host = host
+    }
+
+    /// #VAPP-324 (express-host.json, the web's `runExpressAction`): one press
+    /// of a format 7 app's `action`: the engine over the app's synced rows
+    /// (`AppExpressHost.press`, off main), a committed run's writes as ONE
+    /// `records_batch` through the outbox (none = no call), and only then
+    /// the `ui` port's effects on the pressed surface. A refusal, a rollback
+    /// or a refused batch = the failed-action toast with its message;
+    /// nothing is written and no effect applies.
+    static func express(
+        app: AppExpressHost.App, action: String, call: FunctionCallInfo, appId: String?, accountId: String,
+        pool: DatabasePool?, batch: @escaping HostFunction, host: ExponentialHost?
+    ) async -> FunctionOutcome {
+        func failed(_ message: String) -> FunctionOutcome {
+            Toaster.shared.error(FeedbackStates.Errors.title(verb: "save", thing: "the record"), description: message)
+            return FunctionOutcome(decision: .allow, error: message)
+        }
+        guard let appId else { return failed("No app to keep records for") }
+        guard let engine = AppExpressRuntime.engine else { return failed(AppExpressHost.portUnavailable) }
+        let args = JSONValue.object(call.args).json
+        let device = AppExpressRuntime.device
+        let press = await Task.detached(priority: .userInitiated) { () -> AppExpressHost.Press in
+            let rows = ((try? await pool?.read { db in
+                try AppRecordEntity.filter(Column("app_id") == appId).fetchAll(db)
+            }) ?? []).map { AppExpressHost.Row(id: $0.id, kind: $0.kind, data: $0.data) }
+            return AppExpressHost.press(app: app, appId: appId, action: action, args: args, rows: rows, device: device, engine: engine)
+        }.value
+        switch press {
+        case let .failed(message):
+            return failed(message)
+        case let .commit(writes, effects):
+            if !writes.isEmpty {
+                let list = "[" + writes.map(\.json).joined(separator: ",") + "]"
+                let batchCall = SurfaceFunctionCall(surfaceId: call.surfaceId, componentId: call.componentId, name: Actions.batchFunction, args: [:])
+                do {
+                    _ = try await batch(["writes": JSONValue.parse(list)], batchCall)
+                } catch {
+                    return failed(error.localizedDescription)
+                }
+            }
+            for effect in effects {
+                let args = JSONValue.parse(effect.args)
+                switch effect.op {
+                case "setSurface":
+                    host?.surfaces[call.surfaceId]?.assignData(path: args["path"]?.string ?? "/", value: args["value"] ?? .null)
+                case "toast":
+                    let text = args["message"]?.displayText ?? ""
+                    if args["tone"]?.string == "error" { Toaster.shared.error(text) } else { Toaster.shared.info(text) }
+                case "navigate":
+                    host?.navigate(SurfaceFunctionCall(
+                        surfaceId: call.surfaceId, componentId: call.componentId, name: Screens.navigateFunction,
+                        args: ["screen": args["screen"] ?? .null, "params": args["params"] ?? .object([:])]
+                    ))
+                default:
+                    break
+                }
+            }
+            return FunctionOutcome(decision: .allow, result: ["writes": writes.count])
+        }
     }
 
     /// #VAPP-230: one upstream binding: the broker's answer for the viewer,
@@ -580,6 +667,12 @@ final class ExpAppHost {
         host.close()
         consent.answer(false)
     }
+}
+
+/// #VAPP-324: the host a format 7 press's effects land on (set once it exists).
+@MainActor
+private final class ExpressHostBox {
+    weak var host: ExponentialHost?
 }
 
 /// The painter callbacks the host does not own: icons by CONCEPT through the
@@ -1055,9 +1148,11 @@ enum AppHostStore {
             }
             let draft = scope.migrateFrom != nil && scope.migrations != nil && query.app == nil
             func stored(_ row: AppRecords.Row) -> RecordRow {
+                // #VAPP-324: a stored kind reads as its format 7 name
+                // (`entry` → `Entry`), the view's kinds, until the cutover.
                 let shown = RecordRow(
                     id: row.id,
-                    kind: row.kind,
+                    kind: AppExpressHost.kindName7(row.kind),
                     data: JSONValue.parse(CardJSON.object(row.data).compactString),
                     createdBy: row.createdBy,
                     authorId: row.authorId,
@@ -1116,7 +1211,7 @@ enum AppHostStore {
             if !entries.isEmpty, let me = scope.me { wanted.insert(me) }
             var identifiers: Set<String> = []
             if !memberRefs.isEmpty || !issueRefs.isEmpty {
-                for row in rows where row.kind == query.from {
+                for row in rows where AppExpressHost.kindName7(row.kind) == query.from {
                     let data = JSONValue.parse(row.data)
                     for f in memberRefs { if let id = data[f]?.string, !id.isEmpty { wanted.insert(id) } }
                     for f in issueRefs { if let id = data[f]?.string, !id.isEmpty { identifiers.insert(id) } }
@@ -1201,7 +1296,8 @@ enum AppHostStore {
         }
         guard let app = found else { return nil }
         if app.id == sourceAppId { return url }
-        guard app.publishedVersion > 0, let published = app.package else { return nil }
+        // #VAPP-324: the published format 7 envelope's screens.
+        guard let published = AppExpressRuntime.view(envelope: app.express) else { return nil }
         guard case let .success(target) = Screens.crossAppTarget(JSONValue.parse(published), screen: screen, params: params) else {
             return nil
         }
