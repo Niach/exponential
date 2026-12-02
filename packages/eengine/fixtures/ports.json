@@ -1,0 +1,452 @@
+{
+  "$comment": "#VAPP-313 (epic #VAPP-310 App Express v1; plan v3 §2.9, app-express-stack §2.1 + §6 decisions 2 and 6): PORTS ARE THE ONLY PERMISSION MODEL. A package's authority is exactly its declared ports (`port name: kind(ops…, scope…)`) and `app` imports (`uses-app`), intersected with the grants the person gave; nothing is ambient (no network, files, clock, random or other app's records). THE HOST PORT SDK: a host registers ONE `Port` per kind in a `PortRegistry` (kind = `kindPattern`, not a `reservedKinds` entry, unique; ops = `opPattern`, unique). Each op has a CLASS (`opClasses`, docs/spec/apps.md A6.2): `read` = no outside change, its result is a logged input of the action; `reserve` = runs now as a prepare that joins the action's transaction (the port sees commit or abort, e.g. an archive put); `effect` = an outside change that NEVER runs inside the action: the outbox releases it after commit. Kinds may be namespaced (`test.mail`, `erechner.invoice`); `engineKinds` (`app`, `seq`) are the engine's own and never registered. Anything domain-specific (invoice codecs, PDF, archive, mail, storage) is registered by its app (erechner) through the SDK; `builtins` are the generic first-party ports (files = one picked folder per install, net = https to declared origins where `{name}` is one DNS label, webhook = an inbound path that only triggers, kv = small state in the Vault, its writes `reserve` ops staged per transaction, vault = the declared secrets the person stored). HOST PROFILES: `profiles` are the baseline kinds per host class; a host's own profile = its registry's kinds + `engineKinds`; a package whose `requires` a profile lacks is not installable there (`profileCases`, missing in requires order). LOAD CHECK (`loadCases`, issues in order: declarations, then imports, then uses): a binding name is a kind-shaped word (`badName`), unique across ports and imports (`duplicateName`); a port's kind is registered (`unknownKind`, detail = the kind; `app` is reserved: cross-app access is an import), it lists ops (`noOps`), each op exists (`unknownOp`), its scope passes the port's check (`badScope`, detail = the port's message); an import names another installed app (`selfImport`, `notInstalled`), pinned by its content hash (`hashMismatch`, detail = the installed hash) and signer (`signerMismatch`), importing only records and actions it exposes (`notExposed`), and never closing a cycle over installed imports (`importCycle`: cross-app calls stay total); every use the checker found is declared (`undeclaredUse`, detail = the op). `unused` lists declared `binding.op`s no use reaches (minimality: a gate warning, not a refusal). CALL CHECK (`decideCases`): undeclared binding = unknown `undeclaredPort`; op not declared on it = denied `undeclaredOp`; a kind this host lacks = unavailable; the port's scope check fails = denied `outOfScope: <message>`; then the grant: granted = call, denied = `consentDenied`, undecided = ask in the foreground else denied `consentNeeded`. CONSENT (`consentCases`): ONE sheet generated from the ports at install: a bottom Drawer titled `copy.sheetTitle`, one Switch per binding (ports first, then imports; label = the kind's label + the declared ops' verbs + the port's scope description in parentheses when it has one, an import = `copy.appLine`; description = the package's why; checked bound to /grants/<binding>, all true), the footer Button `copy.confirm` answering `ports.consent {grants}`, dismissing = `ports.consent {dismissed: true}`; only existing genUI components. The answer maps true = granted, false = denied, absent = undecided; undeclared names are ignored. UPDATE (`updateCases`): a grant survives an update only where the binding asks for no more (same kind and scope, ops ⊆ before; an import: same app, hash, signer, actions and records ⊆ before); everything else is asked again, gone bindings drop. OUTBOX RUNNER (`backoffCases`, `effectCases`): a committed transaction's outbox entries `{key, port, op, args}` (the core's, A6.3: `key` is stable across replays) are released in step order; the key is the entry's id and is passed to the port (net sends it as `Idempotency-Key`); releasing a key already queued queues nothing. `run_due(now)` runs entries oldest first; one waits while an earlier entry of the same app and binding is not done or dead (order per port). `unavailable`/`transient` retry after `backoff.baseMs × factor^(failures−1)` capped at `capMs`, up to `maxAttempts` attempts; any other error, a refusal at run time (the grant is re-checked) or the last attempt = `dead`. The UI shows `copy.dead(One)` while any is dead, else `copy.waiting(One)` while any waits, with Retry (a fresh set of attempts, due now) and Dismiss (dropped, never sent). TRIGGERS (`cronCases`, `cronInvalid`, `durationCases`, `triggerCases`, `hmacCases`): `schedule` = five-field cron (`*`, `a-b`, `a,b`, `*/n`, `a/n`, `a-b/n`; day-of-week 0–7 with 0 and 7 Sunday; both day fields restricted = either matches) read in the runner's wall-clock offset, the next fire strictly after; missed runs coalesce into ONE fire; `event`/`record` fire at once or, with `debounce` (`<n>s|m|h|d`, n > 0), once the source was quiet that long (each hit restarts the wait, the last payload wins); events never cross apps; `webhook` fires when the host verified the request: HMAC-SHA256 over the raw body, signature as `sha256=<hex>`, bare hex or base64, compared in constant time. A fire's time is the tick's or the hit's time (the action's `now`, an input). JOBS (`jobCases`): a long job runs as batches, each one transaction under `jobs.fuelPerBatch` fuel that consumes the cursor and answers the next; the cursor persists after each committed batch (restart = resume from it); progress = processed against a known total (per mille); a retryable batch failure keeps the job running with the error shown, any other fails it; Cancel takes effect before the next batch. The interpreter that makes the calls is #VAPP-312; the IR that carries `ports`/`uses`/`on` is #VAPP-311.",
+  "kindPattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)?$",
+  "kindMaxLength": 32,
+  "opPattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)?$",
+  "reservedKinds": ["app", "bind", "consent", "engine", "records", "seq"],
+  "engineKinds": ["app", "seq"],
+  "opClasses": ["read", "reserve", "effect"],
+  "errorCodes": ["invalid", "denied", "unavailable", "transient", "failed", "cancelled"],
+  "retryableCodes": ["unavailable", "transient"],
+  "profiles": {
+    "desktop": ["app", "files", "kv", "net", "seq", "vault", "webhook"],
+    "phone": ["app", "files", "kv", "net", "seq", "vault"],
+    "web": ["app", "kv", "net", "seq"],
+    "server": ["app", "kv", "net", "seq", "vault", "webhook"]
+  },
+  "backoff": { "baseMs": 2000, "factor": 2, "capMs": 3600000, "maxAttempts": 8 },
+  "jobs": { "fuelPerBatch": 1000000 },
+  "copy": {
+    "sheetTitle": "{app} wants to",
+    "confirm": "Allow",
+    "appLine": "{app}: run {actions}",
+    "pickedFolder": "a folder you pick",
+    "waitingOne": "1 action waiting to send",
+    "waiting": "{n} actions waiting to send",
+    "deadOne": "1 action failed",
+    "dead": "{n} actions failed"
+  },
+  "builtins": [
+    {
+      "kind": "files",
+      "label": "Files",
+      "ops": [
+        { "name": "read", "class": "read", "verb": "read files" },
+        { "name": "list", "class": "read", "verb": "see files" },
+        { "name": "write", "class": "effect", "verb": "save files" }
+      ]
+    },
+    {
+      "kind": "net",
+      "label": "Network",
+      "ops": [
+        { "name": "https.get", "class": "read", "verb": "read from" },
+        { "name": "https.post", "class": "effect", "verb": "send to" }
+      ]
+    },
+    { "kind": "webhook", "label": "Webhooks", "ops": [{ "name": "receive", "class": "read", "verb": "receive requests at" }] },
+    {
+      "kind": "kv",
+      "label": "Storage",
+      "ops": [
+        { "name": "get", "class": "read", "verb": "read its saved state" },
+        { "name": "set", "class": "reserve", "verb": "save state" },
+        { "name": "delete", "class": "reserve", "verb": "delete state" }
+      ]
+    },
+    { "kind": "vault", "label": "Secrets", "ops": [{ "name": "read", "class": "read", "verb": "use your saved secrets" }] }
+  ],
+  "testPorts": [
+    {
+      "kind": "mail",
+      "label": "Mail",
+      "ops": [
+        { "name": "imap.fetch", "class": "read", "verb": "read mail" },
+        { "name": "imap.move", "class": "effect", "verb": "file mail" },
+        { "name": "smtp.send", "class": "effect", "verb": "send mail" }
+      ]
+    }
+  ],
+  "registerCases": [
+    { "spec": { "kind": "invoice", "label": "Invoices", "ops": [{ "name": "encode", "class": "read", "verb": "write invoices" }, { "name": "validate", "class": "read", "verb": "check invoices" }] }, "expect": null },
+    { "spec": { "kind": "app", "label": "App", "ops": [] }, "expect": "reservedKind" },
+    { "spec": { "kind": "Mail", "label": "Mail", "ops": [] }, "expect": "badKind" },
+    { "spec": { "kind": "mail", "label": "Mail again", "ops": [] }, "expect": "duplicateKind" },
+    { "spec": { "kind": "pdf", "label": "PDF", "ops": [{ "name": "render.a3.embed", "class": "read", "verb": "x" }] }, "expect": "badOp" },
+    { "spec": { "kind": "pdf", "label": "PDF", "ops": [{ "name": "render", "class": "read", "verb": "x" }, { "name": "render", "class": "read", "verb": "y" }] }, "expect": "badOp" },
+    { "spec": { "kind": "seq", "label": "Numbers", "ops": [] }, "expect": "reservedKind" },
+    { "spec": { "kind": "erechner.invoice", "label": "E-invoices", "ops": [{ "name": "validate", "class": "read", "verb": "check invoices" }] }, "expect": null },
+    { "spec": { "kind": "a.b.c", "label": "Deep", "ops": [] }, "expect": "badKind" },
+    { "spec": { "kind": "archive-2", "label": "Archive", "ops": [{ "name": "put", "class": "reserve", "verb": "archive" }, { "name": "since", "class": "read", "verb": "read the archive" }] }, "expect": null }
+  ],
+  "profileCases": [
+    { "profile": "desktop", "requires": ["invoice", "pdf", "archive", "seq"], "missing": ["invoice", "pdf", "archive"] },
+    { "profile": "phone", "requires": ["net", "webhook"], "missing": ["webhook"] },
+    { "profile": "server", "requires": ["net", "webhook", "app"], "missing": [] },
+    { "profile": "web", "requires": ["files", "kv"], "missing": ["files"] }
+  ],
+  "installed": [
+    { "id": "rechnungen", "hash": "sha256:aa", "signer": "KEY1", "records": ["Invoice", "Contact"], "actions": ["issue", "sendInvoice"], "imports": [] },
+    { "id": "loop-a", "hash": "sha256:bb", "signer": "KEY1", "records": [], "actions": ["run"], "imports": ["loop-b"] },
+    { "id": "loop-b", "hash": "sha256:cc", "signer": "KEY1", "records": [], "actions": ["run"], "imports": ["shopify-rechnungen"] }
+  ],
+  "loadCases": [
+    {
+      "name": "a declared, used port loads",
+      "ports": [{ "name": "outbox", "kind": "mail", "ops": ["smtp.send"], "scope": { "account": "Versand" }, "why": "Sends invoices" }],
+      "uses": [{ "port": "outbox", "op": "smtp.send" }],
+      "issues": [],
+      "unused": []
+    },
+    {
+      "name": "a kind this host lacks",
+      "ports": [{ "name": "codec", "kind": "invoice", "ops": ["encode"] }],
+      "uses": [{ "port": "codec", "op": "encode" }],
+      "issues": [{ "code": "unknownKind", "port": "codec", "detail": "invoice" }],
+      "unused": []
+    },
+    {
+      "name": "app is reserved: cross-app access is an import",
+      "ports": [{ "name": "other", "kind": "app", "ops": ["issue"] }],
+      "uses": [],
+      "issues": [{ "code": "unknownKind", "port": "other", "detail": "app" }],
+      "unused": ["other.issue"]
+    },
+    {
+      "name": "an op the kind lacks, no ops, a bad binding name",
+      "ports": [
+        { "name": "outbox", "kind": "mail", "ops": ["smtp.send", "pop.fetch"] },
+        { "name": "inbox", "kind": "mail", "ops": [] },
+        { "name": "My_Port", "kind": "kv", "ops": ["get"] }
+      ],
+      "uses": [{ "port": "outbox", "op": "smtp.send" }, { "port": "My_Port", "op": "get" }],
+      "issues": [{ "code": "unknownOp", "port": "outbox", "detail": "pop.fetch" }, { "code": "noOps", "port": "inbox" }, { "code": "badName", "port": "My_Port" }],
+      "unused": ["outbox.pop.fetch"]
+    },
+    {
+      "name": "scopes the port refuses",
+      "ports": [
+        { "name": "shop", "kind": "net", "ops": ["https.get"], "scope": { "origins": ["http://shop.example.com"] } },
+        { "name": "out", "kind": "files", "ops": ["write"], "scope": { "scope": "home" } },
+        { "name": "hook", "kind": "webhook", "ops": ["receive"], "scope": { "path": "Shopify/Orders" } },
+        { "name": "keys", "kind": "vault", "ops": ["read"], "scope": { "keys": [] } }
+      ],
+      "uses": [{ "port": "shop", "op": "https.get" }, { "port": "out", "op": "write" }, { "port": "hook", "op": "receive" }, { "port": "keys", "op": "read" }],
+      "issues": [
+        { "code": "badScope", "port": "shop", "detail": "net needs https origins" },
+        { "code": "badScope", "port": "out", "detail": "files needs scope picked-folder" },
+        { "code": "badScope", "port": "hook", "detail": "webhook needs a path" },
+        { "code": "badScope", "port": "keys", "detail": "vault needs the secret names it reads" }
+      ],
+      "unused": []
+    },
+    {
+      "name": "a duplicate binding",
+      "ports": [{ "name": "out", "kind": "files", "ops": ["write"], "scope": { "scope": "picked-folder" } }, { "name": "out", "kind": "kv", "ops": ["get"] }],
+      "uses": [{ "port": "out", "op": "write" }],
+      "issues": [{ "code": "duplicateName", "port": "out" }],
+      "unused": ["out.get"]
+    },
+    {
+      "name": "uses must be declared; unused ops are reported",
+      "ports": [{ "name": "outbox", "kind": "mail", "ops": ["smtp.send"] }],
+      "uses": [{ "port": "outbox", "op": "imap.fetch" }, { "port": "nas", "op": "put" }],
+      "issues": [{ "code": "undeclaredUse", "port": "outbox", "detail": "imap.fetch" }, { "code": "undeclaredUse", "port": "nas", "detail": "put" }],
+      "unused": ["outbox.smtp.send"]
+    },
+    {
+      "name": "a pinned, signed import loads",
+      "app": "shopify-rechnungen",
+      "imports": [{ "name": "rechnungen", "app": "rechnungen", "hash": "sha256:aa", "signer": "KEY1", "records": ["Invoice", "Contact"], "actions": ["issue", "sendInvoice"] }],
+      "uses": [{ "port": "rechnungen", "op": "issue" }, { "port": "rechnungen", "op": "sendInvoice" }],
+      "issues": [],
+      "unused": []
+    },
+    {
+      "name": "imports that do not hold",
+      "app": "shopify-rechnungen",
+      "imports": [
+        { "name": "r1", "app": "rechnungen", "hash": "sha256:old", "signer": "KEY1", "actions": ["issue"] },
+        { "name": "r2", "app": "rechnungen", "hash": "sha256:aa", "signer": "KEY2", "actions": ["issue"] },
+        { "name": "r3", "app": "rechnungen", "hash": "sha256:aa", "signer": "KEY1", "records": ["Payment"], "actions": ["delete"] },
+        { "name": "r4", "app": "kasse", "hash": "sha256:dd", "signer": "KEY1", "actions": ["book"] },
+        { "name": "me", "app": "shopify-rechnungen", "hash": "sha256:ee", "signer": "KEY1", "actions": ["onPaid"] },
+        { "name": "loop", "app": "loop-a", "hash": "sha256:bb", "signer": "KEY1", "actions": ["run"] }
+      ],
+      "uses": [{ "port": "r1", "op": "issue" }, { "port": "loop", "op": "run" }],
+      "issues": [
+        { "code": "hashMismatch", "port": "r1", "detail": "sha256:aa" },
+        { "code": "signerMismatch", "port": "r2" },
+        { "code": "notExposed", "port": "r3", "detail": "Payment" },
+        { "code": "notExposed", "port": "r3", "detail": "delete" },
+        { "code": "notInstalled", "port": "r4", "detail": "kasse" },
+        { "code": "selfImport", "port": "me" },
+        { "code": "importCycle", "port": "loop", "detail": "loop-a" }
+      ],
+      "unused": ["r2.issue", "r3.delete", "r4.book", "me.onPaid"]
+    }
+  ],
+  "decideBindings": {
+    "ports": [
+      { "name": "shop", "kind": "net", "ops": ["https.get"], "scope": { "origins": ["https://{shop}.myshopify.com"] }, "why": "Reads your orders" },
+      { "name": "out", "kind": "files", "ops": ["write"], "scope": { "scope": "picked-folder" }, "why": "Saves the DATEV export" },
+      { "name": "outbox", "kind": "mail", "ops": ["smtp.send"], "scope": { "account": "Versand" }, "why": "Sends invoices" },
+      { "name": "codec", "kind": "invoice", "ops": ["encode"], "why": "Writes e-invoices" },
+      { "name": "keys", "kind": "vault", "ops": ["read"], "scope": { "keys": ["shopify-token"] }, "why": "Signs in to Shopify" }
+    ],
+    "imports": [{ "name": "rechnungen", "app": "rechnungen", "hash": "sha256:aa", "signer": "KEY1", "actions": ["issue"], "why": "Issues invoices" }]
+  },
+  "decideCases": [
+    { "port": "shop", "op": "https.get", "args": { "url": "https://acme.myshopify.com/admin/orders.json" }, "grants": { "shop": "granted" }, "foreground": false, "expect": { "verdict": "call", "reason": null } },
+    { "port": "shop", "op": "https.get", "args": { "url": "https://evil.example.com/x" }, "grants": { "shop": "granted" }, "foreground": true, "expect": { "verdict": "denied", "reason": "outOfScope: originNotDeclared" } },
+    { "port": "shop", "op": "https.get", "args": { "url": "http://acme.myshopify.com/" }, "grants": { "shop": "granted" }, "foreground": true, "expect": { "verdict": "denied", "reason": "outOfScope: originNotDeclared" } },
+    { "port": "shop", "op": "https.get", "args": { "url": "https://a.b.myshopify.com/" }, "grants": { "shop": "granted" }, "foreground": true, "expect": { "verdict": "denied", "reason": "outOfScope: originNotDeclared" } },
+    { "port": "shop", "op": "https.post", "args": { "url": "https://acme.myshopify.com/" }, "grants": { "shop": "granted" }, "foreground": true, "expect": { "verdict": "denied", "reason": "undeclaredOp" } },
+    { "port": "out", "op": "write", "args": { "path": "../.ssh/id_ed25519", "text": "x" }, "grants": { "out": "granted" }, "foreground": true, "expect": { "verdict": "denied", "reason": "outOfScope: pathOutsideFolder" } },
+    { "port": "out", "op": "write", "args": { "path": "datev/EXTF_Buchungsstapel.csv", "text": "x" }, "grants": {}, "foreground": true, "expect": { "verdict": "ask", "reason": null } },
+    { "port": "out", "op": "write", "args": { "path": "datev/EXTF_Buchungsstapel.csv", "text": "x" }, "grants": {}, "foreground": false, "expect": { "verdict": "denied", "reason": "consentNeeded" } },
+    { "port": "outbox", "op": "smtp.send", "args": { "to": "kunde@example.com" }, "grants": { "outbox": "denied" }, "foreground": true, "expect": { "verdict": "denied", "reason": "consentDenied" } },
+    { "port": "codec", "op": "encode", "args": {}, "grants": { "codec": "granted" }, "foreground": true, "expect": { "verdict": "unavailable", "reason": "unavailable" } },
+    { "port": "keys", "op": "read", "args": { "name": "imap-password" }, "grants": { "keys": "granted" }, "foreground": true, "expect": { "verdict": "denied", "reason": "outOfScope: secretNotDeclared" } },
+    { "port": "keys", "op": "read", "args": { "name": "shopify-token" }, "grants": { "keys": "granted" }, "foreground": false, "expect": { "verdict": "call", "reason": null } },
+    { "port": "nas", "op": "put", "args": {}, "grants": {}, "foreground": true, "expect": { "verdict": "unknown", "reason": "undeclaredPort" } },
+    { "port": "rechnungen", "op": "issue", "args": {}, "grants": { "rechnungen": "granted" }, "foreground": false, "expect": { "verdict": "call", "reason": null } },
+    { "port": "rechnungen", "op": "delete", "args": {}, "grants": { "rechnungen": "granted" }, "foreground": false, "expect": { "verdict": "denied", "reason": "undeclaredOp" } }
+  ],
+  "filesPathCases": [
+    { "path": "EXTF_Buchungsstapel.csv", "ok": true },
+    { "path": "2026/12/export.csv", "ok": true },
+    { "path": ".hidden", "ok": true },
+    { "path": "", "ok": false },
+    { "path": "/etc/passwd", "ok": false },
+    { "path": "../up.csv", "ok": false },
+    { "path": "a/../../b", "ok": false },
+    { "path": "a//b", "ok": false },
+    { "path": "./a", "ok": false },
+    { "path": "a\\b", "ok": false }
+  ],
+  "netOriginCases": [
+    { "pattern": "https://api.example.com", "origin": "https://api.example.com", "ok": true },
+    { "pattern": "https://api.example.com", "origin": "https://API.example.com", "ok": true },
+    { "pattern": "https://api.example.com", "origin": "https://api.example.com:8443", "ok": false },
+    { "pattern": "https://api.example.com:8443", "origin": "https://api.example.com:8443", "ok": true },
+    { "pattern": "https://{shop}.myshopify.com", "origin": "https://acme-store.myshopify.com", "ok": true },
+    { "pattern": "https://{shop}.myshopify.com", "origin": "https://myshopify.com", "ok": false },
+    { "pattern": "https://{shop}.myshopify.com", "origin": "http://acme.myshopify.com", "ok": false }
+  ],
+  "originPatternCases": [
+    { "pattern": "https://api.example.com", "ok": true },
+    { "pattern": "https://{shop}.myshopify.com", "ok": true },
+    { "pattern": "https://api.example.com:8443", "ok": true },
+    { "pattern": "http://api.example.com", "ok": false },
+    { "pattern": "https://{tld}.com", "ok": false },
+    { "pattern": "https://example.{tld}", "ok": false },
+    { "pattern": "https://localhost", "ok": false },
+    { "pattern": "https://api.example.com/path", "ok": false }
+  ],
+  "consentCases": [
+    {
+      "app": "Shopify-Bestellungen",
+      "ports": [
+        { "name": "out", "kind": "files", "ops": ["write"], "scope": { "scope": "picked-folder" }, "why": "Saves the DATEV export" },
+        { "name": "shop", "kind": "net", "ops": ["https.get"], "scope": { "origins": ["https://{shop}.myshopify.com"] }, "why": "Reads your orders" }
+      ],
+      "imports": [{ "name": "rechnungen", "app": "rechnungen", "hash": "sha256:aa", "signer": "KEY1", "actions": ["issue", "sendInvoice"], "why": "Issues invoices" }],
+      "components": [
+        { "id": "root", "component": "Drawer", "title": "Shopify-Bestellungen wants to", "open": true, "side": "bottom", "children": ["port_0", "port_1", "port_2"], "slots": { "footer": "confirm" }, "on": { "change": { "event": { "name": "ports.consent", "context": { "dismissed": true } } } } },
+        { "id": "port_0", "component": "Switch", "name": "out", "label": "Files: save files (a folder you pick)", "description": "Saves the DATEV export", "checked": { "@path": "/grants/out" } },
+        { "id": "port_1", "component": "Switch", "name": "shop", "label": "Network: read from (https://{shop}.myshopify.com)", "description": "Reads your orders", "checked": { "@path": "/grants/shop" } },
+        { "id": "port_2", "component": "Switch", "name": "rechnungen", "label": "rechnungen: run issue, sendInvoice", "description": "Issues invoices", "checked": { "@path": "/grants/rechnungen" } },
+        { "id": "confirm", "component": "Button", "label": "Allow", "on": { "press": { "event": { "name": "ports.consent", "context": { "grants": { "@path": "/grants" } } } } } }
+      ],
+      "data": { "grants": { "out": true, "shop": true, "rechnungen": true } },
+      "answer": { "out": true, "shop": false, "evil": true },
+      "grants": { "out": "granted", "shop": "denied" }
+    }
+  ],
+  "updateCases": [
+    {
+      "name": "narrower or equal keeps; wider, rescoped, repinned or gone asks again",
+      "old": {
+        "ports": [
+          { "name": "a", "kind": "mail", "ops": ["smtp.send", "imap.fetch"], "scope": { "account": "x" } },
+          { "name": "b", "kind": "mail", "ops": ["smtp.send"], "scope": { "account": "x" } },
+          { "name": "c", "kind": "net", "ops": ["https.get"], "scope": { "origins": ["https://a.example.com"] } },
+          { "name": "gone", "kind": "kv", "ops": ["get"] }
+        ],
+        "imports": [{ "name": "r", "app": "rechnungen", "hash": "sha256:aa", "signer": "KEY1", "actions": ["issue"] }]
+      },
+      "new": {
+        "ports": [
+          { "name": "a", "kind": "mail", "ops": ["smtp.send"], "scope": { "account": "x" } },
+          { "name": "b", "kind": "mail", "ops": ["smtp.send", "imap.move"], "scope": { "account": "x" } },
+          { "name": "c", "kind": "net", "ops": ["https.get"], "scope": { "origins": ["https://a.example.com", "https://b.example.com"] } }
+        ],
+        "imports": [{ "name": "r", "app": "rechnungen", "hash": "sha256:a2", "signer": "KEY1", "actions": ["issue"] }]
+      },
+      "grants": { "a": "granted", "b": "granted", "c": "denied", "gone": "granted", "r": "granted" },
+      "expect": { "a": "granted" }
+    }
+  ],
+  "backoffCases": [
+    { "failures": 1, "ms": 2000 },
+    { "failures": 2, "ms": 4000 },
+    { "failures": 3, "ms": 8000 },
+    { "failures": 8, "ms": 256000 },
+    { "failures": 11, "ms": 2048000 },
+    { "failures": 12, "ms": 3600000 },
+    { "failures": 40, "ms": 3600000 }
+  ],
+  "effectCases": [
+    {
+      "name": "order per port, retry with backoff, dead, Retry, idempotent release",
+      "app": "a",
+      "answers": { "outbox": ["transient", "ok", "failed", "ok"], "inbox": ["ok"] },
+      "steps": [
+        { "do": "release", "commit": "c1", "at": 0, "effects": [{ "key": "k1", "port": "outbox", "op": "smtp.send", "args": { "to": "x@example.com" } }, { "key": "k2", "port": "inbox", "op": "imap.move", "args": { "m": 1 } }] },
+        { "do": "release", "commit": "c2", "at": 0, "effects": [{ "key": "k3", "port": "outbox", "op": "smtp.send", "args": { "to": "y@example.com" } }] },
+        { "do": "run", "at": 0, "ran": [0, 1], "status": ["retrying", "done", "pending"], "attempts": [1, 1, 0], "label": "2 actions waiting to send", "nextWake": 2000 },
+        { "do": "run", "at": 1000, "ran": [], "status": ["retrying", "done", "pending"], "attempts": [1, 1, 0], "label": "2 actions waiting to send", "nextWake": 2000 },
+        { "do": "run", "at": 2000, "ran": [0, 2], "status": ["done", "done", "dead"], "attempts": [2, 1, 1], "label": "1 action failed", "nextWake": null },
+        { "do": "release", "commit": "c1", "at": 3000, "effects": [{ "key": "k1", "port": "outbox", "op": "smtp.send", "args": { "to": "x@example.com" } }, { "key": "k2", "port": "inbox", "op": "imap.move", "args": { "m": 1 } }] },
+        { "do": "retry", "entry": 2, "at": 5000 },
+        { "do": "run", "at": 5000, "ran": [2], "status": ["done", "done", "done"], "attempts": [2, 1, 1], "label": null, "nextWake": null }
+      ]
+    },
+    {
+      "name": "the last attempt makes it dead; Dismiss drops it",
+      "app": "a",
+      "answers": { "outbox": ["unavailable", "unavailable", "unavailable", "unavailable", "unavailable", "unavailable", "unavailable", "unavailable"] },
+      "steps": [
+        { "do": "release", "commit": "c9", "at": 0, "effects": [{ "key": "k9", "port": "outbox", "op": "smtp.send", "args": {} }] },
+        { "do": "run", "at": 0, "ran": [0], "status": ["retrying"], "attempts": [1], "label": "1 action waiting to send", "nextWake": 2000 },
+        { "do": "run", "at": 2000, "ran": [0], "status": ["retrying"], "attempts": [2], "label": "1 action waiting to send", "nextWake": 6000 },
+        { "do": "run", "at": 6000, "ran": [0], "status": ["retrying"], "attempts": [3], "label": "1 action waiting to send", "nextWake": 14000 },
+        { "do": "run", "at": 14000, "ran": [0], "status": ["retrying"], "attempts": [4], "label": "1 action waiting to send", "nextWake": 30000 },
+        { "do": "run", "at": 30000, "ran": [0], "status": ["retrying"], "attempts": [5], "label": "1 action waiting to send", "nextWake": 62000 },
+        { "do": "run", "at": 62000, "ran": [0], "status": ["retrying"], "attempts": [6], "label": "1 action waiting to send", "nextWake": 126000 },
+        { "do": "run", "at": 126000, "ran": [0], "status": ["retrying"], "attempts": [7], "label": "1 action waiting to send", "nextWake": 254000 },
+        { "do": "run", "at": 254000, "ran": [0], "status": ["dead"], "attempts": [8], "label": "1 action failed", "nextWake": null },
+        { "do": "dismiss", "entry": 0 },
+        { "do": "run", "at": 300000, "ran": [], "status": [], "attempts": [], "label": null, "nextWake": null }
+      ]
+    }
+  ],
+  "cronCases": [
+    { "cron": "*/10 * * * *", "after": "2026-12-02T10:03:00", "next": "2026-12-02T10:10:00" },
+    { "cron": "*/10 * * * *", "after": "2026-12-02T10:10:00", "next": "2026-12-02T10:20:00" },
+    { "cron": "*/10 * * * *", "after": "2026-12-02T23:55:12", "next": "2026-12-03T00:00:00" },
+    { "cron": "0 18 * * *", "after": "2026-12-02T18:00:30", "next": "2026-12-03T18:00:00" },
+    { "cron": "30 9 * * 1-5", "after": "2026-12-05T10:00:00", "next": "2026-12-07T09:30:00" },
+    { "cron": "0 0 1 * *", "after": "2026-12-15T00:00:00", "next": "2027-01-01T00:00:00" },
+    { "cron": "0 12 13 * 5", "after": "2026-12-02T13:00:00", "next": "2026-12-04T12:00:00" },
+    { "cron": "0 0 29 2 *", "after": "2026-03-01T00:00:00", "next": "2028-02-29T00:00:00" },
+    { "cron": "15 */6 * * 0", "after": "2026-12-02T00:00:00", "next": "2026-12-06T00:15:00" },
+    { "cron": "0 0 * * 7", "after": "2026-12-02T00:00:00", "next": "2026-12-06T00:00:00" },
+    { "cron": "5,35 8-10/2 * 1,6 *", "after": "2026-12-02T00:00:00", "next": "2027-01-01T08:05:00" },
+    { "cron": "45/5 * * * *", "after": "2026-12-02T10:56:00", "next": "2026-12-02T11:45:00" }
+  ],
+  "cronInvalid": ["* * * *", "* * * * * *", "60 * * * *", "* 24 * * *", "*/0 * * * *", "5-1 * * * *", "a * * * *", "0 0 0 * *", "0 0 * 13 *", "0 0 * * 8", ""],
+  "durationCases": [
+    { "text": "30s", "ms": 30000 },
+    { "text": "10m", "ms": 600000 },
+    { "text": "2h", "ms": 7200000 },
+    { "text": "1d", "ms": 86400000 },
+    { "text": "0m", "ms": null },
+    { "text": "-5m", "ms": null },
+    { "text": "10", "ms": null },
+    { "text": "m", "ms": null },
+    { "text": "1w", "ms": null },
+    { "text": "", "ms": null }
+  ],
+  "triggerCases": [
+    {
+      "name": "schedules coalesce, debounce restarts, events stay in their app",
+      "offsetMinutes": 0,
+      "app": "a",
+      "triggers": [
+        { "action": "pollInbox", "on": { "kind": "schedule", "cron": "*/10 * * * *" } },
+        { "action": "backup", "on": { "kind": "event", "name": "archive.put", "debounce": "10m" } },
+        { "action": "backup", "on": { "kind": "schedule", "cron": "0 18 * * *" } },
+        { "action": "onPaid", "on": { "kind": "webhook", "port": "hook" } },
+        { "action": "reindex", "on": { "kind": "record", "record": "Invoice", "ops": ["update"] } }
+      ],
+      "installAt": "2026-12-02T10:03:00Z",
+      "steps": [
+        { "do": "wake", "expect": "2026-12-02T10:10:00Z" },
+        { "do": "tick", "at": "2026-12-02T10:05:00Z", "fires": [] },
+        { "do": "event", "app": "a", "name": "archive.put", "payload": { "n": 1 }, "at": "2026-12-02T10:06:00Z", "fires": [] },
+        { "do": "event", "app": "a", "name": "archive.put", "payload": { "n": 2 }, "at": "2026-12-02T10:12:00Z", "fires": [] },
+        { "do": "event", "app": "b", "name": "archive.put", "payload": { "n": 3 }, "at": "2026-12-02T10:13:00Z", "fires": [] },
+        { "do": "tick", "at": "2026-12-02T10:31:00Z", "fires": [{ "action": "pollInbox", "kind": "schedule", "at": "2026-12-02T10:31:00Z", "payload": null }, { "action": "backup", "kind": "event", "at": "2026-12-02T10:31:00Z", "payload": { "n": 2 } }] },
+        { "do": "wake", "expect": "2026-12-02T10:40:00Z" },
+        { "do": "record", "app": "a", "record": "Invoice", "op": "insert", "payload": { "id": "i1" }, "at": "2026-12-02T10:32:00Z", "fires": [] },
+        { "do": "record", "app": "a", "record": "Invoice", "op": "update", "payload": { "id": "i1" }, "at": "2026-12-02T10:33:00Z", "fires": [{ "action": "reindex", "kind": "record", "at": "2026-12-02T10:33:00Z", "payload": { "id": "i1" } }] },
+        { "do": "webhook", "app": "a", "port": "hook", "payload": { "order": 7 }, "at": "2026-12-02T10:34:00Z", "fires": [{ "action": "onPaid", "kind": "webhook", "at": "2026-12-02T10:34:00Z", "payload": { "order": 7 } }] },
+        { "do": "tick", "at": "2026-12-02T18:00:00Z", "fires": [{ "action": "pollInbox", "kind": "schedule", "at": "2026-12-02T18:00:00Z", "payload": null }, { "action": "backup", "kind": "schedule", "at": "2026-12-02T18:00:00Z", "payload": null }] },
+        { "do": "wake", "expect": "2026-12-02T18:10:00Z" }
+      ]
+    },
+    {
+      "name": "cron reads the wall clock",
+      "offsetMinutes": 60,
+      "app": "a",
+      "triggers": [{ "action": "backup", "on": { "kind": "schedule", "cron": "0 18 * * *" } }],
+      "installAt": "2026-12-02T10:03:00Z",
+      "steps": [{ "do": "wake", "expect": "2026-12-02T17:00:00Z" }]
+    }
+  ],
+  "triggerInvalid": [
+    { "triggers": [{ "action": "x", "on": { "kind": "schedule", "cron": "every day" } }], "error": "badCron" },
+    { "triggers": [{ "action": "x", "on": { "kind": "event", "name": "e", "debounce": "soon" } }], "error": "badDebounce" }
+  ],
+  "hmacCases": [
+    { "secret": "s3cret", "body": "{\"id\":1}", "signature": "sha256=63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418", "ok": true },
+    { "secret": "s3cret", "body": "{\"id\":1}", "signature": "63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418", "ok": true },
+    { "secret": "s3cret", "body": "{\"id\":2}", "signature": "sha256=63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418", "ok": false },
+    { "secret": "shpss_abc", "body": "order-paid", "signature": "++bRrvg+DzzjbCvRBnzL7KAbdjzeLtyHOs5Sg3HdqV8=", "ok": true },
+    { "secret": "shpss_abd", "body": "order-paid", "signature": "++bRrvg+DzzjbCvRBnzL7KAbdjzeLtyHOs5Sg3HdqV8=", "ok": false },
+    { "secret": "s3cret", "body": "{\"id\":1}", "signature": "", "ok": false },
+    { "secret": "s3cret", "body": "{\"id\":1}", "signature": "sha256=zz", "ok": false }
+  ],
+  "jobCases": [
+    {
+      "name": "batches advance the cursor; a transient failure keeps it running; Cancel stops before the next batch",
+      "batches": [
+        { "next": "c1", "processed": 1000, "total": 2500, "finished": false },
+        { "error": "transient" },
+        { "next": "c2", "processed": 1000, "finished": false },
+        { "cancel": true },
+        { "next": "c3", "processed": 500, "finished": true }
+      ],
+      "expect": [
+        { "state": "running", "cursor": "c1", "processed": 1000, "permille": 400, "error": null },
+        { "state": "running", "cursor": "c1", "processed": 1000, "permille": 400, "error": "transient" },
+        { "state": "running", "cursor": "c2", "processed": 2000, "permille": 800, "error": null },
+        { "state": "cancelled", "cursor": "c2", "processed": 2000, "permille": 800, "error": null },
+        { "state": "cancelled", "cursor": "c2", "processed": 2000, "permille": 800, "error": null }
+      ]
+    },
+    {
+      "name": "finished = done; a permanent failure = failed",
+      "batches": [
+        { "next": "c1", "processed": 3, "finished": false },
+        { "next": null, "processed": 2, "finished": true },
+        { "next": "never", "processed": 9, "finished": false }
+      ],
+      "expect": [
+        { "state": "running", "cursor": "c1", "processed": 3, "permille": null, "error": null },
+        { "state": "done", "cursor": null, "processed": 5, "permille": null, "error": null },
+        { "state": "done", "cursor": null, "processed": 5, "permille": null, "error": null }
+      ]
+    },
+    {
+      "name": "a permanent failure fails the job",
+      "batches": [{ "error": "failed" }, { "next": "c1", "processed": 1, "finished": false }],
+      "expect": [
+        { "state": "failed", "cursor": null, "processed": 0, "permille": null, "error": "failed" },
+        { "state": "failed", "cursor": null, "processed": 0, "permille": null, "error": "failed" }
+      ]
+    }
+  ]
+}
