@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value as Json};
 
-use crate::eval::{err, text_of, Ctx, Env, EvalError, Record, State};
+use crate::eval::{err, text_of, Ctx, Env, EvalError, Record, State, This};
 use crate::ir::{Action, Body, Cel, InvariantRule, LetSource, OpClass, PortKind, Step, StepKind};
 use crate::root::state_root;
 use crate::typeck::{shape_fields, FUEL};
@@ -145,6 +145,9 @@ impl Shapes for Shp<'_> {
     fn default(&self, name: &str, field: &str) -> Option<serde_json::Value> {
         self.0.records.get(name)?.fields.get(field)?.default.clone()
     }
+    fn computed(&self, name: &str, field: &str) -> bool {
+        crate::typeck::is_computed(self.0, name, field)
+    }
 }
 
 /// One package's side of a transaction: the caller's, or an import's.
@@ -176,13 +179,13 @@ struct Tx<'a> {
 type Vars = Vec<(String, Value)>;
 
 impl<'a> Tx<'a> {
-    fn eval(&mut self, cel: &Cel, vars: &[(String, Value)], this: Option<&Record>) -> Result<Value, Failure> {
+    fn eval(&mut self, cel: &Cel, vars: &[(String, Value)], this: Option<This>) -> Result<Value, Failure> {
         let ast = cel.ast.as_ref().map_err(|_| at(err("syntax"), &cel.path))?;
         let mut ctx = Ctx { body: self.pkgs[self.cur].body, state: &self.pkgs[self.cur].state, fuel: &mut self.fuel, blobs: &mut self.blobs };
         ctx.eval(ast, &Env { vars, this }).map_err(|e| at(e, &cel.path))
     }
 
-    fn truth(&mut self, cel: &Cel, vars: &[(String, Value)], this: Option<&Record>) -> Result<bool, Failure> {
+    fn truth(&mut self, cel: &Cel, vars: &[(String, Value)], this: Option<This>) -> Result<bool, Failure> {
         match self.eval(cel, vars, this)? {
             Value::Bool(b) => Ok(b),
             Value::Null => Err(at(err("null"), &cel.path)),
@@ -286,22 +289,36 @@ impl<'a> Tx<'a> {
                 let v = match source {
                     LetSource::Expr(c) => self.eval(c, vars, None)?,
                     LetSource::Query(q) => {
-                        let ids: Vec<(String, Record)> = self.pkgs[self.cur].state.kinds.get(&q.kind).map(|m| m.iter().map(|(i, r)| (i.clone(), r.clone())).collect()).unwrap_or_default();
+                        let rows: Vec<(String, Record)> = self.pkgs[self.cur].state.kinds.get(&q.kind).map(|m| m.iter().map(|(i, r)| (i.clone(), r.clone())).collect()).unwrap_or_default();
                         let mut hits: Vec<(String, Record)> = Vec::new();
-                        for (id, rec) in ids {
+                        for (id, rec) in rows {
                             self.spend(p)?;
                             let keep = match &q.where_ {
-                                Some(w) => self.truth(w, vars, Some(&rec))?,
+                                Some(w) => self.truth(w, vars, Some(This { kind: &q.kind, id: &id, rec: &rec }))?,
                                 None => true,
                             };
                             if keep {
                                 hits.push((id, rec));
                             }
                         }
-                        if !q.order_by.is_empty() {
-                            hits.sort_by(|a, b| {
-                                for (f, desc) in &q.order_by {
-                                    let (x, y) = (a.1.get(f).unwrap_or(&Value::Null), b.1.get(f).unwrap_or(&Value::Null));
+                        let mut ids: Vec<String> = if q.order_by.is_empty() {
+                            hits.into_iter().map(|(id, _)| id).collect()
+                        } else {
+                            // the sort keys, read once per hit: a computed
+                            // field is evaluated (fuel-counted) like any read
+                            let mut keyed: Vec<(Vec<Value>, String)> = Vec::with_capacity(hits.len());
+                            for (id, rec) in hits {
+                                let mut keys = Vec::with_capacity(q.order_by.len());
+                                for (f, _) in &q.order_by {
+                                    let body = self.pkgs[self.cur].body;
+                                    let mut ctx = Ctx { body, state: &self.pkgs[self.cur].state, fuel: &mut self.fuel, blobs: &mut self.blobs };
+                                    let v = ctx.this_field(This { kind: &q.kind, id: &id, rec: &rec }, f).unwrap_or(Ok(Value::Null)).map_err(|e| at(e, p))?;
+                                    keys.push(v);
+                                }
+                                keyed.push((keys, id));
+                            }
+                            keyed.sort_by(|a, b| {
+                                for ((x, y), (_, desc)) in a.0.iter().zip(&b.0).zip(&q.order_by) {
                                     let o = match (x, y) {
                                         (Value::Null, Value::Null) => core::cmp::Ordering::Equal,
                                         (Value::Null, _) => core::cmp::Ordering::Less,
@@ -316,9 +333,10 @@ impl<'a> Tx<'a> {
                                 }
                                 core::cmp::Ordering::Equal
                             });
-                        }
-                        hits.truncate(q.limit as usize);
-                        Value::List(hits.into_iter().map(|(id, _)| Value::Ref(q.kind.clone(), id)).collect())
+                            keyed.into_iter().map(|(_, id)| id).collect()
+                        };
+                        ids.truncate(q.limit as usize);
+                        Value::List(ids.into_iter().map(|id| Value::Ref(q.kind.clone(), id)).collect())
                     }
                     LetSource::Singleton(kind) => {
                         if self.pkgs[self.cur].state.get(kind, "singleton").is_none() {
@@ -618,7 +636,7 @@ impl<'a> Tx<'a> {
             let invs: Vec<_> = self.pkgs[self.cur].body.invariants.iter().filter(|i| i.kind == kind).cloned().collect();
             for inv in &invs {
                 if let InvariantRule::Expr(c) = &inv.rule {
-                    let ok = self.truth(c, &[], Some(&rec)).map_err(|f| Failure { invariant: Some(inv.name.clone()), ..f })?;
+                    let ok = self.truth(c, &[], Some(This { kind: &kind, id: &id, rec: &rec })).map_err(|f| Failure { invariant: Some(inv.name.clone()), ..f })?;
                     if !ok {
                         return Err(Failure { code: "invariant".into(), message: None, path: None, invariant: Some(inv.name.clone()), field: None });
                     }
