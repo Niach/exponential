@@ -50,6 +50,8 @@ object PlanCard {
         const val NEXT = "Next"
         const val DECIDE = "Your decision"
         const val CANCEL = "Cancel"
+        /** #EXP-2324: the server's refusal of more than the caps. */
+        const val ANSWER_ATTACHMENTS_LIMIT = "Attach at most four pictures and four files"
 
         /** The answered card's ONE feedback line. */
         fun feedbackLine(text: String): String = FEEDBACK_LINE.replace("{feedback}", text)
@@ -125,6 +127,47 @@ object PlanCard {
     }
 
     const val UPLOAD_SCHEME = "upload:"
+
+    /** #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): one picture or file an
+     *  answer carries, server-stamped in the card (`image` = an inline image
+     *  type, [name] = the stored filename). */
+    data class AnswerAttachment(val id: String, val name: String, val image: Boolean)
+
+    /** #EXP-2324 `answerAttachmentsCaps` = composer-attachments.json's. */
+    object AnswerAttachmentCaps {
+        const val IMAGES = ComposerAttachments.MAX_IMAGES
+        const val FILES = ComposerAttachments.MAX_FILES
+    }
+
+    /** #EXP-2324: the line templates of the answer's attachment block. */
+    const val ATTACHMENT_IMAGE_LINE = "![image](/api/attachments/{id})"
+    const val ATTACHMENT_FILE_LINE = "[{name}](/api/attachments/{id})"
+
+    /** #EXP-2324: a card's `answerAttachments` in a tolerant read, stored
+     *  order (an entry without a string id is skipped). */
+    fun answerAttachments(card: JsonObject?): List<AnswerAttachment> =
+        (card?.get("answerAttachments") as? JsonArray).orEmpty().mapNotNull { raw ->
+            val entry = raw as? JsonObject ?: return@mapNotNull null
+            val id = (entry["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+                ?: return@mapNotNull null
+            AnswerAttachment(
+                id = id,
+                name = (entry["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
+                image = (entry["image"] as? JsonPrimitive)?.takeIf { !it.isString }?.content == "true",
+            )
+        }
+
+    /** #EXP-2324 (TS `answerAttachmentBlock`): the steered message's block
+     *  of an answer: every image (in order), then every file (`]` and `\`
+     *  escaped in its name), one per line; "" for none. */
+    fun answerAttachmentBlock(attachments: List<AnswerAttachment>): String {
+        val images = attachments.filter { it.image }.map { ATTACHMENT_IMAGE_LINE.replace("{id}", it.id) }
+        val files = attachments.filter { !it.image }.map { a ->
+            val name = a.name.replace(Regex("""[\\\]]""")) { "\\" + it.value }
+            ATTACHMENT_FILE_LINE.replace("{id}", a.id).replace("{name}", name)
+        }
+        return (images + files).joinToString("\n")
+    }
 
     /** Why an answer cannot be sent (fixture `copy.answerIssues`). */
     enum class AnswerIssue(val wire: String, val text: String) {

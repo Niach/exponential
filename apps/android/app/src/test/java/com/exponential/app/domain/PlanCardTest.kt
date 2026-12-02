@@ -227,4 +227,38 @@ class PlanCardTest {
         assertEquals("A\n\n\n\nB", PlanCard.withoutPendingUploads("A\n\n![after](upload:after)\n\nB"))
         assertEquals("![x](/api/attachments/a)", PlanCard.withoutPendingUploads("![x](/api/attachments/a)"))
     }
+
+    /** #EXP-2324: every `answerTextCases` card with `answerAttachments`: the
+     *  whole expected string ends with [PlanCard.answerAttachmentBlock] of
+     *  the stamped list (a dismissed card never carries it; Android sends
+     *  no answerText itself, so the block is what it mirrors). */
+    @Test
+    fun `the answer attachment block replays answerTextCases`() {
+        val withFiles = cases("answerTextCases").filter { it.getValue("card").jsonObject.containsKey("answerAttachments") }
+        assertTrue(withFiles.size >= 4)
+        for (case in withFiles) {
+            val card = case.getValue("card").jsonObject
+            val expected = case.str("expected")!!
+            val block = PlanCard.answerAttachmentBlock(PlanCard.answerAttachments(card))
+            val dismissed = (card["dismissed"] as? JsonPrimitive)?.boolean == true || card.str("decision") == "dismissed"
+            if (dismissed || block.isEmpty()) {
+                assertTrue(case.str("name"), !expected.contains("/api/attachments/"))
+            } else {
+                assertTrue(case.str("name"), expected.endsWith("\n\n" + block))
+            }
+        }
+        val fileOnly = PlanCard.answerAttachmentBlock(listOf(PlanCard.AnswerAttachment("f", "a\\b].txt", image = false)))
+        assertEquals("[a\\\\b\\].txt](/api/attachments/f)", fileOnly)
+    }
+
+    @Test
+    fun `the answer attachment copy and caps equal the fixture`() {
+        val t = fixture.getValue("answerText").jsonObject
+        assertEquals(t.str("attachmentImage"), PlanCard.ATTACHMENT_IMAGE_LINE)
+        assertEquals(t.str("attachmentFile"), PlanCard.ATTACHMENT_FILE_LINE)
+        assertEquals(fixture.getValue("copy").jsonObject.str("answerAttachmentsLimit"), PlanCard.Copy.ANSWER_ATTACHMENTS_LIMIT)
+        val caps = fixture.getValue("answerAttachmentsCaps").jsonObject
+        assertEquals(caps.getValue("images").jsonPrimitive.content.toInt(), PlanCard.AnswerAttachmentCaps.IMAGES)
+        assertEquals(caps.getValue("files").jsonPrimitive.content.toInt(), PlanCard.AnswerAttachmentCaps.FILES)
+    }
 }
