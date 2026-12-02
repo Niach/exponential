@@ -136,6 +136,7 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_design_systems_list: [],
   exponential_design_systems_get: [],
   exponential_design_systems_render_draft: [],
+  exponential_design_systems_export: [],
   exponential_design_systems_create: [],
   exponential_design_systems_update: [],
   exponential_design_systems_publish: [],

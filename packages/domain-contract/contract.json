@@ -1973,6 +1973,17 @@
         "result": "none"
       },
       {
+        "name": "design_systems_export",
+        "title": "Export design system",
+        "blurb": "Exports a design system as CSS, Tailwind, SwiftUI, Compose or design tokens.",
+        "progressive": "Exporting design system",
+        "done": "Exported design system",
+        "progressiveMany": "Exporting {n} design systems",
+        "doneMany": "Exported {n} design systems",
+        "subjectKey": "target",
+        "result": "none"
+      },
+      {
         "name": "design_systems_create",
         "title": "Create design system",
         "blurb": "Creates a design system in the team.",
@@ -2484,6 +2495,7 @@
       { "name": "design_systems_list", "refs": "" },
       { "name": "design_systems_get", "refs": "" },
       { "name": "design_systems_render_draft", "refs": "" },
+      { "name": "design_systems_export", "refs": "" },
       { "name": "design_systems_create", "refs": "" },
       { "name": "design_systems_update", "refs": "" },
       { "name": "design_systems_publish", "refs": "" },

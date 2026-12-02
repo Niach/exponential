@@ -435,6 +435,7 @@ const CASES: Record<string, Case> = {
   [`design_systems.list unfiltered`]: r(`design_systems.list`, () => ({ op: `list` })),
   [`design_systems.get`]: r(`design_systems.get`, (w) => ({ op: `get`, id: w.b.designSystemId, version: 1 })),
   [`design_systems.render_draft`]: r(`design_systems.render_draft`, (w) => ({ op: `render_draft`, id: w.b.designSystemId, surface: { root: { id: `s`, component: `Stack` } } })),
+  [`design_systems.export`]: r(`design_systems.export`, (w) => ({ op: `export`, id: w.b.designSystemId, version: 1, target: `css` })),
   [`design_systems.create`]: wr(`design_systems.create`, (w) => ({ op: `create`, teamId: w.b.teamId, name: `leak` })),
   [`design_systems.update`]: wr(`design_systems.update`, (w) => ({ op: `update`, id: w.b.designSystemId, expectedRevision: 2, patch: { guidance: `hijacked` } })),
   [`design_systems.publish`]: wr(`design_systems.publish`, (w) => ({ op: `publish`, id: w.b.designSystemId, expectedRevision: 2 })),
