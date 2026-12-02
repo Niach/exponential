@@ -398,18 +398,6 @@
       "note": "every non-overlapping occurrence, left to right; empty `from` = `replace`"
     },
     {
-      "name": "orElse",
-      "sig": "(T?, T) -> T",
-      "new": true,
-      "note": "VAPP-315: the value unless null, else the default (`value ?? default`); the format 6 / genUI name"
-    },
-    {
-      "name": "coalesce",
-      "sig": "(List<T?>) -> T?",
-      "new": true,
-      "note": "VAPP-315: the first non-null item, null when none"
-    },
-    {
       "name": "fill",
       "sig": "(Text, {name: any}) -> Text",
       "new": true,
@@ -763,30 +751,6 @@
         "type": "Text",
         "value": "12,50"
       }
-    },
-    {
-      "id": "orElse-null",
-      "expr": "orElse(x, \"none\")",
-      "env": { "x": { "type": "Text?", "value": null } },
-      "expect": { "type": "Text", "value": "none" }
-    },
-    {
-      "id": "orElse-value",
-      "expr": "orElse(x, 0)",
-      "env": { "x": { "type": "Int?", "value": 7 } },
-      "expect": { "type": "Int", "value": 7 }
-    },
-    {
-      "id": "coalesce-first-non-null",
-      "expr": "coalesce([x, y, \"c\"])",
-      "env": { "x": { "type": "Text?", "value": null }, "y": { "type": "Text?", "value": "b" } },
-      "expect": { "type": "Text?", "value": "b" }
-    },
-    {
-      "id": "coalesce-all-null",
-      "expr": "coalesce([x])",
-      "env": { "x": { "type": "Text?", "value": null } },
-      "expect": { "type": "Text?", "value": null }
     },
     {
       "id": "fill",

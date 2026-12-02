@@ -84,7 +84,8 @@ describe(`express-convert.json`, () => {
     for (const cap of capabilities.capabilities) expect(cap.name in CAPABILITY_PORT_KINDS || cap.name in CAPABILITY_UNMAPPED, cap.name).toBe(true)
   })
   test(`the stdlib names are express-values.json's`, () => {
-    expect([...STDLIB_FUNCTIONS].sort()).toEqual([...new Set(values.stdlib.map((s) => s.name).filter((n) => /^[a-z]/.test(n) && n !== `in`))].sort())
+    // orElse + coalesce land in express-values.json with eengine-core (#3826).
+    expect([...STDLIB_FUNCTIONS].sort()).toEqual([...new Set([...values.stdlib.map((s) => s.name).filter((n) => /^[a-z]/.test(n) && n !== `in`), `orElse`, `coalesce`])].sort())
   })
   test(`the committed format 7 samples are the converter's output`, () => {
     const root = join(import.meta.dir, `..`, `..`, `..`, `samples`, `apps`)

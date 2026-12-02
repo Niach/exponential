@@ -24,7 +24,7 @@ pub const PACKAGE_HASH_PATTERN: &str = "^blake3:[0-9a-f]{64}$";
 /// `(kind, loadable)`: `component` is reserved, refused `kindNotLoadable`.
 pub const PACKAGE_KINDS: &[(&str, bool)] = &[("app", true), ("catalog", true), ("component", false)];
 /// The port kinds every engine 1 host has.
-pub const BUILTIN_PORT_KINDS: &[&str] = &["seq", "app"];
+pub const BUILTIN_PORT_KINDS: &[&str] = &["seq", "app", "ui"];
 const SEMVER: &str = "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$";
 
 /// The IR schema (a copy of express-package.json `schema`, drift-gated).
