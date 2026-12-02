@@ -241,6 +241,13 @@ export interface Forge {
   releasePipelines?(repo: ForgeRepo, live: readonly string[]): Promise<void>
   /** Every check at `sha`, null = unreadable (no permission, rate limited). */
   checksAt(repo: ForgeRepo, sha: string): Promise<TrainCheck[] | null>
+  /** #FEED-340: whether every check SUITE at `sha` that started a check
+   *  finished (GitHub: a workflow's job waiting on `needs` has no check run
+   *  yet, so the runs alone can read green early). Gates a train whose base
+   *  names no required check. Absent = the checks are complete when listed
+   *  (eCode CI writes every job's row when the run is planned); null =
+   *  unreadable. */
+  checksSettled?(repo: ForgeRepo, sha: string): Promise<boolean | null>
   /** #FEED-212: `branch` points at or contains `sha` (read now, after a
    *  push); null = unreadable. A landing is confirmed only through this. */
   branchContains(repo: ForgeRepo, branch: string, sha: string): Promise<boolean | null>
@@ -321,7 +328,7 @@ export function partialForgeForTests(ops: Partial<Forge> & Pick<Forge, `kind`>):
       if (key in target) return target[key as keyof Forge]
       if (key === `capabilities`) return []
       // An optional op not given is absent, never a throwing stub.
-      if (key === `releasePipelines`) return undefined
+      if (key === `releasePipelines` || key === `checksSettled`) return undefined
       if (typeof key !== `string` || key === `then`) return undefined
       return () => {
         throw new Error(`fake forge: ${key} is not implemented`)

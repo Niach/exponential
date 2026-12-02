@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-02-merge-train-run-gates`,
+    date: `2026-12-02`,
+    title: `The merge train never lands a red batch`,
+    summary: `A batch lands only once every check of its train run is green, also on a repository that names no required check, and a lock file merged into duplicate entries bounces.`,
+    body: `- **Its own run gates it**: when the base names no required check, every check of the train's run must pass before the batch lands; a red one bounces it, a queued one waits.
+- **Exactly what was tested**: the base moves to the tested commit itself, and no CI runner online is no longer read as a pass.
+- **Lock files**: a \`Cargo.lock\` two PRs both changed that git merged into the same package listed twice bounces that PR on \`Cargo.lock\` instead of breaking the base.`,
+  },
+  {
     id: `2026-12-02-desktop-cli-0-14-193-android`,
     date: `2026-12-02`,
     title: `Desktop and CLI 0.14.193 and Android 0.14.165: a GPU that's busy is never written off`,

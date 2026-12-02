@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import { rustChangelog, webChangelog } from "./changelog-shapes"
-import { fileNumber, jsonUnion, mergeJson, prependUnion, sameContents } from "./strategies"
+import fixture from "../../packages/domain-contract/fixtures/merge-train.json" with { type: "json" }
+import { fileNumber, jsonUnion, lockfileDuplicates, mergeJson, prependUnion, sameContents } from "./strategies"
 
 describe(`json-union`, () => {
   it(`unions keys, the later unit wins a key both changed`, () => {
@@ -80,5 +81,11 @@ describe(`prepend-union (#LOGS-2: never a fused entry)`, () => {
   it(`one side unchanged takes the other`, () => {
     expect(prependUnion(`a\n`, `a\n`, `b\na\n`)).toBe(`b\na\n`)
     expect(prependUnion(`a\n`, `b\na\n`, `a\n`)).toBe(`b\na\n`)
+  })
+})
+
+describe(`#FEED-340: lockfile duplicates (pipeline.lockfileDuplicates)`, () => {
+  it.each(fixture.pipeline.lockfileDuplicates)(`$name`, ({ path, text, expected }) => {
+    expect(lockfileDuplicates(path, text)).toEqual(expected)
   })
 })
