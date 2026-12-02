@@ -201,6 +201,7 @@ export function PlanPage({
               renderText={renderPageText}
               attachmentSrc={attachmentSrc}
               size="page"
+              hideTitle={title}
             />
           </div>
         </div>
