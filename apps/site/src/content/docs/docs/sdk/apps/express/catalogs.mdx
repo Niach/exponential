@@ -1,0 +1,71 @@
+---
+title: "Catalogs and themes"
+description: "Catalogue extensions in a package are macros only, built from core components, content-addressed and pure; a package theme extends a built-in theme with tokens."
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+An app can bring its own components, such as an invoice paper or a mapping table, without bringing any code. A **catalog** is a set of components that are all **macros**: templates over the core genUI components and the catalogs they build on. Every renderer expands them into core components and paints them with the painters it already has, so no new native code ever arrives in a package. This is decision 8 of App Express: catalogue extensions are macros only.
+
+## A catalog
+
+A catalog is an [extension definition](/docs/sdk/genui/guides/extensions/) plus its package identity:
+
+```jsonc
+{
+  "kind": "catalog",
+  "id": "https://catalogs.example.com/invoice/v1", "name": "Invoice", "version": "1.0.0",
+  "extends": "https://ui.exponential.at/catalogs/core/v1",
+  "uses": [],                                          // catalogs bundled earlier, or the host's extensions
+  "instructions": "Paper documents built from core components: …",
+  "components": { "InvoicePaper": { … }, "MappingTable": { … } },
+  "macros": { "InvoicePaper": { … }, "MappingTable": { … } },
+  "hash": "sha256:162e4612…"                           // over the RFC 8785 JSON without `hash`
+}
+```
+
+The package pins it in `extensions`:
+
+```json
+[{ "id": "https://catalogs.example.com/invoice/v1", "version": "1.0.0", "components": ["InvoicePaper", "MappingTable"], "hash": "sha256:162e4612…" }]
+```
+
+A package bundles up to 8 catalogs in `catalogs` and pins each one in its `extensions` (`{id, version, hash}`: a caret range on the version, and exactly this content). Its templates then use the components like any extension's. As a standalone package, a catalog is the format 7 envelope kind `catalog`.
+
+The host registers a package's valid catalogs before it installs the package. Constrained generation for the package's screens then offers the core, the host's extensions and these catalogs with their prop schemas, so a model only writes components that exist where the package runs.
+
+## A catalog is pure
+
+Install refuses a catalog (with a pointer under `/catalogs/<i>`) when:
+
+- a component is not a macro, uses a `componentId` or a host-filled prop, or redefines a name the core, the host or an earlier catalog defines;
+- a part uses a component that is neither core, nor its own, nor from a catalog it `uses`;
+- a template reads or acts on its own: an absolute `@path` (a relative one reads the item of a data template over a prop), an `@call` that is not a pure core function (`set`, `openUrl`, `bind` and host functions are refused), a `functionCall`, or a part's own `on`;
+- it routes an event its component does not declare in `events`, or interpolates an event name;
+- it has a colour literal (`#…`, `rgb(…)`, `oklch(…)`) or a literal URL: theme tokens only, no network;
+- a macro has more than 200 parts, or its macros nest more than 4 deep or in a cycle;
+- its `hash` does not match its content, or the package's pin names another hash.
+
+<Aside>
+Components that need native code (a camera, a PDF viewer) stay first-party: the `component` package kind is reserved and not loadable in engine 1.
+</Aside>
+
+## Package themes
+
+A package's `theme` is either a built-in theme id (`neutral`, `exponential`, …) or a theme JSON (`catalog/theme.schema.json`) that `extends` one:
+
+```jsonc
+{
+  "id": "paper", "name": "Paper", "extends": "neutral",
+  "modes": {
+    "light": { "color": { "background": "#f5f4ef", "primary": "#0d5c58", … } },
+    "dark": { "color": { "background": "#14181d", … } }
+  }
+}
+```
+
+Install loads it over the built-ins; an unknown token or a missing or unknown parent is an issue at `/theme/…`. The host paints the package's surfaces with it, so catalogs and screens style with `$color.*` tokens and pick up light and dark from the theme. Colour values live only in the theme, never in a catalog or a screen. See [Theming at runtime](/docs/sdk/genui/learn/theming/) and the [theme builder](/docs/sdk/genui/tools/theme-builder/).
+
+## Worked example
+
+`samples/apps/invoices.app.json` bundles an `InvoicePaper` and a `MappingTable` built only from core components, in a `paper` theme over `neutral`. The rules and cases are in `packages/exponential-ui/docs/package-format.md` ("Catalogs") and `fixtures/host-package.json` (`catalogs`), replayed by the TypeScript reference and the Rust core.

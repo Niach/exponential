@@ -1,0 +1,91 @@
+---
+title: "Ports and permissions"
+description: "Ports are the only permission model of App Express: declared port instances, op classes, grants that only narrow, the consent sheet, host profiles and the built-in kinds."
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+An App Express app has **no ambient authority**: no network, no files, no clock, no random and no other app's records. Everything outside its own records goes through a **port**: an instance of a port kind that the package declares and the person grants at install. The cases are in `packages/eengine/fixtures/ports.json` and `express-check.json` (`portCases`).
+
+## Declare, use, grant
+
+```text
+port inbox: mail(imap.fetch, imap.move, account: "Rechnungseingang") why "Fetches incoming e-invoices"
+port shop: net(https.get, origins: ["https://{shop}.myshopify.com"]) why "Checks the shop connection"
+
+action pollInbox() uses [inbox] { … inbox.imap.fetch(folder: "INBOX", limit: 50) … }
+```
+
+1. **Declared.** A port names its kind, the ops it may call and its scope. Port names are static: a variable is never a port.
+2. **Used.** An action lists the ports it calls in `uses`; each call must be an op the port declared. The checker refuses `portNotInUses`, `portNotDeclared`, `opNotDeclared` and `opUnknown`. A declared port no action uses is a warning (`unusedPort`).
+3. **Granted.** At install, consent grants each port `{ops, scope}`. A grant can only **narrow** the declaration: fewer ops, an equal or narrower scope. A grant beyond the declaration is `grantExceedsDeclared`. A call runs under the declared scope overlaid with the grant.
+
+A required port without a grant refuses the install (`portNotGranted`). An optional port (`port out?: …`) without a grant disables the actions that use it.
+
+## Op classes
+
+Each op of a kind has a class, which decides when it runs:
+
+| Class | Runs | Its result |
+|---|---|---|
+| `read` | now, through the host; changes nothing outside | a logged input of the action, replayed from the log |
+| `reserve` | now, as a prepare that joins the transaction; the port sees **commit** or **abort** | a logged input |
+| `effect` | after commit, from the outbox, retried by the host | none: using it is `effectResultUsed` |
+
+So `inbox.imap.fetch` (read) and `archive.put` (reserve) can feed the next step, while `outbox.smtp.send` (effect) only queues. If the action rolls back, reservations abort and nothing in the outbox is released.
+
+## Every call is decided
+
+The host decides each call before the port sees it, and again when the outbox releases an effect, so a revoked grant stops a queued mail:
+
+| Situation | Answer |
+|---|---|
+| The binding is not declared | `undeclaredPort` |
+| The op is not declared (for an `app` port: not imported) | denied `undeclaredOp` |
+| No grant | denied `portNotGranted` |
+| The op is outside the grant | denied `opNotGranted` |
+| The host has no such kind | unavailable |
+| The port refuses the args under the scope (`files`: a path outside the picked folder; `net`: an undeclared origin) | denied `outOfScope` |
+
+A port error is one of `invalid`, `denied`, `unavailable`, `transient`, `failed`, `cancelled`. The outbox retries `unavailable` and `transient` with backoff (2 s doubling to 1 h, 8 attempts).
+
+## The consent sheet
+
+Install shows **one** sheet, generated from the ports: a switch per port in name order with the kind's label, the declared ops' verbs and the scope's description, then the `why`. An `app` port reads as access to the named app. `seq` and `ui` reach nothing outside the app, so they are granted silently and never listed.
+
+## Built-in kinds
+
+The engine has three kinds of its own, never registered by a host:
+
+| Kind | Ops | |
+|---|---|---|
+| `seq` | `next(name, prefix = "", width = 1)` (reserve) | gap-free number ranges, `RE-2026-1`; a rollback consumes nothing |
+| `app` | the imported actions | [cross-app calls](/docs/sdk/apps/express/packages/#uses-app-cross-app-calls) |
+| `ui` | `setSurface(path, value)`, `toast(message, tone = "info")`, `navigate(screen, params = {})`, all effects | applied to this device's screen right after commit; `toast` and `navigate` only for a gesture |
+
+The Exponential hosts register these first-party kinds:
+
+| Kind | Ops | Scope |
+|---|---|---|
+| `files` | `list(path)` read, `read(path)` read → `File`, `write(path, file)` effect | `scope: "picked-folder"`: one folder the person picks per install |
+| `net` | `https.get(url)` read → `{status, body}`, `https.post(url, body, contentType)` effect | `origins` (`{name}` matches one DNS label), `auth` = a Vault secret sent as a bearer token |
+| `webhook` | none: an inbound path that only triggers (`on hook`) | `path`, `hmac` |
+| `kv` | `get(key)` read, `set(key, value)` and `delete(key)` reserve | |
+| `vault` | `read(name)` read | `keys` |
+
+Domain kinds (invoices, PDF, archives, mail, storage) are **not** built in: the app that needs them registers them through the [port SDK](/docs/sdk/apps/express/host-ports/). The reserved kind names are `app`, `bind`, `consent`, `engine`, `records`, `seq` and `ui`.
+
+## Host profiles
+
+A host offers its registered kinds plus `app`, `seq` and `ui`. A package whose `requires` lists a kind the host lacks is not installable there. The first-party baselines:
+
+| Profile | Kinds |
+|---|---|
+| desktop | app, files, kv, net, seq, ui, vault, webhook |
+| phone | app, files, kv, net, seq, ui, vault |
+| web | app, kv, net, seq, ui |
+| server | app, kv, net, seq, ui, vault, webhook |
+
+<Aside>
+Labels add a second check on top of ports: port ops carry `source` and `clearance` labels, so a field marked `secret` cannot silently flow into an `https.post`. See [Labels](/docs/sdk/apps/express/security/#labels).
+</Aside>
