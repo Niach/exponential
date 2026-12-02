@@ -8,6 +8,7 @@
  *   credential for the demo user). #EXP-1829: its automations are its
  *   agent's triggers (created with the app, `automationAsTrigger`).
  */
+import { convertPackage6, envelopeHash } from "@exponential_app/eui/host/package7"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { eq } from "drizzle-orm"
@@ -130,7 +131,10 @@ async function installApp(
       return trigger ? [trigger] : []
     })
     if (triggers.length > 0) await tx.update(agents).set({ triggers }).where(eq(agents.id, agentId))
-    const { number } = await writeVersionInTx(tx, app!, pkg, { note: `Imported`, sessionId: null, createdBy: userId, byOwner: false })
+    // #VAPP-324: stored as format 7 (converted), its format 6 source kept for
+    // old clients; a demo package's converter issues are not refused here.
+    const env = convertPackage6({ package: pkg, triggers }).envelope
+    const { number } = await writeVersionInTx(tx, app!, { ...env, hash: envelopeHash(env) }, { note: `Imported`, sessionId: null, createdBy: userId, byOwner: false, package6: pkg })
     await publishVersionInTx(tx, app!, { number, byOwner: false, userId })
     await importRecords(tx, { ...app!, package: pkg as never }, userId, `owner`, records)
   })

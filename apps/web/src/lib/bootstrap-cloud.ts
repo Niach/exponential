@@ -6,6 +6,7 @@ import { emailEnabled } from "@/lib/email-enabled"
 import { GRANTABLE_ACTIONS } from "@/lib/app-grants"
 import { apps } from "@/db/schema"
 import { migrateA2ui10Once } from "@/lib/apps/a2ui10-migrate"
+import { migrateExpress7Once } from "@/lib/apps/express-migrate"
 import { reconcileBuiltinSkills } from "@/lib/skills/builtin"
 // Vite's ?raw suffix inlines file contents as a string at build time. We
 // do this so the server bundle ships the SQL alongside the JS, no fs reads
@@ -106,6 +107,8 @@ export async function runBootstrapPass(): Promise<void> {
   // VAPP-289 (round 9 §14.1): a self-hosted instance migrates itself, once. On
   // the cloud an operator runs scripts/a2ui10-migrate.ts, nothing at boot.
   if (!isCloudInstance()) await migrateA2ui10Once(db)
+  // #VAPP-324: the format 7 flag day, the same way (the cloud: scripts/express-flag-day.ts).
+  if (!isCloudInstance()) await migrateExpress7Once(db)
   await promoteInitialAdmins()
   // FEED-159: a deploy that made an action owner-only or destructive strips
   // the grants apps still store for it.

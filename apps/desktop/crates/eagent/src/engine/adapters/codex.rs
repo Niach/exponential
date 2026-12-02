@@ -1267,7 +1267,8 @@ async fn run_prompt(
     // completion notification.
     let text = prompt_text(&request.prompt);
     if text.trim() == "/compact" || text.trim().starts_with("/compact ") {
-        return compact(shared, &thread_id).await;
+        let keep = text.trim().strip_prefix("/compact").unwrap_or_default().trim();
+        return compact(shared, &thread_id, keep).await;
     }
     // `/new` = a fresh conversation in the SAME session: a new thread, never
     // prompt text. The host holds a mid-turn `/new` until the turn ends.
@@ -1453,7 +1454,23 @@ fn adopt_new_thread(shared: &Shared, thread_id: &str) {
     }
 }
 
-async fn compact(shared: &Arc<Shared>, thread_id: &str) -> Result<StopReason, Error> {
+/// `keep` = the `/compact <keep>` text (blank = none). #EXP-2312:
+/// `thread/compact/start` takes no instructions, so they go into the thread's
+/// model-visible history first (`thread/inject_items`, a developer message)
+/// where the compaction pass reads them, the way claude reads `/compact`'s
+/// argument. Best effort: a codex without the method still compacts.
+async fn compact(shared: &Arc<Shared>, thread_id: &str, keep: &str) -> Result<StopReason, Error> {
+    if !keep.is_empty() {
+        if let Err(err) = call(
+            shared,
+            "thread/inject_items",
+            codex_wire::compaction_instructions_params(thread_id, keep),
+        )
+        .await
+        {
+            log::warn!("engine: codex compaction instructions not injected ({err}); compacting without them");
+        }
+    }
     if let Ok(mut slot) = shared.compaction.lock() {
         *slot = Some(thread_id.to_string());
     }

@@ -89,6 +89,12 @@ export interface AppPackage {
    *  (`host/records.ts`); a record is validated against its kind before
    *  it is stored. A kind's name follows `RECORD_KIND_PATTERN`. */
   records?: Record<string, RecordKind>
+  /** #VAPP-324: set by a host on a format 7 app's screens package
+   *  (`@exp/eengine/express-host` `hostView`): the envelope's action names.
+   *  An `actions_<name>` press runs the engine's action (the host's own
+   *  path, never `actions` here), and its kinds are format 7 names
+   *  (PascalCase, `EXPRESS_KIND_PATTERN`). */
+  express?: { actions: string[] }
   /** VAPP-161: the format version the package was written for
    *  (`PACKAGE_FORMAT_VERSION`, required). */
   formatVersion: number
@@ -178,6 +184,15 @@ const POINTER = /^(\/([^/~]|~[01])*)*$/
 /** Every problem with a package, each with a JSON pointer into it.
  *  `extensions` = the host's registered extensions (versions and
  *  components); unset, a declared extension only has to be in `catalogIds`. */
+/** #VAPP-324: a format 7 record kind (`kindName7`: PascalCase). */
+export const EXPRESS_KIND_PATTERN = /^[A-Z][A-Za-z0-9]{0,63}$/
+
+/** #VAPP-324: a format 7 screens package's action names (`AppPackage.express`), else null. */
+export function expressActions(pkg: unknown): string[] | null {
+  const express = isObject(pkg) ? pkg.express : undefined
+  return isObject(express) && Array.isArray(express.actions) ? express.actions.filter((a): a is string => typeof a === `string`) : null
+}
+
 export function validatePackage(pkg: unknown, catalogIds: readonly string[] = supportedCatalogIds(), extensions?: readonly AvailableExtension[]): PackageIssue[] {
   const issues: PackageIssue[] = []
   if (!isObject(pkg)) return [{ path: ``, message: `a package is an object` }]
@@ -227,13 +242,14 @@ export function validatePackage(pkg: unknown, catalogIds: readonly string[] = su
     }
   if (pkg.functions !== undefined && (!Array.isArray(pkg.functions) || pkg.functions.some((f) => typeof f !== `string` || !f)))
     issues.push({ path: `/functions`, message: `functions is a list of names or prefix* patterns` })
+  const express = expressActions(pkg) !== null
   if (pkg.records !== undefined) {
     if (!isObject(pkg.records)) issues.push({ path: `/records`, message: `records is an object of kinds` })
     else
       for (const kind of Object.keys(pkg.records).sort()) {
         const def = (pkg.records as Record<string, unknown>)[kind]
         const at = `/records/${kind}`
-        if (!RECORD_KIND_PATTERN.test(kind)) issues.push({ path: at, message: `a kind is lowercase letters, digits and underscores` })
+        if (!RECORD_KIND_PATTERN.test(kind) && !(express && EXPRESS_KIND_PATTERN.test(kind))) issues.push({ path: at, message: `a kind is lowercase letters, digits and underscores` })
         if (!isObject(def)) issues.push({ path: at, message: `a kind is {schema, title?, policy?}` })
         else {
           issues.push(...validateRecordSchema(def.schema, `${at}/schema`))

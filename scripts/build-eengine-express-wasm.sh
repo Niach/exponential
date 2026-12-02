@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # VAPP-317: builds App Express's engine (apps/desktop/crates/
 # eengine-express-wasm over eengine-core) into packages/eengine/wasm/
-# (gitignored): load, check, run, eval, decimal and the log hashes, JSON in,
-# JSON out. `cd packages/eengine && bun run test:wasm` replays every
-# express-*.json case through it and gates the size (≤ 500 KB gzip;
-# release-suite.yml `eengine-express-wasm`).
+# (COMMITTED since #VAPP-324: the web lazy-loads it on the run view and the
+# web image has no Rust toolchain): load, check, run, eval, decimal and the
+# log hashes, JSON in, JSON out. SOURCE_HASH = the hash of its sources
+# (packages/eengine/scripts/express-wasm-source.ts); the gate's
+# src/express-wasm-committed.test.ts replays every express-*.json case
+# through the committed build, gates the size (≤ 500 KB gzip) and fails when
+# the sources moved: rerun this and commit packages/eengine/wasm/.
 #
 # Needs the wasm32-unknown-unknown target and wasm-bindgen-cli at EXACTLY the
 # wasm-bindgen version in apps/desktop/Cargo.lock:
@@ -31,6 +34,8 @@ target_dir="${CARGO_TARGET_DIR:-$desktop/target}"
 rm -rf "$out"
 wasm-bindgen --target web --out-dir "$out" \
   "$target_dir/wasm32-unknown-unknown/motion-wasm/eengine_express_wasm.wasm"
+rm -f "$out/.gitignore" "$out/package.json"
+bun "$root/packages/eengine/scripts/express-wasm-source.ts" > "$out/SOURCE_HASH"
 
 wasm="$out/eengine_express_wasm_bg.wasm"
 raw=$(wc -c < "$wasm" | tr -d ' ')

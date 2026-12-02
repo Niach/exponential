@@ -16,6 +16,7 @@ const ALLOWED = new Set([
   `lib/storage/image-references.ts`,
   `lib/session-attachment-sweep.ts`, // VAPP-221: which app files records still reference (owner role)
   `routes/api/shapes/app-records.ts`, // Electric's shape proxy
+  `lib/apps/express-migrate/index.ts`, // #VAPP-324: the flag day's report counts records per kind (read only)
 ])
 
 function files(dir: string): string[] {

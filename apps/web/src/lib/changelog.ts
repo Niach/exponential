@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-apps-format-7`,
+    date: `2026-12-03`,
+    title: `Apps run on App Express (format 7)`,
+    summary: `Every app now runs as a format 7 App Express package: actions run as one checked transaction, and app editors write format 7 versions.`,
+    body: `- **One engine**: on the web, an app's actions run in the App Express engine; a check that fails changes nothing and its message shows as a toast.
+- **Your apps moved**: each app's published version and draft were converted to format 7; the old versions stay in its history.
+- **Templates**: the gallery's apps install as signed format 7 packages.
+- **Older apps on phones and desktop**: until those update, they keep running each app's last version from before today.`,
+  },
+  {
     id: `2026-12-02-local-app-install`,
     date: `2026-12-02`,
     title: `Install signed App Express apps from a file`,
