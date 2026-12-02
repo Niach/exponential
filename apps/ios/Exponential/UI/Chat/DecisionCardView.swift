@@ -429,7 +429,7 @@ struct DecisionCardView: View {
                 counter: DecisionCard.counter(step: step, steps: count),
                 markdown: { text in
                     AnyView(
-                        AgentMarkdownText(text: text, context: markdownContext, style: .document.autolinked.headline)
+                        AgentMarkdownText(text: text, context: markdownContext, style: .document.autolinked)
                             .fixedSize(horizontal: false, vertical: true)
                     )
                 },
