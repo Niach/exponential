@@ -31,6 +31,7 @@ import { convertPackage6, envelopeHash, kindName7, type ConvertIssue } from "@ex
 import type { db as appDb } from "@/db/connection"
 import { agents, appRecords, appVersions, apps, dataMigrations } from "@/db/schema"
 import { expressIssue } from "@/lib/apps/express"
+import { engineFindings } from "./engine-check"
 
 export type MigrationDb = Pick<typeof appDb, `execute` | `transaction` | `select` | `delete`>
 
@@ -81,6 +82,8 @@ export interface Express7Options {
   publishHeld?: readonly string[]
   /** Only these apps (id or slug); default every app. */
   only?: readonly string[]
+  /** The engine guard (default on; off only where the wasm is not built). */
+  engineCheck?: boolean
   /** Only this team's apps (the real-DB tests run side by side). */
   teamId?: string
   now?: Date
@@ -159,7 +162,9 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
     if (head && `error` in head) return fail(`head v${app.headVersion}: ${head.error}`)
 
     const reads = [...new Set([pub, head].flatMap((c) => (c ? computedReads(c.envelope) : [])))]
-    const held = ([pub, head].some((c) => c && actionIssues(c.issues).length > 0) || reads.length > 0) && !matches(app, options.publishHeld)
+    // The engine guard: the checker over the converted body and its tests (engine-check.ts).
+    const findings = options.engineCheck === false ? [] : [...new Set((await Promise.all([pub, head].map((c) => (c ? engineFindings(c.envelope) : [])))).flat())]
+    const held = ([pub, head].some((c) => c && actionIssues(c.issues).length > 0) || reads.length > 0 || findings.length > 0) && !matches(app, options.publishHeld)
     const existing = await tx
       .select({ number: appVersions.number, packageHash: appVersions.packageHash })
       .from(appVersions)
@@ -179,6 +184,7 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
     if (held) {
       const lost = actionIssues([...(pub?.issues ?? []), ...(head?.issues ?? [])]).map((i) => `${i.code} at ${i.path}`)
       if (reads.length) lost.push(`reads computed ${reads.join(`, `)} (engine 1 reads it as null)`)
+      if (findings.length) lost.push(`the engine refuses or fails it: ${findings.slice(0, 8).join(`; `)}${findings.length > 8 ? `; and ${findings.length - 8} more` : ``}`)
       report.reason = `its actions lose something in the conversion (${lost.join(`; `)}): a draft only, for a person`
     }
 
