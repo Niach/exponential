@@ -216,6 +216,15 @@
         "sha256": "a964a805a6d4bfb9ec61e4647af384a9a43f4a8469ee4218bc60b23fdc09ea11"
       }
     },
+    "app-catalog": {
+      "ios": {
+        "file": "shots/app-catalog/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 37770,
+        "sha256": "da5c554843146c6098e80103479922560834bc23afd0866e76f2f98b2fc98aeb"
+      }
+    },
     "app-connect": {
       "android": {
         "file": "shots/app-connect/android.webp",

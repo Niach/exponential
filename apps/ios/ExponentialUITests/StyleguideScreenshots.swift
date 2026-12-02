@@ -1660,7 +1660,7 @@ final class StyleguideScreenshots: XCTestCase {
     @MainActor
     private func openAppRun(_ app: XCUIApplication, slug: String) {
         returnToTeam(app)
-        let name = ["crm": "CRM", "leave-planner": "Leave planner", "ops-desk": "Ops desk", "team-dashboard": "Team dashboard"][slug] ?? slug
+        let name = ["crm": "CRM", "leave-planner": "Leave planner", "ops-desk": "Ops desk", "team-dashboard": "Team dashboard", "invoices": "Invoices"][slug] ?? slug
         let row = treeRow(app, "app", name)
         expect(row, within: Wait.sync, "The team page has no \(slug) row: reseed with `bun run seed:screenshots`")
         row.tap()
