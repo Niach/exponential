@@ -181,9 +181,6 @@ pub struct CodexConnection {
     /// EXP-758: the app-server child's pid (`None` on the in-process test
     /// fake) — recorded into the run record for the orphan reaper.
     pub pid: Option<u32>,
-    /// Kept alive with the app-server when this run opted into a custom
-    /// Responses backend (`EXP_RESPONSES_UPSTREAM`).
-    _responses_proxy: Option<super::super::responses_proxy::ResponsesProxyHandle>,
 }
 
 impl CodexConnection {
@@ -216,13 +213,13 @@ impl CodexConnection {
             }
         }
         let (server, notifications, requests, exit, pid) = AppServer::spawn(&spec)?;
+        server.keep_responses_proxy(responses_proxy);
         Ok(CodexConnection {
             server,
             notifications,
             requests,
             exit: Some(exit),
             pid: Some(pid),
-            _responses_proxy: responses_proxy,
         })
     }
 }
