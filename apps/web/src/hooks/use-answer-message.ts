@@ -23,6 +23,8 @@ export type CardAnswer = {
   fresh?: boolean
   feedback?: string
   surfaceData?: Record<string, unknown>
+  /** #EXP-2324: the answer's uploaded pictures and files, strip order. */
+  attachmentIds?: string[]
 }
 
 /** Answer a question / decide a plan IN its card (`sessions.answer`); a

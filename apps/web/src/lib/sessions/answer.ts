@@ -1,8 +1,9 @@
 import { assertTreeHasDevice } from "@/lib/spaces/no-device"
 import { TRPCError } from "@trpc/server"
-import { and, desc, eq, isNull, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 import {
+  ANSWER_ATTACHMENTS_MAX,
   MESSAGE_BODY_MAX,
   PLAN_CARD_LABEL_MAX,
   planCardAnswersSchema,
@@ -13,7 +14,7 @@ import {
 } from "@exp/db-schema/domain"
 import { sessionAnswerVerdict } from "@exp/domain-contract/waiting-cards"
 import { db } from "@/db/connection"
-import { messages, sessions, type Session } from "@/db/schema"
+import { attachments, messages, sessions, type Session } from "@/db/schema"
 import { generateTxId } from "@/lib/trpc"
 import { assertCanSteer, loadSessionForUser } from "@/lib/sessions/access"
 import { answeredCard } from "@/lib/sessions/card-answer"
@@ -21,6 +22,9 @@ import type { Db, Tx } from "@/lib/sessions/tx"
 import { closeAskMirrors } from "@/lib/sessions/bus"
 import { isVoiceConversation } from "@/lib/sessions/brief"
 import { inSession, messageWithSession } from "@/lib/sessions/messages"
+import { claimFilesOnto } from "@/lib/sessions/forward-attachments"
+import { isAcceptedImageContentType } from "@/lib/storage/issue-attachments"
+import { ANSWER_ATTACHMENT_CAPS, PLAN_CARD_COPY, type AnswerAttachment } from "@exp/domain-contract/plan-card"
 
 // EXP-1280/NEW-1: answering a question/plan card. ONE write path for the
 // chat card (`sessions.answer`, a person), the device's write-back
@@ -57,6 +61,9 @@ export const cardAnswerInput = z.object({
   // EXP-1458: a SEALED card's answer (the envelope re-sealed with the
   // answers inside; card-answer.ts `answeredSealedCard`).
   sealedCard: sessionAnswerSchema.shape.sealedCard,
+  // #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the answer's pictures
+  // and files, claimed onto the card's message and stamped in the card.
+  attachmentIds: z.array(uuid).max(ANSWER_ATTACHMENTS_MAX).optional(),
 })
 export type CardAnswerInput = z.infer<typeof cardAnswerInput>
 
@@ -154,16 +161,24 @@ export async function stampAnsweredCardInTx(
   messageId: string,
   sessionId: string,
   answered: MessageCard,
-  answeredBy: string | null
+  answeredBy: string | null,
+  files: AnswerFiles | null = null
 ): Promise<boolean> {
   const now = new Date()
-  const card = answeredBy ? { ...answered, answeredBy } : answered
+  // #EXP-2324: the answer's files go onto the card's message, named in it.
+  const answerAttachments = files && files.ids.length > 0 ? await claimAnswerAttachments(tx, messageId, files) : null
+  const withFiles = answerAttachments ? ({ ...answered, answerAttachments } as MessageCard) : answered
+  const card = answeredBy ? { ...withFiles, answeredBy } : withFiles
   const claimed = await tx
     .update(messages)
     .set({ card, answeredAt: now, updatedAt: now })
     .where(and(eq(messages.id, messageId), isNull(messages.answeredAt)))
     .returning({ id: messages.id })
-  if (claimed.length === 0) return false
+  if (claimed.length === 0) {
+    // The claim above must not outlive a lost race: roll the files back.
+    if (answerAttachments) throw new TRPCError({ code: `CONFLICT`, message: `Already answered` })
+    return false
+  }
   await closeAskMirrors(tx, sessionId, [messageId], now)
   const [{ pending } = { pending: 0 }] = await tx
     .select({ pending: sql<number>`count(*)::int` })
@@ -190,11 +205,12 @@ export async function stampAnsweredCard(
   messageId: string,
   sessionId: string,
   card: MessageCard,
-  answeredBy: string | null = null
+  answeredBy: string | null = null,
+  files: AnswerFiles | null = null
 ): Promise<{ claimed: boolean; txid: number }> {
   return database.transaction(async (tx) => {
     const txid = await generateTxId(tx)
-    const claimed = await stampAnsweredCardInTx(tx, messageId, sessionId, card, answeredBy)
+    const claimed = await stampAnsweredCardInTx(tx, messageId, sessionId, card, answeredBy, files)
     return { claimed, txid }
   })
 }
@@ -207,10 +223,11 @@ export async function stampAnsweredCard(
  */
 export async function answerSessionCardInTx(
   tx: Tx,
-  target: Pick<Session, `id` | `rootId` | `agentId` | `userId`>,
+  target: Pick<Session, `id` | `rootId` | `agentId` | `userId` | `teamId`>,
   input: SessionAnswerInput,
   callerId: string | null = null,
-  personId: string | null = null
+  personId: string | null = null,
+  uploaderIds: string[] = personId ? [personId] : []
 ): Promise<{ messageId: string }> {
   // #NEW-79: a session never answers a voice conversation's proposal card
   // (an agent would approve its own calls); its member does, in person.
@@ -247,7 +264,50 @@ export async function answerSessionCardInTx(
   if (message.answeredAt) throw new TRPCError({ code: `CONFLICT`, message: `Already answered` })
   const answered = answeredCard(message.card as MessageCard | null, input)
   if (!answered.ok) throw new TRPCError({ code: answered.code, message: answered.message })
-  const claimed = await stampAnsweredCardInTx(tx, message.id, target.id, answered.card, callerId ? null : personId)
+  const files = input.attachmentIds?.length ? { ids: input.attachmentIds, teamId: target.teamId, uploaderIds } : null
+  const claimed = await stampAnsweredCardInTx(tx, message.id, target.id, answered.card, callerId ? null : personId, files)
   if (!claimed) throw new TRPCError({ code: `CONFLICT`, message: `Already answered` })
   return { messageId: message.id }
+}
+
+/** #EXP-2324: the files an answer carries: ids (strip order), the card's
+ *  team, who may have uploaded them (the answerer; a hosted agent's host). */
+export interface AnswerFiles {
+  ids: string[]
+  teamId: string
+  uploaderIds: string[]
+}
+
+/** #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): claims an answer's files
+ *  onto the card's message (forwarding readable message files) and names
+ *  them for the card: `{id, name, image}` in the given order. Over the
+ *  caps = BAD_REQUEST. */
+export async function claimAnswerAttachments(tx: Tx, messageId: string, files: AnswerFiles): Promise<AnswerAttachment[]> {
+  if (files.uploaderIds.length === 0) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `Only a person or a session acting for one attaches files to an answer` })
+  }
+  const { ids } = await claimFilesOnto(tx, { ids: files.ids, messageId, teamId: files.teamId, uploaderIds: files.uploaderIds })
+  const rows = await tx
+    .select({ id: attachments.id, filename: attachments.filename, contentType: attachments.contentType })
+    .from(attachments)
+    .where(inArray(attachments.id, ids))
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  const named = ids.flatMap((id) => {
+    const row = byId.get(id)
+    return row ? [{ id, name: row.filename, image: isAcceptedImageContentType(row.contentType) }] : []
+  })
+  const images = named.filter((entry) => entry.image).length
+  if (images > ANSWER_ATTACHMENT_CAPS.images || named.length - images > ANSWER_ATTACHMENT_CAPS.files) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: PLAN_CARD_COPY.answerAttachmentsLimit })
+  }
+  return named
+}
+
+/** #EXP-2324: a person's answer input's files (null = none). */
+export function answerFiles(
+  input: Pick<CardAnswerInput, `attachmentIds`>,
+  session: Pick<Session, `teamId`>,
+  userId: string
+): AnswerFiles | null {
+  return input.attachmentIds?.length ? { ids: input.attachmentIds, teamId: session.teamId, uploaderIds: [userId] } : null
 }
