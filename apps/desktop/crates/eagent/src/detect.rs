@@ -34,8 +34,8 @@ use crate::process::background_command;
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The minimum supported Claude Code version: `--permission-mode auto`
-/// (EXP-201's default posture) is verified on 2.1.215; `--effort ultracode`
-/// landed in 2.1.203, `--permission-mode plan`/`manual` in 2.1.200 —
+/// (EXP-201's default posture) is verified on 2.1.215;
+/// `--permission-mode plan`/`manual` landed in 2.1.200 —
 /// everything the launcher's claude argv relies on.
 pub const MIN_CLAUDE_VERSION: (u32, u32, u32) = (2, 1, 215);
 

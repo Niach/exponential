@@ -46,6 +46,17 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-ultracode-removed",
+    date: "2026-12-02",
+    title: "Ultracode is gone",
+    summary: "The Ultracode switch is removed from the composer, device settings and agent settings on every platform.",
+    body: r#"- **One less switch**: the + menu, launch options and device settings no longer offer Ultracode; pick an effort instead.
+- **Older apps keep working**: a session started from an older app runs at its picked effort."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_415_SHARING: ChangelogEntry = ChangelogEntry {
     id: "2026-12-02-desktop-cli-0-14-192",
     date: "2026-12-02",
     title: "Desktop and CLI 0.14.192: your desktop app runs your team's git jobs",

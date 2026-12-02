@@ -44,7 +44,6 @@ data class SessionsSendInput(
     val model: String? = null,
     val effort: String? = null,
     val computerUse: Boolean? = null,
-    val ultracode: Boolean? = null,
     val mcpServerIds: List<String>? = null,
     /** #EXP-1661: the skills a NEW root runs with (omitted when none). */
     val skillIds: List<String>? = null,
@@ -112,7 +111,6 @@ data class SessionsSendInput(
             model: String? = null,
             effort: String? = null,
             computerUse: Boolean? = null,
-            ultracode: Boolean? = null,
             mcpServerIds: List<String>? = null,
             skillIds: List<String>? = null,
             /** A plain chat's OTHER picked teams; empty = omitted. */
@@ -126,7 +124,6 @@ data class SessionsSendInput(
             model = model,
             effort = effort,
             computerUse = computerUse,
-            ultracode = ultracode,
             mcpServerIds = mcpServerIds?.takeIf { it.isNotEmpty() },
             skillIds = skillIds?.takeIf { it.isNotEmpty() },
             text = text?.takeIf { it.isNotBlank() },
@@ -372,7 +369,6 @@ data class AnswerInput(
 data class SessionConfigureInput(
     val sessionId: String,
     val effort: String? = null,
-    val ultracode: Boolean? = null,
     val computerUse: Boolean? = null,
     val mcpServerIds: List<String>? = null,
 )
@@ -510,7 +506,7 @@ class SessionsApi @Inject constructor(
             outputSerializer = SessionMcpPicks.serializer(),
         )
 
-    /** EXP-1334: change a running session's Plan / Effort / Ultracode /
+    /** EXP-1334: change a running session's Plan / Effort /
      *  Computer use / MCP servers. */
     suspend fun configure(accountId: String, input: SessionConfigureInput) {
         trpc.mutationUnit(

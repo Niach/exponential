@@ -100,8 +100,6 @@ function fakeLaunch(): LaunchOptions {
     setModel: vi.fn(),
     effortValue: `cli-default`,
     setEffortValue: vi.fn(),
-    ultracode: false,
-    setUltracode: vi.fn(),
     mcpServerIds: [],
     setMcpServerIds: vi.fn(),
     toggleMcpServer: vi.fn(),
@@ -117,7 +115,6 @@ function fakeLaunch(): LaunchOptions {
       agent: `claude`,
       model: `opus`,
       effort: ``,
-      ultracode: false,
     }),
   }
 }
@@ -531,7 +528,6 @@ describe(`LaunchComposer + menu`, () => {
       `model`,
       `-`,
       `effort`,
-      `ultracode`,
     ])
     expect(screen.getByTestId(`agent-composer-menu-effort`).textContent).toContain(
       `CLI default`
@@ -577,7 +573,7 @@ describe(`LaunchComposer + menu`, () => {
     expect(screen.getByTestId(`agent-composer-menu`)).toBeTruthy()
   })
 
-  it(`says Reasoning and drops the claude-only rows for codex`, () => {
+  it(`says Reasoning for codex`, () => {
     const model = fakeModel({ launch: { ...fakeLaunch(), agent: `codex` } })
     render(<LaunchComposer model={model} users={[]} />)
     openPlus()
@@ -597,22 +593,13 @@ describe(`LaunchComposer + menu`, () => {
     )
   })
 
-  it(`toggles ultracode and disables Effort while it is on`, () => {
-    const setUltracode = vi.fn()
-    render(
-      <LaunchComposer
-        model={fakeModel({
-          launch: { ...fakeLaunch(), ultracode: true, setUltracode },
-        })}
-        users={[]}
-      />
-    )
+  it(`never offers an Ultracode row and never locks Effort (#EXP-2306)`, () => {
+    render(<LaunchComposer model={fakeModel()} users={[]} />)
     openPlus()
+    expect(screen.queryByTestId(`agent-composer-menu-ultracode`)).toBeNull()
     expect(
       screen.getByTestId(`agent-composer-menu-effort`).hasAttribute(`data-disabled`)
-    ).toBe(true)
-    fireEvent.click(screen.getByTestId(`agent-composer-menu-ultracode`))
-    expect(setUltracode).toHaveBeenCalledWith(false)
+    ).toBe(false)
   })
 
   it(`picks issues in the Implement submenu and offers the implement button`, () => {

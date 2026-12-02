@@ -79,7 +79,6 @@ private struct DropShareInput: Encodable {
 public struct AgentLaunchDefaultsInput: Encodable, Sendable {
     public let model: String?
     public let effort: String?
-    public let ultracode: Bool?
     public let planMode: Bool?
     /// EXP-1082 §6: the desktop's auto-rotate toggle, ECHOED from the synced
     /// row on every whole-object save. The server keeps no key a save
@@ -90,13 +89,11 @@ public struct AgentLaunchDefaultsInput: Encodable, Sendable {
     public init(
         model: String? = nil,
         effort: String? = nil,
-        ultracode: Bool? = nil,
         planMode: Bool? = nil,
         autoRotateAccounts: Bool? = nil
     ) {
         self.model = model
         self.effort = effort
-        self.ultracode = ultracode
         self.planMode = planMode
         self.autoRotateAccounts = autoRotateAccounts
     }

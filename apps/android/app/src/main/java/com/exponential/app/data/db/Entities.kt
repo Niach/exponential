@@ -711,7 +711,7 @@ data class SessionEntity(
     // #EXP-2231 (device-sandbox.json, [MIGRATION_138_139]): runs in its
     // device's sandbox, decided at start (the header's chip).
     val sandboxed: PgBool = false,
-    val ultracode: PgBool = false,
+    val ultracode: PgBool = false, // kept until #EXP-2307
     @ColumnInfo(name = "repository_id") @SerialName("repository_id") @JsonNames("repositoryId") val repositoryId: String? = null,
     // The session's working branch (device-written at claim).
     val branch: String? = null,

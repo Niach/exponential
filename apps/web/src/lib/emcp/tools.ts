@@ -2658,6 +2658,7 @@ export function registerExponentialTools(
         model: z.string().optional(),
         effort: z.string().optional(),
         computerUse: z.boolean().optional(),
+        // #EXP-2306: undocumented, accepted and ignored until #EXP-2307 (strict input).
         ultracode: z.boolean().optional(),
         // Caps live in sessionsSendInputSchema (a sealed text runs longer).
         mcpServerIds: z.array(uuidString).optional(),
@@ -2907,13 +2908,14 @@ export function registerExponentialTools(
   server.registerTool(
     `exponential_sessions_configure`,
     {
-      description: `Change a session's model, account (its login), effort, ultracode or computer use (only off; on = a new session, exponential_sessions_send {computerUse: true}), no message (no sessionId = your own). Also on a blocked session: a new account, or a new model on a model wall, unblocks it and runs its queued messages; a pick that cannot lift the wall errors.`,
+      description: `Change a session's model, account (its login), effort or computer use (only off; on = a new session, exponential_sessions_send {computerUse: true}), no message (no sessionId = your own). Also on a blocked session: a new account, or a new model on a model wall, unblocks it and runs its queued messages; a pick that cannot lift the wall errors.`,
       inputSchema: strictInput({
         sessionId: uuidString.optional(),
         model: z.string().min(1).max(64).optional(),
         account: z.string().min(1).max(64).optional(),
         effort: z.string().max(32).optional(),
         computerUse: z.boolean().optional(),
+        // #EXP-2306: undocumented, accepted and ignored until #EXP-2307 (strict input).
         ultracode: z.boolean().optional(),
       }),
     },
@@ -2924,7 +2926,7 @@ export function registerExponentialTools(
         if (!target) throw new Error(noSessionMessage(`exponential_sessions_configure`, `sessionId`))
         if (!access.full) await loadGrantedSession(target)
         if (Object.values(picks).every((value) => value === undefined)) {
-          throw new Error(`Nothing to configure: pass model, account, effort, computerUse or ultracode.`)
+          throw new Error(`Nothing to configure: pass model, account, effort or computerUse.`)
         }
         const { sessionId, status } = await sendSession({
           userId: user.id,

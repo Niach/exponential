@@ -14,9 +14,6 @@ pub struct RunOptions {
     pub model: String,
     /// Effort/reasoning level; blank = omit.
     pub effort: String,
-    /// Dynamic workflows (`--effort ultracode`). Claude-only; wins over
-    /// `effort`.
-    pub ultracode: bool,
     /// Start in plan mode (the host's flag; the CLI never sees it).
     pub plan_mode: bool,
     /// The LOGIN the run spends, as the live usage registry keys it

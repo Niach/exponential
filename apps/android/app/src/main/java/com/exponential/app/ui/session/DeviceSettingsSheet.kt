@@ -597,10 +597,6 @@ fun DeviceSettingsSheet(
                     onModelChange = { next -> editDraft(agentTab) { it.copy(model = next) } },
                     effort = draft.effort,
                     onEffortChange = { next -> editDraft(agentTab) { it.copy(effort = next) } },
-                    ultracode = draft.ultracode,
-                    onUltracodeChange = { next ->
-                        editDraft(agentTab) { it.copy(ultracode = next) }
-                    },
                     // EXP-1005: the device-level rotation switch (claude only;
                     // absent on the row = ON, a flip stores the explicit value).
                     autoRotateAccounts = draft.autoRotateAccounts,
@@ -770,7 +766,6 @@ internal fun CommandCaption(state: DeviceCommandUiState?) {
 data class AgentDraft(
     val model: String,
     val effort: String,
-    val ultracode: Boolean,
     /**
      * EXP-1005: claude's "Auto-rotate accounts" switch. Null = the stored row
      * has no key (the launcher reads that as ON); a flip stores the explicit
@@ -818,7 +813,6 @@ internal fun agentDraft(device: SteerDevice, agent: String): AgentDraft {
         ?: return AgentDraft(
             model = defaultModelFor(agent),
             effort = CLI_DEFAULT_EFFORT,
-            ultracode = false,
         )
     return AgentDraft(
         // Every model is explicit: a blank or unknown stored value reads as
@@ -827,7 +821,6 @@ internal fun agentDraft(device: SteerDevice, agent: String): AgentDraft {
         effort = defaults.effort
             ?.takeIf { it == CLI_DEFAULT_EFFORT || it in effortValuesFor(agent) }
             ?: CLI_DEFAULT_EFFORT,
-        ultracode = defaults.ultracode && agent == DEFAULT_AGENT,
         // EXP-1005: echoed as stored, never clamped or defaulted here.
         autoRotateAccounts = defaults.autoRotateAccounts,
     )
@@ -835,8 +828,7 @@ internal fun agentDraft(device: SteerDevice, agent: String): AgentDraft {
 
 /**
  * The whole-object payload `devices.setLaunchDefaults` replaces the row with:
- * every editable agent's draft, capability-masked per agent (an unsupported
- * toggle never rides).
+ * every editable agent's draft.
  */
 internal fun buildDefaults(
     agents: List<String>,
@@ -861,12 +853,10 @@ internal fun buildDefaults(
             ?: AgentDraft(
                 model = defaultModelFor(agent),
                 effort = CLI_DEFAULT_EFFORT,
-                ultracode = false,
             )
         AgentLaunchDefaults(
             model = draft.model,
             effort = draft.effort,
-            ultracode = draft.ultracode && agent == DEFAULT_AGENT,
             // EXP-1005: the synced value rides back unchanged; absent stays
             // absent so the server keeps whatever the desktop stored.
             autoRotateAccounts = draft.autoRotateAccounts,

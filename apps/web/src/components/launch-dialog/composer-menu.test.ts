@@ -53,7 +53,6 @@ describe(`composerMenuLayout`, () => {
       account: true,
       model: true,
       repositories: true,
-      ultracode: true,
       mcp: true,
       mcpPick: true,
       skills: true,

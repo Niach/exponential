@@ -16,28 +16,27 @@ class ConfigurePicksTest {
 
     private fun row(
         effort: String? = null,
-        ultracode: Boolean = false,
         computerUse: Boolean = false,
-    ) = SessionEntity(id = "s1", effort = effort, ultracode = ultracode, computerUse = computerUse)
+    ) = SessionEntity(id = "s1", effort = effort, computerUse = computerUse)
 
     @Test
     fun `a change lays its keys over the picks and keeps the rest`() {
-        val current = ConfigurePicks(ultracode = true, mcpServerIds = listOf("a"))
+        val current = ConfigurePicks(computerUse = true, mcpServerIds = listOf("a"))
         assertEquals(
-            ConfigurePicks(ultracode = true, effort = "high", mcpServerIds = listOf("a")),
+            ConfigurePicks(computerUse = true, effort = "high", mcpServerIds = listOf("a")),
             current.overriddenBy(ConfigurePicks(effort = "high")),
         )
         assertEquals(
-            ConfigurePicks(ultracode = false, mcpServerIds = listOf("a")),
-            current.overriddenBy(ConfigurePicks(ultracode = false)),
+            ConfigurePicks(computerUse = false, mcpServerIds = listOf("a")),
+            current.overriddenBy(ConfigurePicks(computerUse = false)),
         )
     }
 
     @Test
     fun `the row confirming a pick drops it`() {
-        val picks = ConfigurePicks(ultracode = true, effort = "high")
-        assertEquals(ConfigurePicks(effort = "high"), picks.dropSettledBy(row(ultracode = true)))
-        assertEquals(ConfigurePicks(), picks.dropSettledBy(row(ultracode = true, effort = "high")))
+        val picks = ConfigurePicks(computerUse = true, effort = "high")
+        assertEquals(ConfigurePicks(effort = "high"), picks.dropSettledBy(row(computerUse = true)))
+        assertEquals(ConfigurePicks(), picks.dropSettledBy(row(computerUse = true, effort = "high")))
         // The row still says the old value: the pick leads.
         assertEquals(picks, picks.dropSettledBy(row()))
     }
@@ -58,14 +57,14 @@ class ConfigurePicksTest {
 
     @Test
     fun `the MCP pick never settles`() {
-        val picks = ConfigurePicks(ultracode = true, mcpServerIds = listOf("a", "b"))
+        val picks = ConfigurePicks(computerUse = true, mcpServerIds = listOf("a", "b"))
         assertEquals(
             ConfigurePicks(mcpServerIds = listOf("a", "b")),
-            picks.dropSettledBy(row(ultracode = true)),
+            picks.dropSettledBy(row(computerUse = true)),
         )
         assertEquals(
             ConfigurePicks(mcpServerIds = listOf("a", "b")),
-            picks.dropSettled(ConfigurePicks(ultracode = true, mcpServerIds = listOf("a", "b"))),
+            picks.dropSettled(ConfigurePicks(computerUse = true, mcpServerIds = listOf("a", "b"))),
         )
         assertFalse(ConfigurePicks(mcpServerIds = listOf("a")).hasRowPick())
         assertTrue(ConfigurePicks(computerUse = true).hasRowPick())

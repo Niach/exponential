@@ -728,7 +728,7 @@ export function isRunnerModel(cli: string | null | undefined, model: string): bo
 
 /** Refuses a runner pick outside the contract vocabulary. */
 export function assertRunnerVocabulary(
-  input: Pick<SessionsSendInput, `cli` | `model` | `effort` | `ultracode` | `subagentModel`>
+  input: Pick<SessionsSendInput, `cli` | `model` | `effort` | `subagentModel`>
 ) {
   const cli = input.cli ?? `claude`
   const bad = (message: string) => new TRPCError({ code: `BAD_REQUEST`, message })
@@ -741,9 +741,6 @@ export function assertRunnerVocabulary(
   if (input.effort && !EFFORTS[cli]!.includes(input.effort)) {
     throw bad(`Unknown ${cli} effort "${input.effort}"`)
   }
-  if (cli !== `claude` && input.ultracode) {
-    throw bad(`Ultracode runs on claude only`)
-  }
   if (input.subagentModel && (cli !== `claude` || !MODELS.claude!.includes(input.subagentModel))) {
     throw bad(`Unknown subagent model "${input.subagentModel}"`)
   }
@@ -751,7 +748,7 @@ export function assertRunnerVocabulary(
 
 type RunnerSource = Pick<
   Session,
-  `cli` | `account` | `model` | `effort` | `subagentModel` | `computerUse` | `ultracode`
+  `cli` | `account` | `model` | `effort` | `subagentModel` | `computerUse`
 >
 
 /** The runner pickers of a new session: the input's, else inherited from
@@ -767,7 +764,8 @@ function runnerFields(input: Partial<SessionsSendInput>, from?: RunnerSource | n
     subagentModel: input.subagentModel?.trim() || from?.subagentModel || null,
     // #EXP-1899: the caller's rule (`computerUseAtStart`), never the input's.
     computerUse,
-    ultracode: input.ultracode ?? from?.ultracode ?? false,
+    // #EXP-2306: the column stays for old clients until #EXP-2307, never set.
+    ultracode: false,
   }
 }
 
@@ -778,21 +776,18 @@ function runnerFields(input: Partial<SessionsSendInput>, from?: RunnerSource | n
 export interface RunnerPicks {
   model?: string
   effort?: string | null
-  ultracode?: boolean
   computerUse?: boolean
 }
 
 export function runnerPicks(input: {
   model?: string | null
   effort?: string | null
-  ultracode?: boolean
   computerUse?: boolean
 }): RunnerPicks {
   const model = input.model?.trim()
   return {
     ...(model ? { model } : {}),
     ...(input.effort !== undefined ? { effort: input.effort?.trim() || null } : {}),
-    ...(input.ultracode !== undefined ? { ultracode: input.ultracode } : {}),
     ...(input.computerUse !== undefined ? { computerUse: input.computerUse } : {}),
   }
 }
@@ -1475,7 +1470,6 @@ async function messageSession(
     cli: cli ?? undefined,
     model: input.model,
     effort: input.effort,
-    ultracode: input.ultracode,
   })
   // #EXP-2231: never in the sandbox (FORBIDDEN over MCP, dropped else).
   assertSandboxComputerUse({ sandboxed: target.sandboxed, pick: input.computerUse, viaMcp })

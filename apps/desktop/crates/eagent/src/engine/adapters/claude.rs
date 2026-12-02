@@ -723,9 +723,6 @@ struct State {
     agent: Option<String>,
     /// `None` = the CLI's own default (the effort flag layer is unset).
     effort: Option<String>,
-    /// Launched with `--effort ultracode`: a real hidden level (measured), so
-    /// it stays offered for the session that started on it.
-    ultracode: bool,
     fast: bool,
     fast_supported: bool,
     /// EXP-1280: Exponential's plan flag as an ACP mode id (`plan` |
@@ -1481,7 +1478,6 @@ impl ClaudeSession {
             native_session_id,
             model: options.model.trim().to_string(),
             effort: (!options.effort.trim().is_empty()).then(|| options.effort.trim().to_string()),
-            ultracode: options.ultracode,
             mode: if options.plan_mode { super::PLAN_MODE_ID } else { super::BUILD_MODE_ID }.to_string(),
             // EXP-1051: the launcher only fills this on a NATIVE resume — a
             // fresh run has no conversation to carry a base from.
@@ -1793,11 +1789,7 @@ impl ClaudeSession {
     fn spawn_child(&self, resume: Option<&str>) -> std::io::Result<ChildLines> {
         let state = self.lock();
         let model = state.model.clone();
-        let effort = if state.ultracode {
-            Some("ultracode".to_string())
-        } else {
-            state.effort.clone()
-        };
+        let effort = state.effort.clone();
         let disallow_ask = !state.client_supports_form_elicitation;
         let native = state.native_session_id.clone();
         drop(state);
@@ -2463,17 +2455,10 @@ impl ClaudeSession {
                 let level = picked.unwrap_or_else(|| CONFIG_DEFAULT_VALUE.to_string());
                 let settings = match level.as_str() {
                     CONFIG_DEFAULT_VALUE => json!({ "effortLevel": Value::Null }),
-                    // Ultracode is xhigh plus standing workflow orchestration,
-                    // and it is session-scoped: the settings layer is the only
-                    // way in mid-session (`--effort` is a spawn flag).
-                    "ultracode" => json!({ "effortLevel": "xhigh", "ultracode": true }),
                     other => json!({ "effortLevel": other }),
                 };
                 self.control_request(wire::apply_flag_settings(settings)).await?;
-                let mut state = self.lock();
-                state.effort = (level != CONFIG_DEFAULT_VALUE && level != "ultracode")
-                    .then(|| level.clone());
-                state.ultracode = level == "ultracode";
+                self.lock().effort = (level != CONFIG_DEFAULT_VALUE).then(|| level.clone());
             }
             CONFIG_FAST => {
                 let enabled = value.as_bool().unwrap_or(picked.as_deref() == Some("on"));

@@ -24,7 +24,6 @@ enum class ComposerMenuRowId(val wire: String) {
     Model("model"),
     Repository("repository"),
     Effort("effort"),
-    Ultracode("ultracode"),
     McpServers("mcp-servers"),
     /** #EXP-1661: the team's skills (skills.json `menuRow`), multi pick. */
     Skills("skills"),
@@ -43,7 +42,6 @@ enum class ComposerMenuCondition(val wire: String) {
     Account("account"),
     Model("model"),
     Repositories("repositories"),
-    Ultracode("ultracode"),
     Mcp("mcp"),
     /** #EXP-1793: the MCP servers pick can change here (launch while
      *  temporary; an agent chat, always). */
@@ -66,7 +64,6 @@ data class ComposerMenuConditions(
     val model: Boolean = false,
     /** The team has more than one repository. */
     val repositories: Boolean = false,
-    val ultracode: Boolean = false,
     val mcp: Boolean = false,
     /** #EXP-1793: the MCP servers pick can change here (launch while
      *  temporary; an agent chat, always). */
@@ -87,7 +84,6 @@ data class ComposerMenuConditions(
         ComposerMenuCondition.Account -> account
         ComposerMenuCondition.Model -> model
         ComposerMenuCondition.Repositories -> repositories
-        ComposerMenuCondition.Ultracode -> ultracode
         ComposerMenuCondition.Mcp -> mcp
         ComposerMenuCondition.McpPick -> mcpPick
         ComposerMenuCondition.Skills -> skills
@@ -215,11 +211,6 @@ object ComposerMenu {
         ComposerMenuEntry.Row(
             ComposerMenuRowId.Effort, ComposerMenuRowKind.Submenu, "Effort", codexLabel = "Reasoning",
             icon = "ui-estimate", surfaces = LAUNCH, conditions = listOf(ComposerMenuCondition.Temporary),
-        ),
-        ComposerMenuEntry.Row(
-            ComposerMenuRowId.Ultracode, ComposerMenuRowKind.Toggle, "Ultracode",
-            icon = "action-default", surfaces = LAUNCH,
-            conditions = listOf(ComposerMenuCondition.Temporary, ComposerMenuCondition.Ultracode),
         ),
         ComposerMenuEntry.Separator,
         ComposerMenuEntry.Row(

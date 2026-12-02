@@ -208,7 +208,6 @@ describe(`buildSendInput`, () => {
     agent: `claude`,
     model: `opus`,
     effort: ``,
-    ultracode: false,
     account: `work`,
     mcpServerIds: [`m1`],
   }
@@ -230,7 +229,6 @@ describe(`buildSendInput`, () => {
       cli: `claude`,
       account: `work`,
       model: `opus`,
-      ultracode: false,
       mcpServerIds: [`m1`],
       issueIds: [`i1`, `i2`],
     })

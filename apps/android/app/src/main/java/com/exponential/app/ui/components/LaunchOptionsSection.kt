@@ -34,7 +34,7 @@ import com.exponential.app.ui.theme.TextEmphasis
 //
 // EXP-694 folds all of it into ONE grouped card: the agent tabs are the card's
 // first row (embedded — no capsule of their own), then Model / Effort /
-// (Resume) / Ultracode / Plan mode, hairline-divided. The device picker keeps
+// (Resume), hairline-divided. The device picker keeps
 // its own group above, and groups sit 8dp apart everywhere.
 
 enum class LaunchOptionsVariant { Launch, Trigger, Device }
@@ -107,8 +107,6 @@ internal fun LaunchOptionsSection(
     effort: String,
     onEffortChange: (String) -> Unit,
     noDeviceNote: String? = null,
-    ultracode: Boolean = false,
-    onUltracodeChange: (Boolean) -> Unit = {},
     /**
      * EXP-1005: claude's "Auto-rotate accounts" device toggle, offered only
      * with a change handler (a machine's launch defaults). Null = the stored
@@ -218,28 +216,15 @@ internal fun LaunchOptionsSection(
             options = listOf(CLI_DEFAULT_EFFORT) + effortValuesFor(agent),
             selected = effort,
             optionLabel = ::effortLabel,
-            // Ultracode IS `--effort ultracode` — it owns the row.
-            enabled = binding || !ultracode,
             onSelect = onEffortChange,
         )
 
         // ── Toggles ──────────────────────────────────────────────────────────
-        // claude gets Ultracode + Plan mode, codex neither (EXP-849 dropped
-        // pi, the other plan-mode agent); a binding gets none. Plan mode
-        // is hidden entirely while resuming — a resume never re-enters it
-        // (EXP-202, desktop parity).
+        // A binding gets none.
         if (!binding) {
             if (resumeSlot != null) {
                 GroupDivider()
                 resumeSlot()
-            }
-            if (agent == DEFAULT_AGENT) {
-                GroupDivider()
-                SwitchRow(
-                    title = "Ultracode",
-                    checked = ultracode,
-                    onCheckedChange = onUltracodeChange,
-                )
             }
             // EXP-1005: the device-level rotation switch (S-3: no Plan mode
             // above it any more); claude only, null reads as ON.
@@ -291,7 +276,6 @@ internal fun availableAgentsFor(device: SteerDevice?): List<String> =
 internal data class AgentSeed(
     val model: String,
     val effort: String,
-    val ultracode: Boolean,
 )
 
 /**
@@ -313,8 +297,7 @@ internal fun defaultAgentFor(device: SteerDevice?): String {
  * back per field to the static contract defaults — an older desktop advertises
  * nothing, and the sheet must still open on something startable. Advertised
  * values are validated against this agent's vocabularies (an empty string is
- * a blank is no model: every model is explicit) and the toggles
- * are capability-clamped, so a machine can never seed a combination the server
+ * a blank is no model: every model is explicit), so a machine can never seed a combination the server
  * would reject.
  */
 internal fun agentSeed(device: SteerDevice?, agent: String): AgentSeed {
@@ -322,7 +305,6 @@ internal fun agentSeed(device: SteerDevice?, agent: String): AgentSeed {
         ?: return AgentSeed(
             defaultModelFor(agent),
             CLI_DEFAULT_EFFORT,
-            false,
         )
     return AgentSeed(
         // Every model is explicit: a blank or unknown stored value reads as
@@ -331,6 +313,5 @@ internal fun agentSeed(device: SteerDevice?, agent: String): AgentSeed {
         effort = defaults.effort
             ?.takeIf { it == CLI_DEFAULT_EFFORT || it in effortValuesFor(agent) }
             ?: CLI_DEFAULT_EFFORT,
-        ultracode = defaults.ultracode && agent == DEFAULT_AGENT,
     )
 }
