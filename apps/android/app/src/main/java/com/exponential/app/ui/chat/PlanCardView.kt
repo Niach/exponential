@@ -87,6 +87,8 @@ data class AskAnswer(
     val answer: String,
     val answers: List<String>? = null,
     val surfaceData: JsonObject? = null,
+    /** #EXP-2324: the answer's uploaded pictures and files, strip order. */
+    val attachmentIds: List<String>? = null,
 )
 
 /** EXP-1280: a plan card's decision (ask-dock.json `planOptions`) + the
@@ -97,6 +99,8 @@ data class PlanAnswer(
     val feedback: String?,
     val answers: Map<String, List<String>>? = null,
     val surfaceData: JsonObject? = null,
+    /** #EXP-2324: the answer's uploaded pictures and files, strip order. */
+    val attachmentIds: List<String>? = null,
 )
 
 /** One choice question in the card's form (a plan question, or the
@@ -473,6 +477,11 @@ internal fun ColumnScope.PlanAskCard(
                 // Nothing recorded to highlight: the bare resolution line.
                 Box(Modifier.padding(top = 4.dp)) { AnsweredRow(question!!.answer) }
             }
+            // #EXP-2324: the answer's pictures and files, read-only.
+            com.exponential.app.ui.components.AnswerAttachmentsView(
+                plan?.answerAttachments ?: question?.answerAttachments.orEmpty(),
+                Modifier.padding(top = 4.dp),
+            )
         } else if (plan != null) {
             // FEED-140 (chats.json TRANSCRIPT): a WAITING plan is always
             // visible inline WITH its actions, besides the dock: THE decision
@@ -878,6 +887,63 @@ internal fun CardTextField(
                     Text(placeholder, style = textStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 inner()
+            }
+        },
+    )
+}
+
+/**
+ * #EXP-2324 (decision-card.json ATTACH): [CardTextField] over a caret-aware
+ * value, so an `[Image #N]` marker lands at the caret; [trailing] sits
+ * inside the field's row at its end (the ghost paperclip).
+ */
+@Composable
+internal fun CardTextField(
+    value: androidx.compose.ui.text.input.TextFieldValue,
+    onValueChange: (androidx.compose.ui.text.input.TextFieldValue) -> Unit,
+    placeholder: String,
+    enabled: Boolean,
+    singleLine: Boolean,
+    minHeight: Dp,
+    textStyle: TextStyle,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val color = MaterialTheme.colorScheme.onSurface
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        singleLine = singleLine,
+        maxLines = if (singleLine) 1 else 6,
+        textStyle = textStyle.copy(color = color),
+        cursorBrush = SolidColor(color),
+        interactionSource = interaction,
+        modifier = modifier
+            .fillMaxWidth()
+            .fieldChrome(
+                AppPrimitiveTokens,
+                focused = focused,
+                radius = PlanCard.Look.ROW_RADIUS.dp,
+                fill = GlassTokens.CardFill,
+                stroke = GlassTokens.StrokeCard,
+                focusedStroke = GlassTokens.StrokeActive,
+                strokeWidth = GlassTokens.Hairline,
+            ),
+        decorationBox = { inner ->
+            Row(
+                Modifier.heightIn(min = minHeight).padding(start = 12.dp, end = if (trailing != null) 4.dp else 12.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+            ) {
+                Box(Modifier.weight(1f), contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
+                    if (value.text.isEmpty()) {
+                        Text(placeholder, style = textStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    inner()
+                }
+                trailing?.invoke()
             }
         },
     )

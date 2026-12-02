@@ -552,6 +552,7 @@ class ChatViewModel @Inject constructor(
                 answer = answer.answer,
                 answers = answer.answers?.let(AnswerInput::questionAnswers),
                 surfaceData = answer.surfaceData,
+                attachmentIds = answer.attachmentIds,
             ),
         )
     }
@@ -810,6 +811,8 @@ class ChatViewModel @Inject constructor(
         settled: (Boolean) -> Unit = {},
         answers: Map<String, List<String>>? = null,
         surfaceData: JsonObject? = null,
+        /** #EXP-2324: the answer's uploaded pictures and files. */
+        attachmentIds: List<String>? = null,
     ) =
         run("answer", "the plan", settled = settled) { accountId ->
             sessionsApi.answer(
@@ -823,6 +826,7 @@ class ChatViewModel @Inject constructor(
                     // EXP-1280: the questions' picks (empty ones left out).
                     answers = answers?.filterValues { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.let(AnswerInput::planAnswers),
                     surfaceData = surfaceData,
+                    attachmentIds = attachmentIds?.takeIf { it.isNotEmpty() },
                 ),
             )
         }

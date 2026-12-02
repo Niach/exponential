@@ -351,6 +351,9 @@ data class AnswerInput(
     /** #EXP-1561 (waiting-cards.json DISMISS): `true` = dismiss the card;
      *  sent ALONE (nothing else rides along); null = omitted. */
     val dismissed: Boolean? = null,
+    /** #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the answer's uploaded
+     *  pictures and files, strip order; null = none (a dismiss never). */
+    val attachmentIds: List<String>? = null,
 ) {
     companion object {
         /** #EXP-1561: THE dismiss (`sessions.answer({messageId, dismissed: true})`). */
