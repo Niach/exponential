@@ -48,6 +48,8 @@ export const ENTRIES: Record<string, Record<string, string>> = {
     host: `src/host/index.ts`,
     // VAPP-189: the records evaluator alone (a server broker needs no router).
     "host/query": `src/host/query.ts`,
+    // VAPP-315: the format 7 envelope, signing and the 6 -> 7 converter.
+    "host/package7": `src/host/package7.ts`,
     web: `src/web/index.ts`,
     "web/motion": `src/web/motion.ts`,
     "web/primitives": `src/web/primitives/index.ts`,

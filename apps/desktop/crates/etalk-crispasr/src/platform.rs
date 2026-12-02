@@ -299,6 +299,28 @@ pub use imp::gpu_driver_present;
 /// The GPU driver's version where the platform tells it (a cache key).
 pub use imp::driver_version;
 
+/// #EXP-2308: why there is no GPU voice when [`gpu_driver_present`] is
+/// false, naming what this machine has (the doctor's `speech` detail).
+pub fn no_driver_reason() -> String {
+    if cfg!(target_os = "linux") {
+        crate::gpu_probe::linux_no_cuda_reason(&crate::gpu_probe::found_gpus())
+    } else if cfg!(target_os = "windows") {
+        "no Vulkan driver (vulkan-1.dll does not load)".to_string()
+    } else {
+        "no GPU driver".to_string()
+    }
+}
+
+/// #EXP-2308: why this build has no GPU runtime at all ([`supported`] is
+/// false): on macOS the Metal runtime ships only inside the app bundle.
+pub fn unsupported_reason() -> String {
+    if cfg!(target_os = "macos") {
+        "the voice runs on the GPU only in the Exponential app".to_string()
+    } else {
+        format!("no GPU voice for {} {}", std::env::consts::OS, std::env::consts::ARCH)
+    }
+}
+
 /// Whether this platform has a pinned GPU runtime at all.
 pub fn supported() -> bool {
     !ARTIFACTS.is_empty() || bundled_dir().is_some()

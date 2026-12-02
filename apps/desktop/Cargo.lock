@@ -3092,6 +3092,7 @@ name = "eengine"
 version = "0.1.1"
 dependencies = [
  "chrono",
+ "eengine-core",
  "emcp",
  "eui-core",
  "ring",
@@ -3159,10 +3160,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "eengine-express"
+version = "0.1.0"
+dependencies = [
+ "eengine-core",
+ "serde_json",
+]
+
+[[package]]
+name = "eengine-express-wasm"
+version = "0.1.0"
+dependencies = [
+ "eengine-express",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "eengine-ffi"
 version = "0.1.1"
 dependencies = [
  "eengine",
+ "eengine-express",
  "emcp",
  "eui-core",
  "serde",
@@ -3680,7 +3699,9 @@ name = "eui-core"
 version = "0.22.0"
 dependencies = [
  "a2ui-express",
+ "blake3",
  "cosmic-text",
+ "ed25519-dalek",
  "indexmap 2.14.0",
  "libc",
  "rustc-hash 2.1.3",
