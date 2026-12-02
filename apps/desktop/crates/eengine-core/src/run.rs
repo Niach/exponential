@@ -212,12 +212,33 @@ impl<'a> Tx<'a> {
         Ok(())
     }
 
-    fn write(&mut self, kind: &str, id: &str, field: &str, v: Value, path: &str) -> Result<(), Failure> {
+    /// Write one field. A field under a `transition` invariant is checked AT
+    /// THE WRITE (so one transaction may walk several edges): an update's
+    /// old -> new must be an edge or unchanged; an insert's value must be the
+    /// field's default. The failure's path is the writing step.
+    fn write(&mut self, kind: &str, id: &str, field: &str, v: Value, path: &str, step: &str, inserting: bool) -> Result<(), Failure> {
         self.check_bound(kind, field, &v, path)?;
         let v = match (self.field_ty(kind, field), v) {
             (Some(t), Value::Int(i)) if matches!(t.strip_opt(), Ty::Dec) => Value::Dec(crate::dec::Dec::from_int(i)),
             (_, v) => v,
         };
+        let body = self.pkgs[self.cur].body;
+        for inv in body.invariants.iter().filter(|i| i.kind == kind) {
+            let InvariantRule::Transition { field: tf, edges } = &inv.rule else { continue };
+            if tf != field {
+                continue;
+            }
+            let ok = if inserting {
+                let def = self.defaults(kind)?.get(field).cloned().unwrap_or(Value::Null);
+                def.is_null() || def.equals(&v)
+            } else {
+                let old = self.pkgs[self.cur].state.get(kind, id).and_then(|r| r.get(field)).cloned().unwrap_or(Value::Null);
+                old.equals(&v) || edges.iter().any(|(a, b)| text_of(&old) == *a && text_of(&v) == *b)
+            };
+            if !ok {
+                return Err(Failure { code: "transition".into(), message: None, path: Some(step.to_string()), invariant: Some(inv.name.clone()), field: None });
+            }
+        }
         let rec = self.pkgs[self.cur].state.kinds.get_mut(kind).and_then(|k| k.get_mut(id)).ok_or_else(|| at(err("dangling"), path))?;
         rec.insert(field.to_string(), v);
         self.pkgs[self.cur].touched.insert((kind.to_string(), id.to_string()));
@@ -332,7 +353,7 @@ impl<'a> Tx<'a> {
             StepKind::Set { target, field, expr } => {
                 let (k, id) = self.target(vars, target, p)?;
                 let v = self.eval(expr, vars, None)?;
-                self.write(&k, &id, field, v, &expr.path)?;
+                self.write(&k, &id, field, v, &expr.path, p, false)?;
             }
             StepKind::Update { target, fields } => {
                 let (k, id) = self.target(vars, target, p)?;
@@ -341,7 +362,7 @@ impl<'a> Tx<'a> {
                     vals.push((f.clone(), self.eval(c, vars, None)?, c.path.clone()));
                 }
                 for (f, v, path) in vals {
-                    self.write(&k, &id, &f, v, &path)?;
+                    self.write(&k, &id, &f, v, &path, p, false)?;
                 }
             }
             StepKind::Delete { target } => {
@@ -364,6 +385,7 @@ impl<'a> Tx<'a> {
                         m.iter().find(|(_, r)| by.iter().all(|b| vals.iter().find(|(f, _, _)| f == b).is_some_and(|(_, v, _)| !v.is_null() && r.get(b).is_some_and(|x| x.equals(v))))).map(|(id, _)| id.clone())
                     })
                 };
+                let inserted = found.is_none();
                 let id = match found {
                     Some(id) => id,
                     None => {
@@ -376,7 +398,7 @@ impl<'a> Tx<'a> {
                 };
                 self.pkgs[self.cur].touched.insert((kind.clone(), id.clone()));
                 for (f, v, path) in vals {
-                    self.write(kind, &id, &f, v, &path)?;
+                    self.write(kind, &id, &f, v, &path, p, inserted)?;
                 }
                 if let Some(l) = let_ {
                     vars.push((l.clone(), Value::Ref(kind.clone(), id)));
@@ -584,7 +606,8 @@ impl<'a> Tx<'a> {
         Ok(Value::Text(format!("{prefix}{digits}")))
     }
 
-    /// Transitions, invariants, unique, per touched record in (kind, id) order.
+    /// Expression invariants and unique, per touched record in (kind, id)
+    /// order (transitions are checked at each write).
     fn invariants(&mut self) -> Result<(), Failure> {
         let touched: Vec<(String, String)> = self.pkgs[self.cur].touched.iter().cloned().collect();
         for (kind, id) in touched {
@@ -592,26 +615,7 @@ impl<'a> Tx<'a> {
                 continue;
             }
             let Some(rec) = self.pkgs[self.cur].state.get(&kind, &id).cloned() else { continue };
-            let pre = self.pkgs[self.cur].pre.get(&kind, &id).cloned();
             let invs: Vec<_> = self.pkgs[self.cur].body.invariants.iter().filter(|i| i.kind == kind).cloned().collect();
-            for inv in &invs {
-                if let InvariantRule::Transition { field, edges } = &inv.rule {
-                    let new = rec.get(field).cloned().unwrap_or(Value::Null);
-                    let ok = match &pre {
-                        Some(old) => {
-                            let old = old.get(field).cloned().unwrap_or(Value::Null);
-                            old.equals(&new) || edges.iter().any(|(a, b)| text_of(&old) == *a && text_of(&new) == *b)
-                        }
-                        None => {
-                            let def = self.defaults(&kind)?.get(field).cloned().unwrap_or(Value::Null);
-                            def.is_null() || def.equals(&new)
-                        }
-                    };
-                    if !ok {
-                        return Err(Failure { code: "transition".into(), message: None, path: None, invariant: Some(inv.name.clone()), field: None });
-                    }
-                }
-            }
             for inv in &invs {
                 if let InvariantRule::Expr(c) = &inv.rule {
                     let ok = self.truth(c, &[], Some(&rec)).map_err(|f| Failure { invariant: Some(inv.name.clone()), ..f })?;
