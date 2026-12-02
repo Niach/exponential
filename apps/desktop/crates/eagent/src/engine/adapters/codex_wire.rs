@@ -734,6 +734,23 @@ pub fn thread_compact_start_params(thread_id: &str) -> Value {
     json!({ "threadId": thread_id })
 }
 
+/// `thread/inject_items` carrying `/compact <keep>`'s instructions as one
+/// developer message, appended to the model-visible history right before
+/// `thread/compact/start` (which takes no instructions of its own).
+pub fn compaction_instructions_params(thread_id: &str, keep: &str) -> Value {
+    json!({
+        "threadId": thread_id,
+        "items": [{
+            "type": "message",
+            "role": "developer",
+            "content": [{
+                "type": "input_text",
+                "text": format!("When you compact this conversation, keep: {keep}"),
+            }],
+        }],
+    })
+}
+
 /// Everything one `turn/start` carries. Model, effort, mode and service tier
 /// all ride the TURN, never the thread: codex-acp passes neither
 /// `approvalPolicy` nor `sandbox` at `thread/start`, and every turn override
