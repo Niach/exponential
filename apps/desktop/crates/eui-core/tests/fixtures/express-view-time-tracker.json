@@ -37,7 +37,9 @@
     ]
   },
   "formatVersion": 6,
-  "functions": [],
+  "functions": [
+    "records_*"
+  ],
   "icon": {
     "glyph": "ui-clock"
   },
@@ -453,7 +455,7 @@
           "value": {
             "@call": "expr",
             "args": {
-              "default": "–",
+              "default": "\u2013",
               "expr": "formatDuration(max((size(s.rows) > 0 && has(s.rows[0].hours_per_month) ? s.rows[0].hours_per_month : 160) - m.sum, 0), 'h:mm')",
               "vars": {
                 "m": {
@@ -606,7 +608,7 @@
             "@call": "expr",
             "args": {
               "default": "",
-              "expr": "p != null && p != '' ? orElse(d, '') + ' · ' + p : orElse(d, '')",
+              "expr": "p != null && p != '' ? orElse(d, '') + ' \u00b7 ' + p : orElse(d, '')",
               "vars": {
                 "d": {
                   "@path": "date"

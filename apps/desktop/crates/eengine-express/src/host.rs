@@ -394,7 +394,8 @@ pub fn view(envelope: &Json) -> Json {
     }
     v.entry("templates").or_insert_with(|| json!({}));
     v.entry("sources").or_insert_with(|| json!([]));
-    v.insert("functions".into(), json!([]));
+    // The records host functions the converted templates call directly.
+    v.insert("functions".into(), json!(["records_*"]));
     let records: Map<String, Json> =
         kinds_of(body).map(|ks| ks.iter().map(|(k, x)| (k.clone(), record_kind6(x))).collect()).unwrap_or_default();
     v.insert("records".into(), Json::Object(records));
