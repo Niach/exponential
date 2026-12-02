@@ -2,7 +2,7 @@ import { useRef, useState, type TouchEvent } from "react"
 import { mosaicTiles, PLAN_PAGE_MOSAIC, PLAN_PAGE_TEST_IDS } from "@exp/domain-contract/plan-page"
 import { cn } from "./cn"
 import { imageMenuProps } from "@exponential_app/eui/web"
-import { conceptIcon } from "./icons"
+import { conceptIcon } from "./icons.generated"
 
 const PendingPictureIcon = conceptIcon(`editor-image`)
 
