@@ -188,7 +188,7 @@ export function planBlocks(markdown: string): PlanBlock[] {
       continue
     }
     prose.push(line.replace(PICTURE_ANY, (whole, src: string) =>
-      src.startsWith(PENDING) ? whole.replace(/!\[([^\]]*)\].*/, `**Picture upload pending: $1**`) : whole
+      src.startsWith(PENDING) ? whole.replace(/!\[([^\]]*)\].*/, (_m, alt: string) => `**${fixture.copy.picturePending}: ${alt || `unnamed`}**`) : whole
     ))
   }
   flushRun()

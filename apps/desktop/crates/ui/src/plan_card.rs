@@ -74,7 +74,7 @@ pub(crate) fn strip_pending_uploads(markdown: &str) -> String {
             (Some(open), Some(close)) => {
                 out.push_str(&rest[..open]);
                 let alt = rest[open + 2..at].split(']').next().unwrap_or_default();
-                out.push_str(&format!("**Picture upload pending: {}**", if alt.trim().is_empty() { "unnamed" } else { alt.trim() }));
+                out.push_str(&format!("**{}: {}**", domain::plan_page::PLAN_PAGE.copy.picture_pending, if alt.trim().is_empty() { "unnamed" } else { alt.trim() }));
                 rest = &rest[close..];
             }
             _ => {
@@ -1137,11 +1137,12 @@ mod tests {
     }
 
     #[test]
-    fn a_pending_upload_renders_nothing() {
+    fn a_pending_upload_shows_the_pending_marker() {
         assert_eq!(
             strip_pending_uploads("# Plan\n\n![before](/api/attachments/a1)\n\n![after](upload:after)\n\nEnd"),
-            "# Plan\n\n![before](/api/attachments/a1)\n\n\n\nEnd"
+            "# Plan\n\n![before](/api/attachments/a1)\n\n**Picture upload pending: after**\n\nEnd"
         );
+        assert_eq!(strip_pending_uploads("![](upload:x)"), "**Picture upload pending: unnamed**");
         assert_eq!(strip_pending_uploads("no pictures"), "no pictures");
         assert_eq!(strip_pending_uploads("a ](upload:x) b"), "a ](upload:x) b");
     }

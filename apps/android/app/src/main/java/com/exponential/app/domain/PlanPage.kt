@@ -29,6 +29,8 @@ object PlanPage {
         val QUESTIONS_COUNT = listOf("question", "questions")
         const val NEEDS_YOU = "Needs you"
         const val ROW_PREFIX = "Plan: "
+        /** #EXP-2322: a picture whose upload never landed. */
+        const val PICTURE_PENDING = "Picture upload pending"
     }
 
     /** dp; Android = the `phone` form factor. */
@@ -199,7 +201,7 @@ object PlanPage {
             }
             prose += line.replace(PICTURE_ANY) {
                 if (it.groupValues[2].startsWith(PENDING)) {
-                    "**Picture upload pending: ${it.groupValues[1].ifBlank { "unnamed" }}**"
+                    "**${Copy.PICTURE_PENDING}: ${it.groupValues[1].ifBlank { "unnamed" }}**"
                 } else it.value
             }
         }

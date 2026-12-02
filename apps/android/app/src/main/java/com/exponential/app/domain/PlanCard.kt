@@ -325,6 +325,6 @@ object PlanCard {
 
     fun withoutPendingUploads(markdown: String): String =
         if (!markdown.contains(UPLOAD_SCHEME)) markdown else UPLOAD_IMAGE.replace(markdown) { match ->
-            "**Picture upload pending: ${match.groupValues[1].ifBlank { "unnamed" }}**"
+            "**${PlanPage.Copy.PICTURE_PENDING}: ${match.groupValues[1].ifBlank { "unnamed" }}**"
         }
 }

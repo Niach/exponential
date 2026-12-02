@@ -18,6 +18,8 @@ public enum PlanPage {
         public static let questions = "Questions"
         public static let needsYou = "Needs you"
         public static let rowPrefix = "Plan: "
+        /// #EXP-2322: a picture whose upload never landed.
+        public static let picturePending = "Picture upload pending"
         /// singular, plural.
         public static let sections = ["section", "sections"]
         public static let pictures = ["picture", "pictures"]
@@ -290,7 +292,7 @@ public enum PlanPage {
             prose.append(line.replacing(pictureAny) { match in
                 if match.1.hasPrefix(pending) {
                     let alt = String(match.0).components(separatedBy: "]").first?.replacingOccurrences(of: "![", with: "") ?? "unnamed"
-                    return "**Picture upload pending: \(alt.isEmpty ? "unnamed" : alt)**"
+                    return "**\(Copy.picturePending): \(alt.isEmpty ? "unnamed" : alt)**"
                 }
                 return String(match.0)
             })

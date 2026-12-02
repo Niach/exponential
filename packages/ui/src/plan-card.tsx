@@ -16,6 +16,7 @@ import {
   type CardSurface,
 } from "@exp/domain-contract/plan-card"
 import { ASK_DOCK_COPY, PLAN_OPTIONS, type PlanOption } from "@exp/domain-contract/ask-dock"
+import { PLAN_PAGE_COPY } from "@exp/domain-contract/plan-page"
 import type { ChatPlanQuestion, ChatQuestionOption } from "@exp/domain-contract/session-tree"
 import { ASK_OPTION_PICKED_CLASS, ASK_OPTION_ROW_CLASS } from "./ask-card"
 import { Button } from "./button"
@@ -75,7 +76,7 @@ const PENDING_UPLOAD = new RegExp(
 export function stripPendingUploads(markdown: string): string {
   return markdown.replace(PENDING_UPLOAD, (match) => {
     const alt = /^!\[([^\]]*)\]/.exec(match)?.[1]?.trim()
-    return `**Picture upload pending: ${alt || `unnamed`}**`
+    return `**${PLAN_PAGE_COPY.picturePending}: ${alt || `unnamed`}**`
   })
 }
 

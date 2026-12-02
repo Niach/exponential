@@ -34,6 +34,8 @@ pub struct PlanPageCopy {
     pub counts: PlanPageCounts,
     pub needs_you: String,
     pub row_prefix: String,
+    /// #EXP-2322: a picture whose upload never landed (tile caption + inline marker).
+    pub picture_pending: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -319,7 +321,7 @@ pub fn plan_blocks(markdown: &str) -> Vec<PlanBlock> {
         let kept = PICTURE_ANY.replace_all(line, |caps: &regex::Captures| {
             if caps[1].starts_with(PENDING) {
                 let alt = caps[0].split(']').next().unwrap_or_default().trim_start_matches("![");
-                format!("**Picture upload pending: {}**", if alt.is_empty() { "unnamed" } else { alt })
+                format!("**{}: {}**", PLAN_PAGE.copy.picture_pending, if alt.is_empty() { "unnamed" } else { alt })
             } else { caps[0].to_string() }
         });
         prose.push(kept.into_owned());

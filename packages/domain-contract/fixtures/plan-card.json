@@ -25,6 +25,7 @@
     },
     "planModeGate": "Plan first: post your plan with exponential_show (plan) and end your turn; the answer arrives as your next message.",
     "proposeNext": "Posted. End your turn now: the answer arrives as your next message.",
+    "uploadsPending": "Posted, but {n} picture(s) are NOT uploaded yet ({labels}): each shows as a placeholder until its upload lands. Run every upload's curl below NOW; each must exit 0 (a refused or expired upload exits non-zero: post again with replace: true for fresh links).",
     "proposeNextWaiting": "Posted. {n} earlier card(s) of yours still wait on an answer and stay open: a new card never closes one. To revise your latest card instead of adding one, post with replace: true. End your turn now: each answer arrives as a message.",
     "stepLabel": "Question {n} of {m}",
     "back": "Back",

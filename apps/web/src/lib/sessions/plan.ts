@@ -101,8 +101,6 @@ export interface CardUpload {
   label: string
   uploadUrl: string
   curl: string
-  status: `pending`
-  warning: string
 }
 
 const bad = (message: string) => new TRPCError({ code: `BAD_REQUEST`, message })
@@ -714,18 +712,15 @@ export async function postShowCard(args: {
       })
     : null
   if (replaced) {
-    return {
+    // Only the labels still waiting: a carried picture is already filed.
+    const uploads = mintCardUploads({
+      userId: args.userId,
+      sessionId: args.sessionId,
       messageId: replaced.id,
-      replaced: true,
-      // Only the labels still waiting: a carried picture is already filed.
-      uploads: mintCardUploads({
-        userId: args.userId,
-        sessionId: args.sessionId,
-        messageId: replaced.id,
-        labels: (replaced.card.pictures ?? []).filter((picture) => !picture.attachmentId).map((picture) => picture.label),
-      }),
-      ...(isAsk(args.card) ? { next: PLAN_CARD_COPY.proposeNext } : {}),
-    }
+      labels: (replaced.card.pictures ?? []).filter((picture) => !picture.attachmentId).map((picture) => picture.label),
+    })
+    const next = nextWithUploads(uploads, isAsk(args.card) ? PLAN_CARD_COPY.proposeNext : undefined)
+    return { messageId: replaced.id, replaced: true, uploads, ...(next ? { next } : {}) }
   }
   if (isAsk(args.card)) {
     const posted = await postAskCard({
@@ -741,16 +736,14 @@ export async function postShowCard(args: {
     card: args.card as Extract<MessageCard, { kind: `surface` }>,
     userId: args.userId,
   })
-  return {
-    ...posted,
-    replaced: false,
-    uploads: mintCardUploads({
-      userId: args.userId,
-      sessionId: args.sessionId,
-      messageId: posted.messageId,
-      labels: (args.card.pictures ?? []).filter((picture) => !picture.attachmentId).map((picture) => picture.label),
-    }),
-  }
+  const uploads = mintCardUploads({
+    userId: args.userId,
+    sessionId: args.sessionId,
+    messageId: posted.messageId,
+    labels: (args.card.pictures ?? []).filter((picture) => !picture.attachmentId).map((picture) => picture.label),
+  })
+  const next = nextWithUploads(uploads)
+  return { ...posted, replaced: false, uploads, ...(next ? { next } : {}) }
 }
 
 /** EXP-1458: a replaced SEALED ask's mirrors take the device's new copies:
@@ -783,6 +776,17 @@ async function updateSealedAskMirrors(
   }
 }
 
+/** #EXP-2322: the show reply's `next` while pictures still wait: the curls
+ *  come FIRST (an agent told only "end your turn" skipped them and the card
+ *  showed no pictures), then the usual next step. */
+export function nextWithUploads(uploads: readonly CardUpload[], next?: string): string | undefined {
+  if (uploads.length === 0) return next
+  const first = PLAN_CARD_COPY.uploadsPending
+    .replace(`{n}`, String(uploads.length))
+    .replace(`{labels}`, uploads.map((upload) => upload.label).join(`, `))
+  return next ? `${first} ${next.replace(/^Posted\. /, `Then: `)}` : first
+}
+
 /** One signed upload per picture label of the card. */
 export function mintCardUploads(args: {
   userId: string
@@ -802,13 +806,11 @@ export function mintCardUploads(args: {
     return {
       label,
       uploadUrl,
-      status: `pending`,
-      warning: `Picture not uploaded yet. Run the curl command; the card shows a pending placeholder until it succeeds.`,
       // `--retry` (FEED-75) re-sends on the store's 503 throttling.
-      // `--fail-with-body` makes a rejected/expired upload fail the command;
-      // without it curl exits 0 for HTTP errors and agents can silently skip
-      // pictures while believing the upload succeeded.
-      curl: `curl -fSs --retry 4 --show-error --fail-with-body -F file=@${label}.png "${uploadUrl}"`,
+      // #EXP-2322: `--fail-with-body` = a refused or expired upload exits
+      // non-zero (plain curl exits 0 on an HTTP error, so a missed picture
+      // went unnoticed). Never combined with `-f`: curl refuses the pair.
+      curl: `curl -sS --fail-with-body --retry 4 -F file=@${label}.png "${uploadUrl}"`,
     }
   })
 }
@@ -896,16 +898,20 @@ export async function postAskCard(args: {
   })
   // #VAPP-45: a root's ask pushes its owner (the question text sealed).
   void notifySessionAsk({ sessionId: args.sessionId, messageId, card: args.card, sealedAskText: args.sealed?.askText })
+  // EXP-1458: a sealed card's clear `{label}` entries still to upload.
+  const uploads = mintCardUploads({
+    userId: args.userId,
+    sessionId: args.sessionId,
+    messageId,
+    labels: (args.card.pictures ?? []).filter((picture) => !picture.attachmentId).map((picture) => picture.label),
+  })
   return {
     messageId,
-    // EXP-1458: a sealed card's clear `{label}` entries still to upload.
-    uploads: mintCardUploads({
-      userId: args.userId,
-      sessionId: args.sessionId,
-      messageId,
-      labels: (args.card.pictures ?? []).filter((picture) => !picture.attachmentId).map((picture) => picture.label),
-    }),
-    next: waiting > 0 ? PLAN_CARD_COPY.proposeNextWaiting.replace(`{n}`, String(waiting)) : PLAN_CARD_COPY.proposeNext,
+    uploads,
+    next: nextWithUploads(
+      uploads,
+      waiting > 0 ? PLAN_CARD_COPY.proposeNextWaiting.replace(`{n}`, String(waiting)) : PLAN_CARD_COPY.proposeNext
+    )!,
   }
 }
 

@@ -188,11 +188,7 @@ struct PlanPictureImage: View {
     var body: some View {
         ZStack {
             Color.black
-            if src.hasPrefix("upload:") {
-                Label("Picture upload pending", systemImage: "photo")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if let image {
+            if let image {
                 Image(uiImage: image).resizable().scaledToFit()
             } else {
                 // The muted fill while it loads (and on the specimen).
@@ -205,7 +201,6 @@ struct PlanPictureImage: View {
             return try await loader.data(ImageActions.originalSrc(src))
         }
         .task(id: src) {
-            guard !src.hasPrefix("upload:") else { return }
             if let tile = SpecimenPicture.image(src) {
                 image = tile
                 return

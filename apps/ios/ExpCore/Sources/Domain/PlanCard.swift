@@ -277,16 +277,14 @@ public enum PlanCard {
     }
 
     /// The markdown a client renders: an embed still pointing at
-    /// `upload:<label>` renders NOTHING until its upload lands.
+    /// `upload:<label>` shows the bold pending marker until its upload lands
+    /// (#EXP-2322: never silently nothing).
     public static func renderableMarkdown(_ markdown: String) -> String {
         guard markdown.contains("](\(uploadScheme)") else { return markdown }
-        let pattern = #"!\[([^\]]*)\]\(upload:[^)]*\)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return markdown }
-        let pending = regex.stringByReplacingMatches(
-            in: markdown,
-            range: NSRange(markdown.startIndex..., in: markdown),
-            withTemplate: "**Picture upload pending: $1**"
-        )
+        let pending = markdown.replacing(#/!\[([^\]]*)\]\(\s*upload:[^)]*\)/#) { match in
+            let alt = String(match.1).trimmingCharacters(in: .whitespaces)
+            return "**\(PlanPage.Copy.picturePending): \(alt.isEmpty ? "unnamed" : alt)**"
+        }
         return pending.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
