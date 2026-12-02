@@ -42,7 +42,38 @@ registration on the Mint (2026-11-13, `mint-ci-exponential`, labels
 were down and failed it on `sudo`. Switching the repo off deregistered it as
 designed.
 
+## eCode CI on the Mint now: the desktop app (#EXP-2174, #EXP-2304)
+
+Since 2026-12-02 the Mint has no CLI daemon: `mint-ci` is retired, and the
+desktop app's own runner (`mint`, Device settings › CI runner: label
+`exp-linux`, 3 slots, 60 min, 8 GB, pause when busy) runs both halves of eCode
+CI for the team's hosted repositories (feedback/dogfood, feedback/genui-bench,
+erechnung/erechner):
+
+- `ci_job`: one planned job, each step in its own `systemd-run --user --scope`
+  (`MemoryMax` = the 8 GB, `CPUWeight=1`, SCHED_IDLE + nice 19) inside the
+  namespace sandbox that hides the app's data (#EXP-2181).
+- `ecode_job` (cap `ecode-jobs`): the git work a hosted repository needs from a
+  device: `read_file` / `list_dir` to plan a push's or PR's run, the merge
+  train's `compose`, `squash` / `rebase_onto` to land, `mergeability`,
+  `files`, and backup, repack, restore, mirror, import. The server sends them
+  only to an online device with the cap AND its runner on (`pickJobDevice`).
+  The daemon and the app run them through the same code (`crates/ci-runner`
+  `ecode_jobs.rs`): a child of the app itself (`__ecode-job`) in the same scope
+  and sandbox as a step, its bare caches under `~/.cache/exponential-ci/ecode`.
+  Pause when busy holds the heavy ones (compose and the whole-repository jobs)
+  while a game or a full-screen app runs, up to 25 min; the reads and the
+  landing's single commits always run, at nice 19 (a declined read would fail
+  the push's plan).
+
+With `install-desktop-first.sh` every one of those scopes lands in
+`expbg.slice` (`run-scope-background.conf`). Serving GitHub Actions
+(previous section) stays a daemon feature: the desktop app does not.
+
 ## eCode CI dogfood on the Mint (#EXP-1812, 2026-11-13)
+
+Historical: this ran on the CLI daemon `mint-ci`, retired on 2026-12-02 (the
+section above).
 
 Our own CI (`.exponential/ci.json`, the `ecode …` checks, informational: never
 required) ran on the Mint's CLI daemon (`mint-ci`, 1 slot, label `exp-linux`)
@@ -90,12 +121,9 @@ daemon's idle memory went from ~990 MB to ~73 MB in 0.14.158 (#EXP-1821).
 runner device, not on someone's desktop. A desktop runner is fine for the
 cheap legs, at idle priority for the steps only.
 
-**Next step:** our CI is OFF for Niach/exponential again (`ci_config.enabled:
-false`; mint-ci's runner stays on). Re-enable it after the CLI release that
-carries the idle steps AND the unit change above
-(`~/.config/systemd/user/exponential-ci-daemon.service`: drop
-`CPUSchedulingPolicy=idle`, `CPUWeight=1`; then `systemctl --user
-daemon-reload && systemctl --user restart exponential-ci-daemon`).
+**Next step (then):** our CI went OFF for Niach/exponential again
+(`ci_config.enabled: false`). The idle steps shipped; the daemon unit it
+needed is gone with `mint-ci`.
 
 ## Secret
 
@@ -130,7 +158,7 @@ so the desktop always wins:
 | --- | --- | --- | --- |
 | CI runners | `expci.slice` (root level) | `CPUWeight=idle`, `IOWeight=10`, 12 + 12 cores max | `MemoryHigh=16G`, `MemoryMax=20G`; 12 GB per container, no swap; `oom_score_adj` 1000 |
 | Agent runs + their builds, lane builds, emulators | `user@1000.service/expbg.slice/run-*.scope` (`run-scope-background.conf` moves every `systemd-run --user --scope` there) | `CPUWeight=idle` + nice 10; lanes nice 19, `ionice -c 3` | the slice: `MemoryHigh=24G`, `MemoryMax=28G` |
-| mint-ci daemon (eCode CI) + its jobs | `user@1000.service/expbg.slice/exponential-ci-daemon.service` | daemon nice 19 at `CPUWeight=1` (never `idle`: its beats starve into `runner_lost`); its job steps SCHED_IDLE + nice 19 (the runner sets them) | `MemoryMax=10G` inside the slice; `OOMScoreAdjust=1000` |
+| The desktop app's eCode CI: job steps and eCode git jobs (#EXP-2304) | `user@1000.service/expbg.slice/run-*.scope`, one per step or git job (`run-scope-background.conf`); the app itself stays in the session | steps and the heavy git jobs SCHED_IDLE + nice 19, the quick git jobs nice 19 (the runner sets them); never the app itself: its beats would starve into `runner_lost` | each scope `MemoryMax` = the runner's memory cap (8 GB), inside the slice |
 | Cinnamon session (desktop app, browser, the Steam client) | `session-<id>.scope` | `CPUWeight=1000` (`session-interactive.conf`) | uncapped |
 | Steam games (Dota 2 = `app-steam-app570-*`) | `user@1000.service/app.slice/app-steam-app*.scope` (Steam makes them; not movable) | `CPUWeight=1000` against app.slice (`app-steam-game.conf`); idle background never wins a core | uncapped |
 | Everything else in user@ (flatpaks, pipewire) | `user@1000.service` | default 100; pipewire's RT threads ignore weights | uncapped |
@@ -180,13 +208,12 @@ stops runner-2, and only runner-2, as soon as it is between jobs, never
 mid-job, and starts runner-1 again if something else took it down. When the
 last game scope ends, systemd stops the unit and `gaming-ci.sh release` starts
 runner-2 again, also when its mark was lost to a reboot or a kill. A stopped runner is offline, so
-`pick-runner.yml` overflows to GitHub-hosted sooner. The mint-ci daemon is held
-to one job by its device runner settings. Log:
+`pick-runner.yml` overflows to GitHub-hosted sooner. The desktop app's runner
+pauses its CI jobs and heavy git jobs by its own setting (pause when busy). Log:
 `~/.local/state/exponential/gaming-ci.log`.
 
 ```bash
 bash .github/runners/linux/install-desktop-first.sh   # user half, no root; rerun to upgrade; --uninstall
-systemctl --user restart exponential-ci-daemon        # between jobs: moves it into expbg.slice
 ```
 
 The root half, once (fish-compatible). The two files are copied to `~/exp-runners/` first:

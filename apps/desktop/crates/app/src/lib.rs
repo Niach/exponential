@@ -54,6 +54,12 @@ pub fn run(mode: Mode) {
     if let Some(code) = ci_runner::sandbox_main() {
         std::process::exit(code);
     }
+    // #EXP-2304: an eCode git job's child (`__ecode-job`, this app re-entered
+    // by its runner inside that sandbox): it reads the job on stdin, runs it
+    // and never returns.
+    if let Some(code) = ci_runner::ecode_job_main() {
+        std::process::exit(code);
+    }
     // #EDE-227: before any thread, the loader's variables the compositor
     // kept from its helper come back for what the component starts
     // (terminals, agents, git): read at exec only, they reach no code here.
