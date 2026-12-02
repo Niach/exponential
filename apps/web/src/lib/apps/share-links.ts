@@ -4,8 +4,6 @@
 // sponsor, `view` reads a server snapshot of the named fields. A guest of
 // anything but a live link gets one answer, the same as an unknown token.
 // Locked by share-links.test.ts + share-links.real-db.test.ts.
-import { kindName7 } from "@exp/eengine/express-host"
-import { expressView } from "@/lib/apps/express"
 import { createHmac, randomBytes } from "node:crypto"
 import { TRPCError } from "@trpc/server"
 import { and, count, eq, gt, lt, isNull, ne, or, sql } from "drizzle-orm"
@@ -111,13 +109,8 @@ interface LiveLink {
  *  deleted app, a sponsor who left or is no longer an owner). */
 async function liveLink(token: string, now = new Date()): Promise<LiveLink | null> {
   if (!TOKEN_SHAPE.test(token)) return null
-  const [found] = await db.select({ link: appShareLinks, app: { id: apps.id, teamId: apps.teamId, name: apps.name, express: apps.express, deletedAt: apps.deletedAt } }).from(appShareLinks).innerJoin(apps, eq(apps.id, appShareLinks.appId)).where(eq(appShareLinks.token, token)).limit(1)
-  if (!found || found.app.deletedAt) return null
-  // #VAPP-324: the PUBLISHED format 7 envelope's screens package (`hostView`); none = gone.
-  const view = expressView(found.app.express)
-  if (!view) return null
-  const { express: _express, ...app } = found.app
-  const row = { link: found.link, app: { ...app, package: view } }
+  const [row] = await db.select({ link: appShareLinks, app: { id: apps.id, teamId: apps.teamId, name: apps.name, package: apps.package, deletedAt: apps.deletedAt } }).from(appShareLinks).innerJoin(apps, eq(apps.id, appShareLinks.appId)).where(eq(appShareLinks.token, token)).limit(1)
+  if (!row || row.app.deletedAt) return null
   const share = sharesOf(row.app.package).find((s) => s.name === row.link.name)
   const state = linkState({ revokedAt: row.link.revokedAt?.toISOString() ?? null, expiresAt: row.link.expiresAt?.toISOString() ?? null }, !!share, now.toISOString())
   const sponsor = row.link.enabledBy
@@ -172,8 +165,6 @@ export function guestPackage(stored: Record<string, unknown>, share: PackageShar
     functions: share.mode === `submit` ? [`records_upsert`] : [],
     sources: [`records:${share.kind}`],
     records: { [share.kind]: guestKind(kind, fields) },
-    // #VAPP-324: a format 7 kind (PascalCase) is fine; a guest runs no actions.
-    ...(stored.express && typeof stored.express === `object` ? { express: { actions: [] } } : {}),
     templates: { main: template ? guestTemplate(template, share.kind) : { components: [{ id: `root`, component: `Page`, title, children: [node.id] }, node] } },
   } as unknown as AppPackage
   return template && validatePackage(pkg).length > 0 ? null : pkg
@@ -203,8 +194,7 @@ async function snapshot(live: LiveLink): Promise<{ rows: Record<string, unknown>
   const { from: _from, expand: _expand, ...json } = query
   // A query without a limit reads the evaluator's default page, not the link's cap.
   const limit = typeof json.limit === `number` ? Math.min(json.limit, APP_SHARE_CAPS.viewRows) : APP_SHARE_CAPS.viewRows
-  // #VAPP-324: stored kinds read as format 7 names (`entry` → `Entry`).
-  const out = serverRecordsValue(rows.map((row) => ({ ...row, kind: kindName7(row.kind) })), share.kind, { ...json, limit }, { me: sponsor, names, today })
+  const out = serverRecordsValue(rows, share.kind, { ...json, limit }, { me: sponsor, names, today })
   const shown = ((out.value?.rows ?? []) as Record<string, unknown>[]).slice(0, APP_SHARE_CAPS.viewRows)
   return { rows: shown.map((row) => Object.fromEntries([`id`, `updatedAt`, ...fields].filter((k) => row[k] !== undefined).map((k) => [k, row[k]]))), count: shown.length }
 }

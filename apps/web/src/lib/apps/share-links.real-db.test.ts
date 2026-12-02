@@ -11,7 +11,6 @@ import { TRPCError } from "@trpc/server"
 import { and, eq, sql } from "drizzle-orm"
 import { APP_SHARE_CAPS, APP_SHARE_COPY } from "@exp/domain-contract/app-share"
 import { CORE_CATALOG_ID, validatePackage } from "@exponential_app/eui"
-import { convertPackage6 } from "@exponential_app/eui/host/package7"
 import { db } from "@/db/connection"
 import { appRecordEvents, appRecords, apps, appShareLinks, appShareSubmissions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
@@ -104,9 +103,6 @@ const PACKAGE = {
 
 const NOW = new Date()
 
-/** #VAPP-324: the guest pages read the PUBLISHED format 7 envelope (`apps.express`). */
-const express = (pkg: Record<string, unknown>) => convertPackage6({ package: pkg }).envelope as never
-
 async function world() {
   const owner = await user()
   const owner2 = await user()
@@ -119,7 +115,7 @@ async function world() {
     { teamId, userId: owner2, role: `owner` },
     { teamId, userId: member, role: `member` },
   ])
-  const [app] = await db.insert(apps).values({ teamId, slug: `forms`, name: `Forms`, package: PACKAGE as never, express: express(PACKAGE), headVersion: 1, publishedVersion: 1, publishedBy: owner, createdBy: owner }).returning({ id: apps.id })
+  const [app] = await db.insert(apps).values({ teamId, slug: `forms`, name: `Forms`, package: PACKAGE as never, headVersion: 1, publishedVersion: 1, publishedBy: owner, createdBy: owner }).returning({ id: apps.id })
   return { owner, owner2, member, teamId, app: { id: app!.id, teamId, package: PACKAGE } }
 }
 type World = Awaited<ReturnType<typeof world>>
@@ -257,11 +253,11 @@ describe.skipIf(!ready.ok)(`public links (real db)`, () => {
     const v = await world()
     const orphan = await linkOn(v, `join`)
     const { share: _share, ...withoutShare } = PACKAGE
-    await db.update(apps).set({ package: withoutShare as never, draftPackage: PACKAGE as never, express: express(withoutShare), expressDraft: express(PACKAGE) }).where(eq(apps.id, v.app.id))
+    await db.update(apps).set({ package: withoutShare as never, draftPackage: PACKAGE as never }).where(eq(apps.id, v.app.id))
     await expectGone(orphan)
     expect((await shareRows({ id: v.app.id, package: withoutShare }, NOW)).find((r) => r.name === `join`)?.state).toBe(`orphaned`)
     await expect(enableShareLink(v.owner, { ...v.app, package: withoutShare }, `join`, NOW)).rejects.toThrow(/no public link/)
-    await db.update(apps).set({ package: PACKAGE as never, draftPackage: null, express: express(PACKAGE), expressDraft: null }).where(eq(apps.id, v.app.id))
+    await db.update(apps).set({ package: PACKAGE as never, draftPackage: null }).where(eq(apps.id, v.app.id))
     expect(await guestPage(orphan, NOW)).not.toBeNull()
     await db.update(apps).set({ deletedAt: new Date() }).where(eq(apps.id, v.app.id))
     await expectGone(orphan)
@@ -273,8 +269,8 @@ describe.skipIf(!ready.ok)(`public links (real db)`, () => {
     expect(page.mode).toBe(`submit`)
     expect(page.value).toBeUndefined()
     const pkg = page.package as unknown as Record<string, Record<string, Record<string, unknown>>>
-    expect(Object.keys(pkg.records!)).toEqual([`Signup`])
-    const kind = pkg.records!.Signup! as { schema: { properties: object; required: string[] }; refs?: unknown; policy?: unknown }
+    expect(Object.keys(pkg.records!)).toEqual([`signup`])
+    const kind = pkg.records!.signup! as { schema: { properties: object; required: string[] }; refs?: unknown; policy?: unknown }
     expect(Object.keys(kind.schema.properties)).toEqual([`email`, `note`])
     expect(kind.schema.required).toEqual([`email`])
     expect(kind.refs).toBeUndefined()
@@ -288,7 +284,7 @@ describe.skipIf(!ready.ok)(`public links (real db)`, () => {
   it(`the default field list drops files and refs`, async () => {
     const w = await world()
     const page = (await guestPage(await linkOn(w, `everything`), NOW))!
-    const kind = (page.package as unknown as { records: Record<string, { schema: { properties: object } }> }).records.Signup!
+    const kind = (page.package as unknown as { records: Record<string, { schema: { properties: object } }> }).records.signup!
     expect(Object.keys(kind.schema.properties)).toEqual([`email`, `note`, `secret`])
   })
 
@@ -497,10 +493,10 @@ describe.skipIf(!ready.ok)(`public links (real db)`, () => {
       for (const row of page.value!.rows) expect(Object.keys(row).sort()).toEqual([`id`, `note`, `updatedAt`])
       const pkg = page.package as unknown as { templates: Record<string, { bindings: { source: string }[]; components: { id: string }[] }>; records: Record<string, { schema: { properties: object } }> } & Record<string, unknown>
       expect(Object.keys(pkg.templates)).toEqual([`main`])
-      expect(pkg.templates.main!.bindings).toEqual([{ path: `/list`, source: `records:Signup` }])
+      expect(pkg.templates.main!.bindings).toEqual([{ path: `/list`, source: `records:signup` }])
       expect(pkg.templates.main!.components.map((c) => c.id)).toEqual([`root`, `row`])
-      expect(Object.keys(pkg.records)).toEqual([`Signup`])
-      expect(Object.keys(pkg.records.Signup!.schema.properties)).toEqual([`note`])
+      expect(Object.keys(pkg.records)).toEqual([`signup`])
+      expect(Object.keys(pkg.records.signup!.schema.properties)).toEqual([`note`])
       expect(pkg.functions).toEqual([])
       expect(pkg.queries).toBeUndefined()
       const text = JSON.stringify(page)
