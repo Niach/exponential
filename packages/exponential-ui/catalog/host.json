@@ -226,7 +226,7 @@
     }
   },
   "package": {
-    "$comment": "A declarative app package (VAPP-82): data, never code. {id, name, version, catalogId, templates: {<id>: {components: [flat, one `root`], data?, bindings?: [{path, source}]}}, functions?: [allowed patterns], sources?: [allowed sources], theme?: a theme id or theme JSON, icon?}. Installing one registers its templates with the router (applyTemplate) and turns `functions` into the policy for its surfaces: listed = allow, anything else = deny. VAPP-107: `sources` is the same allowlist for binding sources (`exp:devices`, or a prefix `exp:*`, matched against the URI's scheme:name without its query): unset = any registered scheme; set, a template binding outside it is an install issue and a later bindDataModel on one of the package's surfaces answers SOURCE_DENIED (the data model never follows it). VAPP-161 (docs/package-format.md, the prose spec): format version `formatVersion` (REQUIRED and exactly this version: newer = an install issue, older = an install issue too; eApps keeps no backwards compatibility): `records:` (the neutral binding source + write functions over a HOST-provided store), `tools` (MCP servers and scripts behind a consent card) and `extensions` (the extension catalogs a package needs, versioned). The package FILE (any JSON object holding the package under `package`, e.g. Exponential's export) may carry `author` + `signature` (`signature` below).",
+    "$comment": "A declarative app package (VAPP-82): data, never code. {id, name, version, catalogId, templates: {<id>: {components: [flat, one `root`], data?, bindings?: [{path, source}]}}, functions?: [allowed patterns], sources?: [allowed sources], theme?: a theme id or theme JSON, icon?}. Installing one registers its templates with the router (applyTemplate) and turns `functions` into the policy for its surfaces: listed = allow, anything else = deny. VAPP-107: `sources` is the same allowlist for binding sources (`exp:devices`, or a prefix `exp:*`, matched against the URI's scheme:name without its query): unset = any registered scheme; set, a template binding outside it is an install issue and a later bindDataModel on one of the package's surfaces answers SOURCE_DENIED (the data model never follows it). VAPP-161 (docs/package-format.md, the prose spec): format version `formatVersion` (REQUIRED and exactly this version: newer = an install issue, older = an install issue too; eApps keeps no backwards compatibility): `records:` (the neutral binding source + write functions over a HOST-provided store), `tools` (MCP servers and scripts behind a consent card) and `extensions` (the extension catalogs a package needs, versioned). The package FILE (any JSON object holding the package under `package`, e.g. Exponential's export) may carry `author` + `signature` (`signature` below). #VAPP-316: `catalogs` = macro-only extension catalogs bundled with the package (kind `catalog`, content `hash`, `uses`), pinned from `extensions` by `hash`; `theme` may be a theme JSON that `extends` a built-in (docs/package-format.md \"Catalogs\").",
     "required": [
       "id",
       "name",
@@ -465,6 +465,13 @@
         "valid",
         "invalid"
       ]
+    },
+    "catalogs": {
+      "kind": "catalog",
+      "hashPrefix": "sha256:",
+      "maxCatalogs": 8,
+      "maxParts": 200,
+      "maxChain": 4
     }
   },
   "paint": {

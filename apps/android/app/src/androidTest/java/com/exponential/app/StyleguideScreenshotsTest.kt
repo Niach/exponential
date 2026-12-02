@@ -188,7 +188,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_session · sg_trace · sg_code-block · sg_ask-dock · sg_dock-card · sg_record-form-field-states · sg_plan-card ·
  *   sg_settings-agents · sg_settings-team-agent · sg_settings-prompts · sg_settings-prompt ·
  *   sg_settings-skills · sg_settings-skill ·
- *   sg_app-record-table · sg_app-record-form · sg_app-calendar · sg_app-timeline · sg_app-connect ·
+ *   sg_app-record-table · sg_app-record-form · sg_app-calendar · sg_app-timeline · sg_app-catalog · sg_app-connect ·
  *   sg_app-publish · sg_app-versions-sweep · sg_app-version-preview · sg_app-record-history ·
  *   sg_app-record-undo · sg_app-csv-import · sg_app-settings-links · sg_app-settings-automations ·
  *   sg_app-events (#EXP-1850) ·
@@ -336,7 +336,7 @@ class StyleguideScreenshotsTest {
 
         /** The walk's rich-apps step takes these. */
         private val APP_RICH_SHOTS = arrayOf(
-            "sg_app-record-table", "sg_app-record-form", "sg_app-calendar", "sg_app-timeline", "sg_app-connect",
+            "sg_app-record-table", "sg_app-record-form", "sg_app-calendar", "sg_app-timeline", "sg_app-catalog", "sg_app-connect",
             "sg_app-settings-links", "sg_app-settings-automations", "sg_app-events", "sg_app-publish", "sg_app-versions-sweep",
             "sg_app-version-preview", "sg_app-csv-import", "sg_app-record-history", "sg_app-record-undo",
         )
@@ -1327,6 +1327,13 @@ class StyleguideScreenshotsTest {
                 flow.waitFor(hasContentDescription("Who is out"), NAV_TIMEOUT)
                 flow.settle(longer = true)
                 flow.screenshot("sg_app-timeline")
+                leaveAppRun()
+
+                // #VAPP-316: the Invoices sample's bundled catalog in its own theme.
+                openAppRun("invoices")
+                flow.waitFor(hasContentDescription("2026-0042", substring = true), SYNC_TIMEOUT)
+                flow.settle(longer = true)
+                flow.screenshot("sg_app-catalog")
                 leaveAppRun()
 
                 openAppRun("ops-desk")

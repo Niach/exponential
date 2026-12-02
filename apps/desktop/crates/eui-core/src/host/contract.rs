@@ -229,6 +229,7 @@ pub fn host_contract() -> Value {
             },
             "extensions": {"versionPattern": super::package::EXTENSION_VERSION_PATTERN},
             "signature": {"alg": sig::PACKAGE_FILE_SIGNATURE_ALG, "context": sig::PACKAGE_FILE_SIGNATURE_CONTEXT, "keyPrefix": sig::AUTHOR_KEY_PREFIX, "nameMax": sig::AUTHOR_NAME_MAX, "statuses": sig::PACKAGE_FILE_STATUSES},
+            "catalogs": {"kind": super::catalogs::CATALOG_KIND, "hashPrefix": super::catalogs::CATALOG_HASH_PREFIX, "maxCatalogs": super::catalogs::MAX_PACKAGE_CATALOGS, "maxParts": super::catalogs::MAX_CATALOG_PARTS, "maxChain": super::catalogs::MAX_CATALOG_CHAIN},
         },
         "paint": {"hook": PAINT_ERROR_HOOK, "errorCode": RENDER_FAILED},
         "surface": {"settings": SURFACE_SETTINGS, "formatter": SURFACE_FORMATTER, "commands": SURFACE_COMMANDS},

@@ -25,7 +25,12 @@ import {
   toolConsentKey,
   validatePackage,
   verifyPackageFile,
+  catalogHash,
+  packageCatalogs,
 } from "."
+import { sha256Hex } from "./sha256"
+import { reduceSurface } from "../reducer"
+import { coreCatalog } from "../catalog"
 import type { AppPackage, AvailableExtension, PackageTool } from "."
 
 // VAPP-161: the package format (docs/package-format.md) against
@@ -67,6 +72,38 @@ describe(`package format (VAPP-161)`, () => {
   test.each(fixture.extensions)(`extensions: $name`, (c) => {
     const pkg = { formatVersion: 6, id: `x`, name: `X`, version: `1.0.0`, catalogId: supportedCatalogIds()[0]!, templates: { t: { components: [{ id: `root`, component: `Text`, text: `Hi` }] } }, extensions: c.extensions }
     expect(validatePackage(pkg, supportedCatalogIds(c.extensionIds), (c as { available?: AvailableExtension[] }).available)).toEqual(c.expected as never)
+  })
+  // #VAPP-316: bundled macro-only catalogs, pins and package themes.
+  test.each(fixture.catalogs as Record<string, any>[])(`catalogs: $name`, (c) => {
+    const pkg: Record<string, unknown> = { formatVersion: 6, id: `x`, name: `X`, version: `1.0.0`, catalogId: supportedCatalogIds()[0]!, templates: { t: { components: c.components ?? [{ id: `root`, component: `Text`, text: `Hi` }] } }, catalogs: c.catalogs }
+    if (c.extensions !== undefined) pkg.extensions = c.extensions
+    if (c.theme !== undefined) pkg.theme = c.theme
+    expect(validatePackage(pkg, supportedCatalogIds(c.extensionIds), c.available)).toEqual(c.expected as never)
+  })
+  test(`catalogs: the Invoices sample installs, expands to core and pins its catalog`, async () => {
+    const file = await Bun.file(new URL(`../../../../samples/apps/invoices.app.json`, import.meta.url)).json()
+    expect(validatePackage(file.package)).toEqual([])
+    const { defs, issues } = packageCatalogs(file.package)
+    expect(issues).toEqual([])
+    expect(defs.map((d) => d.id)).toEqual([file.package.extensions[0].id])
+    expect(catalogHash(file.package.catalogs[0])).toBe(file.package.extensions[0].hash)
+    const reduced = reduceSurface(file.package.templates.invoice.components, { catalogId: file.package.catalogId, extensions: defs, available: [file.package.catalogId, defs[0]!.id] })
+    expect(reduced.issues).toEqual([])
+    const names = new Set<string>()
+    const walk = (n: { component: string; children: unknown[]; slots?: Record<string, unknown> }) => {
+      names.add(n.component)
+      for (const c of n.children) walk(c as never)
+      for (const s of Object.values(n.slots ?? {})) walk(s as never)
+    }
+    walk(reduced.root as never)
+    // Macro-only: every node left after expansion is a core component.
+    for (const name of names) expect(coreCatalog.components[name]?.kind === `native` || name === `TreeGuides`).toBe(true)
+    expect(names.has(`Table`)).toBe(true)
+  })
+  test(`sha256 matches the FIPS 180-4 vectors`, () => {
+    expect(sha256Hex(``)).toBe(`e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`)
+    expect(sha256Hex(`abc`)).toBe(`ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad`)
+    expect(sha256Hex(`abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq`)).toBe(`248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1`)
   })
   test.each(fixture.canonical)(`canonicalJson %#`, (c) => {
     expect(canonicalJson(JSON.parse(c.text))).toBe(c.expected)

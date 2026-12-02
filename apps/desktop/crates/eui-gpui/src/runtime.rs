@@ -573,6 +573,15 @@ impl ExponentialHost {
     /// with issues is not installed.
     pub fn install_package(&mut self, pkg: &Value) -> Vec<PackageIssue> {
         let issues = self.router.install_package(pkg);
+        // #VAPP-316: an installed package's bundled catalogs (all valid, or it
+        // would not have installed) become this host's extensions.
+        if issues.is_empty() {
+            for catalog in pkg.get("catalogs").and_then(Value::as_array).into_iter().flatten() {
+                if let Ok(def) = serde_json::from_value::<ExtensionDef>(catalog.clone()) {
+                    self.register_extension(def);
+                }
+            }
+        }
         let package_id = pkg.get("id").and_then(Value::as_str).map(str::to_string);
         for i in &issues {
             self.report(HostIssue { code: PACKAGE_INVALID.into(), message: i.message.clone(), surface_id: None, path: Some(i.path.clone()), package_id: package_id.clone() });

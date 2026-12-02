@@ -190,6 +190,15 @@ final class ExpAppHost {
     /// #VAPP-230: the live upstream reads' last answers (the banners).
     let upstreams: AppUpstreamAnswers
 
+    /// #VAPP-316: the package's `theme`: a built-in id, or a theme JSON over
+    /// a built-in (an unusable one falls back to the default); none = the
+    /// app theme (the web's `DEFAULT_THEME_ID`, desktop and Android alike).
+    static func packageTheme(_ theme: JSONValue?) -> ThemeHandle? {
+        if let id = theme?.string { return ThemeHandle.builtin(id) ?? ThemeHandle.builtin(appHostThemeId) }
+        if let theme, theme.object != nil { return ThemeHandle.loadOrDefault(json: theme.json) }
+        return ThemeHandle.builtin(appHostThemeId)
+    }
+
     /// The consent card's words for a host call (see [AppConsentWords]).
     nonisolated static func consentWords(name: String, args: [String: JSONValue]) -> AppConsentWords {
         // VAPP-120: a typed action is worded for its operation (the
@@ -475,7 +484,7 @@ final class ExpAppHost {
                     LinkOpener.issueTextLinks(text, accountId: accountId, teamId: teamId, deps: deps)
                 }
             ),
-            theme: ThemeHandle.builtin(appHostThemeId),
+            theme: ExpAppHost.packageTheme(hosting?["theme"]),
             mode: .dark,
             // VAPP-200: at app access `read` every surface is read-only.
             settings: readOnly ? SurfaceSettings(mode: .dark, readOnly: true) : nil,

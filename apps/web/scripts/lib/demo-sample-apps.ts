@@ -1,6 +1,7 @@
 /**
  * The rich demo apps of the capture seed (VAPP-242/243 owed shots):
- * - CRM and Leave planner, the repo's signed samples (`samples/apps`), so
+ * - CRM, Leave planner and Invoices (#VAPP-316: a package-shipped catalog
+ *   in its own theme), the repo's samples (`samples/apps`), so
  *   RecordTable, RecordForm, Calendar and Timeline photograph real data;
  * - Ops desk, a small package declaring every server-side capability at once,
  *   so one Settings tab shows Accounts, MCP tools, Webhooks, Public links,
@@ -143,7 +144,7 @@ async function installApp(
 
 export async function seedSampleApps(teamId: string, userId: string): Promise<void> {
   const samples = resolve(import.meta.dirname, `../../../../samples/apps`)
-  for (const [slug, file] of [[`crm`, `crm`], [`leave-planner`, `leave-planner`]] as const) {
+  for (const [slug, file] of [[`crm`, `crm`], [`leave-planner`, `leave-planner`], [`invoices`, `invoices`]] as const) {
     const parsed = JSON.parse(readFileSync(`${samples}/${file}.app.json`, `utf8`))
     await installApp(teamId, userId, { slug, name: parsed.app.name, icon: parsed.app.icon, color: parsed.app.color, description: parsed.app.description }, parsed.package, [...thisMonth(parsed.records ?? []), ...(slug === `crm` ? crmContacts : [])])
   }

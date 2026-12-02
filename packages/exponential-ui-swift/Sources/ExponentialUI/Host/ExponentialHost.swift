@@ -208,6 +208,9 @@ public final class ExponentialHost {
         let issues = JSONValue.parse((try? router.installPackage(packageJson: json)) ?? #"[{"path":"","message":"not JSON"}]"#).array ?? []
         let pkg = JSONValue.parse(json)
         if issues.isEmpty, let id = pkg["id"]?.string { packages[id] = pkg }
+        // #VAPP-316: an installed package's bundled catalogs (all valid, or it
+        // would not have installed) become this host's extensions.
+        if issues.isEmpty { for catalog in pkg["catalogs"]?.array ?? [] { registerExtension(HostExtension(json: catalog.json)) } }
         return issues
     }
 

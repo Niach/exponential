@@ -62,6 +62,9 @@ stacker = "0.1"
 # VAPP-132: the restyle memo's key hash (the version already in
 # apps/desktop/Cargo.lock).
 rustc-hash = "2"
+# #VAPP-316: a bundled catalog's content hash (`host::catalogs`); the
+# version already in apps/desktop/Cargo.lock.
+sha2 = "0.10"
 # #EDE-95: search marks fold per scalar through NFD (`text_highlight`); the
 # version already in apps/desktop/Cargo.lock.
 unicode-normalization = "0.1"

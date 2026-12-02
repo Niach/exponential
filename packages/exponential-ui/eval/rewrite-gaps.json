@@ -121,6 +121,7 @@
     { "id": "app-record-form", "class": "native", "with": "a running app: the nested surface with the RecordForm macro in its Drawer" },
     { "id": "app-calendar", "class": "native", "with": "a running app: the nested surface with the Calendar macro" },
     { "id": "app-timeline", "class": "native", "with": "a running app: the nested surface with the Timeline macro" },
+    { "id": "app-catalog", "class": "native", "with": "a running app: the nested surface with a package-shipped macro catalog" },
     { "id": "app-connect", "class": "native", "with": "a running app: Alert (warning, Connect as its action) above the nested surface" },
     { "id": "app-publish", "class": "native", "with": "the app editor on a head ahead of the published version: the same native editor as app, with the Publish Button" },
     { "id": "app-version-preview", "class": "native", "with": "the app editor viewing an old version: an Alert band (Publish, Restore, Current) over the nested surface, read-only" },

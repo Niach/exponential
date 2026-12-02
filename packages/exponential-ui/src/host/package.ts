@@ -31,6 +31,8 @@ import type { PackageCapability } from "./capabilities"
 import type { PackageShare } from "./share"
 import { fillRecordMacros, usesRecordMacros, type RecordMacroOptions } from "./record-macros"
 import type { PackageScreen } from "./screens"
+import { packageCatalogs, packageThemeIssues } from "./catalogs"
+import type { CatalogPackage } from "./catalogs"
 
 /** VAPP-161: the package format version this host reads
  *  (catalog/host.json `package.formatVersion`; docs/package-format.md).
@@ -131,6 +133,9 @@ export interface AppPackage {
   /** VAPP-260 (format 5): the capability manifest (`host/capabilities.ts`),
    *  the ceiling of what its UI and agents reach through the Engine. */
   capabilities?: PackageCapability[]
+  /** #VAPP-316: macro-only catalogs bundled with the package (`host/catalogs.ts`),
+   *  pinned from `extensions` by `hash`. */
+  catalogs?: CatalogPackage[]
 }
 
 /** A package query's name. */
@@ -142,6 +147,8 @@ export interface PackageExtension {
   id: string
   version: string
   components?: string[]
+  /** #VAPP-316: the bundled catalog's content hash it pins (`catalogHash`). */
+  hash?: string
 }
 
 /** An extension as a host registered it (`availableExtensions`). */
@@ -193,9 +200,17 @@ export function expressActions(pkg: unknown): string[] | null {
   return isObject(express) && Array.isArray(express.actions) ? express.actions.filter((a): a is string => typeof a === `string`) : null
 }
 
-export function validatePackage(pkg: unknown, catalogIds: readonly string[] = supportedCatalogIds(), extensions?: readonly AvailableExtension[]): PackageIssue[] {
+export function validatePackage(pkg: unknown, hostCatalogIds: readonly string[] = supportedCatalogIds(), hostExtensions?: readonly AvailableExtension[]): PackageIssue[] {
   const issues: PackageIssue[] = []
   if (!isObject(pkg)) return [{ path: ``, message: `a package is an object` }]
+  // #VAPP-316: the package's own macro-only catalogs join what the host
+  // provides (ids, versions, definitions) for every check below.
+  const builtIn = supportedCatalogIds()
+  const openIds = hostCatalogIds.filter((id) => !builtIn.includes(id) && !(hostExtensions ?? []).some((e) => e.id === id))
+  const bundled = packageCatalogs(pkg, hostExtensions ?? [], openIds)
+  const catalogIds = [...hostCatalogIds, ...bundled.defs.map((d) => d.id)]
+  const extensions: readonly AvailableExtension[] | undefined =
+    bundled.defs.length === 0 ? hostExtensions : [...(hostExtensions ?? hostCatalogIds.filter((id) => !builtIn.includes(id)).map((id) => ({ id }))), ...availableExtensions(bundled.defs)]
   if (pkg.formatVersion === undefined) issues.push({ path: `/formatVersion`, message: `formatVersion is required (${PACKAGE_FORMAT_VERSION})` })
   else if (typeof pkg.formatVersion !== `number` || !Number.isInteger(pkg.formatVersion) || pkg.formatVersion < 1) issues.push({ path: `/formatVersion`, message: `formatVersion is a positive integer` })
   else if (pkg.formatVersion > PACKAGE_FORMAT_VERSION) issues.push({ path: `/formatVersion`, message: `format version ${pkg.formatVersion} is newer than this host (${PACKAGE_FORMAT_VERSION})` })
@@ -350,7 +365,9 @@ export function validatePackage(pkg: unknown, catalogIds: readonly string[] = su
   if (pkg.tools !== undefined) issues.push(...validateTools(pkg.tools))
   if (pkg.upstreams !== undefined) issues.push(...validateUpstreams(pkg.upstreams))
   if (pkg.exposes !== undefined) issues.push(...validatePackageExposes(pkg.exposes, pkg.records, pkg.upstreams))
-  if (pkg.extensions !== undefined) issues.push(...validateExtensions(pkg.extensions, catalogIds, extensions))
+  issues.push(...bundled.issues)
+  issues.push(...packageThemeIssues(pkg.theme, (extensions ?? []).flatMap((e) => (e.def ? [e.def] : []))))
+  if (pkg.extensions !== undefined) issues.push(...validateExtensions(pkg.extensions, catalogIds, extensions, bundled.defs))
   // VAPP-196: the package's tests: their shape, then (on an otherwise valid
   // package) every one run; a failing test is an issue like a type error.
   issues.push(...validatePackageTests(pkg))
@@ -398,8 +415,8 @@ function queryFieldIssues(json: Record<string, unknown>, kind: string, def: unkn
   return issues
 }
 
-function validateExtensions(list: unknown, catalogIds: readonly string[], available: readonly AvailableExtension[] | undefined): PackageIssue[] {
-  if (!Array.isArray(list)) return [{ path: `/extensions`, message: `extensions is a list of {id, version, components?}` }]
+function validateExtensions(list: unknown, catalogIds: readonly string[], available: readonly AvailableExtension[] | undefined, bundled: readonly ExtensionDef[] = []): PackageIssue[] {
+  if (!Array.isArray(list)) return [{ path: `/extensions`, message: `extensions is a list of {id, version, components?, hash?}` }]
   const issues: PackageIssue[] = []
   const seen = new Set<string>()
   list.forEach((ext, i) => {
@@ -411,7 +428,12 @@ function validateExtensions(list: unknown, catalogIds: readonly string[], availa
     if (!version) issues.push({ path: `${at}/version`, message: `version is MAJOR.MINOR.PATCH` })
     const components = ext.components === undefined ? [] : Array.isArray(ext.components) && ext.components.every((c) => typeof c === `string` && c) ? (ext.components as string[]) : null
     if (!components) issues.push({ path: `${at}/components`, message: `components is a list of component names` })
+    // #VAPP-316: `hash` pins a bundled catalog's exact content.
+    const hash = ext.hash
+    if (hash !== undefined && typeof hash !== `string`) issues.push({ path: `${at}/hash`, message: `hash is sha256:<64 hex>` })
     if (!id) return
+    const own = bundled.find((b) => b.id === id) as (ExtensionDef & { hash?: string }) | undefined
+    if (typeof hash === `string` && own?.hash !== hash) issues.push({ path: `${at}/hash`, message: own ? `catalog ${id} is ${own.hash}, not ${hash}` : `only a bundled catalog is pinned by hash: ${id}` })
     if (seen.has(id)) return void issues.push({ path: `${at}/id`, message: `duplicate extension ${id}` })
     seen.add(id)
     const have = available?.find((a) => a.id === id)

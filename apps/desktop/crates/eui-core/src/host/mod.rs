@@ -26,6 +26,8 @@ pub mod package7;
 pub mod convert;
 pub mod policy;
 pub mod calendar;
+pub mod catalogs;
+pub use catalogs::{catalog_hash, package_catalogs, package_theme_issues, validate_catalog_package, CATALOG_HASH_PREFIX, CATALOG_KIND, MAX_CATALOG_CHAIN, MAX_CATALOG_PARTS, MAX_PACKAGE_CATALOGS};
 pub mod capabilities;
 pub mod query;
 pub mod record_macros;

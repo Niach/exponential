@@ -41,6 +41,7 @@ import {
   toolConsentKey,
   toolCall,
   canonicalJson,
+  catalogHash,
   packageFileSignedBytes,
   base64UrlEncode,
   AUTHOR_KEY_PREFIX,
@@ -237,6 +238,19 @@ function renderPackageFixture(f: Record<string, any>): Record<string, unknown> {
   f.extensions = f.extensions.map((c: Case) => {
     const pkg = { formatVersion: 6, id: `x`, name: `X`, version: `1.0.0`, catalogId: supportedCatalogIds()[0]!, templates: { t: { components: [{ id: `root`, component: `Text`, text: `Hi` }] } }, extensions: c.extensions }
     return { ...c, expected: validatePackage(pkg, supportedCatalogIds(c.extensionIds as string[]), c.available as AvailableExtension[] | undefined) }
+  })
+  // #VAPP-316: bundled catalogs. A catalog without `hash` gets its content
+  // hash, then `tamper` ([pointer, value] into the case) applies.
+  f.catalogs = f.catalogs.map((c: Case) => {
+    const out = structuredClone(c) as Case & { catalogs: Record<string, unknown>[] }
+    for (const cat of out.catalogs) if (cat.hash === undefined) cat.hash = catalogHash(cat)
+    for (const [pointer, value] of (c.tamper as [string, unknown][] | undefined) ?? []) setPointer(out, pointer, value)
+    delete out.tamper
+    delete out.expected
+    const pkg: Record<string, unknown> = { formatVersion: 6, id: `x`, name: `X`, version: `1.0.0`, catalogId: supportedCatalogIds()[0]!, templates: { t: { components: (out.components as unknown[]) ?? [{ id: `root`, component: `Text`, text: `Hi` }] } }, catalogs: out.catalogs }
+    if (out.extensions !== undefined) pkg.extensions = out.extensions
+    if (out.theme !== undefined) pkg.theme = out.theme
+    return { ...out, expected: validatePackage(pkg, supportedCatalogIds(out.extensionIds as string[]), out.available as AvailableExtension[] | undefined) }
   })
   f.canonical = f.canonical.map((c: Case) => ({ text: c.text, expected: canonicalJson(JSON.parse(c.text as string)) }))
   const key = createPrivateKey({ key: Buffer.from(PKCS8_ED25519_PREFIX + f.key.seed, `hex`), format: `der`, type: `pkcs8` })

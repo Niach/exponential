@@ -214,6 +214,9 @@ class ExponentialHost(
         if (issues.isEmpty()) {
             val pkg = JsonValue.parse(packageJson)
             pkg["id"]?.string?.let { packages[it] = pkg }
+            // #VAPP-316: an installed package's bundled catalogs (all valid,
+            // or it would not have installed) become this host's extensions.
+            pkg["catalogs"]?.array?.forEach { registerExtension(HostExtension(it.json)) }
         }
         return issues
     }

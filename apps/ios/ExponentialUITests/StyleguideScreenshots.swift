@@ -38,7 +38,7 @@ import XCTest
 ///   sg_settings-assistant-meeting · sg_settings-general · sg_settings-members ·
 ///   sg_settings-labels · sg_settings-repositories · sg_repo (EXP-1616) · sg_new-repository (EXP-2171) · sg_onboarding-join (EXP-1558) ·
 ///   sg_app-run (VAPP-242) ·
-///   sg_app-record-table · sg_app-record-form · sg_app-calendar · sg_app-timeline · sg_app-connect ·
+///   sg_app-record-table · sg_app-record-form · sg_app-calendar · sg_app-timeline · sg_app-catalog · sg_app-connect ·
 ///   sg_app-publish · sg_app-versions-sweep · sg_app-version-preview ·
 ///   sg_app-settings-links · sg_app-settings-automations · sg_app-events (#EXP-1850) ·
 ///   sg_app-csv-import · sg_app-record-history · sg_app-record-undo ·
@@ -1459,7 +1459,7 @@ final class StyleguideScreenshots: XCTestCase {
 
     /// The rich demo apps' shots (`demo-sample-apps.ts`, walkRichApps).
     private static let richAppShots = [
-        "sg_app-record-table", "sg_app-record-form", "sg_app-calendar", "sg_app-timeline", "sg_app-connect",
+        "sg_app-record-table", "sg_app-record-form", "sg_app-calendar", "sg_app-timeline", "sg_app-catalog", "sg_app-connect",
         "sg_app-settings-links", "sg_app-settings-automations", "sg_app-events",
         "sg_app-publish", "sg_app-versions-sweep", "sg_app-version-preview",
         "sg_app-csv-import", "sg_app-record-history", "sg_app-record-undo",
@@ -1508,6 +1508,15 @@ final class StyleguideScreenshots: XCTestCase {
                 expect(app.staticTexts["Who is out"], within: Wait.sync, "Leave planner drew no Timeline")
                 snapshot("sg_app-timeline", settle: 2)
             }
+            goBack(app)
+            settle(1)
+        }
+
+        // #VAPP-316: the Invoices sample's bundled catalog in its own theme.
+        if wanted(["sg_app-catalog"]) {
+            openAppRun(app, slug: "invoices")
+            expect(anyElement(app, containing: "2026-0042"), within: Wait.sync, "Invoices drew no InvoicePaper")
+            snapshot("sg_app-catalog", settle: 2)
             goBack(app)
             settle(1)
         }
