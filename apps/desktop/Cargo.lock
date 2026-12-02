@@ -3544,6 +3544,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "erechner-sample"
+version = "0.1.0"
+dependencies = [
+ "a2ui-express",
+ "base64 0.22.1",
+ "blake3",
+ "eengine",
+ "eengine-core",
+ "eui-core",
+ "ring",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "errno"
 version = "0.3.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14012,6 +14027,7 @@ dependencies = [
  "api",
  "app-painters",
  "base64 0.22.1",
+ "blake3",
  "chat-store",
  "chrono",
  "ci-runner",
@@ -14021,11 +14037,13 @@ dependencies = [
  "dirs 6.0.0",
  "domain",
  "eengine",
+ "eengine-core",
  "elocal",
  "emcp",
  "enet-core",
  "engine",
  "epilot-screen",
+ "erechner-sample",
  "etalk",
  "etalk-engine",
  "etalk-gpui",
@@ -14052,6 +14070,7 @@ dependencies = [
  "raw-window-handle",
  "reqwest",
  "resvg 0.46.0",
+ "ring",
  "ropey",
  "serde",
  "serde_json",

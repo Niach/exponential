@@ -923,6 +923,8 @@ pub struct ScreensPanel {
     /// VAPP-110: the open app editor, built on entry and DROPPED on every
     /// navigation off it (which ends the member's live editor session).
     app_editor: Option<Entity<crate::app_screen::AppScreenView>>,
+    /// #VAPP-318: a local (format 7) app's screen, `AppRun { app: "local:<id>" }`.
+    local_app: Option<Entity<crate::local_app_screen::LocalAppView>>,
     /// VAPP-93: the open specimen (rebuilt when another id opens).
     exponential_ui_specimen: Option<Entity<crate::exponential_ui_screen::ExponentialUiSpecimen>>,
     /// #EXP-1804: the open CI run page.
@@ -1305,6 +1307,7 @@ impl ScreensPanel {
             chats_page,
             eui_core: None,
             app_editor: None,
+            local_app: None,
             exponential_ui_specimen: None,
             ci_run: None,
             sessions: HashMap::new(),
@@ -1361,7 +1364,22 @@ impl ScreensPanel {
     /// member's live editor session ended) and dropped by every navigation
     /// off it, a team switch included.
     fn sync_app_editor(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        match resolved_screen(&self.nav, cx) {
+        let screen = resolved_screen(&self.nav, cx);
+        // #VAPP-318: a local app has its own view (no server row behind it).
+        match &screen {
+            Some(Screen::AppRun { app }) if crate::local_apps::package_id(app).is_some() => {
+                if !self.local_app.as_ref().is_some_and(|view| view.read(cx).shows(app)) {
+                    let app = app.clone();
+                    self.local_app = Some(cx.new(|cx| crate::local_app_screen::LocalAppView::new(&app, window, cx)));
+                }
+                if let Some(old) = self.app_editor.take() {
+                    old.update(cx, |view, cx| view.leave(cx));
+                }
+                return;
+            }
+            _ => self.local_app = None,
+        }
+        match screen {
             // VAPP-242: a run view shares the slot (the same host pieces),
             // rebuilt when the mode flips.
             Some(screen @ (Screen::App { .. } | Screen::AppRun { .. })) => {
@@ -3033,6 +3051,11 @@ impl Render for ScreensPanel {
             Some(Screen::Home) => self.chat.get(window, cx).into_any_element(),
             Some(Screen::Chats) => self.chats_page.get(window, cx).into_any_element(),
             // VAPP-110 + VAPP-242: built by `sync_app_editor` on entry.
+            Some(Screen::AppRun { app }) if crate::local_apps::package_id(app).is_some() => self
+                .local_app
+                .clone()
+                .map(gpui::IntoElement::into_any_element)
+                .unwrap_or_else(|| self.render_syncing(cx)),
             Some(Screen::App { .. } | Screen::AppRun { .. }) => self
                 .app_editor
                 .clone()

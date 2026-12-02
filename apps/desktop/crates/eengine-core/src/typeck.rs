@@ -106,6 +106,12 @@ pub fn unify(a: &Ty, b: &Ty) -> Option<Ty> {
             Ty::Opt(_) => t.clone(),
             t => Ty::Opt(Box::new(t.clone())),
         }),
+        // `c ? issued : draft`: two names of one expected enum
+        (Ty::Enum(x), Ty::Enum(y)) if !x.iter().all(|v| y.contains(v)) && !y.iter().all(|v| x.contains(v)) => {
+            let mut all = x.clone();
+            all.extend(y.iter().filter(|v| !x.contains(v)).cloned());
+            Some(Ty::Enum(all))
+        }
         (Ty::List(x, n), Ty::List(y, m)) => {
             let inner = unify(x, y)?;
             Some(Ty::List(Box::new(inner), match (n, m) {

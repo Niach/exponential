@@ -292,6 +292,8 @@ pub mod steer_wiring;
 pub mod enet_wiring;
 // #EXP-1950: install approval (Needs you's rows, the waiting state).
 mod install_approval;
+mod local_app_screen;
+mod local_apps;
 // EXP-1459: sealed session content (open at ingest, seal sends + answers).
 pub mod sealing;
 // EXP-1259 / #EXP-1779: the dev-only specimen screens behind the desktop
@@ -416,6 +418,8 @@ pub fn init(cx: &mut App) {
     // EXP-284: native dialog windows — Escape/Enter bindings + the
     // dialog-window → opener registry every dialog opens through.
     native_dialog::init(cx);
+    // #VAPP-318: format 7 apps installed on this device from a file.
+    local_apps::LocalApps::init(cx);
     // §4.5 seam: the issue-detail description edits through the vendored
     // WYSIWYG editor (EXP-261; factory installed before any window can
     // render a detail). The block editor stays for the comment composer.

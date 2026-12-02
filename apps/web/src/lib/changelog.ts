@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-02-local-app-install`,
+    date: `2026-12-02`,
+    title: `Install signed App Express apps from a file`,
+    summary: `Desktop: New, App, Install from file installs a signed format 7 app on this device, after a consent sheet for its ports.`,
+    body: `- **Install from file**: New, App, Install from file… checks the package's signature and content address, then shows what its ports may do; you allow each one.
+- **Runs on this device**: actions run as one transaction each; a failed check changes nothing and its message shows as a toast. Mail and file writes leave only after a commit.
+- **Local for now**: these apps stay on the device that installed them.`,
+  },
+  {
     id: `2026-12-02-merge-train-run-gates`,
     date: `2026-12-02`,
     title: `The merge train never lands a red batch`,

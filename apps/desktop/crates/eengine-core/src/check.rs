@@ -854,6 +854,12 @@ pub fn check(body: &Body, kinds: &BTreeMap<String, PortKind>, ctx: &LoadContext)
     c.actions();
     c.action_recursion_and_cost();
     c.gesture();
+    // a webhook port an `on` clause names is used by that trigger
+    for a in body.actions.values() {
+        for hook in &a.webhooks {
+            c.used_ports.insert(hook.clone());
+        }
+    }
     for name in body.ports.keys() {
         if !c.used_ports.contains(name) {
             c.warnings.push(d("unusedPort", format!("/ports/{name}")));
