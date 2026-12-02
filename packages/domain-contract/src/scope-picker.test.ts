@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test"
 
 import fixture from "../fixtures/scope-picker.json" with { type: "json" }
 import {
+  scopeDeviceLabel,
+  scopeDeviceShortcuts,
+  scopeDeviceToggle,
   recordScopeUse,
   resolveScopeDefault,
   scopeFollow,
@@ -83,5 +86,18 @@ describe(`multiPick (#EXP-2321)`, () => {
   }
   for (const entry of fixture.multiPick.namesCases) {
     test(`names: ${entry.name}`, () => expect(scopeMultiNames({ teams, ...entry.input })).toEqual(entry.expected))
+  }
+})
+
+describe(`devicePick (#EXP-2305)`, () => {
+  const teams = fixture.world.teams
+  for (const entry of fixture.devicePick.toggleCases) {
+    test(entry.name, () => expect(scopeDeviceToggle({ teams, ...entry.input })).toEqual(entry.expected))
+  }
+  for (const entry of fixture.devicePick.shortcutCases) {
+    test(entry.name, () => expect(scopeDeviceShortcuts({ teams, ...entry.input })).toEqual(entry.expected))
+  }
+  for (const entry of fixture.devicePick.labelCases) {
+    test(entry.name, () => expect(scopeDeviceLabel({ teams, ...entry.input })).toBe(entry.expected))
   }
 })

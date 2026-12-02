@@ -477,3 +477,46 @@ export function scopeMultiKey(input: { key: string; query: string }): ScopeMulti
 export function scopeMultiNames(input: { teams: readonly ScopeTeam[]; teamIds: readonly string[] | null }): string[] {
   return checkedTeams(input.teams, input.teamIds).map((team) => team.name)
 }
+
+// #EXP-2305 (scope-picker.json `devicePick`): the device settings' multi
+// arm: an explicit set over `teams` (their order), possibly empty.
+export const SCOPE_DEVICE_COPY = fixture.devicePick.copy
+export const SCOPE_DEVICE_TEST_IDS = fixture.devicePick.testIds
+
+function deviceChecked(teams: readonly ScopeTeam[], teamIds: readonly string[]): ScopeTeam[] {
+  const picked = new Set(teamIds)
+  return teams.filter((team) => picked.has(team.id))
+}
+
+/** A row press: the new checked set (explicit, may be empty). */
+export function scopeDeviceToggle(input: { teams: readonly ScopeTeam[]; teamIds: readonly string[]; toggle: string }): string[] {
+  const checked = new Set(deviceChecked(input.teams, input.teamIds).map((team) => team.id))
+  if (checked.has(input.toggle)) checked.delete(input.toggle)
+  else if (input.teams.some((team) => team.id === input.toggle)) checked.add(input.toggle)
+  return input.teams.filter((team) => checked.has(team.id)).map((team) => team.id)
+}
+
+export interface ScopeDeviceShortcut {
+  id: `all` | `none`
+  label: string
+  active: boolean
+  teamIds: string[]
+}
+
+/** The two chips over the rows: All teams, None. */
+export function scopeDeviceShortcuts(input: { teams: readonly ScopeTeam[]; teamIds: readonly string[] }): ScopeDeviceShortcut[] {
+  const checked = deviceChecked(input.teams, input.teamIds)
+  return [
+    { id: `all`, label: SCOPE_MULTI_COPY.all, active: input.teams.length > 0 && checked.length === input.teams.length, teamIds: input.teams.map((team) => team.id) },
+    { id: `none`, label: SCOPE_DEVICE_COPY.none, active: checked.length === 0, teamIds: [] },
+  ]
+}
+
+/** The pill: No teams, a name, `{name} +{n}`, All teams. */
+export function scopeDeviceLabel(input: { teams: readonly ScopeTeam[]; teamIds: readonly string[] }): string {
+  const checked = deviceChecked(input.teams, input.teamIds)
+  if (checked.length === 0) return SCOPE_DEVICE_COPY.empty
+  if (checked.length === input.teams.length && checked.length > 1) return SCOPE_PICKER_COPY.all
+  if (checked.length === 1) return checked[0]!.name
+  return SCOPE_PICKER_COPY.more.replace(`{name}`, checked[0]!.name).replace(`{n}`, String(checked.length - 1))
+}

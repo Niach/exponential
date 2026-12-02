@@ -2430,5 +2430,206 @@
         ]
       }
     ]
+  },
+  "devicePick": {
+    "$comment": "#EXP-2305 (Danny 2026-12-02): THE multi arm on a device's settings (device-sharing.json: the Sessions, CI and Members' Assistants teams), x4 the same surface as `multiPick` (stays open, search, keys, Done on a phone, the pill) with three differences: the set is EXPLICIT (never null: a new team is not added by itself) and may be EMPTY (the last checked team unchecks; there is no `locked` team); the shortcuts are `all` (`multiPick.copy.all`, every listed team) then `none` (`copy.none`, the empty set) instead of All/Only; the pill reads `copy.empty` for an empty set, `multiPick.copy.all` only when every listed team is checked, else a name or `{name} +{n}` (scope-picker `copy.more`). `options` = the teams this picker lists (the caller passes them: the viewer's teams in sidebar order, or for Members' Assistants the device's session teams); ids outside them drop. `scopeDeviceToggle` (`toggleCases`), `scopeDeviceShortcuts` (`shortcutCases`), `scopeDeviceLabel` (`labelCases`), all over `world.teams`.",
+    "copy": {
+      "empty": "No teams",
+      "none": "None"
+    },
+    "testIds": {
+      "none": "scope-shortcut-none"
+    },
+    "toggleCases": [
+      {
+        "name": "none checked: a team on",
+        "input": {
+          "teamIds": [],
+          "toggle": "t2"
+        },
+        "expected": [
+          "t2"
+        ]
+      },
+      {
+        "name": "the last team off: empty",
+        "input": {
+          "teamIds": [
+            "t2"
+          ],
+          "toggle": "t2"
+        },
+        "expected": []
+      },
+      {
+        "name": "checking every team stays explicit",
+        "input": {
+          "teamIds": [
+            "t1",
+            "t3"
+          ],
+          "toggle": "t2"
+        },
+        "expected": [
+          "t1",
+          "t2",
+          "t3"
+        ]
+      },
+      {
+        "name": "sidebar order, ids not listed drop",
+        "input": {
+          "teamIds": [
+            "t3",
+            "gone"
+          ],
+          "toggle": "t1"
+        },
+        "expected": [
+          "t1",
+          "t3"
+        ]
+      },
+      {
+        "name": "an unknown toggle changes nothing",
+        "input": {
+          "teamIds": [
+            "t1"
+          ],
+          "toggle": "gone"
+        },
+        "expected": [
+          "t1"
+        ]
+      }
+    ],
+    "shortcutCases": [
+      {
+        "name": "some checked",
+        "input": {
+          "teamIds": [
+            "t1"
+          ]
+        },
+        "expected": [
+          {
+            "id": "all",
+            "label": "All teams",
+            "active": false,
+            "teamIds": [
+              "t1",
+              "t2",
+              "t3"
+            ]
+          },
+          {
+            "id": "none",
+            "label": "None",
+            "active": false,
+            "teamIds": []
+          }
+        ]
+      },
+      {
+        "name": "every team",
+        "input": {
+          "teamIds": [
+            "t1",
+            "t2",
+            "t3"
+          ]
+        },
+        "expected": [
+          {
+            "id": "all",
+            "label": "All teams",
+            "active": true,
+            "teamIds": [
+              "t1",
+              "t2",
+              "t3"
+            ]
+          },
+          {
+            "id": "none",
+            "label": "None",
+            "active": false,
+            "teamIds": []
+          }
+        ]
+      },
+      {
+        "name": "none",
+        "input": {
+          "teamIds": []
+        },
+        "expected": [
+          {
+            "id": "all",
+            "label": "All teams",
+            "active": false,
+            "teamIds": [
+              "t1",
+              "t2",
+              "t3"
+            ]
+          },
+          {
+            "id": "none",
+            "label": "None",
+            "active": true,
+            "teamIds": []
+          }
+        ]
+      }
+    ],
+    "labelCases": [
+      {
+        "name": "empty",
+        "input": {
+          "teamIds": []
+        },
+        "expected": "No teams"
+      },
+      {
+        "name": "one",
+        "input": {
+          "teamIds": [
+            "t2"
+          ]
+        },
+        "expected": "Feedback"
+      },
+      {
+        "name": "two, sidebar order",
+        "input": {
+          "teamIds": [
+            "t3",
+            "t1"
+          ]
+        },
+        "expected": "Exponential +1"
+      },
+      {
+        "name": "every team",
+        "input": {
+          "teamIds": [
+            "t3",
+            "t2",
+            "t1"
+          ]
+        },
+        "expected": "All teams"
+      },
+      {
+        "name": "only ids not listed",
+        "input": {
+          "teamIds": [
+            "gone"
+          ]
+        },
+        "expected": "No teams"
+      }
+    ]
   }
 }

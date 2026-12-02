@@ -338,6 +338,16 @@
       ],
       "focus": "cancel"
     },
+    "unshare-device": {
+      "title": "Stop sharing with \"{team}\"?",
+      "body": "Sessions their members started on this device end.",
+      "params": [{ "name": "team", "meaning": "the removed teams as the device team picker labels them (a name, `{name} +{n}`, `All teams`)" }],
+      "actions": [
+        { "id": "cancel", "label": "Cancel", "role": "cancel" },
+        { "id": "unshare", "label": "Stop sharing", "role": "destructive" }
+      ],
+      "focus": "cancel"
+    },
     "delete-team": {
       "title": "Delete \"{name}\"?",
       "body": "All its boards, issues and files are deleted for good.",

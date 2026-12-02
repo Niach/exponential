@@ -44,6 +44,7 @@
     "./system-search": "./src/system-search.ts",
     "./composer-agent-row": "./src/composer-agent-row.ts",
     "./device-sandbox": "./src/device-sandbox.ts",
+    "./device-sharing": "./src/device-sharing.ts",
     "./device-models": "./src/device-models.ts",
     "./devices-list": "./src/devices-list.ts",
     "./work-screen": "./src/work-screen.ts",
