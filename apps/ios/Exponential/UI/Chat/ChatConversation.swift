@@ -327,6 +327,10 @@ struct ChatAskCard: View {
                     onType: { draft.type("", text: $0, multi: card.multi) }
                 )
             }
+            // #EXP-2324: the answer's pictures and files, read-only.
+            if card.answered {
+                AnswerAttachmentsView(attachments: card.answerAttachments, markdownContext: markdownContext)
+            }
             if editable, !busy {
                 let issue = PlanCard.answerIssue(
                     options: card.options.map(\.label), multi: card.multi, custom: card.custom,

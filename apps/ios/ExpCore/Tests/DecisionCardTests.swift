@@ -57,13 +57,14 @@ final class DecisionCardTests: XCTestCase {
             "approveFresh": DecisionCard.Copy.approveFresh, "requestChanges": DecisionCard.Copy.requestChanges,
             "answer": DecisionCard.Copy.answer, "dismiss": DecisionCard.Copy.dismiss,
             "fold": DecisionCard.Copy.fold, "openFull": DecisionCard.Copy.openFull,
+            "attach": DecisionCard.Copy.attach,
             "counts": ["pages": DecisionCard.Copy.pages, "questions": DecisionCard.Copy.questions],
         ]
         same(ours, copy, "copy")
         same([
             "fold": DecisionCard.Icons.fold, "openFull": DecisionCard.Icons.openFull,
             "answered": DecisionCard.Icons.answered, "unanswered": DecisionCard.Icons.unanswered,
-            "approveMenu": DecisionCard.Icons.approveMenu,
+            "approveMenu": DecisionCard.Icons.approveMenu, "attach": DecisionCard.Icons.attach,
         ], f["icons"], "icons")
         typealias L = DecisionCard.Layout
         same([
@@ -78,7 +79,7 @@ final class DecisionCardTests: XCTestCase {
             "card": T.card, "step": T.step, "counter": T.counter, "dots": T.dots, "fold": T.fold,
             "openFull": T.openFull, "back": T.back, "next": T.next, "approve": T.approve,
             "requestChanges": T.requestChanges, "answer": T.answer, "dismiss": T.dismiss, "notes": T.notes,
-            "reviewRow": T.reviewRow, "option": T.option,
+            "reviewRow": T.reviewRow, "option": T.option, "attach": T.attach, "attachments": T.attachments,
         ], f["testIds"], "testIds")
     }
 
