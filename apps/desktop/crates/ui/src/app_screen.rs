@@ -251,6 +251,9 @@ fn ide_mode(cx: &App) -> Mode {
 /// The tab / window title of [`crate::navigation::Screen::App`]: the app's
 /// name, the page's title while it syncs.
 pub(crate) fn app_tab_title(app: &str, cx: &App) -> SharedString {
+    if let Some(title) = crate::local_app_screen::title(app, cx) {
+        return title;
+    }
     find_app(app, None, cx)
         .map(|entry| SharedString::from(entry.name))
         .unwrap_or_else(|| APPS.copy.title.clone().into())

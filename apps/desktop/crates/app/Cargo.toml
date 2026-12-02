@@ -37,6 +37,8 @@ staging = ["ui/staging", "api/staging"]
 # itself still waits for Send diagnostics or EXP_FRAME_STATS).
 default = ["frame-stats"]
 frame-stats = ["ui/frame-stats"]
+# #VAPP-318: erechner's test ports for the local-app acceptance pictures (never released).
+erechner-sample = ["ui/erechner-sample"]
 # #EDE-227: builds the `exponential-app` binary (apps/ede/packaging/stage.sh).
 ede-component = []
 

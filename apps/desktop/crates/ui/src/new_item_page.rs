@@ -98,11 +98,36 @@ impl NewItemPage {
                 .child(div().flex_1().min_w_0().truncate().child(SharedString::from(label)))
         };
         let (new_team, import_team) = (team_id.to_string(), team_id.to_string());
-        crate::surface::glass_group_rows(vec![
+        let mut rows = vec![
             div().w_full().child(row("new-app-newApp", registry::UI_ADD, "New app", cx).on_click(move |_, window, cx| crate::apps_view::new_app(new_team.clone(), window, cx))),
             div().w_full().child(row("new-app-import", registry::UI_FILE, "Import…", cx).on_click(move |_, window, cx| crate::app_import_dialog::open(window, cx, import_team.clone()))),
-        ])
-        .into_any_element()
+            // #VAPP-318: a signed format 7 package, installed on this device only.
+            div().w_full().child(row("new-app-install", registry::UI_DOWNLOAD, "Install from file…", cx).on_click(|_, window, cx| crate::local_app_screen::install_from_file(window, cx))),
+        ];
+        // The apps installed on this device (a row opens one).
+        let local = crate::local_apps::LocalApps::global(cx).map(|apps| apps.0.lock().unwrap().list()).unwrap_or_default();
+        for (id, name) in local {
+            let app = crate::local_apps::screen_id(&id);
+            let label: SharedString = name.into();
+            rows.push(
+                div().w_full().child(
+                    h_flex()
+                        .id(SharedString::from(format!("local-app-{id}")))
+                        .w_full()
+                        .gap_3()
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .text_sm()
+                        .hover(|row| row.bg(cx.theme().secondary))
+                        .child(Icon::from(registry::UI_DEVICE).small().text_color(cx.theme().muted_foreground))
+                        .child(div().flex_1().min_w_0().truncate().child(label))
+                        .on_click(move |_, window, cx| crate::navigation::navigate(window, cx, crate::navigation::Screen::AppRun { app: app.clone() })),
+                ),
+            );
+        }
+        crate::surface::glass_group_rows(rows).into_any_element()
     }
 }
 
