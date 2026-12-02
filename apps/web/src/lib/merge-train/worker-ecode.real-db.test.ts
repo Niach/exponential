@@ -1,8 +1,13 @@
 // @vitest-environment node
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { eq, sql } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { execFileSync } from "node:child_process"
+import fixture from "@exp/domain-contract/fixtures/merge-train.json"
 import { db } from "@/db/connection"
-import { boards, devices, mergeTrains, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
+import { boards, ciRuns, commitChecks, devices, mergeTrains, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb, retryingConflict } from "@/test/real-db"
 
 // #EXP-2170 (Phase 0 dogfood): the merge train over a HOSTED repository
@@ -10,13 +15,27 @@ import { probeRealDb, retryingConflict } from "@/test/real-db"
 // Postgres; only the device job layer is faked. On prod the first hosted PR
 // (feedback/dogfood #1) sat at "Queued · 1st" with no merge_trains row ever.
 
-const jobs = vi.hoisted(() => ({ calls: [] as Array<{ op: string }>, ciJson: `` }))
+const jobs = vi.hoisted(() => ({ calls: [] as Array<{ op: string }>, ciJson: ``, composeDir: null as string | null }))
 vi.mock(`@/lib/ecode/jobs`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ecode/jobs")>()),
   runJob: async (_repo: unknown, job: { op: string }) => {
     jobs.calls.push(job)
     if (job.op === `read_file`) return { ok: true, result: { text: jobs.ciJson } }
     if (job.op === `is_ancestor`) return { ok: true, result: { yes: false } }
+    // #FEED-340: a device with a clone of the throwaway repo runs the train
+    // engine (the pipeline's CLI, the contract the device's Rust port replays).
+    if (job.op === `compose` && jobs.composeDir) {
+      const c = job as unknown as { train_id: string; base_sha: string; mode: string; units: unknown[] }
+      const { execFileSync } = await import(`node:child_process`)
+      const { readFileSync } = await import(`node:fs`)
+      const { join } = await import(`node:path`)
+      const out = join(jobs.composeDir, `..`, `${c.train_id}.json`)
+      const cli = new URL(`../../../../../scripts/merge-train/cli.ts`, import.meta.url).pathname
+      const env = { ...process.env, TRAIN_ID: c.train_id, BASE_SHA: c.base_sha, TRAIN_DIR: jobs.composeDir, MODE: c.mode, UNITS: JSON.stringify(c.units), OUTCOME: out }
+      const stdout = execFileSync(`bun`, [cli], { env, encoding: `utf8` })
+      const dispatch = (/^dispatch=(.*)$/m.exec(stdout)?.[1] ?? ``).split(`,`).filter(Boolean)
+      return { ok: true, result: { outcome: JSON.parse(readFileSync(out, `utf8`)), dispatch } }
+    }
     // compose: the device never answers in this test.
     return { ok: false, reason: `runner`, message: `no device in the test` }
   },
@@ -62,6 +81,7 @@ afterAll(async () => {
 })
 beforeEach(() => {
   jobs.calls.length = 0
+  jobs.composeDir = null
   jobs.ciJson = JSON.stringify({ version: 1, on: { pull_request: { branches: [`main`] }, merge_train: {} }, jobs: { test: { name: `test`, runsOn: [`linux`], steps: [{ name: `Unit`, run: `true` }] } }, required: [`test`] })
   worker.resetMergeTrainForTests()
 })
@@ -181,4 +201,192 @@ describe.skipIf(!ready.ok)(`#EXP-2170: the merge train on a hosted repository`, 
     expect(moved.base).toBe(`main`)
     expect(Object.keys(await listRefs(w.repoId))).toContain(`refs/heads/exp/DOG-2`)
   })
+
+  // #FEED-340 (erechnung/erechner #4): the base names no required check and
+  // the repo's CI settings none either; the train's `merge_train` run had
+  // `test` red and `desktop` queued at the composed head, and the train
+  // landed it anyway ("no required checks = green"). Main was broken.
+  describe(`#FEED-340: a run's checks gate the landing when nothing is named required`, () => {
+    const TRAIN = `5ca1ab1e`.repeat(5)
+    async function composedRun(checks: Array<{ name: string; status: `queued` | `in_progress` | `completed`; conclusion: `success` | `failure` | null }>) {
+      const w = await hostedWorld()
+      await worker.runRepository(w.repoId)
+      await worker.drainMergeTrainEdges()
+      const [run] = await db.select().from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))
+      expect(run).toBeDefined()
+      // The device's compose answered: one unit composed at TRAIN, our CI
+      // dispatched on it (what lib/ci/train.ts records on the row).
+      const outcome = { train: run!.id, base_sha: MAIN, head: TRAIN, checks: `dispatched`, units: [{ prs: [1], outcome: `composed`, files: [], resolved: [] }], error: null }
+      await db.update(mergeTrains).set({ runRef: `ecode:${JSON.stringify(outcome)}`, state: `testing` }).where(eq(mergeTrains.id, run!.id))
+      expect(await compareAndSwapRefs(w.repoId, [{ ref: `refs/heads/exp-train/${run!.id}`, old: null, new: TRAIN }])).toBe(true)
+      for (const c of checks) await db.insert(commitChecks).values({ repositoryId: w.repoId, sha: TRAIN, ...c })
+      worker.resetMergeTrainForTests()
+      await worker.runRepository(w.repoId)
+      await worker.drainMergeTrainEdges()
+      const after = (await db.select().from(mergeTrains).where(eq(mergeTrains.id, run!.id)))[0]!
+      const pr = (await db.select().from(pullRequests).where(eq(pullRequests.id, w.prId)))[0]!
+      const main = (await listRefs(w.repoId))[`refs/heads/main`]
+      return { w, run: after, pr, main }
+    }
+
+    it(`a red check of the run never lands: main stays, the PR stays open`, async () => {
+      const { run, pr, main } = await composedRun([
+        { name: `test`, status: `completed`, conclusion: `failure` },
+        { name: `desktop`, status: `queued`, conclusion: null },
+      ])
+      expect(main).toBe(MAIN)
+      expect(pr.state).toBe(`open`)
+      expect(pr.mergedSha).toBeNull()
+      expect(run.state).toBe(`red`)
+    })
+
+    it(`a check of the run still queued waits: main stays, the run keeps testing`, async () => {
+      const { run, pr, main } = await composedRun([
+        { name: `test`, status: `completed`, conclusion: `success` },
+        { name: `desktop`, status: `queued`, conclusion: null },
+      ])
+      expect(main).toBe(MAIN)
+      expect(pr.state).toBe(`open`)
+      expect([run.state, pr.mergeState]).toEqual([`testing`, `testing`])
+    })
+
+    it(`every check of the run green lands exactly the tested tree`, async () => {
+      const { run, pr, main } = await composedRun([
+        { name: `test`, status: `completed`, conclusion: `success` },
+        { name: `desktop`, status: `completed`, conclusion: `success` },
+      ])
+      expect(main).toBe(TRAIN)
+      expect(run.state).toBe(`landed`)
+      expect(pr.state).toBe(`merged`)
+      expect(pr.mergedSha).toBe(TRAIN)
+    })
+  })
+
+  // #FEED-340, the whole path on a throwaway HOSTED repository: erechner's
+  // #3 and #4 each added the workspace crate einvoice-bigint. The train
+  // composes them on a device (the real engine on a real git clone), our CI
+  // plans its `merge_train` run at the composed head, and the worker gates
+  // on that run although the base names no required check. #4's Cargo.lock
+  // merges CLEANLY into two einvoice-bigint entries: it bounces on
+  // Cargo.lock instead of composing a tree cargo cannot read.
+  it(`#FEED-340: two PRs adding the same crate: the lock bounces, the run gates, main never breaks`, async () => {
+    const lock = fixture.pipeline.lockfileDuplicates[0] as { base: string; ours: string; theirs: string }
+    const root = mkdtempSync(join(tmpdir(), `feed340-`))
+    const dir = join(root, `clone`)
+    try {
+      execFileSync(`mkdir`, [dir])
+      const git = (...args: string[]) => execFileSync(`git`, args, { cwd: dir, encoding: `utf8` }).trim()
+      git(`init`, `--quiet`, `-b`, `main`)
+      git(`config`, `user.email`, `t@example.com`)
+      git(`config`, `user.name`, `t`)
+      git(`config`, `commit.gpgsign`, `false`)
+      const commit = (text: string, from: string | null) => {
+        if (from) git(`checkout`, `--quiet`, `--detach`, from)
+        writeFileSync(join(dir, `Cargo.lock`), text)
+        git(`add`, `-A`)
+        git(`commit`, `--quiet`, `-m`, `wip`)
+        return git(`rev-parse`, `HEAD`)
+      }
+      // The repo's train policy: our CI runs on every composed batch.
+      mkdirSync(join(dir, `.exponential`))
+      writeFileSync(join(dir, `.exponential/merge-train.json`), JSON.stringify({ ci: { workflows: [`.exponential/ci.json`] } }))
+      const main = commit(lock.base, null)
+      const p3 = commit(lock.ours, main)
+      const p4 = commit(lock.theirs, main)
+      jobs.composeDir = dir
+
+      const w = await hostedWorld()
+      // The world's own PR #1 is not part of this story.
+      await db.update(pullRequests).set({ state: `closed` }).where(eq(pullRequests.id, w.prId))
+      // The team's device runs CI (our `merge_train` run gets planned).
+      await db.update(devices).set({ runner: { enabled: true }, caps: [`ci-runner`] }).where(eq(devices.userId, w.owner))
+      const [mainRef] = Object.entries(await listRefs(w.repoId)).filter(([ref]) => ref === `refs/heads/main`).map(([, sha]) => sha)
+      expect(
+        await compareAndSwapRefs(w.repoId, [
+          { ref: `refs/heads/main`, old: mainRef!, new: main },
+          { ref: `refs/heads/exp/DOG-3`, old: null, new: p3 },
+          { ref: `refs/heads/exp/DOG-4`, old: null, new: p4 },
+        ])
+      ).toBe(true)
+      const ids: Record<number, string> = {}
+      for (const [number, head] of [[3, p3], [4, p4]] as const) {
+        const { pullRequest } = await recordPullRequestOpened({
+          teamId: w.teamId,
+          rootSessionId: w.chat,
+          sessionId: w.chat,
+          repositoryId: w.repoId,
+          repoFullName: w.fullName,
+          number,
+          url: `https://exp.example/t/${w.slug}/repos/dogfood/pulls/${number}`,
+          title: `DOG-${number}: einvoice-bigint`,
+          head: `exp/DOG-${number}`,
+          base: `main`,
+          issueIds: [],
+          actorUserId: w.owner,
+        })
+        ids[number] = pullRequest.id
+        await db.update(pullRequests).set({ headSha: head, checksState: `success` }).where(eq(pullRequests.id, pullRequest.id))
+        await db.insert(pullRequestChecks).values({ teamId: w.teamId, pullRequestId: pullRequest.id, headSha: head, name: `test`, status: `completed`, conclusion: `success`, required: false })
+      }
+      await db.update(sessions).set({ status: `idle`, busy: false }).where(eq(sessions.rootId, w.chat))
+
+      const composed = async () => {
+        for (let i = 0; i < 100; i++) {
+          const runs = await db.select().from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))
+          const live = runs.find((r) => r.state === `testing` || r.state === `dispatching`)
+          if (live?.runRef?.startsWith(`ecode:{`)) return live
+          await new Promise((resolve) => setTimeout(resolve, 100))
+        }
+        throw new Error(`the compose never recorded`)
+      }
+      const pass = async () => {
+        worker.resetMergeTrainForTests()
+        await worker.runRepository(w.repoId)
+        await worker.drainMergeTrainEdges()
+      }
+      const mainNow = async () => (await listRefs(w.repoId))[`refs/heads/main`]
+
+      // 1. One batch: #3 composes, #4 waits behind it (a sibling in the way).
+      await pass()
+      const first = await composed()
+      const outcome = JSON.parse(first.runRef!.slice(`ecode:`.length))
+      expect(outcome.units.map((u: { prs: number[]; outcome: string; files: string[]; against?: string }) => [u.prs, u.outcome, u.files, u.against ?? null])).toEqual([
+        [[3], `composed`, [], null],
+        [[4], `conflict`, [`Cargo.lock`], `batch`],
+      ])
+      expect(outcome.checks).toBe(`dispatched`)
+      // Our CI planned the merge_train run at the composed head: `test` queued.
+      const [ciRun] = await db.select().from(ciRuns).where(and(eq(ciRuns.repositoryId, w.repoId), eq(ciRuns.trigger, `merge_train`)))
+      expect(ciRun!.sha).toBe(outcome.head)
+      const atHead = () => db.select().from(commitChecks).where(and(eq(commitChecks.repositoryId, w.repoId), eq(commitChecks.sha, outcome.head)))
+      expect((await atHead()).map((c) => [c.name, c.status])).toEqual([[`test`, `queued`]])
+
+      // 2. Nothing named required, the run's `test` still queued: no landing.
+      await pass()
+      expect(await mainNow()).toBe(main)
+      expect((await db.select().from(pullRequests).where(eq(pullRequests.id, ids[3]!)))[0]!.state).toBe(`open`)
+
+      // 3. The run's `test` green: exactly the tested tree lands, #3 merged.
+      await db.update(commitChecks).set({ status: `completed`, conclusion: `success` }).where(and(eq(commitChecks.repositoryId, w.repoId), eq(commitChecks.sha, outcome.head)))
+      await pass()
+      expect(await mainNow()).toBe(outcome.head)
+      expect((await db.select().from(pullRequests).where(eq(pullRequests.id, ids[3]!)))[0]!.state).toBe(`merged`)
+
+      // 4. #4 alone onto the new main: Cargo.lock bounces, main stays readable.
+      const prFour = async () => (await db.select().from(pullRequests).where(eq(pullRequests.id, ids[4]!)))[0]!
+      for (let i = 0; i < 50 && (await prFour()).mergeState !== `conflict`; i++) {
+        await pass()
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      const runs = await db.select().from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))
+      const second = runs.find((r) => r.id !== first.id && r.state === `conflict`)
+      expect(JSON.parse(second!.runRef!.slice(`ecode:`.length)).units).toEqual([{ prs: [4], outcome: `conflict`, files: [`Cargo.lock`], resolved: [] }])
+      const four = await prFour()
+      expect([four.state, four.mergeState]).toEqual([`open`, `conflict`])
+      expect(await mainNow()).toBe(outcome.head)
+      expect(git(`show`, `${outcome.head}:Cargo.lock`).split(`name = "einvoice-bigint"`).length - 1).toBe(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
 })

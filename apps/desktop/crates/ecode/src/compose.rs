@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ecode_core::{
-    file_number, json_union, prepend_union, resolve_conflicts, rule_of, same_contents, train_checks_mode, train_glob_match,
+    file_number, json_union, lockfile_duplicates, prepend_union, resolve_conflicts, rule_of, same_contents, train_checks_mode, train_glob_match,
     Against, ChecksModeInput, ResolveStrategy, ResolveVerdict, TrainChecksMode, TrainMode, TrainPipelineOutcome, TrainPipelineUnit,
     TrainRepoConfig, TrainUnitOutcome, UnitOutcome,
 };
@@ -359,6 +359,7 @@ impl Engine<'_> {
             .cloned()
             .collect();
         if conflicted.is_empty() && stale.is_empty() {
+            self.broken_locks(&our_changes, &their_changes)?;
             return Ok((vec![], self.lock_drift(head, &our_changes, &their_changes)?));
         }
 
@@ -447,7 +448,26 @@ impl Engine<'_> {
         if !left.is_empty() {
             return Err(Fail::Conflict(left));
         }
+        self.broken_locks(&our_changes, &their_changes)?;
         Ok((steps.into_iter().map(|s| s.name).collect(), self.lock_drift(head, &our_changes, &their_changes)?))
+    }
+
+    /// #FEED-340 (`pipeline.lockfileDuplicates`): a lockfile BOTH the train
+    /// and the unit changed that git merged into one listing an entry twice
+    /// is a conflict on that file (the unit bounces), never a composed tree
+    /// that cannot even be read.
+    fn broken_locks(&self, ours: &[String], theirs: &[String]) -> Step<()> {
+        let broken: Vec<String> = theirs
+            .iter()
+            .filter(|p| ours.contains(p))
+            .filter(|p| {
+                std::fs::read_to_string(self.git.dir.join(p))
+                    .map(|text| !lockfile_duplicates(p, &text).is_empty())
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .collect();
+        if broken.is_empty() { Ok(()) } else { Err(Fail::Conflict(broken)) }
     }
 
     /// #LOGS-2 (`repoPolicy.lockfiles`): the unit's lockfiles whose composed

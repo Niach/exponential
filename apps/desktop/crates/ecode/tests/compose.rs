@@ -658,3 +658,55 @@ fn an_inventory_the_runner_cannot_collect_ios_bounces_instead_of_keeping_ours() 
     let outcome = compose_with(&r.dir, &r.input("t", &landed, TrainMode::Test, vec![one(2, &u)]), &runner).unwrap().outcome;
     assert_eq!((outcome.units[0].outcome, outcome.units[0].files.clone()), (UnitOutcome::Conflict, vec![IOS.to_string()]));
 }
+
+// ── #FEED-340: a textually merged lockfile listing an entry twice ─────────
+
+const FIXTURE: &str = include_str!("../../../../../packages/domain-contract/fixtures/merge-train.json");
+
+/// erechnung/erechner #3 and #4 each added the workspace crate
+/// einvoice-bigint; git merged Cargo.lock CLEANLY into two entries.
+fn erechner_locks() -> (String, String, String, String) {
+    let f: Value = serde_json::from_str(FIXTURE).unwrap();
+    let c = &f["pipeline"]["lockfileDuplicates"][0];
+    let s = |k: &str| c[k].as_str().unwrap().to_string();
+    (s("base"), s("ours"), s("theirs"), s("text"))
+}
+
+#[test]
+fn feed340_git_alone_merges_the_erechner_locks_cleanly_into_a_duplicate() {
+    if skip() { return }
+    let (base, ours, theirs, merged) = erechner_locks();
+    let r = Repo::new(&[("Cargo.lock", &base)], None);
+    let p3 = r.branch(&[("Cargo.lock", Some(&ours))]);
+    let p4 = r.branch(&[("Cargo.lock", Some(&theirs))]);
+    must(&r.dir, &["checkout", "--quiet", "--detach", &p3]);
+    must(&r.dir, &["merge", "--squash", "--no-commit", &p4]);
+    assert_eq!(r.read("Cargo.lock"), merged);
+}
+
+#[test]
+fn feed340_in_one_batch_the_second_lock_waits_behind_the_first() {
+    if skip() { return }
+    let (base, ours, theirs, _) = erechner_locks();
+    let p = policy();
+    let r = Repo::new(&[("Cargo.lock", &base)], Some(&p));
+    let p3 = r.branch(&[("Cargo.lock", Some(&ours))]);
+    let p4 = r.branch(&[("Cargo.lock", Some(&theirs))]);
+    let out = r.compose(&r.base, TrainMode::Test, vec![one(3, &p3), one(4, &p4)]).outcome;
+    assert_eq!(kinds(&out.units), [(UnitOutcome::Composed, None), (UnitOutcome::Conflict, Some(Against::Batch))]);
+    assert_eq!(out.units[1].files, vec!["Cargo.lock".to_string()]);
+    assert_eq!(r.read("Cargo.lock"), ours);
+}
+
+#[test]
+fn feed340_onto_a_base_that_landed_the_first_the_second_bounces_on_cargo_lock() {
+    if skip() { return }
+    let (base, ours, theirs, _) = erechner_locks();
+    let p = policy();
+    let r = Repo::new(&[("Cargo.lock", &base)], Some(&p));
+    let landed = r.branch(&[("Cargo.lock", Some(&ours))]);
+    let p4 = r.branch(&[("Cargo.lock", Some(&theirs))]);
+    let out = r.compose(&landed, TrainMode::Test, vec![one(4, &p4)]).outcome;
+    assert_eq!(as_json(&out.units), json!([{ "prs": [4], "outcome": "conflict", "files": ["Cargo.lock"], "resolved": [] }]));
+    assert_eq!(out.checks, TrainChecksMode::None);
+}

@@ -6,6 +6,7 @@ import type { TrainRepoConfig } from "../../packages/domain-contract/src/merge-t
 import { rustChangelog, webChangelog } from "./changelog-shapes"
 import { compose } from "./compose"
 import { Git, sh } from "./git"
+import fixture from "../../packages/domain-contract/fixtures/merge-train.json" with { type: "json" }
 
 // EXP-1708: the engine against real git repos (no forge, no network).
 
@@ -405,5 +406,41 @@ describe(`compose: licence inventories regenerate on the composed tree (#LOGS-2)
     const unit = r.branch({ [IOS]: `{"v":2}\n` })
     const { outcome } = compose({ dir: r.dir, trainId: `t`, baseSha: landed, mode: `test`, units: [{ prs: [pr(2, unit)] }], runCommand })
     expect(outcome.units[0]).toMatchObject({ outcome: `conflict`, files: [IOS] })
+  })
+})
+
+// #FEED-340: erechnung/erechner #3 and #4 each added the workspace crate
+// einvoice-bigint; git merged Cargo.lock CLEANLY into two entries and the
+// train composed (and, red, landed) a tree cargo cannot read.
+describe(`compose: a textually merged lockfile listing an entry twice bounces (#FEED-340)`, () => {
+  const lock = fixture.pipeline.lockfileDuplicates[0] as { base: string; ours: string; theirs: string; text: string }
+  it(`git alone merges it cleanly into a duplicate (the reproducer holds)`, () => {
+    const r = repo({ "Cargo.lock": lock.base })
+    const p3 = r.branch({ "Cargo.lock": lock.ours })
+    const p4 = r.branch({ "Cargo.lock": lock.theirs })
+    r.git.must(`checkout`, `--quiet`, `--detach`, p3)
+    expect(r.git.run(`merge`, `--squash`, `--no-commit`, p4).ok).toBe(true)
+    expect(r.read(`Cargo.lock`)).toBe(lock.text)
+  })
+
+  it(`in one batch: #3 composes, #4 waits behind it (against batch), the tip keeps #3's lock`, () => {
+    const r = repo({ "Cargo.lock": lock.base }, POLICY)
+    const p3 = r.branch({ "Cargo.lock": lock.ours })
+    const p4 = r.branch({ "Cargo.lock": lock.theirs })
+    const { outcome } = compose({ dir: r.dir, trainId: `f340a`, baseSha: r.base, mode: `test`, units: [{ prs: [pr(3, p3)] }, { prs: [pr(4, p4)] }] })
+    expect(outcome.units.map((u) => [u.prs, u.outcome, u.files, u.against ?? null])).toEqual([
+      [[3], `composed`, [], null],
+      [[4], `conflict`, [`Cargo.lock`], `batch`],
+    ])
+    expect(r.read(`Cargo.lock`)).toBe(lock.ours)
+  })
+
+  it(`onto a base that landed #3: #4 bounces on Cargo.lock, nothing composed`, () => {
+    const r = repo({ "Cargo.lock": lock.base }, POLICY)
+    const landed = r.branch({ "Cargo.lock": lock.ours })
+    const p4 = r.branch({ "Cargo.lock": lock.theirs })
+    const { outcome } = compose({ dir: r.dir, trainId: `f340b`, baseSha: landed, mode: `test`, units: [{ prs: [pr(4, p4)] }] })
+    expect(outcome.units).toEqual([{ prs: [4], outcome: `conflict`, files: [`Cargo.lock`], resolved: [] }])
+    expect(outcome.checks).toBe(`none`)
   })
 })
