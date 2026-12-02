@@ -236,4 +236,72 @@ final class ScopePickerTests: XCTestCase {
             XCTAssertEqual(got.flash, expected["flash"] as? Bool, name)
         }
     }
+
+    // #EXP-2321: the multi arm (`multiPick`); a case's input is merged over `world`.
+
+    private func multiPick() throws -> (json: [String: Any], multi: [String: Any]) {
+        let json = try fixture()
+        return (json, try XCTUnwrap(json["multiPick"] as? [String: Any]))
+    }
+
+    private func teamIds(_ value: Any?) -> [String]? { value as? [String] }
+
+    func testMultiConstantsMatchTheFixture() throws {
+        let multi = try multiPick().multi
+        let copy = try XCTUnwrap(multi["copy"] as? [String: String])
+        XCTAssertEqual(copy, ["all": ScopePicker.MultiCopy.all, "only": ScopePicker.MultiCopy.only, "done": ScopePicker.MultiCopy.done])
+        let testIds = try XCTUnwrap(multi["testIds"] as? [String: String])
+        XCTAssertEqual(
+            testIds,
+            ["all": ScopePicker.MultiTestIds.all, "only": ScopePicker.MultiTestIds.only, "done": ScopePicker.MultiTestIds.done]
+        )
+    }
+
+    func testReplaysEveryMultiToggleCase() throws {
+        let (json, multi) = try multiPick()
+        for testCase in try cases(multi, "toggleCases") {
+            let input = try merged(json, testCase)
+            let got = ScopePicker.multiToggle(
+                teams: try world(input).teams,
+                teamIds: teamIds(input["teamIds"]),
+                toggle: try XCTUnwrap(str(input, "toggle")),
+                locked: str(input, "locked")
+            )
+            XCTAssertEqual(got, teamIds(testCase["expected"]), testCase["name"] as? String ?? "")
+        }
+    }
+
+    func testReplaysEveryMultiShortcutCase() throws {
+        let (json, multi) = try multiPick()
+        for testCase in try cases(multi, "shortcutCases") {
+            let input = try merged(json, testCase)
+            let got = ScopePicker.multiShortcuts(
+                teams: try world(input).teams, teamIds: teamIds(input["teamIds"]), current: str(input, "current")
+            ).map {
+                NSDictionary(dictionary: [
+                    "id": $0.id, "label": $0.label, "enabled": $0.enabled, "active": $0.active, "teamIds": any($0.teamIds),
+                ])
+            }
+            let expected = try XCTUnwrap(testCase["expected"] as? [[String: Any]]).map { NSDictionary(dictionary: $0) }
+            XCTAssertEqual(got, expected, testCase["name"] as? String ?? "")
+        }
+    }
+
+    func testReplaysEveryMultiKeyCase() throws {
+        let multi = try multiPick().multi
+        for testCase in try cases(multi, "keyCases") {
+            let input = try XCTUnwrap(testCase["input"] as? [String: Any])
+            let got = ScopePicker.multiKey(key: try XCTUnwrap(str(input, "key")), query: try XCTUnwrap(str(input, "query")))
+            XCTAssertEqual(got?.rawValue, testCase["expected"] as? String, testCase["name"] as? String ?? "")
+        }
+    }
+
+    func testReplaysEveryMultiNamesCase() throws {
+        let (json, multi) = try multiPick()
+        for testCase in try cases(multi, "namesCases") {
+            let input = try merged(json, testCase)
+            let got = ScopePicker.multiNames(teams: try world(input).teams, teamIds: teamIds(input["teamIds"]))
+            XCTAssertEqual(got, try XCTUnwrap(testCase["expected"] as? [String]), testCase["name"] as? String ?? "")
+        }
+    }
 }
