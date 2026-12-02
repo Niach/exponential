@@ -13,7 +13,7 @@
 
 import { QR_SCANNER } from "./round5"
 import { CODE_BLOCK_GEOMETRY, LOG_VIEW } from "./ci"
-import { LAYOUT_CONSTANTS } from "../layout"
+import { LAYOUT_CONSTANTS, TOUCH_TARGET } from "../layout"
 import { ANIMATION_NAMES, CI_STATUS_SPIN_MS, ANIMATION_PROPERTIES_CSS, EXIT_ANIMATION_NAMES, RTL_MIRRORED_ICONS, SEARCH_LIST_FADE, SKELETON_OPACITY_HIGH, SKELETON_OPACITY_LOW, SKELETON_PULSE_MS, SKELETON_REDUCED_OPACITY, TAB_STRIP_MAX_WIDTH, TEXT_SHIMMER, keyframesCss } from "@exponential_app/eui"
 
 /** EXP-1324: the Text `shimmer` (catalog/style.json `textShimmer`, shadcn's
@@ -112,6 +112,21 @@ const INLINE_OVERLAYS_CSS = [
 // `Avatar/image` fill under the picture (its round edge's antialiasing)
 // instead of skipping it as obscured only when the picture had decoded by
 // the paint, which made React and Solid differ by timing.
+/** #EXP-2303 (catalog/layout.json `touchTarget`, fixtures/touch-targets.json):
+ *  on a PHONE surface (`data-xui-touch`, the surface's `formFactorOf`) every
+ *  control keeps its painted box and gets an invisible `::after` hit area
+ *  centred on it, grown to `touchTarget` on each short axis (`min(0px, 50% -
+ *  target/2)` per edge). It sits at `z-index:-1` in its parent, which the
+ *  rule isolates (past up to two sole-child wrappers, a List's listitem):
+ *  above that parent's own background, under every other box in it, so a
+ *  direct hit on a neighbour always wins. Text fields (<input>,
+ *  <textarea>) are their own target; a bubble tail owns its pseudo boxes. */
+export const TOUCH_TARGET_SELECTOR = `:is(button,a[href],summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=slider],[role=treeitem]):not(input,textarea,[data-xui-tail])`
+const T = TOUCH_TARGET_SELECTOR
+const TOUCH_CSS = `.xui-surface[data-xui-touch] :is(:has(>${T}:not(:only-child)),:has(>:not(:only-child)>${T}:only-child),:has(>:not(:only-child)>:only-child>${T}:only-child)){isolation:isolate}
+.xui-surface[data-xui-touch] :where(${TOUCH_TARGET_SELECTOR}){position:relative}
+.xui-surface[data-xui-touch] ${TOUCH_TARGET_SELECTOR}::after{content:"";position:absolute;inset:min(0px,calc(50% - ${TOUCH_TARGET / 2}px));z-index:-1}`
+
 export const BASE_CSS = `@layer xui-base, xui-recipe, xui-node, xui-part, xui-author;
 ${ANIMATION_PROPERTIES_CSS}
 @layer xui-base{
@@ -128,6 +143,7 @@ button:where([data-xui-part],.xui-calendar-nav,.xui-table-sort,.xui-carousel-nav
 .xui-surface ::highlight(xui-match-current){background-color:var(--xui-color-matchCurrent)}
 .xui-KeyRecorder-field[data-m-recording="true"]:focus-visible{outline:none}
 .xui-leaf{flex-direction:column}
+${TOUCH_CSS}
 .xui-leaf>.xui-measured{flex-shrink:0}
 [data-xui-c="Text"].xui-el{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
 [data-xui-c="Text"][data-lines="1"].xui-el{white-space:nowrap;overflow:clip;text-overflow:ellipsis;min-width:0}

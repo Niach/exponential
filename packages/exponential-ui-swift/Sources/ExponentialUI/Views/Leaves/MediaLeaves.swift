@@ -397,6 +397,10 @@ struct AudioFace: View {
                             }
                         }
                     }
+                    // #EXP-2303: on a phone the 28 pt disc is hit over the
+                    // touch target's height and to the middle of the gap
+                    // (the seek bar beside it is the direct hit).
+                    .contentShape(TouchTargetShape(base: Circle(), outsets: touchHitArea(width: 28, height: 28, formFactor: model.formFactor).map { TouchOutsets(horizontal: min($0.horizontal, 4), vertical: $0.vertical) }))
                 }
                 .buttonStyle(.plain)
                 .disabled(request == nil || playback.loading)
@@ -610,12 +614,16 @@ struct CarouselIndicatorLeaf: View {
         let current = cx.part("Carousel", "indicator", states: ["selected"])
         let size = dot.width ?? 8
         let gap = cx.spacing("xs")
+        // #EXP-2303: on a phone a dot is hit over the touch target's height
+        // and to the middle of each gap (the next dot is the direct hit).
+        let hit = touchHitArea(width: size, height: size, formFactor: cx.model.formFactor).map { TouchOutsets(horizontal: min($0.horizontal, gap / 2), vertical: $0.vertical) }
         HStack(spacing: gap) {
             ForEach(0..<max(count, 0), id: \.self) { i in
                 Button {
                     cx.model.carouselPage(cx.index, page: i)
                 } label: {
                     Circle().fill(i == page ? (current.style.background ?? cx.ink) : (dot.style.background ?? cx.ink.opacity(0.35))).frame(width: size, height: size)
+                        .contentShape(TouchTargetShape(base: Circle(), outsets: hit))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(cx.model.builtinString("pageOf", ["page": .number(Double(i + 1)), "total": .number(Double(count))]))
