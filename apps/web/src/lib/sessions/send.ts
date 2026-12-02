@@ -1928,7 +1928,12 @@ async function messageDesignSystem(
   await assertTeamMember(userId, system.teamId)
   const { designSystemId: _designSystemId, ...rest } = input
   const existing = await findDesignSystemEditorSession(system.id, userId)
-  if (existing) return messageSession(userId, uploaderIds, { ...rest, sessionId: existing }, caller, extras, viaMcp)
+  if (existing) {
+    // A first message sealed for a NEW tree cannot go into the existing
+    // chat (another device started it meanwhile): the client reloads it.
+    if (input.seal) throw new TRPCError({ code: `CONFLICT`, message: `This design system's chat was just started elsewhere; try again.` })
+    return messageSession(userId, uploaderIds, { ...rest, sessionId: existing }, caller, extras, viaMcp)
+  }
   const deviceId = input.deviceId ?? (await defaultDeviceFor(userId))
   if (!deviceId) throw new TRPCError({ code: `BAD_REQUEST`, message: DESIGN_SYSTEM_PAGES_COPY.noDevice })
   return startRoot(

@@ -160,6 +160,15 @@ export function stampTheme(
 
 // ── The token editor ──────────────────────────────────────────────────────
 
+/** A typed colour (`hexCases`): `#rgb` / `#rrggbb`, any case, trimmed →
+ *  lowercase `#rrggbb`; anything else → null (not applied). */
+export function normalizeHex(input: string): string | null {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(input.trim())
+  if (!m) return null
+  const hex = m[1]!.toLowerCase()
+  return `#${hex.length === 3 ? [...hex].map((c) => c + c).join(``) : hex}`
+}
+
 const isObj = (value: unknown): value is Record<string, unknown> =>
   typeof value === `object` && value !== null && !Array.isArray(value)
 
