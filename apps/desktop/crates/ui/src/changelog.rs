@@ -57,6 +57,30 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
 
 /// An earlier head entry, kept so the mirror's history reads in place.
 #[allow(dead_code)]
+const PREVIOUS_415_SHARING: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-desktop-sharing",
+    date: "2026-12-02",
+    title: "Share your desktop app with a team",
+    summary: "The desktop app can now be shared with your teams like a server, and the agent can share or unshare a device and switch its CI runner for you.",
+    body: r#"- **Desktop sharing**: turn a team on under Sharing in a desktop device's settings; teammates' sessions on it run in the sandbox.
+- **CI for shared teams**: a device's CI runner also serves the teams it is shared with.
+- **Agents**: exponential_devices can share and unshare a device and switch its CI runner, with the owner's rights."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_414_ECODE: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-desktop-runner-ecode-jobs",
+    date: "2026-12-02",
+    title: "Your desktop runner now also runs hosted repositories' git jobs",
+    summary: "A Linux computer running CI in its Exponential app now also plans, composes and lands CI for repositories hosted on Exponential, so they no longer need a separate daemon.",
+    body: r#"- **Hosted repositories work again**: the app's runner reads a push's pipeline, composes the merge train and squashes or rebases the pull requests it lands.
+- **Same limits as jobs**: these git jobs run apart from the app's data, with your runner's memory cap.
+- **Out of your way**: the heavy ones wait while a game or a full-screen app runs; quick reads always answer."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
 const PREVIOUS_413_PLANS: ChangelogEntry = ChangelogEntry {
     id: "2026-12-02-plans-stay-open",
     date: "2026-12-02",

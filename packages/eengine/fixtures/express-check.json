@@ -1,0 +1,2826 @@
+{
+  "$comment": "VAPP-311 (epic VAPP-310, docs/spec/apps.md Part I A5.3, A7, A8, decisions 2, 3, 9, 10): THE CHECKER, ON THE IR (never the source). `load(envelope, hostProfile, grants)` type-checks an `app` body after express-package.json's envelope checks and answers `{ok: true, warnings?, disabled?}` or `{errors: [{code, path}]}` (the package is invalid: refused for every install) or `{refused: [{code, path}]}` (valid, but not loadable under THESE grants or installs). `path` is a JSON pointer into the BODY (no `/body` prefix). The checker reports the FIRST error per step or declaration in document order and keeps going; the cases list the complete expected set; `warnings` are listed only on `ok` results. A bare name where an enum is expected that is no symbol of it = `enumValue` (not `unknownName`). A port named in `uses` but not declared = `portNotDeclared` at the `uses` entry; a step's port missing from `uses` = `portNotInUses` at the step (once, not both). A CASE: `body` merges into `base` (records, fns, ports, actions: by name, a case's entry replaces base's; invariants: appended after base's two, so case invariants start at index 2; an empty `invariants: []` replaces them) and `uses` (envelope) defaults to []. `grants` (absent = everything declared granted with the declared scope), `installed` (other installed packages by id, for `app` ports). The host profile's port kinds are `portKinds` (the shape the port SDK registers, VAPP-313: ops with `class` read | reserve | effect, named `params` in positional order with optional `default`, `result` (null = no result), `maxItems` + `maxItemsArg` for list results, `source`/`clearance` labels; `types` for shapes; `scope` keys); `seq` and `app` are engine 1 built-ins, the `test.*` kinds exist only in fixtures (Exponential's host kinds and erechner's are registered by their hosts, never here). TYPING (`typeCases`): every name resolves; CEL has one type; conditions are Bool; values match fields and params; `insert` gives every field that has no default and is not optional (`missingField`); `id` and computed fields are read-only; a `Ref<K>` is accepted where `K` is expected; `T?` where `T` is (null fails at run time); lets are immutable, block scoped and never shadow (`duplicateName`); `set`/`update`/`delete` targets are `Ref` variables (`notARecord`); `by` fields are `unique` (`upsertKey`); `singleton(K)` needs `singleton: true` and every field defaulted or optional (`singletonKind`); query `where` sees the record's fields bare (and `self`); an `effect` op's result is never bound (`effectResultUsed`). TOTALITY (`totalityCases`): fns and actions (incl. `call` through `app` ports) form DAGs (`recursion`, path = the first member of the cycle in document order); every list has a static bound: a field's or param's `max`, a query's `limit`, a port result's `maxItemsArg` given as an Int LITERAL <= `maxItems` (`boundArg`), nested shape fields' `max`, list literals, `map`/`filter`/`distinct`/`sortBy` keep it, `+` adds; `for` nests <= 4 (`forTooDeep`, at the fifth); the static COST (each step 1 + its CEL node count; `for` and comprehensions multiply their body by the bound; a fn call costs its body; a query costs its limit; a `call` costs the callee) must be <= 10 000 000 (`costBound`, path = the action); a CEL source <= 4000 characters (`exprTooLong`). PORTS (`portCases`, decision 2): used ops ⊆ the port's declared `ops` (`opNotDeclared`) ⊆ the kind's ops (`opUnknown`); a used port is in the action's `uses` (`portNotInUses`) and `uses` ⊆ declared ports (`portNotDeclared`); port names are static (a variable is never a port); scope keys follow the kind (`scopeInvalid`); an unused declared port is a WARNING (`unusedPort`). Under grants: a granted op or scope beyond the declaration = `grantExceedsDeclared`; a required port without a grant = `portNotGranted` (refused); an `optional` port without a grant, or a grant without an op an action uses, disables those actions (`disabled`, sorted). `app` ports: the target must be an envelope `uses` entry with the same id, major and hash (`appTargetMissing`), the installed package must have that hash (`appHash`, refused) and export every import (`importUnknown`). LABELS (`labelCases`, decision 3): tag syntax `^[a-z][a-z0-9_.-]*(:[A-Za-z0-9_.-]+)?$` (`labelSyntax`); `declassify` only in actions reachable ONLY from screen events: an action with `on`, `expose`, or any caller (`call`) refuses it (`declassifyNeedsGesture`, path = the step); engine 1 computes flows from `source` labels and field labels to port `clearance` but reports them as WARNINGS (`labelFlow`); refusal arrives with a later engine without a format change. SYNC (`syncCases`, decision 9): `sync` defaults to `local`; a `mergeable` kind has no `unique` field, no transition invariant and invariants that read only its own fields (no Ref dereference) (`syncClass`); `coordinated` allows everything (the host coordinates: number ranges per device, express-actions.json `seqCases`).",
+  "engine": 1,
+  "codes": [
+    "appHash",
+    "appTargetMissing",
+    "arity",
+    "boundArg",
+    "costBound",
+    "declassifyNeedsGesture",
+    "defaultType",
+    "duplicateName",
+    "effectResultUsed",
+    "enumValue",
+    "exprTooLong",
+    "forTooDeep",
+    "grantExceedsDeclared",
+    "importUnknown",
+    "labelFlow",
+    "labelSyntax",
+    "missingArg",
+    "missingField",
+    "notARecord",
+    "notBool",
+    "opNotDeclared",
+    "opUnknown",
+    "portKindUnknown",
+    "portNotDeclared",
+    "portNotGranted",
+    "portNotInUses",
+    "readOnlyField",
+    "recursion",
+    "scopeInvalid",
+    "singletonKind",
+    "syncClass",
+    "transitionField",
+    "transitionState",
+    "typeMismatch",
+    "unboundedList",
+    "uniqueType",
+    "unknownField",
+    "unknownKind",
+    "unknownName",
+    "unusedPort",
+    "upsertKey"
+  ],
+  "portKinds": {
+    "seq": {
+      "builtin": true,
+      "ops": {
+        "next": {
+          "class": "reserve",
+          "params": [
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "prefix",
+              "type": "Text",
+              "default": ""
+            },
+            {
+              "name": "width",
+              "type": "Int",
+              "default": 1
+            }
+          ],
+          "result": "Text"
+        }
+      },
+      "scope": {}
+    },
+    "app": {
+      "builtin": true,
+      "ops": {},
+      "scope": {}
+    },
+    "test.mail": {
+      "ops": {
+        "fetch": {
+          "class": "read",
+          "params": [
+            {
+              "name": "folder",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int"
+            }
+          ],
+          "result": "List<Message>",
+          "maxItems": 500,
+          "maxItemsArg": "limit",
+          "source": [
+            "pii"
+          ]
+        },
+        "move": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "to",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "send": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "to",
+              "type": "Text"
+            },
+            {
+              "name": "subject",
+              "type": "Text"
+            },
+            {
+              "name": "attachments",
+              "type": "List<File>",
+              "default": [],
+              "max": 10
+            }
+          ],
+          "result": null,
+          "clearance": [
+            "pii",
+            "finance"
+          ]
+        }
+      },
+      "types": {
+        "Message": {
+          "fields": {
+            "id": {
+              "type": "Text"
+            },
+            "from": {
+              "type": "Text"
+            },
+            "subject": {
+              "type": "Text"
+            },
+            "unseen": {
+              "type": "Bool"
+            },
+            "attachments": {
+              "type": "List<Attachment>",
+              "max": 20
+            }
+          }
+        },
+        "Attachment": {
+          "fields": {
+            "name": {
+              "type": "Text"
+            },
+            "mime": {
+              "type": "Text"
+            },
+            "file": {
+              "type": "File"
+            }
+          }
+        }
+      },
+      "scope": {
+        "account": {
+          "type": "Text",
+          "required": true
+        }
+      }
+    },
+    "test.files": {
+      "ops": {
+        "write": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            },
+            {
+              "name": "file",
+              "type": "File"
+            }
+          ],
+          "result": null,
+          "clearance": []
+        }
+      },
+      "scope": {
+        "folder": {
+          "type": "Text",
+          "required": false
+        }
+      }
+    },
+    "test.codec": {
+      "ops": {
+        "validate": {
+          "class": "read",
+          "params": [
+            {
+              "name": "file",
+              "type": "File"
+            }
+          ],
+          "result": "Report"
+        }
+      },
+      "types": {
+        "Report": {
+          "fields": {
+            "errors": {
+              "type": "List<Finding>",
+              "max": 1000
+            }
+          }
+        },
+        "Finding": {
+          "fields": {
+            "code": {
+              "type": "Text"
+            },
+            "message": {
+              "type": "Text"
+            }
+          }
+        }
+      },
+      "scope": {}
+    }
+  },
+  "base": {
+    "records": {
+      "Contact": {
+        "fields": {
+          "name": {
+            "type": "Text"
+          },
+          "email": {
+            "type": "Text?",
+            "unique": "nonNull"
+          },
+          "isPublic": {
+            "type": "Bool",
+            "default": false
+          },
+          "leitwegId": {
+            "type": "Text?"
+          }
+        }
+      },
+      "Line": {
+        "fields": {
+          "text": {
+            "type": "Text"
+          },
+          "qty": {
+            "type": "Dec"
+          },
+          "price": {
+            "type": "Money"
+          },
+          "vat": {
+            "type": "Dec"
+          }
+        }
+      },
+      "Invoice": {
+        "fields": {
+          "number": {
+            "type": "Text?",
+            "unique": "nonNull"
+          },
+          "issued": {
+            "type": "Date?"
+          },
+          "buyer": {
+            "type": "Ref<Contact>"
+          },
+          "lines": {
+            "type": "List<Line>",
+            "max": 500
+          },
+          "status": {
+            "type": "enum(draft,issued,sent,paid)",
+            "default": "draft"
+          }
+        }
+      },
+      "Counter": {
+        "singleton": true,
+        "fields": {
+          "n": {
+            "type": "Int",
+            "default": 0
+          },
+          "note": {
+            "type": "Text?"
+          }
+        }
+      }
+    },
+    "fns": {
+      "lineNet": {
+        "params": [
+          {
+            "name": "l",
+            "type": "Line"
+          }
+        ],
+        "result": "Money",
+        "expr": "round(l.qty * l.price, 2)"
+      },
+      "net": {
+        "params": [
+          {
+            "name": "i",
+            "type": "Invoice"
+          }
+        ],
+        "result": "Money",
+        "expr": "sum(i.lines.map(l, lineNet(l)))"
+      }
+    },
+    "invariants": [
+      {
+        "name": "Invoice.flow",
+        "kind": "Invoice",
+        "transition": {
+          "field": "status",
+          "edges": [
+            [
+              "draft",
+              "issued"
+            ],
+            [
+              "issued",
+              "sent"
+            ],
+            [
+              "sent",
+              "paid"
+            ],
+            [
+              "issued",
+              "paid"
+            ]
+          ]
+        }
+      },
+      {
+        "name": "Invoice.numbered",
+        "kind": "Invoice",
+        "expr": "status == draft || number != null"
+      }
+    ],
+    "ports": {
+      "seq": {
+        "kind": "seq",
+        "ops": [
+          "next"
+        ],
+        "scope": {}
+      }
+    },
+    "actions": {
+      "issue": {
+        "params": [
+          {
+            "name": "inv",
+            "type": "Ref<Invoice>"
+          }
+        ],
+        "requires": "inv.status == draft",
+        "uses": [
+          "seq"
+        ],
+        "steps": [
+          {
+            "op": "port",
+            "port": "seq",
+            "call": "next",
+            "args": {
+              "name": "\"invoice\"",
+              "prefix": "\"RE-\""
+            },
+            "let": "no"
+          },
+          {
+            "op": "set",
+            "target": "inv",
+            "field": "number",
+            "expr": "no"
+          },
+          {
+            "op": "set",
+            "target": "inv",
+            "field": "status",
+            "expr": "issued"
+          }
+        ]
+      }
+    }
+  },
+  "typeCases": [
+    {
+      "id": "base-checks",
+      "body": {},
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "unknown-field",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "x",
+                "expr": "inv.nmber"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "unknownField",
+            "path": "/actions/a/steps/0/expr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "unknown-name",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "x",
+                "expr": "y + 1"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "unknownName",
+            "path": "/actions/a/steps/0/expr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "require-not-bool",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "require",
+                "expr": "1"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "notBool",
+            "path": "/actions/a/steps/0/expr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "set-type-mismatch",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "inv",
+                "field": "issued",
+                "expr": "\"tomorrow\""
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "typeMismatch",
+            "path": "/actions/a/steps/0/expr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "enum-value",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "inv",
+                "field": "status",
+                "expr": "archived"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "enumValue",
+            "path": "/actions/a/steps/0/expr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "insert-missing-field",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Contact",
+                "fields": {
+                  "email": "\"a@b.c\""
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "missingField",
+            "path": "/actions/a/steps/0/fields/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "insert-defaults-and-optionals",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Contact",
+                "fields": {
+                  "name": "\"Ada\""
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "id-read-only",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "c",
+                "type": "Ref<Contact>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "c",
+                "field": "id",
+                "expr": "\"x\""
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "readOnlyField",
+            "path": "/actions/a/steps/0/field"
+          }
+        ]
+      }
+    },
+    {
+      "id": "set-on-non-ref",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "n",
+                "expr": "1"
+              },
+              {
+                "op": "set",
+                "target": "n",
+                "field": "x",
+                "expr": "2"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "notARecord",
+            "path": "/actions/a/steps/1/target"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ref-derefs-to-record",
+      "body": {
+        "fns": {
+          "g": {
+            "params": [
+              {
+                "name": "i",
+                "type": "Invoice"
+              }
+            ],
+            "result": "Money",
+            "expr": "net(i)"
+          }
+        },
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "x",
+                "expr": "g(inv)"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "fn-result-type",
+      "body": {
+        "fns": {
+          "bad": {
+            "params": [],
+            "result": "Int",
+            "expr": "\"x\""
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "typeMismatch",
+            "path": "/fns/bad/expr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "fn-arity",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "x",
+                "expr": "lineNet()"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "arity",
+            "path": "/actions/a/steps/0/expr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "duplicate-let",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "x",
+                "expr": "1"
+              },
+              {
+                "op": "let",
+                "name": "x",
+                "expr": "2"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "duplicateName",
+            "path": "/actions/a/steps/1/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "shadowing-param",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "inv",
+                "expr": "1"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "duplicateName",
+            "path": "/actions/a/steps/0/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "let-scope-ends-with-block",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "if",
+                "cond": "true",
+                "then": [
+                  {
+                    "op": "let",
+                    "name": "x",
+                    "expr": "1"
+                  }
+                ]
+              },
+              {
+                "op": "let",
+                "name": "y",
+                "expr": "x"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "unknownName",
+            "path": "/actions/a/steps/1/expr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "default-type",
+      "body": {
+        "records": {
+          "T": {
+            "fields": {
+              "a": {
+                "type": "Int",
+                "default": "1"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "defaultType",
+            "path": "/records/T/fields/a/default"
+          }
+        ]
+      }
+    },
+    {
+      "id": "enum-default-unknown",
+      "body": {
+        "records": {
+          "T": {
+            "fields": {
+              "s": {
+                "type": "enum(a,b)",
+                "default": "c"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "defaultType",
+            "path": "/records/T/fields/s/default"
+          }
+        ]
+      }
+    },
+    {
+      "id": "unique-on-list",
+      "body": {
+        "records": {
+          "T": {
+            "fields": {
+              "a": {
+                "type": "List<Text>",
+                "max": 3,
+                "unique": "all"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "uniqueType",
+            "path": "/records/T/fields/a/unique"
+          }
+        ]
+      }
+    },
+    {
+      "id": "unknown-type",
+      "body": {
+        "records": {
+          "T": {
+            "fields": {
+              "a": {
+                "type": "Ref<Nope>"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "unknownKind",
+            "path": "/records/T/fields/a/type"
+          }
+        ]
+      }
+    },
+    {
+      "id": "invariant-not-bool",
+      "body": {
+        "invariants": [
+          {
+            "name": "Invoice.bad",
+            "kind": "Invoice",
+            "expr": "number"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "notBool",
+            "path": "/invariants/2/expr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "transition-state-unknown",
+      "body": {
+        "invariants": [
+          {
+            "name": "Invoice.flow2",
+            "kind": "Invoice",
+            "transition": {
+              "field": "status",
+              "edges": [
+                [
+                  "draft",
+                  "void"
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "transitionState",
+            "path": "/invariants/2/transition/edges/0/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "transition-field-not-enum",
+      "body": {
+        "invariants": [
+          {
+            "name": "Invoice.flow2",
+            "kind": "Invoice",
+            "transition": {
+              "field": "number",
+              "edges": [
+                [
+                  "a",
+                  "b"
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "transitionField",
+            "path": "/invariants/2/transition/field"
+          }
+        ]
+      }
+    },
+    {
+      "id": "singleton-ok",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "c",
+                "singleton": "Counter"
+              },
+              {
+                "op": "set",
+                "target": "c",
+                "field": "n",
+                "expr": "c.n + 1"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "singleton-kind",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "c",
+                "singleton": "Contact"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "singletonKind",
+            "path": "/actions/a/steps/0/singleton"
+          }
+        ]
+      }
+    },
+    {
+      "id": "singleton-needs-defaults",
+      "body": {
+        "records": {
+          "S": {
+            "singleton": true,
+            "fields": {
+              "a": {
+                "type": "Text"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "singletonKind",
+            "path": "/records/S/fields/a"
+          }
+        ]
+      }
+    },
+    {
+      "id": "query-where-is-record-scope",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "r",
+                "query": {
+                  "kind": "Invoice",
+                  "where": "status != draft && buyer.isPublic",
+                  "limit": 10
+                }
+              },
+              {
+                "op": "for",
+                "var": "i",
+                "in": "r",
+                "steps": [
+                  {
+                    "op": "set",
+                    "target": "i",
+                    "field": "status",
+                    "expr": "paid"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "upsert-by-needs-unique",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Contact",
+                "by": [
+                  "name"
+                ],
+                "fields": {
+                  "name": "\"Ada\""
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "upsertKey",
+            "path": "/actions/a/steps/0/by/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "effect-result-used",
+      "body": {
+        "ports": {
+          "mail": {
+            "kind": "test.mail",
+            "ops": [
+              "send"
+            ],
+            "scope": {
+              "account": "Versand"
+            }
+          }
+        },
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [
+              "mail"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "mail",
+                "call": "send",
+                "args": {
+                  "to": "\"a@b.c\"",
+                  "subject": "\"x\""
+                },
+                "let": "r"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "effectResultUsed",
+            "path": "/actions/a/steps/0/let"
+          }
+        ]
+      }
+    },
+    {
+      "id": "port-arg-type",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [
+              "seq"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "seq",
+                "call": "next",
+                "args": {
+                  "name": "1"
+                },
+                "let": "n"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "typeMismatch",
+            "path": "/actions/a/steps/0/args/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "port-arg-missing",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [
+              "seq"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "seq",
+                "call": "next",
+                "args": {
+                  "prefix": "\"x\""
+                },
+                "let": "n"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "missingArg",
+            "path": "/actions/a/steps/0/args/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "call-args",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "call",
+                "action": "issue",
+                "args": {
+                  "inv": "1"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "typeMismatch",
+            "path": "/actions/a/steps/0/args/inv"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ensures-not-bool",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [],
+            "ensures": "1"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "notBool",
+            "path": "/actions/a/ensures"
+          }
+        ]
+      }
+    }
+  ],
+  "totalityCases": [
+    {
+      "id": "fn-recursion",
+      "body": {
+        "fns": {
+          "f": {
+            "params": [
+              {
+                "name": "x",
+                "type": "Int"
+              }
+            ],
+            "result": "Int",
+            "expr": "g(x)"
+          },
+          "g": {
+            "params": [
+              {
+                "name": "x",
+                "type": "Int"
+              }
+            ],
+            "result": "Int",
+            "expr": "f(x)"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "recursion",
+            "path": "/fns/f"
+          }
+        ]
+      }
+    },
+    {
+      "id": "action-recursion",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "call",
+                "action": "b",
+                "args": {}
+              }
+            ]
+          },
+          "b": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "call",
+                "action": "a",
+                "args": {}
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "recursion",
+            "path": "/actions/a"
+          }
+        ]
+      }
+    },
+    {
+      "id": "for-over-field-bound",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "for",
+                "var": "l",
+                "in": "inv.lines",
+                "steps": [
+                  {
+                    "op": "require",
+                    "expr": "l.qty > 0"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "for-over-unbounded-param",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "xs",
+                "type": "List<Int>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "for",
+                "var": "x",
+                "in": "xs",
+                "steps": []
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "unboundedList",
+            "path": "/actions/a/steps/0/in"
+          }
+        ]
+      }
+    },
+    {
+      "id": "param-with-max",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "xs",
+                "type": "List<Int>",
+                "max": 100
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "for",
+                "var": "x",
+                "in": "xs",
+                "steps": []
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "list-field-without-max",
+      "body": {
+        "records": {
+          "T": {
+            "fields": {
+              "a": {
+                "type": "List<Text>"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "unboundedList",
+            "path": "/records/T/fields/a"
+          }
+        ]
+      }
+    },
+    {
+      "id": "port-list-bounded-by-literal-limit",
+      "body": {
+        "ports": {
+          "inbox": {
+            "kind": "test.mail",
+            "ops": [
+              "fetch"
+            ],
+            "scope": {
+              "account": "In"
+            }
+          }
+        },
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [
+              "inbox"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "inbox",
+                "call": "fetch",
+                "args": {
+                  "folder": "\"INBOX\"",
+                  "limit": "50"
+                },
+                "let": "ms"
+              },
+              {
+                "op": "for",
+                "var": "m",
+                "in": "ms",
+                "steps": [
+                  {
+                    "op": "for",
+                    "var": "x",
+                    "in": "m.attachments",
+                    "steps": []
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "port-limit-not-literal",
+      "body": {
+        "ports": {
+          "inbox": {
+            "kind": "test.mail",
+            "ops": [
+              "fetch"
+            ],
+            "scope": {
+              "account": "In"
+            }
+          }
+        },
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "n",
+                "type": "Int"
+              }
+            ],
+            "uses": [
+              "inbox"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "inbox",
+                "call": "fetch",
+                "args": {
+                  "folder": "\"INBOX\"",
+                  "limit": "n"
+                },
+                "let": "ms"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "boundArg",
+            "path": "/actions/a/steps/0/args/limit"
+          }
+        ]
+      }
+    },
+    {
+      "id": "port-limit-above-max",
+      "body": {
+        "ports": {
+          "inbox": {
+            "kind": "test.mail",
+            "ops": [
+              "fetch"
+            ],
+            "scope": {
+              "account": "In"
+            }
+          }
+        },
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [
+              "inbox"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "inbox",
+                "call": "fetch",
+                "args": {
+                  "folder": "\"INBOX\"",
+                  "limit": "501"
+                },
+                "let": "ms"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "boundArg",
+            "path": "/actions/a/steps/0/args/limit"
+          }
+        ]
+      }
+    },
+    {
+      "id": "concat-adds-bounds",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "for",
+                "var": "x",
+                "in": "inv.lines + inv.lines",
+                "steps": []
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "for-too-deep",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "for",
+                "var": "a1",
+                "in": "[1]",
+                "steps": [
+                  {
+                    "op": "for",
+                    "var": "a2",
+                    "in": "[1]",
+                    "steps": [
+                      {
+                        "op": "for",
+                        "var": "a3",
+                        "in": "[1]",
+                        "steps": [
+                          {
+                            "op": "for",
+                            "var": "a4",
+                            "in": "[1]",
+                            "steps": [
+                              {
+                                "op": "for",
+                                "var": "a5",
+                                "in": "[1]",
+                                "steps": []
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "forTooDeep",
+            "path": "/actions/a/steps/0/steps/0/steps/0/steps/0/steps/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "cost-bound",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "r",
+                "query": {
+                  "kind": "Invoice",
+                  "limit": 100000
+                }
+              },
+              {
+                "op": "for",
+                "var": "i",
+                "in": "r",
+                "steps": [
+                  {
+                    "op": "let",
+                    "name": "s",
+                    "query": {
+                      "kind": "Contact",
+                      "limit": 100000
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "costBound",
+            "path": "/actions/a"
+          }
+        ]
+      }
+    },
+    {
+      "id": "cost-within-fuel",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "r",
+                "query": {
+                  "kind": "Invoice",
+                  "limit": 1000
+                }
+              },
+              {
+                "op": "for",
+                "var": "i",
+                "in": "r",
+                "steps": [
+                  {
+                    "op": "require",
+                    "expr": "net(i) >= 0"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "expr-too-long",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "x",
+                "expr": "1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "exprTooLong",
+            "path": "/actions/a/steps/0/expr"
+          }
+        ]
+      }
+    }
+  ],
+  "portCases": [
+    {
+      "id": "declared-granted",
+      "body": {},
+      "grants": {
+        "seq": {
+          "ops": [
+            "next"
+          ],
+          "scope": {}
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "port-not-declared",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [
+              "mail"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "mail",
+                "call": "send",
+                "args": {
+                  "to": "\"x\"",
+                  "subject": "\"y\""
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "portNotDeclared",
+            "path": "/actions/a/uses/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "port-not-in-uses",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "port",
+                "port": "seq",
+                "call": "next",
+                "args": {
+                  "name": "\"x\""
+                },
+                "let": "n"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "portNotInUses",
+            "path": "/actions/a/steps/0/port"
+          }
+        ]
+      }
+    },
+    {
+      "id": "op-not-declared",
+      "body": {
+        "ports": {
+          "mail": {
+            "kind": "test.mail",
+            "ops": [
+              "fetch"
+            ],
+            "scope": {
+              "account": "In"
+            }
+          }
+        },
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [
+              "mail"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "mail",
+                "call": "send",
+                "args": {
+                  "to": "\"x\"",
+                  "subject": "\"y\""
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "opNotDeclared",
+            "path": "/actions/a/steps/0/call"
+          }
+        ]
+      }
+    },
+    {
+      "id": "op-unknown-to-kind",
+      "body": {
+        "ports": {
+          "mail": {
+            "kind": "test.mail",
+            "ops": [
+              "delete"
+            ],
+            "scope": {
+              "account": "In"
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "opUnknown",
+            "path": "/ports/mail/ops/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "kind-unknown",
+      "body": {
+        "ports": {
+          "inv": {
+            "kind": "invoice",
+            "ops": [
+              "encode"
+            ],
+            "scope": {}
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "portKindUnknown",
+            "path": "/ports/inv/kind"
+          }
+        ]
+      }
+    },
+    {
+      "id": "scope-required-key",
+      "body": {
+        "ports": {
+          "mail": {
+            "kind": "test.mail",
+            "ops": [
+              "send"
+            ],
+            "scope": {}
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "scopeInvalid",
+            "path": "/ports/mail/scope/account"
+          }
+        ]
+      }
+    },
+    {
+      "id": "scope-unknown-key",
+      "body": {
+        "ports": {
+          "out": {
+            "kind": "test.files",
+            "ops": [
+              "write"
+            ],
+            "scope": {
+              "anywhere": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "scopeInvalid",
+            "path": "/ports/out/scope/anywhere"
+          }
+        ]
+      }
+    },
+    {
+      "id": "unused-port-warns",
+      "body": {
+        "ports": {
+          "out": {
+            "kind": "test.files",
+            "ops": [
+              "write"
+            ],
+            "scope": {}
+          }
+        }
+      },
+      "expect": {
+        "ok": true,
+        "warnings": [
+          {
+            "code": "unusedPort",
+            "path": "/ports/out"
+          }
+        ]
+      }
+    },
+    {
+      "id": "required-port-not-granted",
+      "body": {},
+      "grants": {},
+      "expect": {
+        "refused": [
+          {
+            "code": "portNotGranted",
+            "path": "/ports/seq"
+          }
+        ]
+      }
+    },
+    {
+      "id": "grant-exceeds-declared",
+      "body": {},
+      "grants": {
+        "seq": {
+          "ops": [
+            "next",
+            "reset"
+          ],
+          "scope": {}
+        }
+      },
+      "expect": {
+        "refused": [
+          {
+            "code": "grantExceedsDeclared",
+            "path": "/ports/seq"
+          }
+        ]
+      }
+    },
+    {
+      "id": "optional-port-disables-actions",
+      "body": {
+        "ports": {
+          "seq": {
+            "kind": "seq",
+            "ops": [
+              "next"
+            ],
+            "scope": {},
+            "optional": true
+          }
+        }
+      },
+      "grants": {},
+      "expect": {
+        "ok": true,
+        "disabled": [
+          "issue"
+        ]
+      }
+    },
+    {
+      "id": "grant-narrows-ops",
+      "body": {
+        "ports": {
+          "mail": {
+            "kind": "test.mail",
+            "ops": [
+              "fetch",
+              "move"
+            ],
+            "scope": {
+              "account": "In"
+            }
+          }
+        },
+        "actions": {
+          "poll": {
+            "params": [],
+            "uses": [
+              "mail"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "mail",
+                "call": "fetch",
+                "args": {
+                  "folder": "\"INBOX\"",
+                  "limit": "10"
+                },
+                "let": "ms"
+              },
+              {
+                "op": "for",
+                "var": "m",
+                "in": "ms",
+                "steps": [
+                  {
+                    "op": "port",
+                    "port": "mail",
+                    "call": "move",
+                    "args": {
+                      "id": "m.id",
+                      "to": "\"Done\""
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "peek": {
+            "params": [],
+            "uses": [
+              "mail"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "mail",
+                "call": "fetch",
+                "args": {
+                  "folder": "\"INBOX\"",
+                  "limit": "10"
+                },
+                "let": "ms"
+              }
+            ]
+          }
+        }
+      },
+      "grants": {
+        "seq": {
+          "ops": [
+            "next"
+          ],
+          "scope": {}
+        },
+        "mail": {
+          "ops": [
+            "fetch"
+          ],
+          "scope": {
+            "account": "In"
+          }
+        }
+      },
+      "expect": {
+        "ok": true,
+        "disabled": [
+          "poll"
+        ]
+      }
+    },
+    {
+      "id": "app-port-needs-uses-entry",
+      "body": {
+        "ports": {
+          "rechnungen": {
+            "kind": "app",
+            "ops": [],
+            "target": {
+              "id": "rechnungen",
+              "major": 1,
+              "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+            },
+            "imports": {
+              "records": [
+                "Invoice"
+              ],
+              "actions": [
+                "issue"
+              ]
+            }
+          }
+        }
+      },
+      "uses": [],
+      "expect": {
+        "errors": [
+          {
+            "code": "appTargetMissing",
+            "path": "/ports/rechnungen/target"
+          }
+        ]
+      }
+    },
+    {
+      "id": "app-port-import-unknown",
+      "body": {
+        "ports": {
+          "rechnungen": {
+            "kind": "app",
+            "ops": [],
+            "target": {
+              "id": "rechnungen",
+              "major": 1,
+              "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+            },
+            "imports": {
+              "records": [
+                "Invoice"
+              ],
+              "actions": [
+                "refund"
+              ]
+            }
+          }
+        }
+      },
+      "uses": [
+        {
+          "kind": "app",
+          "id": "rechnungen",
+          "major": 1,
+          "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "installed": {
+        "rechnungen": {
+          "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111",
+          "records": [
+            "Invoice",
+            "Contact",
+            "Line"
+          ],
+          "actions": [
+            "issue",
+            "sendInvoice"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "importUnknown",
+            "path": "/ports/rechnungen/imports/actions/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "app-port-hash-mismatch",
+      "body": {
+        "ports": {
+          "rechnungen": {
+            "kind": "app",
+            "ops": [],
+            "target": {
+              "id": "rechnungen",
+              "major": 1,
+              "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+            },
+            "imports": {
+              "records": [
+                "Invoice"
+              ],
+              "actions": [
+                "issue"
+              ]
+            }
+          }
+        }
+      },
+      "uses": [
+        {
+          "kind": "app",
+          "id": "rechnungen",
+          "major": 1,
+          "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "installed": {
+        "rechnungen": {
+          "hash": "blake3:2222222222222222222222222222222222222222222222222222222222222222",
+          "records": [
+            "Invoice"
+          ],
+          "actions": [
+            "issue"
+          ]
+        }
+      },
+      "expect": {
+        "refused": [
+          {
+            "code": "appHash",
+            "path": "/ports/rechnungen/target/hash"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dynamic-port-name-impossible",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "p",
+                "type": "Text"
+              }
+            ],
+            "uses": [
+              "seq"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "p",
+                "call": "next",
+                "args": {
+                  "name": "\"x\""
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "portNotInUses",
+            "path": "/actions/a/steps/0/port"
+          }
+        ]
+      }
+    }
+  ],
+  "labelCases": [
+    {
+      "id": "labels-valid",
+      "body": {
+        "records": {
+          "Secret": {
+            "labels": [
+              "finance"
+            ],
+            "fields": {
+              "iban": {
+                "type": "Text",
+                "labels": [
+                  "pii",
+                  "secret:bank-1"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "label-syntax",
+      "body": {
+        "records": {
+          "Secret": {
+            "labels": [
+              "Finance!"
+            ],
+            "fields": {
+              "a": {
+                "type": "Text"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "labelSyntax",
+            "path": "/records/Secret/labels/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "declassify-in-gesture-action",
+      "body": {
+        "actions": {
+          "show": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "declassify",
+                "name": "x",
+                "expr": "inv.number",
+                "drop": [
+                  "finance"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "declassify-in-trigger",
+      "body": {
+        "actions": {
+          "nightly": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "declassify",
+                "name": "x",
+                "expr": "\"a\"",
+                "drop": [
+                  "finance"
+                ]
+              }
+            ],
+            "on": [
+              {
+                "schedule": "0 18 * * *"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "declassifyNeedsGesture",
+            "path": "/actions/nightly/steps/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "declassify-in-exposed",
+      "body": {
+        "actions": {
+          "tool": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "declassify",
+                "name": "x",
+                "expr": "\"a\"",
+                "drop": [
+                  "pii"
+                ]
+              }
+            ],
+            "expose": {
+              "access": "read"
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "declassifyNeedsGesture",
+            "path": "/actions/tool/steps/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "declassify-in-called-action",
+      "body": {
+        "actions": {
+          "inner": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "declassify",
+                "name": "x",
+                "expr": "\"a\"",
+                "drop": [
+                  "pii"
+                ]
+              }
+            ]
+          },
+          "outer": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "call",
+                "action": "inner",
+                "args": {}
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "declassifyNeedsGesture",
+            "path": "/actions/inner/steps/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "flow-is-a-warning-in-engine-1",
+      "body": {
+        "records": {
+          "Acct": {
+            "fields": {
+              "iban": {
+                "type": "Text",
+                "labels": [
+                  "secret:bank-1"
+                ]
+              }
+            }
+          }
+        },
+        "ports": {
+          "mail": {
+            "kind": "test.mail",
+            "ops": [
+              "send"
+            ],
+            "scope": {
+              "account": "Versand"
+            }
+          }
+        },
+        "actions": {
+          "leak": {
+            "params": [
+              {
+                "name": "a",
+                "type": "Ref<Acct>"
+              }
+            ],
+            "uses": [
+              "mail"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "mail",
+                "call": "send",
+                "args": {
+                  "to": "\"x@y.z\"",
+                  "subject": "a.iban"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "ok": true,
+        "warnings": [
+          {
+            "code": "labelFlow",
+            "path": "/actions/leak/steps/0/args/subject"
+          }
+        ]
+      }
+    }
+  ],
+  "syncCases": [
+    {
+      "id": "default-local",
+      "body": {},
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "mergeable-no-unique",
+      "body": {
+        "records": {
+          "Contact": {
+            "sync": "mergeable",
+            "fields": {
+              "name": {
+                "type": "Text"
+              },
+              "email": {
+                "type": "Text?",
+                "unique": "nonNull"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "syncClass",
+            "path": "/records/Contact/fields/email/unique"
+          }
+        ]
+      }
+    },
+    {
+      "id": "mergeable-no-transition",
+      "body": {
+        "records": {
+          "Invoice": {
+            "sync": "mergeable",
+            "fields": {
+              "buyer": {
+                "type": "Ref<Contact>"
+              },
+              "lines": {
+                "type": "List<Line>",
+                "max": 500
+              },
+              "status": {
+                "type": "enum(draft,issued,sent,paid)",
+                "default": "draft"
+              },
+              "number": {
+                "type": "Text?"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "syncClass",
+            "path": "/invariants/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "mergeable-invariant-no-deref",
+      "body": {
+        "records": {
+          "Note": {
+            "sync": "mergeable",
+            "fields": {
+              "title": {
+                "type": "Text"
+              },
+              "owner": {
+                "type": "Ref<Contact>"
+              }
+            }
+          }
+        },
+        "invariants": [
+          {
+            "name": "Note.owner",
+            "kind": "Note",
+            "expr": "owner.isPublic"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "syncClass",
+            "path": "/invariants/2/expr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "mergeable-field-rule",
+      "body": {
+        "records": {
+          "Note": {
+            "sync": "mergeable",
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "invariants": [
+          {
+            "name": "Note.title",
+            "kind": "Note",
+            "expr": "size(title) > 0"
+          }
+        ]
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "coordinated",
+      "body": {
+        "records": {
+          "Invoice": {
+            "sync": "coordinated",
+            "fields": {
+              "number": {
+                "type": "Text?",
+                "unique": "nonNull"
+              },
+              "issued": {
+                "type": "Date?"
+              },
+              "buyer": {
+                "type": "Ref<Contact>"
+              },
+              "lines": {
+                "type": "List<Line>",
+                "max": 500
+              },
+              "status": {
+                "type": "enum(draft,issued,sent,paid)",
+                "default": "draft"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    }
+  ]
+}

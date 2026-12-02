@@ -905,7 +905,7 @@ describe(`team-stable trash-aware child shapes (REV2-5)`, () => {
   })
 
   // EXP-481: the devices shape — own rows + team-shared SERVER rows.
-  it(`devices: own rows plus sorted shared-team server arm; anonymous is 401`, async () => {
+  it(`devices: own rows plus sorted shared-team arm (any kind, #EXP-2309); anonymous is 401`, async () => {
     const originUrl = new URL(`https://electric.example/v1/shape`)
     resolveSession.mockResolvedValue({ user: { id: `user-1` } })
     prepareElectricUrl.mockReturnValue(originUrl)
@@ -920,7 +920,7 @@ describe(`team-stable trash-aware child shapes (REV2-5)`, () => {
     // Sorted team ids + the static kind literal: identity rotates ONLY on
     // membership changes; individual share toggles move rows via the column.
     expect(originUrl.searchParams.get(`where`)).toBe(
-      `("user_id" = 'user-1') OR (("shared_team_ids" && '{w-1,w-2}'::uuid[]) AND ("kind" = 'server'))`
+      `("user_id" = 'user-1') OR ("shared_team_ids" && '{w-1,w-2}'::uuid[])`
     )
     const columns = originUrl.searchParams.get(`columns`)?.split(`,`) ?? []
     // user_id IS synced (mine-vs-shared split + owner name resolution).
@@ -968,7 +968,7 @@ describe(`team-stable trash-aware child shapes (REV2-5)`, () => {
     })
 
     expect(originUrl.searchParams.get(`where`)).toBe(
-      `("user_id" = 'user-1') OR (("shared_team_ids" && '{00000000-0000-0000-0000-000000000000}'::uuid[]) AND ("kind" = 'server'))`
+      `("user_id" = 'user-1') OR ("shared_team_ids" && '{00000000-0000-0000-0000-000000000000}'::uuid[])`
     )
   })
 
