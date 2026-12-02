@@ -207,9 +207,11 @@ export function tokenField(path: string): TokenField | null {
 export function setField<T>(document: T, path: string, mode: DesignSystemMode, value: unknown): T {
   const field = tokenField(path)
   let next = value
-  if (typeof next === `number` && field) {
-    if (field.min !== undefined) next = Math.max(field.min, next)
-    if (field.max !== undefined) next = Math.min(field.max, next)
+  if (typeof value === `number` && field) {
+    let clamped = value
+    if (field.min !== undefined) clamped = Math.max(field.min, clamped)
+    if (field.max !== undefined) clamped = Math.min(field.max, clamped)
+    next = clamped
   }
   const copy = structuredClone(document) as unknown as Record<string, unknown>
   const keys = segments(path, mode)

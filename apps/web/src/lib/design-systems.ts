@@ -1,8 +1,7 @@
 import { TRPCError } from "@trpc/server"
-import { and, asc, eq, isNull, sql } from "drizzle-orm"
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm"
 import {
   BUILTIN_THEMES,
-  THEME_SCHEMA_ID,
   describeSurface,
   validateTheme,
   type UiNode,
@@ -25,8 +24,21 @@ import {
   type RenderDiagnostic,
   type RepositoryOverride,
 } from "@exp/domain-contract/design-systems"
+import {
+  DESIGN_SYSTEM_PAGES_COPY,
+  editorBrief,
+  stampTheme as stampDocumentTheme,
+} from "@exp/domain-contract/design-system-pages"
+import {
+  DESIGN_SYSTEM_IMPORT_ERRORS,
+  DesignSystemImportError,
+  importedDocument,
+  runImport,
+  type DesignSystemImportKind,
+} from "@exp/domain-contract/design-system-imports"
 import { db } from "@/db/connection"
 import {
+  apps,
   designSystemDefaults,
   designSystemVersions,
   designSystems,
@@ -52,14 +64,10 @@ const issueText = (issues: readonly DesignSystemIssue[]) =>
     .join(`; `)
 
 /** The eUI theme a renderer takes (`themeOrDefault`): the document's theme
- *  stamped with the format id, a kebab id and the system's name. */
+ *  stamped with the format id, a kebab id and the system's name
+ *  (design-system-pages.json `stampCases`, the reference ×4). */
 export function stampTheme(document: DesignSystemDocument, systemId: string, name: string, version: number | `draft`) {
-  return {
-    $schema: THEME_SCHEMA_ID,
-    id: `ds-${systemId.slice(0, 8).toLowerCase()}-${version === `draft` ? `draft` : `v${version}`}`,
-    name: name || `Design system`,
-    ...document.theme,
-  }
+  return stampDocumentTheme(document, systemId, name, version) as { $schema: string; id: string; name: string } & DesignSystemDocument[`theme`]
 }
 
 /** The reference's checks, then (when the structure holds) eUI's own theme
@@ -112,19 +120,30 @@ async function stateOf(tx: Tx, row: DesignSystem): Promise<DesignSystemState> {
   }
 }
 
+/** #EXP-2329: a free name in the team: `base`, else `base 2`, `base 3`… */
+async function freeName(tx: Tx, teamId: string, base: string): Promise<string> {
+  const rows = await tx.select({ name: designSystems.name }).from(designSystems).where(eq(designSystems.teamId, teamId))
+  const taken = new Set(rows.map((row) => row.name.toLowerCase()))
+  const stem = base.slice(0, 58)
+  if (!taken.has(stem.toLowerCase())) return stem
+  for (let n = 2; ; n++) if (!taken.has(`${stem} ${n}`.toLowerCase())) return `${stem} ${n}`
+}
+
 export async function createDesignSystem(
   tx: Tx,
-  input: { teamId: string; name: string; description?: string; document?: unknown },
+  input: { teamId: string; name?: string; description?: string; document?: unknown },
   userId: string
 ) {
-  const state = createDesignSystemState(input.name, input.document ?? null, input.description ?? ``)
+  // #EXP-2329: New = no name: the server names it (`copy.untitled`, de-duplicated).
+  const name = input.name ?? (await freeName(tx, input.teamId, DESIGN_SYSTEM_PAGES_COPY.untitled))
+  const state = createDesignSystemState(name, input.document ?? null, input.description ?? ``)
   const issues = validateDocument(state.draft)
   if (issues.length > 0) throw invalid(`invalidDocument`, issues)
   const [row] = await tx
     .insert(designSystems)
     .values({
       teamId: input.teamId,
-      name: input.name,
+      name,
       description: state.description,
       draft: state.draft as Record<string, unknown>,
       revision: state.revision,
@@ -134,7 +153,7 @@ export async function createDesignSystem(
     })
     .onConflictDoNothing({ target: [designSystems.teamId, designSystems.name] })
     .returning()
-  if (!row) throw new TRPCError({ code: `CONFLICT`, message: `A design system named "${input.name}" already exists in this team` })
+  if (!row) throw new TRPCError({ code: `CONFLICT`, message: `A design system named "${name}" already exists in this team` })
   return row
 }
 
@@ -511,4 +530,81 @@ export async function renderDraft(input: {
     text,
     diagnostics,
   }
+}
+
+// ── #EXP-2329 (phase 2, fixtures/design-system-pages.json) ──────────────────
+
+/** DELETE: the system, its versions and defaults (cascade); sessions pinned
+ *  to one of its versions fall back to none, its editor chats stay plain. */
+export async function deleteDesignSystem(tx: Tx, id: string) {
+  const [row] = await tx.delete(designSystems).where(eq(designSystems.id, id)).returning({ id: designSystems.id })
+  if (!row) throw new TRPCError({ code: `NOT_FOUND`, message: `Design system not found` })
+  return row
+}
+
+/** The viewer's editor chat for a system: their newest root naming it. */
+export async function findDesignSystemEditorSession(designSystemId: string, userId: string, database: Db | Tx = db): Promise<string | null> {
+  const [row] = await database
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.designSystemId, designSystemId), eq(sessions.userId, userId), isNull(sessions.parentId)))
+    .orderBy(desc(sessions.createdAt))
+    .limit(1)
+  return row?.id ?? null
+}
+
+/** The brief section of an editor chat (null for every other session). */
+export async function designSystemEditorBlock(designSystemId: string | null): Promise<string | null> {
+  if (!designSystemId) return null
+  const [row] = await db
+    .select({ id: designSystems.id, name: designSystems.name })
+    .from(designSystems)
+    .where(eq(designSystems.id, designSystemId))
+    .limit(1)
+  return row ? editorBrief(row) : null
+}
+
+export interface ImportInput {
+  teamId: string
+  kind: DesignSystemImportKind
+  name?: string
+  content?: string
+  appId?: string
+  fileName?: string
+}
+
+/** IMPORT: a NEW system whose draft holds the imported tokens and ONE
+ *  source with every warning (`imports`; the parsing is the reference's). */
+export async function importDesignSystem(tx: Tx, input: ImportInput, userId: string) {
+  let result: ReturnType<typeof runImport> | null = null
+  let ref: string
+  let base: string
+  try {
+    if (input.kind === `screenshot`) {
+      ref = input.fileName?.trim() || DESIGN_SYSTEM_PAGES_COPY.importTitles.screenshot
+      base = DESIGN_SYSTEM_PAGES_COPY.untitled
+    } else if (input.kind === `app`) {
+      const [app] = await tx
+        .select({ slug: apps.slug, name: apps.name, deletedAt: apps.deletedAt, head: sql<unknown>`coalesce(${apps.draftPackage}, ${apps.package})` })
+        .from(apps)
+        .where(and(eq(apps.id, input.appId ?? ``), eq(apps.teamId, input.teamId)))
+        .limit(1)
+      if (!app || app.deletedAt) throw new TRPCError({ code: `NOT_FOUND`, message: `App not found` })
+      if (!app.head) throw new TRPCError({ code: `BAD_REQUEST`, message: DESIGN_SYSTEM_IMPORT_ERRORS.noApp })
+      result = runImport(`app`, JSON.stringify(app.head), app.slug)
+      ref = result.ref
+      base = app.name
+    } else {
+      result = runImport(input.kind, input.content ?? ``, input.fileName?.trim() || null)
+      ref = result.ref
+      base = input.kind === `package` ? result.ref.split(`@`)[0]! : DESIGN_SYSTEM_PAGES_COPY.untitled
+    }
+  } catch (e) {
+    if (e instanceof DesignSystemImportError) throw new TRPCError({ code: `BAD_REQUEST`, message: e.message })
+    throw e
+  }
+  const document = importedDocument(input.kind, result, ref, new Date().toISOString())
+  const name = input.name?.trim() || (await freeName(tx, input.teamId, base))
+  const designSystem = await createDesignSystem(tx, { teamId: input.teamId, name, document }, userId)
+  return { designSystem, warnings: document.sources[0]!.warnings.length }
 }

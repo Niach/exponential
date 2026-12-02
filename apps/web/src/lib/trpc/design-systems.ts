@@ -1,9 +1,13 @@
 import { z } from "zod"
 import { DESIGN_SYSTEM_LIMITS } from "@exp/domain-contract/design-systems"
+import { DESIGN_SYSTEM_IMPORTS } from "@exp/domain-contract/design-system-imports"
 import { router, authedProcedure, generateTxId } from "@/lib/trpc"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import {
   createDesignSystem,
+  deleteDesignSystem,
+  findDesignSystemEditorSession,
+  importDesignSystem,
   listDesignSystems,
   loadDesignSystem,
   publishDesignSystem,
@@ -29,7 +33,8 @@ const versionSchema = z.union([z.number().int().min(1), z.literal(`draft`)])
 
 export const designSystemCreateInputSchema = z.strictObject({
   teamId: z.string().uuid(),
-  name: nameSchema,
+  // #EXP-2329: none = the server names it (`copy.untitled`, de-duplicated).
+  name: nameSchema.optional(),
   description: descriptionSchema.optional(),
   document: documentSchema.optional(),
 })
@@ -70,6 +75,16 @@ export const designSystemRenderInputSchema = z.strictObject({
   mode: z.enum([`light`, `dark`]).optional(),
   surface: z.object({ version: z.string().optional(), root: z.record(z.string(), z.unknown()), data: z.unknown().optional() }),
   data: z.unknown().optional(),
+})
+
+// #EXP-2329 (design-system-pages.json IMPORTS): the server parses.
+export const designSystemImportInputSchema = z.strictObject({
+  teamId: z.string().uuid(),
+  kind: z.enum([`css`, `tailwind`, `app`, `package`, `screenshot`]),
+  name: nameSchema.optional(),
+  content: z.string().max(DESIGN_SYSTEM_IMPORTS.contentMaxBytes * 2).optional(),
+  appId: z.string().uuid().optional(),
+  fileName: z.string().trim().min(1).max(DESIGN_SYSTEM_LIMITS.refMax).refine(noNul, `Must not contain NUL bytes`).optional(),
 })
 
 export const designSystemsRouter = router({
@@ -124,6 +139,34 @@ export const designSystemsRouter = router({
       const row = await setDesignSystemDefault(tx, input, ctx.session.user.id)
       return { default: row, txId }
     })
+  }),
+
+  /** #EXP-2329: DELETE (any member): versions and defaults go with it. */
+  delete: authedProcedure.input(z.object({ id: z.string().uuid() })).mutation(async ({ ctx, input }) => {
+    const row = await loadDesignSystem(input.id)
+    await resolveTeamAccess(ctx.session.user.id, row.teamId, `mutate_resources`)
+    return await ctx.db.transaction(async (tx) => {
+      const txId = await generateTxId(tx)
+      await deleteDesignSystem(tx, input.id)
+      return { txId }
+    })
+  }),
+
+  /** #EXP-2329: IMPORT → a new system with the imported draft. */
+  import: authedProcedure.input(designSystemImportInputSchema).mutation(async ({ ctx, input }) => {
+    await resolveTeamAccess(ctx.session.user.id, input.teamId, `mutate_resources`)
+    return await ctx.db.transaction(async (tx) => {
+      const txId = await generateTxId(tx)
+      const imported = await importDesignSystem(tx, input, ctx.session.user.id)
+      return { ...imported, txId }
+    })
+  }),
+
+  /** #EXP-2329: the viewer's editor chat for a system (null = none yet). */
+  editorSession: authedProcedure.input(z.object({ id: z.string().uuid() })).query(async ({ ctx, input }) => {
+    const row = await loadDesignSystem(input.id)
+    await resolveTeamAccess(ctx.session.user.id, row.teamId, `read`)
+    return { sessionId: await findDesignSystemEditorSession(input.id, ctx.session.user.id) }
   }),
 
   render: authedProcedure.input(designSystemRenderInputSchema).query(async ({ ctx, input }) => {
