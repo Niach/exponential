@@ -6728,15 +6728,15 @@
         "file": "shots/plan-page/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 71892,
-        "sha256": "588324928f365f8cfe010d3afa7846f65aab5cd1839e88e70ecabad7331b2caa"
+        "bytes": 54942,
+        "sha256": "38ec1b47ad4d480d22eaf345bf0ad690fed14bb1be3d0b7008cca8077927b1d2"
       },
       "web-mobile": {
         "file": "shots/plan-page/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 51724,
-        "sha256": "6aca1effc3cdffeaf56880c6786aef6b97646cb6280fa936689e10e331fc2a37"
+        "bytes": 26506,
+        "sha256": "e49c715e2124981f85f5ce4fae9c3f9ce8178a564473ca3ccbaadb37e8f5538a"
       }
     },
     "pr-checks": {

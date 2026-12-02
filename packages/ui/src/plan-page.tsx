@@ -13,7 +13,7 @@ import {
   useDecisionKeys,
   useDecisionSwipe,
 } from "./decision-card"
-import { FAB_FOOT_INSET_VAR } from "./fab-chrome"
+import { FAB_FOOT_CLASS, FAB_FOOT_INSET_VAR } from "./fab-chrome"
 import { ImagePreviewDialog } from "./image-preview-dialog"
 import { Mosaic, PictureCarousel } from "./picture-group"
 import type { ChatPlanDecision } from "./session-chat-view"
@@ -204,11 +204,14 @@ export function PlanPage({
             />
           </div>
         </div>
+        {/* #EXP-1872: THE pinned foot ends beside the Assistant FAB (Next sat under it). */}
         <div
           className="mx-auto w-full shrink-0 border-t border-border"
           style={{ maxWidth: PLAN_PAGE_LAYOUT.columnMaxWidth + 2 * padding, padding: `12px ${padding}px`, [FAB_FOOT_INSET_VAR]: `${padding}px` } as CSSProperties}
         >
-          <DecisionFooterBar decision={decision} row={row} busy={busy} />
+          <div className={FAB_FOOT_CLASS}>
+            <DecisionFooterBar decision={decision} row={row} busy={busy} />
+          </div>
         </div>
       </div>
       <ImagePreviewDialog
