@@ -122,6 +122,14 @@ export function planRowLabel(plan: string): string {
  *  A pending `upload:` picture stays as a placeholder tile; inline pending
  *  pictures become visible text. Prose blocks
  *  are trimmed of blank edge lines; an empty one is dropped. */
+/** #EXP-2322: a pending picture left in prose (inline, or a lone line) =
+ *  the bold `copy.picturePending: <alt>` marker, never silently nothing. */
+function markPending(line: string): string {
+  return line.replace(PICTURE_ANY, (whole, src: string) =>
+    src.startsWith(PENDING) ? `**${fixture.copy.picturePending}: ${/^!\[([^\]]*)\]/.exec(whole)![1]!.trim() || `unnamed`}**` : whole
+  )
+}
+
 export function planBlocks(markdown: string): PlanBlock[] {
   const blocks: PlanBlock[] = []
   // #EXP-1662: a leading `# ` line = the document's title.
@@ -149,7 +157,7 @@ export function planBlocks(markdown: string): PlanBlock[] {
       flushProse()
       blocks.push({ kind: `pictures`, pictures: run })
     } else {
-      prose.push(...runLines)
+      prose.push(...runLines.map(markPending))
     }
     run = []
     runLines = []
@@ -187,9 +195,7 @@ export function planBlocks(markdown: string): PlanBlock[] {
       blocks.push({ kind: `section`, id: n === 1 ? base : `${base}-${n}`, title })
       continue
     }
-    prose.push(line.replace(PICTURE_ANY, (whole, src: string) =>
-      src.startsWith(PENDING) ? whole.replace(/!\[([^\]]*)\].*/, (_m, alt: string) => `**${fixture.copy.picturePending}: ${alt || `unnamed`}**`) : whole
-    ))
+    prose.push(markPending(line))
   }
   flushRun()
   flushProse()

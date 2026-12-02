@@ -215,6 +215,16 @@
       ]
     },
     {
+      "name": "lonePending",
+      "markdown": "Where the default team lives.\n\n![web settings](upload:web-settings-default-team)",
+      "expected": [
+        {
+          "kind": "markdown",
+          "text": "Where the default team lives.\n\n**Picture upload pending: web settings**"
+        }
+      ]
+    },
+    {
       "name": "inlinePicture",
       "markdown": "Intro with ![inline](/api/attachments/i1) in a sentence.\n\n![x](/api/attachments/x1) ![y](/api/attachments/y1)",
       "expected": [

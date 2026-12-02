@@ -227,6 +227,18 @@ public enum PlanPage {
     /// picture-only lines (blank lines between allowed) = ONE `pictures`
     /// block; a lone picture stays in the prose; a pending `upload:` picture
     /// is dropped. Prose blocks are trimmed of blank edge lines; empty = dropped.
+    /// #EXP-2322: a pending picture left in prose (inline, or a lone line) =
+    /// the bold `copy.picturePending: <alt>` marker, never silently nothing.
+    private static func markPending(_ line: String) -> String {
+        line.replacing(pictureAny) { match in
+            guard match.1.hasPrefix(pending) else { return String(match.0) }
+            let alt = (String(match.0).components(separatedBy: "]").first ?? "")
+                .replacingOccurrences(of: "![", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            return "**\(Copy.picturePending): \(alt.isEmpty ? "unnamed" : alt)**"
+        }
+    }
+
     public static func blocks(_ markdown: String) -> [Block] {
         var blocks: [Block] = []
         var seen: [String: Int] = [:]
@@ -252,7 +264,7 @@ public enum PlanPage {
                 flushProse()
                 blocks.append(.pictures(run))
             } else {
-                prose.append(contentsOf: runLines)
+                prose.append(contentsOf: runLines.map(markPending))
             }
             run = []
             runLines = []
@@ -289,13 +301,7 @@ public enum PlanPage {
                 blocks.append(.section(id: n == 1 ? base : "\(base)-\(n)", title: title))
                 continue
             }
-            prose.append(line.replacing(pictureAny) { match in
-                if match.1.hasPrefix(pending) {
-                    let alt = String(match.0).components(separatedBy: "]").first?.replacingOccurrences(of: "![", with: "") ?? "unnamed"
-                    return "**\(Copy.picturePending): \(alt.isEmpty ? "unnamed" : alt)**"
-                }
-                return String(match.0)
-            })
+            prose.append(markPending(line))
         }
         flushRun()
         flushProse()

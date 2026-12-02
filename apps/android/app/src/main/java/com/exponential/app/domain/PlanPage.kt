@@ -134,6 +134,14 @@ object PlanPage {
      *  picture-only lines (blank lines between allowed) = ONE `pictures`
      *  block; a lone picture stays in the prose; a pending `upload:` picture
      *  is dropped. Prose blocks are trimmed of blank edge lines; empty = dropped. */
+    /** #EXP-2322: a pending picture left in prose (inline, or a lone line) =
+     *  the bold `copy.picturePending: <alt>` marker, never silently nothing. */
+    private fun markPending(line: String): String = line.replace(PICTURE_ANY) {
+        if (it.groupValues[2].startsWith(PENDING)) {
+            "**${Copy.PICTURE_PENDING}: ${it.groupValues[1].trim().ifBlank { "unnamed" }}**"
+        } else it.value
+    }
+
     fun blocks(markdown: String): List<Block> {
         val blocks = mutableListOf<Block>()
         val lines = markdown.split("\n").toMutableList()
@@ -160,7 +168,7 @@ object PlanPage {
                 flushProse()
                 blocks += Block.Pictures(run)
             } else {
-                prose.addAll(runLines)
+                prose.addAll(runLines.map(::markPending))
             }
             run = mutableListOf()
             runLines = mutableListOf()
@@ -199,11 +207,7 @@ object PlanPage {
                 blocks += Block.Section(if (n == 1) base else "$base-$n", title)
                 continue
             }
-            prose += line.replace(PICTURE_ANY) {
-                if (it.groupValues[2].startsWith(PENDING)) {
-                    "**${Copy.PICTURE_PENDING}: ${it.groupValues[1].ifBlank { "unnamed" }}**"
-                } else it.value
-            }
+            prose += markPending(line)
         }
         flushRun()
         flushProse()
