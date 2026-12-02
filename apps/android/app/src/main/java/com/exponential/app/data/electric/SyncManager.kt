@@ -360,6 +360,25 @@ class SyncManager @Inject constructor(
         }
     }
 
+    /**
+     * #EXP-2277 (iOS `restartPipeline`): a membership change (a team created
+     * or joined) rotates every member-only shape's scope, so relaunch the
+     * account's shapes now instead of waiting out the in-flight long-polls.
+     * A no-op for an account that is not syncing.
+     */
+    suspend fun restartPipeline(accountId: String) {
+        val old = synchronized(lock) { pipelines.remove(accountId) } ?: return
+        old.jobs.forEach { it.cancel() }
+        old.jobs.forEach { it.join() }
+        synchronized(lock) {
+            if (pipelines.containsKey(accountId)) return
+            val signedIn = auth.accounts.value.any { it.id == accountId && it.token != null }
+            if (!signedIn) return
+            pipelines[accountId] = launchPipeline(accountId, databaseHolder.database(forAccountId = accountId))
+        }
+        android.util.Log.i("SyncManager", "Restarted shape pipeline for $accountId")
+    }
+
     private suspend fun cancelPipeline(accountId: String) {
         val pipeline = synchronized(lock) { pipelines.remove(accountId) }
         pipeline?.jobs?.forEach { it.cancel() }

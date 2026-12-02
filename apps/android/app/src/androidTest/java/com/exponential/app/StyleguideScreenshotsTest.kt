@@ -1796,40 +1796,38 @@ class StyleguideScreenshotsTest {
                     flow.awaitLoginScreen()
                     flow.submitLogin(ScreenshotFlow.NEWCOMER_EMAIL, ScreenshotFlow.NEWCOMER_PASSWORD)
                 }
-                flow.waitFor(hasText("Get started"), SYNC_TIMEOUT)
-                composeRule.onAllNodes(hasText("Get started")).onFirst().performClick()
-                // P3: the team step is web's choice page — the mark, "Welcome to
-                // Exponential", Create a team / Join a team.
-                flow.waitFor(hasText("Welcome to Exponential"), NAV_TIMEOUT)
+                // #EXP-2277 (team-setup.json): the welcome step IS the first
+                // page: the mark, "Welcome to Exponential", Create a team /
+                // Join a team.
+                flow.waitFor(hasText("Welcome to Exponential"), SYNC_TIMEOUT)
                 flow.waitFor(hasTestTag("team-setup-join"), NAV_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_onboarding")
 
-                // --- sg_onboarding-create-team: the choice page's Create a team
-                // (web's wizard CreateTeamStep), the newcomer's full-screen step
-                // card, never the New team sheet. Nothing is typed or submitted;
-                // Back returns to the choice page for the join shot.
+                // --- sg_onboarding-create-team: the welcome's Create a team =
+                // the Team step (name, URL, team image). Nothing is typed or
+                // submitted; Back returns to the welcome for the join shot.
                 if (ScreenshotFlow.anyRequested("sg_onboarding-create-team")) {
                     composeRule.onNode(hasTestTag("team-setup-create")).performClick()
-                    flow.waitFor(hasText("Team name"), NAV_TIMEOUT)
+                    flow.waitFor(hasTestTag("team-setup-name"), NAV_TIMEOUT)
                     Espresso.closeSoftKeyboard()
                     flow.settle()
                     flow.screenshot("sg_onboarding-create-team")
-                    composeRule.onAllNodes(hasText("Back")).onFirst().performClick()
+                    composeRule.onNode(hasTestTag("team-setup-back")).performClick()
                     flow.waitFor(hasTestTag("team-setup-join"), NAV_TIMEOUT)
                     flow.settle()
                 }
 
-                // --- sg_onboarding-join (EXP-1558): the choice page's Join a team
-                // (web's `openOnboardingJoin`): the invite-link field, empty,
-                // keyboard down; its Back returns to the choice. Nothing is sent.
+                // --- sg_onboarding-join (EXP-1558): the welcome's Join a team =
+                // the Join step's invite-link field, empty, keyboard down; its
+                // Back returns to the welcome. Nothing is sent.
                 if (ScreenshotFlow.anyRequested("sg_onboarding-join")) {
                     composeRule.onNode(hasTestTag("team-setup-join")).performClick()
-                    flow.waitFor(hasTestTag("team-setup-invite"), NAV_TIMEOUT)
+                    flow.waitFor(hasTestTag("team-setup-join-link"), NAV_TIMEOUT)
                     Espresso.closeSoftKeyboard()
                     flow.settle()
                     flow.screenshot("sg_onboarding-join")
-                    composeRule.onAllNodes(hasText("Back")).onFirst().performClick()
+                    composeRule.onNode(hasTestTag("team-setup-back")).performClick()
                     flow.waitFor(hasTestTag("team-setup-join"), NAV_TIMEOUT)
                     flow.settle()
                 }
@@ -1844,7 +1842,9 @@ class StyleguideScreenshotsTest {
                     composeRule.runOnUiThread {
                         composeRule.activity.deepLinkBus.openInvite("screenshots-demo-invite")
                     }
-                    flow.waitFor(hasTestTag("invite-accept"), SYNC_TIMEOUT)
+                    // #EXP-2277: the join step's preview and its Join {team}.
+                    flow.waitFor(hasTestTag("onboarding-advance"), SYNC_TIMEOUT)
+                    flow.waitFor(hasText("invited you", substring = true), SYNC_TIMEOUT)
                     flow.settle()
                     flow.screenshot("sg_invite-accept")
                     Espresso.pressBack()
@@ -1901,24 +1901,19 @@ class StyleguideScreenshotsTest {
                     flow.awaitLoginScreen()
                     flow.submitLogin(ScreenshotFlow.STARTER_EMAIL, ScreenshotFlow.STARTER_PASSWORD)
                 }
-                // The welcome page is step 0 for everyone; the preset only takes
-                // effect once the team step has resolved a team.
-                if (flow.waitForOptional(hasText("Get started"), SYNC_TIMEOUT)) {
-                    composeRule.onAllNodes(hasText("Get started")).onFirst().performClick()
-                }
-
-                // --- Invite step: header + the invite-link creator, before a link is
-                // minted (generating one would leave a live invite in the seed).
-                // The starter's teams resolve off a cold first sync.
+                // --- People step (#EXP-2277): the email chips field and the
+                // invite link row, before a link is minted (minting one would
+                // leave a live invite in the seed). The preset parks the resumed
+                // first run there once the starter's team resolves (cold sync).
                 flow.waitFor(hasTestTag("onboarding-invite-step"), FIRST_SYNC_TIMEOUT)
-                flow.waitFor(hasTestTag("invite-generate"), SYNC_TIMEOUT)
+                flow.waitFor(hasTestTag("team-setup-copy-link"), SYNC_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_onboarding-invite")
 
                 // --- Devices step: the two install cards plus "Your devices". The
                 // starter has no machine of their own, so this photographs the empty
                 // state, which is what a first-run user actually sees.
-                composeRule.onAllNodes(hasText("Skip for now")).onFirst().performClick()
+                composeRule.onNode(hasTestTag("team-setup-skip")).performClick()
                 flow.waitFor(hasTestTag("onboarding-devices-step"), NAV_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_onboarding-devices")
