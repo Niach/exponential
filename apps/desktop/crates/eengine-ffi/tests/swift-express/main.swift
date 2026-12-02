@@ -354,6 +354,30 @@ do { _ = try expressCheck(requestJson: "{}"); check(false, "malformed check") }
 catch EngineError.Invalid { check(true, "") }
 catch { check(false, "malformed check: \(error)") }
 
+// #VAPP-324 express-host: a synced format 7 app's boundary (view, state, changes, stored kinds)
+let host = fixture("express-host.json")
+for c in host["viewCases"].l {
+    check(call(c["id"].s ?? "", { try expressHostView(envelopeJson: c["envelope"].text) }) == c["expect"], "\(c["id"].text): view")
+}
+for c in host["stateCases"].l {
+    let req = obj(("body", host["body"]), ("rows", c["rows"]))
+    check(call(c["id"].s ?? "", { try expressHostState(requestJson: req.text) }) == c["expect"], "\(c["id"].text): state")
+}
+for c in host["changeCases"].l {
+    let req = obj(("app", host["app"]), ("body", host["body"]), ("rows", c["rows"]), ("post", c["post"]))
+    check(call(c["id"].s ?? "", { try expressHostChanges(requestJson: req.text) }) == c["expect"], "\(c["id"].text): changes")
+}
+for c in host["argsCases"].l {
+    let req = obj(("body", host["body"]), ("action", c["action"]), ("args", c["args"]))
+    check(call(c["id"].s ?? "", { try expressHostArgs(requestJson: req.text) }) == c["expect"], "\(c["id"].text): args")
+}
+for c in host["storedKindCases"].l {
+    check(expressHostStoredKind(kind: c["kind"].s ?? "", stored: c["stored"].l.compactMap(\.s)) == c["expect"].s, "storedKind \(c["kind"].text)")
+}
+do { _ = try expressHostState(requestJson: "{\"rows\": 1}"); check(false, "malformed host state") }
+catch EngineError.Invalid { check(true, "") }
+catch { check(false, "malformed host state: \(error)") }
+
 // The app's wrapper (AppExpress): the i64 case commits through it, `end` exact.
 final class WrapperPorts: AppExpressPorts {
     func call(package: String, port: String, op: String, argsJson: String) throws -> String {

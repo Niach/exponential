@@ -111,3 +111,38 @@ pub fn express_empty_root() -> String {
 pub fn express_entry_hash(entry_json: String) -> Result<String, EngineError> {
     ok(eengine_express::entry_hash(&entry_json))
 }
+
+/// #VAPP-324: a synced format 7 app's screens: `{ok, id, hash, actions, view}`
+/// (view = the format 6 package shape the renderers paint) or `{refused}`
+/// (express-host.json `viewCases`).
+#[uniffi::export]
+pub fn express_host_view(envelope_json: String) -> Result<String, EngineError> {
+    ok(eengine_express::host::view_json(&envelope_json))
+}
+
+/// #VAPP-324: stored `app_records` rows → the engine state (`{body, rows}`
+/// → `{Kind: [records]}`, express-host.json `stateCases`).
+#[uniffi::export]
+pub fn express_host_state(request_json: String) -> Result<String, EngineError> {
+    ok(eengine_express::host::state_json(&request_json))
+}
+
+/// #VAPP-324: a committed run's post state → the record writes in stored
+/// forms (`{app, body, rows, post}` → `{changes}`, express-host.json `changeCases`).
+#[uniffi::export]
+pub fn express_host_changes(request_json: String) -> Result<String, EngineError> {
+    ok(eengine_express::host::changes_json(&request_json))
+}
+
+/// #VAPP-324: an action's arguments in the engine's JSON forms (`{body,
+/// action, args}` → the args: a screen's Dec numbers → text, stored uuids → Refs).
+#[uniffi::export]
+pub fn express_host_args(request_json: String) -> Result<String, EngineError> {
+    ok(eengine_express::host::args_json(&request_json))
+}
+
+/// #VAPP-324: the stored spelling of a format 7 kind (express-host.json `storedKindCases`).
+#[uniffi::export]
+pub fn express_host_stored_kind(kind: String, stored: Vec<String>) -> String {
+    eengine_express::host::stored_kind(&kind, &stored)
+}
