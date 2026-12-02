@@ -11,8 +11,8 @@
 //!   a `{name}` stands for one DNS label), over the host's [`HttpTransport`].
 //! - [`WebhookPort`] `webhook`: an inbound path (`{"path": "shopify/orders-paid", "hmac": "<secret name>"}`)
 //!   that only fires a trigger; it has no callable effect.
-//! - [`KvPort`] `kv`: small app state in the Vault; `set`/`delete` are `txn`
-//!   ops, staged until the action commits.
+//! - [`KvPort`] `kv`: small app state in the Vault; `set`/`delete` are
+//!   `reserve` ops, staged until the action commits.
 //! - [`VaultPort`] `vault`: reads the declared secrets the person stored for the app.
 
 use std::collections::BTreeMap;
@@ -364,7 +364,7 @@ impl Port for KvPort {
             };
         }
     }
-    fn rollback(&self, app: &str, txn: &str) {
+    fn abort(&self, app: &str, txn: &str) {
         self.staged.lock().unwrap().remove(&(app.to_string(), txn.to_string()));
     }
 }
@@ -396,7 +396,7 @@ impl Port for VaultPort {
     }
     fn check_scope(&self, scope: &Value) -> Result<(), PortError> {
         let list = keys(scope);
-        if !list.is_empty() && list.iter().all(|k| crate::ports::port::kind_valid(k)) {
+        if !list.is_empty() && list.iter().all(|k| crate::ports::port::name_valid(k)) {
             Ok(())
         } else {
             Err(PortError::invalid("vault needs the secret names it reads"))

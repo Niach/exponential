@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 use crate::broker::{GrantValue, VerdictKind};
 use crate::contract::PORTS;
 use crate::ports::decl::{AppImport, PortDecl, PortUse};
-use crate::ports::port::{kind_valid, PortRegistry};
+use crate::ports::port::{name_valid, PortRegistry};
 
 /// Grants per binding name (absent = undecided).
 pub type PortGrants = BTreeMap<String, GrantValue>;
@@ -90,7 +90,7 @@ pub fn load_check(app: &str, decls: &[PortDecl], imports: &[AppImport], registry
     let mut report = LoadReport::default();
     let mut names: BTreeSet<String> = BTreeSet::new();
     let mut name_ok = |name: &str, report: &mut LoadReport| {
-        if !kind_valid(name) {
+        if !name_valid(name) {
             report.issues.push(issue("badName", name, ""));
             false
         } else if !names.insert(name.to_string()) {

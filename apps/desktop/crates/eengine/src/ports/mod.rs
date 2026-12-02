@@ -16,7 +16,7 @@
 //!   acyclic) and at call (declared op, granted, inside the scope), the
 //!   grants and the consent sheet generated from the ports.
 //! - [`effects`]: the outbox runner. Effects leave only after the action's
-//!   transaction commits, each with an idempotency key, retried with a
+//!   transaction commits, each with the core's idempotency key, retried with a
 //!   deterministic backoff, their status visible to the UI.
 //! - [`trigger`]: package triggers (`schedule`, `event`, `record`,
 //!   `webhook`) with debounce; webhook HMAC verification.

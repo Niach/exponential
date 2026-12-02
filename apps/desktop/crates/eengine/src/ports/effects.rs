@@ -1,9 +1,10 @@
 //! THE OUTBOX RUNNER for port effects (decision 6: effects only via the
 //! outbox). An action's `effect` calls never run inside it: when its
-//! transaction commits, [`EffectOutbox::release`] queues them with an
-//! idempotency key (the same commit and index = the same key, so a replayed
-//! release queues nothing twice and a port that saw the key before answers
-//! without repeating the effect). [`EffectOutbox::run_due`] runs what is due,
+//! transaction commits, [`EffectOutbox::release`] queues the commit's outbox
+//! entries `{key, port, op, args}` (docs/spec/apps.md A6.3: the core derives
+//! `key` from the pre root, the args hash and the index, so it is stable
+//! across replays): a key already queued is not queued again, and a port
+//! that saw the key before answers without repeating the effect. [`EffectOutbox::run_due`] runs what is due,
 //! in order per (app, port), retrying `unavailable`/`transient` failures with
 //! a deterministic exponential backoff (ports.json `backoff`); a permanent
 //! failure, a refusal or the last attempt makes the entry `dead`, which the
@@ -14,9 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 
-use crate::broker::args_hash;
 use crate::contract::PORTS;
 use crate::ports::port::{Port, PortContext, PortError, PortErrorCode};
 use crate::providers::BlobStore;
@@ -58,9 +58,11 @@ pub struct EffectEntry {
     pub result: Option<Value>,
 }
 
-/// One effect call the action made, in call order.
+/// One outbox entry of a committed action, in step order (the core's `outbox`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PendingEffect {
+    /// The core's idempotency key (A6.3).
+    pub key: String,
     pub port: String,
     pub op: String,
     pub args: Value,
@@ -112,12 +114,6 @@ pub fn backoff_ms(failures: u32) -> u64 {
     ms.min(cap)
 }
 
-/// The idempotency key of a commit's `index`-th effect: `sha256:` over the
-/// canonical `{app, commit, index}` (ports.json `keyCases`).
-pub fn effect_key(app: &str, commit: &str, index: u32) -> String {
-    args_hash(&json!({"app": app, "commit": commit, "index": index}))
-}
-
 /// What the UI shows for one app's effects.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -153,14 +149,14 @@ impl EffectOutbox {
         self.sorted().into_iter().filter(|e| e.app == app).collect()
     }
 
-    /// A committed transaction's effects, in call order. Answers their keys;
-    /// a key already queued is not queued again (a replayed commit).
+    /// A committed transaction's outbox entries, in step order. Answers
+    /// their keys; a key already queued is not queued again (a replayed commit).
     pub fn release(&self, app: &str, commit: &str, effects: &[PendingEffect], now_ms: i64) -> Vec<String> {
         let all = self.store.all();
         let mut seq = all.iter().map(|e| e.seq).max().map_or(0, |s| s + 1);
         let mut keys = Vec::new();
         for (index, effect) in effects.iter().enumerate() {
-            let id = effect_key(app, commit, index as u32);
+            let id = effect.key.clone();
             if !all.iter().any(|e| e.id == id) {
                 self.store.put(EffectEntry {
                     id: id.clone(),

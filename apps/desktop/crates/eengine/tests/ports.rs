@@ -9,7 +9,7 @@ use eengine::contract::PORTS;
 use eengine::ports::broker::{consent_grants, consent_sheet, grants_on_update, load_check, port_decide, InstalledApp, PortGrants};
 use eengine::ports::builtin::{origin_matches, origin_pattern_ok, relative_path_ok, FilesPort, HttpResponse, HttpTransport, KvPort, NetPort, VaultPort, WebhookPort};
 use eengine::ports::decl::{AppImport, PortDecl, PortUse};
-use eengine::ports::effects::{backoff_ms, effect_key, EffectOutbox, EffectStatus, MemoryEffectStore, PendingEffect};
+use eengine::ports::effects::{backoff_ms, EffectOutbox, EffectStatus, MemoryEffectStore, PendingEffect};
 use eengine::ports::jobs::{Batch, JobRunner, MemoryJobStore};
 use eengine::ports::port::{HostProfile, Port, PortContext, PortError, PortErrorCode, PortRegistry, PortSpec};
 use eengine::ports::trigger::{parse_duration_ms, verify_hmac, Cron, TriggerDecl, TriggerRunner};
@@ -71,7 +71,10 @@ fn builtins_are_the_fixture_specs() {
         let spec: PortSpec = de(b);
         assert_eq!(r.spec(&spec.kind).as_ref(), Some(&spec));
     }
-    assert_eq!(r.profile("desktop").kinds, HostProfile::baseline("desktop").unwrap().kinds.iter().cloned().chain(["mail".into(), "seq".into()]).collect::<std::collections::BTreeSet<String>>().into_iter().collect::<Vec<_>>());
+    let mut desktop = HostProfile::baseline("desktop").unwrap().kinds;
+    desktop.push("mail".into());
+    desktop.sort();
+    assert_eq!(r.profile("desktop").kinds, desktop);
 }
 
 #[test]
@@ -159,10 +162,7 @@ fn update_cases() {
 }
 
 #[test]
-fn key_and_backoff_cases() {
-    for c in cases("keyCases") {
-        assert_eq!(effect_key(c["app"].as_str().unwrap(), c["commit"].as_str().unwrap(), c["index"].as_u64().unwrap() as u32), c["key"].as_str().unwrap());
-    }
+fn backoff_cases() {
     for c in cases("backoffCases") {
         assert_eq!(backoff_ms(c["failures"].as_u64().unwrap() as u32), c["ms"].as_u64().unwrap(), "{c}");
     }
@@ -387,7 +387,7 @@ fn kv_port_writes_on_commit_only() {
     // Read-your-writes inside the transaction, nothing outside it.
     assert_eq!(kv.call(&cx, "get", &json!({"key": "cursor"})).unwrap()["value"], "c1");
     assert_eq!(kv.call(&PortContext::new("a", "state", &scope), "get", &json!({"key": "cursor"})).unwrap()["value"], Value::Null);
-    kv.rollback("a", "t1");
+    kv.abort("a", "t1");
     assert_eq!(kv.call(&cx, "get", &json!({"key": "cursor"})).unwrap()["value"], Value::Null);
     kv.call(&cx, "set", &json!({"key": "cursor", "value": "c2"})).unwrap();
     kv.commit("a", "t1");

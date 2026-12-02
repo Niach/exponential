@@ -13,9 +13,10 @@
 //! outbox"):
 //! - `read`: no change outside; the result is a logged INPUT of the action
 //!   (replay needs no port), e.g. `codec.validate`, `inbox.fetch`, `https.get`.
-//! - `txn`: a host-local change that joins the action's transaction: the
-//!   port sees [`Port::commit`] or [`Port::rollback`] with the transaction id,
-//!   e.g. `seq.next` (a rolled-back number is not consumed), `archive.put`.
+//! - `reserve`: runs now as a prepare that joins the action's transaction:
+//!   the port sees [`Port::commit`] or [`Port::abort`] with the transaction
+//!   id, e.g. an archive put (docs/spec/apps.md A6.2; `seq.next` is the
+//!   engine's own reserve op).
 //! - `effect`: a change outside the device. It never runs inside the
 //!   action: the outbox releases it after commit with an idempotency key
 //!   ([`crate::ports::effects`]), e.g. `mail.smtp.send`, `files.write`.
@@ -33,7 +34,7 @@ use crate::providers::BlobStore;
 #[serde(rename_all = "lowercase")]
 pub enum OpClass {
     Read,
-    Txn,
+    Reserve,
     Effect,
 }
 
@@ -132,9 +133,9 @@ pub struct PortContext<'a> {
     pub binding: &'a str,
     /// The declaration's scope (from the signed package, granted at install).
     pub scope: &'a Value,
-    /// `txn` ops: the action's transaction; [`Port::commit`]/[`Port::rollback`] follow.
+    /// `reserve` ops: the action's transaction; [`Port::commit`]/[`Port::abort`] follow.
     pub txn: Option<&'a str>,
-    /// `effect` ops: the outbox's idempotency key; the same key = the same effect.
+    /// `effect` ops: the outbox entry's idempotency key (the core's, A6.3); the same key = the same effect.
     pub idempotency_key: Option<&'a str>,
     /// The app's files (a `File` value is a handle into it).
     pub blobs: Option<&'a dyn BlobStore>,
@@ -164,10 +165,10 @@ pub trait Port: Send + Sync {
         String::new()
     }
     fn call(&self, cx: &PortContext, op: &str, args: &Value) -> Result<Value, PortError>;
-    /// `txn` ops: the action committed.
+    /// `reserve` ops: the action committed.
     fn commit(&self, _app: &str, _txn: &str) {}
-    /// `txn` ops: the action rolled back; undo what the transaction did.
-    fn rollback(&self, _app: &str, _txn: &str) {}
+    /// `reserve` ops: the action rolled back; undo what the transaction prepared.
+    fn abort(&self, _app: &str, _txn: &str) {}
 }
 
 pub static RESERVED_KINDS: LazyLock<Vec<String>> = LazyLock::new(|| strings(&PORTS, "/reservedKinds"));
@@ -177,9 +178,16 @@ fn word(s: &str, max: usize) -> bool {
     s.len() <= max && chars.next().is_some_and(|c| c.is_ascii_lowercase()) && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// A port kind's form (ports.json `kindPattern`): lowercase, digits, `-`, ≤ 32.
+/// A binding name's form: lowercase, digits, `-`, ≤ 32.
+pub fn name_valid(name: &str) -> bool {
+    word(name, 32)
+}
+
+/// A port kind's form (ports.json `kindPattern`): one or two such words
+/// joined by `.` (`net`, `test.mail`, `erechner.invoice`), ≤ 32 in all.
 pub fn kind_valid(kind: &str) -> bool {
-    word(kind, 32)
+    let parts: Vec<&str> = kind.split('.').collect();
+    kind.len() <= 32 && parts.len() <= 2 && parts.iter().all(|p| word(p, 32))
 }
 
 /// An op's form (ports.json `opPattern`): camelCase words joined by at most one `.` (`smtp.send`).
@@ -259,7 +267,7 @@ impl PortRegistry {
         self.ports.keys().cloned().collect()
     }
 
-    /// This host's profile: its registered kinds plus the engine's own (`app`).
+    /// This host's profile: its registered kinds plus the engine's own (`app`, `seq`).
     pub fn profile(&self, name: &str) -> HostProfile {
         let mut kinds = self.kinds();
         kinds.extend(strings(&PORTS, "/engineKinds"));

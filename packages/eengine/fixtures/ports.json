@@ -1,17 +1,18 @@
 {
-  "$comment": "#VAPP-313 (epic #VAPP-310 App Express v1; plan v3 §2.9, app-express-stack §2.1 + §6 decisions 2 and 6): PORTS ARE THE ONLY PERMISSION MODEL. A package's authority is exactly its declared ports (`port name: kind(ops…, scope…)`) and `app` imports (`uses-app`), intersected with the grants the person gave; nothing is ambient (no network, files, clock, random or other app's records). THE HOST PORT SDK: a host registers ONE `Port` per kind in a `PortRegistry` (kind = `kindPattern`, not a `reservedKinds` entry, unique; ops = `opPattern`, unique). Each op has a CLASS (`opClasses`): `read` = no outside change, its result is a logged input of the action; `txn` = a host-local change that joins the action's transaction (the port sees commit or rollback, e.g. a gap-free `seq.next` whose number a rollback does not consume); `effect` = an outside change that NEVER runs inside the action: the outbox releases it after commit. Anything domain-specific (invoice codecs, PDF, archive, mail, storage, seq) is registered by its app (erechner) through the SDK; `builtins` are the generic first-party ports (files = one picked folder per install, net = https to declared origins where `{name}` is one DNS label, webhook = an inbound path that only triggers, kv = small state in the Vault staged per transaction, vault = the declared secrets the person stored). HOST PROFILES: `profiles` are the baseline kinds per host class; a host's own profile = its registry's kinds + `engineKinds`; a package whose `requires` a profile lacks is not installable there (`profileCases`, missing in requires order). LOAD CHECK (`loadCases`, issues in order: declarations, then imports, then uses): a binding name is a kind-shaped word (`badName`), unique across ports and imports (`duplicateName`); a port's kind is registered (`unknownKind`, detail = the kind; `app` is reserved: cross-app access is an import), it lists ops (`noOps`), each op exists (`unknownOp`), its scope passes the port's check (`badScope`, detail = the port's message); an import names another installed app (`selfImport`, `notInstalled`), pinned by its content hash (`hashMismatch`, detail = the installed hash) and signer (`signerMismatch`), importing only records and actions it exposes (`notExposed`), and never closing a cycle over installed imports (`importCycle`: cross-app calls stay total); every use the checker found is declared (`undeclaredUse`, detail = the op). `unused` lists declared `binding.op`s no use reaches (minimality: a gate warning, not a refusal). CALL CHECK (`decideCases`): undeclared binding = unknown `undeclaredPort`; op not declared on it = denied `undeclaredOp`; a kind this host lacks = unavailable; the port's scope check fails = denied `outOfScope: <message>`; then the grant: granted = call, denied = `consentDenied`, undecided = ask in the foreground else denied `consentNeeded`. CONSENT (`consentCases`): ONE sheet generated from the ports at install: a bottom Drawer titled `copy.sheetTitle`, one Switch per binding (ports first, then imports; label = the kind's label + the declared ops' verbs + the port's scope description in parentheses when it has one, an import = `copy.appLine`; description = the package's why; checked bound to /grants/<binding>, all true), the footer Button `copy.confirm` answering `ports.consent {grants}`, dismissing = `ports.consent {dismissed: true}`; only existing genUI components. The answer maps true = granted, false = denied, absent = undecided; undeclared names are ignored. UPDATE (`updateCases`): a grant survives an update only where the binding asks for no more (same kind and scope, ops ⊆ before; an import: same app, hash, signer, actions and records ⊆ before); everything else is asked again, gone bindings drop. OUTBOX RUNNER (`keyCases`, `backoffCases`, `effectCases`): a committed transaction's effects are released in call order; each one's idempotency key = `sha256:` + hex SHA-256 of the canonical JSON `{app, commit, index}`, passed to the port (net sends it as `Idempotency-Key`); releasing the same commit again queues nothing. `run_due(now)` runs entries oldest first; one waits while an earlier entry of the same app and binding is not done or dead (order per port). `unavailable`/`transient` retry after `backoff.baseMs × factor^(failures−1)` capped at `capMs`, up to `maxAttempts` attempts; any other error, a refusal at run time (the grant is re-checked) or the last attempt = `dead`. The UI shows `copy.dead(One)` while any is dead, else `copy.waiting(One)` while any waits, with Retry (a fresh set of attempts, due now) and Dismiss (dropped, never sent). TRIGGERS (`cronCases`, `cronInvalid`, `durationCases`, `triggerCases`, `hmacCases`): `schedule` = five-field cron (`*`, `a-b`, `a,b`, `*/n`, `a/n`, `a-b/n`; day-of-week 0–7 with 0 and 7 Sunday; both day fields restricted = either matches) read in the runner's wall-clock offset, the next fire strictly after; missed runs coalesce into ONE fire; `event`/`record` fire at once or, with `debounce` (`<n>s|m|h|d`, n > 0), once the source was quiet that long (each hit restarts the wait, the last payload wins); events never cross apps; `webhook` fires when the host verified the request: HMAC-SHA256 over the raw body, signature as `sha256=<hex>`, bare hex or base64, compared in constant time. A fire's time is the tick's or the hit's time (the action's `now`, an input). JOBS (`jobCases`): a long job runs as batches, each one transaction under `jobs.fuelPerBatch` fuel that consumes the cursor and answers the next; the cursor persists after each committed batch (restart = resume from it); progress = processed against a known total (per mille); a retryable batch failure keeps the job running with the error shown, any other fails it; Cancel takes effect before the next batch. The interpreter that makes the calls is #VAPP-312; the IR that carries `ports`/`uses`/`on` is #VAPP-311.",
-  "kindPattern": "^[a-z][a-z0-9-]{0,31}$",
+  "$comment": "#VAPP-313 (epic #VAPP-310 App Express v1; plan v3 §2.9, app-express-stack §2.1 + §6 decisions 2 and 6): PORTS ARE THE ONLY PERMISSION MODEL. A package's authority is exactly its declared ports (`port name: kind(ops…, scope…)`) and `app` imports (`uses-app`), intersected with the grants the person gave; nothing is ambient (no network, files, clock, random or other app's records). THE HOST PORT SDK: a host registers ONE `Port` per kind in a `PortRegistry` (kind = `kindPattern`, not a `reservedKinds` entry, unique; ops = `opPattern`, unique). Each op has a CLASS (`opClasses`, docs/spec/apps.md A6.2): `read` = no outside change, its result is a logged input of the action; `reserve` = runs now as a prepare that joins the action's transaction (the port sees commit or abort, e.g. an archive put); `effect` = an outside change that NEVER runs inside the action: the outbox releases it after commit. Kinds may be namespaced (`test.mail`, `erechner.invoice`); `engineKinds` (`app`, `seq`) are the engine's own and never registered. Anything domain-specific (invoice codecs, PDF, archive, mail, storage) is registered by its app (erechner) through the SDK; `builtins` are the generic first-party ports (files = one picked folder per install, net = https to declared origins where `{name}` is one DNS label, webhook = an inbound path that only triggers, kv = small state in the Vault, its writes `reserve` ops staged per transaction, vault = the declared secrets the person stored). HOST PROFILES: `profiles` are the baseline kinds per host class; a host's own profile = its registry's kinds + `engineKinds`; a package whose `requires` a profile lacks is not installable there (`profileCases`, missing in requires order). LOAD CHECK (`loadCases`, issues in order: declarations, then imports, then uses): a binding name is a kind-shaped word (`badName`), unique across ports and imports (`duplicateName`); a port's kind is registered (`unknownKind`, detail = the kind; `app` is reserved: cross-app access is an import), it lists ops (`noOps`), each op exists (`unknownOp`), its scope passes the port's check (`badScope`, detail = the port's message); an import names another installed app (`selfImport`, `notInstalled`), pinned by its content hash (`hashMismatch`, detail = the installed hash) and signer (`signerMismatch`), importing only records and actions it exposes (`notExposed`), and never closing a cycle over installed imports (`importCycle`: cross-app calls stay total); every use the checker found is declared (`undeclaredUse`, detail = the op). `unused` lists declared `binding.op`s no use reaches (minimality: a gate warning, not a refusal). CALL CHECK (`decideCases`): undeclared binding = unknown `undeclaredPort`; op not declared on it = denied `undeclaredOp`; a kind this host lacks = unavailable; the port's scope check fails = denied `outOfScope: <message>`; then the grant: granted = call, denied = `consentDenied`, undecided = ask in the foreground else denied `consentNeeded`. CONSENT (`consentCases`): ONE sheet generated from the ports at install: a bottom Drawer titled `copy.sheetTitle`, one Switch per binding (ports first, then imports; label = the kind's label + the declared ops' verbs + the port's scope description in parentheses when it has one, an import = `copy.appLine`; description = the package's why; checked bound to /grants/<binding>, all true), the footer Button `copy.confirm` answering `ports.consent {grants}`, dismissing = `ports.consent {dismissed: true}`; only existing genUI components. The answer maps true = granted, false = denied, absent = undecided; undeclared names are ignored. UPDATE (`updateCases`): a grant survives an update only where the binding asks for no more (same kind and scope, ops ⊆ before; an import: same app, hash, signer, actions and records ⊆ before); everything else is asked again, gone bindings drop. OUTBOX RUNNER (`backoffCases`, `effectCases`): a committed transaction's outbox entries `{key, port, op, args}` (the core's, A6.3: `key` is stable across replays) are released in step order; the key is the entry's id and is passed to the port (net sends it as `Idempotency-Key`); releasing a key already queued queues nothing. `run_due(now)` runs entries oldest first; one waits while an earlier entry of the same app and binding is not done or dead (order per port). `unavailable`/`transient` retry after `backoff.baseMs × factor^(failures−1)` capped at `capMs`, up to `maxAttempts` attempts; any other error, a refusal at run time (the grant is re-checked) or the last attempt = `dead`. The UI shows `copy.dead(One)` while any is dead, else `copy.waiting(One)` while any waits, with Retry (a fresh set of attempts, due now) and Dismiss (dropped, never sent). TRIGGERS (`cronCases`, `cronInvalid`, `durationCases`, `triggerCases`, `hmacCases`): `schedule` = five-field cron (`*`, `a-b`, `a,b`, `*/n`, `a/n`, `a-b/n`; day-of-week 0–7 with 0 and 7 Sunday; both day fields restricted = either matches) read in the runner's wall-clock offset, the next fire strictly after; missed runs coalesce into ONE fire; `event`/`record` fire at once or, with `debounce` (`<n>s|m|h|d`, n > 0), once the source was quiet that long (each hit restarts the wait, the last payload wins); events never cross apps; `webhook` fires when the host verified the request: HMAC-SHA256 over the raw body, signature as `sha256=<hex>`, bare hex or base64, compared in constant time. A fire's time is the tick's or the hit's time (the action's `now`, an input). JOBS (`jobCases`): a long job runs as batches, each one transaction under `jobs.fuelPerBatch` fuel that consumes the cursor and answers the next; the cursor persists after each committed batch (restart = resume from it); progress = processed against a known total (per mille); a retryable batch failure keeps the job running with the error shown, any other fails it; Cancel takes effect before the next batch. The interpreter that makes the calls is #VAPP-312; the IR that carries `ports`/`uses`/`on` is #VAPP-311.",
+  "kindPattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)?$",
+  "kindMaxLength": 32,
   "opPattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)?$",
-  "reservedKinds": ["app", "bind", "consent", "engine", "records"],
-  "engineKinds": ["app"],
-  "opClasses": ["read", "txn", "effect"],
+  "reservedKinds": ["app", "bind", "consent", "engine", "records", "seq"],
+  "engineKinds": ["app", "seq"],
+  "opClasses": ["read", "reserve", "effect"],
   "errorCodes": ["invalid", "denied", "unavailable", "transient", "failed", "cancelled"],
   "retryableCodes": ["unavailable", "transient"],
   "profiles": {
-    "desktop": ["app", "files", "kv", "net", "vault", "webhook"],
-    "phone": ["app", "files", "kv", "net", "vault"],
-    "web": ["app", "kv", "net"],
-    "server": ["app", "kv", "net", "vault", "webhook"]
+    "desktop": ["app", "files", "kv", "net", "seq", "vault", "webhook"],
+    "phone": ["app", "files", "kv", "net", "seq", "vault"],
+    "web": ["app", "kv", "net", "seq"],
+    "server": ["app", "kv", "net", "seq", "vault", "webhook"]
   },
   "backoff": { "baseMs": 2000, "factor": 2, "capMs": 3600000, "maxAttempts": 8 },
   "jobs": { "fuelPerBatch": 1000000 },
@@ -49,8 +50,8 @@
       "label": "Storage",
       "ops": [
         { "name": "get", "class": "read", "verb": "read its saved state" },
-        { "name": "set", "class": "txn", "verb": "save state" },
-        { "name": "delete", "class": "txn", "verb": "delete state" }
+        { "name": "set", "class": "reserve", "verb": "save state" },
+        { "name": "delete", "class": "reserve", "verb": "delete state" }
       ]
     },
     { "kind": "vault", "label": "Secrets", "ops": [{ "name": "read", "class": "read", "verb": "use your saved secrets" }] }
@@ -64,8 +65,7 @@
         { "name": "imap.move", "class": "effect", "verb": "file mail" },
         { "name": "smtp.send", "class": "effect", "verb": "send mail" }
       ]
-    },
-    { "kind": "seq", "label": "Number ranges", "ops": [{ "name": "next", "class": "txn", "verb": "take the next number" }] }
+    }
   ],
   "registerCases": [
     { "spec": { "kind": "invoice", "label": "Invoices", "ops": [{ "name": "encode", "class": "read", "verb": "write invoices" }, { "name": "validate", "class": "read", "verb": "check invoices" }] }, "expect": null },
@@ -74,10 +74,13 @@
     { "spec": { "kind": "mail", "label": "Mail again", "ops": [] }, "expect": "duplicateKind" },
     { "spec": { "kind": "pdf", "label": "PDF", "ops": [{ "name": "render.a3.embed", "class": "read", "verb": "x" }] }, "expect": "badOp" },
     { "spec": { "kind": "pdf", "label": "PDF", "ops": [{ "name": "render", "class": "read", "verb": "x" }, { "name": "render", "class": "read", "verb": "y" }] }, "expect": "badOp" },
-    { "spec": { "kind": "archive-2", "label": "Archive", "ops": [{ "name": "put", "class": "txn", "verb": "archive" }, { "name": "since", "class": "read", "verb": "read the archive" }] }, "expect": null }
+    { "spec": { "kind": "seq", "label": "Numbers", "ops": [] }, "expect": "reservedKind" },
+    { "spec": { "kind": "erechner.invoice", "label": "E-invoices", "ops": [{ "name": "validate", "class": "read", "verb": "check invoices" }] }, "expect": null },
+    { "spec": { "kind": "a.b.c", "label": "Deep", "ops": [] }, "expect": "badKind" },
+    { "spec": { "kind": "archive-2", "label": "Archive", "ops": [{ "name": "put", "class": "reserve", "verb": "archive" }, { "name": "since", "class": "read", "verb": "read the archive" }] }, "expect": null }
   ],
   "profileCases": [
-    { "profile": "desktop", "requires": ["invoice", "pdf", "archive", "seq"], "missing": ["invoice", "pdf", "archive", "seq"] },
+    { "profile": "desktop", "requires": ["invoice", "pdf", "archive", "seq"], "missing": ["invoice", "pdf", "archive"] },
     { "profile": "phone", "requires": ["net", "webhook"], "missing": ["webhook"] },
     { "profile": "server", "requires": ["net", "webhook", "app"], "missing": [] },
     { "profile": "web", "requires": ["files", "kv"], "missing": ["files"] }
@@ -285,11 +288,6 @@
       "expect": { "a": "granted" }
     }
   ],
-  "keyCases": [
-    { "app": "a", "commit": "c1", "index": 0, "key": "sha256:d0e4ce8f451485cd9815b0453a27718f5d732eda2b4f09c29efcaef3aed9a785" },
-    { "app": "a", "commit": "c1", "index": 1, "key": "sha256:433d54cf589372ebdc8a9db64408977dcba3f941317316c3d0fc96740303730f" },
-    { "app": "a", "commit": "c2", "index": 0, "key": "sha256:223881af08e44dd015d375f19a5aed4ad9de1db912fa85528376e01f7667f975" }
-  ],
   "backoffCases": [
     { "failures": 1, "ms": 2000 },
     { "failures": 2, "ms": 4000 },
@@ -305,12 +303,12 @@
       "app": "a",
       "answers": { "outbox": ["transient", "ok", "failed", "ok"], "inbox": ["ok"] },
       "steps": [
-        { "do": "release", "commit": "c1", "at": 0, "effects": [{ "port": "outbox", "op": "smtp.send", "args": { "to": "x@example.com" } }, { "port": "inbox", "op": "imap.move", "args": { "m": 1 } }] },
-        { "do": "release", "commit": "c2", "at": 0, "effects": [{ "port": "outbox", "op": "smtp.send", "args": { "to": "y@example.com" } }] },
+        { "do": "release", "commit": "c1", "at": 0, "effects": [{ "key": "k1", "port": "outbox", "op": "smtp.send", "args": { "to": "x@example.com" } }, { "key": "k2", "port": "inbox", "op": "imap.move", "args": { "m": 1 } }] },
+        { "do": "release", "commit": "c2", "at": 0, "effects": [{ "key": "k3", "port": "outbox", "op": "smtp.send", "args": { "to": "y@example.com" } }] },
         { "do": "run", "at": 0, "ran": [0, 1], "status": ["retrying", "done", "pending"], "attempts": [1, 1, 0], "label": "2 actions waiting to send", "nextWake": 2000 },
         { "do": "run", "at": 1000, "ran": [], "status": ["retrying", "done", "pending"], "attempts": [1, 1, 0], "label": "2 actions waiting to send", "nextWake": 2000 },
         { "do": "run", "at": 2000, "ran": [0, 2], "status": ["done", "done", "dead"], "attempts": [2, 1, 1], "label": "1 action failed", "nextWake": null },
-        { "do": "release", "commit": "c1", "at": 3000, "effects": [{ "port": "outbox", "op": "smtp.send", "args": { "to": "x@example.com" } }, { "port": "inbox", "op": "imap.move", "args": { "m": 1 } }] },
+        { "do": "release", "commit": "c1", "at": 3000, "effects": [{ "key": "k1", "port": "outbox", "op": "smtp.send", "args": { "to": "x@example.com" } }, { "key": "k2", "port": "inbox", "op": "imap.move", "args": { "m": 1 } }] },
         { "do": "retry", "entry": 2, "at": 5000 },
         { "do": "run", "at": 5000, "ran": [2], "status": ["done", "done", "done"], "attempts": [2, 1, 1], "label": null, "nextWake": null }
       ]
@@ -320,7 +318,7 @@
       "app": "a",
       "answers": { "outbox": ["unavailable", "unavailable", "unavailable", "unavailable", "unavailable", "unavailable", "unavailable", "unavailable"] },
       "steps": [
-        { "do": "release", "commit": "c9", "at": 0, "effects": [{ "port": "outbox", "op": "smtp.send", "args": {} }] },
+        { "do": "release", "commit": "c9", "at": 0, "effects": [{ "key": "k9", "port": "outbox", "op": "smtp.send", "args": {} }] },
         { "do": "run", "at": 0, "ran": [0], "status": ["retrying"], "attempts": [1], "label": "1 action waiting to send", "nextWake": 2000 },
         { "do": "run", "at": 2000, "ran": [0], "status": ["retrying"], "attempts": [2], "label": "1 action waiting to send", "nextWake": 6000 },
         { "do": "run", "at": 6000, "ran": [0], "status": ["retrying"], "attempts": [3], "label": "1 action waiting to send", "nextWake": 14000 },
