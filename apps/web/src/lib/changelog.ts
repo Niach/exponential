@@ -34,6 +34,15 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Local for now**: these apps stay on the device that installed them.`,
   },
   {
+    id: `2026-12-02-voice-busy-gpu`,
+    date: `2026-12-02`,
+    title: `Voice no longer gives up on a busy GPU`,
+    summary: `A GPU that was busy for a few minutes no longer turns the voice off for a month, and No usable GPU now says what was found and why.`,
+    body: `- **Busy is not slow**: a GPU that spoke fine here before is retried while another job keeps it busy, never written off; a warm-up that still beats real time speaks.
+- **Says why**: the Speech row reads what the device found, such as \`No usable GPU · Intel UHD Graphics found: the voice runs on NVIDIA GPUs only on Linux\` or \`… has 2.1 GB: the voice needs 4.0 GB of GPU memory\`.
+- **Back on**: machines that were written off as too slow test their GPU again.`,
+  },
+  {
     id: `2026-12-02-ultracode-removed`,
     date: `2026-12-02`,
     title: `Ultracode is gone`,

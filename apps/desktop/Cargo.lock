@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "a2ui-express"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cdf0ecb3203baecc6944d56accc029ff664a98825eabae3cbc8fe0cb2c592071"
+checksum = "64d8d55b369742253b65fcc3cd5220db0a4895a6e5421566ccf1c2dd43fd0fae"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
@@ -3160,10 +3160,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "eengine-express"
+version = "0.1.0"
+dependencies = [
+ "eengine-core",
+ "serde_json",
+]
+
+[[package]]
+name = "eengine-express-wasm"
+version = "0.1.0"
+dependencies = [
+ "eengine-express",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "eengine-ffi"
 version = "0.1.1"
 dependencies = [
  "eengine",
+ "eengine-express",
  "emcp",
  "eui-core",
  "serde",
@@ -3514,21 +3532,6 @@ dependencies = [
  "serde",
  "serde_core",
  "typeid",
-]
-
-[[package]]
-name = "erechner-sample"
-version = "0.1.0"
-dependencies = [
- "a2ui-express",
- "base64 0.22.1",
- "blake3",
- "eengine",
- "eengine-core",
- "eui-core",
- "ring",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]
@@ -14000,7 +14003,6 @@ dependencies = [
  "api",
  "app-painters",
  "base64 0.22.1",
- "blake3",
  "chat-store",
  "chrono",
  "ci-runner",
@@ -14010,13 +14012,11 @@ dependencies = [
  "dirs 6.0.0",
  "domain",
  "eengine",
- "eengine-core",
  "elocal",
  "emcp",
  "enet-core",
  "engine",
  "epilot-screen",
- "erechner-sample",
  "etalk",
  "etalk-engine",
  "etalk-gpui",
@@ -14043,7 +14043,6 @@ dependencies = [
  "raw-window-handle",
  "reqwest",
  "resvg 0.46.0",
- "ring",
  "ropey",
  "serde",
  "serde_json",
