@@ -27,6 +27,7 @@ mod call_view;
 // #EXP-1958: taps on sealed replies / suggestions cards.
 mod card_taps;
 mod action_error;
+mod answer_attachments;
 // EXP-1252: moving a live session to another device (the session composer's Device pin).
 mod device_move;
 mod agent_login;

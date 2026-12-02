@@ -29,6 +29,7 @@
 //! a session chat's document composer on its drawn field's text and caret
 //! ([`PendingImages::stage_text`]/[`PendingImages::drop_text`]).
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
@@ -88,6 +89,9 @@ impl AsRef<[u8]> for PreviewBytes {
         &self.0.bytes
     }
 }
+
+/// The strip's X handler: the staged entry's key.
+pub(crate) type RemoveHandler = Rc<dyn Fn(u64, &mut Window, &mut App)>;
 
 /// A raw staged file: `(filename, content type, bytes)`.
 pub(crate) type StagedFile = (String, String, Vec<u8>);
@@ -277,10 +281,27 @@ impl PendingImages {
     /// and returns the renumbered draft with the caret (bytes) carried
     /// along, `None` when the text stays.
     pub(crate) fn drop_text(&mut self, key: u64, text: &str, caret: usize) -> Option<(String, usize)> {
-        let at = self.pending.iter().position(|item| item.key == key)?;
-        let (_, next, caret) = drop_attachment(&self.kinds(), at, text, caret);
+        self.drop_texts(key, &[(text.to_string(), caret)]).into_iter().next().flatten()
+    }
+
+    /// #EXP-2324 (decision-card.json ATTACH): [`Self::drop_text`] over
+    /// SEVERAL fields sharing one strip (a decision card's free-text rows
+    /// and notes): `drop` applied to every `(text, caret)`, one result per
+    /// field (`None` = that text stays); nothing when `key` is gone.
+    pub(crate) fn drop_texts(&mut self, key: u64, texts: &[(String, usize)]) -> Vec<Option<(String, usize)>> {
+        let Some(at) = self.pending.iter().position(|item| item.key == key) else {
+            return vec![None; texts.len()];
+        };
+        let kinds = self.kinds();
+        let out = texts
+            .iter()
+            .map(|(text, caret)| {
+                let (_, next, caret) = drop_attachment(&kinds, at, text, *caret);
+                (next != *text).then_some((next, caret))
+            })
+            .collect();
         self.pending.remove(at);
-        (next != text).then_some((next, caret))
+        out
     }
 
     /// Record the ids that landed — a retry after a mid-batch failure only
@@ -319,6 +340,16 @@ impl PendingImages {
         remove: fn(&mut V, u64, &mut Window, &mut gpui::Context<V>),
         cx: &mut gpui::Context<V>,
     ) -> AnyElement {
+        let view = cx.entity().downgrade();
+        let on_remove: RemoveHandler = Rc::new(move |key, window, cx| {
+            let _ = view.update(cx, |this, cx| remove(this, key, window, cx));
+        });
+        self.strip(prefix, sending, on_remove, cx)
+    }
+
+    /// The strip itself, view-free: `on_remove` = the X's handler (#EXP-2324:
+    /// a decision card's strip lives in no view of its own).
+    pub(crate) fn strip(&self, prefix: &'static str, sending: bool, on_remove: RemoveHandler, cx: &App) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let mut strip = h_flex().w_full().flex_wrap().gap_1p5();
         for image in &self.pending {
@@ -334,9 +365,13 @@ impl PendingImages {
                 .icon(registry::UI_CLOSE)
                 .tooltip(if image.is_file { "Remove file" } else { "Remove image" })
                 .disabled(sending)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    remove(this, key, window, cx);
-                }));
+                .on_click({
+                    let on_remove = on_remove.clone();
+                    move |_: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        on_remove(key, window, cx);
+                    }
+                });
             if image.is_file {
                 let glyph = crate::issue_files::icon_for_content_type(Some(&image.content_type));
                 strip = strip.child(

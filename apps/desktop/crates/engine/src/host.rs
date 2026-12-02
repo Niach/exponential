@@ -168,6 +168,32 @@ mod tests {
             runtime.block_on(localizer.localize(steered)),
             "cant answer plan: [Image #1] newest IDE\n\nImage #1: /wt/.exp-steer-images/shot.png (attachment 11111111-2222-3333-4444-555555555555)"
         );
+        // #EXP-2324: an answered card's pictures and files reach the agent
+        // through the same localizer a message takes (the pickup's
+        // DeliverAnswer text = `answer_text`, its attachment block last).
+        const SPEC: &str = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff";
+        let card = serde_json::json!({
+            "kind": "plan", "plan": "1. One", "decision": "rejected", "fresh": false,
+            "feedback": "Match [Image #1]; the spec is attached.",
+            "answerAttachments": [
+                {"id": SPEC, "name": "spec.pdf", "image": false},
+                {"id": SHOT, "name": "shot.png", "image": true},
+            ],
+        });
+        let answer = domain::plan_card::answer_text(&card);
+        let hook: steer::AttachmentHook = Arc::new(|id, name| match (id, name) {
+            (SHOT, None) => Ok(PathBuf::from("/wt/.exp-steer-images/shot.png")),
+            (SPEC, Some("spec.pdf")) => Ok(PathBuf::from("/wt/.exp-steer-images/spec.pdf")),
+            other => panic!("unexpected download {other:?}"),
+        });
+        let card_localizer = steer_localizer(&hook, &steer::ImageEmbeds::default());
+        assert!(card_localizer.wants(&answer));
+        assert_eq!(
+            runtime.block_on(card_localizer.localize(answer)),
+            "Plan not approved. Keep planning.\n\nFeedback: Match [Image #1]; the spec is attached.\n\n\
+             Image #1: /wt/.exp-steer-images/shot.png (attachment 11111111-2222-3333-4444-555555555555)\n\
+             File #1: /wt/.exp-steer-images/spec.pdf (attachment bbbbbbbb-cccc-dddd-eeee-ffffffffffff)"
+        );
         let request = coding::pickup::request_with_attachments(
             "Match [Image #1]",
             &[format!("![image.png](/api/attachments/{SHOT})")],
