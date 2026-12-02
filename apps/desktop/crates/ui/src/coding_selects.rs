@@ -73,22 +73,23 @@ pub const EFFORT_CHOICES: [(&str, &str); 6] = [
     ("Max", "max"),
 ];
 
-/// Codex `-m` slugs (the GPT-5.6 tiers, contract `codexModel`) — explicit
-/// like claude's: no blank "CLI default" row.
+/// Codex models (contract `codexModel`, #EXP-2312: what codex offers a
+/// ChatGPT account) — explicit like claude's: no blank "CLI default" row.
 pub const CODEX_MODEL_CHOICES: [(&str, &str); 3] = [
-    ("GPT-5.6 Sol", "gpt-5.6-sol"),
+    ("GPT-6 Luna", "gpt-6-luna"),
     ("GPT-5.6 Terra", "gpt-5.6-terra"),
     ("GPT-5.6 Luna", "gpt-5.6-luna"),
 ];
 
-/// Codex `model_reasoning_effort` levels (no `max`); blank = omit.
+/// Codex reasoning levels (contract `codexEffort`, codex's
+/// `supportedReasoningEfforts`); blank = omit.
 pub const CODEX_EFFORT_CHOICES: [(&str, &str); 6] = [
     ("CLI default", ""),
-    ("Minimal", "minimal"),
     ("Low", "low"),
     ("Medium", "medium"),
     ("High", "high"),
     ("XHigh", "xhigh"),
+    ("Max", "max"),
 ];
 
 /// The model choice list for `agent` (EXP-201 — the dialog + settings pane

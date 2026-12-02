@@ -52,8 +52,8 @@ public enum DomainContract {
     public static let codingAgentValues: [String] = ["claude", "codex"]
     public static let codingModelValues: [String] = ["fable", "opus", "sonnet", "haiku"]
     public static let codingEffortValues: [String] = ["low", "medium", "high", "xhigh", "max"]
-    public static let codexModelValues: [String] = ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]
-    public static let codexEffortValues: [String] = ["minimal", "low", "medium", "high", "xhigh"]
+    public static let codexModelValues: [String] = ["gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna"]
+    public static let codexEffortValues: [String] = ["low", "medium", "high", "xhigh", "max"]
     public static let mcpTransportValues: [String] = ["http", "stdio"]
     public static let mcpAuthValues: [String] = ["none", "oauth", "secret"]
     public static let agentTriggerKindValues: [String] = ["schedule", "event", "record", "webhook"]
@@ -127,7 +127,7 @@ public enum DomainContract {
     public static let sessionsSendTreeMaxDepth: Int = 3
     public static let sessionsSendTreeMaxSessions: Int = 10
     public static let deviceAgentDefaultsModel: String = "opus"
-    public static let deviceAgentDefaultsCodexModel: String = "gpt-5.6-sol"
+    public static let deviceAgentDefaultsCodexModel: String = "gpt-6-luna"
     public static let deviceComputerUseDefaultsModel: String = "haiku"
     public static let startPromptMaxLength: Int = 16384
     public static let startPromptMaxImages: Int = 4

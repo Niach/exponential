@@ -699,7 +699,7 @@ internal fun agentIconTint(value: String, fallback: Color = LocalContentColor.cu
 
 internal fun modelLabel(value: String): String = when (value) {
     CLI_DEFAULT_MODEL -> "CLI default"
-    "gpt-5.6-sol" -> "GPT-5.6 Sol"
+    "gpt-6-luna" -> "GPT-6 Luna"
     "gpt-5.6-terra" -> "GPT-5.6 Terra"
     "gpt-5.6-luna" -> "GPT-5.6 Luna"
     "grok-4.5" -> "Grok 4.5"

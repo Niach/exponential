@@ -993,6 +993,11 @@ async fn seed_config(shared: &Arc<Shared>, thread: &Value) {
             _ => break,
         }
     }
+    // #EXP-2312: the launch's picks (the row's model and effort) win over the
+    // thread's defaults (CODEX_HOME's config.toml), the way Claude's launch
+    // argv carries them; blank = codex's own. `turn/start` then sends them.
+    let options = &shared.spec.options;
+    let (model, effort) = resolve_pick(&models, &options.model, &options.effort, model, effort);
     if let Ok(mut config) = shared.config.lock() {
         config.models = models;
         config.model = model;
@@ -1001,6 +1006,41 @@ async fn seed_config(shared: &Arc<Shared>, thread: &Value) {
         // EXP-1280: Exponential's plan flag, launched as the row picked.
         config.plan_mode = shared.spec.options.plan_mode;
     }
+}
+
+/// #EXP-2312: a model / effort pick (the launch's, or a live switch) checked
+/// against what THIS codex and THIS account offer (`model/list`). A blank or
+/// unknown model keeps `current` (a model the account cannot run fails every
+/// turn: "not supported when using Codex with a ChatGPT account"); an effort
+/// the model does not support falls back to the model's default. An empty list
+/// (a codex that cannot list models) trusts the pick.
+fn resolve_pick(
+    models: &[ModelInfo],
+    model: &str,
+    effort: &str,
+    current_model: String,
+    current_effort: Option<String>,
+) -> (String, Option<String>) {
+    let model = model.trim();
+    let effort = effort.trim();
+    let offered = |id: &str| models.iter().find(|entry| entry.id == id || entry.model == id);
+    let picked = !model.is_empty() && (models.is_empty() || offered(model).is_some());
+    let (model, mut effort_pick) = if picked {
+        (model.to_string(), (!effort.is_empty()).then(|| effort.to_string()).or(current_effort))
+    } else {
+        if !model.is_empty() {
+            log::info!("engine: codex does not offer model {model} here; keeping {current_model}");
+        }
+        (current_model, (!effort.is_empty()).then(|| effort.to_string()).or(current_effort))
+    };
+    if let Some(entry) = offered(&model) {
+        if !entry.efforts.is_empty() {
+            effort_pick = effort_pick
+                .filter(|effort| entry.efforts.contains(effort))
+                .or_else(|| entry.default_effort.clone());
+        }
+    }
+    (model, effort_pick)
 }
 
 fn model_info(entry: &Value) -> ModelInfo {
@@ -1104,23 +1144,18 @@ async fn apply_config_option(shared: &Arc<Shared>, request: &SetSessionConfigOpt
     match (id.as_str(), value) {
         ("model", ConfigPick::Id(model)) => {
             if let Ok(mut config) = shared.config.lock() {
-                let effort = config
-                    .models
-                    .iter()
-                    .find(|entry| entry.id == model || entry.model == model)
-                    .and_then(|entry| {
-                        let current = config.effort.clone();
-                        current
-                            .filter(|effort| entry.efforts.contains(effort))
-                            .or_else(|| entry.default_effort.clone())
-                    });
+                let current = (config.model.clone(), config.effort.clone());
+                let (model, effort) = resolve_pick(&config.models, &model, "", current.0, current.1);
                 config.model = model;
                 config.effort = effort;
             }
         }
         ("reasoning_effort", ConfigPick::Id(effort)) => {
             if let Ok(mut config) = shared.config.lock() {
-                config.effort = Some(effort);
+                let current = (config.model.clone(), config.effort.clone());
+                let model = current.0.clone();
+                let (_, effort) = resolve_pick(&config.models, &model, &effort, current.0, current.1);
+                config.effort = effort;
             }
         }
         ("fast-mode", ConfigPick::Bool(on)) => {

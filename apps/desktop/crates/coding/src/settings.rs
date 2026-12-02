@@ -619,7 +619,7 @@ mod tests {
         let settings = Settings::default();
         assert_eq!(settings.computer_use_model, "haiku");
         assert_eq!(settings.claude_model, "opus");
-        assert_eq!(settings.codex_model, "gpt-5.6-sol");
+        assert_eq!(settings.codex_model, "gpt-6-luna");
     }
 
     /// No blank "CLI default" model survives a load: blank, unknown or
@@ -635,7 +635,7 @@ mod tests {
         .unwrap();
         let settings = Settings::load(&path);
         assert_eq!(settings.claude_model, "opus");
-        assert_eq!(settings.codex_model, "gpt-5.6-sol");
+        assert_eq!(settings.codex_model, "gpt-6-luna");
         assert_eq!(settings.computer_use_model, "haiku");
         // #EXP-1734: a file from before still carries the retired subagent
         // and thread models; it loads (the keys are ignored) and the next
@@ -647,7 +647,7 @@ mod tests {
         .unwrap();
         let settings = Settings::load(&path);
         assert_eq!(settings.claude_model, "sonnet");
-        assert_eq!(settings.codex_model, "gpt-5.6-sol");
+        assert_eq!(settings.codex_model, "gpt-6-luna");
         settings.save(&path).unwrap();
         let root: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -709,7 +709,7 @@ mod tests {
         assert_eq!(settings.claude_model, "opus");
         assert_eq!(settings.claude_effort, "");
         // Codex: the contract model, the CLI's own effort (blank = omit).
-        assert_eq!(settings.codex_model, "gpt-5.6-sol");
+        assert_eq!(settings.codex_model, "gpt-6-luna");
         assert_eq!(settings.codex_effort, "");
         // S-3: no plan-mode default. EXP-690: skip-permissions is no longer
         // a setting — every run bypasses.
@@ -780,7 +780,7 @@ mod tests {
         )
         .unwrap();
         let settings = Settings::load(&path);
-        assert_eq!(settings.codex_model, "gpt-5.6-sol");
+        assert_eq!(settings.codex_model, "gpt-6-luna");
         assert_eq!(settings.codex_effort, "", "codex has no max — degrade to blank");
     }
 

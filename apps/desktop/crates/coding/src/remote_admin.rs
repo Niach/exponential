@@ -402,7 +402,7 @@ mod tests {
         assert!(apply_defaults_patch(&mut settings, &patch));
         assert_eq!(settings.default_agent, CodingAgent::Codex);
         assert_eq!(settings.claude_model, "opus");
-        assert_eq!(settings.codex_model, "gpt-5.6-sol", "invalid model left untouched");
+        assert_eq!(settings.codex_model, "gpt-6-luna", "invalid model left untouched");
         // #EXP-2306: an old copy's `ultracode` (and S-3's `planMode`) still
         // deserializes and lands nowhere.
         let mut fresh = Settings::default();
