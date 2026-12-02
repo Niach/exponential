@@ -71,6 +71,7 @@ pub(crate) fn picker(id: impl Into<SharedString>, board_id: &str, trigger: impl 
         flash: 0,
         host: None,
         multi_pick: None,
+        device: None,
         on_pick: Rc::new(move |board_id, window, cx| {
             if board_id != current {
                 on_pick(board_id, window, cx);

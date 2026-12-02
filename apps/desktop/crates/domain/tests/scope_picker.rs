@@ -139,6 +139,42 @@ fn multi_names_cases() {
     }
 }
 
+fn device_ids(input: &Value) -> Vec<String> {
+    serde_json::from_value(input["teamIds"].clone()).unwrap()
+}
+
+/// #EXP-2305 `devicePick`: toggle, shortcuts, label.
+#[test]
+fn device_toggle_cases() {
+    let f = fixture();
+    let teams = world_teams(&f);
+    for case in cases(&f["devicePick"], "toggleCases") {
+        let input = &case["input"];
+        let got = scope_device_toggle(&teams, &device_ids(input), input["toggle"].as_str().unwrap());
+        assert_eq!(json!(got), case["expected"], "{}", case["name"]);
+    }
+}
+
+#[test]
+fn device_shortcut_cases() {
+    let f = fixture();
+    let teams = world_teams(&f);
+    for case in cases(&f["devicePick"], "shortcutCases") {
+        let got = scope_device_shortcuts(&teams, &device_ids(&case["input"]));
+        assert_eq!(json!(got), case["expected"], "{}", case["name"]);
+    }
+}
+
+#[test]
+fn device_label_cases() {
+    let f = fixture();
+    let teams = world_teams(&f);
+    for case in cases(&f["devicePick"], "labelCases") {
+        let got = scope_device_label(&teams, &device_ids(&case["input"]));
+        assert_eq!(json!(got), case["expected"], "{}", case["name"]);
+    }
+}
+
 #[test]
 fn constants() {
     let f = fixture();
@@ -151,5 +187,8 @@ fn constants() {
     assert_eq!(SCOPE_PICKER.multi_pick.copy.done, f["multiPick"]["copy"]["done"].as_str().unwrap());
     assert_eq!(SCOPE_PICKER.multi_pick.test_ids.all, f["multiPick"]["testIds"]["all"].as_str().unwrap());
     assert_eq!(SCOPE_PICKER.multi_pick.test_ids.only, f["multiPick"]["testIds"]["only"].as_str().unwrap());
+    assert_eq!(SCOPE_PICKER.device_pick.copy.empty, f["devicePick"]["copy"]["empty"].as_str().unwrap());
+    assert_eq!(SCOPE_PICKER.device_pick.copy.none, f["devicePick"]["copy"]["none"].as_str().unwrap());
+    assert_eq!(SCOPE_PICKER.device_pick.test_ids.none, f["devicePick"]["testIds"]["none"].as_str().unwrap());
     assert_eq!(SCOPE_PICKER.reason_hints["cue:repo"].as_deref(), f["reasonHints"]["cue:repo"].as_str());
 }

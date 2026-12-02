@@ -5,17 +5,29 @@
 //!
 //! Also the shared `--device <label|id>` resolver behind `code`, `run` and
 //! `sessions`.
+//!
+//! #EXP-2305 (device-sharing.json): `devices share|unshare <device> <team>
+//! [--ci]` move one team in or out of one of YOUR devices' Sessions set
+//! (`devices.setShared`) or, with `--ci`, its CI set (`ci.setRunnerTeams`,
+//! the whole set); the listing shows both sets.
 
 use std::collections::HashMap;
 use std::process::ExitCode;
 
 use anyhow::{bail, Context as _};
-use api::mcp_tools::{self, RemoteDevice, RemoteSession, SessionsQuery};
+use api::mcp_tools::{self, RemoteDevice, RemoteSession, RemoteTeam, SessionsQuery};
 
-use super::{reject_unknown_flags, take_value, CommandResult};
+use super::{reject_unknown_flags, take_flag, take_value, CommandResult};
 use crate::context::{self, Ctx};
 
+const SHARE_USAGE: &str = "usage: exponential devices share|unshare <device> <team> [--ci]";
+
 pub fn run(args: &[String]) -> CommandResult {
+    match args.first().map(String::as_str) {
+        Some("share") => return share(&args[1..], true),
+        Some("unshare") => return share(&args[1..], false),
+        _ => {}
+    }
     let mut args = args.to_vec();
     let team = take_value(&mut args, "--team").filter(|team| !team.is_empty());
     reject_unknown_flags(&args)?;
@@ -31,10 +43,12 @@ pub fn run(args: &[String]) -> CommandResult {
     let running = running_sessions(&ctx)
         .map(|rows| running_counts(&rows))
         .unwrap_or_default();
+    // The Sessions / CI columns name teams; a failed read falls back to ids.
+    let teams = mcp_tools::teams_list(&ctx.trpc).unwrap_or_default();
     if devices.is_empty() {
         println!("No devices registered yet.");
     } else {
-        print!("{}", render_devices(&devices, &running, &ctx.device_id()));
+        print!("{}", render_devices(&devices, &running, &ctx.device_id(), &teams));
     }
     if !devices
         .iter()
@@ -44,6 +58,142 @@ pub fn run(args: &[String]) -> CommandResult {
         println!("{}", super::account::NOT_REGISTERED_HINT);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Which of a device's team sets a share/unshare moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareRole {
+    /// `shared_team_ids`: teammates' sessions (sandboxed).
+    Sessions,
+    /// `runner_team_ids`: the team's CI and hosted repository jobs.
+    Ci,
+}
+
+/// The parsed `devices share|unshare` arguments.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ShareArgs {
+    pub device: String,
+    pub team: String,
+    pub role: ShareRole,
+}
+
+pub fn parse_share_args(args: &[String]) -> anyhow::Result<ShareArgs> {
+    let mut args = args.to_vec();
+    let role = if take_flag(&mut args, "--ci") { ShareRole::Ci } else { ShareRole::Sessions };
+    reject_unknown_flags(&args)?;
+    match args.as_slice() {
+        [device, team] if !device.trim().is_empty() && !team.trim().is_empty() => {
+            Ok(ShareArgs { device: device.clone(), team: team.clone(), role })
+        }
+        _ => bail!("{SHARE_USAGE}"),
+    }
+}
+
+/// `devices share|unshare <device> <team> [--ci]`: one of YOUR devices only.
+fn share(args: &[String], on: bool) -> CommandResult {
+    let args = parse_share_args(args)?;
+    let ctx = context::load()?;
+    let devices = mcp_tools::devices_list(&ctx.trpc, None).map_err(tool_error).context("list devices")?;
+    let own: Vec<RemoteDevice> = devices.into_iter().filter(|device| device.owner.is_none()).collect();
+    let device = resolve_device(&own, &args.device)?;
+    let teams = mcp_tools::teams_list(&ctx.trpc).map_err(tool_error).context("list your teams")?;
+    let team = resolve_team(&teams, &args.team)?;
+    let name = display_label(device);
+    let current = match args.role {
+        ShareRole::Sessions => &device.shared_team_ids,
+        ShareRole::Ci => &device.runner_team_ids,
+    };
+    let what = match args.role {
+        ShareRole::Sessions => "sessions",
+        ShareRole::Ci => "CI",
+    };
+    let Some(next) = share_next(current, &team.id, on) else {
+        let state = if on { "already" } else { "not" };
+        println!("{name} {state} runs {}'s {what}.", team.name);
+        return Ok(ExitCode::SUCCESS);
+    };
+    match args.role {
+        ShareRole::Sessions => api::devices::set_shared(&ctx.trpc, &device.device_id, &team.id, on)
+            .map_err(tool_error)
+            .with_context(|| format!("update {name}'s session teams"))?,
+        ShareRole::Ci => {
+            api::ci::set_runner_teams(&ctx.trpc, &device.device_id, &next)
+                .map_err(tool_error)
+                .with_context(|| format!("update {name}'s CI teams"))?;
+        }
+    }
+    println!("{}", share_done(&name, &team.name, args.role, on));
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The set after one team moves in (`on`) or out; `None` = no change.
+pub fn share_next(current: &[String], team_id: &str, on: bool) -> Option<Vec<String>> {
+    let has = current.iter().any(|id| id == team_id);
+    if has == on {
+        return None;
+    }
+    let mut next: Vec<String> = current.iter().filter(|id| *id != team_id).cloned().collect();
+    if on {
+        next.push(team_id.to_string());
+    }
+    next.sort();
+    Some(next)
+}
+
+/// The confirmation line of a share/unshare.
+pub fn share_done(device: &str, team: &str, role: ShareRole, on: bool) -> String {
+    match (role, on) {
+        (ShareRole::Sessions, true) => format!("{team}'s members can now start sessions on {device}, in the sandbox."),
+        (ShareRole::Sessions, false) => format!(
+            "{device} is no longer shared with {team}. {}",
+            domain::prompts::unshare_device(team).body.unwrap_or_default()
+        ),
+        (ShareRole::Ci, true) => format!("{device} now runs {team}'s CI and hosted repository jobs, in the sandbox."),
+        (ShareRole::Ci, false) => format!("{device} no longer runs {team}'s CI."),
+    }
+}
+
+/// A team by id, slug or name (case-insensitive) among the caller's teams.
+pub fn resolve_team<'a>(teams: &'a [RemoteTeam], selector: &str) -> anyhow::Result<&'a RemoteTeam> {
+    let selector = selector.trim();
+    if let Some(team) = teams.iter().find(|team| team.id == selector) {
+        return Ok(team);
+    }
+    let matches: Vec<&RemoteTeam> = teams
+        .iter()
+        .filter(|team| team.slug.eq_ignore_ascii_case(selector) || team.name.trim().eq_ignore_ascii_case(selector))
+        .collect();
+    match matches.as_slice() {
+        [one] => Ok(one),
+        [] => {
+            let known = teams.iter().map(|team| team.name.as_str()).collect::<Vec<_>>().join(", ");
+            bail!("You are not a member of a team `{selector}` (your teams: {known}).")
+        }
+        many => {
+            let ids = many.iter().map(|team| format!("  {} ({})", team.id, team.name)).collect::<Vec<_>>().join("\n");
+            bail!("several of your teams match `{selector}`; pass the id instead:\n{ids}")
+        }
+    }
+}
+
+/// A team set's cell: names in the picker order (device-sharing.json
+/// `deviceTeamOrder`), an id for a team the caller is not in, `-` = none.
+fn teams_cell(ids: &[String], teams: &[RemoteTeam]) -> String {
+    if ids.is_empty() {
+        return "-".to_string();
+    }
+    let named: Vec<(String, String)> = ids
+        .iter()
+        .map(|id| {
+            let name = teams.iter().find(|team| &team.id == id).map_or_else(|| id.clone(), |team| team.name.clone());
+            (id.clone(), name)
+        })
+        .collect();
+    domain::device_sharing::device_team_order(&named, |(id, name)| (id.as_str(), name.as_str()))
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// An MCP tool's refusal reads as its own sentence ("Session is not live"),
@@ -90,6 +240,7 @@ pub fn render_devices(
     devices: &[RemoteDevice],
     running: &HashMap<String, usize>,
     this_device_id: &str,
+    teams: &[RemoteTeam],
 ) -> String {
     let rows: Vec<Vec<String>> = devices
         .iter()
@@ -118,12 +269,15 @@ pub fn render_devices(
                     .copied()
                     .unwrap_or(0)
                     .to_string(),
+                // #EXP-2305: a teammate's device shows only the shared team.
+                teams_cell(&device.shared_team_ids, teams),
+                if device.owner.is_some() { "-".to_string() } else { teams_cell(&device.runner_team_ids, teams) },
                 device.device_id.clone(),
             ]
         })
         .collect();
     render_table(
-        &["DEVICE", "KIND", "STATUS", "AGENTS", "RUNNING", "ID"],
+        &["DEVICE", "KIND", "STATUS", "AGENTS", "RUNNING", "SESSIONS", "CI", "ID"],
         &rows,
     )
 }
@@ -351,13 +505,79 @@ mod tests {
         laptop.kind = "desktop".to_string();
         laptop.agents.clear();
         let running = HashMap::from([("cli-1".to_string(), 2)]);
-        let table = render_devices(&[main, laptop], &running, "cli-1");
+        let table = render_devices(&[main, laptop], &running, "cli-1", &[]);
         let expected = [
-            "DEVICE                      KIND     STATUS   AGENTS                      RUNNING  ID",
-            "build box * (this machine)  cli      online   claude, codex (signed out)  2        cli-1",
-            "desk-2                      desktop  offline  none                        0        desk-2",
+            "DEVICE                      KIND     STATUS   AGENTS                      RUNNING  SESSIONS  CI  ID",
+            "build box * (this machine)  cli      online   claude, codex (signed out)  2        -         -   cli-1",
+            "desk-2                      desktop  offline  none                        0        -         -   desk-2",
         ];
         assert_eq!(table, format!("{}\n", expected.join("\n")));
+    }
+
+    fn team(id: &str, name: &str, slug: &str) -> RemoteTeam {
+        RemoteTeam { id: id.into(), name: name.into(), slug: slug.into(), role: "owner".into() }
+    }
+
+    /// #EXP-2305: the listing names both sets (picker order); a teammate's
+    /// device shows no CI set.
+    #[test]
+    fn the_device_table_lists_session_and_ci_teams() {
+        let teams = [team("t1", "Exponential", "exp"), team("t2", "Feedback", "feed"), team("t3", "Ops", "ops")];
+        let mut mine = device("cli-1", "box", true);
+        mine.shared_team_ids = vec!["t3".into(), "t1".into()];
+        mine.runner_team_ids = vec!["t2".into(), "gone".into()];
+        let mut mate = device("cli-2", "nas", true);
+        mate.shared_team_ids = vec!["t1".into()];
+        mate.owner = Some(Default::default());
+        let table = render_devices(&[mine, mate], &HashMap::new(), "x", &teams);
+        let lines: Vec<&str> = table.lines().collect();
+        assert!(lines[0].contains("SESSIONS") && lines[0].contains("CI"), "{table}");
+        assert!(lines[1].contains("Exponential, Ops") && lines[1].contains("Feedback, gone"), "{table}");
+        assert!(lines[2].contains("Exponential") && !lines[2].contains("Feedback"), "{table}");
+    }
+
+    #[test]
+    fn share_args_parse_the_role() {
+        let args = |list: &[&str]| list.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            parse_share_args(&args(&["box", "ops"])).unwrap(),
+            ShareArgs { device: "box".into(), team: "ops".into(), role: ShareRole::Sessions }
+        );
+        assert_eq!(parse_share_args(&args(&["--ci", "box", "ops"])).unwrap().role, ShareRole::Ci);
+        assert_eq!(parse_share_args(&args(&["box", "ops", "--ci"])).unwrap().role, ShareRole::Ci);
+        assert!(parse_share_args(&args(&["box"])).unwrap_err().to_string().contains("devices share|unshare"));
+        assert!(parse_share_args(&args(&["box", "ops", "--force"])).is_err());
+    }
+
+    #[test]
+    fn a_team_resolves_by_id_slug_or_name() {
+        let teams = [team("t1", "Exponential", "exp"), team("t2", "Feedback", "feed"), team("t3", "feed", "ops")];
+        assert_eq!(resolve_team(&teams, "t2").unwrap().id, "t2");
+        assert_eq!(resolve_team(&teams, "EXP").unwrap().id, "t1");
+        assert_eq!(resolve_team(&teams, " exponential ").unwrap().id, "t1");
+        let ambiguous = resolve_team(&teams, "feed").unwrap_err().to_string();
+        assert!(ambiguous.contains("several of your teams") && ambiguous.contains("t2") && ambiguous.contains("t3"), "{ambiguous}");
+        let miss = resolve_team(&teams, "nope").unwrap_err().to_string();
+        assert!(miss.contains("not a member of a team `nope`"), "{miss}");
+    }
+
+    #[test]
+    fn share_next_adds_or_removes_one_team() {
+        let current = vec!["t1".to_string(), "t3".to_string()];
+        assert_eq!(share_next(&current, "t2", true), Some(vec!["t1".into(), "t2".into(), "t3".into()]));
+        assert_eq!(share_next(&current, "t1", false), Some(vec!["t3".into()]));
+        assert_eq!(share_next(&current, "t1", true), None);
+        assert_eq!(share_next(&current, "t2", false), None);
+        assert_eq!(share_next(&[], "t1", true), Some(vec!["t1".into()]));
+    }
+
+    #[test]
+    fn share_lines_name_the_device_and_team() {
+        assert_eq!(
+            share_done("box", "Ops", ShareRole::Sessions, false),
+            "box is no longer shared with Ops. Sessions their members started on this device end."
+        );
+        assert!(share_done("box", "Ops", ShareRole::Ci, true).starts_with("box now runs Ops's CI"));
     }
 
     #[test]

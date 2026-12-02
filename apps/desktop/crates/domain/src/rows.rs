@@ -2035,6 +2035,11 @@ pub struct DeviceRow {
     /// fills `runner-settings.json` `defaults`). Parsed by `domain::ci_run`.
     #[serde(default, deserialize_with = "tolerant_opt_json")]
     pub runner: Option<serde_json::Value>,
+    /// #EXP-2305 (device-sharing.json) `uuid[]`: the teams whose CI and
+    /// hosted repository jobs run here (empty = none; `runner.enabled` is
+    /// derived from it server-side).
+    #[serde(default, deserialize_with = "tolerant_id_list")]
+    pub runner_team_ids: Vec<String>,
     /// #EXP-2231 (device-sandbox.json): teammates' sessions here run in the
     /// sandbox (absent = off). Read through [`crate::device_sandbox`].
     #[serde(default, deserialize_with = "tolerant_bool_or_false")]
@@ -2127,12 +2132,10 @@ impl DeviceRow {
         !crate::member_space::is_listed(self)
     }
 
-    /// #EXP-1440: one of the caller's OWN machines may run a team's sessions
-    /// when it is personal (shared with no team) or shared with that team; a
-    /// machine shared only with other teams is theirs (web
-    /// `session-device-move.ts` `deviceUsableInTeam`).
-    pub fn is_usable_in_team(&self, team_id: &str) -> bool {
-        !self.is_shared() || self.is_shared_with(team_id)
+    /// #EXP-2305: the device runs team `team_id`'s CI (device-sharing.json
+    /// `runnerServes`).
+    pub fn is_runner_team(&self, team_id: &str) -> bool {
+        crate::device_sharing::runner_serves(&self.runner_team_ids, team_id)
     }
 
     /// EXP-484: this machine's account row for `agent` (`claude`/`codex`/
@@ -2261,18 +2264,15 @@ mod tests {
         assert!(!narrow.is_shared());
     }
 
-    /// #EXP-1440: personal -> usable, shared with the team -> usable, shared
-    /// only with another team -> not usable.
+    /// #EXP-2305: `runner_team_ids` hydrates from the `uuid[]` literal.
     #[test]
-    fn device_row_is_usable_in_team_unless_another_team_owns_it() {
-        let row = |shares: &[&str]| DeviceRow {
-            shared_team_ids: shares.iter().map(|id| id.to_string()).collect(),
-            ..serde_json::from_value(json!({ "id": "d-1" })).unwrap()
-        };
-        assert!(row(&[]).is_usable_in_team("team-1"));
-        assert!(row(&["team-1"]).is_usable_in_team("team-1"));
-        assert!(row(&["team-2", "team-1"]).is_usable_in_team("team-1"));
-        assert!(!row(&["team-2"]).is_usable_in_team("team-1"));
+    fn device_row_hydrates_runner_team_ids() {
+        let row: DeviceRow = serde_json::from_value(json!({ "id": "d-1", "runner_team_ids": "{t1,t2}" })).unwrap();
+        assert_eq!(row.runner_team_ids, vec!["t1", "t2"]);
+        assert!(row.is_runner_team("t2"));
+        assert!(!row.is_runner_team("t3"));
+        let bare: DeviceRow = serde_json::from_value(json!({ "id": "d-2" })).unwrap();
+        assert!(bare.runner_team_ids.is_empty());
     }
 
     /// EXP-878: a draft row hydrates from the wire with every optional

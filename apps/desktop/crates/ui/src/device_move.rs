@@ -59,11 +59,6 @@ pub(crate) const REASON_OFFLINE: &str = "This device is offline.";
 pub(crate) const REASON_VISIBILITY: &str =
     "This device is shared differently, so the session can't move here.";
 pub(crate) const REASON_NO_LOGIN: &str = "This device has no signed-in login for this agent.";
-/// #EXP-1440: the server's refusal for one of the caller's own machines
-/// shared only with OTHER teams (the pickers hide its row:
-/// [`domain::rows::DeviceRow::is_usable_in_team`]).
-#[allow(dead_code)]
-pub(crate) const DEVICE_OTHER_TEAM_MESSAGE: &str = "This device belongs to another team";
 
 /// The failure toast's verb + object: `Couldn't move the session`.
 pub(crate) const FAILURE_VERB: &str = "move";

@@ -594,7 +594,7 @@ impl RunnerSwitches {
         let Some(trpc) = queries::trpc_client(cx) else { return };
         self.pending.insert(row_id.clone(), next.enabled);
         cx.notify();
-        let write = crate::ci_run::runner_write(&device, &next);
+        let write = crate::ci_run::runner_write(&device, &next, Some(next.enabled));
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move { api::ci::set_runner(&trpc, &write) }).await;
             if let Err(err) = result {

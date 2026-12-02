@@ -58,6 +58,7 @@ pub(crate) fn multi_pill(
         flash: 0,
         host: None,
         multi_pick: Some(crate::scope_pill::MultiPick { current, locked, on_set: Rc::new(move |next, window, cx| on_set(next, window, cx)) }),
+        device: None,
         on_pick: Rc::new(move |team, window, cx| {
             let next = domain::scope_picker::scope_multi_toggle(&teams, picked.as_deref(), &team, lock.as_deref());
             if next != picked {

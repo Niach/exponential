@@ -88,18 +88,23 @@ impl Runner {
     /// sockets) or the X authority. Linux only; required, never best-effort.
     pub fn desktop(helper: PathBuf) -> Self {
         let home = dirs::home_dir().unwrap_or_default();
-        let mut hide_dirs: Vec<PathBuf> = vec![api::default_data_dir()];
-        for base in [dirs::data_dir(), dirs::config_dir(), dirs::state_dir()].into_iter().flatten() {
-            hide_dirs.extend(exponential_dirs(&base));
-        }
-        hide_dirs.extend([".claude", ".codex", ".ssh", ".gnupg"].map(|name| home.join(name)));
-        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) {
-            hide_dirs.push(PathBuf::from(runtime));
-        }
-        hide_dirs.sort();
-        hide_dirs.dedup();
-        let hide_files = [".claude.json", ".Xauthority", ".git-credentials"].map(|name| home.join(name)).to_vec();
+        let (hide_dirs, hide_files) = hidden_paths(&[]);
         let work_root = dirs::cache_dir().unwrap_or_else(|| home.join(".cache")).join("exponential-ci");
+        let containment = Containment { hide_dirs, hide_files, helper: Some(helper), memory_max_mb: None };
+        Self::new(work_root, containment, true)
+    }
+
+    /// #EXP-2305 (device-sharing.json: CI always runs in the runner's
+    /// sandbox): the CLI daemon's runner, the desktop's rules plus the
+    /// daemon's own data directory (`data_dir`, wherever `--data-dir` put
+    /// it) hidden. Jobs and the eCode caches live under the user's cache
+    /// directory (`exponential-ci-daemon`, outside everything hidden), the
+    /// sandbox helper is the daemon's own executable re-entered with
+    /// [`SANDBOX_ARG`], and a job never runs unhidden.
+    pub fn daemon(data_dir: &std::path::Path, helper: PathBuf) -> Self {
+        let home = dirs::home_dir().unwrap_or_default();
+        let (hide_dirs, hide_files) = hidden_paths(&[data_dir.to_path_buf()]);
+        let work_root = dirs::cache_dir().unwrap_or_else(|| home.join(".cache")).join("exponential-ci-daemon");
         let containment = Containment { hide_dirs, hide_files, helper: Some(helper), memory_max_mb: None };
         Self::new(work_root, containment, true)
     }
@@ -124,6 +129,28 @@ impl Runner {
             })
             .clone()
     }
+}
+
+/// What a sandboxed job never sees (#EXP-2181): every Exponential data or
+/// config directory (this build's, a daemon's, a staging build's, `extra`),
+/// the agents' sign-ins, ~/.ssh, ~/.gnupg, the user's runtime directory
+/// (D-Bus, the systemd manager, the display sockets), the X authority and
+/// git's stored credentials.
+fn hidden_paths(extra: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let home = dirs::home_dir().unwrap_or_default();
+    let mut hide_dirs: Vec<PathBuf> = vec![api::default_data_dir()];
+    hide_dirs.extend(extra.iter().cloned());
+    for base in [dirs::data_dir(), dirs::config_dir(), dirs::state_dir()].into_iter().flatten() {
+        hide_dirs.extend(exponential_dirs(&base));
+    }
+    hide_dirs.extend([".claude", ".codex", ".ssh", ".gnupg"].map(|name| home.join(name)));
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) {
+        hide_dirs.push(PathBuf::from(runtime));
+    }
+    hide_dirs.sort();
+    hide_dirs.dedup();
+    let hide_files = [".claude.json", ".Xauthority", ".git-credentials"].map(|name| home.join(name)).to_vec();
+    (hide_dirs, hide_files)
 }
 
 /// Every `exponential*` / `at.exponential*` directory right under `base`.
@@ -546,6 +573,31 @@ pub(crate) mod tests {
         assert!(runner.require_hidden);
         assert!(runner.containment.hide_dirs.contains(&api::default_data_dir()));
         assert!(runner.containment.check_work_root(&runner.work_root).is_ok(), "{:?}", runner.work_root);
+    }
+
+    /// #EXP-2305: the daemon's runner hides its own data dir (wherever it
+    /// is), the agents' sign-ins and ~/.ssh, re-enters the given helper,
+    /// requires the sandbox and works outside everything hidden.
+    #[test]
+    fn the_daemon_runner_hides_its_data_dir_and_requires_the_sandbox() {
+        let data_dir = std::env::temp_dir().join(format!("exp-ci-daemon-data-{}", std::process::id()));
+        let runner = Runner::daemon(&data_dir, PathBuf::from("/usr/bin/exponential"));
+        assert!(runner.require_hidden);
+        assert_eq!(runner.containment.helper.as_deref(), Some(std::path::Path::new("/usr/bin/exponential")));
+        let hidden = &runner.containment.hide_dirs;
+        assert!(hidden.contains(&data_dir));
+        assert!(hidden.contains(&api::default_data_dir()));
+        let home = dirs::home_dir().unwrap_or_default();
+        for name in [".claude", ".codex", ".ssh"] {
+            assert!(hidden.contains(&home.join(name)), "{name}");
+        }
+        assert!(runner.containment.hide_files.contains(&home.join(".claude.json")));
+        assert!(runner.work_root.ends_with("exponential-ci-daemon"));
+        assert!(runner.ecode_cache.starts_with(&runner.work_root));
+        assert!(runner.containment.check_work_root(&runner.work_root).is_ok(), "{:?}", runner.work_root);
+        // The eCode job's child goes through the same sandbox helper.
+        let argv = ecode_jobs::child_argv(&runner, None);
+        assert!(argv.iter().any(|arg| arg == SANDBOX_ARG));
     }
 
     #[test]

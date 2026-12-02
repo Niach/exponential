@@ -40,6 +40,26 @@ pub struct ScopePickerSpec {
     pub shortcut: ScopeShortcut,
     pub flash: ScopeFlash,
     pub multi_pick: ScopeMultiPick,
+    pub device_pick: ScopeDevicePick,
+}
+
+/// #EXP-2305 `devicePick`: the device settings' multi arm's copy + test ids.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ScopeDevicePick {
+    pub copy: ScopeDeviceCopy,
+    #[serde(rename = "testIds")]
+    pub test_ids: ScopeDeviceTestIds,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ScopeDeviceCopy {
+    pub empty: String,
+    pub none: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ScopeDeviceTestIds {
+    pub none: String,
 }
 
 /// #EXP-2321 `multiPick`: the multi arm's copy + test ids.
@@ -747,4 +767,70 @@ pub fn scope_multi_key(key: &str, query: &str) -> Option<ScopeMultiKeyAction> {
 /// The checked teams' names, sidebar order (the pill's tooltip).
 pub fn scope_multi_names(teams: &[ScopeTeam], team_ids: Option<&[String]>) -> Vec<String> {
     checked_teams(teams, team_ids).iter().map(|t| t.name.clone()).collect()
+}
+
+// ── The device arm (#EXP-2305, `devicePick`) ────────────────────────────────
+// An EXPLICIT set over `teams` (their order), possibly empty: never None,
+// no locked team; shortcuts All teams + None.
+
+fn device_checked<'a>(teams: &'a [ScopeTeam], team_ids: &[String]) -> Vec<&'a ScopeTeam> {
+    teams.iter().filter(|t| team_ids.contains(&t.id)).collect()
+}
+
+/// A row press: the new checked set (explicit, may be empty).
+pub fn scope_device_toggle(teams: &[ScopeTeam], team_ids: &[String], toggle: &str) -> Vec<String> {
+    let mut checked: HashSet<&str> = device_checked(teams, team_ids).iter().map(|t| t.id.as_str()).collect();
+    if !checked.remove(toggle) {
+        if let Some(team) = teams.iter().find(|t| t.id == toggle) {
+            checked.insert(team.id.as_str());
+        }
+    }
+    teams.iter().filter(|t| checked.contains(t.id.as_str())).map(|t| t.id.clone()).collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScopeDeviceShortcutId {
+    All,
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScopeDeviceShortcut {
+    pub id: ScopeDeviceShortcutId,
+    pub label: String,
+    pub active: bool,
+    pub team_ids: Vec<String>,
+}
+
+/// The two chips over the rows: All teams, None.
+pub fn scope_device_shortcuts(teams: &[ScopeTeam], team_ids: &[String]) -> Vec<ScopeDeviceShortcut> {
+    let checked = device_checked(teams, team_ids);
+    vec![
+        ScopeDeviceShortcut {
+            id: ScopeDeviceShortcutId::All,
+            label: SCOPE_PICKER.multi_pick.copy.all.clone(),
+            active: !teams.is_empty() && checked.len() == teams.len(),
+            team_ids: teams.iter().map(|t| t.id.clone()).collect(),
+        },
+        ScopeDeviceShortcut {
+            id: ScopeDeviceShortcutId::None,
+            label: SCOPE_PICKER.device_pick.copy.none.clone(),
+            active: checked.is_empty(),
+            team_ids: Vec::new(),
+        },
+    ]
+}
+
+/// The pill: No teams, a name, `{name} +{n}`, All teams.
+pub fn scope_device_label(teams: &[ScopeTeam], team_ids: &[String]) -> String {
+    let copy = &SCOPE_PICKER.copy;
+    let checked = device_checked(teams, team_ids);
+    match checked.len() {
+        0 => SCOPE_PICKER.device_pick.copy.empty.clone(),
+        n if n == teams.len() && n > 1 => copy.all.clone(),
+        1 => checked[0].name.clone(),
+        n => copy.more.replace("{name}", &checked[0].name).replace("{n}", &(n - 1).to_string()),
+    }
 }

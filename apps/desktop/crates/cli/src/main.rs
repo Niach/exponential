@@ -112,7 +112,9 @@ Commands:
   doctor                                  Check git and the agent CLIs
   code <ISSUE> [options]                  Start a session on an issue
   run <prompt> [options]                  Run a team's saved prompt
-  devices [--team <team-id>]              Your devices: online, agents, running sessions
+  devices [--team <team-id>]              Your devices: online, agents, running sessions, session + CI teams
+  devices share|unshare <device> <team> [--ci]
+                                          Let a team's members start sessions on your device (--ci: run its CI)
   sessions [--device <d>] [--status <s>] [--agents]
                                           Sessions, newest first
   sessions show|log|message|stop|end <id> Inspect, tail (--follow), message, interrupt or end one

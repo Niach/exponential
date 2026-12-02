@@ -327,6 +327,19 @@ pub const REMOVE_DEVICE_SHARE: Spec = Spec {
     focus: "cancel",
 };
 
+/// #EXP-2305 (device-sharing.json): the owner takes teams off a device's
+/// Sessions picker; `{team}` = the removed teams as the picker labels them.
+pub const UNSHARE_DEVICE: Spec = Spec {
+    id: "unshare-device",
+    copy: &[
+        ("title", "Stop sharing with \"{team}\"?"),
+        ("body", "Sessions their members started on this device end."),
+    ],
+    params: &["team"],
+    actions: confirm!(destructive "unshare", "Stop sharing"),
+    focus: "cancel",
+};
+
 pub const DELETE_TEAM: Spec = Spec {
     id: "delete-team",
     copy: &[
@@ -550,6 +563,7 @@ pub const ALL: &[Spec] = &[
     DELETE_ACTION,
     REMOVE_DEVICE,
     REMOVE_DEVICE_SHARE,
+    UNSHARE_DEVICE,
     DELETE_TEAM,
     TRASH_BOARD,
     DELETE_LABEL,
@@ -656,6 +670,10 @@ pub fn remove_device(name: &str) -> Prompt {
 
 pub fn remove_device_share(name: &str) -> Prompt {
     REMOVE_DEVICE_SHARE.render("title", Some("body"), &[("name", name)])
+}
+
+pub fn unshare_device(team: &str) -> Prompt {
+    UNSHARE_DEVICE.render("title", Some("body"), &[("team", team)])
 }
 
 pub fn delete_team(name: &str) -> Prompt {
@@ -888,6 +906,7 @@ mod tests {
             delete_action("Triage"),
             remove_device("Mac"),
             remove_device_share("Mac"),
+            unshare_device("Acme +1"),
             delete_team("Acme"),
             trash_board("Web"),
             delete_label("bug"),

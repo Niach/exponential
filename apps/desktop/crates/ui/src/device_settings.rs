@@ -15,8 +15,10 @@
 //! | Icon           | `devices.setIcon` (EXP-924: the identity row's picker,|
 //! |                | shown optimistically until the shape echoes it)       |
 //! | Default        | `devices.setDefault` (EXP-622, own devices only)     |
-//! | Sharing        | `devices.setShared` (server-kind own devices only;    |
-//! |                | FEED-33: one toggle per team, straight through)       |
+//! | Teams          | #EXP-2305 (device-sharing.json): Sessions =           |
+//! |                | `devices.setShared` per team, CI = ONE                |
+//! |                | `ci.setRunnerTeams`, Members' Assistants =            |
+//! |                | `devices.setAssistantTeam` per team (own devices)     |
 //! | Agent defaults | `setLaunchDefaults` (UNCONDITIONAL — a UI edit is     |
 //! |                | last-write-wins on both); the OWN device ALSO saves   |
 //! |                | settings.json first through [`CodingHub::save_settings`] |
@@ -57,6 +59,11 @@ use gpui_component::{
     v_flex, ActiveTheme as _, Disableable as _, ElementExt as _, Icon,
 };
 use sync::Store;
+use domain::device_sharing::{
+    device_team_order, device_team_rows, device_teams_confirm, device_teams_section, DeviceTeamsConfirm, DeviceTeamsRowId,
+    DeviceTeamsSection, DEVICE_SHARING,
+};
+use domain::scope_picker::ScopeTeam;
 
 use coding::device_doctor::{DoctorAction, DoctorState};
 use coding::CodingAgent;
@@ -442,7 +449,6 @@ pub struct DeviceSettingsView {
     sandbox: Entity<crate::device_sandbox::SandboxSection>,
     /// #EXP-2161: a `devices.setAssistantTeam` in flight, and the members
     /// running their Assistant here (Sharing's `copy.members`).
-    assistants_busy: bool,
     members: Entity<crate::member_spaces::MemberSpacesList>,
     /// EXP-909: the remove landed — the row this dialog configures is gone,
     /// so the dialog closes on the next frame.
@@ -501,6 +507,7 @@ impl DeviceSettingsView {
                 is_default: None,
                 update_requested_at: None,
                 runner: None,
+                runner_team_ids: Vec::new(),
                 models: None,
                 sandbox: false,
                 sandbox_hosts: Vec::new(),
@@ -644,7 +651,6 @@ impl DeviceSettingsView {
             runner: cx.new(|cx| crate::ci_run::RunnerSection::new("device-runner", window, cx)),
             models: cx.new(|cx| crate::device_models::ModelsSection::new("device-models", window, cx)),
             sandbox: cx.new(|cx| crate::device_sandbox::SandboxSection::new("device-sandbox-hosts", window, cx)),
-            assistants_busy: false,
             members: cx.new(|cx| crate::member_spaces::MemberSpacesList::new(window, cx)),
             removed: false,
             settings_scroll: ScrollHandle::new(),
@@ -1140,43 +1146,46 @@ impl DeviceSettingsView {
         );
     }
 
-    /// FEED-33: share/unshare this SERVER machine with ONE team. Written
-    /// straight through like the default toggle (no draft): the switches
-    /// render off the row's `shared_team_ids`, so the Electric echo is what
-    /// flips them and a failed write simply leaves them where the row is.
-    /// The switches are disabled while a section write is in flight, so a
-    /// second toggle never lands on a busy executor.
-    fn save_sharing(&mut self, team_id: String, shared: bool, cx: &mut gpui::Context<Self>) {
+    /// #EXP-2305 (device-sharing.json WRITES): one Teams row's picker change,
+    /// written straight through once its confirms said yes (no optimistic
+    /// state: the pills render off the synced row): `sessions` = one
+    /// `devices.setShared` per changed team (removals first), `ci` = ONE
+    /// `ci.setRunnerTeams` (the whole set), `assistants` = one
+    /// `devices.setAssistantTeam` per changed team.
+    fn save_teams(&mut self, row: DeviceTeamsRowId, prev: Vec<String>, next: Vec<String>, cx: &mut gpui::Context<Self>) {
         let device_id = self.device_id.clone();
+        let removed: Vec<String> = prev.iter().filter(|id| !next.contains(id)).cloned().collect();
+        let added: Vec<String> = next.iter().filter(|id| !prev.contains(id)).cloned().collect();
         self.run_section(
             "sharing",
-            move |trpc| api::devices::set_shared(trpc, &device_id, &team_id, shared),
+            move |trpc| match row {
+                DeviceTeamsRowId::Ci => api::ci::set_runner_teams(trpc, &device_id, &next).map(|_| ()),
+                DeviceTeamsRowId::Sessions | DeviceTeamsRowId::Assistants => {
+                    for (team_id, on) in removed.iter().map(|id| (id, false)).chain(added.iter().map(|id| (id, true))) {
+                        match row {
+                            DeviceTeamsRowId::Sessions => api::devices::set_shared(trpc, &device_id, team_id, on)?,
+                            _ => api::devices::set_assistant_team(trpc, &device_id, team_id, on)?,
+                        }
+                    }
+                    Ok(())
+                }
+            },
             cx,
         );
     }
 
-    /// #EXP-2161 (member-space.json THE OPT-IN): let `team_id`'s members run
-    /// their Assistant here, or stop it. Straight through like the share
-    /// switches: the row's `assistant_team_ids` echo flips the switch.
-    fn save_assistant_team(&mut self, team_id: String, allowed: bool, cx: &mut gpui::Context<Self>) {
-        if self.assistants_busy {
+    /// #EXP-2305 (`deviceTeamsConfirm`): a picker's new set asks its
+    /// confirms first, one native alert at a time (a removal before an
+    /// add); Cancel leaves the set as it was, the last yes writes.
+    fn change_teams(&mut self, row: DeviceTeamsRowId, next: Vec<String>, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let Some(device) = self.row(cx) else { return };
+        let prev = teams_of_row(&device, row);
+        if prev == next {
             return;
         }
-        self.assistants_busy = true;
-        cx.notify();
-        let view = cx.entity().downgrade();
-        crate::member_spaces::set_assistant_team(
-            self.device_id.clone(),
-            team_id,
-            allowed,
-            move |cx| {
-                let _ = view.update(cx, |this, cx| {
-                    this.assistants_busy = false;
-                    cx.notify();
-                });
-            },
-            cx,
-        );
+        let teams = device_teams(cx);
+        let asks = device_teams_confirm(row, &prev, &next, &device.shared_team_ids, device.sandbox, &teams);
+        ask_teams(cx.entity().downgrade(), asks, row, prev, next, window, cx);
     }
 
     /// EXP-622: flag/unflag this machine as the caller's default — the row
@@ -1681,105 +1690,120 @@ impl DeviceSettingsView {
         body
     }
 
-    /// FEED-33: the Sharing group — one switch per team the signed-in user
-    /// belongs to, checked when the row's `shared_team_ids` names it. A
-    /// machine can be shared with several teams at once, so this is a set of
-    /// toggles rather than a picker. The rows read straight off the live
-    /// row; a write in flight disables the whole set (one section write at a
-    /// time).
-    fn render_sharing_section(
+    /// #EXP-2305 (device-sharing.json WHERE): the Teams section of one of
+    /// the viewer's OWN devices: Sessions, CI, then Members' Assistants
+    /// while it has a session team, each a SettingsRow whose trailing
+    /// control is THE scope pill's device arm; no team = the `noTeams` line.
+    /// Rendered off the synced row; a write in flight disables the pills.
+    fn render_teams_section(
         &self,
         row: Option<&domain::rows::DeviceRow>,
+        mine: bool,
         cx: &mut gpui::Context<Self>,
-    ) -> Div {
-        let muted = cx.theme().muted_foreground;
-        let teams = Store::global(cx).collections().teams_sorted(cx);
-        if teams.is_empty() {
-            return div()
-                .text_xs()
-                .text_color(muted)
-                .child("Join a team to share this device.");
+    ) -> Option<Div> {
+        let copy = &DEVICE_SHARING.copy;
+        let teams = device_teams(cx);
+        let section = device_teams_section(mine, teams.len());
+        if section == DeviceTeamsSection::Hidden {
+            return None;
         }
+        use gpui::InteractiveElement as _;
+        let header = surface::glass_section_header(copy.section.clone(), None, cx);
+        let out = v_flex().w_full().gap_1().id(SharedString::from(DEVICE_SHARING.test_ids.section.clone())).child(header);
+        if section == DeviceTeamsSection::NoTeams {
+            let muted = cx.theme().muted_foreground;
+            return Some(div().w_full().child(out.child(div().px_1().text_xs().text_color(muted).child(copy.no_teams.clone()))));
+        }
+        let row = row?;
+        // member-space.json `optInRow`: the Members' Assistants row's state.
+        let doctor = device_readiness::parse(row.doctor.as_ref());
+        let (assistants_off, detail) = crate::member_spaces::opt_in_row(false, row.kind.as_deref().unwrap_or_default(), doctor.as_ref());
+        let assistants_disabled = assistants_off.then(|| detail.unwrap_or_default());
+        let order: Vec<String> = teams.iter().map(|team| team.id.clone()).collect();
+        let rows = device_team_rows(row.kind.as_deref(), row.platform.as_deref(), &row.shared_team_ids, assistants_disabled.as_deref(), Some(&order));
         let busy = self.busy_section.is_some();
-        // #EXP-2161: the opt-in row reads this machine's doctor item.
-        let doctor = device_readiness::parse(row.and_then(|row| row.doctor.as_ref()));
-        let kind = row.and_then(|row| row.kind.clone()).unwrap_or_default();
         let view = cx.entity().downgrade();
-        let rows: Vec<Div> = teams
+        let rows: Vec<Div> = rows
             .into_iter()
-            .flat_map(|team| {
-                let checked = row.is_some_and(|row| row.is_shared_with(&team.id));
-                let team_id = team.id.clone();
-                let team_name = team.name.to_string();
-                // #EXP-2161 (member-space.json UI ×4): under each SHARED
-                // team's switch, members' Assistants; on confirms first.
-                let opt_in = (checked && !self.device_id.is_empty()).then(|| {
-                    let on = row.is_some_and(|row| row.is_assistant_team(&team.id));
-                    let (disabled, detail) = crate::member_spaces::opt_in_row(on, &kind, doctor.as_ref());
-                    let (view, team_id) = (view.clone(), team.id.clone());
-                    crate::member_spaces::opt_in_toggle(
-                        SharedString::from(format!("device-settings-assistants-{}", team.id)),
-                        on,
-                        disabled || self.assistants_busy,
-                        detail,
-                        move |next, window, cx| {
-                            let (view, team_id) = (view.clone(), team_id.clone());
-                            if *next {
-                                crate::member_spaces::confirm_opt_in(
-                                    move |cx| {
-                                        let team_id = team_id.clone();
-                                        let _ = view.update(cx, |this, cx| this.save_assistant_team(team_id, true, cx));
-                                    },
-                                    window,
-                                    cx,
-                                );
-                            } else {
-                                let _ = view.update(cx, |this, cx| this.save_assistant_team(team_id, false, cx));
-                            }
-                        },
-                        cx,
-                    )
-                });
-                let share = surface::glass_toggle_row(
-                    team.name.clone(),
-                    None,
-                    crate::controls::web_switch(SharedString::from(format!(
-                        "device-share-{}",
-                        team.id
-                    )))
-                    .checked(checked)
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, checked: &bool, window, cx| {
-                            // #EXP-2231 (device-sandbox.json): the first
-                            // share turns the sandbox on, so it asks first.
-                            if domain::device_sandbox::share_needs_confirm(this.row(cx).as_ref(), *checked) {
-                                let (view, team_id) = (cx.entity().downgrade(), team_id.clone());
-                                let alert = crate::device_sandbox::share_alert(&team_name, move |cx| {
-                                    let team_id = team_id.clone();
-                                    let _ = view.update(cx, |this, cx| this.save_sharing(team_id, true, cx));
-                                });
-                                native_dialog::open_alert(window, cx, alert);
-                                return;
-                            }
-                            this.save_sharing(team_id.clone(), *checked, cx);
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                    cx,
-                );
-                std::iter::once(share).chain(opt_in)
+            .map(|entry| {
+                let options: Vec<ScopeTeam> = match &entry.options {
+                    Some(ids) => teams.iter().filter(|team| ids.contains(&team.id)).cloned().collect(),
+                    None => teams.clone(),
+                };
+                let id = entry.id;
+                let view = view.clone();
+                let pick = crate::scope_pill::DevicePick {
+                    teams: options,
+                    team_ids: teams_of_row(row, id),
+                    on_set: Rc::new(move |next, window, cx| {
+                        let _ = view.update(cx, |this, cx| this.change_teams(id, next, window, cx));
+                    }),
+                };
+                let pill = crate::scope_pill::ScopePill::device(format!("{}-pill", id.test_id()), pick, entry.disabled || busy);
+                let description = entry.description.clone().unwrap_or_else(|| id.description().to_string());
+                surface::glass_toggle_row(id.label(), Some(SharedString::from(description)), pill.render(cx), cx)
             })
             .collect();
-        v_flex()
-            .w_full()
-            .gap_1()
-            .child(surface::glass_group_rows(rows))
-            .child(div().text_xs().text_color(muted).child(
-                "Teammates of a shared team can start sessions on this device.",
-            ))
-            // #EXP-2161: `copy.members`, one row per member with a space here.
-            .child(self.members.clone())
+        Some(div().w_full().child(out.child(surface::glass_group_rows(rows))))
     }
+}
+
+/// #EXP-2305: the viewer's teams in the pickers' order (`deviceTeamOrder`).
+fn device_teams(cx: &App) -> Vec<ScopeTeam> {
+    let teams: Vec<ScopeTeam> = Store::try_global(cx)
+        .map(|store| store.collections().teams_sorted(cx))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|team| ScopeTeam { id: team.id, name: team.name, last_activity_at: None })
+        .collect();
+    device_team_order(&teams, |team| (team.id.as_str(), team.name.as_str()))
+}
+
+/// The set a Teams row edits, straight off the synced row.
+fn teams_of_row(row: &domain::rows::DeviceRow, id: DeviceTeamsRowId) -> Vec<String> {
+    match id {
+        DeviceTeamsRowId::Sessions => row.shared_team_ids.clone(),
+        DeviceTeamsRowId::Ci => row.runner_team_ids.clone(),
+        DeviceTeamsRowId::Assistants => row.assistant_team_ids.clone(),
+    }
+}
+
+/// The native alert of one `deviceTeamsConfirm` ask (its OK = `on_ok`).
+fn teams_alert(ask: &DeviceTeamsConfirm, on_ok: impl Fn(&mut Window, &mut App) + 'static) -> native_dialog::AlertSpec {
+    let spec = match ask {
+        DeviceTeamsConfirm::Share { team } => crate::device_sandbox::share_alert(team, |_| {}),
+        DeviceTeamsConfirm::Unshare { team } => {
+            native_dialog::AlertSpec::from_prompt(DEVICE_SHARING.copy.sessions.label.clone(), &domain::prompts::unshare_device(team))
+        }
+        DeviceTeamsConfirm::OptIn => crate::member_spaces::opt_in_alert(|_| {}),
+    };
+    spec.on_ok(move |window, cx| {
+        on_ok(window, cx);
+        true
+    })
+}
+
+/// Ask `asks` in order, then write; a Cancel anywhere writes nothing.
+fn ask_teams(
+    view: gpui::WeakEntity<DeviceSettingsView>,
+    mut asks: Vec<DeviceTeamsConfirm>,
+    row: DeviceTeamsRowId,
+    prev: Vec<String>,
+    next: Vec<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if asks.is_empty() {
+        let _ = view.update(cx, |this, cx| this.save_teams(row, prev, next, cx));
+        return;
+    }
+    let ask = asks.remove(0);
+    let alert = teams_alert(&ask, move |window, cx| {
+        let (view, asks, prev, next) = (view.clone(), asks.clone(), prev.clone(), next.clone());
+        // The next alert opens once this one has closed.
+        window.defer(cx, move |window, cx| ask_teams(view, asks, row, prev, next, window, cx));
+    });
+    native_dialog::open_alert(window, cx, alert);
 }
 
 /// FEED-36: the caption under a QUEUED update — the daemon's own rules for
@@ -2198,14 +2222,20 @@ impl Render for DeviceSettingsView {
                 move |this, checked, cx| this.save_default(*checked, cx),
                 cx,
             )]));
-        if server {
+        // #EXP-2305 (device-sharing.json): the Teams section right under
+        // Default device, on any OWN device (a desktop app shares like a
+        // server); the Sandbox group and the members follow while the
+        // device has a session team.
+        if let Some(section) = self.render_teams_section(row.as_ref(), mine, cx) {
+            body = body.child(section);
+        }
+        if let Some(row) = row.as_ref().filter(|row| mine && row.is_shared()) {
             // #EXP-2161: the members list follows this row and its opt-ins.
-            let (row_id, version) = (row.as_ref().map(|row| row.id.clone()), row.as_ref().map(|row| row.assistant_team_ids.join(",")).unwrap_or_default());
-            self.members.update(cx, |members, cx| members.set_device(row_id, version, cx));
-            body = body.child(self.render_sharing_section(row.as_ref(), cx));
+            let version = row.assistant_team_ids.join(",");
+            self.members.update(cx, |members, cx| members.set_device(Some(row.id.clone()), version, cx));
             // #EXP-2231 (device-sandbox.json UI ×4): the Sandbox group,
-            // right under Sharing.
-            if let Some(row) = row.as_ref().filter(|row| row.device_id.is_some()) {
+            // right under Teams.
+            if row.device_id.is_some() {
                 let input = crate::device_sandbox::SandboxInput {
                     device_id: row.device_id.clone().unwrap_or_default(),
                     row_id: Some(row.id.clone()),
@@ -2220,6 +2250,8 @@ impl Render for DeviceSettingsView {
                 self.sandbox.update(cx, |sandbox, cx| sandbox.set_input(input, cx));
                 body = body.child(self.sandbox.clone());
             }
+            // #EXP-2161: `copy.members`, one row per member with a space here.
+            body = body.child(self.members.clone());
         }
         // The autosave says nothing while it succeeds; a write in flight or a
         // failed one reports under the group it belongs to.
@@ -2245,7 +2277,7 @@ impl Render for DeviceSettingsView {
         // #EXP-1804: the CI runner section (runner-settings.json): the owner
         // writes `ci.setRunner`; a teammate's shared machine reads it.
         if let Some(row) = row.clone() {
-            // #EXP-2248: the Models section's source (drawn after the runner).
+            let serves = !row.runner_team_ids.is_empty();
             let models_source = crate::device_models::ModelsSource::Remote { row: row.clone(), owner: mine, online };
             let input = crate::ci_run::RunnerInput {
                 jobs: crate::ci_run::runner_jobs(&row.id, window, cx),
@@ -2255,7 +2287,11 @@ impl Render for DeviceSettingsView {
                 specimen: false,
             };
             self.runner.update(cx, |runner, cx| runner.set_input(input, cx));
-            body = body.child(self.runner.clone());
+            // #EXP-2305: shown while the runner serves a team (Teams › CI
+            // picks them); it holds the settings, no switch.
+            if serves {
+                body = body.child(self.runner.clone());
+            }
             // #EXP-2248 (device-models.json LAYOUT): the Models section right
             // after the runner's, from the synced `devices.models` (NULL =
             // never reported = no section); the owner's actions queue

@@ -1461,6 +1461,7 @@ impl ChatScreenView {
             flash: self.scope_flash,
             host: Some(self.focus_handle.clone()),
             multi_pick: None,
+            device: None,
             on_pick: Rc::new(move |team, window, cx| {
                 if let Some(view) = view.upgrade() {
                     view.update(cx, |this, cx| this.pick_scope(team, window, cx));

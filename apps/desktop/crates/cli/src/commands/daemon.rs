@@ -280,16 +280,29 @@ fn update_seen(
     (updater::restart::Observed { required, live, working, unresumable, ..Default::default() }, rested)
 }
 
-/// #EXP-2174: this daemon's CI runner: jobs under `{data_dir}/ci`, each step
-/// in a capped systemd scope. A server keeps its jobs unhidden (only Linux
-/// desktops require the namespace sandbox, #EXP-2181). #EXP-2304: its eCode
-/// git jobs keep their caches where #EXP-1616 put them.
+/// #EXP-2174: this daemon's CI runner, each step in a capped systemd scope.
+/// #EXP-2305 (device-sharing.json: CI always runs in the runner's sandbox):
+/// on Linux every step and every eCode git job (#EXP-2304) runs in the
+/// namespace sandbox ([`ci_runner::Runner::daemon`]: this daemon's data dir,
+/// the agents' sign-ins, ~/.ssh and the runtime dir hidden; the helper is
+/// this executable re-entered with `__ci-sandbox`, `main`'s first branch),
+/// and a machine that cannot hide them runs no job. Elsewhere there is no
+/// namespace sandbox yet: the old unhidden runner under `{data_dir}/ci`.
 fn ci_runner_for(ctx: &Ctx) -> Arc<ci_runner::Runner> {
     static RUNNER: std::sync::OnceLock<Arc<ci_runner::Runner>> = std::sync::OnceLock::new();
-    Arc::clone(RUNNER.get_or_init(|| {
-        let runner = ci_runner::Runner::new(ctx.data_dir.join("ci"), ci_runner::Containment::default(), false);
-        Arc::new(runner.with_ecode_cache(ctx.data_dir.join("ecode").join("repos")))
-    }))
+    Arc::clone(RUNNER.get_or_init(|| Arc::new(daemon_ci_runner(&ctx.data_dir))))
+}
+
+fn daemon_ci_runner(data_dir: &Path) -> ci_runner::Runner {
+    if cfg!(target_os = "linux") {
+        // The helper path is exec'd by `systemd-run` (a step's scope), so it
+        // must name this binary itself, never `/proc/self/exe`; a missing
+        // one fails the readiness probe (no job runs unhidden).
+        let helper = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("exponential"));
+        return ci_runner::Runner::daemon(data_dir, helper);
+    }
+    let runner = ci_runner::Runner::new(data_dir.join("ci"), ci_runner::Containment::default(), false);
+    runner.with_ecode_cache(data_dir.join("ecode").join("repos"))
 }
 
 /// EXP-641: whether a gated daemon should (re-)arm the update now. Pure so
@@ -4674,6 +4687,20 @@ mod memory_probe {
 
 #[cfg(test)]
 mod tests {
+    /// #EXP-2305: on Linux the daemon's CI runner always uses the namespace
+    /// sandbox: its data dir hidden, this binary as the helper, required.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_daemons_ci_runner_requires_the_sandbox_and_hides_its_data_dir() {
+        let data_dir = std::env::temp_dir().join("exp-daemon-ci-data");
+        let runner = super::daemon_ci_runner(&data_dir);
+        assert!(runner.require_hidden);
+        assert_eq!(runner.containment.helper, std::env::current_exe().ok());
+        assert!(runner.containment.hide_dirs.contains(&data_dir));
+        assert!(runner.containment.check_work_root(&runner.work_root).is_ok());
+        assert!(!runner.ecode_cache.starts_with(&data_dir));
+    }
+
     use super::*;
 
     /// The per-user service belongs to the default data dir: an

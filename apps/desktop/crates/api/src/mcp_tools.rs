@@ -194,6 +194,10 @@ pub struct RemoteDevice {
     pub is_default: bool,
     #[serde(default)]
     pub shared_team_ids: Vec<String>,
+    /// #EXP-2305 (device-sharing.json): the teams whose CI runs on one of
+    /// YOUR devices (absent on a teammate's).
+    #[serde(default)]
+    pub runner_team_ids: Vec<String>,
     /// Set only on a teammate's shared row (`team_id` given).
     #[serde(default)]
     pub owner: Option<DeviceOwner>,

@@ -731,6 +731,9 @@ pub const SHAPES: [ShapeSpec; 40] = [
             // #EXP-1617: the CI runner settings ({enabled, labels, slots,
             // timeoutMin}, NULL = not a runner); healed onto old stores.
             "runner",
+            // #EXP-2305 (device-sharing.json): `uuid[]`, the teams whose CI
+            // runs here (`{}` = none); healed onto old stores.
+            "runner_team_ids",
             // #EXP-2231 (device-sandbox.json): the sandbox switch and the
             // owner's host allowlist (`sandbox_decided_at` stays server-only);
             // `heal_missing_columns` ALTERs them onto existing store tables.
@@ -1522,6 +1525,7 @@ mod tests {
                 "is_default",
                 "update_requested_at",
                 "runner",
+                "runner_team_ids",
                 "sandbox",
                 "sandbox_hosts",
                 "created_at",

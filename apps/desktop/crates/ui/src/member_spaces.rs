@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, App, Context, Div, SharedString, Task, Window};
+use gpui::{div, prelude::*, App, Context, Div, SharedString, Task, Window};
 use gpui_component::{button::Button, button::ButtonVariants as _, h_flex, v_flex, ActiveTheme as _, Disableable as _};
 
 use coding::device_doctor::{DeviceDoctor, DoctorState};
@@ -40,17 +40,6 @@ pub(crate) fn opt_in_row(checked: bool, kind: &str, doctor: Option<&DeviceDoctor
     (!able && !checked, detail)
 }
 
-/// The indented `copy.optIn` switch row under a shared team's switch.
-pub(crate) fn opt_in_toggle(id: SharedString, checked: bool, disabled: bool, detail: Option<String>, on_click: impl Fn(&bool, &mut Window, &mut App) + 'static, cx: &App) -> Div {
-    surface::glass_toggle_row(
-        MEMBER_SPACE.copy.opt_in.clone(),
-        detail.filter(|_| disabled).map(SharedString::from),
-        crate::controls::web_switch(id).checked(checked).disabled(disabled).on_click(on_click).into_any_element(),
-        cx,
-    )
-    .pl(px(32.))
-}
-
 /// Turning the opt-in on: the confirm (`copy.optInTitle/Body/Confirm`,
 /// web `memberSpaceOptInPrompt`).
 pub(crate) fn opt_in_alert(on_allow: impl Fn(&mut App) + 'static) -> AlertSpec {
@@ -61,7 +50,9 @@ pub(crate) fn opt_in_alert(on_allow: impl Fn(&mut App) + 'static) -> AlertSpec {
     })
 }
 
-/// [`opt_in_alert`] over `window`.
+/// [`opt_in_alert`] over `window` (the shell bench's shot; the device
+/// settings' Teams picker chains it with its other confirms).
+#[allow(dead_code)]
 pub(crate) fn confirm_opt_in(on_allow: impl Fn(&mut App) + 'static, window: &mut Window, cx: &mut App) {
     native_dialog::open_alert(window, cx, opt_in_alert(on_allow));
 }
@@ -74,25 +65,6 @@ pub(crate) fn pick_alert(device: &str, owner: &str, on_pick: impl Fn(&mut App) +
         on_pick(cx);
         true
     })
-}
-
-/// `devices.setAssistantTeam` off the foreground; a refusal is the
-/// `Couldn't update sharing` toast. `done` runs once it landed or failed.
-pub(crate) fn set_assistant_team(device_id: String, team_id: String, allowed: bool, done: impl FnOnce(&mut App) + 'static, cx: &mut App) {
-    let Some(trpc) = crate::queries::trpc_client(cx) else {
-        done(cx);
-        return;
-    };
-    cx.spawn(async move |cx| {
-        let result = cx.background_executor().spawn(async move { api::devices::set_assistant_team(&trpc, &device_id, &team_id, allowed) }).await;
-        let _ = cx.update(|cx| {
-            if let Err(err) = result {
-                crate::action_error::failed_action_err("update", "sharing", &err, cx);
-            }
-            done(cx);
-        });
-    })
-    .detach();
 }
 
 /// A team owner switches members' Assistants off on a teammate's device

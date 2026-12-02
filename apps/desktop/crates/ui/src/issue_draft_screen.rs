@@ -1542,6 +1542,7 @@ impl IssueDraftView {
             flash: parts.scope_flash,
             host: Some(self.focus_handle.clone()),
             multi_pick: None,
+            device: None,
             on_pick: Rc::new(move |board_id, window, cx| {
                 let draft_id = view.update(cx, |this, cx| this.pick_board(board_id.clone(), cx)).ok().flatten();
                 // The screen follows the pick, so `active_board_id` does.

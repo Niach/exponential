@@ -121,10 +121,11 @@ pub(crate) fn agent_devices(team_id: Option<&str>, cx: &App) -> Vec<AgentDevice>
         // [`space_rows`].
         .filter(|row| !row.is_space())
         .filter(|row| {
-            // #EXP-1440: an own machine shared only with OTHER teams is theirs.
+            // #EXP-2305: every own machine; a teammate's only when shared
+            // with the team.
             let mine = me.as_deref().is_some_and(|me| row.user_id.as_deref() == Some(me));
             match team_id {
-                Some(team_id) => (mine && row.is_usable_in_team(team_id)) || row.is_shared_with(team_id),
+                Some(team_id) => mine || row.is_shared_with(team_id),
                 None => mine,
             }
         })

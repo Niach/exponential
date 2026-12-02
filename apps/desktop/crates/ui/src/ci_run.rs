@@ -873,7 +873,6 @@ pub(crate) fn runner_tree(runner: &RunnerModel) -> Value {
     let copy = model::runner_copy;
     let disabled = !runner.owner;
     let (kind, platform) = (runner.kind.as_deref(), runner.platform.as_deref());
-    let switch_disabled = disabled || (model::runner_unsupported(kind, platform) && !runner.settings.enabled);
     let mut children = Vec::new();
     if let Some(notice) = model::runner_notice(&runner.client, &runner.caps, kind, platform) {
         let key = format!("notice.{}", notice.id());
@@ -883,17 +882,8 @@ pub(crate) fn runner_tree(runner: &RunnerModel) -> Value {
             "props": {"type": copy(&format!("{key}.type")), "title": copy(&format!("{key}.title")), "message": copy(&format!("{key}.message"))},
         }));
     }
-    children.push(json!({
-        "id": "runner-enabled-row",
-        "component": "SettingsRow",
-        "props": {"label": copy("enabled.label"), "description": copy("enabled.description")},
-        "children": [{
-            "id": id("switch"),
-            "component": "Switch",
-            "props": {"label": "", "name": id("switch"), "checked": runner.settings.enabled, "disabled": switch_disabled},
-            "on": change(EVENT_ENABLED),
-        }],
-    }));
+    // #EXP-2305 (device-sharing.json): no switch: the device's Teams › CI
+    // picker turns the runner on; this section holds its settings.
     if runner.settings.enabled {
         let limits = &model::RUNNER_SETTINGS["limits"];
         let suggestions: Vec<Value> = model::runner_os_label(runner.platform.as_deref())
@@ -1072,10 +1062,12 @@ pub(crate) fn runner_settings_after(current: &RunnerSettings, event: &str, paylo
 
 /// `ci.setRunner`'s input: `device`'s WHOLE settings as `settings`
 /// (the runner section and the device-setup block's switches, #EXP-2175).
-pub(crate) fn runner_write(device: &DeviceRow, settings: &RunnerSettings) -> api::ci::RunnerSettingsInput {
+/// #EXP-2305: `enabled` only from the onboarding switch (on = every team,
+/// off = none); the runner section passes `None` (Teams › CI owns the set).
+pub(crate) fn runner_write(device: &DeviceRow, settings: &RunnerSettings, enabled: Option<bool>) -> api::ci::RunnerSettingsInput {
     api::ci::RunnerSettingsInput {
         device_id: device.device_id.clone().unwrap_or_default(),
-        enabled: settings.enabled,
+        enabled,
         labels: settings.labels.clone(),
         slots: settings.slots,
         timeout_min: settings.timeout_min,
@@ -1160,7 +1152,7 @@ impl RunnerSection {
             return;
         }
         let Some(trpc) = queries::trpc_client(cx) else { return };
-        let write = runner_write(&input.device, &next);
+        let write = runner_write(&input.device, &next, None);
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = cx.background_executor().spawn(async move { api::ci::set_runner(&trpc, &write) }).await;
             if let Err(err) = result {

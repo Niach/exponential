@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use domain::scope_picker::{
-    record_scope_use, resolve_scope_default, scope_multi_names, scope_multi_shortcuts, ScopeMultiShortcut, ScopeMultiShortcutId, scope_options, scope_pill_label, scope_recent_key, scope_text_cues, ScopeBoard, ScopeContext, ScopeCues, ScopeDefault,
+    record_scope_use, resolve_scope_default, scope_device_label, scope_device_shortcuts, scope_device_toggle, scope_multi_names, ScopeDeviceShortcut, ScopeDeviceShortcutId, scope_multi_shortcuts, ScopeMultiShortcut, ScopeMultiShortcutId, scope_options, scope_pill_label, scope_recent_key, scope_text_cues, ScopeBoard, ScopeContext, ScopeCues, ScopeDefault,
     ScopeEntry, ScopeIssue, ScopeMode, ScopeOptionsInput, ScopePillInput, ScopeReason, ScopeRepository, ScopeResolveInput, ScopeTeam, ScopeValue,
     ScopeWorld, SCOPE_PICKER,
 };
@@ -371,7 +371,52 @@ pub(crate) struct ScopePill {
     pub(crate) host: Option<FocusHandle>,
     /// #EXP-2321 (`multiPick`): the multi arm's shortcuts and its lock.
     pub(crate) multi_pick: Option<MultiPick>,
+    /// #EXP-2305 (`devicePick`): the device settings' arm; overrides `multi`,
+    /// `value` and `on_pick` (see [`DevicePick`]).
+    pub(crate) device: Option<DevicePick>,
     pub(crate) on_pick: OnScopePick,
+}
+
+/// A device team set's new value (explicit, may be empty).
+pub(crate) type OnDeviceSet = Rc<dyn Fn(Vec<String>, &mut Window, &mut App)>;
+
+/// #EXP-2305 (scope-picker.json `devicePick`): THE multi arm on a device's
+/// settings (Teams › Sessions, CI, Members' Assistants): an EXPLICIT set
+/// over `teams` (the row's options, in their order), possibly empty; the
+/// shortcuts All teams + None; the pill `scopeDeviceLabel`.
+#[derive(Clone)]
+pub(crate) struct DevicePick {
+    pub(crate) teams: Vec<ScopeTeam>,
+    pub(crate) team_ids: Vec<String>,
+    pub(crate) on_set: OnDeviceSet,
+}
+
+impl ScopePill {
+    /// #EXP-2305: a device team pill over `pick` (ids outside its teams drop).
+    pub(crate) fn device(id: impl Into<SharedString>, pick: DevicePick, disabled: bool) -> Self {
+        let team_ids: Vec<String> = pick.teams.iter().filter(|team| pick.team_ids.contains(&team.id)).map(|team| team.id.clone()).collect();
+        let pick = DevicePick { team_ids: team_ids.clone(), ..pick };
+        let (teams, set, current) = (pick.teams.clone(), pick.on_set.clone(), team_ids.clone());
+        Self {
+            id: id.into(),
+            surface: Surface::Chat,
+            multi: true,
+            value: ScopeValue { team_ids: Some(team_ids), ..Default::default() },
+            resolved: None,
+            only: None,
+            disabled,
+            flash: 0,
+            host: None,
+            multi_pick: None,
+            device: Some(pick),
+            on_pick: Rc::new(move |team, window, cx| {
+                let next = scope_device_toggle(&teams, &current, &team);
+                if next != current {
+                    set(next, window, cx);
+                }
+            }),
+        }
+    }
 }
 
 /// A whole new checked set (`None` = every team), a shortcut chip's press.
@@ -396,8 +441,21 @@ impl ScopePill {
         }
     }
 
-    /// What the pill reads (`scopePillLabel`).
+    /// The world the pill lists: a device pick's own teams, else the
+    /// viewer's (`only` = one team's).
+    fn world_of(&self, cx: &App) -> ScopeWorld {
+        match &self.device {
+            Some(device) => ScopeWorld { teams: device.teams.clone(), boards: Vec::new(), repositories: Vec::new(), issues: Vec::new() },
+            None => world(self.only.as_deref(), cx),
+        }
+    }
+
+    /// What the pill reads (`scopePillLabel`; a device pick's
+    /// `scopeDeviceLabel`).
     pub(crate) fn label(&self, cx: &App) -> String {
+        if let Some(device) = &self.device {
+            return scope_device_label(&device.teams, &device.team_ids);
+        }
         scope_pill_label(&ScopePillInput { world: world(self.only.as_deref(), cx), mode: self.mode(), multi: self.multi, value: self.value.clone() })
     }
 
@@ -425,7 +483,9 @@ impl ScopePill {
         let state = window.use_keyed_state(SharedString::from(format!("{}-scope-state", self.id)), cx, |_, _| PillState { flashed: flash, flashing: false, open: false, return_focus: None, host: None, enabled: true, _flash: None });
         let (flashing, shortcut_open) = state.update(cx, |state, cx| {
             state.host = self.host.clone();
-            state.enabled = !self.disabled && self.surface != Surface::Move;
+            // The chord opens a composer's or an issue's pill, never a
+            // device setting's.
+            state.enabled = !self.disabled && self.surface != Surface::Move && self.device.is_none();
             state.sync_flash(flash, cx);
             (state.flashing, state.open)
         });
@@ -452,7 +512,7 @@ impl ScopePill {
         let measured = slot.get().size.height > px(0.);
         let current = self.multi_current(window, cx);
         let mut picker = self.picker_at(trigger.into_any_element(), current, cx).fit(fit);
-        if measured && self.surface != Surface::Move && crate::screens::dev_scope_picker(self.surface == Surface::Chat) {
+        if measured && self.surface != Surface::Move && self.device.is_none() && crate::screens::dev_scope_picker(self.surface == Surface::Chat) {
             picker = picker.open(Rc::new(|_, _| {}));
         } else if measured && shortcut_open {
             let state = state.clone();
@@ -489,6 +549,9 @@ impl ScopePill {
 
     /// #EXP-2321 `scopeMultiNames`: the checked teams' names, sidebar order.
     pub(crate) fn names(&self, cx: &App) -> Vec<String> {
+        if let Some(device) = &self.device {
+            return device.teams.iter().filter(|team| device.team_ids.contains(&team.id)).map(|team| team.name.clone()).collect();
+        }
         scope_multi_names(&world(self.only.as_deref(), cx).teams, self.value.team_ids.as_deref())
     }
 
@@ -509,7 +572,7 @@ impl ScopePill {
     /// [`Self::picker`] with the multi arm's `current` team resolved.
     fn picker_at(&self, trigger: AnyElement, current: Option<String>, cx: &mut App) -> Picker<String> {
         let mode = self.mode();
-        let world = world(self.only.as_deref(), cx);
+        let world = self.world_of(cx);
         let recents = if self.multi { Vec::new() } else { recents(self.surface, cx) };
         let input = ScopeOptionsInput { world, mode, multi: self.multi, recents, resolved: self.resolved.clone(), query: String::new() };
         let sections = scope_options(&input);
@@ -532,6 +595,7 @@ impl ScopePill {
             .filter_map(|option| Some((option.id.clone(), SharedString::from(option.prefix.clone()?))))
             .collect();
         let checked: Vec<String> = match (self.multi, &self.value) {
+            (true, _) if self.device.is_some() => self.device.as_ref().map(|device| device.team_ids.clone()).unwrap_or_default(),
             (true, value) => {
                 let all = || input.world.teams.iter().map(|team| team.id.clone()).collect();
                 value.team_ids.clone().unwrap_or_else(all)
@@ -564,6 +628,15 @@ impl ScopePill {
             picker = picker.header(move |_, cx| {
                 let chips = scope_multi_shortcuts(&teams, team_ids.as_deref(), current.as_deref());
                 Some(shortcut_chips(&id, chips, disabled, &pick.on_set, cx))
+            });
+        }
+        // #EXP-2305: All teams / None under the search field.
+        if let Some(device) = self.device.clone() {
+            let id = self.id.clone();
+            let disabled = self.disabled;
+            picker = picker.header(move |_, cx| {
+                let chips = scope_device_shortcuts(&device.teams, &device.team_ids);
+                Some(device_chips(&id, chips, disabled, &device.on_set, cx))
             });
         }
         let marks = checked;
@@ -616,6 +689,39 @@ fn shortcut_chips(id: &SharedString, chips: Vec<ScopeMultiShortcut>, disabled: b
             .child(SharedString::from(chip.label))
             .when(!enabled, |pill| pill.opacity(0.5))
             .when(enabled, |pill| pill.on_click(move |_, window, cx| on_set(team_ids.clone(), window, cx)))
+        }))
+        .into_any_element()
+}
+
+/// #EXP-2305 (`devicePick`): All teams and None over a device pick's rows.
+fn device_chips(id: &SharedString, chips: Vec<ScopeDeviceShortcut>, disabled: bool, on_set: &OnDeviceSet, cx: &App) -> AnyElement {
+    let all_id = &SCOPE_PICKER.multi_pick.test_ids.all;
+    let none_id = &SCOPE_PICKER.device_pick.test_ids.none;
+    h_flex()
+        .w_full()
+        .px_2()
+        .pb_1()
+        .gap_1p5()
+        .children(chips.into_iter().map(|chip| {
+            let test_id = match chip.id {
+                ScopeDeviceShortcutId::All => all_id,
+                ScopeDeviceShortcutId::None => none_id,
+            };
+            let on_set = on_set.clone();
+            let team_ids = chip.team_ids.clone();
+            crate::surface::glass_pill(
+                SharedString::from(format!("{id}-{test_id}")),
+                crate::surface::PillSize::Sm,
+                match disabled {
+                    false => crate::surface::PillMode::Select { selected: chip.active },
+                    true => crate::surface::PillMode::Readonly,
+                },
+                cx,
+            )
+            .aria_label(SharedString::from(chip.label.clone()))
+            .child(SharedString::from(chip.label))
+            .when(disabled, |pill| pill.opacity(0.5))
+            .when(!disabled && !chip.active, |pill| pill.on_click(move |_, window, cx| on_set(team_ids.clone(), window, cx)))
         }))
         .into_any_element()
 }
@@ -692,6 +798,36 @@ mod tests {
             serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/share-targets.json")).unwrap();
         let submit = fixture["issuePage"]["copy"]["submit"].as_str().unwrap();
         assert_eq!(submit.replace("{prefix}", "FEED"), submit_label("FEED"));
+    }
+
+    /// #EXP-2305: a device pick's pill reads `scopeDeviceLabel`, drops ids
+    /// outside its teams, and a row press hands back the explicit set.
+    #[test]
+    fn a_device_pill_is_an_explicit_set() {
+        let teams: Vec<ScopeTeam> = ["Exponential", "Feedback", "Ops"]
+            .iter()
+            .enumerate()
+            .map(|(at, name)| ScopeTeam { id: format!("t{}", at + 1), name: name.to_string(), last_activity_at: None })
+            .collect();
+        let set: Rc<std::cell::RefCell<Vec<Vec<String>>>> = Rc::default();
+        let sink = set.clone();
+        let pill = ScopePill::device(
+            "d",
+            DevicePick {
+                teams: teams.clone(),
+                team_ids: vec!["t3".into(), "gone".into()],
+                on_set: Rc::new(move |next, _, _| sink.borrow_mut().push(next)),
+            },
+            false,
+        );
+        let device = pill.device.as_ref().unwrap();
+        assert_eq!(device.team_ids, ["t3"]);
+        assert_eq!(scope_device_label(&device.teams, &device.team_ids), "Ops");
+        assert_eq!(pill.value.team_ids.as_deref(), Some(&["t3".to_string()][..]));
+        assert!(pill.multi && pill.multi_pick.is_none());
+        let empty = ScopePill::device("e", DevicePick { teams, team_ids: vec![], on_set: Rc::new(|_, _, _| {}) }, true);
+        let device = empty.device.as_ref().unwrap();
+        assert_eq!(scope_device_label(&device.teams, &device.team_ids), "No teams");
     }
 
     #[test]
