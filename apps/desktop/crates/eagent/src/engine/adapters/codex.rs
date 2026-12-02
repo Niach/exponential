@@ -63,6 +63,7 @@ use super::codex_wire::{
 };
 use super::LaunchSpec;
 use crate::engine::launch::{FRESH_CONTEXT_META_KEY, NATIVE_SESSION_META_KEY};
+use crate::engine::mapper::RATE_LIMIT_META_KEY;
 use crate::engine::launch::{EngineError, ResumeHandle};
 
 /// How long a single app-server call may take before the adapter gives up on
@@ -350,6 +351,9 @@ struct Shared {
     /// them with no turn to attach to, and flushing them at turn start is what
     /// keeps the first error of a turn from vanishing.
     pending_errors: Mutex<Vec<String>>,
+    /// #EXP-2312: the rate-limit wall this run last published (`None` =
+    /// none up), so a limit reached / reopened is published once.
+    wall: Mutex<Option<Value>>,
     compaction: Mutex<Option<String>>,
     /// Turns whose compaction already reached the feed as a `contextCompaction`
     /// item, so the `thread/compacted` notification for the SAME compaction
@@ -505,6 +509,7 @@ impl ConnectTo<Client> for CodexAgent {
                 answered: Mutex::new(HashSet::new()),
                 in_flight: Mutex::new(HashMap::new()),
                 pending_errors: Mutex::new(Vec::new()),
+                wall: Mutex::new(None),
                 compaction: Mutex::new(None),
                 compacted: Mutex::new(HashSet::new()),
                 usage,
@@ -1595,6 +1600,8 @@ fn on_notification(
             shared
                 .usage
                 .store(crate::usage::parse_codex_rate_limits(params));
+            // #EXP-2312: the same wall claude's `rate_limit_event` raises.
+            publish_wall(shared, cx, codex_wire::rate_limit_wall(params));
         }
         "thread/compacted" => {
             finish_compaction(shared);
@@ -1618,6 +1625,9 @@ fn on_notification(
                 .and_then(Value::as_str)
                 .unwrap_or("codex reported an error")
                 .to_string();
+            if let Some(wall) = codex_wire::usage_limit_wall(params) {
+                publish_wall(shared, cx, Some(wall));
+            }
             let live = shared
                 .turns
                 .lock()
@@ -1773,6 +1783,36 @@ fn finish_compaction(shared: &Arc<Shared>) {
         *slot = None;
     }
     shared.wake.notify_waiters();
+}
+
+/// #EXP-2312: the `rate_limit` slot ([`RATE_LIMIT_META_KEY`]) on a no-op
+/// `session_info_update`, the way the claude adapter publishes it: `Some`
+/// raises (or moves) the wall, `None` lifts one that is up; nothing is sent
+/// twice.
+fn publish_wall(shared: &Arc<Shared>, cx: &ConnectionTo<Client>, wall: Option<Value>) {
+    let slot = {
+        let Ok(mut published) = shared.wall.lock() else { return };
+        match (&*published, wall) {
+            (None, None) => return,
+            (Some(up), Some(next)) if *up == next => return,
+            (_, Some(next)) => {
+                *published = Some(next.clone());
+                next
+            }
+            (Some(_), None) => {
+                *published = None;
+                json!({ "status": "ok" })
+            }
+        }
+    };
+    let Some(session_id) = shared.session_id() else { return };
+    let mut meta = Map::new();
+    meta.insert(RATE_LIMIT_META_KEY.to_string(), slot);
+    let notification =
+        SessionNotification::new(session_id, SessionUpdate::SessionInfoUpdate(SessionInfoUpdate::new())).meta(meta);
+    if let Err(error) = cx.send_notification(notification) {
+        log::debug!("engine: codex rate limit not delivered: {error}");
+    }
 }
 
 fn emit(shared: &Arc<Shared>, cx: &ConnectionTo<Client>, update: SessionUpdate) {
