@@ -151,7 +151,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
-             "v120_device_sandbox", "v121_device_models"]
+             "v120_device_sandbox", "v121_device_models", "v122_design_systems"]
         )
     }
 
@@ -224,7 +224,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
-             "v120_device_sandbox", "v121_device_models"]
+             "v120_device_sandbox", "v121_device_models", "v122_design_systems"]
         )
     }
 
@@ -769,7 +769,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
-             "v120_device_sandbox", "v121_device_models"]
+             "v120_device_sandbox", "v121_device_models", "v122_design_systems"]
         )
         let teamIdColumn = try pool.read { db in
             try db.columns(in: "notifications").first { $0.name == "team_id" }
@@ -890,7 +890,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
-             "v120_device_sandbox", "v121_device_models"]
+             "v120_device_sandbox", "v121_device_models", "v122_design_systems"]
         )
         let emailColumn = try pool.read { db in
             try db.columns(in: "team_invites").first { $0.name == "email" }
@@ -1838,7 +1838,8 @@ final class DatabaseMigrationTests: XCTestCase {
                       "issue_events", "issue_statuses",
                       "issue_drafts", "sessions", "session_issues", "messages",
                       "pull_requests", "pull_request_issues", "pull_request_checks", "ci_runs", "ci_jobs",
-                      "sidebar_layout", "repositories", "merge_trains", "merge_train_events", "electric_offsets"] {
+                      "sidebar_layout", "repositories", "merge_trains", "merge_train_events",
+                      "design_systems", "design_system_versions", "design_system_defaults", "electric_offsets"] {
             let exists = try pool.read { db in try db.tableExists(table) }
             XCTAssertTrue(exists, "missing table \(table)")
         }
@@ -2008,6 +2009,21 @@ final class DatabaseMigrationTests: XCTestCase {
             try columnNames(pool, "repositories"),
             ["id", "team_id", "provider", "full_name", "slug", "description", "sync", "default_branch",
              "default_branch_override", "private", "inaccessible_at", "shared_by_user_id", "sort_order",
+             "created_at", "updated_at"]
+        )
+        // #EXP-2329: the design system allowlists, column for column.
+        XCTAssertEqual(
+            try columnNames(pool, "design_systems"),
+            ["id", "team_id", "name", "description", "draft", "revision", "published_version", "created_by_id",
+             "updated_by_id", "created_at", "updated_at"]
+        )
+        XCTAssertEqual(
+            try columnNames(pool, "design_system_versions"),
+            ["id", "design_system_id", "team_id", "number", "note", "published_by_id", "created_at"]
+        )
+        XCTAssertEqual(
+            try columnNames(pool, "design_system_defaults"),
+            ["id", "team_id", "repository_id", "state", "design_system_id", "version_id", "set_by_id",
              "created_at", "updated_at"]
         )
         // #EXP-2214: the merge-trains / merge-train-events allowlists, column for column.

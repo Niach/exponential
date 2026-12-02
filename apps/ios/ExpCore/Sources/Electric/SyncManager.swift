@@ -638,6 +638,26 @@ public final class SyncManager: @unchecked Sendable {
             type: MergeTrainEventEntity.self, accountId: accountId, pool: pool, baseUrl: baseUrl, token: token,
             session: session
         ))
+        // #EXP-2329: the team's design systems (draft included), their
+        // published versions (no document) and the defaults, member-only by
+        // team: Settings › Design systems and its editor.
+        tasks.append(makeShapeTask(
+            name: "design-systems", path: "/api/shapes/design-systems", table: "design_systems",
+            type: DesignSystemEntity.self, accountId: accountId, pool: pool, baseUrl: baseUrl, token: token,
+            session: session
+        ))
+        tasks.append(makeShapeTask(
+            name: "design-system-versions", path: "/api/shapes/design-system-versions",
+            table: "design_system_versions",
+            type: DesignSystemVersionEntity.self, accountId: accountId, pool: pool, baseUrl: baseUrl, token: token,
+            session: session
+        ))
+        tasks.append(makeShapeTask(
+            name: "design-system-defaults", path: "/api/shapes/design-system-defaults",
+            table: "design_system_defaults",
+            type: DesignSystemDefaultEntity.self, accountId: accountId, pool: pool, baseUrl: baseUrl, token: token,
+            session: session
+        ))
 
         lock.withLock { pipelines[accountId] = tasks }
     }
