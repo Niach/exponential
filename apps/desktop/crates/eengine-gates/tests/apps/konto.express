@@ -34,13 +34,13 @@ action close(acc: Ref<Account>)
 }
 
 test "deposit adds" {
-  given Account { id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Ada", balance: "10", status: "open" }
+  given Account { id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Ada", balance: "10" }
   run deposit(acc: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", amount: "5")
   expect acc.balance == 15
 }
 
 test "no overdraft" {
-  given Account { id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Ada", balance: "10", status: "open" }
+  given Account { id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Ada", balance: "10" }
   run withdraw(acc: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", amount: "50")
   expect rollback "require"
 }
