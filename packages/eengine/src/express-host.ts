@@ -171,14 +171,21 @@ export function hostView(envelope: unknown): HostView {
 
 /** An action's args from a screen (format 6 JSON: a NumberField's Dec is a
  *  JSON number) → the engine's JSON forms: each declared param by its type,
- *  with the same rules as `hostState`; undeclared args and an unknown action
+ *  with the same rules as `hostState`, and a Text param holding a uuid → its
+ *  32 hex (a converted `id == (param)` query compares engine ids); undeclared args and an unknown action
  *  pass unchanged (the engine refuses them). */
 export function hostArgs(request: { body: unknown; action: string; args: Record<string, unknown> }): Record<string, unknown> {
   const body = isObject(request.body) ? request.body : {}
   const action = isObject(body.actions) && isObject(body.actions[request.action]) ? (body.actions[request.action] as Record<string, unknown>) : null
   const params = action && Array.isArray(action.params) ? (action.params as { name?: unknown; type?: unknown }[]) : []
   const out: Record<string, unknown> = { ...request.args }
-  for (const p of params) if (typeof p.name === `string` && typeof p.type === `string` && own(out, p.name)) out[p.name] = toEngine(p.type, out[p.name])
+  for (const p of params) {
+    if (typeof p.name !== `string` || typeof p.type !== `string` || !own(out, p.name)) continue
+    const v = out[p.name]
+    // A Text param holding a stored record id (a format 6 screen passes the
+    // row's uuid): the engine's ids are 32 hex, so `id == (param)` matches.
+    out[p.name] = bare(p.type) === `Text` && typeof v === `string` && UUID.test(v) ? refOf(v) : toEngine(p.type, v)
+  }
   return out
 }
 
