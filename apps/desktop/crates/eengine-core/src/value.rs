@@ -35,6 +35,9 @@ pub enum Ty {
     Null,
     /// The element type of an empty list literal; fits every type.
     Never,
+    /// Port params only (`ui.setSurface` value, `ui.navigate` params): any
+    /// value, carried in its JSON form, typed per call.
+    Any,
 }
 
 impl Ty {
@@ -56,6 +59,7 @@ impl Ty {
             "Date" => Ty::Date,
             "DateTime" => Ty::DateTime,
             "File" => Ty::File,
+            "Any" => Ty::Any,
             _ => {
                 if let Some(rest) = s.strip_prefix("enum(").and_then(|r| r.strip_suffix(')')) {
                     let vals: Vec<String> = rest.split(',').map(|v| v.trim().to_string()).collect();
@@ -107,6 +111,7 @@ impl Ty {
             Ty::Struct(_) => "struct".into(),
             Ty::Null => "null".into(),
             Ty::Never => "never".into(),
+            Ty::Any => "Any".into(),
         }
     }
 }
@@ -395,6 +400,23 @@ pub fn from_json(j: &Json, ty: &Ty, shapes: &dyn Shapes) -> Result<Value, FormEr
             }
         }
         Ty::Never => Err(bad()),
+        Ty::Any => Ok(any_from_json(j)),
+    }
+}
+
+/// A JSON value as a Value without a type: integers are Int, other numbers
+/// are refused as Text of their source, strings Text, objects records.
+pub fn any_from_json(j: &Json) -> Value {
+    match j {
+        Json::Null => Value::Null,
+        Json::Bool(b) => Value::Bool(*b),
+        Json::Number(n) => match n.as_i64() {
+            Some(i) => Value::Int(i),
+            None => Value::Text(format!("{n}")),
+        },
+        Json::String(s) => Value::Text(s.clone()),
+        Json::Array(a) => Value::List(a.iter().map(any_from_json).collect()),
+        Json::Object(o) => Value::Record(o.iter().map(|(k, v)| (k.clone(), any_from_json(v))).collect()),
     }
 }
 

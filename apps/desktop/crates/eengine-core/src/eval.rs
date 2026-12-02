@@ -350,6 +350,14 @@ impl Ctx<'_> {
     }
 
     fn builtin(&mut self, name: &str, v: Vec<Value>) -> R {
+        match name {
+            "orElse" => return Ok(if v[0].is_null() { v[1].clone() } else { v[0].clone() }),
+            "coalesce" => {
+                let Value::List(l) = &v[0] else { return Err(err("typeMismatch")) };
+                return Ok(l.iter().find(|x| !x.is_null()).cloned().unwrap_or(Value::Null));
+            }
+            _ => {}
+        }
         if v.iter().any(Value::is_null) && !matches!(name, "text" | "string") {
             return Err(err("null"));
         }

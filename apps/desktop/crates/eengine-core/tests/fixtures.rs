@@ -146,6 +146,10 @@ fn cel_cases() {
                     Ty::Opt(t) => *t,
                     t => t,
                 };
+                let got = match got {
+                    Ty::Opt(t) => *t,
+                    t => t,
+                };
                 assert_eq!(got.name(), want.name(), "{id}: type");
             }
             (got, exp) => panic!("{id}: got {got:?}, expected error {exp:?}"),
@@ -520,4 +524,31 @@ fn cross_app_cases() {
 
 fn check_fn(body: &Body, kinds: &BTreeMap<String, PortKind>, uses: Vec<UseEntry>) -> Verdict {
     check(body, kinds, &LoadContext { uses, ..Default::default() })
+}
+
+/// VAPP-315's builtin `ui` port: effects with an `Any` param land in the outbox.
+#[test]
+fn ui_port_effects() {
+    let kinds = builtin_kinds();
+    let body = parse_body(&json!({
+        "ports": { "ui": { "kind": "ui", "ops": ["toast", "navigate", "setSurface"], "scope": {} } },
+        "actions": { "go": { "params": [], "uses": ["ui"], "steps": [
+            { "op": "port", "port": "ui", "call": "toast", "args": { "message": "\"Saved\"" } },
+            { "op": "port", "port": "ui", "call": "navigate", "args": { "screen": "\"detail\"", "params": "{\"id\": 7}" } },
+            { "op": "port", "port": "ui", "call": "setSurface", "args": { "path": "\"/form/open\"", "value": "[1, 2]" } }
+        ] } }
+    }))
+    .unwrap();
+    assert!(matches!(check(&body, &kinds, &LoadContext::default()), Verdict::Ok { .. }));
+    let inv = Invocation { action: "go".into(), args: Map::new(), origin: Origin::Gesture, now: 0, rand: [0; 32], device: "d".into(), fuel: None };
+    let Outcome::Committed(cm) = run("p", &body, &kinds, &State::default(), &BTreeMap::new(), &inv, &mut Replay { inputs: vec![], next: 0 }) else { panic!("commits") };
+    let got: Vec<Json> = cm.outbox.iter().map(|o| json!({"op": o.op, "args": o.args})).collect();
+    assert_eq!(
+        got,
+        vec![
+            json!({"op": "toast", "args": {"message": "Saved", "tone": "info"}}),
+            json!({"op": "navigate", "args": {"screen": "detail", "params": {"id": 7}}}),
+            json!({"op": "setSurface", "args": {"path": "/form/open", "value": [1, 2]}}),
+        ]
+    );
 }
