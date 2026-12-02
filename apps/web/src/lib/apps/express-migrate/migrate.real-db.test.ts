@@ -131,24 +131,6 @@ describe.skipIf(!ready.ok)(`express-migrate on a real database`, () => {
     })
   })
 
-  it(`a format 6 write converts: the version is format 7, and its publish keeps apps.package on the source`, async () => {
-    await inRollback(async (tx) => {
-      const s = await seed(tx)
-      const tracker = await s.app(`tracker-${id8()}`, TIME_TRACKER)
-      await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })
-      const { loadApp } = await import(`@/lib/apps/records-service`)
-      const edited = { ...TIME_TRACKER, version: `1.2.0`, name: `Edited` }
-      const w = await versionWrite(edited)
-      const { number } = await writeVersionInTx(tx as never, await loadApp(tx as never, { id: tracker }), w.envelope, { note: null, sessionId: null, createdBy: s.userId, byOwner: true, package6: w.package6 })
-      expect((await appRow(tx, tracker)).draft_package).toEqual(edited)
-      await publishVersionInTx(tx as never, { id: tracker }, { number, byOwner: true, userId: s.userId })
-      const row = await appRow(tx, tracker)
-      expect(row.package).toEqual(edited)
-      expect(row.express_hash).toBe(w.envelope.hash)
-      expect(row.draft_package).toBeNull()
-    })
-  })
-
   it(`publishHeld publishes a held app`, async () => {
     await inRollback(async (tx) => {
       const s = await seed(tx)

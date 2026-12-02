@@ -22,15 +22,8 @@ describe(`versionWrite`, () => {
     expect(w.envelope.hash).toMatch(/^blake3:[0-9a-f]{64}$/)
   })
 
-  it(`a format 6 package converts; dropped tests come back as warnings`, async () => {
-    const w = await versionWrite(sample(`time-tracker`))
-    expect(w.envelope).toMatchObject({ format: `exponential-app`, version: 7 })
-    expect(w.package6).toEqual(sample(`time-tracker`))
-    expect(w.warnings.map((x) => x.code)).toContain(`testDropped:testAccess`)
-  })
-
-  it(`a format 6 package whose ACTIONS lose something is refused, naming the issue`, async () => {
-    await expect(versionWrite(sample(`standup`))).rejects.toThrow(/surfaceVar/)
+  it(`after the cutover a format 6 write is refused`, async () => {
+    await expect(versionWrite(sample(`time-tracker`))).rejects.toThrow(FORMAT6_RETIRED)
   })
 
   it(`a wrong content address is refused`, async () => {

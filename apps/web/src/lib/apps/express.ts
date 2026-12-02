@@ -53,6 +53,9 @@ export function expressView(pkg: unknown): Record<string, unknown> | null {
   return `ok` in view ? view.view : null
 }
 
+/** The cutover: a format 6 write is refused from here on. */
+export const FORMAT6_WRITES_END = true
+
 /** What a version write stores: the format 7 envelope, and its format 6
  *  source when the caller wrote format 6 (`package6`; the converter's
  *  `warnings` go back to the caller). */
@@ -70,6 +73,8 @@ export interface VersionWrite {
  *  with the issues listed. A format 7 envelope is checked as is. */
 export async function versionWrite(pkg: unknown, triggers: unknown = null): Promise<VersionWrite> {
   if (isExpressEnvelope(pkg)) return { envelope: await validateExpressPackage(pkg), package6: null, warnings: [] }
+  // The cutover (#VAPP-324 §5): format 6 writes end.
+  if (FORMAT6_WRITES_END) throw new TRPCError({ code: `BAD_REQUEST`, message: FORMAT6_RETIRED })
   const package6 = validateAppPackage(pkg) as unknown as Record<string, unknown>
   const converted = convertPackage6({ package: package6, triggers })
   // An issue under `/tests` only drops that test (a record-policy test the
