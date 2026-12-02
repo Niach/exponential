@@ -48,7 +48,7 @@ final class LaunchDefaultsInputEncodingTests: XCTestCase {
         XCTAssertEqual(LaunchVocabulary.modelValues(for: "codex"), DomainContract.codexModelValues)
         XCTAssertFalse(LaunchVocabulary.modelValues(for: "codex").contains(LaunchVocabulary.cliDefault))
         XCTAssertEqual(LaunchVocabulary.defaultModel(for: "claude"), "opus")
-        XCTAssertEqual(LaunchVocabulary.defaultModel(for: "codex"), "gpt-5.6-sol")
+        XCTAssertEqual(LaunchVocabulary.defaultModel(for: "codex"), "gpt-6-luna")
     }
 
     /// EXP-1082 §6: the desktop-owned auto-rotate toggle is ECHOED, never

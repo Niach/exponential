@@ -102,10 +102,10 @@ final class LaunchOptionsStateTests: XCTestCase {
         state.seed(from: box)
         XCTAssertEqual(state.agent, "codex")
         XCTAssertEqual(state.model, DomainContract.deviceAgentDefaultsCodexModel)
-        XCTAssertEqual(state.buildOptions().model, "gpt-5.6-sol")
+        XCTAssertEqual(state.buildOptions().model, "gpt-6-luna")
         // A blank (a pre-explicit "CLI default") never rides the wire.
         state.model = ""
-        XCTAssertEqual(state.buildOptions().model, "gpt-5.6-sol")
+        XCTAssertEqual(state.buildOptions().model, "gpt-6-luna")
     }
 
     func testReconcileSeedsOnlyOnAnotherMachine() {

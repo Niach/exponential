@@ -137,7 +137,7 @@ export function agentSupportsAccountRotation(agent: string): boolean {
 }
 
 /** The default model for `agent` — contract `deviceAgentDefaults` (claude
- * `opus`, codex `gpt-5.6-sol`; #EXP-1734: one default, no thread or
+ * `opus`, codex `gpt-6-luna`; #EXP-1734: one default, no thread or
  * subagent model). */
 export function defaultModelFor(agent: string): string {
   return agent === `codex`

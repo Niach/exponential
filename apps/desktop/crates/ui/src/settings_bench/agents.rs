@@ -4,7 +4,7 @@ use super::*;
 use crate::settings::agents::{AgentsPane, AgentsShot};
 
 fn agents_shot() -> AgentsShot {
-    AgentsShot { tab: coding::CodingAgent::Claude, claude_path: "claude", claude_model: "opus", claude_effort: "", codex_model: "gpt-5.6-sol", codex_effort: "", typed: None }
+    AgentsShot { tab: coding::CodingAgent::Claude, claude_path: "claude", claude_model: "opus", claude_effort: "", codex_model: "gpt-6-luna", codex_effort: "", typed: None }
 }
 
 fn agents(name: &str, shot: AgentsShot) {
