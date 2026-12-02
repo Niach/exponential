@@ -115,11 +115,11 @@ describe(`runnerSectionTree (runner-settings.json LAYOUT)`, () => {
     recent,
   }
 
-  it(`the specimen: switch, labels with the OS suggestion, slots, timeout, five recent rows`, () => {
+  it(`the specimen: no switch (#EXP-2305), labels with the OS suggestion, slots, timeout, five recent rows`, () => {
     const tree = runnerSectionTree(base)
     expect(tree).toMatchObject({ id: runnerFixture.testIds.section, component: `Section`, props: { title: runnerFixture.copy.section } })
     expect(find(tree, `runner-notice`)).toBeUndefined()
-    expect(find(tree, runnerFixture.testIds.switch)?.props).toMatchObject({ checked: true, disabled: false })
+    expect(find(tree, runnerFixture.testIds.switch)).toBeUndefined()
     expect(find(tree, runnerFixture.testIds.labels)?.props).toMatchObject({ suggestions: [{ label: `linux`, value: `linux` }], max: 16 })
     expect(find(tree, runnerFixture.testIds.slots)?.props).toMatchObject({ value: 2, min: 1, max: 16, step: 1 })
     expect(find(tree, runnerFixture.testIds.timeout)?.props).toMatchObject({ value: `60`, options: runnerFixture.timeoutOptions })
@@ -131,7 +131,7 @@ describe(`runnerSectionTree (runner-settings.json LAYOUT)`, () => {
   it(`disabled runner hides the fields; a phone gets the notice; a viewer is disabled; no jobs = the muted text`, () => {
     const tree = runnerSectionTree({ ...base, client: `web-mobile`, owner: false, recent: [], settings: runnerSettingsOf(null) })
     expect(find(tree, `runner-notice`)?.props).toEqual(runnerFixture.copy.notice.phone)
-    expect(find(tree, runnerFixture.testIds.switch)?.props).toMatchObject({ checked: false, disabled: true })
+    expect(find(tree, runnerFixture.testIds.switch)).toBeUndefined()
     expect(find(tree, runnerFixture.testIds.labels)).toBeUndefined()
     expect(find(tree, runnerFixture.testIds.recent)?.props?.text).toBe(runnerFixture.copy.noJobs)
   })
@@ -143,16 +143,12 @@ describe(`runnerSectionTree (runner-settings.json LAYOUT)`, () => {
     expect(find(tree, runnerFixture.testIds.pause)?.props).toMatchObject({ checked: true, disabled: false })
   })
 
-  it(`#EXP-2193: the desktop app on a Mac gets the notice and a disabled switch while off; a server daemon keeps it`, () => {
+  it(`#EXP-2193: the desktop app on a Mac gets the notice; a server daemon none`, () => {
     const off = runnerSettingsOf(null)
     const mac = runnerSectionTree({ ...base, platform: `macos`, settings: off })
     expect(find(mac, `runner-notice`)?.props).toEqual(runnerFixture.copy.notice.unsupported)
-    expect(find(mac, runnerFixture.testIds.switch)?.props).toMatchObject({ checked: false, disabled: true })
-    const on = runnerSectionTree({ ...base, platform: `windows` })
-    expect(find(on, runnerFixture.testIds.switch)?.props).toMatchObject({ checked: true, disabled: false })
     const server = runnerSectionTree({ ...base, kind: `server`, platform: `macos`, settings: off })
     expect(find(server, `runner-notice`)).toBeUndefined()
-    expect(find(server, runnerFixture.testIds.switch)?.props).toMatchObject({ disabled: false })
   })
 })
 

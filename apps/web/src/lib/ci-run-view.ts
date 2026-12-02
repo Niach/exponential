@@ -24,7 +24,6 @@ import {
   runnerNotice,
   RUNNER_ONBOARDING_LABEL,
   runnerOsLabel,
-  runnerUnsupported,
   type CiJobRow,
   type RunnerOnboardingRow,
   type RunnerRecentRow,
@@ -448,16 +447,14 @@ export function runnerSectionTree(input: {
   const ids = RUNNER_SETTINGS_TEST_IDS
   const disabled = !input.owner
   const notice = runnerNotice(input.client, input.caps, input.kind, input.platform)
-  const switchDisabled = disabled || (runnerUnsupported(input.kind, input.platform) && !input.settings.enabled)
   const os = runnerOsLabel(input.platform)
   const children: NestedNode[] = []
   if (notice) {
     const n = copy.notice[notice]
     children.push({ id: `runner-notice`, component: `Alert`, props: { type: n.type, title: n.title, message: n.message } })
   }
-  children.push(
-    runnerSwitchRow(`runner-enabled-row`, ids.switch, copy.enabled.label, copy.enabled.description, input.settings.enabled, switchDisabled)
-  )
+  // #EXP-2305 (device-sharing.json): no switch: the device's Teams › CI
+  // picker turns the runner on; this section holds its settings.
   if (input.settings.enabled) {
     children.push({
       id: ids.labels,

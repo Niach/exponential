@@ -2,13 +2,16 @@ import { describe, expect, it } from "bun:test"
 import fixture from "../fixtures/device-sharing.json" with { type: "json" }
 import prompts from "../fixtures/prompts.json" with { type: "json" }
 import contract from "../contract.json" with { type: "json" }
-import { deviceTeamRows, deviceTeamsConfirm, deviceTeamsSection, devicePickup, runnerServes } from "./device-sharing"
+import { deviceTeamOrder, deviceTeamRows, deviceTeamsConfirm, deviceTeamsSection, devicePickup, runnerServes } from "./device-sharing"
 
 const teams = fixture.world.teams
 
 describe(`device-sharing.json (#EXP-2305)`, () => {
   it.each(fixture.sectionCases)(`section: $name`, (c) => {
     expect(deviceTeamsSection(c)).toBe(c.expect as never)
+  })
+  it.each(fixture.orderCases)(`order: $name`, (c) => {
+    expect(deviceTeamOrder(c.teams).map((t) => t.id)).toEqual(c.expect)
   })
   it.each(fixture.rowCases)(`rows: $name`, (c) => {
     expect(deviceTeamRows(c.input)).toEqual(c.expect as never)

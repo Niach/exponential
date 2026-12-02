@@ -26,6 +26,16 @@ export interface DeviceTeamsRow {
   options?: string[]
 }
 
+/** The pickers' team order: name (case-insensitive), then id. */
+export function deviceTeamOrder<T extends { id: string; name: string }>(teams: readonly T[]): T[] {
+  return [...teams].sort((a, b) => {
+    const x = a.name.toLowerCase()
+    const y = b.name.toLowerCase()
+    if (x !== y) return x < y ? -1 : 1
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  })
+}
+
 /** The section's rows, in order. `assistantsDisabled` = member-space
  *  `optInRow`'s detail when disabled, else null. */
 export function deviceTeamRows(input: {

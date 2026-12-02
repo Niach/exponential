@@ -7,6 +7,10 @@ import {
   SCOPE_PICKER_COPY,
   SCOPE_PICKER_TEST_IDS,
   SCOPE_REASON_HINTS,
+  scopeDeviceLabel,
+  scopeDeviceShortcuts,
+  scopeDeviceToggle,
+  SCOPE_DEVICE_TEST_IDS,
   scopeMultiKey,
   scopeMultiNames,
   scopeMultiShortcuts,
@@ -55,6 +59,11 @@ const CheckIcon = conceptIcon(`ui-check`)
 export interface ScopePickerProps {
   mode: ScopeMode
   multi?: boolean
+  /** #EXP-2305 (scope-picker.json `devicePick`): the multi arm over an
+   *  explicit, possibly empty set (a device's teams); implies `multi`. */
+  device?: boolean
+  /** The pill's test id (default: the scope pill's). */
+  testId?: string
   teams: readonly ScopeTeamRow[]
   boards?: readonly ScopeBoardRow[]
   value: ScopeValue
@@ -94,13 +103,14 @@ const ROW_SEPARATOR = `:`
 
 type ScopeRowsInput = Pick<
   ScopePickerProps,
-  `mode` | `multi` | `teams` | `boards` | `value` | `resolved` | `recents` | `onPick` | `onToggle` | `locked`
+  `mode` | `multi` | `device` | `teams` | `boards` | `value` | `resolved` | `recents` | `onPick` | `onToggle` | `locked`
 >
 
 /** The rows both surfaces draw: the popover or sheet, and a menu's submenu. */
 function useScopeRows({
   mode,
-  multi = false,
+  multi: multiProp = false,
+  device = false,
   teams,
   boards = [],
   value,
@@ -117,6 +127,7 @@ function useScopeRows({
   /** A single pick by shortcut closes the surface. */
   onPicked?: () => void
 }) {
+  const multi = multiProp || device
   const [query, setQuery] = useState(``)
   const world = scopeWorld(teams, boards)
   const sections = scopeOptions({ ...world, mode, multi, recents: [...recents], resolved, query })
@@ -126,7 +137,7 @@ function useScopeRows({
   const rowOf = new Map(rows.map((row) => [row.key, row]))
   const teamOf = new Map(teams.map((team) => [team.id, team]))
   const boardOf = new Map(boards.map((board) => [board.id, board]))
-  const checkedTeams = new Set(value.teamIds ?? teams.map((team) => team.id))
+  const checkedTeams = new Set(device ? (value.teamIds ?? []) : (value.teamIds ?? teams.map((team) => team.id)))
   const picked = (option: ScopeOption): boolean =>
     multi ? checkedTeams.has(option.team) : option.id === (mode === `teamBoard` ? value.boardId : value.teamId)
 
@@ -146,6 +157,10 @@ function useScopeRows({
   const pick = (key: string) => {
     const option = rowOf.get(key)?.option
     if (!option) return
+    if (device) {
+      onToggle?.(scopeDeviceToggle({ teams, teamIds: value.teamIds ?? [], toggle: option.team }))
+      return
+    }
     if (multi) {
       onToggle?.(scopeMultiToggle({ teams, teamIds: value.teamIds, toggle: option.team, locked }))
       return
@@ -216,7 +231,9 @@ export function ScopePickerList({ onPicked, ...props }: ScopeRowsInput & { onPic
 
 export function ScopePicker({
   mode,
-  multi = false,
+  multi: multiProp = false,
+  device = false,
+  testId,
   teams,
   boards = [],
   value,
@@ -236,6 +253,7 @@ export function ScopePicker({
   onOpenChange,
   hideTrigger,
 }: ScopePickerProps) {
+  const multi = multiProp || device
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const open = controlledOpen ?? uncontrolledOpen
   const isMobile = useIsMobile()
@@ -246,6 +264,7 @@ export function ScopePicker({
   const { world, rows, items, picked, pick, query, setQuery, renderItem } = useScopeRows({
     mode,
     multi,
+    device,
     teams,
     boards,
     value,
@@ -275,7 +294,7 @@ export function ScopePicker({
   const returnFocus = useRef<HTMLElement | null>(null)
   const openRef = useRef(changeOpen)
   openRef.current = changeOpen
-  const shortcut = !trigger && !hideTrigger && !disabled && !isMobile
+  const shortcut = !device && !trigger && !hideTrigger && !disabled && !isMobile
   useEffect(() => {
     if (!shortcut) return
     return registerScopeShortcut({
@@ -287,22 +306,30 @@ export function ScopePicker({
     })
   }, [shortcut])
 
-  const label = scopePillLabel({ ...world, mode, multi, value })
+  const deviceIds = value.teamIds ?? []
+  const label = device ? scopeDeviceLabel({ teams, teamIds: deviceIds }) : scopePillLabel({ ...world, mode, multi, value })
   const hint = scopeReasonHint(reason)
   // #EXP-2321: the pill is the one place the multi pick shows; its tooltip
   // names every checked team.
-  const names = multi ? scopeMultiNames({ teams, teamIds: value.teamIds }).join(`, `) : null
+  const names = device
+    ? teams.filter((team) => deviceIds.includes(team.id)).map((team) => team.name).join(`, `) || label
+    : multi
+      ? scopeMultiNames({ teams, teamIds: value.teamIds }).join(`, `)
+      : null
+  const shortcuts = device
+    ? scopeDeviceShortcuts({ teams, teamIds: deviceIds }).map((entry) => ({ ...entry, enabled: true }))
+    : scopeMultiShortcuts({ teams, teamIds: value.teamIds, current })
   const multiArm = multi
     ? {
         header: (
           <div className="flex flex-wrap gap-1.5 px-2 py-1.5">
-            {scopeMultiShortcuts({ teams, teamIds: value.teamIds, current }).map((shortcut) => (
+            {shortcuts.map((shortcut) => (
               <Pill
                 key={shortcut.id}
                 mode="select"
                 selected={shortcut.active}
                 disabled={!shortcut.enabled}
-                data-testid={SCOPE_MULTI_TEST_IDS[shortcut.id]}
+                data-testid={shortcut.id === `none` ? SCOPE_DEVICE_TEST_IDS.none : SCOPE_MULTI_TEST_IDS[shortcut.id]}
                 onClick={() => {
                   if (shortcut.enabled && !shortcut.active) onToggle?.(shortcut.teamIds)
                 }}
@@ -359,7 +386,7 @@ export function ScopePicker({
         disabled={disabled}
         title={hint ?? names ?? label}
         aria-label={names ?? undefined}
-        data-testid={SCOPE_PICKER_TEST_IDS.pill}
+        data-testid={testId ?? SCOPE_PICKER_TEST_IDS.pill}
         data-flash={flashing || undefined}
         // The popover hands the focus to its trigger as it closes.
         onFocus={() => {
