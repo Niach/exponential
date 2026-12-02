@@ -46,7 +46,7 @@
           },
           "detail": {
             "type": "Text",
-            "computed": "end != null && end != start ? start + ' – ' + end : 'All day'"
+            "computed": "end != null && end != start ? text(start) + ' – ' + text(end) : 'All day'"
           }
         },
         "title": "Leave",
@@ -111,7 +111,7 @@
           },
           {
             "op": "require",
-            "expr": "!(end != null) || end == '' || end >= start",
+            "expr": "!(end != null) || end == '' || end >= text(start)",
             "else": "\"The last day is on or after the first\""
           },
           {
@@ -123,7 +123,7 @@
               "start": "start",
               "end": "(end != null) && end != '' ? end : start",
               "note": "(note != null) ? note : ''",
-              "status": "'Requested'"
+              "status": "Requested"
             }
           },
           {
@@ -850,10 +850,10 @@
       }
     ]
   },
-  "hash": "blake3:674fba47d6dac0c9f7378178bcad6c96267d0c5ac999d63b6f0e7dbd56188f34",
+  "hash": "blake3:a006ca9a5fa152788f92dedbd96e45fdedd96117fddb58a8ace893053687ffcc",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "sVRn23cl4XPc1zb1Vx2XrWH0yRtmYhLgHz030fyYQP8O_pbn02ZP2f15C6SIbiuOgbDM-7AX8vBismHZJA4XCA"
+    "sig": "T6FzVEUW8XrtiGOjr-cQeO0Q8JYj2fL5upH3PZi9EKRgTrqiQ_JpdXsGu0P6O1pr1Z1D374pSU4J_VcfVZZIBA"
   }
 }

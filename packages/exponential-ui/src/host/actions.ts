@@ -26,7 +26,7 @@
 import { EXPRESSION_LIMITS, isOptional, optionalType, checkExpression, evaluateCounted, effectWords, functionEffect, parseExpression, typeDisplay, typeName } from "../cel"
 import type { ExprNode, ExprType, ExpressionEnv } from "../cel"
 import type { PackageIssue } from "./package"
-import { sourceAllowed } from "./package"
+import { expressActions, sourceAllowed } from "./package"
 import { parseSource } from "./sources"
 import { NAVIGATE_FUNCTION } from "./screens"
 import { RECORDS_SCHEME } from "./query"
@@ -264,6 +264,8 @@ export function validatePackageEffects(pkg: Record<string, unknown>): PackageIss
   const issues: PackageIssue[] = []
   if (!isObject(pkg.templates)) return issues
   const actions = isObject(pkg.actions) ? pkg.actions : {}
+  // #VAPP-324: a format 7 screens package's presses name the engine's actions (their args are the engine's to check).
+  const express = expressActions(pkg)
   const pure = (value: unknown, at: string) => {
     if (Array.isArray(value)) return value.forEach((v, i) => pure(v, `${at}/${i}`))
     if (!isObject(value)) return
@@ -294,9 +296,9 @@ export function validatePackageEffects(pkg: Record<string, unknown>): PackageIss
             }
             const call = typeof hv[`@call`] === `string` ? hv[`@call`] : ``
             const action = actionCallName(call)
-            if (action !== null && !own(actions, action)) issues.push({ path: `${hat}/functionCall/@call`, message: `action ${action} names no package action` })
+            if (action !== null && (express ? !express.includes(action) : !own(actions, action))) issues.push({ path: `${hat}/functionCall/@call`, message: `action ${action} names no package action` })
             // VAPP-204: a press's args are the action's params; a bind's source is one the package may follow.
-            if (action !== null && own(actions, action) && isObject(actions[action])) issues.push(...pressArgIssues(action, actions[action] as Record<string, unknown>, hv.args, `${hat}/functionCall/args`))
+            if (action !== null && !express && own(actions, action) && isObject(actions[action])) issues.push(...pressArgIssues(action, actions[action] as Record<string, unknown>, hv.args, `${hat}/functionCall/args`))
             if (call === `bind`) issues.push(...bindSourceIssues(pkg, hv.args, `${hat}/functionCall/args`))
             for (const [fk, fv] of Object.entries(hv)) if (fk !== `@call`) pure(fv, `${hat}/functionCall/${escape(fk)}`)
           }

@@ -18,6 +18,8 @@ vi.mock(`@/lib/skills/builtin`, () => ({ reconcileBuiltinSkills: async () => {} 
 // VAPP-289: the migration has its own real-DB test.
 const migrateA2ui10Once = vi.fn()
 vi.mock(`@/lib/apps/a2ui10-migrate`, () => ({ migrateA2ui10Once: (...args: unknown[]) => migrateA2ui10Once(...args) }))
+const migrateExpress7Once = vi.fn()
+vi.mock(`@/lib/apps/express-migrate`, () => ({ migrateExpress7Once: (...args: unknown[]) => migrateExpress7Once(...args) }))
 vi.mock(`@/lib/apps/automations-migrate`, () => ({ migrateAppAutomations: async () => 0 }))
 
 // bootstrapCloud memoizes its promise in module state — re-import per test.
@@ -120,6 +122,14 @@ describe(`bootstrap-cloud`, () => {
     const mod = await importModule()
     await mod.runBootstrapPass()
     expect(migrateA2ui10Once).not.toHaveBeenCalled()
+    expect(migrateExpress7Once).not.toHaveBeenCalled()
+  })
+
+  // #VAPP-324: the format 7 flag day migrates a self-hosted instance after the A2UI 1.0 one.
+  it(`runs the format 7 migration after the A2UI 1.0 one`, async () => {
+    const mod = await importModule()
+    await mod.runBootstrapPass()
+    expect(migrateA2ui10Once.mock.invocationCallOrder[0]!).toBeLessThan(migrateExpress7Once.mock.invocationCallOrder[0]!)
   })
 
   it(`runs the A2UI 1.0 migration after the custom SQL, before the grant strip`, async () => {

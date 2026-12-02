@@ -189,7 +189,7 @@ jobs:
           plugins='^(integrations/|packages/plugin-kit/|packages/design-tokens/tokens\.json$|\.github/workflows/test\.yml$)'
           echo "plugins=$(grep -qE "$plugins" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #VAPP-269: the Engine's TS twin and the web runner, with what they import.
-          engine_ts='^(packages/(eengine|emcp|domain-contract|exponential-ui|exponential-ui-react|icons)/|apps/runner/|package\.json$|bun\.lock$|\.github/workflows/test\.yml$)'
+          engine_ts='^(packages/(eengine|emcp|domain-contract|exponential-ui|exponential-ui-react|icons)/|apps/desktop/crates/eengine-(core|express|express-wasm)/|apps/desktop/Cargo\.lock$|scripts/build-eengine-express-wasm\.sh$|apps/runner/|package\.json$|bun\.lock$|\.github/workflows/test\.yml$)'
           echo "engine_ts=$(grep -qE "$engine_ts" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #EDE-65: the shared contract's fixtures and TS references (every
           # client replays them; their own suite ran only on release tags).

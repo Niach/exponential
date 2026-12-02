@@ -1,4 +1,5 @@
 import { AGENT_MCP_ROW } from "@exp/domain-contract/agent-settings"
+import { expressView } from "@/lib/apps/express"
 import { listTrashedIssues } from "@/lib/issue-trash"
 import { insertMcpServer, secretValuesFor } from "@/lib/trpc/mcp-servers"
 import { storeSecret } from "@/lib/emcp/upstream/credentials"
@@ -275,6 +276,10 @@ import {
 import { messageSessionId } from "@/lib/sessions/messages"
 import { RENDER_FORM_FACTORS, renderAppScreen, resolveAppScreen } from "@/lib/apps/render"
 import { takeAppScreenshot } from "@/lib/apps/screenshot"
+
+/** #VAPP-324: a converted format 6 write's reviewable rewrites (code at path), or nothing. */
+const convertWarnings = (warnings: readonly { code: string; path: string }[] | undefined) =>
+  warnings?.length ? { format7Warnings: warnings.slice(0, 20).map((w) => `${w.code} at ${w.path}`) } : {}
 
 // EXP-496: per-user bound on agent bug reports. In-process like the widget
 // buckets (rate-limit.ts documents why that is fine for this deploy).
@@ -4785,7 +4790,7 @@ export function registerExponentialTools(
     async ({ slug, teamId, version }) => {
       try {
         const result = await caller(user, request).apps.get({ slug, teamId: await appsTeam(teamId), version })
-        const { package: _omit, draftPackage: _draft, ...app } = result.app
+        const { package: _omit, draftPackage: _draft, express: _express, expressDraft: _expressDraft, ...app } = result.app
         // #VAPP-292: who reads it (the genUI view runs the package as them).
         const mine = await caller(user, request)
           .appAccess.mine({ appId: app.id })
@@ -4795,7 +4800,7 @@ export function registerExponentialTools(
           .appAccess.levels({ appId: app.id })
           .catch(() => null)
         const accessView = levels ? { access: { default: levels.default, members: levels.levels } } : {}
-        return ok({ ...app, url: await teamPageUrl(app.teamId, `apps/${app.slug}`), version: result.version, package: result.package, linkableScreens: linkableScreens(app.slug, result.package), viewer: { id: user.id, access: mine.level }, ...accessView })
+        return ok({ ...app, url: await teamPageUrl(app.teamId, `apps/${app.slug}`), version: result.version, package: result.package, linkableScreens: linkableScreens(app.slug, expressView(result.package) ?? result.package), viewer: { id: user.id, access: mine.level }, ...accessView })
       } catch (e) {
         return err(e)
       }
@@ -4805,7 +4810,7 @@ export function registerExponentialTools(
   server.registerTool(
     `exponential_apps_upsert`,
     {
-      description: `Write a NEW DRAFT VERSION of an app's package (the editor previews it live; members keep the published version until op publish); a new slug creates the app (name required); on a draft (no version yet) name/icon/color/description rename it and the slug follows (use the returned slug). package = the format exponential_apps {op: "catalog"} describes; note = one line on what changed.`,
+      description: `Write a NEW DRAFT VERSION of an app's package (the editor previews it live; members keep the published version until op publish); a new slug creates the app (name required); on a draft (no version yet) name/icon/color/description rename it and the slug follows (use the returned slug). package = a format 7 App Express envelope, or a format 6 package (converted server-side until the cutover: an issue refuses, warnings come back); note = one line on what changed.`,
       inputSchema: strictInput({
         slug: appSlug,
         teamId: uuidString.optional(),
@@ -4836,7 +4841,7 @@ export function registerExponentialTools(
             package: pkg,
             note,
           })
-          return ok({ ok: true, id: created.app.id, slug, version: created.app.headVersion, published: 0, created: true, ...testsPassed(pkg) })
+          return ok({ ok: true, id: created.app.id, slug, version: created.app.headVersion, published: 0, created: true, ...convertWarnings(created.warnings), ...testsPassed(pkg) })
         }
         // VAPP-176: a DRAFT takes its identity from the agent's first
         // upsert; the slug follows the name.
@@ -4853,7 +4858,7 @@ export function registerExponentialTools(
           current = renamed.app.slug
         }
         const result = await api.upsertPackage({ id: existing.app.id, package: pkg, note, sessionId })
-        return ok({ ok: true, id: existing.app.id, slug: current, version: result.version, published: existing.app.publishedVersion, created: false, ...testsPassed(pkg) })
+        return ok({ ok: true, id: existing.app.id, slug: current, version: result.version, published: existing.app.publishedVersion, created: false, ...convertWarnings(result.warnings), ...testsPassed(pkg) })
       } catch (e) {
         return err(e)
       }

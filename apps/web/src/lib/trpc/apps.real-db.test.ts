@@ -14,6 +14,26 @@ import { grantVersion } from "@exp/domain-contract/apps"
 
 // The package format is VAPP-107's concern: any object passes here.
 vi.mock(`@/lib/apps/package`, async (importOriginal) => ({ ...((await importOriginal()) as Record<string, unknown>), validateAppPackage: (pkg: unknown) => pkg }))
+// #VAPP-324: and a format 6 write's conversion: a package the converter
+// refuses (these minimal ones) still stores, as a stand-in envelope over its
+// format 6 source, so the router's format 6 semantics (grants, R6, R8) stay
+// under test until the cutover.
+vi.mock(`@/lib/apps/express`, async (importOriginal) => {
+  const real = (await importOriginal()) as typeof import("@/lib/apps/express")
+  const { envelopeHash } = await import(`@exponential_app/eui/host/package7`)
+  return {
+    ...real,
+    versionWrite: async (pkg: unknown, triggers?: unknown) => {
+      try {
+        return await real.versionWrite(pkg, triggers)
+      } catch (e) {
+        if (real.isExpressEnvelope(pkg)) throw e
+        const env = { format: `exponential-app`, version: 7, kind: `app`, id: `stand-in`, packageVersion: `1.0.0`, engine: 1, name: `Stand-in`, body: { records: {} }, standIn: pkg }
+        return { envelope: { ...env, hash: envelopeHash(env) }, package6: pkg as Record<string, unknown>, warnings: [] }
+      }
+    },
+  }
+})
 
 const ready = await probeRealDb(`
   SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'uniq_apps_team_slug') AS ok
@@ -220,9 +240,11 @@ describe.skipIf(!ready.ok)(`apps router (real db)`, () => {
     const draft = { ...RECORDS_PACKAGE, version: `1.1.0`, records: { ...RECORDS_PACKAGE.records, task: { schema: { type: `object`, properties: { title: { type: `string` } }, required: [`title`] } } } }
     await caller(w.mate).upsertPackage({ id: created.app.id, package: draft })
     expect(await row()).toMatchObject({ headVersion: 2, publishedVersion: 1, package: RECORDS_PACKAGE, draftPackage: draft })
-    // get() = the head; get({version: published}) = the published package.
-    expect((await caller(w.mate).get({ id: created.app.id })).package).toEqual(draft)
-    expect((await caller(w.mate).get({ id: created.app.id, version: 1 })).package).toEqual(RECORDS_PACKAGE)
+    // get() = the head; get({version: published}) = the published package (#VAPP-324: format 7, converted).
+    const head = (await caller(w.mate).get({ id: created.app.id })).package as Record<string, unknown>
+    const v1 = (await caller(w.mate).get({ id: created.app.id, version: 1 })).package as Record<string, unknown>
+    expect(head).toMatchObject({ format: `exponential-app`, version: 7, packageVersion: `1.1.0` })
+    expect(v1).toMatchObject({ format: `exponential-app`, version: 7, packageVersion: `1.0.0` })
     // A draft's new kind takes records before it is published (an editor seeds it).
     await caller(w.mate).records.upsert({ id: created.app.id, kind: `task`, data: { title: `seed` } })
     // A read-only member cannot publish.

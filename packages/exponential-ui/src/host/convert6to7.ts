@@ -895,7 +895,15 @@ function convertTests(ctx: Ctx, tests: unknown[], pkg: Record<string, unknown>, 
     for (const [kind, rows] of Object.entries(seed)) {
       if (!own(ctx.kinds, kind) || !Array.isArray(rows)) return issue(ctx, `${at}/records/${escape(kind)}`, `test`)
       const kind7 = ctx.kinds[kind]
-      for (const r of rows) if (isObject(r)) (state[kind7] ??= []).push(testRow(r, fieldsOf(kind7), ids, false))
+      const policy = (records[kind7] as { policy?: unknown }).policy
+      const authorOnly = isObject(policy) && policy.read === `author`
+      rows.forEach((r, j) => {
+        // A row the test's member could not read (format 6 filtered it by the kind's read policy) is not in the state.
+        if (!isObject(r) || (authorOnly && typeof r.author === `string` && r.author !== TEST_AS)) return
+        const row = testRow(r, fieldsOf(kind7), ids, false)
+        if (row.id === undefined) row.id = testRecordId(`${kind}/${j}`)
+        ;(state[kind7] ??= []).push(row)
+      })
     }
     for (const [p, v] of Object.entries(data)) {
       const q = ctx.surface[p]
@@ -905,6 +913,9 @@ function convertTests(ctx: Ctx, tests: unknown[], pkg: Record<string, unknown>, 
       rows.forEach((r, j) => {
         if (!isObject(r)) return
         const row = testRow(r, fieldsOf(kind7), ids, true)
+        // A surface row is a view of a seeded record: one with its id, or the first whose fields it all equals.
+        const seeded = state[kind7] ?? []
+        if (row.id !== undefined ? seeded.some((x) => x.id === row.id) : seeded.some((x) => Object.entries(row).every(([k, v]) => own(x, k) && canonicalJson(x[k]) === canonicalJson(v)))) return
         if (row.id === undefined) row.id = testRecordId(typeof r.id === `string` ? r.id : `${p}/${j}`)
         ;(state[kind7] ??= []).push(row)
       })
@@ -982,6 +993,311 @@ const HANDLED = new Set([
   `capabilities`,
 ])
 
+// ---- typed rewrites (VAPP-324) ----
+// Format 6 values were loose (a date was a string, an enum a string), engine 1
+// types them. After an action (or a computed field) is converted, its CEL is
+// rewritten where the format 7 types make the format 6 meaning certain and
+// the expression could only fail the checker as written (`celTyped`):
+// an operand of a string `+` that is a Date, DateTime or enum (or an Int,
+// Dec, Bool beside a Text operand) → `text(x)`; a Text literal compared with
+// an enum → its bare name; a Text operand compared with a Date or DateTime →
+// `text(date)`; in a slot that expects an enum (a field of that type) a Text
+// literal value → the bare name, in a Text slot (a Text field, a toast) a
+// Date, DateTime, enum, Int, Dec or Bool value → `text(x)`; `round(x)` →
+// `round(x, 0)`. Operands are names or `name.field` chains; a type is the
+// param's, the input's or the field's (a chain on a loop variable: the
+// field's type when every kind with that field agrees).
+
+type Tok = { t: `str` | `num` | `id` | `op`; s: number; e: number; text: string }
+
+const OPS2 = [`==`, `!=`, `<=`, `>=`, `&&`, `||`, `??`]
+
+function tokenize(src: string): Tok[] {
+  const out: Tok[] = []
+  let i = 0
+  while (i < src.length) {
+    const c = src[i]
+    if (c === ` ` || c === `\t` || c === `\n` || c === `\r`) {
+      i++
+      continue
+    }
+    let j = i + 1
+    let t: Tok[`t`] = `op`
+    if (c === `"` || c === `'`) {
+      while (j < src.length && src[j] !== c) j += src[j] === `\\` ? 2 : 1
+      j = Math.min(j + 1, src.length)
+      t = `str`
+    } else if (/[0-9]/.test(c)) {
+      while (j < src.length && /[0-9A-Za-z_.]/.test(src[j]) && !(src[j] === `.` && !/[0-9]/.test(src[j + 1] ?? ``))) j++
+      t = `num`
+    } else if (/[A-Za-z_]/.test(c)) {
+      while (j < src.length && /[A-Za-z0-9_]/.test(src[j])) j++
+      t = `id`
+    } else if (OPS2.includes(src.slice(i, i + 2))) j = i + 2
+    out.push({ t, s: i, e: j, text: src.slice(i, j) })
+    i = j
+  }
+  return out
+}
+
+const KEYWORDS = [`in`, `true`, `false`, `null`]
+const HIGH = [`+`, `-`, `*`, `/`, `%`]
+const MUL = [`*`, `/`, `%`]
+const CMP = [`==`, `!=`, `<`, `<=`, `>`, `>=`]
+const base7 = (t: string) => t.replace(/\?$/, ``)
+const enumValues = (t: string): string[] | null => (/^enum\(.*\)$/.test(t) ? t.slice(5, -1).split(`,`).map((v) => v.trim()) : null)
+const isTextual = (t: string | null) => t !== null && (t === `Date` || t === `DateTime` || enumValues(t) !== null)
+const isScalar = (t: string | null) => t === `Int` || t === `Dec` || t === `Bool`
+/** A Text literal's value when it has no escapes. */
+const litValue = (tok: Tok): string | null => (tok.t === `str` && !tok.text.slice(1, -1).includes(`\\`) ? tok.text.slice(1, -1) : null)
+
+interface TypeEnv {
+  vars: Record<string, string>
+  /** Fields per format 7 kind (type strings). */
+  kinds: Record<string, Record<string, string>>
+}
+
+function chainType(env: TypeEnv, toks: Tok[], a: number, b: number): string | null {
+  if (a === b) return own(env.vars, toks[a].text) ? base7(env.vars[toks[a].text]) : null
+  if (b !== a + 2) return null
+  const head = toks[a].text
+  const field = toks[b].text
+  if (own(env.vars, head)) {
+    const m = /^(?:Ref<)?([A-Za-z_][A-Za-z0-9_]*)>?\??$/.exec(env.vars[head])
+    const f = m && own(env.kinds, m[1]) ? env.kinds[m[1]][field] : undefined
+    return f !== undefined ? base7(f) : null
+  }
+  const seen = new Set<string>()
+  for (const fields of Object.values(env.kinds)) if (own(fields, field)) seen.add(base7(fields[field]))
+  return seen.size === 1 ? [...seen][0] : null
+}
+
+/** The simple operand starting at `i` (a literal, or a name chain that is not called or indexed): its last token, else -1. */
+function operandEnd(toks: Tok[], i: number): number {
+  const tok = toks[i]
+  if (tok.t === `str`) return i
+  if (tok.t !== `id` || KEYWORDS.includes(tok.text) || toks[i - 1]?.text === `.`) return -1
+  let j = i
+  while (toks[j + 1]?.text === `.` && toks[j + 2]?.t === `id`) j += 2
+  const n = toks[j + 1]?.text
+  return n === `(` || n === `[` || n === `.` ? -1 : j
+}
+
+/** The simple operand ending at `j`: its first token, else -1. */
+function operandStart(toks: Tok[], j: number): number {
+  if (j < 0) return -1
+  if (toks[j].t === `str`) return toks[j - 1]?.text === `.` ? -1 : j
+  if (toks[j].t !== `id`) return -1
+  let i = j
+  while (toks[i - 1]?.text === `.` && toks[i - 2]?.t === `id`) i -= 2
+  return toks[i - 1]?.text === `.` || operandEnd(toks, i) !== j ? -1 : i
+}
+
+function operandType(env: TypeEnv, toks: Tok[], a: number, b: number): string | null {
+  return toks[a].t === `str` ? `Text` : chainType(env, toks, a, b)
+}
+
+/** `src` with the typed rewrites for a slot expecting `expected` (null = any); `notes` gets `old → new` per rewrite. */
+export function typeFix(src: string, env: TypeEnv, expected: string | null, notes: string[]): string {
+  const toks = tokenize(src)
+  const pre: string[] = toks.map(() => ``)
+  const post: string[] = toks.map(() => ``)
+  const repl: (string | null)[] = toks.map(() => null)
+  const span = (a: number, b: number) => src.slice(toks[a].s, toks[b].e)
+  const wrap = (a: number, b: number, fn: string) => {
+    if (pre[a].endsWith(`(`) && post[b].startsWith(`)`)) return
+    pre[a] = `${fn}(${pre[a]}`
+    post[b] = `${post[b]})`
+    notes.push(`${span(a, b)} → ${fn}(${span(a, b)})`)
+  }
+  const name = (i: number, v: string) => {
+    if (repl[i] !== null) return
+    repl[i] = v
+    notes.push(`${toks[i].text} → ${v}`)
+  }
+  // A bare name that a variable shadows would read the variable: such a literal stays.
+  const enumName = (t: string | null, tok: Tok): string | null => {
+    const vals = t ? enumValues(t) : null
+    const v = litValue(tok)
+    return vals && v !== null && vals.includes(v) && IDENT.test(v) && !own(env.vars, v) ? v : null
+  }
+  for (let i = 0; i < toks.length; i++) {
+    const tok = toks[i]
+    if (tok.t === `id` && tok.text === `round` && toks[i - 1]?.text !== `.` && toks[i + 1]?.text === `(`) {
+      let depth = 0
+      let commas = 0
+      let k = i + 1
+      for (; k < toks.length; k++) {
+        const x = toks[k].text
+        if (x === `(` || x === `[` || x === `{`) depth++
+        else if (x === `)` || x === `]` || x === `}`) {
+          depth--
+          if (depth === 0) break
+        } else if (x === `,` && depth === 1) commas++
+      }
+      if (k < toks.length && commas === 0 && k > i + 2) {
+        pre[k] = `, 0${pre[k]}`
+        notes.push(`round(…) → round(…, 0)`)
+      }
+    }
+    const j = operandEnd(toks, i)
+    if (j < 0) continue
+    const ty = operandType(env, toks, i, j)
+    const p = toks[i - 1]?.text ?? ``
+    const n = toks[j + 1]?.text ?? ``
+    // A string `+`.
+    const plusLeft = p === `+` && !MUL.includes(n)
+    const plusRight = n === `+` && !MUL.includes(p) && p !== `-` && p !== `!` && p !== `+`
+    if (tok.t === `id` && (plusLeft || plusRight)) {
+      if (isTextual(ty)) wrap(i, j, `text`)
+      else if (isScalar(ty)) {
+        let partner: string | null = null
+        if (plusLeft) {
+          const a = operandStart(toks, i - 2)
+          if (a >= 0) partner = operandType(env, toks, a, i - 2)
+        }
+        if (partner !== `Text` && plusRight) {
+          const b = j + 2 < toks.length ? operandEnd(toks, j + 2) : -1
+          if (b >= 0 && !MUL.includes(toks[b + 1]?.text ?? ``)) partner = operandType(env, toks, j + 2, b)
+        }
+        if (partner === `Text`) wrap(i, j, `text`)
+      }
+    }
+    // A comparison.
+    if (CMP.includes(n) && !HIGH.includes(p) && p !== `!` && p !== `.`) {
+      const r = j + 2
+      const rEnd = r < toks.length ? operandEnd(toks, r) : -1
+      const after = rEnd >= 0 ? (toks[rEnd + 1]?.text ?? ``) : ``
+      if (rEnd >= 0 && !HIGH.includes(after) && after !== `.` && after !== `(` && after !== `[`) {
+        const rt = operandType(env, toks, r, rEnd)
+        const ln = toks[i].t === `str` ? enumName(rt, toks[i]) : null
+        const rn = toks[r].t === `str` ? enumName(ty, toks[r]) : null
+        if (ln !== null) name(i, ln)
+        else if (rn !== null) name(r, rn)
+        else if (ty === `Text` && (rt === `Date` || rt === `DateTime`) && toks[r].t === `id`) wrap(r, rEnd, `text`)
+        else if (rt === `Text` && (ty === `Date` || ty === `DateTime`) && tok.t === `id`) wrap(i, j, `text`)
+      }
+    }
+    i = j
+  }
+  // The slot's value positions.
+  const want = expected === null ? null : base7(expected)
+  if (want !== null && toks.length) {
+    const close = (a: number): number => {
+      let depth = 0
+      for (let k = a; k < toks.length; k++) {
+        const x = toks[k].text
+        if (x === `(` || x === `[` || x === `{`) depth++
+        else if (x === `)` || x === `]` || x === `}`) {
+          depth--
+          if (depth === 0) return k
+        }
+      }
+      return -1
+    }
+    const top = (a: number, b: number, what: string, from = a): number => {
+      let depth = 0
+      for (let k = from; k < b; k++) {
+        const x = toks[k].text
+        if (x === `(` || x === `[` || x === `{`) depth++
+        else if (x === `)` || x === `]` || x === `}`) depth--
+        else if (depth === 0 && x === what) return k
+      }
+      return -1
+    }
+    const value = (a: number, b: number) => {
+      if (a >= b) return
+      if (toks[a].text === `(` && close(a) === b - 1) return value(a + 1, b - 1)
+      const q = top(a, b, `?`)
+      if (q >= 0) {
+        let depth = 0
+        let nested = 0
+        for (let k = q + 1; k < b; k++) {
+          const x = toks[k].text
+          if (x === `(` || x === `[` || x === `{`) depth++
+          else if (x === `)` || x === `]` || x === `}`) depth--
+          else if (depth === 0 && x === `?`) nested++
+          else if (depth === 0 && x === `:`) {
+            if (nested === 0) {
+              value(q + 1, k)
+              value(k + 1, b)
+              return
+            }
+            nested--
+          }
+        }
+        return
+      }
+      if (toks[a].text === `orElse` && toks[a + 1]?.text === `(` && close(a + 1) === b - 1) {
+        const c = top(a + 2, b - 1, `,`)
+        if (c >= 0 && top(a + 2, b - 1, `,`, c + 1) < 0) {
+          const before = notes.length
+          value(a + 2, c)
+          value(c + 1, b - 1)
+          // A bare enum name needs the expected type, which `orElse`'s arguments never get: `orElse(x, d)` → `(x ?? d)`.
+          if (notes.length > before && enumValues(want) !== null) {
+            repl[a] = ``
+            repl[c] = ` ??`
+            notes.push(`orElse(…) → (… ?? …)`)
+          }
+        }
+        return
+      }
+      if (operandEnd(toks, a) !== b - 1) return
+      const ty = operandType(env, toks, a, b - 1)
+      const en = toks[a].t === `str` ? enumName(want, toks[a]) : null
+      if (en !== null) name(a, en)
+      else if (want === `Text` && toks[a].t === `id` && (isTextual(ty) || isScalar(ty))) wrap(a, b - 1, `text`)
+    }
+    value(0, toks.length)
+  }
+  if (!pre.some(Boolean) && !post.some(Boolean) && !repl.some((x) => x !== null)) return src
+  let out = ``
+  let last = 0
+  toks.forEach((tok, k) => {
+    out += src.slice(last, tok.s) + pre[k] + (repl[k] ?? tok.text) + post[k]
+    last = tok.e
+  })
+  return out + src.slice(last)
+}
+
+/** The typed rewrites over a converted action's steps (`celTyped` at `at`). */
+function typeFixAction(ctx: Ctx, at: string, a: Action7, kinds: Record<string, Record<string, string>>) {
+  const notes: string[] = []
+  const vars: Record<string, string> = {}
+  for (const p of a.params) vars[p.name] = p.type
+  const lists: Record<string, string> = {}
+  const fix = (v: unknown, expected: string | null): unknown => (typeof v === `string` ? typeFix(v, { vars, kinds }, expected, notes) : v)
+  const kindOf = (name: unknown): string | null => {
+    if (typeof name !== `string` || !own(vars, name)) return null
+    const m = /^(?:Ref<)?([A-Za-z_][A-Za-z0-9_]*)>?\??$/.exec(vars[name])
+    return m && own(kinds, m[1]) ? m[1] : null
+  }
+  const fields = (s: Step, kind: string | null) => {
+    if (!isObject(s.fields)) return
+    for (const [k, v] of Object.entries(s.fields)) s.fields[k] = fix(v, kind !== null && own(kinds[kind], k) ? kinds[kind][k] : null)
+  }
+  const walk = (steps: Step[]) => {
+    for (const s of steps) {
+      if (s.op === `require`) s.expr = fix(s.expr, `Bool`)
+      else if (s.op === `insert`) fields(s, typeof s.kind === `string` && own(kinds, s.kind) ? s.kind : null)
+      else if (s.op === `update`) fields(s, kindOf(s.target))
+      else if (s.op === `let`) {
+        if (isObject(s.query) && typeof s.query.kind === `string` && typeof s.name === `string`) lists[s.name] = s.query.kind
+        else if (s.expr !== undefined) s.expr = fix(s.expr, null)
+      } else if (s.op === `port` && isObject(s.args)) {
+        const textArgs = s.port === `ui` ? [`message`, `screen`] : []
+        for (const [k, v] of Object.entries(s.args)) s.args[k] = fix(v, textArgs.includes(k) ? `Text` : null)
+      } else if (s.op === `if`) s.cond = fix(s.cond, `Bool`)
+      else if (s.op === `for` && typeof s.var === `string` && typeof s.in === `string` && own(lists, s.in)) vars[s.var] = lists[s.in]
+      for (const key of [`steps`, `then`, `else`]) if (Array.isArray(s[key])) walk(s[key] as Step[])
+    }
+  }
+  walk(a.steps)
+  if (notes.length) warn(ctx, at, `celTyped`, notes.join(`, `))
+}
+
+
 /** Convert a format 6 package file (`{format: "exponential-app/1", app,
  *  package, records}`) or a bare format 6 package, with the app agent's
  *  `triggers` (agents.triggers, §7.1), to an unsigned format 7 envelope. */
@@ -1058,6 +1374,7 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
 
   // Actions.
   const actions: Record<string, Action7> = {}
+  const actionAt: Record<string, string> = {}
   if (isObject(pkg.actions))
     for (const [name, raw] of Object.entries(pkg.actions)) {
       const at = `/actions/${escape(name)}`
@@ -1065,6 +1382,7 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
       const params = params7(ctx, a.params, `${at}/params`)
       const steps = inAction(ctx, at, params, () => convertSteps(ctx, a.steps, `${at}/steps`, params)) ?? []
       actions[name] = { params, uses: usesOf(steps), steps }
+      actionAt[name] = at
     }
   const addAction = (base: string, at: string, action: Action7) => {
     let name = ident(base)
@@ -1073,6 +1391,7 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
       name = `${name}_mcp`
     }
     actions[name] = action
+    actionAt[name] = at
   }
   // Exposes → exposed actions; a records read stays a format 6 expose.
   const readExposes: unknown[] = []
@@ -1130,6 +1449,20 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
       if (!steps) return
       addAction(typeof t.name === `string` && t.kind !== `event` && t.kind !== `webhook` ? t.name : `on_${i}`, at, { params, uses: usesOf(steps), on: [on], steps })
     })
+
+  // The typed rewrites: computed fields over their kind's fields, then the actions.
+  const kindTypes: Record<string, Record<string, string>> = {}
+  for (const [kind7, rec] of Object.entries(records)) kindTypes[kind7] = Object.fromEntries(Object.entries((rec as { fields: Record<string, { type: string }> }).fields).map(([k, f]) => [k, f.type]))
+  for (const [kind, kind7] of Object.entries(ctx.kinds)) {
+    const fields = (records[kind7] as { fields: Record<string, { type: string; computed?: unknown }> }).fields
+    for (const [name, f] of Object.entries(fields)) {
+      if (typeof f.computed !== `string`) continue
+      const notes: string[] = []
+      f.computed = typeFix(f.computed, { vars: kindTypes[kind7], kinds: kindTypes }, f.type, notes)
+      if (notes.length) warn(ctx, `/records/${escape(kind)}/computed/${escape(name)}`, `celTyped`, notes.join(`, `))
+    }
+  }
+  for (const [name, a] of Object.entries(actions)) typeFixAction(ctx, actionAt[name], a, kindTypes)
 
   // Reported, not converted.
   if (pkg.migrations !== undefined) issue(ctx, `/migrations`, `migrations`)

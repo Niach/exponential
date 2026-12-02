@@ -32,6 +32,7 @@
  *   bun run seed:screenshots --shared-dev-db  # the shared dev DB, on purpose
  *   bun run screenshots:desktop   # second shell, stays up during the capture
  */
+import { formatExpress7Report, runExpress7Migration } from "@/lib/apps/express-migrate"
 import { ASSISTANT_COPY, assistantScheduleTriggers } from "@exp/domain-contract/agent-settings"
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
@@ -3419,6 +3420,11 @@ async function main() {
     .update(issues)
     .set({ deletedAt: daysAgo(3), deletedBy: demoId })
     .where(eq(issues.id, trashedIssue.id))
+
+  // #VAPP-324: hosts read ONLY format 7: every seeded app gets its `express`
+  // envelope the way the flag day's migration writes it (held ones published too).
+  const express7 = await runExpress7Migration(db, { apply: true, publishHeld: (await db.select({ slug: apps.slug }).from(apps)).map((a) => a.slug) })
+  if (!express7.ok) throw new Error(`the format 7 migration of the seeded apps failed:\n${formatExpress7Report(express7)}`)
 
   console.log(`
 Seeded screenshot demo data:
