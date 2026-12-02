@@ -195,15 +195,42 @@ impl Shapes for Shp<'_> {
     }
 }
 
-/// The store in its JSON form: `{Kind: [{id, ...fields}]}`.
+/// The store in its JSON form: `{Kind: [{id, ...fields}]}`. A package
+/// kind's row is read as eengine-core's packtest reads it (#VAPP-324): its
+/// `computed` fields are never stored (a host does not send them; one sent
+/// is ignored), a missing stored field takes its default, else null. Other
+/// kinds (`$seq`) read through their shape.
 fn load_state(j: &Json, body: &Body, kinds: &BTreeMap<String, PortKind>) -> Result<State, Bad> {
     let mut st = State::default();
     let Some(o) = j.as_object() else { return Ok(st) };
     for (kind, rows) in o {
         for r in rows.as_array().ok_or_else(|| format!("`state.{kind}`: a list"))? {
             let id = str_of(r, "id").map_err(|_| format!("`state.{kind}[].id`: a string"))?.to_string();
-            let Value::Record(rec) = from_json(r, &Ty::Named(kind.clone()), &Shp(body, kinds)).map_err(|e| format!("`state.{kind}`: {}", e.0))? else {
-                return Err(format!("`state.{kind}`: not a record kind"));
+            let rec = match body.records.get(kind) {
+                Some(k) => {
+                    let row = r.as_object().ok_or_else(|| format!("`state.{kind}`: a row is an object"))?;
+                    if let Some(key) = row.keys().find(|key| *key != "id" && !k.fields.contains_key(*key)) {
+                        return Err(format!("`state.{kind}`: unknown field {key}"));
+                    }
+                    let mut rec = Record::new();
+                    for (name, f) in &k.fields {
+                        if f.computed.is_some() {
+                            continue;
+                        }
+                        let ty = f.ty.clone().ok_or_else(|| format!("`state.{kind}`: {name} has no type"))?;
+                        let v = match (row.get(name), &f.default) {
+                            (Some(v), _) => v.clone(),
+                            (None, Some(d)) => d.clone(),
+                            (None, None) => Json::Null,
+                        };
+                        rec.insert(name.clone(), from_json(&v, &ty, &Shp(body, kinds)).map_err(|e| format!("`state.{kind}`: {name}: {}", e.0))?);
+                    }
+                    rec
+                }
+                None => match from_json(r, &Ty::Named(kind.clone()), &Shp(body, kinds)).map_err(|e| format!("`state.{kind}`: {}", e.0))? {
+                    Value::Record(rec) => rec,
+                    _ => return Err(format!("`state.{kind}`: not a record kind")),
+                },
             };
             st.kinds.entry(kind.clone()).or_default().insert(id, rec);
         }

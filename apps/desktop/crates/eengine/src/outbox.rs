@@ -245,7 +245,7 @@ pub struct OutboxRow {
     pub updated_at: String,
 }
 
-/// A host call's writes (`writesCases`): a create takes the next client id.
+/// A host call's writes (`writesCases`): a create keeps its `newId`, else takes the next client id.
 pub fn outbox_writes(call: OutboxCall, args: &Value, new_ids: &[String]) -> Vec<OutboxWrite> {
     let mut next = 0;
     let mut upsert = |w: &Value| -> OutboxWrite {
@@ -253,11 +253,15 @@ pub fn outbox_writes(call: OutboxCall, args: &Value, new_ids: &[String]) -> Vec<
         let kind = w.get("kind").and_then(Value::as_str).unwrap_or_default().to_string();
         match w.get("id").and_then(Value::as_str) {
             Some(id) => OutboxWrite::Update { id: id.to_string(), kind, data },
-            None => {
-                let id = new_ids.get(next).cloned().unwrap_or_default();
-                next += 1;
-                OutboxWrite::Create { id, kind, data }
-            }
+            // #VAPP-324: a host-planned id (an engine insert) is kept.
+            None => match w.get("newId").and_then(Value::as_str) {
+                Some(id) => OutboxWrite::Create { id: id.to_string(), kind, data },
+                None => {
+                    let id = new_ids.get(next).cloned().unwrap_or_default();
+                    next += 1;
+                    OutboxWrite::Create { id, kind, data }
+                }
+            },
         }
     };
     let delete = |w: &Value| OutboxWrite::Delete { id: w.get("id").and_then(Value::as_str).unwrap_or_default().to_string() };
