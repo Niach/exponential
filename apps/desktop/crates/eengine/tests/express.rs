@@ -99,6 +99,10 @@ fn all_granted(body: &Value) -> PortGrants {
     consent_grants(&decls, &json!({"kv": true, "mail": true}))
 }
 
+fn none<'a>() -> std::collections::BTreeMap<String, (&'a ExpressApp, &'a State)> {
+    std::collections::BTreeMap::new()
+}
+
 const NOW: i64 = 1_796_205_600_000; // 2026-12-02T10:00:00Z
 
 #[test]
@@ -113,7 +117,7 @@ fn commit_releases_effects_commits_reservations_and_fires_record_triggers() {
     app.arm(&mut triggers.lock().unwrap(), NOW).unwrap();
     let cx = RunContext { registry: &rig.registry, blobs: None, outbox: Some(&outbox), triggers: Some(&triggers) };
 
-    let RunResult::Committed { state, outbox: keys, fires, pre_root, post_root } = app.run(&cx, &State::default(), &inv("save", json!({"text": "hallo"}), NOW, 1)) else {
+    let RunResult::Committed { state, outbox: keys, fires, pre_root, post_root, .. } = app.run(&cx, &State::default(), &none(), &inv("save", json!({"text": "hallo"}), NOW, 1)) else {
         panic!("save commits")
     };
     assert_ne!(pre_root, post_root);
@@ -141,7 +145,7 @@ fn commit_releases_effects_commits_reservations_and_fires_record_triggers() {
     // The fire runs the triggered action with origin trigger.
     let fired = app.invocation_for(&fires[0], [2; 32], "dev-a").unwrap();
     assert_eq!(fired.origin, Origin::Trigger);
-    assert!(matches!(app.run(&cx, &state, &fired), RunResult::Committed { .. }));
+    assert!(matches!(app.run(&cx, &state, &none(), &fired), RunResult::Committed { .. }));
 }
 
 #[test]
@@ -151,7 +155,7 @@ fn rollback_aborts_reservations_and_releases_nothing() {
     let app = ExpressApp::load("notes", &body, &rig.registry, &Vec::<InstalledApp>::new(), all_granted(&body)).unwrap();
     let outbox = EffectOutbox::new(Arc::new(MemoryEffectStore::default()));
     let cx = RunContext { registry: &rig.registry, blobs: None, outbox: Some(&outbox), triggers: None };
-    let got = app.run(&cx, &State::default(), &inv("fail", json!({"text": "nope"}), NOW, 3));
+    let got = app.run(&cx, &State::default(), &none(), &inv("fail", json!({"text": "nope"}), NOW, 3));
     let RunResult::RolledBack { code, message, .. } = got else { panic!("fail rolls back: {got:?}") };
     assert_eq!((code.as_str(), message.as_deref()), ("require", Some("refused on purpose")));
     assert_eq!(rig.vault.read("kv/notes/kv/last"), None);
@@ -172,7 +176,7 @@ fn grants_decide_what_loads_and_runs() {
     let app = ExpressApp::load("notes", &body, &rig.registry, &Vec::<InstalledApp>::new(), only_kv).unwrap();
     assert_eq!(app.disabled, ["save"]);
     let cx = RunContext { registry: &rig.registry, blobs: None, outbox: None, triggers: None };
-    assert!(matches!(app.run(&cx, &State::default(), &inv("save", json!({"text": "x"}), NOW, 4)), RunResult::Refused { ref code, .. } if code == "disabled"));
+    assert!(matches!(app.run(&cx, &State::default(), &none(), &inv("save", json!({"text": "x"}), NOW, 4)), RunResult::Refused { ref code, .. } if code == "disabled"));
     // A kind this host lacks never loads.
     let empty = PortRegistry::new();
     let err = ExpressApp::load("notes", &body, &empty, &Vec::<InstalledApp>::new(), PortGrants::new()).err().unwrap();
@@ -186,7 +190,7 @@ fn a_revoked_grant_stops_a_queued_effect() {
     let app = ExpressApp::load("notes", &body, &rig.registry, &Vec::<InstalledApp>::new(), all_granted(&body)).unwrap();
     let outbox = EffectOutbox::new(Arc::new(MemoryEffectStore::default()));
     let cx = RunContext { registry: &rig.registry, blobs: None, outbox: Some(&outbox), triggers: None };
-    assert!(matches!(app.run(&cx, &State::default(), &inv("save", json!({"text": "x"}), NOW, 5)), RunResult::Committed { .. }));
+    assert!(matches!(app.run(&cx, &State::default(), &none(), &inv("save", json!({"text": "x"}), NOW, 5)), RunResult::Committed { .. }));
     // The person revokes the mail grant before the outbox runs.
     let mut revoked = app.grants.clone();
     revoked.remove("mail");
@@ -197,4 +201,75 @@ fn a_revoked_grant_stops_a_queued_effect() {
     assert_eq!(entry.status, EffectStatus::Dead);
     assert_eq!(entry.last_error.as_ref().unwrap().message, "portNotGranted");
     assert!(rig.mail.calls.lock().unwrap().is_empty());
+}
+
+const HASH: &str = "blake3:1111111111111111111111111111111111111111111111111111111111111111";
+
+/// A shop app whose `app` port imports the notes app's `save`.
+fn shop_body() -> Value {
+    json!({
+        "records": {"Order": {"fields": {"ref": {"type": "Text"}}}},
+        "ports": {
+            "notes": {"kind": "app", "ops": [], "scope": {}, "target": {"id": "notes", "major": 1, "hash": HASH}, "imports": {"records": ["Note"], "actions": ["save"]}, "why": "Notes each order"}
+        },
+        "actions": {
+            "order": {
+                "params": [{"name": "ref", "type": "Text"}],
+                "uses": ["notes"],
+                "steps": [
+                    {"op": "insert", "kind": "Order", "fields": {"ref": "ref"}},
+                    {"op": "call", "port": "notes", "action": "save", "args": {"text": "ref"}}
+                ]
+            },
+            "orderThenFail": {
+                "params": [{"name": "ref", "type": "Text"}],
+                "uses": ["notes"],
+                "steps": [
+                    {"op": "call", "port": "notes", "action": "save", "args": {"text": "ref"}},
+                    {"op": "require", "expr": "false", "else": "\"no\""}
+                ]
+            }
+        }
+    })
+}
+
+#[test]
+fn a_cross_app_call_commits_or_rolls_back_both_sides() {
+    let rig = rig();
+    let notes_body = body(false);
+    let notes = ExpressApp::load("notes", &notes_body, &rig.registry, &Vec::<InstalledApp>::new(), all_granted(&notes_body)).unwrap();
+    let installed = vec![InstalledApp { id: "notes".into(), hash: HASH.into(), records: vec!["Note".into(), "Tally".into()], actions: vec!["save".into(), "fail".into(), "count".into()], imports: vec![] }];
+    let shop_body = shop_body();
+    let decls = eengine::ports::decl::PortDecl::of_body(&shop_body);
+    let shop = ExpressApp::load("shop", &shop_body, &rig.registry, &installed, consent_grants(&decls, &json!({"notes": true}))).unwrap_or_else(|e| panic!("{e:?}"));
+    let outbox = EffectOutbox::new(Arc::new(MemoryEffectStore::default()));
+    let cx = RunContext { registry: &rig.registry, blobs: None, outbox: Some(&outbox), triggers: None };
+    let notes_state = State::default();
+    let mut imports = std::collections::BTreeMap::new();
+    imports.insert("notes".to_string(), (&notes, &notes_state));
+
+    let got = shop.run(&cx, &State::default(), &imports, &inv("order", json!({"ref": "#1001"}), NOW, 6));
+    let RunResult::Committed { state, imported, outbox: keys, .. } = got else { panic!("order commits: {got:?}") };
+    assert_eq!(state.kinds["Order"].len(), 1);
+    assert!(keys.is_empty());
+    let side = &imported["notes"];
+    assert_eq!(side.state.kinds["Note"].len(), 1);
+    // The callee's ports ran under ITS grants, its reservation committed, its effect waits under its id.
+    assert_eq!(rig.vault.read("kv/notes/kv/last").as_deref(), Some("#1001"));
+    assert_eq!(side.outbox.len(), 1);
+    assert_eq!(outbox.entries("notes").len(), 1);
+    assert!(outbox.entries("shop").is_empty());
+    let resolve = |e: &eengine::ports::effects::EffectEntry| notes.resolve(&rig.registry, e);
+    outbox.run_due(NOW, &resolve, None);
+    assert_eq!(rig.mail.calls.lock().unwrap()[0].2["subject"], "#1001");
+
+    // A failure after the call rolls back both sides and aborts the callee's reservation.
+    let got = shop.run(&cx, &State::default(), &imports, &inv("orderThenFail", json!({"ref": "#1002"}), NOW, 7));
+    assert!(matches!(got, RunResult::RolledBack { ref code, .. } if code == "require"), "{got:?}");
+    assert_eq!(rig.vault.read("kv/notes/kv/last").as_deref(), Some("#1001"));
+    assert_eq!(outbox.entries("notes").len(), 1);
+
+    // Without the import the core still answers crossAppUnavailable.
+    let got = shop.run(&cx, &State::default(), &none(), &inv("order", json!({"ref": "#1003"}), NOW, 8));
+    assert!(matches!(got, RunResult::RolledBack { ref code, .. } if code == "crossAppUnavailable"), "{got:?}");
 }

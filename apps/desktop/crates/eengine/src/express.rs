@@ -1,6 +1,6 @@
 //! #VAPP-313 part 3: the host driver of an App Express (format 7) app. It
 //! wraps the pure core (`eengine-core`, #VAPP-312) with the host's duties
-//! (docs/spec/apps.md A6, A7; ports.json `expressCases`):
+//! (docs/spec/apps.md A6, A7; `tests/express.rs`):
 //!
 //! - **Load** ([`ExpressApp::load`]): the host check (registered kinds,
 //!   scope values, `app` targets; [`crate::ports::broker::host_check`]),
@@ -18,6 +18,10 @@
 //!   **Rollback**: every prepared reservation aborts; nothing is released.
 //! - **Effects** ([`ExpressApp::resolve`]): when the outbox runs an entry,
 //!   the call is decided again (a revoked grant answers `denied`).
+//! - **Cross-app calls**: the apps behind `app` ports run inside the
+//!   caller's transaction (the core's `imports`); each package's port calls
+//!   are decided against its own grants, and every side commits (its
+//!   reservations, outbox, record triggers) or rolls back together.
 //! - **Triggers** ([`ExpressApp::arm`]): the app's `on` clauses are armed at
 //!   install; a [`Fire`] becomes an [`Invocation`] with origin `trigger`.
 
@@ -27,7 +31,7 @@ use std::sync::Arc;
 use eengine_core::check::{check, Grant, Installed as CoreInstalled, LoadContext, UseEntry, Verdict};
 use eengine_core::eval::State;
 use eengine_core::ir::{builtin_kinds, parse_body, parse_port_kinds, Body, OpClass as CoreClass, PortKind};
-use eengine_core::run::{run, Invocation, Origin, Outcome, PortHost};
+use eengine_core::run::{run, Imported, Invocation, Origin, Outcome, PortHost};
 use eengine_core::value::hex;
 use serde_json::{json, Map, Value};
 
@@ -65,9 +69,21 @@ pub enum RunResult {
         outbox: Vec<String>,
         /// What the commit's record changes fired.
         fires: Vec<Fire>,
+        /// Each imported app's side, by binding (commit its state with this one).
+        imported: BTreeMap<String, Side>,
     },
     Refused { code: String, message: Option<String>, path: Option<String> },
     RolledBack { code: String, message: Option<String>, path: Option<String> },
+}
+
+/// One package's side of a committed transaction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Side {
+    pub state: State,
+    pub pre_root: String,
+    pub post_root: String,
+    pub outbox: Vec<String>,
+    pub fires: Vec<Fire>,
 }
 
 fn issue(code: &str, path: &str) -> LoadIssue {
@@ -146,47 +162,80 @@ impl ExpressApp {
         self.decls.iter().find(|d| d.name == binding)
     }
 
-    /// Run one action as a transaction over `state`. Disabled actions are refused (`disabled`).
-    pub fn run(&self, cx: &RunContext, state: &State, inv: &Invocation) -> RunResult {
+    /// Run one action as a transaction over `state`. `imports` = the
+    /// installed apps behind this app's `app` ports, by binding, with their
+    /// own states: an imported action runs inside this transaction, and
+    /// both sides commit or roll back together. Disabled actions are
+    /// refused (`disabled`).
+    pub fn run(&self, cx: &RunContext, state: &State, imports: &BTreeMap<String, (&ExpressApp, &State)>, inv: &Invocation) -> RunResult {
         if self.disabled.contains(&inv.action) {
             return RunResult::Refused { code: "disabled".into(), message: None, path: None };
         }
         let txn = format!("{}:{}", inv.now, hex(&inv.rand[..8]));
-        let mut host = Host { app: self, registry: cx.registry, txn: &txn, blobs: cx.blobs };
-        match run(&self.id, &self.body, &self.kinds, state, inv, &mut host) {
+        let core_imports: BTreeMap<String, Imported> =
+            imports.iter().map(|(b, (app, st))| (b.clone(), Imported { package: &app.id, body: &app.body, kinds: &app.kinds, state: st })).collect();
+        let mut apps: Vec<&ExpressApp> = vec![self];
+        apps.extend(imports.values().map(|(a, _)| *a));
+        let app_of = |package: &str| apps.iter().copied().find(|a| a.id == package);
+        let mut host = Host { apps: &apps, registry: cx.registry, txn: &txn, blobs: cx.blobs };
+        match run(&self.id, &self.body, &self.kinds, state, &core_imports, inv, &mut host) {
             Outcome::Refused(f) => RunResult::Refused { code: f.code, message: f.message, path: f.path },
             Outcome::RolledBack { failure, prepared } => {
-                for port in self.reserve_ports(cx.registry, prepared.iter().map(|i| i.port.as_str())) {
-                    port.abort(&self.id, &txn);
+                for app in &apps {
+                    for port in app.reserve_ports(cx.registry, prepared.iter().filter(|i| i.package == app.id).map(|i| i.port.as_str())) {
+                        port.abort(&app.id, &txn);
+                    }
                 }
                 RunResult::RolledBack { code: failure.code, message: failure.message, path: failure.path }
             }
             Outcome::Committed(c) => {
-                let reserved: Vec<&str> = c.inputs.iter().filter(|i| i.class == CoreClass::Reserve).map(|i| i.port.as_str()).collect();
-                for port in self.reserve_ports(cx.registry, reserved.into_iter()) {
-                    port.commit(&self.id, &txn);
-                }
-                // The blobs the transaction made, stored; their hashes → the store's handles.
-                let mut handles: BTreeMap<String, String> = BTreeMap::new();
+                // The blobs the transaction made, stored for every package in it; hashes → handles.
+                let mut handles: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
                 if let Some(blobs) = cx.blobs {
-                    for (hash, bytes) in &c.blobs {
-                        if let Ok(id) = blobs.put(&self.id, "", "application/octet-stream", bytes) {
-                            handles.insert(hex(hash), id);
+                    for app in &apps {
+                        for (hash, bytes) in &c.blobs {
+                            if let Ok(id) = blobs.put(&app.id, "", "application/octet-stream", bytes) {
+                                handles.entry(app.id.clone()).or_default().insert(hex(hash), id);
+                            }
                         }
                     }
                 }
-                let effects: Vec<PendingEffect> =
-                    c.outbox.iter().map(|e| PendingEffect { key: e.key.clone(), port: e.port.clone(), op: e.op.clone(), args: with_handles(&e.args, &handles) }).collect();
-                let commit = hex(&c.post_root);
-                let outbox = cx.outbox.map(|o| o.release(&self.id, &commit, &effects, inv.now)).unwrap_or_default();
-                let fires = match cx.triggers {
-                    Some(runner) => {
-                        let mut runner = runner.lock().unwrap();
-                        record_changes(state, &c.state).into_iter().flat_map(|(kind, change, id)| runner.record(&self.id, &kind, change, &json!({"id": id}), inv.now)).collect()
+                let mut sides = vec![(self.id.clone(), state, c.state, c.pre_root, c.post_root, c.outbox, c.inputs, None)];
+                for (binding, side) in c.imported {
+                    let pre = imports.get(&binding).map(|(_, st)| *st).unwrap_or(state);
+                    sides.push((side.package, pre, side.state, side.pre_root, side.post_root, side.outbox, side.inputs, Some(binding)));
+                }
+                let mut main = None;
+                let mut imported = BTreeMap::new();
+                for (package, pre, post, pre_root, post_root, outbox, inputs, binding) in sides {
+                    let Some(app) = app_of(&package) else { continue };
+                    let reserved = inputs.iter().filter(|i| i.class == CoreClass::Reserve).map(|i| i.port.as_str());
+                    for port in app.reserve_ports(cx.registry, reserved) {
+                        port.commit(&app.id, &txn);
                     }
-                    None => Vec::new(),
-                };
-                RunResult::Committed { state: c.state, pre_root: hex(&c.pre_root), post_root: commit, outbox, fires }
+                    let none = BTreeMap::new();
+                    let hs = handles.get(&app.id).unwrap_or(&none);
+                    let effects: Vec<PendingEffect> =
+                        outbox.iter().map(|e| PendingEffect { key: e.key.clone(), port: e.port.clone(), op: e.op.clone(), args: with_handles(&e.args, hs) }).collect();
+                    let commit = hex(&post_root);
+                    let keys = cx.outbox.map(|o| o.release(&app.id, &commit, &effects, inv.now)).unwrap_or_default();
+                    let fires = match cx.triggers {
+                        Some(runner) => {
+                            let mut runner = runner.lock().unwrap();
+                            record_changes(pre, &post).into_iter().flat_map(|(kind, change, id)| runner.record(&app.id, &kind, change, &json!({"id": id}), inv.now)).collect()
+                        }
+                        None => Vec::new(),
+                    };
+                    let side = Side { state: post, pre_root: hex(&pre_root), post_root: commit, outbox: keys, fires };
+                    match binding {
+                        None => main = Some(side),
+                        Some(b) => {
+                            imported.insert(b, side);
+                        }
+                    }
+                }
+                let main = main.expect("the caller's side");
+                RunResult::Committed { state: main.state, pre_root: main.pre_root, post_root: main.post_root, outbox: main.outbox, fires: main.fires, imported }
             }
         }
     }
@@ -222,15 +271,17 @@ pub struct RunContext<'a> {
 
 /// The core's port host for one run.
 struct Host<'a> {
-    app: &'a ExpressApp,
+    /// The caller first, then the imports.
+    apps: &'a [&'a ExpressApp],
     registry: &'a PortRegistry,
     txn: &'a str,
     blobs: Option<&'a dyn BlobStore>,
 }
 
 impl PortHost for Host<'_> {
-    fn call(&mut self, port: &str, op: &str, args: &Value) -> Result<Value, String> {
-        let app = self.app;
+    fn call(&mut self, package: &str, port: &str, op: &str, args: &Value) -> Result<Value, String> {
+        // Each package's calls are decided against ITS declarations and grants.
+        let app = self.apps.iter().copied().find(|a| a.id == package).ok_or("unknownPackage")?;
         let verdict = port_decide(&app.decls, &app.grants, self.registry, port, op, args);
         if verdict.verdict != VerdictKind::Call {
             return Err(verdict.reason.unwrap_or_else(|| "denied".into()));
