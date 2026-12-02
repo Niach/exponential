@@ -608,14 +608,18 @@ struct CarouselIndicatorLeaf: View {
         // The current dot = the recipe's `selected` state (neutral: primary),
         // the rest its base (neutral: border), like the gpui painter.
         let current = cx.part("Carousel", "indicator", states: ["selected"])
-        let size = dot.width ?? 8
+        // #EXP-2293: a dot is `height` tall and `width` wide (the selected
+        // one may be a capsule), rounded to a pill.
+        let size = dot.height ?? dot.width ?? 8
+        let width = max(dot.width ?? size, size)
+        let currentWidth = max(current.width ?? width, size)
         let gap = cx.spacing("xs")
         HStack(spacing: gap) {
             ForEach(0..<max(count, 0), id: \.self) { i in
                 Button {
                     cx.model.carouselPage(cx.index, page: i)
                 } label: {
-                    Circle().fill(i == page ? (current.style.background ?? cx.ink) : (dot.style.background ?? cx.ink.opacity(0.35))).frame(width: size, height: size)
+                    Capsule().fill(i == page ? (current.style.background ?? cx.ink) : (dot.style.background ?? cx.ink.opacity(0.35))).frame(width: i == page ? currentWidth : width, height: size)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(cx.model.builtinString("pageOf", ["page": .number(Double(i + 1)), "total": .number(Double(count))]))
