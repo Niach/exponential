@@ -31,6 +31,8 @@ pub mod reply;
 /// Compatibility transforms for Responses API backends with a narrower tool
 /// vocabulary than Codex's namespace extension.
 pub mod responses_tools;
+/// Local HTTP/SSE proxy applying the Responses tool compatibility transform.
+pub mod responses_proxy;
 pub mod runtime;
 pub mod session;
 pub mod sink;

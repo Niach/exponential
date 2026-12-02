@@ -181,6 +181,9 @@ pub struct CodexConnection {
     /// EXP-758: the app-server child's pid (`None` on the in-process test
     /// fake) — recorded into the run record for the orphan reaper.
     pub pid: Option<u32>,
+    /// Kept alive with the app-server when this run opted into a custom
+    /// Responses backend (`EXP_RESPONSES_UPSTREAM`).
+    _responses_proxy: Option<super::super::responses_proxy::ResponsesProxyHandle>,
 }
 
 impl CodexConnection {
@@ -194,6 +197,24 @@ impl CodexConnection {
             "--listen".to_string(),
             "stdio://".to_string(),
         ];
+        // EXP-2317: opt-in, session-local custom Responses backend. Codex
+        // still owns MCP execution; only its HTTP endpoint is redirected.
+        let upstream = spec.env.iter().rev().find(|(key, _)| key == "EXP_RESPONSES_UPSTREAM").map(|(_, value)| value.clone())
+            .or_else(|| std::env::var("EXP_RESPONSES_UPSTREAM").ok());
+        let responses_proxy = upstream.filter(|url| !url.trim().is_empty())
+            .map(|upstream| super::super::responses_proxy::ResponsesProxyHandle::start_background(upstream.trim().to_owned()))
+            .transpose()?;
+        if let Some(proxy) = &responses_proxy {
+            for (key, value) in [
+                ("model_provider", "exp_responses_proxy".to_owned()),
+                ("model_providers.exp_responses_proxy.name", "\"Custom Responses (flattened)\"".to_owned()),
+                ("model_providers.exp_responses_proxy.wire_api", "\"responses\"".to_owned()),
+                ("model_providers.exp_responses_proxy.base_url", format!("\"{}\"", proxy.base_url())),
+                ("model_providers.exp_responses_proxy.requires_openai_auth", "false".to_owned()),
+            ] {
+                spec.args.extend(["--config".to_owned(), format!("{key}={value}")]);
+            }
+        }
         let (server, notifications, requests, exit, pid) = AppServer::spawn(&spec)?;
         Ok(CodexConnection {
             server,
@@ -201,6 +222,7 @@ impl CodexConnection {
             requests,
             exit: Some(exit),
             pid: Some(pid),
+            _responses_proxy: responses_proxy,
         })
     }
 }

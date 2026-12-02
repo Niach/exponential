@@ -16,36 +16,39 @@ pub type ToolNames = BTreeMap<String, (String, String)>;
 /// malformed/non-object requests.
 pub fn flatten_request(request: &mut Value) -> Option<ToolNames> {
     let object = request.as_object_mut()?;
-    let tools = object.get_mut("tools")?.as_array_mut()?;
     let mut names = ToolNames::new();
-    let mut used: HashSet<String> = tools
-        .iter()
-        .filter(|tool| tool.get("type").and_then(Value::as_str) == Some("function"))
-        .filter_map(|tool| tool.get("name").and_then(Value::as_str).map(str::to_owned))
-        .collect();
+    let mut used = HashSet::new();
+    if let Some(tools) = object.get_mut("tools").and_then(Value::as_array_mut) {
+        used.extend(
+            tools
+                .iter()
+                .filter(|tool| tool.get("type").and_then(Value::as_str) == Some("function"))
+                .filter_map(|tool| tool.get("name").and_then(Value::as_str).map(str::to_owned)),
+        );
 
-    let mut flattened = Vec::new();
-    for tool in std::mem::take(tools) {
-        match tool.get("type").and_then(Value::as_str) {
-            Some("namespace") => {
-                let Some(namespace) = tool.get("name").and_then(Value::as_str) else { continue };
-                let Some(children) = tool.get("tools").and_then(Value::as_array) else { continue };
-                for child in children {
-                    if child.get("type").and_then(Value::as_str) != Some("function") { continue; }
-                    let Some(name) = child.get("name").and_then(Value::as_str) else { continue };
-                    let flat = flat_name(namespace, name, &used);
-                    used.insert(flat.clone());
-                    names.insert(flat.clone(), (namespace.to_owned(), name.to_owned()));
-                    let mut child = child.clone();
-                    child["name"] = Value::String(flat);
-                    flattened.push(child);
+        let mut flattened = Vec::new();
+        for tool in std::mem::take(tools) {
+            match tool.get("type").and_then(Value::as_str) {
+                Some("namespace") => {
+                    let Some(namespace) = tool.get("name").and_then(Value::as_str) else { continue };
+                    let Some(children) = tool.get("tools").and_then(Value::as_array) else { continue };
+                    for child in children {
+                        if child.get("type").and_then(Value::as_str) != Some("function") { continue; }
+                        let Some(name) = child.get("name").and_then(Value::as_str) else { continue };
+                        let flat = flat_name(namespace, name, &used);
+                        used.insert(flat.clone());
+                        names.insert(flat.clone(), (namespace.to_owned(), name.to_owned()));
+                        let mut child = child.clone();
+                        child["name"] = Value::String(flat);
+                        flattened.push(child);
+                    }
                 }
+                Some("web_search") => {} // Not implemented by local Responses servers.
+                _ => flattened.push(tool),
             }
-            Some("web_search") => {} // Not implemented by local Responses servers.
-            _ => flattened.push(tool),
         }
+        *tools = flattened;
     }
-    *tools = flattened;
 
     if let Some(input) = object.get_mut("input").and_then(Value::as_array_mut) {
         for item in input {
@@ -138,6 +141,17 @@ mod tests {
         assert_eq!(request["tools"][0]["name"], "mcp__demo__issue_get");
         assert_eq!(request["tools"][1]["name"], "exec_command");
         assert_eq!(request["tools"].as_array().unwrap().len(), 2);
+        assert_eq!(request["input"][0]["name"], "mcp__demo__issue_get");
+        assert!(request["input"][0].get("namespace").is_none());
+        assert_eq!(names["mcp__demo__issue_get"], ("mcp__demo".into(), "issue_get".into()));
+    }
+
+    #[test]
+    fn rewrites_prior_namespaced_calls_even_without_current_tools() {
+        let mut request = json!({
+            "input": [{"type":"function_call", "namespace":"mcp__demo", "name":"issue_get", "call_id":"c1"}]
+        });
+        let names = flatten_request(&mut request).unwrap();
         assert_eq!(request["input"][0]["name"], "mcp__demo__issue_get");
         assert!(request["input"][0].get("namespace").is_none());
         assert_eq!(names["mcp__demo__issue_get"], ("mcp__demo".into(), "issue_get".into()));
