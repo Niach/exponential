@@ -335,12 +335,12 @@ async function recipeOpenOnboardingJoin(page: Page): Promise<void> {
  * EXP-725: the wizard's invite step. Runs as the STARTER (owns a board-less
  * team): the route's `?step=invite` search param is the capture hook that
  * starts a resumed wizard past the board step, so nothing is ever created.
- * Waits for the generate button — that proves `teams.inviteCapacity` answered
- * and the control is visible, which is the state the shot documents.
+ * Waits for the invite link row's Copy (#EXP-2277: the people step), the
+ * state the shot documents.
  */
 async function recipeOpenOnboardingInvite(page: Page, ctx: RecipeCtx): Promise<void> {
   await page.goto(`${ctx.baseUrl}/onboarding?step=invite`)
-  const generate = page.getByTestId(`invite-generate`)
+  const generate = page.getByTestId(`team-setup-copy-link`)
   if (!(await appears(generate, 20_000))) {
     throw new Error(
       `no invite step on /onboarding?step=invite — capture this view as the ` +
