@@ -245,6 +245,12 @@ impl LineSink for FakeServer {
                         // and takes the next script with it.
                         "turn/steer" => state.turns.pop_front().unwrap_or_default(),
                         "turn/interrupt" => std::mem::take(&mut state.late),
+                        // #EXP-2312: a compaction completes the way codex 0.160 reports it.
+                        "thread/compact/start" => vec![json!({
+                            "jsonrpc": "2.0",
+                            "method": "thread/compacted",
+                            "params": { "threadId": "thread_1", "turnId": "turn_c" },
+                        })],
                         _ => Vec::new(),
                     }
                 };
@@ -1577,6 +1583,58 @@ async fn a_fresh_context_prompt_starts_a_new_thread_first() {
     assert_eq!(turns.len(), 2, "{turns:?}");
     assert_eq!(turns[0]["threadId"], "thread_1");
     assert_eq!(turns[1]["threadId"], "thread_2", "the approved plan runs in the fresh thread");
+}
+
+/// #EXP-2312: `/compact <keep>` reaches codex as a developer message injected
+/// into the thread right before `thread/compact/start` (which takes no
+/// instructions); a bare `/compact` injects nothing. Neither is ever a turn.
+#[tokio::test]
+async fn compact_instructions_are_injected_before_the_compaction() {
+    for (line, injected) in [("/compact keep the open questions", true), (" /compact ", false)] {
+        let _session = one_session_at_a_time();
+        let (fake, connection) = FakeServer::new(Vec::new(), Vec::new(), Vec::new());
+        let agent = CodexAgent::with_connection(spec(), connection);
+
+        Client
+            .v1()
+            .connect_with(agent, async move |cx: ConnectionTo<agent_client_protocol::Agent>| {
+                cx.send_request(
+                    InitializeRequest::new(ProtocolVersion::V1)
+                        .client_capabilities(ClientCapabilities::new()),
+                )
+                .block_task()
+                .await?;
+                let session = cx
+                    .send_request(NewSessionRequest::new(PathBuf::from("/work/tree")))
+                    .block_task()
+                    .await?;
+                let done = cx
+                    .send_request(PromptRequest::new(session.session_id.clone(), vec![text(line)]))
+                    .block_task()
+                    .await?;
+                assert_eq!(done.stop_reason, StopReason::EndTurn);
+                Ok(())
+            })
+            .await
+            .expect("the session runs");
+
+        let seen = fake.seen();
+        let compact_at = seen.iter().position(|method| method == "thread/compact/start");
+        assert!(compact_at.is_some(), "{seen:?}");
+        assert!(!seen.iter().any(|method| method == "turn/start"), "a /compact is never a turn: {seen:?}");
+        let injections = fake.params_of("thread/inject_items");
+        if injected {
+            let inject_at = seen.iter().position(|method| method == "thread/inject_items").unwrap();
+            assert!(inject_at < compact_at.unwrap(), "{seen:?}");
+            assert_eq!(injections.len(), 1);
+            assert_eq!(injections[0]["threadId"], "thread_1");
+            assert_eq!(injections[0]["items"][0]["role"], "developer");
+            let body = injections[0]["items"][0]["content"][0]["text"].as_str().unwrap_or_default();
+            assert!(body.ends_with("keep the open questions"), "{body}");
+        } else {
+            assert!(injections.is_empty(), "{injections:?}");
+        }
+    }
 }
 
 /// #EXP-2312: the model and effort picked at launch reach codex on the first

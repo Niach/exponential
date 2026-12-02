@@ -36,7 +36,7 @@
           },
           "minutes": {
             "type": "Dec",
-            "computed": "round(hours * 60)"
+            "computed": "round(hours * 60, 0)"
           },
           "week": {
             "type": "Dec",
@@ -200,7 +200,7 @@
             "port": "ui",
             "call": "toast",
             "args": {
-              "message": "'Logged ' + formatDuration(hours, 'h:mm') + ' on ' + date"
+              "message": "'Logged ' + formatDuration(hours, 'h:mm') + ' on ' + text(date)"
             }
           }
         ]
@@ -1589,11 +1589,6 @@
           "state": {
             "Entry": [
               {
-                "id": "2e2f039c8a8311f73474bd61e2c044bb",
-                "date": "2026-11-04",
-                "hours": "5"
-              },
-              {
                 "id": "3d1bfaf5b4b12ae6d47e1f0b47d3696b",
                 "date": "2026-11-02",
                 "hours": "1"
@@ -1619,7 +1614,8 @@
             ],
             "Settings": [
               {
-                "hours_per_month": "120"
+                "hours_per_month": "120",
+                "id": "60f923c55742546b4f3051a91bb62d1f"
               }
             ]
           }
@@ -2291,10 +2287,10 @@
       }
     ]
   },
-  "hash": "blake3:9f56bf9d4db5b62116f452d14a9b0dc10f2974e78128d8a69ff43c11d539495b",
+  "hash": "blake3:7189fa58d2494b55cc0526ed95544078bd36fe62d9cb4136c3090b7f21bebc5d",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "g_d0_No-TyPiv3raB2yQ5KotKJzmIYb0solLtwwh428VcbFY2FiSyquZH3sA3vMM40Bn_AxygTsqAYhehxEuDQ"
+    "sig": "ya-PdoP8BFxXB-GhQWipdfRpTW04b0io6QV5XYE6yOsNDWeE93Fl8ss8Uq7n9x8W_CHo3ZG0ycBrIp_-mLfJCw"
   }
 }

@@ -2,6 +2,7 @@ import {
   type AnyPgColumn,
   bigint,
   bigserial,
+  smallint,
   doublePrecision,
   index,
   integer,
@@ -2998,6 +2999,15 @@ export const apps = pgTable(
     agentId: uuid(`agent_id`).references((): AnyPgColumn => agents.id, {
       onDelete: `set null`,
     }),
+    // #VAPP-324 (format 7 flag day, docs/spec/apps-flag-day.md): the
+    // PUBLISHED format 7 envelope (App Express), the head's while it is ahead
+    // (`expressDraft ?? express` = the head, like the format 6 pair), and the
+    // published one's content address (`blake3:<hex>`). Hosts that read
+    // format 7 read ONLY these; `package`/`draft_package` keep the last
+    // format 6 package for the clients older than the cutover. SYNCED.
+    express: jsonb().$type<AppPackageJson>(),
+    expressDraft: jsonb(`express_draft`).$type<AppPackageJson>(),
+    expressHash: varchar(`express_hash`, { length: 71 }),
     deletedAt: timestamp(`deleted_at`, { withTimezone: true }),
     ...timestamps,
   },
@@ -3051,9 +3061,23 @@ export const appVersions = pgTable(
     // every platform's walk finds it whenever it reaches the Versions tab.
     // Server-only; nothing but seed-screenshots.ts sets it.
     migrationPinned: boolean(`migration_pinned`).notNull().default(false),
+    // #VAPP-324: the package format of `package` (6 = the A2UI 1.0 package,
+    // 7 = an App Express envelope), a format 7 version's content address
+    // (`blake3:<hex>`, the lookup key with the app: the same id + hash the
+    // desktop's Install from file store uses; a Restore repeats a hash), and when the flag day superseded a
+    // format 6 version (kept for the rollback, never served to a format 7 host).
+    format: smallint().notNull().default(6),
+    packageHash: varchar(`package_hash`, { length: 71 }),
+    // A format 7 version written as format 6 (the converting upsert until the
+    // cutover, the flag-day script): that format 6 source, which a publish
+    // puts on `apps.package` so old clients and the server's format 6
+    // readers (automations, exposes, share links) follow the edit.
+    package6: jsonb(`package6`).$type<AppPackageJson>(),
+    supersededAt: timestamp(`superseded_at`, { withTimezone: true }),
   },
   (table) => [
     unique().on(table.appId, table.number),
+    index(`idx_app_versions_app_hash`).on(table.appId, table.packageHash).where(sql`package_hash IS NOT NULL`),
     index(`idx_app_versions_app`).on(table.appId),
     index(`idx_app_versions_team`).on(table.teamId),
   ]

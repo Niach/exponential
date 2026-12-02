@@ -30,6 +30,8 @@
     "./stores": "./src/stores.ts",
     "./instance": "./src/instance.ts",
     "./express": "./src/express.ts",
+    "./express-host": "./src/express-host.ts",
+    "./wasm/*": "./wasm/*",
     "./synced": "./src/synced.ts",
     "./web": "./src/web/index.ts",
     "./fixtures/*": "./fixtures/*"

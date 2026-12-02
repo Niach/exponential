@@ -33,6 +33,7 @@ import { appAccessLevel as effectiveAppLevel } from "@/lib/apps/app-access-level
 import { assertCanCreateAppRecord } from "@/lib/billing"
 import { packageBytes, recordKindSchema } from "@/lib/apps/package"
 import { generateTxId } from "@/lib/trpc"
+import { hostView, kindName7, storedKind } from "@exp/eengine/express-host"
 import { assertRecordAttachments } from "@/lib/apps/app-files"
 import { FREE_APP_RECORDS } from "@/lib/plan-limits"
 import type { Db, Tx } from "@/lib/sessions/tx"
@@ -131,10 +132,46 @@ function assertCanWrite(viewer: RecordViewer) {
   if ((viewer.access ?? `write`) !== `write`) throw new TRPCError({ code: `FORBIDDEN`, message: RECORD_POLICY_COPY.readOnly })
 }
 
-type RecordsApp = Pick<App, `package`> & Partial<Pick<App, `draftPackage`>>
+type RecordsApp = Pick<App, `package`> & Partial<Pick<App, `draftPackage` | `express` | `expressDraft`>>
 const recordsOf = (pkg: unknown): Record<string, unknown> => {
   const records = (pkg as { records?: unknown } | null)?.records
   return records && typeof records === `object` && !Array.isArray(records) ? (records as Record<string, unknown>) : {}
+}
+
+/** #VAPP-324: the record kinds of a format 7 envelope (`hostView`) keyed by
+ *  their STORED spelling: until the cutover a kind the app's format 6
+ *  package declares keeps its lowercase name in `app_records.kind`
+ *  (`storedKind`), a kind new in format 7 is stored PascalCase. */
+function expressRecords(app: RecordsApp, envelope: unknown): Record<string, unknown> {
+  if (!envelope) return {}
+  const view = hostView(envelope)
+  if (!(`ok` in view)) return {}
+  const stored = [...Object.keys(recordsOf(app.package)), ...Object.keys(recordsOf(app.draftPackage))]
+  return Object.fromEntries(Object.entries(recordsOf(view.view)).map(([kind, k]) => [storedKind(kind, stored), k]))
+}
+
+/** #VAPP-324: a format 7 kind (`hostView`'s format 6 shape) with what its
+ *  format 6 definition says and the converter does not carry yet: the
+ *  format 6 field schemas of the fields both declare (refs' targets,
+ *  `format: attachment`, `maxLength`), its `refs` and `transitions`. */
+export function mergeKind(seven: unknown, six: unknown): unknown {
+  if (!isObj(seven) || !isObj(six)) return seven
+  const s7 = isObj(seven.schema) ? seven.schema : {}
+  const s6 = isObj(six.schema) ? six.schema : {}
+  const p7 = isObj(s7.properties) ? s7.properties : {}
+  const p6 = isObj(s6.properties) ? s6.properties : {}
+  const properties = Object.fromEntries(Object.entries(p7).map(([name, f]) => [name, Object.hasOwn(p6, name) ? p6[name] : f]))
+  const out: Record<string, unknown> = { ...seven, schema: { ...s7, properties } }
+  for (const key of [`refs`, `transitions`]) if (six[key] !== undefined && out[key] === undefined) out[key] = six[key]
+  return out
+}
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)
+
+/** #VAPP-324: a kind as a caller names it (`entry` from a format 6 client,
+ *  `Entry` from a format 7 host) → its stored spelling. */
+export function storedKindOf(app: RecordsApp, kind: string): string {
+  if (Object.hasOwn(effectiveRecords(app), kind)) return kind
+  return storedKind(kindName7(kind), [...Object.keys(recordsOf(app.package)), ...Object.keys(recordsOf(app.draftPackage))])
 }
 
 /** eApps V1 (#VAPP-210): the record kinds a write or read is checked
@@ -142,14 +179,29 @@ const recordsOf = (pkg: unknown): Record<string, unknown> => {
  *  does not declare yet (an editor seeds them before publishing); a kind in
  *  both keeps the published definition (its policy). */
 function effectiveRecords(app: RecordsApp): Record<string, unknown> {
-  return { ...recordsOf(app.draftPackage), ...recordsOf(app.package) }
+  // #VAPP-324: the format 7 envelopes win (published over head), but until
+  // the cutover a kind the format 6 package still declares keeps what the
+  // converter does not carry yet (`mergeKind`: refs, attachment formats,
+  // maxLength on the fields both declare).
+  const six = { ...recordsOf(app.draftPackage), ...recordsOf(app.package) }
+  const seven = { ...expressRecords(app, app.expressDraft), ...expressRecords(app, app.express) }
+  const out: Record<string, unknown> = { ...six }
+  for (const [kind, k] of Object.entries(seven)) out[kind] = mergeKind(k, six[kind])
+  return out
 }
 
 /** eApps V1: the schemas a record of `kind` may satisfy, the published one
  *  first, then the draft's (a draft that reshapes a kind accepts records of
  *  either shape until it is published). */
 function kindSchemas(app: RecordsApp, kind: string): RecordSchema[] {
-  return [recordKindSchema(app.package, kind), recordKindSchema(app.draftPackage, kind)].filter((schema): schema is RecordSchema => schema !== null)
+  const six = recordsOf(app.package)[kind] ?? recordsOf(app.draftPackage)[kind]
+  const express = (pkg: unknown) => recordKindSchema({ records: { [kind]: mergeKind(expressRecords(app, pkg)[kind], six) } }, kind)
+  // A format 7 kind keeps its format 6 field constraints (mergeKind); format 6 alone only where no envelope declares the kind.
+  const sevens = [express(app.express), express(app.expressDraft)].filter((schema): schema is RecordSchema => schema !== null)
+  if (sevens.length > 0) return sevens
+  return [recordKindSchema(app.package, kind), recordKindSchema(app.draftPackage, kind)].filter(
+    (schema): schema is RecordSchema => schema !== null
+  )
 }
 
 /** A record's data against the first schema it satisfies (the published
@@ -351,6 +403,7 @@ export async function listRecords(
   executor: Executor = defaultDb
 ) {
   const app = await loadApp(executor, ref)
+  if (query.kind) query = { ...query, kind: storedKindOf(app, query.kind) }
   const viewer = await viewerOf(executor, app, userId)
   const rows = await inRecordsScope(
     { teamId: app.teamId, appIds: [app.id] },
@@ -379,6 +432,8 @@ export async function upsertRecord(
 ): Promise<{ txid: number; id: string; created: boolean; eventId: string }> {
   if (input.recordId && input.newId) throw new TRPCError({ code: `BAD_REQUEST`, message: `Pass recordId (an update) or newId (a create), not both` })
   const app = await loadApp(executor, ref)
+  // #VAPP-324: `Entry` (a format 7 host) and `entry` (a format 6 client) are one kind.
+  input = { ...input, kind: storedKindOf(app, input.kind) }
   const viewer = await viewerOf(executor, app, userId)
   assertCanWrite(viewer)
   const member = { role: viewer.role }
@@ -545,6 +600,8 @@ export async function commitRecordBatch(
   viaAppId?: string
 ): Promise<{ txid: number; ids: string[]; eventIds: string[] }> {
   const app = await loadApp(executor, ref)
+  // #VAPP-324: a format 7 host's PascalCase kinds → the stored spelling.
+  writes = writes.map((w) => (w.op === `upsert` ? { ...w, kind: storedKindOf(app, w.kind) } : w))
   const viewer = await viewerOf(executor, app, userId)
   assertCanWrite(viewer)
   // VAPP-228: a create's `author` (the CSV import's Author column) = an
@@ -820,6 +877,7 @@ export async function undoEvents(
 /** One live record of the app's kind the member may read, or null. */
 export async function getAppRecord(app: { id: string; teamId: string }, kind: string, id: string, userId: string) {
   const full = await loadApp(defaultDb, { id: app.id })
+  kind = storedKindOf(full, kind)
   const viewer = await viewerOf(defaultDb, full, userId)
   const [row] = await inRecordsScope({ teamId: app.teamId, appIds: [app.id] }, (tx) =>
     tx
@@ -855,6 +913,7 @@ export async function readAppRecordRows(
   executor: Executor = defaultDb
 ): Promise<{ rows: RecordRow[]; truncated: boolean }> {
   const full = await loadApp(executor, { id: app.id })
+  kind = storedKindOf(full, kind)
   const viewer = await viewerOf(executor, full, userId)
   const read = await inRecordsScope(
     { teamId: app.teamId, appIds: [app.id] },
@@ -988,6 +1047,7 @@ export const queryIssuesText = (issues: readonly RecordsQueryIssue[]) =>
  *  full query over the app's rows of `kind` the member may read. */
 export async function queryRecords(userId: string, ref: AppRef, input: { kind: string; query: Record<string, unknown> }, executor: Executor = defaultDb) {
   const app = await loadApp(executor, ref)
+  input = { ...input, kind: storedKindOf(app, input.kind) }
   const { rows, truncated } = await readAppRecordRows(app, input.kind, {}, userId, executor)
   const lookups = await readRefLookups(app, input.kind, input.query, rows, userId, executor)
   const out = serverRecordsValue(rows, input.kind, input.query, { me: userId, names: await teamMemberNames(app.teamId, executor), today: await teamToday(app.teamId, executor), ...lookups })
@@ -1002,7 +1062,7 @@ export async function queryRecords(userId: string, ref: AppRef, input: { kind: s
  *  after this in `tx` may touch another table). */
 export async function importRecords(
   tx: Tx,
-  app: Pick<App, `id` | `teamId` | `package`> & Partial<Pick<App, `publishedVersion`>>,
+  app: Pick<App, `id` | `teamId` | `package`> & Partial<Pick<App, `publishedVersion` | `express` | `expressDraft`>>,
   userId: string,
   role: string,
   // #EXP-1713: a team import keeps the records' ids and stamps (`id`,
@@ -1082,7 +1142,7 @@ export async function sweepRecordsBatch(appId: string, number: number, opts: { f
   const app = await loadApp(executor, { id: appId })
   if (app.publishedVersion !== number) return { superseded: app.publishedVersion }
   const labels = new Map(
-    (await executor.select({ number: appVersions.number, version: sql<string | null>`${appVersions.package}->>'version'` }).from(appVersions).where(eq(appVersions.appId, appId))).map((v) => [v.number, v.version ?? ``])
+    (await executor.select({ number: appVersions.number, version: sql<string | null>`coalesce(${appVersions.package6}->>'version', ${appVersions.package}->>'packageVersion', ${appVersions.package}->>'version')` }).from(appVersions).where(eq(appVersions.appId, appId))).map((v) => [v.number, v.version ?? ``])
   )
   const migrations = packageMigrations(app.package)
   const limit = opts.limit ?? RECORD_SWEEP_BATCH
