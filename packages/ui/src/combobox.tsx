@@ -112,6 +112,13 @@ interface ComboboxListBaseProps<TValue extends string> {
   error?: React.ReactNode
   /** Rendered after the list — a "Create label" action row. */
   footer?: React.ReactNode
+  /** #EXP-2321: rendered between the filter field and the rows (the scope
+   *  picker's shortcut chips); stays while a search filters the rows. */
+  header?: React.ReactNode
+  /** #EXP-2321: a key inside the list, ahead of cmdk's own handling, with the
+   *  highlighted row's value (null = none). `preventDefault` keeps it from
+   *  cmdk (Enter then picks nothing). */
+  onListKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>, active: string | null) => void
   /** REPLACES the search field and the list: an inline sub-view (the create
    *  form the label picker swaps in). */
   panel?: React.ReactNode
@@ -193,6 +200,8 @@ function ComboboxList<TValue extends string>(props: ComboboxListProps<TValue>) {
     loading = false,
     error,
     footer,
+    header,
+    onListKeyDown,
     panel,
     className,
     listClassName,
@@ -269,6 +278,16 @@ function ComboboxList<TValue extends string>(props: ComboboxListProps<TValue>) {
       // The sheet arm drops `className` on the content, so the height chain
       // has to start here or a capped popover never lets the list shrink.
       className={cn(`min-h-0 flex-1`, className)}
+      onKeyDownCapture={
+        onListKeyDown
+          ? (event) => {
+              const active = event.currentTarget.querySelector<HTMLElement>(
+                `[cmdk-item][data-selected="true"]`
+              )
+              onListKeyDown(event, active?.getAttribute(`data-value`) ?? null)
+            }
+          : undefined
+      }
     >
       {searchable && (
         <CommandInput
@@ -279,6 +298,11 @@ function ComboboxList<TValue extends string>(props: ComboboxListProps<TValue>) {
           onValueChange={onQueryChange}
         />
       )}
+      {header !== undefined && header !== null ? (
+        <div data-slot="combobox-header" className="shrink-0">
+          {header}
+        </div>
+      ) : null}
       <CommandList className={cn(`min-h-0 flex-1`, listClassName)}>
         {loading ? (
           <SkeletonRows rowHeight={isMobile ? MENU_ROW_HEIGHT.touch : MENU_ROW_HEIGHT.pointer} />
