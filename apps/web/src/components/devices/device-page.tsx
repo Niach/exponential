@@ -104,7 +104,7 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
       {!page.mine && <TeamOwnerSpaces device={device} ownedTeams={page.teams.filter((team) => owned.has(team.id))} />}
       {/* #EXP-2231 (device-sandbox.json toggleCases): an owner of a team the
           device is shared with may turn the sandbox ON, never off. */}
-      {!page.mine && device.kind === `server` && !deviceSandboxOn(device) && (device.sharedTeamIds ?? []).some((id) => owned.has(id)) && (
+      {!page.mine && !deviceSandboxOn(device) && (device.sharedTeamIds ?? []).some((id) => owned.has(id)) && (
         <DeviceSandboxSection deviceId={device.deviceId} rowId={device.rowId} device={device} owner={false} teamOwner />
       )}
       <DeviceRunningSection deviceId={device.deviceId} teams={page.teams} />

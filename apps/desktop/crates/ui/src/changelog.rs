@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-desktop-sharing",
+    date: "2026-12-02",
+    title: "Share your desktop app with a team",
+    summary: "The desktop app can now be shared with your teams like a server, and the agent can share or unshare a device and switch its CI runner for you.",
+    body: r#"- **Desktop sharing**: turn a team on under Sharing in a desktop device's settings; teammates' sessions on it run in the sandbox.
+- **CI for shared teams**: a device's CI runner also serves the teams it is shared with.
+- **Agents**: exponential_devices can share and unshare a device and switch its CI runner, with the owner's rights."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_413_PSO: ChangelogEntry = ChangelogEntry {
     id: "2026-12-02-plans-stay-open",
     date: "2026-12-02",
     title: "A new plan no longer closes a waiting one",
