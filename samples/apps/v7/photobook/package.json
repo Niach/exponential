@@ -1,0 +1,776 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "id": "at-exponential-photobook",
+  "packageVersion": "1.0.0",
+  "engine": 1,
+  "name": "Photobook",
+  "description": "Albums of your photos, laid out as a PDF to save or share. Everything stays on this device: no account, no server, no network.",
+  "icon": {
+    "glyph": "ui-photos"
+  },
+  "requires": [
+    "device.files",
+    "device.photos",
+    "device.print",
+    "device.share"
+  ],
+  "body": {
+    "records": {
+      "Album": {
+        "fields": {
+          "title": {
+            "type": "Text"
+          },
+          "cover": {
+            "type": "Text?"
+          }
+        },
+        "title": "Album"
+      },
+      "Page": {
+        "fields": {
+          "album": {
+            "type": "Text"
+          },
+          "photos": {
+            "type": "List<Text>"
+          },
+          "caption": {
+            "type": "Text?"
+          }
+        },
+        "title": "Page"
+      }
+    },
+    "ports": {
+      "photos": {
+        "kind": "device.photos",
+        "ops": [
+          "get",
+          "list",
+          "pick"
+        ],
+        "scope": {},
+        "why": "Pick the photos for an album."
+      },
+      "files": {
+        "kind": "device.files",
+        "ops": [
+          "save"
+        ],
+        "scope": {},
+        "why": "Save the album's PDF where you pick."
+      },
+      "print": {
+        "kind": "device.print",
+        "ops": [
+          "pdf",
+          "print"
+        ],
+        "scope": {},
+        "why": "Lay out the album as a PDF."
+      },
+      "share": {
+        "kind": "device.share",
+        "ops": [
+          "send"
+        ],
+        "scope": {},
+        "why": "Share the album's PDF."
+      }
+    },
+    "actions": {
+      "newAlbum": {
+        "params": [
+          {
+            "name": "title",
+            "type": "Text?"
+          }
+        ],
+        "uses": [],
+        "steps": [
+          {
+            "op": "require",
+            "expr": "size(trim(orElse(title, ''))) > 0",
+            "else": "\"Name the album first\""
+          },
+          {
+            "op": "insert",
+            "kind": "Album",
+            "fields": {
+              "title": "trim(orElse(title, ''))"
+            }
+          }
+        ]
+      },
+      "addPage": {
+        "params": [
+          {
+            "name": "album",
+            "type": "Ref<Album>"
+          },
+          {
+            "name": "cover",
+            "type": "Text?"
+          },
+          {
+            "name": "caption",
+            "type": "Text?"
+          }
+        ],
+        "uses": [
+          "photos"
+        ],
+        "steps": [
+          {
+            "op": "port",
+            "port": "photos",
+            "call": "pick",
+            "args": {
+              "limit": "4"
+            },
+            "let": "picked"
+          },
+          {
+            "op": "require",
+            "expr": "size(orElse(picked.photos, [])) > 0",
+            "else": "\"No photos picked\""
+          },
+          {
+            "op": "insert",
+            "kind": "Page",
+            "fields": {
+              "album": "album",
+              "photos": "orElse(picked.photos, []).map(p, p.fileId)",
+              "caption": "caption"
+            }
+          },
+          {
+            "op": "update",
+            "target": "album",
+            "fields": {
+              "cover": "(cover != null) && cover != '' ? null : orElse(picked.photos, [])[0].fileId"
+            }
+          }
+        ]
+      },
+      "addPhotos": {
+        "params": [
+          {
+            "name": "page",
+            "type": "Ref<Page>"
+          },
+          {
+            "name": "photos",
+            "type": "List<Text>"
+          }
+        ],
+        "uses": [
+          "photos"
+        ],
+        "steps": [
+          {
+            "op": "require",
+            "expr": "size(photos) < 4",
+            "else": "\"A page holds 4 photos\""
+          },
+          {
+            "op": "port",
+            "port": "photos",
+            "call": "pick",
+            "args": {
+              "limit": "4 - size(photos)"
+            },
+            "let": "picked"
+          },
+          {
+            "op": "require",
+            "expr": "size(orElse(picked.photos, [])) > 0",
+            "else": "\"No photos picked\""
+          },
+          {
+            "op": "update",
+            "target": "page",
+            "fields": {
+              "photos": "photos + orElse(picked.photos, []).map(p, p.fileId)"
+            }
+          }
+        ]
+      },
+      "exportPdf": {
+        "params": [
+          {
+            "name": "title",
+            "type": "Text"
+          },
+          {
+            "name": "cover",
+            "type": "Text?"
+          }
+        ],
+        "uses": [
+          "print"
+        ],
+        "steps": [
+          {
+            "op": "require",
+            "expr": "size(orElse(data.pages.rows, [])) > 0",
+            "else": "\"Add a page first\""
+          },
+          {
+            "op": "port",
+            "port": "print",
+            "call": "pdf",
+            "args": {
+              "title": "title",
+              "blocks": "[{'heading': title}] + ((cover != null) ? [{'image': cover}] : []) + sortBy(orElse(data.pages.rows, []).filter(p, size(p.photos) > 0).map(p, {'k': p.createdAt + p.id + '0', 'b': {'image': p.photos[0]}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 1).map(p, {'k': p.createdAt + p.id + '1', 'b': {'image': p.photos[1]}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 2).map(p, {'k': p.createdAt + p.id + '2', 'b': {'image': p.photos[2]}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 3).map(p, {'k': p.createdAt + p.id + '3', 'b': {'image': p.photos[3]}}) + orElse(data.pages.rows, []).filter(p, has(p.caption)).map(p, {'k': p.createdAt + p.id + '4', 'b': {'text': p.caption}}) + orElse(data.pages.rows, []).map(p, {'k': p.createdAt + p.id + '/', 'b': {'pageBreak': true}}), 'k').map(x, x.b)"
+            },
+            "let": "pdf"
+          }
+        ]
+      }
+    },
+    "screens": [
+      {
+        "template": "albums",
+        "title": "Albums",
+        "icon": "ui-photos"
+      },
+      {
+        "template": "album",
+        "title": "Album",
+        "icon": "ui-photos",
+        "nav": false
+      }
+    ],
+    "templates": {
+      "albums": {
+        "data": {
+          "albums": {
+            "rows": [],
+            "count": 0
+          },
+          "draft": ""
+        },
+        "bindings": [
+          {
+            "path": "/albums",
+            "source": "records:Album?sort=title&order=asc&limit=200"
+          }
+        ],
+        "components": [
+          {
+            "id": "root",
+            "component": "Page",
+            "title": "Albums",
+            "children": [
+              "add",
+              "list",
+              "empty"
+            ]
+          },
+          {
+            "id": "add",
+            "component": "Stack",
+            "direction": "horizontal",
+            "gap": "sm",
+            "align": "end",
+            "children": [
+              "title",
+              "create"
+            ]
+          },
+          {
+            "id": "title",
+            "component": "Input",
+            "name": "title",
+            "label": "New album",
+            "placeholder": "Summer 2026",
+            "value": {
+              "@path": "/draft"
+            }
+          },
+          {
+            "id": "create",
+            "component": "Button",
+            "label": "New album",
+            "icon": "ui-add",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "actions_newAlbum",
+                  "args": {
+                    "title": {
+                      "@path": "/draft"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "list",
+            "component": "List",
+            "divided": true,
+            "children": {
+              "componentId": "row",
+              "path": "/albums/rows",
+              "key": "id"
+            }
+          },
+          {
+            "id": "cover",
+            "component": "Image",
+            "alt": "Cover",
+            "width": 40,
+            "height": 40,
+            "fallback": "ui-photos",
+            "src": {
+              "@call": "expr",
+              "args": {
+                "expr": "has(a.cover) ? 'app-file:' + a.cover : ''",
+                "vars": {
+                  "a": {
+                    "@path": ""
+                  }
+                },
+                "default": ""
+              }
+            }
+          },
+          {
+            "id": "row",
+            "component": "Row",
+            "title": {
+              "@path": "title"
+            },
+            "chevron": "right",
+            "pressable": true,
+            "slots": {
+              "leading": "cover"
+            },
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "app_navigate",
+                  "args": {
+                    "screen": "album",
+                    "params": {
+                      "album": {
+                        "@path": "id"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "component": "EmptyState",
+            "size": "list",
+            "icon": "ui-photos",
+            "title": "No albums yet",
+            "visible": {
+              "@call": "cond",
+              "args": {
+                "if": {
+                  "@call": "expr",
+                  "args": {
+                    "expr": "n == 0",
+                    "vars": {
+                      "n": {
+                        "@path": "/albums/count"
+                      }
+                    },
+                    "default": false
+                  }
+                },
+                "then": true,
+                "else": false
+              }
+            }
+          }
+        ]
+      },
+      "album": {
+        "data": {
+          "albums": {
+            "rows": [],
+            "count": 0
+          },
+          "pages": {
+            "rows": [],
+            "count": 0
+          },
+          "caption": "",
+          "pdf": null
+        },
+        "bindings": [
+          {
+            "path": "/albums",
+            "source": "records:Album?limit=200"
+          },
+          {
+            "path": "/pages",
+            "source": "records:Page?album=${params.album}&sort=createdAt&order=asc&limit=200"
+          }
+        ],
+        "components": [
+          {
+            "id": "root",
+            "component": "Page",
+            "back": true,
+            "title": {
+              "@call": "expr",
+              "args": {
+                "expr": "orElse(orElse(albums, []).filter(a, a.id == id)[0].title, 'Album')",
+                "vars": {
+                  "albums": {
+                    "@path": "/albums/rows"
+                  },
+                  "id": {
+                    "@path": "/params/album"
+                  }
+                },
+                "default": "Album"
+              }
+            },
+            "slots": {
+              "trailing": "export"
+            },
+            "on": {
+              "back": {
+                "functionCall": {
+                  "@call": "app_navigate",
+                  "args": {
+                    "screen": "albums"
+                  }
+                }
+              }
+            },
+            "children": [
+              "add",
+              "pdf",
+              "pages",
+              "empty"
+            ]
+          },
+          {
+            "id": "export",
+            "component": "Button",
+            "label": "Export PDF",
+            "icon": "ui-download",
+            "variant": "outline",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "actions_exportPdf",
+                  "args": {
+                    "title": {
+                      "@call": "expr",
+                      "args": {
+                        "expr": "orElse(orElse(albums, []).filter(a, a.id == id)[0].title, 'Album')",
+                        "vars": {
+                          "albums": {
+                            "@path": "/albums/rows"
+                          },
+                          "id": {
+                            "@path": "/params/album"
+                          }
+                        },
+                        "default": "Album"
+                      }
+                    },
+                    "cover": {
+                      "@call": "expr",
+                      "args": {
+                        "expr": "orElse(orElse(albums, []).filter(a, a.id == id)[0].cover, '')",
+                        "vars": {
+                          "albums": {
+                            "@path": "/albums/rows"
+                          },
+                          "id": {
+                            "@path": "/params/album"
+                          }
+                        },
+                        "default": ""
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "add",
+            "component": "Stack",
+            "direction": "horizontal",
+            "gap": "sm",
+            "align": "end",
+            "children": [
+              "caption",
+              "pick"
+            ]
+          },
+          {
+            "id": "caption",
+            "component": "Input",
+            "name": "caption",
+            "label": "Caption",
+            "placeholder": "At the lake",
+            "value": {
+              "@path": "/caption"
+            }
+          },
+          {
+            "id": "pick",
+            "component": "Button",
+            "label": "Add photos",
+            "icon": "ui-photos",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "actions_addPage",
+                  "args": {
+                    "album": {
+                      "@path": "/params/album"
+                    },
+                    "caption": {
+                      "@path": "/caption"
+                    },
+                    "cover": {
+                      "@call": "expr",
+                      "args": {
+                        "expr": "orElse(orElse(albums, []).filter(a, a.id == id)[0].cover, '')",
+                        "vars": {
+                          "albums": {
+                            "@path": "/albums/rows"
+                          },
+                          "id": {
+                            "@path": "/params/album"
+                          }
+                        },
+                        "default": ""
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "pdf",
+            "component": "Stack",
+            "direction": "horizontal",
+            "gap": "sm",
+            "align": "center",
+            "children": [
+              "pdfName",
+              "save",
+              "share"
+            ],
+            "visible": {
+              "@call": "cond",
+              "args": {
+                "if": {
+                  "@call": "expr",
+                  "args": {
+                    "expr": "pdf != null",
+                    "vars": {
+                      "pdf": {
+                        "@path": "/pdf"
+                      }
+                    },
+                    "default": false
+                  }
+                },
+                "then": true,
+                "else": false
+              }
+            }
+          },
+          {
+            "id": "pdfName",
+            "component": "Text",
+            "text": {
+              "@path": "/pdf/name"
+            }
+          },
+          {
+            "id": "save",
+            "component": "Button",
+            "label": "Save",
+            "icon": "ui-download",
+            "variant": "outline",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "files_save",
+                  "args": {
+                    "fileId": {
+                      "@path": "/pdf/fileId"
+                    },
+                    "name": {
+                      "@path": "/pdf/name"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "share",
+            "component": "Button",
+            "label": "Share",
+            "icon": "ui-share",
+            "variant": "outline",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "share_send",
+                  "args": {
+                    "fileId": {
+                      "@path": "/pdf/fileId"
+                    },
+                    "name": {
+                      "@path": "/pdf/name"
+                    },
+                    "mimeType": "application/pdf"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "pages",
+            "component": "List",
+            "gap": "md",
+            "children": {
+              "componentId": "page",
+              "path": "/pages/rows",
+              "key": "id"
+            }
+          },
+          {
+            "id": "page",
+            "component": "Card",
+            "padded": true,
+            "children": [
+              "photos",
+              "pageCaption",
+              "more"
+            ]
+          },
+          {
+            "id": "photos",
+            "component": "Grid",
+            "columns": 2,
+            "gap": "sm",
+            "children": {
+              "componentId": "photo",
+              "path": "photos"
+            }
+          },
+          {
+            "id": "photo",
+            "component": "Image",
+            "alt": "Photo",
+            "aspectRatio": 1,
+            "fallback": "ui-photos",
+            "src": {
+              "@call": "expr",
+              "args": {
+                "expr": "'app-file:' + f",
+                "vars": {
+                  "f": {
+                    "@path": ""
+                  }
+                },
+                "default": ""
+              }
+            }
+          },
+          {
+            "id": "pageCaption",
+            "component": "Text",
+            "text": {
+              "@call": "expr",
+              "args": {
+                "expr": "orElse(c, '')",
+                "vars": {
+                  "c": {
+                    "@path": "caption"
+                  }
+                },
+                "default": ""
+              }
+            }
+          },
+          {
+            "id": "more",
+            "component": "Button",
+            "label": "Add photos",
+            "icon": "ui-add",
+            "variant": "ghost",
+            "size": "sm",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "actions_addPhotos",
+                  "args": {
+                    "page": {
+                      "@path": "id"
+                    },
+                    "photos": {
+                      "@path": "photos"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "component": "EmptyState",
+            "size": "list",
+            "icon": "ui-photos",
+            "title": "No pages yet",
+            "visible": {
+              "@call": "cond",
+              "args": {
+                "if": {
+                  "@call": "expr",
+                  "args": {
+                    "expr": "n == 0",
+                    "vars": {
+                      "n": {
+                        "@path": "/pages/count"
+                      }
+                    },
+                    "default": false
+                  }
+                },
+                "then": true,
+                "else": false
+              }
+            }
+          }
+        ]
+      }
+    },
+    "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+    "sources": [
+      "records:Album",
+      "records:Page"
+    ]
+  },
+  "hash": "blake3:1bcb77966597fd3d75118fdd94bc6b8454ba9ab7d472aea75dd680a6b5c2b316",
+  "signature": {
+    "alg": "ed25519",
+    "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
+    "sig": "X2bL3phZTeHaU-wQOwYdb08M1dMIfk3jq9Dqf-gvzjy3VjkWWCigS8dvxwO809thIdR5FHSy3HTs8dBj_0SADQ"
+  }
+}

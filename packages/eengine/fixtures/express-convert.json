@@ -1,0 +1,1999 @@
+{
+  "$comment": "VAPP-315 (epic VAPP-310, docs/spec/apps.md Part I): THE MECHANICAL CONVERTER 6 -> 7 (`convertPackage6({file | package, triggers?})` -> {envelope (unsigned), assets (path -> UTF-8 text), issues}); TS exponential-ui src/host/convert6to7.ts, Rust eui-core host::convert; inputs hand-written, `expect` filled by packages/eengine/scripts/generate-express-315.ts and REVIEWED. RULE: what has a format 7 form is rewritten; everything else is LEFT OUT and reported as {path (JSON pointer into the format 6 package; `/file/records/<i>` the file's seed rows, `/triggers/<i>` the app agent's triggers), code, detail?}; nothing is guessed. ENVELOPE: format exponential-app, version 7, kind app, engine 1; id = the format 6 id lower-cased, every run outside [a-z0-9-] one `-`, trimmed, `app-` prefixed unless it starts with a letter, at most 64; packageVersion = version (not SemVer: `packageVersion`); name, description from the package (else the file's `app`); icon = the package's, else {glyph: app.icon, color: app.color}; requires = the ports' kinds but app/seq, sorted; a file's sample `records` = the asset `seed.json` (application/json, JCS of [{kind, data}] in file order, Dec fields as Dec text; a row of an unknown kind = `seedRecord`). RECORDS: kind `a_b` -> `AB`; a schema property -> a field: integer Int, number Dec, boolean Bool, string Text (format date Date, date-time DateTime, attachment Text + `attachment`; enum of identifiers `enum(a, b)`, else Text + `enumValue`), array List<T> with `max` = maxLength (none: `listBound`, kept without max); anything else `fieldType` (left out); not required = `T?`; `default` kept (Dec as text); minimum/maximum on Int/Dec = invariants `<Kind>.<field>_min|_max` (`f >= n`, optional `f == null || f >= n`); computed = a field {type: its format 6 type (number Dec, string Text, bool Bool, date Date, timestamp DateTime, optional `?`), computed: the expression} (else `computedType`); title, description, policy kept; transitions = `transitions`. ACTIONS: params schema -> params (same field rule); CEL outside string literals: `has(params.x)` -> `(x != null)`, `params.x`/`results.x` -> `x`, reading `data` = `surfaceVar`, `me` = `actorVar`, `now()`/`today()` = `clock`, a call of a function engine 1 lacks = `celFunction` (detail = the name; the expression is kept); a JSON literal in a CEL slot = its CEL text (an object or array = `literal`, left out). Steps: require -> {op: require, expr, else: the message as a CEL string}; records_upsert without id -> insert; with id `params.x` -> update target x (x becomes `Ref<Kind>`), else `upsertId`; records_delete `params.x` -> delete target x when a write of the action made x a Ref, else `deleteKind`; set and calls of harness_*, app_*, set, bind, openUrl = `uiStep` (screens keep them); `<cap>_<tool>` -> a port step on port `<cap>` of kind ports.json `capabilityPorts.kinds[cap]`, op `<tool>`, scope {} (`result` -> `let`); `http_fetch` -> port `http` kind `net`, op https.post when the `method` arg is the literal POST, else https.get (another method = `httpMethod`), args url (+ body, contentType for post), any other arg = `httpArg`; `tools_<id>__<tool>` -> port `<id>` kind `mcp` op `<tool>`; `exponential_<noun>_<op>` -> port `exponential` kind `exponential` op `<noun>.<op>`; a capability in `capabilityPorts.unmapped` = `unmappedCapability`; any other call = `unknownCall`; an op outside the op pattern = `opName`. `uses` = the ports its steps use, in first order. PORTS: the capability manifest (`<cap>.<scope>` -> port `<cap>`, ops = that scope's tools in capabilities.json, `why` kept; http.fetch -> `net` ops https.get + https.post, scope {origins}; unmapped = `unmappedCapability`), `tools` (kind mcp, scope {url}, ops = the exact `tools_<id>__<tool>` functions), `upstreams` (kind mcp, scope {server}, ops = the tools of `upstream:<server>/<tool>` binding sources in the templates), `exponential_<noun>_<op>` functions, and every call above; a port without ops = `noOps`. EXPOSES -> exposed actions named after the expose (a clash = `nameClash`, the expose's gets `_mcp`): params = the input schema; expose {description, access}; run.records upsert = the write step above with `${input.x}` templates (id `${input.x}` -> update); run.records list/get = `exposeRead`; run.action = its call step; run.upstream = a port step on that upstream; run.agent = `agentHandoff`. TEMPLATES -> CEL: no `${…}` = a Text literal, exactly one = its path, else `fill(\"…{p0}…\", {p0: path})` with `{`/`}` doubled; roots: `input.` (exposes) -> bare, `record.` (record triggers) -> `record.`; any other (`event.*`, `firedAt`) = `templateVar`. TRIGGERS (the app agent's, §7.1): with `run` -> an action with `on` (schedule {cron} -> {schedule: cron}, a tz other than UTC = `scheduleTz`; event -> {event}; record create/update/delete -> {record: {kind, change: insert/update/delete}} with param `record: Ref<Kind>`; webhook -> {webhook: name} + port `<name>` kind webhook op receive), named after the trigger's name (record and schedule triggers) else `on_<i>`; without `run` = `agentWake` (stays an agent trigger); anything else `trigger`. UI (format 6 screens, unchanged but for): every string `records:<kind>…` -> `records:<Kind>…`, every `@call` `harness_x` -> `app_x`; queries' `from`, share's `kind` and `sources` renamed the same; catalogId, theme, sources, queries, share, templates, screens kept in the body. REPORTED AS A WHOLE: `migrations`, `tests` (detail = the count), each `extensions` entry (`extension`: a catalog use needs a hash), an unknown package key (`unknownKey`), formatVersion not 6 (`formatVersion`).",
+  "engine": 1,
+  "cases": [
+    {
+      "id": "envelope-from-file",
+      "input": {
+        "file": {
+          "format": "exponential-app/1",
+          "app": {
+            "name": "Hours",
+            "icon": "clock",
+            "color": "#10b981",
+            "description": "Log hours."
+          },
+          "package": {
+            "formatVersion": 6,
+            "id": "acme.Hours_v2",
+            "name": "Hours",
+            "version": "1.2",
+            "catalogId": "https://ui.exponential.at/catalogs/exponential-app/v1",
+            "records": {
+              "time_entry": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hours": {
+                      "type": "number"
+                    },
+                    "day": {
+                      "type": "string",
+                      "format": "date"
+                    }
+                  },
+                  "required": [
+                    "hours"
+                  ]
+                }
+              }
+            },
+            "templates": {
+              "main": {
+                "components": [
+                  {
+                    "id": "root",
+                    "component": "Text",
+                    "text": "hi"
+                  }
+                ]
+              }
+            },
+            "migrations": [],
+            "tests": [
+              {
+                "name": "a",
+                "expr": {
+                  "expr": "1"
+                },
+                "expect": 1
+              },
+              {
+                "name": "b",
+                "expr": {
+                  "expr": "2"
+                },
+                "expect": 2
+              }
+            ],
+            "extensions": [
+              {
+                "id": "https://acme.example/catalogs/charts/v1",
+                "version": "1.4.0"
+              }
+            ],
+            "automations": []
+          },
+          "records": [
+            {
+              "kind": "time_entry",
+              "data": {
+                "hours": 7.5,
+                "day": "2026-12-01"
+              }
+            },
+            {
+              "kind": "time_entry",
+              "data": {
+                "hours": 8
+              }
+            },
+            {
+              "kind": "gone",
+              "data": {}
+            }
+          ]
+        }
+      },
+      "expect": {
+        "envelope": {
+          "format": "exponential-app",
+          "version": 7,
+          "kind": "app",
+          "id": "acme-hours-v2",
+          "packageVersion": "1.2",
+          "engine": 1,
+          "name": "Hours",
+          "description": "Log hours.",
+          "icon": {
+            "glyph": "clock",
+            "color": "#10b981"
+          },
+          "assets": [
+            {
+              "path": "seed.json",
+              "mime": "application/json",
+              "size": 106,
+              "hash": "blake3:78967882f96afb0b0a403cb0501bb05ca395d85c15161b3dc09b3021d3bf02af"
+            }
+          ],
+          "body": {
+            "records": {
+              "TimeEntry": {
+                "fields": {
+                  "hours": {
+                    "type": "Dec"
+                  },
+                  "day": {
+                    "type": "Date?"
+                  }
+                }
+              }
+            },
+            "templates": {
+              "main": {
+                "components": [
+                  {
+                    "id": "root",
+                    "component": "Text",
+                    "text": "hi"
+                  }
+                ]
+              }
+            },
+            "catalogId": "https://ui.exponential.at/catalogs/exponential-app/v1"
+          }
+        },
+        "assets": {
+          "seed.json": "[{\"data\":{\"day\":\"2026-12-01\",\"hours\":\"7.5\"},\"kind\":\"TimeEntry\"},{\"data\":{\"hours\":\"8\"},\"kind\":\"TimeEntry\"}]"
+        },
+        "issues": [
+          {
+            "path": "/automations",
+            "code": "unknownKey"
+          },
+          {
+            "path": "/migrations",
+            "code": "migrations"
+          },
+          {
+            "path": "/tests",
+            "code": "tests",
+            "detail": "2"
+          },
+          {
+            "path": "/extensions/0",
+            "code": "extension"
+          },
+          {
+            "path": "/file/records/2",
+            "code": "seedRecord"
+          },
+          {
+            "path": "/version",
+            "code": "packageVersion",
+            "detail": "1.2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "records-and-types",
+      "input": {
+        "package": {
+          "formatVersion": 6,
+          "id": "acme.types",
+          "name": "Types",
+          "version": "1.0.0",
+          "catalogId": "c",
+          "templates": {},
+          "records": {
+            "deal": {
+              "title": "Deal",
+              "description": "A sale.",
+              "policy": {
+                "read": "member",
+                "update": "author"
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99,
+                    "default": 1
+                  },
+                  "amount": {
+                    "type": "number",
+                    "minimum": 0.5,
+                    "default": 2.5
+                  },
+                  "won": {
+                    "type": "boolean"
+                  },
+                  "closes": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "seen": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "stage": {
+                    "type": "string",
+                    "enum": [
+                      "lead",
+                      "won"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "enum": [
+                      "in-progress",
+                      "done"
+                    ]
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "attachment"
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxLength": 10
+                  },
+                  "notes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "meta": {
+                    "type": "object"
+                  },
+                  "bad-name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "count"
+                ]
+              },
+              "computed": {
+                "doubled": "count * 2",
+                "shout": "upper(name)",
+                "list": "[name]"
+              },
+              "transitions": {
+                "stage": [
+                  [
+                    "lead",
+                    "won"
+                  ]
+                ]
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "envelope": {
+          "format": "exponential-app",
+          "version": 7,
+          "kind": "app",
+          "id": "acme-types",
+          "packageVersion": "1.0.0",
+          "engine": 1,
+          "name": "Types",
+          "body": {
+            "records": {
+              "Deal": {
+                "fields": {
+                  "name": {
+                    "type": "Text"
+                  },
+                  "count": {
+                    "type": "Int",
+                    "default": 1
+                  },
+                  "amount": {
+                    "type": "Dec?",
+                    "default": "2.5"
+                  },
+                  "won": {
+                    "type": "Bool?"
+                  },
+                  "closes": {
+                    "type": "Date?"
+                  },
+                  "seen": {
+                    "type": "DateTime?"
+                  },
+                  "stage": {
+                    "type": "enum(lead, won)?"
+                  },
+                  "label": {
+                    "type": "Text?"
+                  },
+                  "file": {
+                    "type": "Text?"
+                  },
+                  "tags": {
+                    "type": "List<Text>?",
+                    "max": 10
+                  },
+                  "notes": {
+                    "type": "List<Text>?"
+                  },
+                  "doubled": {
+                    "type": "Dec",
+                    "computed": "count * 2"
+                  },
+                  "shout": {
+                    "type": "Text",
+                    "computed": "upper(name)"
+                  }
+                },
+                "title": "Deal",
+                "description": "A sale.",
+                "policy": {
+                  "read": "member",
+                  "update": "author"
+                }
+              }
+            },
+            "invariants": [
+              {
+                "name": "Deal.count_min",
+                "kind": "Deal",
+                "expr": "count >= 0"
+              },
+              {
+                "name": "Deal.count_max",
+                "kind": "Deal",
+                "expr": "count <= 99"
+              },
+              {
+                "name": "Deal.amount_min",
+                "kind": "Deal",
+                "expr": "amount == null || amount >= 0.5"
+              }
+            ],
+            "templates": {},
+            "catalogId": "c"
+          }
+        },
+        "assets": {},
+        "issues": [
+          {
+            "path": "/records/deal/schema/properties/label",
+            "code": "enumValue"
+          },
+          {
+            "path": "/records/deal/schema/properties/file",
+            "code": "attachment"
+          },
+          {
+            "path": "/records/deal/schema/properties/notes",
+            "code": "listBound"
+          },
+          {
+            "path": "/records/deal/schema/properties/meta",
+            "code": "fieldType"
+          },
+          {
+            "path": "/records/deal/schema/properties/bad-name",
+            "code": "fieldName"
+          },
+          {
+            "path": "/records/deal/computed/list",
+            "code": "computedType"
+          },
+          {
+            "path": "/records/deal/transitions",
+            "code": "transitions"
+          }
+        ]
+      }
+    },
+    {
+      "id": "action-steps",
+      "input": {
+        "package": {
+          "formatVersion": 6,
+          "id": "acme.steps",
+          "name": "Steps",
+          "version": "1.0.0",
+          "catalogId": "c",
+          "templates": {},
+          "functions": [
+            "records_*",
+            "harness_toast"
+          ],
+          "records": {
+            "entry": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "hours": {
+                    "type": "number"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "hours"
+                ]
+              }
+            }
+          },
+          "actions": {
+            "log": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "hours": {
+                    "type": "number"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "hours"
+                ]
+              },
+              "steps": [
+                {
+                  "require": "params.hours > 0 && has(params.note)",
+                  "message": "Log more than 0 hours"
+                },
+                {
+                  "require": "params.note != 'params.hours' && x.params.y == 1"
+                },
+                {
+                  "records_upsert": {
+                    "kind": "entry",
+                    "data": {
+                      "hours": "params.hours",
+                      "note": "orElse(params.note, '')",
+                      "fixed": 7.5,
+                      "flag": true,
+                      "nothing": null,
+                      "obj": {
+                        "a": 1
+                      }
+                    }
+                  }
+                },
+                {
+                  "set": {
+                    "path": "/draft/open",
+                    "value": false
+                  }
+                },
+                {
+                  "call": "harness_toast",
+                  "args": {
+                    "message": "'Logged ' + string(params.hours)"
+                  }
+                }
+              ]
+            },
+            "edit": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "entry": {
+                    "type": "string"
+                  },
+                  "hours": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "entry",
+                  "hours"
+                ]
+              },
+              "steps": [
+                {
+                  "require": "!data.rows.exists(r, r.id == params.entry) || me == ''",
+                  "message": "nope"
+                },
+                {
+                  "records_upsert": {
+                    "kind": "entry",
+                    "id": "params.entry",
+                    "data": {
+                      "hours": "params.hours"
+                    }
+                  }
+                },
+                {
+                  "records_delete": {
+                    "id": "params.entry"
+                  }
+                },
+                {
+                  "records_upsert": {
+                    "kind": "entry",
+                    "data": {
+                      "note": "string(today())"
+                    }
+                  }
+                }
+              ]
+            },
+            "remove": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "entry": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "entry"
+                ]
+              },
+              "steps": [
+                {
+                  "records_delete": {
+                    "id": "params.entry"
+                  }
+                },
+                {
+                  "records_upsert": {
+                    "kind": "entry",
+                    "id": "'fixed-id'",
+                    "data": {}
+                  }
+                },
+                {
+                  "records_upsert": {
+                    "kind": "ghost",
+                    "data": {}
+                  }
+                },
+                {
+                  "wat": 1
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "envelope": {
+          "format": "exponential-app",
+          "version": 7,
+          "kind": "app",
+          "id": "acme-steps",
+          "packageVersion": "1.0.0",
+          "engine": 1,
+          "name": "Steps",
+          "body": {
+            "records": {
+              "Entry": {
+                "fields": {
+                  "hours": {
+                    "type": "Dec"
+                  },
+                  "note": {
+                    "type": "Text?"
+                  }
+                }
+              }
+            },
+            "actions": {
+              "log": {
+                "params": [
+                  {
+                    "name": "hours",
+                    "type": "Dec"
+                  },
+                  {
+                    "name": "note",
+                    "type": "Text?"
+                  }
+                ],
+                "uses": [],
+                "steps": [
+                  {
+                    "op": "require",
+                    "expr": "hours > 0 && (note != null)",
+                    "else": "\"Log more than 0 hours\""
+                  },
+                  {
+                    "op": "require",
+                    "expr": "note != 'params.hours' && x.params.y == 1"
+                  },
+                  {
+                    "op": "insert",
+                    "kind": "Entry",
+                    "fields": {
+                      "hours": "hours",
+                      "note": "orElse(note, '')",
+                      "fixed": "7.5",
+                      "flag": "true",
+                      "nothing": "null"
+                    }
+                  }
+                ]
+              },
+              "edit": {
+                "params": [
+                  {
+                    "name": "entry",
+                    "type": "Ref<Entry>"
+                  },
+                  {
+                    "name": "hours",
+                    "type": "Dec"
+                  }
+                ],
+                "uses": [],
+                "steps": [
+                  {
+                    "op": "require",
+                    "expr": "!data.rows.exists(r, r.id == entry) || me == ''",
+                    "else": "\"nope\""
+                  },
+                  {
+                    "op": "update",
+                    "target": "entry",
+                    "fields": {
+                      "hours": "hours"
+                    }
+                  },
+                  {
+                    "op": "delete",
+                    "target": "entry"
+                  },
+                  {
+                    "op": "insert",
+                    "kind": "Entry",
+                    "fields": {
+                      "note": "string(today())"
+                    }
+                  }
+                ]
+              },
+              "remove": {
+                "params": [
+                  {
+                    "name": "entry",
+                    "type": "Text"
+                  }
+                ],
+                "uses": [],
+                "steps": []
+              }
+            },
+            "templates": {},
+            "catalogId": "c"
+          }
+        },
+        "assets": {},
+        "issues": [
+          {
+            "path": "/actions/log/steps/2/records_upsert/data/note",
+            "code": "celFunction",
+            "detail": "orElse"
+          },
+          {
+            "path": "/actions/log/steps/2/records_upsert/data/obj",
+            "code": "literal"
+          },
+          {
+            "path": "/actions/log/steps/3",
+            "code": "uiStep",
+            "detail": "set"
+          },
+          {
+            "path": "/actions/log/steps/4",
+            "code": "uiStep",
+            "detail": "harness_toast"
+          },
+          {
+            "path": "/actions/edit/steps/0/require",
+            "code": "surfaceVar",
+            "detail": "data"
+          },
+          {
+            "path": "/actions/edit/steps/0/require",
+            "code": "actorVar",
+            "detail": "me"
+          },
+          {
+            "path": "/actions/edit/steps/3/records_upsert/data/note",
+            "code": "clock",
+            "detail": "today"
+          },
+          {
+            "path": "/actions/edit/steps/3/records_upsert/data/note",
+            "code": "celFunction",
+            "detail": "string"
+          },
+          {
+            "path": "/actions/remove/steps/1/records_upsert/id",
+            "code": "upsertId"
+          },
+          {
+            "path": "/actions/remove/steps/2/records_upsert/kind",
+            "code": "unknownKind",
+            "detail": "ghost"
+          },
+          {
+            "path": "/actions/remove/steps/3",
+            "code": "step"
+          },
+          {
+            "path": "/actions/remove/steps/0/records_delete/id",
+            "code": "deleteKind"
+          }
+        ]
+      }
+    },
+    {
+      "id": "capabilities-and-calls",
+      "input": {
+        "package": {
+          "formatVersion": 6,
+          "id": "acme.album",
+          "name": "Album",
+          "version": "1.0.0",
+          "catalogId": "c",
+          "templates": {},
+          "functions": [
+            "records_*",
+            "photos_pick",
+            "print_pdf",
+            "http_fetch",
+            "tools_weather__forecast",
+            "tools_weather__*",
+            "exponential_issues_create"
+          ],
+          "capabilities": [
+            {
+              "id": "photos.read",
+              "why": "Pick photos."
+            },
+            {
+              "id": "files.write",
+              "why": "Save the PDF."
+            },
+            {
+              "id": "http.fetch",
+              "why": "Read prices.",
+              "origins": [
+                "https://api.example.com"
+              ]
+            },
+            {
+              "id": "camera.capture",
+              "why": "Scan."
+            }
+          ],
+          "tools": {
+            "weather": {
+              "kind": "mcp",
+              "title": "Weather",
+              "url": "https://mcp.example.com/weather"
+            },
+            "empty-one": {
+              "kind": "mcp",
+              "title": "Nothing"
+            }
+          },
+          "records": {
+            "page": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "photo": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "actions": {
+            "add": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "call": "photos_pick",
+                  "args": {
+                    "limit": 4
+                  },
+                  "result": "picked"
+                },
+                {
+                  "records_upsert": {
+                    "kind": "page",
+                    "data": {
+                      "photo": "results.picked.photos[0].fileId"
+                    }
+                  }
+                },
+                {
+                  "call": "http_fetch",
+                  "args": {
+                    "url": "'https://api.example.com/p?c=' + params.city",
+                    "method": "'POST'",
+                    "body": "'{}'",
+                    "headers": "{}"
+                  },
+                  "result": "res"
+                },
+                {
+                  "call": "http_fetch",
+                  "args": {
+                    "url": "'https://api.example.com/x'",
+                    "method": "'DELETE'"
+                  }
+                },
+                {
+                  "call": "tools_weather__forecast",
+                  "args": {
+                    "city": "params.city"
+                  },
+                  "result": "fc"
+                },
+                {
+                  "call": "exponential_issues_create",
+                  "args": {
+                    "title": "'Hi'"
+                  }
+                },
+                {
+                  "call": "camera_capture",
+                  "args": {}
+                },
+                {
+                  "call": "files_save",
+                  "args": {
+                    "fileId": "'f1'"
+                  }
+                },
+                {
+                  "call": "weird_thing",
+                  "args": {}
+                },
+                {
+                  "call": "tools_weather__bad-name",
+                  "args": {}
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "envelope": {
+          "format": "exponential-app",
+          "version": 7,
+          "kind": "app",
+          "id": "acme-album",
+          "packageVersion": "1.0.0",
+          "engine": 1,
+          "name": "Album",
+          "requires": [
+            "device.files",
+            "device.photos",
+            "exponential",
+            "mcp",
+            "net"
+          ],
+          "body": {
+            "records": {
+              "Page": {
+                "fields": {
+                  "photo": {
+                    "type": "Text?"
+                  }
+                }
+              }
+            },
+            "ports": {
+              "photos": {
+                "kind": "device.photos",
+                "ops": [
+                  "get",
+                  "list",
+                  "pick"
+                ],
+                "scope": {},
+                "why": "Pick photos."
+              },
+              "files": {
+                "kind": "device.files",
+                "ops": [
+                  "save"
+                ],
+                "scope": {},
+                "why": "Save the PDF."
+              },
+              "http": {
+                "kind": "net",
+                "ops": [
+                  "https.get",
+                  "https.post"
+                ],
+                "scope": {
+                  "origins": [
+                    "https://api.example.com"
+                  ]
+                },
+                "why": "Read prices."
+              },
+              "weather": {
+                "kind": "mcp",
+                "ops": [
+                  "forecast"
+                ],
+                "scope": {
+                  "url": "https://mcp.example.com/weather"
+                }
+              },
+              "empty_one": {
+                "kind": "mcp",
+                "ops": [],
+                "scope": {}
+              },
+              "exponential": {
+                "kind": "exponential",
+                "ops": [
+                  "issues.create"
+                ]
+              }
+            },
+            "actions": {
+              "add": {
+                "params": [
+                  {
+                    "name": "city",
+                    "type": "Text?"
+                  }
+                ],
+                "uses": [
+                  "photos",
+                  "http",
+                  "weather",
+                  "exponential",
+                  "files"
+                ],
+                "steps": [
+                  {
+                    "op": "port",
+                    "port": "photos",
+                    "call": "pick",
+                    "args": {
+                      "limit": "4"
+                    },
+                    "let": "picked"
+                  },
+                  {
+                    "op": "insert",
+                    "kind": "Page",
+                    "fields": {
+                      "photo": "picked.photos[0].fileId"
+                    }
+                  },
+                  {
+                    "op": "port",
+                    "port": "http",
+                    "call": "https.post",
+                    "args": {
+                      "url": "'https://api.example.com/p?c=' + city",
+                      "body": "'{}'"
+                    },
+                    "let": "res"
+                  },
+                  {
+                    "op": "port",
+                    "port": "http",
+                    "call": "https.get",
+                    "args": {
+                      "url": "'https://api.example.com/x'"
+                    }
+                  },
+                  {
+                    "op": "port",
+                    "port": "weather",
+                    "call": "forecast",
+                    "args": {
+                      "city": "city"
+                    },
+                    "let": "fc"
+                  },
+                  {
+                    "op": "port",
+                    "port": "exponential",
+                    "call": "issues.create",
+                    "args": {
+                      "title": "'Hi'"
+                    }
+                  },
+                  {
+                    "op": "port",
+                    "port": "files",
+                    "call": "save",
+                    "args": {
+                      "fileId": "'f1'"
+                    }
+                  }
+                ]
+              }
+            },
+            "templates": {},
+            "catalogId": "c"
+          }
+        },
+        "assets": {},
+        "issues": [
+          {
+            "path": "/capabilities/3",
+            "code": "unmappedCapability",
+            "detail": "camera.capture"
+          },
+          {
+            "path": "/actions/add/steps/2/args/headers",
+            "code": "httpArg"
+          },
+          {
+            "path": "/actions/add/steps/3/args/method",
+            "code": "httpMethod"
+          },
+          {
+            "path": "/actions/add/steps/6",
+            "code": "unmappedCapability",
+            "detail": "camera"
+          },
+          {
+            "path": "/actions/add/steps/8",
+            "code": "unknownCall",
+            "detail": "weird_thing"
+          },
+          {
+            "path": "/actions/add/steps/9",
+            "code": "opName",
+            "detail": "tools_weather__bad-name"
+          },
+          {
+            "path": "/ports/empty_one",
+            "code": "noOps"
+          }
+        ]
+      }
+    },
+    {
+      "id": "exposes",
+      "input": {
+        "package": {
+          "formatVersion": 6,
+          "id": "acme.crm",
+          "name": "CRM",
+          "version": "1.0.0",
+          "catalogId": "c",
+          "templates": {},
+          "upstreams": [
+            "crm-server"
+          ],
+          "records": {
+            "lead": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          },
+          "actions": {
+            "log_lead": {
+              "params": {
+                "type": "object",
+                "properties": {}
+              },
+              "steps": []
+            }
+          },
+          "exposes": [
+            {
+              "name": "log_lead",
+              "title": "Log a lead",
+              "description": "Log a lead by name.",
+              "access": "write",
+              "input": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "who": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              },
+              "run": {
+                "records": {
+                  "op": "upsert",
+                  "kind": "lead",
+                  "data": {
+                    "name": "${input.name}",
+                    "note": "From {chat}: ${input.who} at ${input.name}!",
+                    "fixed": "plain",
+                    "n": 3
+                  }
+                }
+              }
+            },
+            {
+              "name": "rename_lead",
+              "title": "Rename",
+              "description": "Rename a lead.",
+              "access": "write",
+              "input": {
+                "type": "object",
+                "properties": {
+                  "lead": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "lead",
+                  "name"
+                ]
+              },
+              "run": {
+                "records": {
+                  "op": "upsert",
+                  "kind": "lead",
+                  "id": "${input.lead}",
+                  "data": {
+                    "name": "${input.name}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "leads",
+              "title": "Leads",
+              "description": "All leads.",
+              "access": "read",
+              "input": {
+                "type": "object",
+                "properties": {}
+              },
+              "run": {
+                "records": {
+                  "op": "list",
+                  "kind": "lead"
+                }
+              }
+            },
+            {
+              "name": "comment",
+              "title": "Comment",
+              "description": "Comment on an issue.",
+              "access": "write",
+              "input": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue"
+                ]
+              },
+              "run": {
+                "action": "exponential_comments_create",
+                "args": {
+                  "issueId": "${input.issue}",
+                  "body": "Seen by ${input.issue} {ok}"
+                }
+              }
+            },
+            {
+              "name": "lookup",
+              "title": "Lookup",
+              "description": "Look up a company.",
+              "access": "read",
+              "input": {
+                "type": "object",
+                "properties": {
+                  "q": {
+                    "type": "string"
+                  }
+                }
+              },
+              "run": {
+                "upstream": "crm-server",
+                "tool": "search",
+                "args": {
+                  "query": "${input.q}",
+                  "bad": "${env.secret}"
+                }
+              }
+            },
+            {
+              "name": "triage",
+              "title": "Triage",
+              "description": "Hand to triage.",
+              "access": "write",
+              "input": {
+                "type": "object",
+                "properties": {}
+              },
+              "run": {
+                "agent": "triage-bot",
+                "prompt": "Go"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "envelope": {
+          "format": "exponential-app",
+          "version": 7,
+          "kind": "app",
+          "id": "acme-crm",
+          "packageVersion": "1.0.0",
+          "engine": 1,
+          "name": "CRM",
+          "requires": [
+            "exponential",
+            "mcp"
+          ],
+          "body": {
+            "records": {
+              "Lead": {
+                "fields": {
+                  "name": {
+                    "type": "Text"
+                  },
+                  "note": {
+                    "type": "Text?"
+                  }
+                }
+              }
+            },
+            "ports": {
+              "crm_server": {
+                "kind": "mcp",
+                "ops": [
+                  "search"
+                ],
+                "scope": {
+                  "server": "crm-server"
+                }
+              },
+              "exponential": {
+                "kind": "exponential",
+                "ops": [
+                  "comments.create"
+                ]
+              }
+            },
+            "actions": {
+              "log_lead": {
+                "params": [],
+                "uses": [],
+                "steps": []
+              },
+              "log_lead_mcp": {
+                "params": [
+                  {
+                    "name": "name",
+                    "type": "Text"
+                  },
+                  {
+                    "name": "who",
+                    "type": "Text?"
+                  }
+                ],
+                "uses": [],
+                "expose": {
+                  "description": "Log a lead by name.",
+                  "access": "write"
+                },
+                "steps": [
+                  {
+                    "op": "insert",
+                    "kind": "Lead",
+                    "fields": {
+                      "name": "name",
+                      "note": "fill(\"From {{chat}}: {p0} at {p1}!\", {p0: who, p1: name})",
+                      "fixed": "\"plain\"",
+                      "n": "3"
+                    }
+                  }
+                ]
+              },
+              "rename_lead": {
+                "params": [
+                  {
+                    "name": "lead",
+                    "type": "Ref<Lead>"
+                  },
+                  {
+                    "name": "name",
+                    "type": "Text"
+                  }
+                ],
+                "uses": [],
+                "expose": {
+                  "description": "Rename a lead.",
+                  "access": "write"
+                },
+                "steps": [
+                  {
+                    "op": "update",
+                    "target": "lead",
+                    "fields": {
+                      "name": "name"
+                    }
+                  }
+                ]
+              },
+              "comment": {
+                "params": [
+                  {
+                    "name": "issue",
+                    "type": "Text"
+                  }
+                ],
+                "uses": [
+                  "exponential"
+                ],
+                "expose": {
+                  "description": "Comment on an issue.",
+                  "access": "write"
+                },
+                "steps": [
+                  {
+                    "op": "port",
+                    "port": "exponential",
+                    "call": "comments.create",
+                    "args": {
+                      "issueId": "issue",
+                      "body": "fill(\"Seen by {p0} {{ok}}\", {p0: issue})"
+                    }
+                  }
+                ]
+              },
+              "lookup": {
+                "params": [
+                  {
+                    "name": "q",
+                    "type": "Text?"
+                  }
+                ],
+                "uses": [
+                  "crm_server"
+                ],
+                "expose": {
+                  "description": "Look up a company.",
+                  "access": "read"
+                },
+                "steps": [
+                  {
+                    "op": "port",
+                    "port": "crm_server",
+                    "call": "search",
+                    "args": {
+                      "query": "q"
+                    }
+                  }
+                ]
+              }
+            },
+            "templates": {},
+            "catalogId": "c"
+          }
+        },
+        "assets": {},
+        "issues": [
+          {
+            "path": "/exposes/0",
+            "code": "nameClash",
+            "detail": "log_lead"
+          },
+          {
+            "path": "/exposes/2/run/records",
+            "code": "exposeRead",
+            "detail": "list"
+          },
+          {
+            "path": "/exposes/4/run/args/bad",
+            "code": "templateVar",
+            "detail": "env.secret"
+          },
+          {
+            "path": "/exposes/5/run/agent",
+            "code": "agentHandoff",
+            "detail": "triage-bot"
+          }
+        ]
+      }
+    },
+    {
+      "id": "triggers",
+      "input": {
+        "package": {
+          "formatVersion": 6,
+          "id": "acme.rota",
+          "name": "Rota",
+          "version": "1.0.0",
+          "catalogId": "c",
+          "templates": {},
+          "records": {
+            "request": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "started": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title"
+                ]
+              }
+            }
+          }
+        },
+        "triggers": [
+          {
+            "id": "t1",
+            "kind": "schedule",
+            "name": "weekly",
+            "cron": "0 8 * * MON",
+            "tz": "Europe/Vienna",
+            "run": {
+              "records": {
+                "op": "upsert",
+                "kind": "request",
+                "data": {
+                  "title": "Weekly"
+                }
+              }
+            }
+          },
+          {
+            "id": "t2",
+            "kind": "record",
+            "name": "on new",
+            "record": "request",
+            "op": "create",
+            "run": {
+              "action": "exponential_comments_create",
+              "args": {
+                "issueId": "${record.title}",
+                "body": "New request: ${record.title}"
+              }
+            }
+          },
+          {
+            "id": "t3",
+            "kind": "event",
+            "name": "pr.merged",
+            "prompt": "Log the merge."
+          },
+          {
+            "id": "t4",
+            "kind": "webhook",
+            "name": "stripe",
+            "run": {
+              "records": {
+                "op": "upsert",
+                "kind": "request",
+                "data": {
+                  "title": "${event.body.customer}"
+                }
+              }
+            }
+          },
+          {
+            "id": "t5",
+            "kind": "event",
+            "name": "issue.created",
+            "run": {
+              "records": {
+                "op": "upsert",
+                "kind": "request",
+                "data": {
+                  "title": "'x'",
+                  "started": "${firedAt}"
+                }
+              }
+            }
+          },
+          {
+            "id": "t6",
+            "kind": "schedule",
+            "cron": "*/15 * * * *",
+            "tz": "UTC",
+            "run": {
+              "records": {
+                "op": "upsert",
+                "kind": "request",
+                "data": {
+                  "title": "Tick"
+                }
+              }
+            }
+          },
+          {
+            "id": "t7",
+            "kind": "record",
+            "record": "nope",
+            "op": "create",
+            "run": {
+              "records": {
+                "op": "upsert",
+                "kind": "request",
+                "data": {
+                  "title": "x"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "envelope": {
+          "format": "exponential-app",
+          "version": 7,
+          "kind": "app",
+          "id": "acme-rota",
+          "packageVersion": "1.0.0",
+          "engine": 1,
+          "name": "Rota",
+          "requires": [
+            "exponential",
+            "webhook"
+          ],
+          "body": {
+            "records": {
+              "Request": {
+                "fields": {
+                  "title": {
+                    "type": "Text"
+                  },
+                  "started": {
+                    "type": "Text?"
+                  }
+                }
+              }
+            },
+            "ports": {
+              "exponential": {
+                "kind": "exponential",
+                "ops": [
+                  "comments.create"
+                ]
+              },
+              "stripe": {
+                "kind": "webhook",
+                "ops": [
+                  "receive"
+                ],
+                "scope": {}
+              }
+            },
+            "actions": {
+              "weekly": {
+                "params": [],
+                "uses": [],
+                "on": [
+                  {
+                    "schedule": "0 8 * * MON"
+                  }
+                ],
+                "steps": [
+                  {
+                    "op": "insert",
+                    "kind": "Request",
+                    "fields": {
+                      "title": "\"Weekly\""
+                    }
+                  }
+                ]
+              },
+              "on_new": {
+                "params": [
+                  {
+                    "name": "record",
+                    "type": "Ref<Request>"
+                  }
+                ],
+                "uses": [
+                  "exponential"
+                ],
+                "on": [
+                  {
+                    "record": {
+                      "kind": "Request",
+                      "change": "insert"
+                    }
+                  }
+                ],
+                "steps": [
+                  {
+                    "op": "port",
+                    "port": "exponential",
+                    "call": "comments.create",
+                    "args": {
+                      "issueId": "record.title",
+                      "body": "fill(\"New request: {p0}\", {p0: record.title})"
+                    }
+                  }
+                ]
+              },
+              "on_3": {
+                "params": [],
+                "uses": [],
+                "on": [
+                  {
+                    "webhook": "stripe"
+                  }
+                ],
+                "steps": [
+                  {
+                    "op": "insert",
+                    "kind": "Request",
+                    "fields": {}
+                  }
+                ]
+              },
+              "on_4": {
+                "params": [],
+                "uses": [],
+                "on": [
+                  {
+                    "event": "issue.created"
+                  }
+                ],
+                "steps": [
+                  {
+                    "op": "insert",
+                    "kind": "Request",
+                    "fields": {
+                      "title": "\"'x'\""
+                    }
+                  }
+                ]
+              },
+              "on_5": {
+                "params": [],
+                "uses": [],
+                "on": [
+                  {
+                    "schedule": "*/15 * * * *"
+                  }
+                ],
+                "steps": [
+                  {
+                    "op": "insert",
+                    "kind": "Request",
+                    "fields": {
+                      "title": "\"Tick\""
+                    }
+                  }
+                ]
+              }
+            },
+            "templates": {},
+            "catalogId": "c"
+          }
+        },
+        "assets": {},
+        "issues": [
+          {
+            "path": "/triggers/0/tz",
+            "code": "scheduleTz",
+            "detail": "Europe/Vienna"
+          },
+          {
+            "path": "/triggers/2",
+            "code": "agentWake"
+          },
+          {
+            "path": "/triggers/3/run/records/data/title",
+            "code": "templateVar",
+            "detail": "event.body.customer"
+          },
+          {
+            "path": "/triggers/4/run/records/data/started",
+            "code": "templateVar",
+            "detail": "firedAt"
+          },
+          {
+            "path": "/triggers/6",
+            "code": "trigger"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ui-rewrite",
+      "input": {
+        "package": {
+          "formatVersion": 6,
+          "id": "acme.ui",
+          "name": "UI",
+          "version": "1.0.0",
+          "catalogId": "c",
+          "theme": "exponential",
+          "sources": [
+            "records:time_entry",
+            "exp:me",
+            "upstream:crm/*"
+          ],
+          "upstreams": [
+            "crm",
+            "idle"
+          ],
+          "records": {
+            "time_entry": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "hours": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          },
+          "queries": {
+            "month": {
+              "from": "time_entry",
+              "sum": "hours"
+            }
+          },
+          "share": [
+            {
+              "name": "public",
+              "mode": "view",
+              "kind": "time_entry"
+            }
+          ],
+          "screens": [
+            {
+              "template": "main",
+              "title": "Main",
+              "icon": "clock"
+            }
+          ],
+          "templates": {
+            "main": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Button",
+                  "label": "Go",
+                  "on": {
+                    "press": {
+                      "functionCall": {
+                        "@call": "harness_toast",
+                        "args": {
+                          "message": "Logged"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "nav",
+                  "component": "Button",
+                  "label": "Nav",
+                  "on": {
+                    "press": {
+                      "functionCall": {
+                        "@call": "app_navigate",
+                        "args": {
+                          "screen": "main"
+                        }
+                      }
+                    }
+                  }
+                }
+              ],
+              "bindings": [
+                {
+                  "path": "/rows",
+                  "source": "records:time_entry?query=month&month=${params.month}"
+                },
+                {
+                  "path": "/co",
+                  "source": "upstream:crm/search_companies?q=a"
+                },
+                {
+                  "path": "/co2",
+                  "source": "upstream:crm/get_company"
+                },
+                {
+                  "path": "/me",
+                  "source": "exp:me"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "envelope": {
+          "format": "exponential-app",
+          "version": 7,
+          "kind": "app",
+          "id": "acme-ui",
+          "packageVersion": "1.0.0",
+          "engine": 1,
+          "name": "UI",
+          "requires": [
+            "mcp"
+          ],
+          "body": {
+            "records": {
+              "TimeEntry": {
+                "fields": {
+                  "hours": {
+                    "type": "Dec?"
+                  }
+                }
+              }
+            },
+            "ports": {
+              "crm": {
+                "kind": "mcp",
+                "ops": [
+                  "search_companies",
+                  "get_company"
+                ],
+                "scope": {
+                  "server": "crm"
+                }
+              },
+              "idle": {
+                "kind": "mcp",
+                "ops": [],
+                "scope": {
+                  "server": "idle"
+                }
+              }
+            },
+            "screens": [
+              {
+                "template": "main",
+                "title": "Main",
+                "icon": "clock"
+              }
+            ],
+            "templates": {
+              "main": {
+                "components": [
+                  {
+                    "id": "root",
+                    "component": "Button",
+                    "label": "Go",
+                    "on": {
+                      "press": {
+                        "functionCall": {
+                          "@call": "app_toast",
+                          "args": {
+                            "message": "Logged"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "id": "nav",
+                    "component": "Button",
+                    "label": "Nav",
+                    "on": {
+                      "press": {
+                        "functionCall": {
+                          "@call": "app_navigate",
+                          "args": {
+                            "screen": "main"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ],
+                "bindings": [
+                  {
+                    "path": "/rows",
+                    "source": "records:TimeEntry?query=month&month=${params.month}"
+                  },
+                  {
+                    "path": "/co",
+                    "source": "upstream:crm/search_companies?q=a"
+                  },
+                  {
+                    "path": "/co2",
+                    "source": "upstream:crm/get_company"
+                  },
+                  {
+                    "path": "/me",
+                    "source": "exp:me"
+                  }
+                ]
+              }
+            },
+            "catalogId": "c",
+            "theme": "exponential",
+            "sources": [
+              "records:TimeEntry",
+              "exp:me",
+              "upstream:crm/*"
+            ],
+            "queries": {
+              "month": {
+                "from": "TimeEntry",
+                "sum": "hours"
+              }
+            },
+            "share": [
+              {
+                "name": "public",
+                "mode": "view",
+                "kind": "TimeEntry"
+              }
+            ]
+          }
+        },
+        "assets": {},
+        "issues": [
+          {
+            "path": "/ports/idle",
+            "code": "noOps"
+          }
+        ]
+      }
+    }
+  ]
+}

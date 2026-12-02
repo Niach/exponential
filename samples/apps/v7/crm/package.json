@@ -1,0 +1,1213 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "id": "exponential-crm",
+  "packageVersion": "1.0.0",
+  "engine": 1,
+  "name": "CRM",
+  "description": "A small team CRM: companies, their contacts and the deal pipeline. Companies and contacts are shared (any member edits them); a deal is changed by its author or an owner.",
+  "icon": {
+    "glyph": "ui-organization"
+  },
+  "assets": [
+    {
+      "path": "seed.json",
+      "mime": "application/json",
+      "size": 705,
+      "hash": "blake3:33aa955cc258f4fe2fcfb7d7264f9f85e4b9687288cfa9d88e938f0f8182385c"
+    }
+  ],
+  "body": {
+    "records": {
+      "Company": {
+        "fields": {
+          "name": {
+            "type": "Text"
+          },
+          "domain": {
+            "type": "Text?"
+          },
+          "stage": {
+            "type": "enum(lead, active, churned)"
+          }
+        },
+        "title": "Company",
+        "policy": {
+          "update": "member",
+          "delete": "member"
+        }
+      },
+      "Contact": {
+        "fields": {
+          "name": {
+            "type": "Text"
+          },
+          "email": {
+            "type": "Text?"
+          },
+          "company": {
+            "type": "Text"
+          }
+        },
+        "title": "Contact",
+        "policy": {
+          "update": "member",
+          "delete": "member"
+        }
+      },
+      "Deal": {
+        "fields": {
+          "title": {
+            "type": "Text"
+          },
+          "company": {
+            "type": "Text"
+          },
+          "amount": {
+            "type": "Dec"
+          },
+          "stage": {
+            "type": "enum(prospect, qualified, proposal, won, lost)"
+          },
+          "close": {
+            "type": "Date?"
+          }
+        },
+        "title": "Deal"
+      }
+    },
+    "invariants": [
+      {
+        "name": "Deal.amount_min",
+        "kind": "Deal",
+        "expr": "amount >= 0"
+      }
+    ],
+    "actions": {
+      "addCompany": {
+        "params": [
+          {
+            "name": "name",
+            "type": "Text"
+          },
+          {
+            "name": "domain",
+            "type": "Text?"
+          },
+          {
+            "name": "stage",
+            "type": "enum(lead, active, churned)?"
+          }
+        ],
+        "uses": [],
+        "steps": [
+          {
+            "op": "require",
+            "expr": "size(name) > 0",
+            "else": "\"A company needs a name\""
+          },
+          {
+            "op": "require",
+            "expr": "!orElse(data.companies.rows, []).exists(c, c.name == name)",
+            "else": "\"That company is already in the CRM\""
+          },
+          {
+            "op": "insert",
+            "kind": "Company",
+            "fields": {
+              "name": "name",
+              "domain": "domain",
+              "stage": "orElse(stage, 'lead')"
+            }
+          }
+        ]
+      },
+      "setCompanyStage": {
+        "params": [
+          {
+            "name": "company",
+            "type": "Ref<Company>"
+          },
+          {
+            "name": "stage",
+            "type": "enum(lead, active, churned)"
+          }
+        ],
+        "uses": [],
+        "steps": [
+          {
+            "op": "update",
+            "target": "company",
+            "fields": {
+              "stage": "stage"
+            }
+          }
+        ]
+      },
+      "addContact": {
+        "params": [
+          {
+            "name": "name",
+            "type": "Text"
+          },
+          {
+            "name": "email",
+            "type": "Text?"
+          },
+          {
+            "name": "company",
+            "type": "Text"
+          }
+        ],
+        "uses": [],
+        "steps": [
+          {
+            "op": "require",
+            "expr": "size(name) > 0 && size(company) > 0",
+            "else": "\"A contact needs a name and a company\""
+          },
+          {
+            "op": "require",
+            "expr": "!(email != null) || email == '' || size(email) >= 3",
+            "else": "\"That email looks wrong\""
+          },
+          {
+            "op": "insert",
+            "kind": "Contact",
+            "fields": {
+              "name": "name",
+              "email": "email",
+              "company": "company"
+            }
+          }
+        ]
+      },
+      "addDeal": {
+        "params": [
+          {
+            "name": "title",
+            "type": "Text"
+          },
+          {
+            "name": "company",
+            "type": "Text"
+          },
+          {
+            "name": "amount",
+            "type": "Dec"
+          },
+          {
+            "name": "stage",
+            "type": "enum(prospect, qualified, proposal, won, lost)?"
+          },
+          {
+            "name": "close",
+            "type": "Date?"
+          }
+        ],
+        "uses": [],
+        "steps": [
+          {
+            "op": "require",
+            "expr": "size(title) > 0 && size(company) > 0",
+            "else": "\"A deal needs a title and a company\""
+          },
+          {
+            "op": "require",
+            "expr": "amount >= 0",
+            "else": "\"A deal's amount is 0 or more\""
+          },
+          {
+            "op": "insert",
+            "kind": "Deal",
+            "fields": {
+              "title": "title",
+              "company": "company",
+              "amount": "amount",
+              "stage": "orElse(stage, 'prospect')",
+              "close": "close"
+            }
+          }
+        ]
+      },
+      "moveDeal": {
+        "params": [
+          {
+            "name": "deal",
+            "type": "Ref<Deal>"
+          },
+          {
+            "name": "stage",
+            "type": "enum(prospect, qualified, proposal, won, lost)"
+          }
+        ],
+        "uses": [],
+        "steps": [
+          {
+            "op": "update",
+            "target": "deal",
+            "fields": {
+              "stage": "stage"
+            }
+          }
+        ]
+      }
+    },
+    "screens": [
+      {
+        "template": "pipeline",
+        "title": "Pipeline",
+        "icon": "square-kanban"
+      },
+      {
+        "template": "companies",
+        "title": "Companies",
+        "icon": "building-2"
+      },
+      {
+        "template": "contacts",
+        "title": "Contacts",
+        "icon": "users"
+      }
+    ],
+    "templates": {
+      "companies": {
+        "data": {
+          "companies": {
+            "rows": [],
+            "count": 0
+          },
+          "companyDeals": {
+            "rows": [],
+            "count": 0,
+            "sum": 0
+          },
+          "companyDraft": {
+            "open": false,
+            "name": "",
+            "domain": "",
+            "stage": "lead"
+          }
+        },
+        "bindings": [
+          {
+            "path": "/companies",
+            "source": "records:Company?sort=name&order=asc&limit=500"
+          },
+          {
+            "path": "/companyDeals",
+            "source": "records:Deal?query=companyDeals"
+          }
+        ],
+        "components": [
+          {
+            "id": "root",
+            "component": "Page",
+            "title": "Companies",
+            "children": [
+              "companiesPanel",
+              "companyDialog"
+            ],
+            "slots": {
+              "trailing": "headerActions"
+            }
+          },
+          {
+            "id": "headerActions",
+            "component": "Stack",
+            "direction": "horizontal",
+            "gap": "sm",
+            "children": [
+              "newCompany"
+            ]
+          },
+          {
+            "id": "toPipeline",
+            "component": "Button",
+            "label": "Pipeline",
+            "icon": "square-kanban",
+            "variant": "ghost",
+            "size": "sm",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "app_navigate",
+                  "args": {
+                    "screen": "pipeline"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "newCompany",
+            "component": "Button",
+            "label": "Company",
+            "icon": "ui-add",
+            "variant": "outline",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "set",
+                  "args": {
+                    "path": "/companyDraft/open",
+                    "value": true
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "companiesPanel",
+            "component": "Stack",
+            "gap": "md",
+            "children": [
+              "companyTable",
+              "companyDealsSection"
+            ]
+          },
+          {
+            "id": "companyTable",
+            "component": "List",
+            "divided": true,
+            "children": {
+              "componentId": "companyRow",
+              "path": "/companies/rows",
+              "key": "id"
+            }
+          },
+          {
+            "id": "companyRow",
+            "component": "Row",
+            "title": {
+              "@path": "name"
+            },
+            "subtitle": {
+              "@call": "expr",
+              "args": {
+                "expr": "orElse(d, '')",
+                "default": "",
+                "vars": {
+                  "d": {
+                    "@path": "domain"
+                  }
+                }
+              }
+            },
+            "meta": {
+              "@path": "stage"
+            },
+            "pressable": true,
+            "chevron": "right",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "bind",
+                  "args": {
+                    "path": "/companyDeals",
+                    "source": "records:Deal?query=companyDeals",
+                    "params": {
+                      "company": {
+                        "@path": "name"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "companyDealsSection",
+            "component": "Section",
+            "title": "Deals of the picked company",
+            "caption": {
+              "@call": "expr",
+              "args": {
+                "expr": "size(cd.rows) > 0 ? cd.rows[0].company : 'Pick a company'",
+                "default": "",
+                "vars": {
+                  "cd": {
+                    "@path": "/companyDeals"
+                  }
+                }
+              }
+            },
+            "count": {
+              "@path": "/companyDeals/count"
+            },
+            "children": [
+              "companyDealList"
+            ],
+            "slots": {
+              "trailing": "toPipeline"
+            }
+          },
+          {
+            "id": "companyDealList",
+            "component": "List",
+            "divided": true,
+            "children": {
+              "componentId": "companyDealRow",
+              "path": "/companyDeals/rows",
+              "key": "id"
+            }
+          },
+          {
+            "id": "companyDealRow",
+            "component": "Row",
+            "title": {
+              "@path": "title"
+            },
+            "meta": {
+              "@path": "stage"
+            },
+            "value": {
+              "@call": "formatCurrency",
+              "args": {
+                "value": {
+                  "@path": "amount"
+                },
+                "currency": "EUR",
+                "decimals": 0,
+                "grouping": true
+              }
+            }
+          },
+          {
+            "id": "companyDialog",
+            "component": "Dialog",
+            "title": "New company",
+            "open": {
+              "@path": "/companyDraft/open"
+            },
+            "children": [
+              "companyForm"
+            ]
+          },
+          {
+            "id": "companyForm",
+            "component": "Form",
+            "name": "company",
+            "children": [
+              "companyFields",
+              "companyActions"
+            ],
+            "on": {
+              "submit": {
+                "functionCall": {
+                  "@call": "actions_addCompany",
+                  "args": {
+                    "name": {
+                      "@path": "/companyDraft/name"
+                    },
+                    "domain": {
+                      "@path": "/companyDraft/domain"
+                    },
+                    "stage": {
+                      "@path": "/companyDraft/stage"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "companyFields",
+            "component": "FieldGroup",
+            "columns": 2,
+            "children": [
+              "companyName",
+              "companyDomain",
+              "companyStage"
+            ]
+          },
+          {
+            "id": "companyName",
+            "component": "Input",
+            "label": "Name",
+            "name": "name",
+            "value": {
+              "@path": "/companyDraft/name"
+            },
+            "@checks": [
+              {
+                "condition": {
+                  "@call": "required",
+                  "args": {
+                    "value": {
+                      "@path": "/companyDraft/name"
+                    }
+                  }
+                },
+                "message": "A company needs a name"
+              }
+            ]
+          },
+          {
+            "id": "companyDomain",
+            "component": "Input",
+            "label": "Domain",
+            "name": "domain",
+            "type": "url",
+            "placeholder": "example.com",
+            "value": {
+              "@path": "/companyDraft/domain"
+            }
+          },
+          {
+            "id": "companyStage",
+            "component": "Select",
+            "label": "Stage",
+            "name": "stage",
+            "options": [
+              {
+                "label": "Lead",
+                "value": "lead"
+              },
+              {
+                "label": "Active",
+                "value": "active"
+              },
+              {
+                "label": "Churned",
+                "value": "churned"
+              }
+            ],
+            "value": {
+              "@path": "/companyDraft/stage"
+            }
+          },
+          {
+            "id": "companyActions",
+            "component": "FormActions",
+            "submit": "Add company",
+            "cancel": true,
+            "on": {
+              "cancel": {
+                "functionCall": {
+                  "@call": "set",
+                  "args": {
+                    "path": "/companyDraft/open",
+                    "value": false
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "contacts": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Page",
+            "title": "Contacts",
+            "children": [
+              "contacts"
+            ]
+          },
+          {
+            "id": "contacts",
+            "component": "RecordTable",
+            "kind": "contact",
+            "query": "sort=name&order=asc&limit=500"
+          }
+        ]
+      },
+      "pipeline": {
+        "data": {
+          "pipeline": {
+            "rows": [],
+            "count": 0,
+            "groups": [],
+            "totals": {}
+          },
+          "open": {
+            "rows": [],
+            "count": 0,
+            "sum": 0
+          },
+          "dealDraft": {
+            "open": false,
+            "title": "",
+            "company": "",
+            "amount": 0,
+            "stage": "prospect",
+            "close": ""
+          },
+          "move": {
+            "open": false,
+            "deal": "",
+            "title": "",
+            "stage": "prospect"
+          }
+        },
+        "bindings": [
+          {
+            "path": "/pipeline",
+            "source": "records:Deal?query=pipeline"
+          },
+          {
+            "path": "/open",
+            "source": "records:Deal?query=openDeals"
+          }
+        ],
+        "components": [
+          {
+            "id": "root",
+            "component": "Page",
+            "title": "Pipeline",
+            "children": [
+              "stats",
+              "pipelinePanel",
+              "dealDialog",
+              "moveDialog"
+            ],
+            "slots": {
+              "trailing": "headerActions"
+            }
+          },
+          {
+            "id": "headerActions",
+            "component": "Stack",
+            "direction": "horizontal",
+            "gap": "sm",
+            "children": [
+              "newDeal"
+            ]
+          },
+          {
+            "id": "newDeal",
+            "component": "Button",
+            "label": "Deal",
+            "icon": "ui-add",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "set",
+                  "args": {
+                    "path": "/dealDraft/open",
+                    "value": true
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "stats",
+            "component": "Grid",
+            "columns": {
+              "base": 2,
+              "md": 4
+            },
+            "gap": "sm",
+            "children": [
+              "statOpen",
+              "statOpenCount",
+              "statWon",
+              "statWinRate"
+            ]
+          },
+          {
+            "id": "statOpen",
+            "component": "StatTile",
+            "label": "Open pipeline",
+            "value": {
+              "@call": "formatCurrency",
+              "args": {
+                "value": {
+                  "@path": "/open/sum"
+                },
+                "currency": "EUR",
+                "decimals": 0,
+                "grouping": true
+              }
+            }
+          },
+          {
+            "id": "statOpenCount",
+            "component": "StatTile",
+            "label": "Open deals",
+            "value": {
+              "@call": "formatNumber",
+              "args": {
+                "value": {
+                  "@path": "/open/count"
+                },
+                "decimals": 0
+              }
+            }
+          },
+          {
+            "id": "statWon",
+            "component": "StatTile",
+            "label": "Won",
+            "tone": "success",
+            "value": {
+              "@call": "formatCurrency",
+              "args": {
+                "value": {
+                  "@call": "expr",
+                  "args": {
+                    "expr": "size(p.groups.filter(g, g.stage == 'won')) > 0 ? orElse(p.groups.filter(g, g.stage == 'won')[0].amount, 0) : 0",
+                    "default": 0,
+                    "vars": {
+                      "p": {
+                        "@path": "/pipeline"
+                      }
+                    }
+                  }
+                },
+                "currency": "EUR",
+                "decimals": 0,
+                "grouping": true
+              }
+            }
+          },
+          {
+            "id": "statWinRate",
+            "component": "StatTile",
+            "label": "Win rate",
+            "value": {
+              "@call": "formatPercent",
+              "args": {
+                "decimals": 0,
+                "value": {
+                  "@call": "expr",
+                  "args": {
+                    "expr": "(size(p.groups.filter(g, g.stage == 'won')) > 0 ? orElse(p.groups.filter(g, g.stage == 'won')[0].n, 0) : 0) / max((size(p.groups.filter(g, g.stage == 'won')) > 0 ? orElse(p.groups.filter(g, g.stage == 'won')[0].n, 0) : 0) + (size(p.groups.filter(g, g.stage == 'lost')) > 0 ? orElse(p.groups.filter(g, g.stage == 'lost')[0].n, 0) : 0), 1)",
+                    "default": 0,
+                    "vars": {
+                      "p": {
+                        "@path": "/pipeline"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "pipelinePanel",
+            "component": "Stack",
+            "gap": "md",
+            "children": [
+              "stageTable",
+              "openSection"
+            ]
+          },
+          {
+            "id": "stageTable",
+            "component": "Table",
+            "density": "compact",
+            "rowKey": "stage",
+            "emptyText": "No deals yet",
+            "columns": [
+              {
+                "key": "stage",
+                "label": "Stage",
+                "type": "badge"
+              },
+              {
+                "key": "n",
+                "label": "Deals",
+                "type": "number",
+                "align": "end"
+              },
+              {
+                "key": "amount",
+                "label": "Value",
+                "type": "currency",
+                "currency": "EUR",
+                "decimals": 0,
+                "align": "end"
+              }
+            ],
+            "rows": {
+              "@path": "/pipeline/groups"
+            }
+          },
+          {
+            "id": "openSection",
+            "component": "Section",
+            "title": "Open deals by close date",
+            "count": {
+              "@path": "/open/count"
+            },
+            "children": [
+              "openList"
+            ]
+          },
+          {
+            "id": "openList",
+            "component": "List",
+            "divided": true,
+            "children": {
+              "componentId": "dealRow",
+              "path": "/open/rows",
+              "key": "id"
+            }
+          },
+          {
+            "id": "dealRow",
+            "component": "Row",
+            "title": {
+              "@path": "title"
+            },
+            "subtitle": {
+              "@path": "company"
+            },
+            "meta": {
+              "@call": "expr",
+              "args": {
+                "expr": "c != null && c != '' ? 'closes ' + c : 'no close date'",
+                "default": "",
+                "vars": {
+                  "c": {
+                    "@path": "close"
+                  }
+                }
+              }
+            },
+            "value": {
+              "@call": "formatCurrency",
+              "args": {
+                "value": {
+                  "@path": "amount"
+                },
+                "currency": "EUR",
+                "decimals": 0,
+                "grouping": true
+              }
+            },
+            "pressable": true,
+            "chevron": "right",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "set",
+                  "args": {
+                    "path": "/move",
+                    "value": {
+                      "open": true,
+                      "deal": {
+                        "@path": "id"
+                      },
+                      "title": {
+                        "@path": "title"
+                      },
+                      "stage": {
+                        "@path": "stage"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "dealDialog",
+            "component": "Dialog",
+            "title": "New deal",
+            "open": {
+              "@path": "/dealDraft/open"
+            },
+            "children": [
+              "dealForm"
+            ]
+          },
+          {
+            "id": "dealForm",
+            "component": "Form",
+            "name": "deal",
+            "children": [
+              "dealFields",
+              "dealActions"
+            ],
+            "on": {
+              "submit": {
+                "functionCall": {
+                  "@call": "actions_addDeal",
+                  "args": {
+                    "title": {
+                      "@path": "/dealDraft/title"
+                    },
+                    "company": {
+                      "@path": "/dealDraft/company"
+                    },
+                    "amount": {
+                      "@path": "/dealDraft/amount"
+                    },
+                    "stage": {
+                      "@path": "/dealDraft/stage"
+                    },
+                    "close": {
+                      "@path": "/dealDraft/close"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "dealFields",
+            "component": "FieldGroup",
+            "columns": 2,
+            "children": [
+              "dealTitle",
+              "dealCompany",
+              "dealAmount",
+              "dealStage",
+              "dealClose"
+            ]
+          },
+          {
+            "id": "dealTitle",
+            "component": "Input",
+            "label": "Title",
+            "name": "title",
+            "value": {
+              "@path": "/dealDraft/title"
+            }
+          },
+          {
+            "id": "dealCompany",
+            "component": "Input",
+            "label": "Company",
+            "name": "company",
+            "placeholder": "The company's name",
+            "value": {
+              "@path": "/dealDraft/company"
+            }
+          },
+          {
+            "id": "dealAmount",
+            "component": "NumberField",
+            "label": "Amount",
+            "name": "amount",
+            "min": 0,
+            "step": 100,
+            "unit": "EUR",
+            "value": {
+              "@path": "/dealDraft/amount"
+            }
+          },
+          {
+            "id": "dealStage",
+            "component": "Select",
+            "label": "Stage",
+            "name": "stage",
+            "options": [
+              {
+                "label": "Prospect",
+                "value": "prospect"
+              },
+              {
+                "label": "Qualified",
+                "value": "qualified"
+              },
+              {
+                "label": "Proposal",
+                "value": "proposal"
+              },
+              {
+                "label": "Won",
+                "value": "won"
+              },
+              {
+                "label": "Lost",
+                "value": "lost"
+              }
+            ],
+            "value": {
+              "@path": "/dealDraft/stage"
+            }
+          },
+          {
+            "id": "dealClose",
+            "component": "DatePicker",
+            "label": "Expected close",
+            "name": "close",
+            "value": {
+              "@path": "/dealDraft/close"
+            }
+          },
+          {
+            "id": "dealActions",
+            "component": "FormActions",
+            "submit": "Add deal",
+            "cancel": true,
+            "on": {
+              "cancel": {
+                "functionCall": {
+                  "@call": "set",
+                  "args": {
+                    "path": "/dealDraft/open",
+                    "value": false
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "moveDialog",
+            "component": "Dialog",
+            "title": "Move deal",
+            "open": {
+              "@path": "/move/open"
+            },
+            "children": [
+              "moveTitle",
+              "moveStage",
+              "moveActions"
+            ]
+          },
+          {
+            "id": "moveTitle",
+            "component": "Text",
+            "variant": "muted",
+            "text": {
+              "@path": "/move/title"
+            }
+          },
+          {
+            "id": "moveStage",
+            "component": "Segmented",
+            "items": [
+              {
+                "label": "Prospect",
+                "value": "prospect"
+              },
+              {
+                "label": "Qualified",
+                "value": "qualified"
+              },
+              {
+                "label": "Proposal",
+                "value": "proposal"
+              },
+              {
+                "label": "Won",
+                "value": "won"
+              },
+              {
+                "label": "Lost",
+                "value": "lost"
+              }
+            ],
+            "value": {
+              "@path": "/move/stage"
+            }
+          },
+          {
+            "id": "moveActions",
+            "component": "Toolbar",
+            "slots": {
+              "trailing": "moveBtn"
+            },
+            "children": []
+          },
+          {
+            "id": "moveBtn",
+            "component": "Button",
+            "label": "Move",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "actions_moveDeal",
+                  "args": {
+                    "deal": {
+                      "@path": "/move/deal"
+                    },
+                    "stage": {
+                      "@path": "/move/stage"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "catalogId": "https://ui.exponential.at/catalogs/exponential-app/v1",
+    "sources": [
+      "records:Company",
+      "records:Contact",
+      "records:Deal"
+    ],
+    "queries": {
+      "pipeline": {
+        "from": "Deal",
+        "group": [
+          "stage"
+        ],
+        "aggregate": {
+          "amount": [
+            "sum",
+            "amount"
+          ],
+          "n": [
+            "count"
+          ]
+        },
+        "sort": [
+          [
+            "amount",
+            "desc"
+          ]
+        ]
+      },
+      "openDeals": {
+        "from": "Deal",
+        "where": [
+          [
+            "stage",
+            "in",
+            [
+              "prospect",
+              "qualified",
+              "proposal"
+            ]
+          ]
+        ],
+        "sum": "amount",
+        "sort": [
+          [
+            "close",
+            "asc"
+          ],
+          [
+            "amount",
+            "desc"
+          ]
+        ],
+        "limit": 200
+      },
+      "companyDeals": {
+        "from": "Deal",
+        "where": [
+          [
+            "company",
+            "eq",
+            "${company}"
+          ]
+        ],
+        "sum": "amount",
+        "sort": [
+          [
+            "close",
+            "asc"
+          ]
+        ]
+      }
+    }
+  },
+  "hash": "blake3:72e09c5630884235c6646f80b3a20993d079b030ac3eb7109fa474ca96631076",
+  "signature": {
+    "alg": "ed25519",
+    "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
+    "sig": "h2bHlhRX6o55ewPxfbt4VF9BkDtoZDfllvvimxM6m3dlfTuMDHzAfcawwRFPGRxg4yTgBhAy-eM1-l5VcisnDw"
+  }
+}
