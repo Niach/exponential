@@ -106,14 +106,16 @@ if [ "$WHICH" = kotlin ] || [ "$WHICH" = all ]; then
   STDLIB="$(fetch org.jetbrains.kotlin kotlin-stdlib "$KOTLIN_VERSION" jar)"
   ANNOTATIONS="$(deps org.jetbrains.kotlin kotlin-stdlib "$KOTLIN_VERSION" | while read -r g a v; do fetch "$g" "$a" "$v" jar; done | paste -sd: -)"
   if [ -n "${KOTLINC:-}" ]; then
-    "$KOTLINC" -cp "$JNA_JAR" "$HERE/bindings/kotlin/at/exponential/engine/ffi/eengine_ffi.kt" "$HERE"/tests/kotlin/android-stubs/*.kt "$HERE/tests/kotlin/FacadeTest.kt" -d "$OUT/kotlin-suite.jar"
+    "$KOTLINC" -cp "$JNA_JAR" "$HERE/bindings/kotlin/at/exponential/engine/ffi/eengine_ffi.kt" "$HERE"/tests/kotlin/android-stubs/*.kt "$HERE/tests/kotlin/FacadeTest.kt" "$HERE/tests/kotlin/ExpressTest.kt" -d "$OUT/kotlin-suite.jar"
   else
     CC="$(fetch org.jetbrains.kotlin kotlin-compiler-embeddable "$KOTLIN_VERSION" jar)"
     while read -r g a v; do CC="$CC:$(fetch "$g" "$a" "$v" jar)"; done < <(deps org.jetbrains.kotlin kotlin-compiler-embeddable "$KOTLIN_VERSION")
     CC="$CC:$ANNOTATIONS"
     echo "kotlin $KOTLIN_VERSION, jna $JNA_VERSION"
     java -cp "$CC" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -cp "$STDLIB:$JNA_JAR" -jvm-target 17 \
-      "$HERE/bindings/kotlin/at/exponential/engine/ffi/eengine_ffi.kt" "$HERE"/tests/kotlin/android-stubs/*.kt "$HERE/tests/kotlin/FacadeTest.kt" -d "$OUT/kotlin-suite.jar"
+      "$HERE/bindings/kotlin/at/exponential/engine/ffi/eengine_ffi.kt" "$HERE"/tests/kotlin/android-stubs/*.kt "$HERE/tests/kotlin/FacadeTest.kt" "$HERE/tests/kotlin/ExpressTest.kt" -d "$OUT/kotlin-suite.jar"
   fi
   java -Djna.library.path="$TARGET/release" -cp "$OUT/kotlin-suite.jar:$STDLIB:$ANNOTATIONS:$JNA_JAR" tests.FacadeTestKt "$FIXTURE"
+  # #VAPP-317: App Express's engine replays every express-*.json case.
+  java -Djna.library.path="$TARGET/release" -cp "$OUT/kotlin-suite.jar:$STDLIB:$ANNOTATIONS:$JNA_JAR" tests.express.ExpressTestKt "$(dirname "$FIXTURE")"
 fi

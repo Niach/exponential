@@ -1,0 +1,18 @@
+[package]
+name = "eengine-express-wasm"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "The wasm-bindgen facade over eengine-express (#VAPP-317): App Express's engine for the web, JSON in, JSON out, the host's ports as a JavaScript object."
+repository = "https://github.com/Niach/exponential"
+readme = "README.md"
+publish = false
+
+[lib]
+name = "eengine_express_wasm"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+eengine-express = { path = "../eengine-express" }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+wasm-bindgen = "0.2"
