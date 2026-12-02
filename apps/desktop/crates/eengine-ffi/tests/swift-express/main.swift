@@ -271,9 +271,12 @@ for c in values["celCases"].l {
     if exp.o.has("error") { check(got == obj(("error", exp["error"])), "\(id): \(got.text)") }
     else {
         check(got["value"] == exp["value"], "\(id): \(got.text)")
+        // types compare without a trailing `?` on either side (coalesce answers `T?`)
         var type = exp["type"].s ?? ""
         if type.hasSuffix("?") { type.removeLast() }
-        check(got["type"] == .str(type), "\(id): type \(got["type"].text)")
+        var have = got["type"].s ?? ""
+        if have.hasSuffix("?") { have.removeLast() }
+        check(have == type, "\(id): type \(got["type"].text)")
     }
 }
 
