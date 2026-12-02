@@ -86,13 +86,23 @@ never here. Upgrade: bump the image tag in the service compose (Coolify), the
 `migrate` job runs before web and worker start.
 
 Electric (cloud and next) is a Coolify dockerimage app PINNED to the same
-`electricsql/electric:<version>` tag as `docker-compose.yaml` and
-`selfhost/docker-compose.yaml` (1.8.1 since #2394), never a floating `latest`:
-a restart must not upgrade it. To upgrade: bump both compose files in a PR,
-then set the Coolify image tag on next first, check `/api/health` and the
-Electric log, then the cloud. A version that changes Electric's shape storage
-starts with 0 shapes, so every client resyncs once (one 409 each); the
-rollback is the previous pin.
+`ghcr.io/niach/exponential-electric:<version>-p<n>` tag as `docker-compose.yaml`
+and `selfhost/docker-compose.yaml` (`1.8.1-p1`), never a floating `latest`: a
+restart must not upgrade it. That image is the upstream release pinned by
+digest plus `apt-get upgrade` (`infra/electric/Dockerfile`), built by
+`build-electric.yml` (smoke: boots, `/v1/health` active, a shape served; Trivy
+counts of upstream vs ours in the run summary; a published `-p<n>` tag is never
+overwritten). Newer Debian fixes = bump `PATCH`; an Electric upgrade = bump
+`ELECTRIC_VERSION` + its digest and reset `PATCH` to 1. Either way: merge, let
+the workflow publish, set the Coolify image tag on next first, check
+`/api/health` and the Electric log, then the cloud. A version that changes
+Electric's shape storage starts with 0 shapes, so every client resyncs once
+(one 409 each); the rollback is the previous pin.
+
+Electric's storage (`ELECTRIC_STORAGE_DIR=/app/persistent`) is a persistent
+volume on every deployment, never the container's writable layer, and
+`ELECTRIC_MAX_SHAPES` (2000) bounds it: least recently used shapes beyond it
+are evicted with their files (an evicted client resyncs once).
 
 Health (EXP-1474): `build-web.yml` boots each image leg before pushing it
 (`apps/web/scripts/smoke-server.ts`: `/`, `/auth/login` must be our app
