@@ -30,7 +30,7 @@ import { appLinkPath, classifyAppLink, crossAppLink, isRoutedAppPath, issueTextL
 import { useState, useSyncExternalStore } from "react"
 import { eq } from "@tanstack/react-db"
 import { ExponentialHost, isPrivateHost, readPointer } from "@exponential_app/eui"
-import type { FunctionCallInfo, HostFunction, HostOptions, MediaRequest, ParsedSource, SourceEmit, Transport } from "@exponential_app/eui"
+import type { FunctionCallInfo, FunctionOutcome, HostFunction, HostOptions, MediaRequest, ParsedSource, SourceEmit, Transport } from "@exponential_app/eui"
 import { useHostStatus } from "@exponential_app/eui-react"
 import { Button, conceptIcon, CodeBlock, CodeBlockContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Prompt, appExtensionCatalog, toast } from "@exp/ui"
 import type { AppPackage } from "@exponential_app/eui"
@@ -56,7 +56,10 @@ import { APP_ACTIONS, APP_ACTION_ALIASES, actionConsent, actionFailedWords, acti
 import { APP_FILES, APPS_COPY, appMediaAllowed, appUploadPath, appUploadTarget, withUploadedUrl } from "@exp/domain-contract/apps"
 import { hostZone, zoneDay } from "@exp/domain-contract/team-zone"
 import { VIA_APP_HEADER, viaAppClaim, viaAppHeaderValue, type ViaAppClaim } from "@exp/domain-contract/via-app"
-import { RecordRefusal, kindTransitions, migrateRecord, packageMigrations, readableRows, type AppAccessLevel, type RecordMigration } from "@exponential_app/eui/host"
+import { kindName7 } from "@exp/eengine/express-host"
+import { loadExpressEngine, webDevice } from "@/lib/apps/express-engine"
+import { expressApp, runExpressAction, type ExpressApp, type UiEffect } from "@/lib/apps/express-run"
+import { NAVIGATE_FUNCTION, RecordRefusal, actionCallName, kindTransitions, migrateRecord, packageMigrations, readableRows, type AppAccessLevel, type RecordMigration } from "@exponential_app/eui/host"
 import { trpcErrorCode, trpcErrorMessage } from "@/lib/trpc-error"
 import { grantableTools } from "@/lib/app-grants"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
@@ -458,7 +461,8 @@ function recordsSource(source: ParsedSource, emit: SourceEmit, scope: RecordsSco
             r.appId === next
               ? {
                   id: r.id,
-                  kind: r.kind,
+                  // #VAPP-324: stored kinds read as format 7 names (`entry` → `Entry`).
+                  kind: kindName7(r.kind),
                   data: r.data,
                   createdBy: r.createdBy,
                   authorId: r.authorId,
@@ -564,6 +568,9 @@ export interface AppHostOptions {
    *  `migrations`: the published package's `version`; the hosting app's
    *  rows read through `migrateRecord` (copies, nothing written). */
   migrateFrom?: string | null
+  /** #VAPP-324: the format 7 app the packages' one view was projected
+   *  from: its actions run through the engine (lib/apps/express-run.ts). */
+  express?: ExpressApp | null
 }
 
 /** #VAPP-230: every live upstream binding's last answer, for the banners
@@ -633,10 +640,22 @@ export class AppHost extends ExponentialHost {
   /** VAPP-221: a FileUpload's picked files (the renderer plugin's
    *  `onUpload`): see `createAppHost`. */
   upload: (files: File[], target: { name: string }) => Promise<void> = async () => {}
+  /** #VAPP-324: runs a format 7 action (`actions_<name>` of the envelope); null = none. */
+  express: { actions: readonly string[]; run: (call: FunctionCallInfo, action: string) => Promise<FunctionOutcome>; close: () => void } | null = null
   constructor(options: HostOptions, origin: string, upstreams: UpstreamAnswers = new UpstreamAnswers()) {
     super(options)
     this.appOrigin = origin
     this.upstreams = upstreams
+  }
+  /** #VAPP-324: a press of one of the envelope's actions runs the engine. */
+  override async callFunction(call: FunctionCallInfo): Promise<FunctionOutcome> {
+    const action = actionCallName(call.name)
+    if (this.express && action !== null && this.express.actions.includes(action)) return this.express.run(call, action)
+    return super.callFunction(call)
+  }
+  override close(): void {
+    this.express?.close()
+    super.close()
   }
   override mediaRequest(url: string): MediaRequest | null {
     return appMediaAllowed(url, this.appOrigin) ? super.mediaRequest(url) : null
@@ -674,7 +693,8 @@ function targetApp(teamSlug: string, appSlug: string): { id: string; package: { 
   const team = teamCollection.toArray.find((t) => t.slug === teamSlug)
   const app = team && appCollection.toArray.find((a) => a.teamId === team.id && a.slug === appSlug)
   if (!app) return null
-  return { id: app.id, package: app.publishedVersion > 0 ? (app.package as { screens?: unknown } | null) : null }
+  // #VAPP-324: the published format 7 envelope's screens.
+  return { id: app.id, package: (expressApp(app.express)?.view as { screens?: unknown } | undefined) ?? null }
 }
 
 export function createAppHost(options: AppHostOptions): AppHost {
@@ -834,6 +854,7 @@ export function createAppHost(options: AppHostOptions): AppHost {
     },
   }, origin, upstreamAnswers)
   host.teamSlug = () => teamCollection.toArray.find((t) => t.id === scope.teamId)?.slug ?? null
+  if (options.express) host.express = expressRunner(host, options.express, scope, runAs, claimed)
   // VAPP-221 (apps.json `appFiles`): each picked file goes to the app's
   // upload route, one at a time; its `url` lands in the FileUpload's bound
   // list. A refusal = the failed-action toast; nothing uploads under Run as
@@ -864,6 +885,60 @@ export function createAppHost(options: AppHostOptions): AppHost {
     }
   }
   return host
+}
+
+/** #VAPP-324: the host's format 7 runner: the app's stored rows (kept
+ *  loaded while the host lives), the engine on the first press, the commit
+ *  through `apps.records.commit`, then the `ui` effects on the pressed
+ *  surface. Run as = refused like every other write. */
+function expressRunner(host: AppHost, app: ExpressApp, scope: RecordsScope, runAs: AppHostOptions[`runAs`], claimed: () => { viaApp?: ViaAppClaim }): NonNullable<AppHost[`express`]> {
+  const appId = scope.appId
+  const rows = appId
+    ? incrementalTable(
+        changes(appRecordCollection),
+        (r) => (r.appId === appId ? { id: r.id, kind: r.kind, data: (r.data ?? {}) as Record<string, unknown> } : null),
+        () => {},
+        (r: { appId: unknown }) => eq(r.appId, appId)
+      )
+    : null
+  const failed = (message: string) => failedAction(`save`, `the record`, undefined, { description: message })
+  const run = async (call: FunctionCallInfo, action: string): Promise<FunctionOutcome> => {
+    if (runAs) {
+      const text = APPS_COPY.runAs.writesOff.replace(`{name}`, runAs.name)
+      toast(text)
+      return { decision: `deny`, error: text }
+    }
+    if (!appId) return { decision: `allow`, error: `No app to keep records for` }
+    let engine
+    try {
+      engine = await loadExpressEngine()
+    } catch (error) {
+      failedAction(`save`, `the record`, error)
+      return { decision: `allow`, error: error instanceof Error ? error.message : String(error) }
+    }
+    const ui = (effect: UiEffect) => {
+      if (effect.op === `setSurface`) host.surface(call.surfaceId)?.assign(String(effect.args.path ?? `/`), effect.args.value ?? null)
+      else if (effect.op === `toast`) {
+        const text = String(effect.args.message ?? ``)
+        if (effect.args.tone === `error`) toast.error(text)
+        else toast(text)
+      } else if (effect.op === `navigate`) host.navigate({ ...call, name: NAVIGATE_FUNCTION, args: { screen: effect.args.screen, params: effect.args.params ?? {} } })
+    }
+    const result = await runExpressAction(app, appId, action, call.args, {
+      engine,
+      rows: rows?.rows() ?? [],
+      commit: async (writes, writeId) => {
+        const committed = await trpc.apps.records.commit.mutate({ id: appId, writes, writeId, ...claimed() }, SKIP_ERROR_TOAST)
+        await appRecordCollection.utils.awaitTxId(committed.txid, 3000).catch(() => undefined)
+        toastRecordUndo(appId, `batch`, committed.eventIds, `app`)
+      },
+      ui,
+      failed,
+      device: webDevice(),
+    })
+    return `ok` in result ? { decision: `allow`, result: { writes: result.writes.length } } : { decision: `allow`, error: result.error }
+  }
+  return { actions: app.actions, run, close: () => rows?.unsubscribe() }
 }
 
 /** VAPP-107 (the consent prompt's `slot`): what the card shows of a call:
