@@ -343,7 +343,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         crate::decision_card::prepare(row, &questions, window, cx);
     }
     let theme = cx.theme();
-    let (foreground, muted, border) = (theme.foreground, theme.muted_foreground, theme.border);
+    let (foreground, muted, muted_fill, border) = (theme.foreground, theme.muted_foreground, theme.muted, theme.border);
     let blocks_all = plan_blocks(plan);
     let pictures = Rc::new(document_pictures(&blocks_all));
     let measured = props.state.width.get();
@@ -380,7 +380,13 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                     .rounded(px(6.))
                     .cursor_pointer()
                     .hover(|row| row.bg(theme::tokens::glass::FILL_ACTIVE.to_hsla()))
+                    .when(active, |row| row.bg(muted_fill))
                     .child(div().flex_shrink_0().w(px(layout.outline_active_bar)).h(px(16.)).rounded_full().when(active, |bar| bar.bg(foreground)))
+                    // The step's number (web's outline; Review has none).
+                    .child(div().flex_shrink_0().w(px(16.)).text_xs().text_color(muted).child(SharedString::from(match item.kind {
+                        DecisionStepKind::Review => String::new(),
+                        DecisionStepKind::Page => (at + 1).to_string(),
+                    })))
                     .child(
                         div()
                             .flex_1()
@@ -388,6 +394,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                             .truncate()
                             .text_sm()
                             .text_color(if active { foreground } else { muted })
+                            .when(active, |label| label.font_weight(FontWeight::MEDIUM))
                             .child(SharedString::from(item.label.clone())),
                     )
                     .on_click(move |_, _, cx| {
@@ -508,8 +515,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         .gap(px(layout.block_gap + 6.))
         .child(header)
         .when(!wide, |column| column.child(stepper(message_id, step, &steps, cx)))
-        .child(content)
-        .child(div().pt_2().child(footer));
+        .child(content);
     let scroll = &props.state.scroll;
     let document = v_flex()
         .id(SharedString::from(ids.document.clone()))
@@ -522,8 +528,8 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
     let document = div()
         .relative()
         .flex_1()
-        .min_w_0()
-        .h_full()
+        .min_h_0()
+        .w_full()
         .child(document)
         .child(
             div()
@@ -534,6 +540,18 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                 .bottom_0()
                 .child(Scrollbar::new(scroll).axis(ScrollbarAxis::Vertical)),
         );
+    // The footer pinned under the scroll, a hairline over it (as web, iOS,
+    // Android): Back · dots · Next / Request changes · Approve.
+    let foot = div()
+        .flex_shrink_0()
+        .w_full()
+        .max_w(px(layout.column_max_width + 2. * pad))
+        .border_t_1()
+        .border_color(border)
+        .px(px(pad))
+        .py_3()
+        .child(footer);
+    let document = v_flex().flex_1().min_w_0().h_full().items_center().child(document).child(foot);
     h_flex()
         .id(SharedString::from(format!("{}-{message_id}", ids.page)))
         .relative()
