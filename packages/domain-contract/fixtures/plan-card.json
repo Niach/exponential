@@ -25,6 +25,7 @@
     },
     "planModeGate": "Plan first: post your plan with exponential_show (plan) and end your turn; the answer arrives as your next message.",
     "proposeNext": "Posted. End your turn now: the answer arrives as your next message.",
+    "proposeNextWaiting": "Posted. {n} earlier card(s) of yours still wait on an answer and stay open: a new card never closes one. To revise your latest card instead of adding one, post with replace: true. End your turn now: each answer arrives as a message.",
     "stepLabel": "Question {n} of {m}",
     "back": "Back",
     "next": "Next",
