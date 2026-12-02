@@ -14,8 +14,8 @@ if (!ready.ok) console.info(`[express-migrate.real-db] skipped: ${ready.reason}`
 
 const { runExpress7Migration, formatExpress7Report, rollbackExpress7 } = await import(`@/lib/apps/express-migrate`)
 const { storedKindOf } = await import(`@/lib/apps/records-service`)
-const { writeVersionInTx, publishVersionInTx } = await import(`@/lib/trpc/apps`)
-const { FORMAT6_RETIRED, versionWrite } = await import(`@/lib/apps/express`)
+const { writeVersionInTx } = await import(`@/lib/trpc/apps`)
+const { FORMAT6_RETIRED } = await import(`@/lib/apps/express`)
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), `..`, `..`, `..`, `..`, `..`, `..`)
 const TIME_TRACKER = JSON.parse(readFileSync(join(ROOT, `samples/apps/time-tracker.app.json`), `utf8`)).package
