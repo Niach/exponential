@@ -86,6 +86,9 @@ import {
   teams,
   widgetConfigs,
   widgetSubmissions,
+  designSystems,
+  designSystemVersions,
+  designSystemDefaults,
 } from "@/db/schema"
 import { ciSecretSlot, sealSecret } from "@/lib/emcp/vault"
 import type { AgentTrigger, GuideEntry, MessageCard } from "@exp/db-schema/domain"
@@ -123,6 +126,10 @@ import {
   DEMO_AGENT_ID,
   DEMO_AGENT_IDS,
   DEMO_SKILL_ID,
+  DEMO_DESIGN_SYSTEM_ID,
+  DEMO_DESIGN_SYSTEM_DEFAULT_ID,
+  DEMO_DESIGN_SYSTEM_DRAFT_ID,
+  DEMO_DESIGN_SYSTEM_CHAT_ID,
   DEMO_ASSISTANT_ID,
   DEMO_AGENT_REQUEST,
   DEMO_APP_CHAT_TIMES,
@@ -1003,6 +1010,17 @@ async function seedSessionTree(ctx: {
     { userId: demoId, teamId, section: `team`, kind: `item`, targetId: boardId(`product-feedback`), sortOrder: 3 },
   ])
   await db.insert(sessions).values([
+    // #EXP-2329: the demo user's editor chat with the Invoice design system.
+    root(DEMO_DESIGN_SYSTEM_CHAT_ID, {
+      designSystemId: DEMO_DESIGN_SYSTEM_ID,
+      title: `Invoice design system`,
+      repositoryId: null,
+      status: `idle`,
+      startedAt: minutesAgo(50),
+      lastTurnAt: minutesAgo(41),
+      createdAt: minutesAgo(50),
+      updatedAt: minutesAgo(41),
+    }),
     root(DEMO_APP_EDITOR_SESSION_ID, {
       appId: DEMO_APP_ID,
       title: `Working hours`,
@@ -1689,6 +1707,19 @@ async function seedSessionTree(ctx: {
         },
         at: minutesAgo(4),
       },
+      // #EXP-2329: the Invoice design system's editor chat.
+      {
+        sessionId: DEMO_DESIGN_SYSTEM_CHAT_ID,
+        author: `user`,
+        body: `Make it warmer: an orange primary, rounder cards, and a bit denser for the billing tables.`,
+        at: minutesAgo(50),
+      },
+      {
+        sessionId: DEMO_DESIGN_SYSTEM_CHAT_ID,
+        author: `agent`,
+        body: `Updated the draft: primary #ea580c (dark #fb923c), radius 8/12/16, compact density, Inter for text. The screenshot's dark primary is a guess, so its source carries a warning.`,
+        at: minutesAgo(41),
+      },
       // VAPP-110 + VAPP-122: the demo user's editor session with the Working
       // hours app (the `app` view's chat), one exchange per version.
       {
@@ -2013,6 +2044,71 @@ async function seedSessionTree(ctx: {
  * demo user, so the user teardown cascades them) and the four calls, one per
  * status the page draws. `mcp_calls` has no FKs: teardown drops them by user.
  */
+/** #EXP-2329: the demo design systems (fixed ids, screenshot-demo.ts). */
+async function seedDesignSystems(teamId: string, demoId: string) {
+  const at = (days: number) => new Date(now - days * 86_400_000)
+  const manual = { kind: `manual`, ref: `manual`, linked: false, warnings: [] }
+  const exponentialV1 = { format: 1, theme: { extends: `exponential` }, density: `default`, icons: { set: `lucide`, style: `outline`, stroke: 2 }, guidance: `Use Rows for lists, Cards only to group a form.`, extensions: [], sources: [manual] }
+  const exponentialV2 = { ...exponentialV1, guidance: `Use Rows for lists, Cards only to group a form. One default Button per screen.` }
+  const invoiceTheme = {
+    extends: `neutral`,
+    modes: {
+      light: { color: { primary: `#ea580c`, primaryForeground: `#ffffff`, accent: `#fff7ed`, ring: `#fb923c` } },
+      dark: { color: { primary: `#fb923c`, primaryForeground: `#1c0a00`, accent: `#431407`, ring: `#fb923c` } },
+    },
+    tokens: { radius: { sm: 8, md: 12, lg: 16 }, type: { family: { sans: `Inter` } } },
+  }
+  const invoiceSources = [
+    { kind: `app-express-package`, ref: `invoice-kit@1.2.0`, linked: true, importedAt: at(12).toISOString(), warnings: [] },
+    {
+      kind: `screenshot`,
+      ref: `invoice-mock.png`,
+      linked: false,
+      importedAt: at(3).toISOString(),
+      warnings: [
+        { path: `theme.modes.dark.color.primary`, message: `Guessed from a light screenshot` },
+        { path: `theme.tokens.radius.lg`, message: `Measured on a scaled picture` },
+      ],
+    },
+  ]
+  const invoiceExtensions = [
+    { name: `invoice-paper`, version: `1.2.0`, requires: `^1`, platforms: [`web`, `desktop`], components: [`InvoicePaper`, `InvoiceTotal`], source: `invoice-kit@1.2.0` },
+  ]
+  const invoiceV1 = { format: 1, theme: { ...invoiceTheme, tokens: { radius: { md: 10 } } }, density: `default`, icons: { set: `lucide`, style: `outline`, stroke: 2 }, guidance: `Totals right-aligned. Amounts in tabular figures.`, extensions: invoiceExtensions, sources: [invoiceSources[0]] }
+  const invoiceDraft = { ...invoiceV1, theme: invoiceTheme, density: `compact`, icons: { set: `lucide`, style: `outline`, stroke: 1.5 }, sources: invoiceSources }
+  await db.insert(designSystems).values([
+    { id: DEMO_DESIGN_SYSTEM_DEFAULT_ID, teamId, name: `Exponential`, description: `The product's own look`, draft: null, revision: 4, publishedVersion: 2, createdById: demoId, updatedById: demoId, createdAt: at(30), updatedAt: at(9) },
+    { id: DEMO_DESIGN_SYSTEM_ID, teamId, name: `Invoice`, description: `Billing screens and the invoice apps`, draft: invoiceDraft, revision: 5, publishedVersion: 1, createdById: demoId, updatedById: demoId, createdAt: at(12), updatedAt: at(1) },
+    {
+      id: DEMO_DESIGN_SYSTEM_DRAFT_ID,
+      teamId,
+      name: `Marketing site`,
+      description: ``,
+      draft: {
+        format: 1,
+        theme: { extends: `exponential`, modes: { light: { color: { primary: `#7c3aed` } }, dark: { color: { primary: `#a78bfa` } } }, tokens: { radius: { md: 6 } } },
+        density: `comfortable`,
+        icons: { set: `lucide`, style: `outline`, stroke: 2 },
+        guidance: ``,
+        extensions: [],
+        sources: [{ kind: `css`, ref: `globals.css`, linked: false, importedAt: at(2).toISOString(), warnings: [{ path: `--sidebar`, message: `No design system token for --sidebar` }] }],
+      },
+      revision: 1,
+      publishedVersion: 0,
+      createdById: demoId,
+      updatedById: demoId,
+      createdAt: at(2),
+      updatedAt: at(2),
+    },
+  ])
+  await db.insert(designSystemVersions).values([
+    { designSystemId: DEMO_DESIGN_SYSTEM_DEFAULT_ID, teamId, number: 1, document: exponentialV1, note: `First version`, publishedById: demoId, createdAt: at(30) },
+    { designSystemId: DEMO_DESIGN_SYSTEM_DEFAULT_ID, teamId, number: 2, document: exponentialV2, note: `One default Button per screen`, publishedById: demoId, createdAt: at(9) },
+    { designSystemId: DEMO_DESIGN_SYSTEM_ID, teamId, number: 1, document: invoiceV1, note: `From invoice-kit`, publishedById: demoId, createdAt: at(11) },
+  ])
+  await db.insert(designSystemDefaults).values({ teamId, repositoryId: null, state: `team`, designSystemId: DEMO_DESIGN_SYSTEM_DEFAULT_ID, setById: demoId })
+}
+
 async function seedMcpActivity(ctx: { teamId: string; demoId: string; mira: string; jonas: string }) {
   const clients = [
     { id: `demo-mcp-claude-code`, name: `Claude Code` },
@@ -3000,6 +3096,13 @@ async function main() {
   // #VAPP-213: and the built-ins every team holds (the server seeds them on
   // team create and boot; this seed inserts the team directly).
   await seedBuiltinSkills(db, [ws.id])
+
+  // #EXP-2329: the team's DESIGN SYSTEMS (Settings › Design systems, the
+  // specimen page, the editor): Exponential = the team default (v2), Invoice
+  // = v1 + a draft with a linked package, a screenshot source with warnings
+  // and an extension (the specimen and editor views' subject), Marketing
+  // site = a draft-only CSS import.
+  await seedDesignSystems(ws.id, demoId)
 
   // A teammate's headless `exponential` server shared with the team (EXP-432),
   // so the Agents page renders its "Team machines" section and a Shared badge

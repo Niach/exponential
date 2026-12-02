@@ -160,6 +160,15 @@ export function stampTheme(
 
 // ── The token editor ──────────────────────────────────────────────────────
 
+/** A typed colour (`hexCases`): `#rgb` / `#rrggbb`, any case, trimmed →
+ *  lowercase `#rrggbb`; anything else → null (not applied). */
+export function normalizeHex(input: string): string | null {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(input.trim())
+  if (!m) return null
+  const hex = m[1]!.toLowerCase()
+  return `#${hex.length === 3 ? [...hex].map((c) => c + c).join(``) : hex}`
+}
+
 const isObj = (value: unknown): value is Record<string, unknown> =>
   typeof value === `object` && value !== null && !Array.isArray(value)
 
@@ -207,9 +216,11 @@ export function tokenField(path: string): TokenField | null {
 export function setField<T>(document: T, path: string, mode: DesignSystemMode, value: unknown): T {
   const field = tokenField(path)
   let next = value
-  if (typeof next === `number` && field) {
-    if (field.min !== undefined) next = Math.max(field.min, next)
-    if (field.max !== undefined) next = Math.min(field.max, next)
+  if (typeof value === `number` && field) {
+    let clamped = value
+    if (field.min !== undefined) clamped = Math.max(field.min, clamped)
+    if (field.max !== undefined) clamped = Math.min(field.max, clamped)
+    next = clamped
   }
   const copy = structuredClone(document) as unknown as Record<string, unknown>
   const keys = segments(path, mode)

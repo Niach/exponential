@@ -123,6 +123,8 @@ import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 import { fireAndForgetSessionMessageNotify } from "@/lib/integrations/notifications"
 import { copyChatIntoCall } from "@/lib/sessions/call-chat"
 import { pickOfTeam } from "@/lib/agents/team-picks"
+import { findDesignSystemEditorSession, loadDesignSystem } from "@/lib/design-systems"
+import { DESIGN_SYSTEM_PAGES_COPY, editorTitle as designSystemEditorTitle } from "@exp/domain-contract/design-system-pages"
 
 // EXP-1291/NEW-1/NEW-2: `sessions.send` — THE entrypoint (tRPC
 // `sessions.send` and MCP `exponential_sessions_send` both land here). Four
@@ -1015,7 +1017,7 @@ async function applyWakeOn(tx: Tx, caller: Session | null, input: SessionsSendIn
 export const START_NEEDS_WORK = `Name the session to message (sessionId, agentId, appId or parentId), or give the new session a text or issues; wakeOn alone watches from your own session`
 
 function startsNothing(input: SessionsSendInput): boolean {
-  if (input.sessionId || input.agentId || input.appId || input.parentId) return false
+  if (input.sessionId || input.agentId || input.appId || input.designSystemId || input.parentId) return false
   return !input.text?.trim() && !input.attachmentIds?.length && !input.promptId && !input.issueIds?.length
 }
 
@@ -1113,7 +1115,7 @@ async function sendSessionAs(
   caller: Session | null
 ): Promise<SessionsSendResult & { txid: number }> {
   // #EXP-2161: through a space no other agent or app is spoken to.
-  if (deviceRestrictedUser() && (args.input.agentId || args.input.appId)) {
+  if (deviceRestrictedUser() && (args.input.agentId || args.input.appId || args.input.designSystemId)) {
     throw new TRPCError({ code: `FORBIDDEN`, message: SPACE_KEY_MESSAGE })
   }
   const starter = effectiveStarter(args.userId, caller)
@@ -1142,6 +1144,8 @@ async function sendSessionAs(
       outcome = await messageAgent(starter, uploaderIds, input, caller, extras, args.viaMcp === true)
     } else if (input.appId) {
       outcome = await messageApp(starter, uploaderIds, input, caller, extras, args.viaMcp === true)
+    } else if (input.designSystemId) {
+      outcome = await messageDesignSystem(starter, uploaderIds, input, caller, extras, args.viaMcp === true)
     } else if (input.parentId) {
       outcome = await startChild(starter, uploaderIds, input, caller, extras, args.viaMcp === true)
     } else if (startsNothing(input)) {
@@ -1905,6 +1909,44 @@ async function messageApp(
 }
 
 /**
+ * #EXP-2329 (design-system-pages.json EDITOR CHAT): a message to a DESIGN
+ * SYSTEM = into the caller's own editor chat for it (`sessions.design_system_id`
+ * + `user_id`, a root). None yet: a NEW ROOT on `deviceId` (else the
+ * caller's default device) titled `editorTitle`, whose brief carries the
+ * editor section (brief.ts). Live, idle or ended: the message goes there
+ * (an ended root revives, keeping its context).
+ */
+async function messageDesignSystem(
+  userId: string,
+  uploaderIds: string[],
+  input: SessionsSendInput,
+  caller: Session | null,
+  extras: SendExtras,
+  viaMcp: boolean
+): Promise<SendOutcome> {
+  const system = await loadDesignSystem(input.designSystemId!)
+  await assertTeamMember(userId, system.teamId)
+  const { designSystemId: _designSystemId, ...rest } = input
+  const existing = await findDesignSystemEditorSession(system.id, userId)
+  if (existing) {
+    // A first message sealed for a NEW tree cannot go into the existing
+    // chat (another device started it meanwhile): the client reloads it.
+    if (input.seal) throw new TRPCError({ code: `CONFLICT`, message: `This design system's chat was just started elsewhere; try again.` })
+    return messageSession(userId, uploaderIds, { ...rest, sessionId: existing }, caller, extras, viaMcp)
+  }
+  const deviceId = input.deviceId ?? (await defaultDeviceFor(userId))
+  if (!deviceId) throw new TRPCError({ code: `BAD_REQUEST`, message: DESIGN_SYSTEM_PAGES_COPY.noDevice })
+  return startRoot(
+    userId,
+    uploaderIds,
+    { ...rest, teamId: system.teamId, deviceId, ...(rest.sealedName ? {} : { name: designSystemEditorTitle(system.name) }) },
+    caller,
+    viaMcp,
+    system.id
+  )
+}
+
+/**
  * The continuation of an ENDED session: a new session on `device` with the
  * ended row's pickers, branch (the device reuses its worktree) and title,
  * taking over its issue rows, as its SIBLING (#FEED-84): same parent and
@@ -2284,7 +2326,9 @@ async function startRoot(
   uploaderIds: string[],
   input: SessionsSendInput,
   caller: Session | null,
-  viaMcp: boolean
+  viaMcp: boolean,
+  /** #EXP-2329: the design system this root is the editor chat of. */
+  designSystemId: string | null = null
 ): Promise<SendOutcome> {
   const teamId = input.teamId ?? caller?.teamId
   if (!teamId) {
@@ -2388,6 +2432,7 @@ async function startRoot(
       sandboxed,
       ...(title ? { title: title.slice(0, 255) } : {}),
       ...(input.sealedName ? { sealedTitle: input.sealedName } : {}),
+      ...(designSystemId ? { designSystemId } : {}),
       // #EDE-97: an outside MCP client's chat stays in clear for life.
       // An app's tool (the broker, `viaAppId`) is the server, never outside.
       ...(startsClearTree({ viaMcp: viaMcp && !sendViaApp.getStore(), caller, seal: !!input.seal }) ? { clearTree: true } : {}),

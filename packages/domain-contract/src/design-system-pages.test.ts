@@ -6,6 +6,7 @@ import {
   editorTab,
   extensionWarning,
   fieldValue,
+  normalizeHex,
   listRows,
   setField,
   stampTheme,
@@ -30,6 +31,7 @@ describe(`design-system-pages.json (#EXP-2329)`, () => {
       expect(fieldValue(next, c.path, c.mode as DesignSystemMode)).toEqual(c.expectedValue)
       expect(c.document).not.toBe(next)
     })
+  for (const c of fixture.hexCases) test(`hex: ${c.input}`, () => expect(normalizeHex(c.input)).toBe(c.expected))
   for (const c of fixture.warningCountCases) test(`warnings: ${c.n}`, () => expect(warningCount(c.n)).toBe(c.expected))
   for (const c of fixture.extensionCases) test(`extension: ${c.name}`, () => expect(extensionWarning(c.extension)).toBe(c.expected))
 

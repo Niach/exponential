@@ -22,6 +22,7 @@ export * from "./device-readiness-specimen"
 export * from "./kbd"
 // EXP-1280: THE rich plan / question card's form parts + its specimen.
 export * from "./plan-card"
+export * from "./design-system-surface"
 export * from "./decision-card"
 export * from "./plan-page"
 export * from "./plan-page-specimen"
