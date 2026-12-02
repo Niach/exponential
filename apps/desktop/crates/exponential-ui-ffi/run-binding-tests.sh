@@ -44,12 +44,21 @@ if [ "$WHICH" = kotlin ] || [ "$WHICH" = all ]; then
   [ -n "$KOTLIN_VERSION" ] && [ -n "$JNA_VERSION" ] || { echo "no kotlin/jna version in $TOML"; exit 1; }
   G="$HOME/.gradle/caches/modules-2/files-2.1"
   CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/exponential-ui-ffi/maven"
-  MAVEN="https://repo1.maven.org/maven2"
+  # Maven Central, then Google's mirror of it: a transient 404/429 from one CDN edge
+  # (release-suite 46851283560: jna 5.19.1) must not fail the suite.
+  MAVENS="https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2"
   mkdir -p "$CACHE"
   fetch() { # group artifact version ext -> path
     local f="$CACHE/$2-$3.$4" hit
     if [ "$4" = jar ]; then hit="$(find "$G/$1/$2/$3" -name "$2-$3.jar" 2>/dev/null | head -1)"; [ -n "$hit" ] && { echo "$hit"; return; }; fi
-    [ -s "$f" ] || curl -fsSL "$MAVEN/${1//.//}/$2/$3/$2-$3.$4" -o "$f.part" && mv "$f.part" "$f" 2>/dev/null || true
+    local try m
+    for try in 1 2 3; do
+      [ -s "$f" ] && break
+      [ "$try" = 1 ] || sleep $((try * 10))
+      for m in $MAVENS; do
+        curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 --max-time 300 "$m/${1//.//}/$2/$3/$2-$3.$4" -o "$f.part" && mv "$f.part" "$f" && break
+      done
+    done
     [ -s "$f" ] || { echo "cannot fetch $1:$2:$3 ($4)" >&2; exit 1; }
     echo "$f"
   }
