@@ -253,6 +253,8 @@ fn document_pictures(blocks: &[PlanBlock]) -> Vec<GalleryPicture> {
             PlanBlock::Title { .. } | PlanBlock::Section { .. } => {}
         }
     }
+    // #EXP-2322: a pending picture paints a placeholder, never a lightbox slide.
+    out.retain(|picture| !picture.url.starts_with("upload:"));
     out
 }
 

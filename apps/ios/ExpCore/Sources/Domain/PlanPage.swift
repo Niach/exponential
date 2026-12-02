@@ -354,7 +354,7 @@ public enum PlanPage {
                     if isFence(line) {
                         fenced.toggle()
                     } else if !fenced {
-                        for match in line.matches(of: #/!\[([^\]]*)\]\(([^)\s]+)\)/#) {
+                        for match in line.matches(of: #/!\[([^\]]*)\]\(([^)\s]+)\)/#) where !match.2.hasPrefix(pending) {
                             out.append(Picture(alt: String(match.1), src: String(match.2)))
                         }
                     }

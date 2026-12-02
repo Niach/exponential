@@ -223,7 +223,7 @@ object PlanPage {
                 fenced = !fenced
             } else if (!fenced) {
                 PICTURE_ANY.findAll(line)
-                    .toList()
+                    .filter { !it.groupValues[2].startsWith(PENDING) }
                     .forEach { out += Picture(it.groupValues[1], it.groupValues[2]) }
             }
         }
