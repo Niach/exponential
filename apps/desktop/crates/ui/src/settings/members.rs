@@ -898,6 +898,7 @@ fn open_remove_member_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let left_team = team_id.to_string();
     let spec = if is_self {
         let team_name = Store::global(cx)
             .collections()
@@ -910,15 +911,77 @@ fn open_remove_member_dialog(
     } else {
         AlertSpec::from_prompt("Remove member", &domain::prompts::remove_member(name))
     }
-    .on_ok(move |_, cx| {
+    .on_ok(move |window, cx| {
         let member_id = member_id.clone();
-        spawn_trpc(cx, "teamMembers.remove", move |trpc| {
-            api::teams::team_members_remove(trpc, &member_id)
-        });
+        if is_self {
+            leave_team(member_id, left_team.clone(), window, cx);
+        } else {
+            // Removing ANOTHER member: the Electric echo removes their row.
+            spawn_trpc(cx, "teamMembers.remove", move |trpc| {
+                api::teams::team_members_remove(trpc, &member_id)
+            });
+        }
         true
     });
     // dialog stays native: a destructive confirm is the OS alert (prompts fixture).
     native_dialog::open_alert(window, cx, spec);
+}
+
+/// #FEED-328 (team-leave.json): Leave team, awaited off the main thread.
+/// Success = the team leaves the local store and the collections at once
+/// and the pipeline restarts ([`Store::forget_team`]), then the team's
+/// settings close back to Home (`landing.desktop`); a failure = the
+/// failed-action toast with the server's message, nothing dropped, the
+/// screen stays.
+fn leave_team(member_id: String, team_id: String, window: &mut Window, cx: &mut App) {
+    use domain::team_leave::{TEAM_LEAVE_FAILURE_THING, TEAM_LEAVE_FAILURE_VERB};
+    let Some(trpc) = queries::trpc_client(cx) else {
+        log::warn!("[ui] teamMembers.remove skipped: no signed-in account");
+        return;
+    };
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        let result = cx
+            .background_executor()
+            .spawn(async move { api::teams::team_members_remove(&trpc, &member_id) })
+            .await;
+        cx.update(|cx| {
+            if let Err(err) = &result {
+                log::warn!("[ui] teamMembers.remove (leave) failed: {err}");
+                crate::action_error::failed_action_err(TEAM_LEAVE_FAILURE_VERB, TEAM_LEAVE_FAILURE_THING, err, cx);
+                return;
+            }
+            if let Err(err) = Store::global(cx).clone().forget_team(&team_id, cx) {
+                // The refetch still drops it; only the at-once part is lost.
+                log::warn!("[ui] leave team: local drop failed: {err}");
+            }
+            let _ = handle.update(cx, |_, window, cx| close_left_team_settings(&team_id, window, cx));
+        });
+    })
+    .detach();
+}
+
+/// #FEED-328 `landing.desktop` = Home: a window still in the left team's
+/// settings goes Home (and forgets the team as its settings scope).
+fn close_left_team_settings(team_id: &str, window: &mut Window, cx: &mut App) {
+    let nav = crate::navigation::nav_for_window(window, cx);
+    let (on_settings, scoped) = {
+        let nav = nav.read(cx);
+        (
+            matches!(nav.screen(), Some(crate::navigation::Screen::Settings)),
+            nav.settings_team.as_deref() == Some(team_id),
+        )
+    };
+    if !scoped {
+        return;
+    }
+    nav.update(cx, |nav, cx| {
+        nav.settings_team = None;
+        cx.notify();
+    });
+    if on_settings {
+        crate::navigation::navigate(window, cx, crate::navigation::Screen::Home);
+    }
 }
 
 /// The role-change confirm: `make-owner` / `make-member` (EXP-1230).

@@ -126,6 +126,8 @@ pub mod apps;
 pub mod team_zone;
 /// #EXP-1645: the team mark + team image.
 pub mod team_image;
+/// #FEED-328: what Leave team drops locally, and where it lands.
+pub mod team_leave;
 /// #EXP-1947: Copy image + which picture sources load, fixture-locked ×4.
 pub mod held_gone;
 pub mod image_actions;
