@@ -610,6 +610,9 @@ struct DeviceSettingsSheet: View {
             .frame(maxWidth: 160, alignment: .trailing)
             .fixedSize(horizontal: true, vertical: false)
         }
+        // N-14: the open picker's rows unfold under the whole row, as wide
+        // as it (the sheet is a picker host).
+        .inlinePickerRow()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(row.id.testId)
     }
