@@ -64,9 +64,9 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
   const byId = new Map(row.questions.map((question) => [question.id, question]))
   const raw: { title: string | null; text: string | null; questionId: string | null }[] = row.pages
     ? row.pages.map((page) => {
-        const pictures = page.pictures
-          .filter((picture) => picture.attachmentId)
-          .map((picture) => `![${picture.label}](/api/attachments/${picture.attachmentId})`)
+        const pictures = page.pictures.map(
+          (picture) => `![${picture.label}](${picture.attachmentId ? `/api/attachments/${picture.attachmentId}` : `upload:${picture.label}`})`
+        )
         const text = [page.text, ...pictures].filter(Boolean).join(`\n\n`)
         return { title: page.title, text: text === `` ? null : text, questionId: page.questionId }
       })

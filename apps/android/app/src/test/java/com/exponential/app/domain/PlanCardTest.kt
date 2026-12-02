@@ -223,8 +223,9 @@ class PlanCardTest {
     }
 
     @Test
-    fun `a pending upload embed renders nothing`() {
-        assertEquals("A\n\n\n\nB", PlanCard.withoutPendingUploads("A\n\n![after](upload:after)\n\nB"))
+    fun `a pending upload embed shows the pending marker`() {
+        assertEquals("A\n\n**Picture upload pending: after**\n\nB", PlanCard.withoutPendingUploads("A\n\n![after](upload:after)\n\nB"))
+        assertEquals("**Picture upload pending: unnamed**", PlanCard.withoutPendingUploads("![](upload:x)"))
         assertEquals("![x](/api/attachments/a)", PlanCard.withoutPendingUploads("![x](/api/attachments/a)"))
     }
 }

@@ -42,7 +42,8 @@ function documentPictures(blocks: ReturnType<typeof planBlocks>): PlanPicture[] 
       }
     }
   }
-  return out
+  // #EXP-2322: a pending picture paints a placeholder, never a lightbox slide.
+  return out.filter((picture) => !picture.src.startsWith(`upload:`))
 }
 
 export function PlanPage({
