@@ -268,6 +268,8 @@ pub mod sidebar_menus;
 pub mod session_tree;
 // #EXP-1660: team skills (fixtures/skills.json), fixture-locked ×4.
 pub mod skills;
+// #EXP-2329: the design system screens (fixtures/design-system-pages.json), fixture-locked ×4.
+pub mod design_systems;
 // N-12: THE stack geometry (the toasts and the Dock pile), fixture-locked ×4.
 pub mod stack;
 pub mod statuses;

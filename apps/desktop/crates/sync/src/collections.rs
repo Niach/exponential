@@ -3,7 +3,7 @@
 //!
 //! Design (§5.8, mirrored from §3.5's threading model):
 //!
-//! * **One `gpui::Entity<Collection<T>>` per shape** (40 entities), all held
+//! * **One `gpui::Entity<Collection<T>>` per shape** (43 entities), all held
 //!   by the global [`Store`]. Separate entities give fine-grained
 //!   `cx.notify()` — an issue update wakes only the issue-list views, not the
 //!   label chips.
@@ -47,7 +47,7 @@ use domain::rows::{
     AgentDefRow, Attachment, Board, Comment, ComposerDraftRow, DeviceRow, DeviceWorktreeRow, Issue, IssueDraftRow,
     IssueEvent, IssueLabel, IssueRelation, IssueStatusRow, IssueSubscriber, Label, MessageRow, ConversationRow,
     Notification, PullRequestCheckRow, RepositoryRow, MergeTrainRow, MergeTrainEventRow, SidebarLayoutRow, PullRequestIssueRow, PullRequestRow, SessionIssueRow, SessionReadRow,
-    EventRow, PromptRow, SkillRow, CiRunRow, CiJobRow, AppRow, AppVersionRow, AppRecordRow, SessionRow, Team, TeamInvite, TeamMember, User,
+    EventRow, PromptRow, SkillRow, DesignSystemRow, DesignSystemVersionRow, DesignSystemDefaultRow, CiRunRow, CiJobRow, AppRow, AppVersionRow, AppRecordRow, SessionRow, Team, TeamInvite, TeamMember, User,
 };
 
 // ---------------------------------------------------------------------------
@@ -155,7 +155,7 @@ pub fn derive_active_health(
 // Per-shape reactive collections
 // ---------------------------------------------------------------------------
 
-/// A typed row hydratable from the store's snake_case JSON objects. The 40
+/// A typed row hydratable from the store's snake_case JSON objects. The 43
 /// impls below bind each `domain::rows` struct to its [`ShapeSpec`].
 pub trait ShapeRow: serde::de::DeserializeOwned + Send + 'static {
     fn spec() -> &'static ShapeSpec;
@@ -224,6 +224,9 @@ id_shape_row!(SidebarLayoutRow, "sidebar_layout");
 id_shape_row!(RepositoryRow, "repositories");
 id_shape_row!(MergeTrainRow, "merge_trains");
 id_shape_row!(MergeTrainEventRow, "merge_train_events");
+id_shape_row!(DesignSystemRow, "design_systems");
+id_shape_row!(DesignSystemVersionRow, "design_system_versions");
+id_shape_row!(DesignSystemDefaultRow, "design_system_defaults");
 
 /// EXP-1459: the three shapes that carry sealed content.
 macro_rules! sealed_shape_row {
@@ -631,7 +634,7 @@ pub fn decode_rows<T: ShapeRow>(maps: Vec<Map<String, Value>>) -> Vec<(RowKey, T
         .collect()
 }
 
-/// The 40 collection entities (§5.8). Cloning is cheap — `Entity` handles.
+/// The 43 collection entities (§5.8). Cloning is cheap — `Entity` handles.
 #[derive(Clone)]
 pub struct Collections {
     pub teams: Entity<Collection<Team>>,
@@ -714,6 +717,12 @@ pub struct Collections {
     /// (the 40th): the CI page's Merge queue tab, the run page's context.
     pub merge_trains: Entity<Collection<MergeTrainRow>>,
     pub merge_train_events: Entity<Collection<MergeTrainEventRow>>,
+    /// #EXP-2329 the team's design systems (draft included), their
+    /// published versions (document-less) and the defaults (the 41st-43rd
+    /// shapes): Settings › Design systems.
+    pub design_systems: Entity<Collection<DesignSystemRow>>,
+    pub design_system_versions: Entity<Collection<DesignSystemVersionRow>>,
+    pub design_system_defaults: Entity<Collection<DesignSystemDefaultRow>>,
     /// #PERF-9: the heavy shapes ([`HYDRATE_OFF_MAIN`]) whose startup
     /// hydrate is still being read off the main thread; a delta of one waits
     /// for its install ([`Self::hydrated`]). Disconnects = installed.
@@ -724,7 +733,7 @@ pub struct Collections {
 }
 
 /// Run `$body` once per shape with `$entity` bound to that shape's collection
-/// entity — the single dispatch point that keeps the 40-way fan-out in one
+/// entity — the single dispatch point that keeps the 43-way fan-out in one
 /// place.
 macro_rules! for_each_collection {
     ($collections:expr, $entity:ident => $body:expr) => {{
@@ -808,6 +817,12 @@ macro_rules! for_each_collection {
         $body;
         let $entity = &$collections.merge_train_events;
         $body;
+        let $entity = &$collections.design_systems;
+        $body;
+        let $entity = &$collections.design_system_versions;
+        $body;
+        let $entity = &$collections.design_system_defaults;
+        $body;
     }};
 }
 
@@ -854,6 +869,9 @@ impl Collections {
             repositories: cx.new(|_| Collection::new()),
             merge_trains: cx.new(|_| Collection::new()),
             merge_train_events: cx.new(|_| Collection::new()),
+            design_systems: cx.new(|_| Collection::new()),
+            design_system_versions: cx.new(|_| Collection::new()),
+            design_system_defaults: cx.new(|_| Collection::new()),
             hydrating: Arc::default(),
             generation: Arc::default(),
         }
@@ -966,6 +984,9 @@ impl Collections {
             "repositories" => prepare_for(|c| &c.repositories, keys, full_replace, up_to_date, sqlite),
             "merge_trains" => prepare_for(|c| &c.merge_trains, keys, full_replace, up_to_date, sqlite),
             "merge_train_events" => prepare_for(|c| &c.merge_train_events, keys, full_replace, up_to_date, sqlite),
+            "design_systems" => prepare_for(|c| &c.design_systems, keys, full_replace, up_to_date, sqlite),
+            "design_system_versions" => prepare_for(|c| &c.design_system_versions, keys, full_replace, up_to_date, sqlite),
+            "design_system_defaults" => prepare_for(|c| &c.design_system_defaults, keys, full_replace, up_to_date, sqlite),
             other => {
                 log::warn!("[sync] delta for unknown shape {other}");
                 None
@@ -1000,7 +1021,7 @@ impl Collections {
         }
     }
 
-    /// Full hydrate of all 40 collections from SQLite (§5.8 "hydrate typed
+    /// Full hydrate of all 43 collections from SQLite (§5.8 "hydrate typed
     /// in-memory collections from SQLite at startup"). The light shapes run
     /// synchronously on the foreground, so the first frame paints the
     /// last-known board: every batch committed to SQLite has a matching
@@ -1089,7 +1110,7 @@ impl Collections {
         out
     }
 
-    /// Run `on_change` on `V` whenever ANY of the 40 collections notifies
+    /// Run `on_change` on `V` whenever ANY of the 43 collections notifies
     /// (EXP-1326: the IDE's cached dock area re-renders on every synced
     /// change this way, so a screen reading a collection without observing
     /// it never goes stale behind the cache).
@@ -1507,7 +1528,7 @@ pub struct Store {
 impl Global for Store {}
 
 impl Store {
-    /// Build the store: the shared-state entity, the 40 collection entities,
+    /// Build the store: the shared-state entity, the 43 collection entities,
     /// the [`SyncManager`], and the single foreground delta-drain task
     /// (§5.8). `on_unauthorized` is the §5.6b hook the app shell wires to
     /// `AuthStore::unauthorized_handler_fn()` — it deletes the dead token
@@ -1575,7 +1596,7 @@ impl Store {
         self.state.read(cx).session.clone()
     }
 
-    /// The 40 reactive collections.
+    /// The 43 reactive collections.
     pub fn collections(&self) -> &Collections {
         &self.collections
     }
@@ -2081,7 +2102,7 @@ mod tests {
 
     #[test]
     fn every_shape_has_a_typed_row_binding() {
-        // The 40 ShapeRow impls cover the registry exactly (a 41st shape
+        // The 43 ShapeRow impls cover the registry exactly (a 44th shape
         // without a typed row would silently never reach the UI).
         let bound = [
             Team::spec().name,
@@ -2124,6 +2145,9 @@ mod tests {
             RepositoryRow::spec().name,
             MergeTrainRow::spec().name,
             MergeTrainEventRow::spec().name,
+            DesignSystemRow::spec().name,
+            DesignSystemVersionRow::spec().name,
+            DesignSystemDefaultRow::spec().name,
         ];
         let registry: Vec<&str> = crate::shapes::SHAPES.iter().map(|s| s.name).collect();
         assert_eq!(bound.len(), registry.len());

@@ -224,7 +224,7 @@ describe.skipIf(!ready.ok)(`design systems (real db, #EXP-2328)`, () => {
     // The viewer's editor chat: none yet, then the root naming it carries the brief section.
     expect(await trpc.editorSession({ id: css.designSystem.id })).toEqual({ sessionId: null })
     const sessionId = crypto.randomUUID()
-    await db.insert(sessions).values({ id: sessionId, teamId, rootId: sessionId, depth: 0, userId: member, status: `idle`, designSystemId: css.designSystem.id })
+    await db.insert(sessions).values({ id: sessionId, teamId, rootId: sessionId, depth: 0, userId: member, status: `idle`, designSystemId: css.designSystem.id } as never)
     expect(await trpc.editorSession({ id: css.designSystem.id })).toEqual({ sessionId })
     expect(await caller(owner).editorSession({ id: css.designSystem.id })).toEqual({ sessionId: null })
     const brief = await composeSessionBrief(sessionId)
