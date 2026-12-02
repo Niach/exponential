@@ -8,7 +8,7 @@
     "catalog": { "loadable": true },
     "component": { "loadable": false, "refusal": "kindNotLoadable" }
   },
-  "builtinPortKinds": ["seq", "app"],
+  "builtinPortKinds": ["seq", "app", "ui"],
   "schema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://exponential.at/schemas/app-format-7.json",
@@ -25,7 +25,7 @@
       "name": { "type": "string", "minLength": 1, "maxLength": 80 },
       "description": { "type": "string", "maxLength": 500 },
       "icon": { "type": "object" },
-      "requires": { "type": "array", "items": { "$ref": "#/$defs/ident" }, "uniqueItems": true },
+      "requires": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9_.]*$", "$comment": "a port kind (namespaced kinds: device.photos, erechner.invoice)" }, "uniqueItems": true },
       "uses": {
         "type": "array",
         "items": {
@@ -83,7 +83,14 @@
           "actions": { "type": "object", "propertyNames": { "$ref": "#/$defs/ident" }, "additionalProperties": { "$ref": "#/$defs/action" } },
           "screens": { "type": "array" },
           "templates": { "type": "object" },
-          "tests": { "type": "array", "items": { "$ref": "#/$defs/test" } }
+          "tests": { "type": "array", "items": { "$ref": "#/$defs/test" } },
+          "catalogId": { "type": "string", "$comment": "VAPP-315: the format 6 UI keys screens need, unchanged (docs/spec/apps.md Part II §2, §4.1, §9.4)" },
+          "theme": {},
+          "sources": { "type": "array", "items": { "type": "string" } },
+          "queries": { "type": "object" },
+          "share": { "type": "array" },
+          "exposes": { "type": "array", "$comment": "VAPP-315: format 6 records READ exposes (run.records list/get), served by the records service as in Part II §8" },
+          "queryTests": { "type": "array", "$comment": "VAPP-315: format 6 expression and query tests (Part II §11, exponential-ui host/tests.ts), kept for the UI side the format 6 runner checks" }
         }
       },
       "record": {
@@ -94,7 +101,10 @@
           "fields": { "type": "object", "propertyNames": { "$ref": "#/$defs/ident" }, "additionalProperties": { "$ref": "#/$defs/field" } },
           "sync": { "enum": ["local", "mergeable", "coordinated"], "default": "local" },
           "singleton": { "type": "boolean", "default": false },
-          "labels": { "$ref": "#/$defs/labels" }
+          "labels": { "$ref": "#/$defs/labels" },
+          "title": { "type": "string", "maxLength": 80 },
+          "description": { "type": "string", "maxLength": 500 },
+          "policy": { "type": "object", "$comment": "VAPP-315: the format 6 per-kind policy, unchanged (Part II §3.4)" }
         }
       },
       "field": {
@@ -332,6 +342,7 @@
       },
       "test": {
         "type": "object",
+        "$comment": "VAPP-315 (final, agreed with eengine-core #3826 and the VAPP-314 compiler): `given` = {state?: {Kind: [rows in the JSON form with id]}, inputs?: [{port, op, args?, result}]}; `run` = {action, args, inputs?, origin?, now?, rand?, device?, fuel?} (an invocation, express-actions.json); the port answers are `given.inputs` then `run.inputs`, answered in call order, and an input without `args` answers any args; `expect` = {outcome: committed | rolledBack | refused, code?, message?, state?, outbox?, records?, effects?, checks?}: `state`/`outbox` exact as express-actions.json; `records` = {Kind: [partial rows]}: the kind's rows after, an EXACT MULTISET of that many rows, each partial row matching a distinct row (every key it names equal, null = missing, lists elementwise); `effects` = [partial {port, op, args}]: each matches a distinct outbox entry (more entries may exist); `checks` = [CEL Bool] evaluated over the committed state with the run's args and `now` in scope. The converter (express-convert.json) writes `given`, `run`, `outcome`, `code`, `message`, `records` and `effects`.",
         "required": ["name", "run", "expect"],
         "additionalProperties": false,
         "properties": {

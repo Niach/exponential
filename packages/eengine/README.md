@@ -22,8 +22,10 @@ Inside this monorepo the workspace package is `@exp/eengine` (private, the same 
 | `express-check.json` | the checker on the IR: typing, totality, ports (declared ⊆ granted, `app` ports), labels, sync classes |
 | `express-actions.json` | actions as one transaction: requires, steps, invariants, rollback, outbox keys, ids, number ranges, blobs, fuel |
 | `express-log.json` | the determinism contract, the canonical value encoding, the BLAKE3 state root, the transition-log entry |
+| `express-sign.json` | #VAPP-315: the content address (BLAKE3 over JCS), asset entries, Ed25519 over the hash bytes, verify refusals, `uses` pinned by hash |
+| `express-convert.json` | #VAPP-315: the mechanical format 6 → 7 converter (rules in its `$comment`, coded issues for what has no format 7 form) |
 
-The `express-*.json` cases are replayed by the pure Rust core `eengine-core` (#VAPP-312) and, through it, by FFI and wasm; `src/express.test.ts` keeps them well formed.
+The `express-*.json` cases are replayed by the pure Rust core `eengine-core` (#VAPP-312) and, through it, by FFI and wasm; `src/express.test.ts` keeps them well formed. `express-sign.json`, `express-convert.json` and `express-package.json` `envelopeCases` are replayed by the SDK (exponential-ui `src/host/envelope.ts`, `convert6to7.ts`; `src/express-package.test.ts`) and its Rust core (eui-core `host::package7`, `host::convert`; `tests/express_envelope.rs`); `scripts/generate-express-315.ts` fills their `expect`s.
 
 ## Web capabilities
 
