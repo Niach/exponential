@@ -300,6 +300,9 @@ pub struct SpeakReplies {
     voices_known: bool,
     pub speaking: Option<Speaking>,
     pub download: Download,
+    /// #EXP-2248: the worker's sentence of the last failed download (the
+    /// Models section's failed row while `download` is Failed).
+    download_error: Option<String>,
     /// #NEW-54: the worker answered `Ready` and has not exited since (the
     /// tray's Mute shows only then).
     pub worker_ready: bool,
@@ -484,6 +487,7 @@ pub(crate) fn install_with(client: Option<etalk::SpeechClient>, data_dir: &std::
             voices_known: false,
             speaking: None,
             download: Download::Idle,
+            download_error: None,
             worker_ready: false,
             cleanup,
             settings_known: false,
@@ -609,6 +613,14 @@ pub fn worker_ready(cx: &App) -> bool {
 /// The voice download state (S-3: the Language row's detail).
 pub fn download(cx: &App) -> Download {
     global(cx).map(|entity| entity.read(cx).download.clone()).unwrap_or_default()
+}
+
+/// #EXP-2248: the failed download's sentence while it stands (the Models
+/// section's failed rows).
+pub fn download_failure(cx: &App) -> Option<String> {
+    let entity = global(cx)?;
+    let this = entity.read(cx);
+    (this.download == Download::Failed).then(|| this.download_error.clone()).flatten()
 }
 
 /// The Language row's detail while the voice downloads (S-3):
@@ -1051,6 +1063,7 @@ impl SpeakReplies {
                     host::notify(Notice::Error(VOICE.copy.download_failed.clone()), cx);
                 }
                 self.download = Download::Failed;
+                self.download_error = Some(error);
                 self.speaking = None;
             }
             etalk::Event::Finished { id, stopped } => {

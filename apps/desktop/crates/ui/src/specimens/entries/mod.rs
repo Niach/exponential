@@ -14,6 +14,7 @@ pub(crate) mod chat_transcript;
 pub(crate) mod ci;
 pub(crate) mod ci_run;
 pub(crate) mod code_block;
+pub(crate) mod device_models;
 pub(crate) mod device_readiness;
 pub(crate) mod device_sandbox;
 pub(crate) mod dock_card;
@@ -70,6 +71,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry { id: ci_run::ID, owner: ci_run::OWNER, render: ci_run::render },
     Entry { id: ci::ID, owner: ci::OWNER, render: ci::render },
     Entry { id: code_block::ID, owner: code_block::OWNER, render: code_block::render },
+    Entry { id: device_models::ID, owner: device_models::OWNER, render: device_models::render },
     Entry { id: device_readiness::ID, owner: device_readiness::OWNER, render: device_readiness::render },
     Entry { id: device_sandbox::ID, owner: device_sandbox::OWNER, render: device_sandbox::render },
     Entry { id: dock_card::ID, owner: dock_card::OWNER, render: dock_card::render },

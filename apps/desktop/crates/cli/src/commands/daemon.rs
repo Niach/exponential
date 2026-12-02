@@ -626,6 +626,8 @@ fn run_daemon(args: &[String]) -> CommandResult {
     // EXP-1196: the readiness block's items as last ACCEPTED by a beat
     // (`device_doctor::items_key`, `checkedAt` excluded).
     let mut sent_doctor: Option<String> = None;
+    // #EXP-2248: the Models report as last ACCEPTED (`device_models::key`).
+    let mut sent_models: Option<String> = None;
     // EXP-1099: warn-level failure logging + the optional-payload back-off
     // (a 4xx on a beat carrying accounts/usage → the next goes out bare).
     let mut heartbeat_health = coding::logging::HeartbeatHealth::new();
@@ -1164,7 +1166,13 @@ fn run_daemon(args: &[String]) -> CommandResult {
             let doctor_json = send_doctor
                 .then(|| serde_json::to_value(&device_doctor).ok())
                 .flatten();
-            let carried_optional = send_accounts || send_usage || doctor_json.is_some();
+            // #EXP-2248: the Models report rides only when it changed.
+            let models_report = etalk_engine::device_models::report(&ctx.data_dir);
+            let models_key = etalk::device_models::key(&models_report);
+            let models_json = (include_optional && sent_models.as_ref() != Some(&models_key))
+                .then(|| serde_json::to_value(&models_report).ok())
+                .flatten();
+            let carried_optional = send_accounts || send_usage || doctor_json.is_some() || models_json.is_some();
             // NEW-5: the sessions this process runs — a busy row on this
             // device missing from it is a dead process to the server.
             let live_session_ids = pickup.heartbeat_live_ids();
@@ -1179,6 +1187,7 @@ fn run_daemon(args: &[String]) -> CommandResult {
                     agent_accounts: send_accounts.then_some(accounts_json.as_ref()).flatten(),
                     agent_usage: send_usage.then_some(usage_json.as_ref()).flatten(),
                     doctor: doctor_json.as_ref(),
+                    models: models_json.as_ref(),
                     live_session_ids: live_session_ids.as_deref(),
                     session_activity: Some(&session_activity),
                     draining_for_update: coding::pickup::turns_held(),
@@ -1200,6 +1209,9 @@ fn run_daemon(args: &[String]) -> CommandResult {
                     }
                     if doctor_json.is_some() {
                         sent_doctor = Some(doctor_key.clone());
+                    }
+                    if models_json.is_some() {
+                        sent_models = Some(models_key.clone());
                     }
                     // #EXP-2154: a team's agents hear of a low disk (opt-in).
                     let repos = coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir)).repos_root_path();
@@ -1828,6 +1840,8 @@ fn register_device(
         .flatten();
     let device_doctor =
         serde_json::to_value(coding::device_doctor::current(&settings, &ctx.data_dir, doctor)).ok();
+    // #EXP-2248: the Models report, always on register.
+    let models = serde_json::to_value(etalk_engine::device_models::report(&ctx.data_dir)).ok();
     let result = api::devices::register(
         &ctx.trpc,
         &api::devices::RegisterDevice {
@@ -1849,6 +1863,7 @@ fn register_device(
             version: Some(crate::cli_version()),
             // EXP-1196: the readiness block, always on register.
             doctor: device_doctor.as_ref(),
+            models: models.as_ref(),
             launch: registration.launch_pending,
             key: proof.as_ref(),
         },
@@ -2914,6 +2929,21 @@ fn run_device_command(
         // #EXP-1628: the Update click asks first; the server turns a
         // refusal into the clients' error toast (and withdraws the flag).
         "update_check" => super::update::update_check_answer(super::update::check_only()),
+        // #EXP-2248: a model command (device-models.json `commands`), run
+        // against this device's report now; refusals carry their sentence.
+        kind if etalk::device_models::action_of(kind).is_some() => {
+            let action = etalk::device_models::action_of(kind).unwrap_or_default();
+            match command.payload["modelId"].as_str().filter(|id| !id.is_empty()) {
+                None => (false, "Malformed command payload.".to_string()),
+                Some(model_id) => {
+                    let report = etalk_engine::device_models::report(&ctx.data_dir);
+                    match etalk::device_models::run(action, model_id, &report) {
+                        Ok(done) => (true, done),
+                        Err(refused) => (false, refused),
+                    }
+                }
+            }
+        }
         // FEED-36: the web's "Update now" — the loop applies the update at
         // once. EXP-1489: the restart suspends the live sessions only once a
         // new build is installed, and the new process continues every run

@@ -41,6 +41,9 @@ steer = { path = "../steer" }
 enet-core = { path = "../enet-core" }
 # NEW-53: the speech worker's wire and the voice/call/meeting state machines.
 etalk = { path = "../etalk" }
+# #EXP-2248: the device's Models report (`etalk_engine::device_models`, the
+# CLI daemon builds the same one); the app links the engine anyway.
+etalk-engine = { path = "../etalk-engine" }
 # #EXP-1422: the tray, push to talk, the overlay, the call UI, spoken replies
 # and meeting mode (shared with spezl); `talk_host.rs` is their host.
 etalk-gpui = { path = "../etalk-gpui" }

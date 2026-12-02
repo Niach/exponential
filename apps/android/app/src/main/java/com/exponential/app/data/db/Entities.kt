@@ -542,6 +542,10 @@ data class DeviceEntity(
     // owner's CI runner settings, `{enabled, labels, slots, timeoutMin}` as raw
     // JSON text (parsed by `RunnerSettings.parse`); NULL = never set up.
     @Serializable(with = JsonAsStringSerializer::class) val runner: String? = null,
+    // #EXP-2248 (device-models.json, [MIGRATION_139_140]): the machine's
+    // local models report `{dir, freeBytes, hardware, items[]}` as raw JSON
+    // text (parsed by `DeviceModels.parse`); NULL = never reported: no block.
+    @Serializable(with = JsonAsStringSerializer::class) val models: String? = null,
     @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String = "",
     @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String = "",
 )

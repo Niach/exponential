@@ -768,6 +768,8 @@ pub const SETTINGS_LOCAL_REPOS: ExpIcon = ExpIcon::HardDrive;
 pub const SETTINGS_MCP: ExpIcon = ExpIcon::Plug;
 /// Registry concept `settings-members` -> Lucide `users`.
 pub const SETTINGS_MEMBERS: ExpIcon = ExpIcon::Users;
+/// Registry concept `settings-models` -> Lucide `brain`.
+pub const SETTINGS_MODELS: ExpIcon = ExpIcon::Brain;
 /// Registry concept `settings-notifications` -> Lucide `bell`.
 pub const SETTINGS_NOTIFICATIONS: ExpIcon = ExpIcon::Bell;
 /// Registry concept `settings-rate` -> Lucide `star`.
@@ -1264,6 +1266,7 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "settings-local-repos" => SETTINGS_LOCAL_REPOS,
         "settings-mcp" => SETTINGS_MCP,
         "settings-members" => SETTINGS_MEMBERS,
+        "settings-models" => SETTINGS_MODELS,
         "settings-notifications" => SETTINGS_NOTIFICATIONS,
         "settings-rate" => SETTINGS_RATE,
         "settings-repositories" => SETTINGS_REPOSITORIES,

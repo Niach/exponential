@@ -255,6 +255,7 @@ pub(crate) fn section_icon(section: &SettingsSection) -> &'static str {
         SettingsSection::Skills | SettingsSection::Skill(_) | SettingsSection::NewSkill => "ui-docs",
         SettingsSection::LocalRepos => "settings-local-repos",
         SettingsSection::Sessions => "settings-sessions",
+        SettingsSection::Models => "settings-models",
         SettingsSection::Account => "settings-account",
         SettingsSection::Notifications => "settings-notifications",
         SettingsSection::Voice => "settings-voice",

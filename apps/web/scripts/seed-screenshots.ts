@@ -139,6 +139,7 @@ import {
   DEMO_SERVER_DEVICE_ID,
   DEMO_DEVICE_LABEL,
   DEMO_DEVICE_VERSION,
+  DEMO_DEVICE_MODELS,
   DEMO_EMAIL,
   DEMO_INVITE_TOKEN,
   DEMO_PENDING_INVITE_EXPIRY,
@@ -3054,6 +3055,8 @@ async function main() {
     version: DEMO_DEVICE_VERSION,
     isDefault: true,
     agents: [`claude`, `codex`],
+    // #EXP-2248: its models report (the device settings' Models section).
+    models: DEMO_DEVICE_MODELS,
     lastSeenAt: hoursAgo(1),
     createdAt: daysAgo(58),
   })
@@ -3070,6 +3073,7 @@ async function main() {
         version: DEMO_DEVICE_VERSION,
         isDefault: true,
         agents: [`claude`, `codex`],
+        models: DEMO_DEVICE_MODELS,
         lastSeenAt: hoursAgo(1),
         createdAt: daysAgo(58),
       },

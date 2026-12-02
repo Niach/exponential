@@ -228,6 +228,8 @@ pub mod pr_checks;
 pub mod ci_page;
 pub mod code_view;
 pub mod ci_run;
+/// #EXP-2248: a device's Models block (device-models.json).
+pub mod device_models;
 pub mod pr_graph;
 pub mod pr_stack;
 // EXP-1230: every confirm/choice prompt's words + roles, fixture-locked ×4.

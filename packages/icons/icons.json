@@ -154,6 +154,7 @@
     "settings-boards": "square-kanban",
     "settings-billing": "credit-card",
     "settings-storage": "hard-drive",
+    "settings-models": "brain",
     "settings-import": "download",
     "settings-widget": "message-square-plus",
     "settings-repositories": "github",

@@ -1,5 +1,5 @@
 {
-  "id": "f135c811-33f4-445c-80b7-540d84695419",
+  "id": "555a0db0-f334-480c-b355-3f70f02f0733",
   "prevId": "91f1b2a7-3ff9-422a-91b4-cc5a3c88895f",
   "version": "7",
   "dialect": "postgresql",
@@ -5473,6 +5473,12 @@
         },
         "doctor": {
           "name": "doctor",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "models": {
+          "name": "models",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
@@ -11420,12 +11426,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "message_id": {
-          "name": "message_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "type": {
           "name": "type",
           "type": "notification_type",
@@ -11610,22 +11610,6 @@
           ],
           "isUnique": false,
           "where": "device_id IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_notifications_message": {
-          "name": "idx_notifications_message",
-          "columns": [
-            {
-              "expression": "message_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "message_id IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
