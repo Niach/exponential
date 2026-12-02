@@ -58,10 +58,13 @@ if [ "$WHICH" = swift ] || [ "$WHICH" = all ]; then
     "$HERE/tests/swift-capabilities/main.swift" -o "$OUT/swift-capabilities-suite"
   DYLD_LIBRARY_PATH="$MODS:$TARGET/release" "$OUT/swift-capabilities-suite" "$(dirname "$FIXTURE")/capabilities.json"
   # #VAPP-317: App Express's engine replays every express-*.json case, then
-  # one action through the app's wrapper (apps/ios AppExpress.swift).
+  # one action through the app's wrapper (apps/ios AppExpress.swift);
+  # #VAPP-324: presses through the iOS host (ExpCore AppExpressHost.swift)
+  # on samples/apps/v7/time-tracker.
   echo "== swift express"
   swiftc -O -module-name ExpressSuite "${FFI[@]}" -I "$MODS" -L "$MODS" -lExponentialEngine \
-    "$HERE/tests/swift-express/main.swift" "$HERE/../../../ios/Exponential/UI/Apps/AppExpress.swift" -o "$OUT/swift-express-suite"
+    "$HERE/tests/swift-express/main.swift" "$HERE/../../../ios/Exponential/UI/Apps/AppExpress.swift" \
+    "$HERE/../../../ios/ExpCore/Sources/Domain/AppExpressHost.swift" -o "$OUT/swift-express-suite"
   DYLD_LIBRARY_PATH="$MODS:$TARGET/release" "$OUT/swift-express-suite" "$(dirname "$FIXTURE")"
   # The UIKit/PhotoKit half only compiles for iOS: typecheck each module against the iPhone SDK when Xcode has one.
   if IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)" && [ -n "$IOS_SDK" ]; then

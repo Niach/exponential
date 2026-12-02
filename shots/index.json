@@ -748,8 +748,8 @@
         "file": "shots/app-run/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 43622,
-        "sha256": "dd8e2a5c726b8fd3ffd08cbce34d70bf045bd0e40ab69dd2b64a9f32329ce581"
+        "bytes": 43502,
+        "sha256": "420fce22a2e8cf0659ce6efb8f6f3a22996d6c62536084a98ca9d7a16b102b50"
       },
       "web": {
         "file": "shots/app-run/web.webp",
