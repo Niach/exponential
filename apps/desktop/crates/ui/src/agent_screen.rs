@@ -1152,25 +1152,6 @@ impl AgentScreenView {
                 .images
                 .render_strip("agent-pending-remove", self.first.sending, Self::remove_first_file, cx)
         });
-        // #EXP-1715: the Assistant's picked teams lead the strip.
-        let chips = self.to_assistant(cx).then(|| {
-            let teams = crate::teams_pick::pick_teams(cx);
-            crate::teams_pick::chips_row(
-                "agent-composer-chip",
-                &teams,
-                self.first.teams_picked.as_deref(),
-                crate::teams_pick::PickOwner::Assistant,
-                self.first.sending,
-                self.teams_change(cx),
-                cx,
-            )
-        });
-        let strip = match (chips.flatten(), strip) {
-            (None, strip) => strip,
-            (Some(chips), strip) => {
-                Some(v_flex().w_full().min_w_0().gap_1p5().child(chips).children(strip).into_any_element())
-            }
-        };
         let notice = self.first.notice.clone();
         let mut card = crate::composer::SessionComposerBox::new(self.first.mention.clone(), submit)
             .strip(strip)
@@ -1185,7 +1166,7 @@ impl AgentScreenView {
         // #EXP-2249: THE scope pill, right of the +.
         let pill = self
             .to_assistant(cx)
-            .then(|| crate::teams_pick::multi_pill("agent", self.first.teams_picked.clone(), self.first.sending, self.teams_change(cx), cx))
+            .then(|| crate::teams_pick::multi_pill("agent", self.first.teams_picked.clone(), None, None, self.first.sending, self.teams_change(cx), cx))
             .flatten();
         if let Some(pill) = pill {
             card = card.tool(pill.render(cx));
