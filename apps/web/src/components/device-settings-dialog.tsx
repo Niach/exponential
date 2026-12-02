@@ -857,8 +857,8 @@ export function DeviceSettingsBody({
               />
             </GlassGroup>
 
-            {/* ── Sharing (server devices only, EXP-432/FEED-33) ───────── */}
-            {kind === `server` && (
+            {/* ── Sharing (EXP-432/FEED-33; #EXP-2305: desktop apps too) ── */}
+            {kind && (
               <>
                 <GlassSectionHeader label="Sharing" />
                 {teams.length > 0 ? (

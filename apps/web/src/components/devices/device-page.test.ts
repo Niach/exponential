@@ -18,14 +18,14 @@ describe(`findPageDevice`, () => {
     expect(findPageDevice(rows, `nope`, viewer)).toBeNull()
   })
 
-  it(`a teammate's server only when shared with a team of the viewer's`, () => {
+  it(`a teammate's device (server or desktop app, #EXP-2309) only when shared with a team of the viewer's`, () => {
     const shared = device({ id: `row-2`, userId: `them`, kind: `server`, sharedTeamIds: [`t-acme`] })
     const elsewhere = device({ id: `row-3`, userId: `them`, kind: `server`, sharedTeamIds: [`t-other`] })
     const desktop = device({ id: `row-4`, userId: `them`, kind: `desktop`, sharedTeamIds: [`t-acme`] })
     const rows = [shared, elsewhere, desktop]
     expect(findPageDevice(rows, `row-2`, viewer)?.id).toBe(`row-2`)
     expect(findPageDevice(rows, `row-3`, viewer)).toBeNull()
-    expect(findPageDevice(rows, `row-4`, viewer)).toBeNull()
+    expect(findPageDevice(rows, `row-4`, viewer)?.id).toBe(`row-4`)
   })
 })
 

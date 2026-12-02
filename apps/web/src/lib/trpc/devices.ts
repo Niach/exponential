@@ -691,7 +691,6 @@ export async function visibleDeviceRows(
     .where(
       and(
         arrayContains(devices.sharedTeamIds, [teamId]),
-        eq(devices.kind, `server`),
         ne(devices.userId, userId)
       )
     )
@@ -2189,12 +2188,8 @@ export const devicesRouter = router({
       if (!row) {
         throw new TRPCError({ code: `NOT_FOUND`, message: `Device not found` })
       }
-      if (row.kind !== `server`) {
-        throw new TRPCError({
-          code: `PRECONDITION_FAILED`,
-          message: `Only server machines can be shared`,
-        })
-      }
+      // #EXP-2305 (Danny 2026-12-02): a desktop app shares like a server
+      // daemon; teammates' sessions on it run in the sandbox (#EXP-2231).
       const current = row.sharedTeamIds ?? []
       const next = nextSharedTeamIds(current, input)
       const added = next.filter((teamId) => !current.includes(teamId))

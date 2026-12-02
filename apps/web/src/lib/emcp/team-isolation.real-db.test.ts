@@ -503,6 +503,10 @@ const CASES: Record<string, Case> = {
   [`devices.list unfiltered`]: r(`devices.list`, () => ({ op: `list` })),
   [`devices.list teamId`]: r(`devices.list`, (w) => ({ op: `list`, teamId: w.b.teamId })),
   [`devices.account_login`]: wr(`devices.account_login`, (w) => ({ op: `account_login`, deviceId: w.b.deviceId, agent: `claude` })),
+  // #EXP-2305: share / unshare / runner on the machine shared only with B.
+  [`devices.share`]: wr(`devices.share`, (w) => ({ op: `share`, deviceId: w.b.deviceId, teamId: w.b.teamId })),
+  [`devices.unshare`]: wr(`devices.unshare`, (w) => ({ op: `unshare`, deviceId: w.b.deviceId, teamId: w.b.teamId })),
+  [`devices.runner`]: wr(`devices.runner`, (w) => ({ op: `runner`, deviceId: w.b.deviceId, enabled: true })),
   // #FEED-295: b's box is U's own machine, but shared only with team B.
   [`transfers.send push to B`]: wr(`transfers.send`, (w) => ({ op: `send`, fromDeviceId: w.personal, toDeviceId: w.b.deviceId, srcPath: `~/a`, destPath: `~/b` })),
   [`transfers.send pull from B`]: wr(`transfers.send`, (w) => ({ op: `send`, fromDeviceId: w.b.deviceId, toDeviceId: w.personal, srcPath: `~/a`, destPath: `~/b` })),

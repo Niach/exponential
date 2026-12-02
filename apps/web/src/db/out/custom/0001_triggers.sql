@@ -1223,14 +1223,12 @@ CREATE OR REPLACE TRIGGER populate_issue_status_id
 -- 12. (EXP-481) Mirror owner + share onto device_worktrees so the shape's
 --     where clause stays single-table and its identity only rotates on
 --     team-membership changes (REV2-5 stance — no device-id lists in where
---     clauses). The CASE guard is belt-and-braces: setShared is
---     router-enforced server-kind-only, but a non-server share must never
---     scope a shape. FEED-33: the share is a uuid[] (several teams).
+--     clauses). FEED-33: the share is a uuid[] (several teams). #EXP-2305:
+--     a desktop shares like a server, so the mirror is the share as is.
 CREATE OR REPLACE FUNCTION populate_device_worktree_owner()
 RETURNS TRIGGER AS $$
 BEGIN
-  SELECT d.user_id,
-         CASE WHEN d.kind = 'server' THEN d.shared_team_ids ELSE '{}'::uuid[] END
+  SELECT d.user_id, d.shared_team_ids
     INTO NEW.user_id, NEW.shared_team_ids
   FROM devices d WHERE d.id = NEW.device_row_id;
   RETURN NEW;
@@ -1250,10 +1248,9 @@ CREATE OR REPLACE FUNCTION propagate_device_shared_team()
 RETURNS TRIGGER AS $$
 BEGIN
   UPDATE device_worktrees
-    SET shared_team_ids = (CASE WHEN NEW.kind = 'server' THEN NEW.shared_team_ids ELSE '{}'::uuid[] END)
+    SET shared_team_ids = NEW.shared_team_ids
     WHERE device_row_id = NEW.id
-      AND shared_team_ids IS DISTINCT FROM
-          (CASE WHEN NEW.kind = 'server' THEN NEW.shared_team_ids ELSE '{}'::uuid[] END);
+      AND shared_team_ids IS DISTINCT FROM NEW.shared_team_ids;
   RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
@@ -1269,12 +1266,11 @@ CREATE OR REPLACE TRIGGER propagate_device_shared_team
 -- the migrate→boot gap or under a pre-trigger binary.
 UPDATE device_worktrees w
   SET user_id = d.user_id,
-      shared_team_ids = CASE WHEN d.kind = 'server' THEN d.shared_team_ids ELSE '{}'::uuid[] END
+      shared_team_ids = d.shared_team_ids
   FROM devices d
   WHERE d.id = w.device_row_id
     AND (w.user_id IS DISTINCT FROM d.user_id
-      OR w.shared_team_ids IS DISTINCT FROM
-         CASE WHEN d.kind = 'server' THEN d.shared_team_ids ELSE '{}'::uuid[] END);
+      OR w.shared_team_ids IS DISTINCT FROM d.shared_team_ids);
 
 -- 14. (REV-37) Mirror each user's sorted team-id set onto users.team_ids so
 --     the users shape's where clause is `id = me OR team_ids && {my teams}` —

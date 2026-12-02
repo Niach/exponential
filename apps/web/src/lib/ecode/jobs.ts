@@ -22,11 +22,12 @@ import { and, arrayContains, desc, eq, gt, isNull, sql } from "drizzle-orm"
 import type { ForgeReason } from "@exp/ecode"
 import { RUNNER_DEFAULTS } from "@exp/domain-contract/ci-run"
 import { db } from "@/db/connection"
-import { deviceCommands, devices, teamMembers } from "@/db/schema"
+import { deviceCommands, devices } from "@/db/schema"
 import { ForgeError, type ForgeRepo } from "@/lib/ecode/forge"
 import type { EcodeJob, EcodeJobOutcome } from "@/lib/ecode/forge-ecode"
 import { mintRepoToken } from "@/lib/ecode/repo-token"
 import { redactUrlQueries } from "@/lib/ecode/redact-urls"
+import { servesTeam } from "@/lib/ci/serves-team"
 
 export const ECODE_JOB_KIND = `ecode_job`
 export const ECODE_JOBS_CAP = `ecode-jobs`
@@ -72,9 +73,9 @@ export async function pickJobDevice(teamId: string, now = new Date()): Promise<J
   const [row] = await db
     .select({ rowId: devices.id, deviceId: devices.deviceId, ownerId: devices.userId, runner: devices.runner })
     .from(devices)
-    .innerJoin(teamMembers, and(eq(teamMembers.userId, devices.userId), eq(teamMembers.teamId, teamId)))
     .where(
       and(
+        servesTeam(teamId),
         isNull(devices.spaceHostId),
         gt(devices.lastSeenAt, new Date(now.getTime() - ONLINE_MS)),
         sql`${devices.caps} @> ${JSON.stringify([ECODE_JOBS_CAP])}::jsonb`,
