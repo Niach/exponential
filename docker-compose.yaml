@@ -32,8 +32,10 @@ services:
 
   electric:
     # Pinned (like postgres/garage) so an upstream protocol change can't land
-    # silently in every dev environment — bump deliberately.
-    image: electricsql/electric:1.8.1
+    # silently in every dev environment — bump deliberately. Our build of
+    # electricsql/electric:1.8.1 with its Debian packages upgraded
+    # (infra/electric/Dockerfile, build-electric.yml).
+    image: ghcr.io/niach/exponential-electric:1.8.1-p1
     # Electric retries a refused connection itself, but EXITS when the DB
     # hostname stops resolving (DB container recreated): the restart brings it
     # back once Postgres is up.
@@ -41,6 +43,18 @@ services:
     environment:
       DATABASE_URL: postgresql://postgres:password@postgres:5432/exponential?sslmode=disable
       ELECTRIC_INSECURE: true
+      # Shape logs + metadata live in ELECTRIC_STORAGE_DIR: on the named
+      # volume below, never the container's writable layer (prod grew to
+      # 7 GB there). A Docker volume cannot be size-capped, so Electric bounds
+      # it: ELECTRIC_MAX_SHAPES keeps at most that many shapes and evicts the
+      # least recently used ones (their files go with them; a client still on
+      # an evicted shape gets one 409 and resyncs). Live shapes are ~33 per
+      # distinct team-membership set, so 2000 leaves wide headroom while
+      # stale shapes (old column lists, old membership sets) no longer pile up.
+      ELECTRIC_STORAGE_DIR: /app/persistent
+      ELECTRIC_MAX_SHAPES: ${ELECTRIC_MAX_SHAPES:-2000}
+    volumes:
+      - electric_data:/app/persistent
     ports:
       - 127.0.0.1:30000:3000
     depends_on:
@@ -91,6 +105,7 @@ services:
 
 volumes:
   pgdata:
+  electric_data:
   garage_meta:
   garage_data:
   caddy_data:
