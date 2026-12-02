@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { expressView } from "@/lib/apps/express"
 import { TRPCError } from "@trpc/server"
 import { and, asc, eq, inArray, isNull } from "drizzle-orm"
 import { MAX_SHARE_EXPIRES_DAYS } from "@exponential_app/eui"
@@ -171,7 +172,7 @@ export const appAccessRouter = router({
    * connection to each. */
   appTools: authedProcedure.input(z.object({ appId: uuid })).query(async ({ ctx, input }) => {
     const [app] = await ctx.db
-      .select({ id: apps.id, teamId: apps.teamId, package: apps.package, publishedBy: apps.publishedBy, disabled: apps.mcpDisabledTools })
+      .select({ id: apps.id, teamId: apps.teamId, package: apps.package, express: apps.express, publishedBy: apps.publishedBy, disabled: apps.mcpDisabledTools })
       .from(apps)
       .where(and(eq(apps.id, input.appId), isNull(apps.deletedAt)))
       .limit(1)
@@ -217,7 +218,7 @@ export const appAccessRouter = router({
       // #VAPP-237: the published package's webhooks (URL, minted or not).
       hooks: await hookRows({ id: input.appId }),
       // VAPP-241: the public links, owners only (the rows carry the guest URLs).
-      shares: (await shareRows({ id: input.appId, package: app.package })).map((row) => (me.role === `owner` ? row : { ...row, url: null })),
+      shares: (await shareRows({ id: input.appId, package: expressView(app.express) })).map((row) => (me.role === `owner` ? row : { ...row, url: null })),
     }
   }),
 
@@ -263,13 +264,14 @@ export const appAccessRouter = router({
     .input(z.object({ appId: uuid, name: z.string().min(1).max(24), action: z.enum([`enable`, `rotate`, `revoke`, `expire`]), days: z.number().int().min(1).max(MAX_SHARE_EXPIRES_DAYS).nullish() }))
     .mutation(async ({ ctx, input }) => {
       const [app] = await ctx.db
-        .select({ id: apps.id, teamId: apps.teamId, package: apps.package })
+        .select({ id: apps.id, teamId: apps.teamId, express: apps.express })
         .from(apps)
         .where(and(eq(apps.id, input.appId), isNull(apps.deletedAt)))
         .limit(1)
       if (!app) throw new TRPCError({ code: `NOT_FOUND`, message: `App not found` })
       assertOwner((await memberOrNotFound(ctx.session.user.id, app.teamId)).role)
-      if (input.action === `enable`) await enableShareLink(ctx.session.user.id, app, input.name)
+      // #VAPP-324: the links the published format 7 envelope declares.
+      if (input.action === `enable`) await enableShareLink(ctx.session.user.id, { ...app, package: expressView(app.express) }, input.name)
       else if (input.action === `rotate`) await rotateShareLink(app, input.name)
       else if (input.action === `expire`) await expireShareLink(app, input.name, input.days ?? null)
       else await revokeShareLink(app, input.name)

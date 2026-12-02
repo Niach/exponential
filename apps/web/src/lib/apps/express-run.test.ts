@@ -1,0 +1,122 @@
+// #VAPP-324: the web's format 7 run path against the time tracker's v7
+// envelope and the COMMITTED engine wasm: hostView's marked view, the engine
+// call (hostState + hostArgs), the commit mapping, the ui effects after the
+// commit, and the failed-action toast on a rollback.
+import { describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { expressEngine, type ExpressWasm } from "@exp/eengine/express"
+import * as wasm from "@exp/eengine/wasm/eengine_express_wasm.js"
+import envelope from "../../../../../samples/apps/v7/time-tracker/package.json"
+import { commitWrites, expressApp, runExpressAction, type CommitWrite, type ExpressRunDeps, type UiEffect } from "./express-run"
+
+wasm.initSync({ module: readFileSync(new URL(`../../../../../packages/eengine/wasm/eengine_express_wasm_bg.wasm`, import.meta.url)) })
+const engine = expressEngine(wasm as unknown as ExpressWasm)
+
+const APP = `0b5c9a52-6f43-4c1e-9a8e-2f7c2d1e3a40`
+const ENTRY = `5d2b8f3e-1a4c-4e6b-8f9a-0c1d2e3f4a5b`
+const app = expressApp(envelope)!
+
+function harness(rows: ExpressRunDeps[`rows`] = [], commitError?: Error) {
+  const log: string[] = []
+  const commits: { writes: CommitWrite[]; writeId: string }[] = []
+  const effects: UiEffect[] = []
+  const failures: string[] = []
+  const deps: ExpressRunDeps = {
+    engine,
+    rows,
+    commit: async (writes, writeId) => {
+      log.push(`commit`)
+      if (commitError) throw commitError
+      commits.push({ writes, writeId })
+    },
+    ui: (effect) => {
+      log.push(`ui:${effect.op}`)
+      effects.push(effect)
+    },
+    failed: (message) => {
+      log.push(`failed`)
+      failures.push(message)
+    },
+    device: `web-test`,
+    now: () => new Date(`2026-12-02T10:00:00.000Z`),
+    rand: () => `ab`.repeat(32),
+    writeId: () => `11111111-2222-4333-8444-555555555555`,
+  }
+  return { deps, log, commits, effects, failures }
+}
+
+describe(`expressApp`, () => {
+  test(`the time tracker projects to a marked view with its actions`, () => {
+    expect(app.id).toBe(`exponential-time-tracker`)
+    expect(app.packageRef).toBe(`exponential-time-tracker@${envelope.hash}`)
+    expect(app.actions).toEqual([`addProject`, `edit`, `log`, `log_hours`, `remove`, `setTarget`])
+    expect(app.view.express).toEqual({ actions: app.actions })
+    expect(Object.keys(app.view.records as object).sort()).toEqual([`Entry`, `Project`, `Settings`])
+  })
+
+  test(`no envelope, or a refused one, is no app (never the format 6 package)`, () => {
+    expect(expressApp(null)).toBeNull()
+    expect(expressApp({ formatVersion: 6, id: `x`, templates: {} })).toBeNull()
+    expect(expressApp({ ...envelope, version: 6 })).toBeNull()
+  })
+})
+
+describe(`commitWrites`, () => {
+  test(`insert → upsert newId, update → upsert id, delete → delete id`, () => {
+    expect(
+      commitWrites([
+        { op: `insert`, kind: `Entry`, id: `a`, data: { hours: 1 } },
+        { op: `update`, kind: `Entry`, id: `b`, data: { hours: 2 } },
+        { op: `delete`, kind: `Entry`, id: `c` },
+      ])
+    ).toEqual([
+      { op: `upsert`, kind: `Entry`, data: { hours: 1 }, newId: `a` },
+      { op: `upsert`, kind: `Entry`, id: `b`, data: { hours: 2 } },
+      { op: `delete`, id: `c` },
+    ])
+  })
+})
+
+describe(`runExpressAction`, () => {
+  test(`log: the engine commits one Entry, ONE batch, then the ui effects`, async () => {
+    const h = harness()
+    const result = await runExpressAction(app, APP, `log`, { date: `2026-12-01`, hours: 7.5, note: `Planning`, project: `` }, h.deps)
+    expect(`ok` in result).toBe(true)
+    expect(h.commits).toHaveLength(1)
+    expect(h.commits[0]!.writeId).toBe(`11111111-2222-4333-8444-555555555555`)
+    const [write] = h.commits[0]!.writes
+    expect(h.commits[0]!.writes).toHaveLength(1)
+    expect(write).toMatchObject({ op: `upsert`, kind: `Entry`, data: { date: `2026-12-01`, hours: 7.5, note: `Planning` } })
+    expect((write as { newId: string }).newId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+    // The ui port's effects apply after the commit, in step order.
+    expect(h.log).toEqual([`commit`, `ui:setSurface`, `ui:toast`])
+    expect(h.effects[0]).toEqual({ op: `setSurface`, args: { path: `/draft/open`, value: false } })
+    expect(String(h.effects[1]!.args.message)).toContain(`2026-12-01`)
+    expect(h.failures).toEqual([])
+  })
+
+  test(`edit and remove write the stored row by its uuid (stored lowercase kind)`, async () => {
+    const rows = [{ id: ENTRY, kind: `entry`, data: { date: `2026-12-01`, hours: 2, note: null, project: null } }]
+    const edit = harness(rows)
+    await runExpressAction(app, APP, `edit`, { entry: ENTRY, date: `2026-12-01`, hours: 3, note: ``, project: `` }, edit.deps)
+    expect(edit.commits[0]!.writes).toEqual([{ op: `upsert`, kind: `Entry`, id: ENTRY, data: { hours: 3, note: `` , project: `` } }])
+    const remove = harness(rows)
+    await runExpressAction(app, APP, `remove`, { entry: ENTRY }, remove.deps)
+    expect(remove.commits[0]!.writes).toEqual([{ op: `delete`, id: ENTRY }])
+  })
+
+  test(`a rollback is the failed-action toast with the package's message: nothing commits, no ui`, async () => {
+    const h = harness()
+    const result = await runExpressAction(app, APP, `log`, { date: `2026-12-01`, hours: 0, note: ``, project: `` }, h.deps)
+    expect(result).toEqual({ error: `Log more than 0 hours` })
+    expect(h.failures).toEqual([`Log more than 0 hours`])
+    expect(h.log).toEqual([`failed`])
+  })
+
+  test(`a refused commit toasts its message and applies no ui effect`, async () => {
+    const h = harness([], new Error(`write 0: over the quota`))
+    const result = await runExpressAction(app, APP, `log`, { date: `2026-12-01`, hours: 1, note: ``, project: `` }, h.deps)
+    expect(result).toEqual({ error: `write 0: over the quota` })
+    expect(h.log).toEqual([`commit`, `failed`])
+  })
+})

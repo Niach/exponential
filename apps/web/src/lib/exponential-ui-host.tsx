@@ -889,7 +889,7 @@ export function createAppHost(options: AppHostOptions): AppHost {
 
 /** #VAPP-324: the host's format 7 runner: the app's stored rows (kept
  *  loaded while the host lives), the engine on the first press, the commit
- *  through `apps.records.commit`, then the `ui` effects on the pressed
+ *  through `apps.records.batch`, then the `ui` effects on the pressed
  *  surface. Run as = refused like every other write. */
 function expressRunner(host: AppHost, app: ExpressApp, scope: RecordsScope, runAs: AppHostOptions[`runAs`], claimed: () => { viaApp?: ViaAppClaim }): NonNullable<AppHost[`express`]> {
   const appId = scope.appId
@@ -928,7 +928,7 @@ function expressRunner(host: AppHost, app: ExpressApp, scope: RecordsScope, runA
       engine,
       rows: rows?.rows() ?? [],
       commit: async (writes, writeId) => {
-        const committed = await trpc.apps.records.commit.mutate({ id: appId, writes, writeId, ...claimed() }, SKIP_ERROR_TOAST)
+        const committed = await trpc.apps.records.batch.mutate({ id: appId, writes, writeId, ...claimed() }, SKIP_ERROR_TOAST)
         await appRecordCollection.utils.awaitTxId(committed.txid, 3000).catch(() => undefined)
         toastRecordUndo(appId, `batch`, committed.eventIds, `app`)
       },
