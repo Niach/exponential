@@ -48,22 +48,15 @@ final class AppMarkdownHost: HostPlugin {
      "recipes": {"Markdown": {"image": [{"style": {"borderRadius": \(PlanCard.Card.pictureRadius), "borderWidth": \(PlanCard.Card.pictureStroke), "borderColor": "$color.border"}}]}}}
     """
 
-    /// #EXP-2326 (decision-card.json headline): the open decision card's
-    /// question = the body size, SEMIBOLD, as the `Markdown/root` part.
-    static let headlineThemeJSON = """
-    {"$schema": "https://ui.exponential.at/schemas/theme/v1.json", "id": "exponential-decision-headline", "name": "Decision headline", "extends": "exponential",
-     "recipes": {"Markdown": {"root": [{"style": {"gap": "$spacing.sm", "lineHeight": 22.75, "fontWeight": 600}}]}}}
-    """
-
-    private static func theme(planCard: Bool, headline: Bool) -> ThemeHandle? {
-        let json = headline ? headlineThemeJSON : planCard ? planCardThemeJSON : nil
+    private static func theme(planCard: Bool) -> ThemeHandle? {
+        let json = planCard ? planCardThemeJSON : nil
         guard let json else { return ThemeHandle.builtin("exponential") }
         return ThemeHandle.loadOrDefault(json: json) { issues in
             assertionFailure("markdown theme: \(issues.map { "\($0.path) \($0.message)" })")
         }
     }
 
-    private init(context: AgentMarkdownContext?, deps: AppDependencies?, planCard: Bool, headline: Bool) throws {
+    private init(context: AgentMarkdownContext?, deps: AppDependencies?, planCard: Bool) throws {
         baseURL = context?.baseURL
         accountId = context?.accountId ?? ""
         teamId = context?.issueRefs?.teamId
@@ -74,7 +67,7 @@ final class AppMarkdownHost: HostPlugin {
         origin = base.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
         model = try SurfaceModel(
             id: "app-markdown-\(Self.hosts.count)",
-            options: SurfaceOptions(theme: Self.theme(planCard: planCard, headline: headline), mode: .dark),
+            options: SurfaceOptions(theme: Self.theme(planCard: planCard), mode: .dark),
             host: nil
         )
         model.host = self
@@ -86,18 +79,18 @@ final class AppMarkdownHost: HostPlugin {
 
     /// The host of `context` (nil = none could be made: no theme core).
     static func host(
-        _ context: AgentMarkdownContext?, deps: AppDependencies?, planCard: Bool = false, headline: Bool = false
+        _ context: AgentMarkdownContext?, deps: AppDependencies?, planCard: Bool = false
     ) -> AppMarkdownHost? {
         let refs = context?.issueRefs
         let key = [
             context?.accountId ?? "", context?.baseURL?.absoluteString ?? "",
-            refs?.scope.cacheKey ?? "-", refs.map { $0.bareRefs ? "bare" : "hash" } ?? "-", planCard ? "plan" : "-", headline ? "headline" : "-",
+            refs?.scope.cacheKey ?? "-", refs.map { $0.bareRefs ? "bare" : "hash" } ?? "-", planCard ? "plan" : "-",
         ].joined(separator: "|")
         let host: AppMarkdownHost
         if let hit = hosts[key] {
             host = hit
         } else {
-            guard let made = try? AppMarkdownHost(context: context, deps: deps, planCard: planCard, headline: headline) else { return nil }
+            guard let made = try? AppMarkdownHost(context: context, deps: deps, planCard: planCard) else { return nil }
             if hosts.count > 32 { hosts.removeAll(keepingCapacity: true) }
             hosts[key] = made
             host = made
