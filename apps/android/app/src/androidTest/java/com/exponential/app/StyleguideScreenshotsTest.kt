@@ -336,7 +336,7 @@ class StyleguideScreenshotsTest {
 
         /** The walk's rich-apps step takes these. */
         private val APP_RICH_SHOTS = arrayOf(
-            "sg_app-record-table", "sg_app-record-form", "sg_app-calendar", "sg_app-timeline", "sg_app-catalog", "sg_app-connect",
+            "sg_app-record-table", "sg_app-record-form", "sg_app-calendar", "sg_app-timeline", "sg_app-connect",
             "sg_app-settings-links", "sg_app-settings-automations", "sg_app-events", "sg_app-publish", "sg_app-versions-sweep",
             "sg_app-version-preview", "sg_app-csv-import", "sg_app-record-history", "sg_app-record-undo",
         )
@@ -1304,6 +1304,17 @@ class StyleguideScreenshotsTest {
         // banner, Public links + Accounts + Automations, Publish + the Versions
         // sweep + a version's preview, CSV import, History, Undo. Undo is LAST,
         // and tapped, so the record comes back.
+        // #VAPP-316: the Invoices sample's bundled catalog in its own theme
+        // (its own step: a rich-apps failure never costs this shot).
+        if (ScreenshotFlow.anyRequested("sg_app-catalog")) {
+            step("app-catalog") {
+                openAppRun("invoices")
+                flow.waitFor(hasContentDescription("2026-0042", substring = true), SYNC_TIMEOUT)
+                flow.settle(longer = true)
+                flow.screenshot("sg_app-catalog")
+                leaveAppRun()
+            }
+        }
         if (ScreenshotFlow.anyRequested(*APP_RICH_SHOTS)) {
             step("rich-apps") {
                 openAppRun("crm")
@@ -1327,13 +1338,6 @@ class StyleguideScreenshotsTest {
                 flow.waitFor(hasContentDescription("Who is out"), NAV_TIMEOUT)
                 flow.settle(longer = true)
                 flow.screenshot("sg_app-timeline")
-                leaveAppRun()
-
-                // #VAPP-316: the Invoices sample's bundled catalog in its own theme.
-                openAppRun("invoices")
-                flow.waitFor(hasContentDescription("2026-0042", substring = true), SYNC_TIMEOUT)
-                flow.settle(longer = true)
-                flow.screenshot("sg_app-catalog")
                 leaveAppRun()
 
                 openAppRun("ops-desk")

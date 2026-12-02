@@ -355,20 +355,17 @@
                         "key": "quantity",
                         "label": "Qty",
                         "type": "number",
-                        "align": "end",
-                        "width": 64
+                        "align": "end"
                       },
                       {
                         "key": "unitPrice",
                         "label": "Unit price",
-                        "align": "end",
-                        "width": 112
+                        "align": "end"
                       },
                       {
                         "key": "total",
                         "label": "Total",
-                        "align": "end",
-                        "width": 112
+                        "align": "end"
                       }
                     ]
                   },
@@ -539,8 +536,7 @@
                       },
                       {
                         "key": "account",
-                        "label": "Account",
-                        "width": 96
+                        "label": "Account"
                       },
                       {
                         "key": "label",
@@ -549,8 +545,7 @@
                       {
                         "key": "status",
                         "label": "Status",
-                        "type": "badge",
-                        "width": 112
+                        "type": "badge"
                       }
                     ]
                   },
@@ -562,7 +557,7 @@
             }
           }
         },
-        "hash": "sha256:d5855e964670db10a786146739fe03efa68f55cbc8d31352e35f8c20e1f30b29"
+        "hash": "sha256:162e461289172179be030da016022342dfc8d6859e893ab67b691bd8115f357f"
       }
     ],
     "extensions": [
@@ -573,7 +568,7 @@
           "InvoicePaper",
           "MappingTable"
         ],
-        "hash": "sha256:d5855e964670db10a786146739fe03efa68f55cbc8d31352e35f8c20e1f30b29"
+        "hash": "sha256:162e461289172179be030da016022342dfc8d6859e893ab67b691bd8115f357f"
       }
     ],
     "theme": {
