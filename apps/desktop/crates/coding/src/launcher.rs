@@ -4680,7 +4680,7 @@ mod tests {
         assert_eq!(session_launch_options(&plain, &blank_host, &deps.settings).model, "opus");
         plain.cli = Some("codex".to_string());
         deps.settings.codex_model = String::new();
-        assert_eq!(session_launch_options(&plain, &blank_host, &deps.settings).model, "gpt-5.6-sol");
+        assert_eq!(session_launch_options(&plain, &blank_host, &deps.settings).model, "gpt-6-luna");
     }
 
     /// EXP-1341: the label = THE session title over what the launch knows
@@ -5012,10 +5012,10 @@ mod tests {
         // every agent's, the row's pick).
         let mut codex = row("s-3", None);
         codex.cli = Some("codex".to_string());
-        codex.model = Some("gpt-5.6-sol".to_string());
+        codex.model = Some("gpt-6-luna".to_string());
         let options = session_launch_options(&codex, &base_options(), &deps.settings);
         assert_eq!(options.agent, CodingAgent::Codex);
-        assert_eq!(options.model, "gpt-5.6-sol");
+        assert_eq!(options.model, "gpt-6-luna");
         assert_eq!(options.plan_mode, codex.plan_mode);
     }
 
@@ -5847,7 +5847,7 @@ Not shared: Max (not connected). Until a member shares their connection (Setting
         let deps = make_deps(&base, &dir.0, fake_worktrees(&worktree));
         let mut codex = row("sess-1", Some("repo-codex"));
         codex.cli = Some("codex".to_string());
-        codex.model = Some("gpt-5.6-sol".to_string());
+        codex.model = Some("gpt-6-luna".to_string());
         codex.effort = Some("high".to_string());
 
         let prepared = ready(launch(session_request(codex, &["EXP-42"]), &deps));
@@ -5867,7 +5867,7 @@ Not shared: Max (not connected). Until a member shares their connection (Setting
             .env
             .contains(&("EXP_MCP_TOKEN".to_string(), "expu_seeded".to_string())));
         assert!(prepared.bypass_permissions, "codex never plans");
-        assert_eq!(prepared.acp.options.model, "gpt-5.6-sol");
+        assert_eq!(prepared.acp.options.model, "gpt-6-luna");
         assert_eq!(prepared.acp.options.effort, "high");
         // EXP-443: the per-session originator is minted and stamped into the
         // spawn env for rollout discovery.
@@ -7125,13 +7125,13 @@ Not shared: Max (not connected). Until a member shares their connection (Setting
     fn codex_session(account: Option<&str>) -> SessionLaunchRequest {
         let mut codex = row("s-codex", None);
         codex.cli = Some("codex".to_string());
-        codex.model = Some("gpt-5.6-sol".to_string());
+        codex.model = Some("gpt-6-luna".to_string());
         codex.effort = Some("high".to_string());
         codex.account = account.map(str::to_string);
         let mut req = session_request(codex, &[]);
         req.options = LaunchOptions {
             agent: CodingAgent::Codex,
-            model: "gpt-5.6-sol".to_string(),
+            model: "gpt-6-luna".to_string(),
             ..base_options()
         };
         req

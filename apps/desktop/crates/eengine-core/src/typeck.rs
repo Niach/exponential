@@ -21,20 +21,32 @@ pub struct T {
     pub cost: u64,
     pub labels: Vec<String>,
     pub derefs: bool,
+    /// The computed fields (kind, field) it reads (#VAPP-324: the checker's
+    /// DAG of computed fields and fns).
+    pub reads: Vec<(String, String)>,
 }
 
 impl T {
     fn new(ty: Ty) -> T {
-        T { ty, cost: 1, labels: Vec::new(), derefs: false }
+        T { ty, cost: 1, labels: Vec::new(), derefs: false, reads: Vec::new() }
     }
     fn absorb(&mut self, o: &T) {
         self.cost = self.cost.saturating_add(o.cost);
+        self.absorb_facts(o);
+    }
+    /// Labels, derefs and reads, without the cost.
+    fn absorb_facts(&mut self, o: &T) {
         for l in &o.labels {
             if !self.labels.contains(l) {
                 self.labels.push(l.clone());
             }
         }
         self.derefs |= o.derefs;
+        for r in &o.reads {
+            if !self.reads.contains(r) {
+                self.reads.push(r.clone());
+            }
+        }
     }
 }
 
@@ -53,6 +65,15 @@ pub struct Typer<'a> {
     pub kinds: &'a BTreeMap<String, PortKind>,
     /// A fn's body cost (its call costs this plus the call node and args).
     pub fn_costs: BTreeMap<String, u64>,
+    /// A computed field's expression facts (#VAPP-324): a read costs its
+    /// expression and carries its labels and derefs.
+    pub computed: BTreeMap<(String, String), T>,
+}
+
+impl<'a> Typer<'a> {
+    pub fn new(body: &'a Body, kinds: &'a BTreeMap<String, PortKind>) -> Typer<'a> {
+        Typer { body, kinds, fn_costs: BTreeMap::new(), computed: BTreeMap::new() }
+    }
 }
 
 impl Shapes for Typer<'_> {
@@ -62,6 +83,14 @@ impl Shapes for Typer<'_> {
     fn default(&self, name: &str, field: &str) -> Option<serde_json::Value> {
         self.body.records.get(name)?.fields.get(field)?.default.clone()
     }
+    fn computed(&self, name: &str, field: &str) -> bool {
+        is_computed(self.body, name, field)
+    }
+}
+
+/// Is `kind.field` a computed field of the package?
+pub fn is_computed(body: &Body, kind: &str, field: &str) -> bool {
+    body.records.get(kind).and_then(|k| k.fields.get(field)).is_some_and(|f| f.computed.is_some())
 }
 
 /// Fields of a record kind or a port-kind shape.
@@ -184,6 +213,22 @@ impl Typer<'_> {
         }
     }
 
+    /// A read of `kind.field`: when it is computed, its expression's cost,
+    /// labels and derefs join the read's.
+    fn computed_read(&self, kind: &str, field: &str, t: &mut T) {
+        if !is_computed(self.body, kind, field) {
+            return;
+        }
+        let key = (kind.to_string(), field.to_string());
+        if let Some(c) = self.computed.get(&key) {
+            t.cost = t.cost.saturating_add(c.cost);
+            t.absorb_facts(c);
+        }
+        if !t.reads.contains(&key) {
+            t.reads.push(key);
+        }
+    }
+
     pub fn infer(&self, e: &Expr, scope: &Scope, expected: Option<&Ty>) -> Result<T, E> {
         let mut extra: Vec<Var> = Vec::new();
         self.infer_in(e, scope, &mut extra, expected)
@@ -215,6 +260,7 @@ impl Typer<'_> {
                     if let Ok((ty, labels, _)) = self.field_of(&Ty::Named(kind.to_string()), name) {
                         let mut t = T::new(ty);
                         t.labels = labels;
+                        self.computed_read(kind, name, &mut t);
                         return Ok(t);
                     }
                 }
@@ -231,6 +277,19 @@ impl Typer<'_> {
                 out.absorb(&t);
                 out.labels.extend(labels);
                 out.derefs |= deref;
+                if let Some((kind, _)) = record_name(&t.ty) {
+                    if is_computed(self.body, kind, field) {
+                        // a computed field is evaluated against a STORED
+                        // record: through a `Ref`, or `self` in the kind's
+                        // own scope; a record value (an embedded `Line`, a
+                        // fn's `Invoice` param) carries none
+                        let own = matches!(&**target, Expr::Ident(n) if n == "self") && scope.this == Some(kind) && self.lookup("self", scope, extra).is_none();
+                        if !deref && !own {
+                            return Err("computedNeedsRef");
+                        }
+                        self.computed_read(kind, field, &mut out);
+                    }
+                }
                 Ok(out)
             }
             Expr::Index(target, index) => {
@@ -656,6 +715,11 @@ impl Typer<'_> {
             }
         }
         out.derefs |= body_t.derefs;
+        for r in &body_t.reads {
+            if !out.reads.contains(r) {
+                out.reads.push(r.clone());
+            }
+        }
         Ok(out)
     }
 }

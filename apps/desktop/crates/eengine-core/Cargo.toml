@@ -1,6 +1,6 @@
 [package]
 name = "eengine-core"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 description = "App Express engine 1 (#VAPP-312): the pure no_std interpreter of format 7 packages: the IR, the checker (types, totality, ports, labels, sync classes), actions as one transaction with invariants, rollback and the outbox, the BLAKE3 state root and log entry hash. Replays packages/eengine/fixtures/express-*.json."

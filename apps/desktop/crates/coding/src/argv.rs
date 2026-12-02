@@ -598,7 +598,7 @@ mod tests {
 
         let mut codex = claude_opts();
         codex.agent = CodingAgent::Codex;
-        codex.model = "gpt-5.6-sol".to_string();
+        codex.model = "gpt-6-luna".to_string();
         codex.effort = "high".to_string();
         let args = shell_args(
             &codex,
@@ -799,13 +799,13 @@ mod tests {
             &settings,
             Some("codex"),
             Some("gpt-5.6-luna"),
-            Some("minimal"),
+            Some("max"),
             Some(true), // plan — EXP-1280: every agent's
             Some("system"),
         );
         assert_eq!(opts.agent, CodingAgent::Codex);
         assert_eq!(opts.model, "gpt-5.6-luna");
-        assert_eq!(opts.effort, "minimal");
+        assert_eq!(opts.effort, "max");
         assert!(opts.plan_mode);
         // A legacy `system` rides through (the launcher reads it as
         // unpinned); blank is unnamed.
@@ -822,7 +822,7 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(opts.model, "gpt-5.6-sol");
+        assert_eq!(opts.model, "gpt-6-luna");
 
         // F7: an option-less claude start must never park an unattended
         // desktop at the plan gate.
@@ -851,15 +851,15 @@ mod tests {
         settings.claude_effort = "high".to_string();
         let opts = LaunchOptions::remote(&settings, Some("codex"), None, None, None, None);
         assert_eq!(opts.agent, CodingAgent::Codex);
-        assert_eq!(opts.model, "gpt-5.6-sol", "claude's opus must not leak onto codex");
+        assert_eq!(opts.model, "gpt-6-luna", "claude's opus must not leak onto codex");
         assert_eq!(opts.effort, "");
 
         // And when codex IS the default agent, its persisted pair applies.
         settings.default_agent = CodingAgent::Codex;
-        settings.codex_model = "gpt-5.6-sol".to_string();
+        settings.codex_model = "gpt-6-luna".to_string();
         settings.codex_effort = "high".to_string();
         let opts = LaunchOptions::remote(&settings, Some("codex"), None, None, None, None);
-        assert_eq!(opts.model, "gpt-5.6-sol");
+        assert_eq!(opts.model, "gpt-6-luna");
         assert_eq!(opts.effort, "high");
     }
 

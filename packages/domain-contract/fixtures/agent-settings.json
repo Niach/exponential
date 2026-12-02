@@ -1276,7 +1276,7 @@
           "model": null,
           "cli": "codex"
         },
-        "expected": "gpt-5.6-sol"
+        "expected": "gpt-6-luna"
       },
       {
         "name": "no CLI = claude",

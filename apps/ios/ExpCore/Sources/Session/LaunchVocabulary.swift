@@ -129,7 +129,7 @@ public enum LaunchVocabulary {
 
     public static func modelLabel(_ value: String) -> String {
         switch value {
-        case "gpt-5.6-sol": "GPT-5.6 Sol"
+        case "gpt-6-luna": "GPT-6 Luna"
         case "gpt-5.6-terra": "GPT-5.6 Terra"
         case "gpt-5.6-luna": "GPT-5.6 Luna"
         case "grok-4.5": "Grok 4.5"
