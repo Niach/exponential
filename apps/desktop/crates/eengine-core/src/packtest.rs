@@ -1,7 +1,8 @@
 //! A package's own `tests` (spec A4; shape: `express-package.json`
-//! `$defs.test.$comment`, VAPP-315): `given` {state, inputs?}, `run` (an
-//! invocation), `expect` {outcome, code?, message?, state?, outbox?,
-//! records?, effects?}. Run at install and in the dataset gates.
+//! `$defs.test.$comment`, VAPP-315 + VAPP-314): `given` {state?, inputs?},
+//! `run` {action, args, inputs?, origin?, now?, rand?, device?, fuel?},
+//! `expect` {outcome: committed | rolledBack | refused, code?, message?,
+//! state?, outbox?, records?, effects?, checks?}. Run at install and in the dataset gates.
 
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -10,9 +11,9 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value as Json};
 
-use crate::eval::State;
+use crate::eval::{Ctx, Env, State};
 use crate::ir::{Body, PortKind};
-use crate::run::{run, Invocation, Origin, Outcome, PortHost, Shp};
+use crate::run::{bind_args, run, Invocation, Origin, Outcome, PortHost, Shp};
 use crate::value::{from_json, hash32, parse_datetime, to_json, Ty, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,7 +130,10 @@ fn one(package: &str, body: &Body, kinds: &BTreeMap<String, PortKind>, t: &Json)
         device: r.get("device").and_then(Json::as_str).unwrap_or("test").to_string(),
         fuel: r.get("fuel").and_then(Json::as_u64),
     };
-    let mut host = Given { inputs: given.get("inputs").and_then(Json::as_array).cloned().unwrap_or_default(), next: 0, mismatch: None };
+    // port answers: `given.inputs` (converter) or `run.inputs` (compiler), in call order
+    let mut inputs = given.get("inputs").and_then(Json::as_array).cloned().unwrap_or_default();
+    inputs.extend(r.get("inputs").and_then(Json::as_array).cloned().unwrap_or_default());
+    let mut host = Given { inputs, next: 0, mismatch: None };
     let outcome = run(package, body, kinds, &state, &BTreeMap::new(), &inv, &mut host);
     if let Some(m) = host.mismatch {
         return Err(m);
@@ -180,6 +184,24 @@ fn one(package: &str, body: &Body, kinds: &BTreeMap<String, PortKind>, t: &Json)
     if let Some(eff) = e.get("effects").and_then(Json::as_array) {
         if !multiset(eff, &outbox, false) {
             return Err("effects missing".into());
+        }
+    }
+    // `checks`: CEL Bools over the committed state, the run's args and `now` in scope
+    if let Some(checks) = e.get("checks").and_then(Json::as_array) {
+        let action = body.actions.get(&inv.action).ok_or("run.action")?;
+        let mut vars = bind_args(body, kinds, action, &inv.args).map_err(|f| format!("run.args ({})", f.code))?;
+        vars.push(("now".into(), Value::DateTime(inv.now)));
+        for (i, chk) in checks.iter().enumerate() {
+            let src = chk.as_str().ok_or_else(|| format!("checks/{i}"))?;
+            let ast = crate::cel::parse(src).map_err(|e| format!("checks/{i}: {}", e.code))?;
+            let mut fuel = crate::typeck::FUEL;
+            let mut blobs = BTreeMap::new();
+            let mut ctx = Ctx { body, state: &c.state, fuel: &mut fuel, blobs: &mut blobs };
+            match ctx.eval(&ast, &Env { vars: &vars, this: None }) {
+                Ok(Value::Bool(true)) => {}
+                Ok(_) => return Err(format!("check failed: {src}")),
+                Err(e) => return Err(format!("check {src}: {}", e.code)),
+            }
         }
     }
     Ok(())

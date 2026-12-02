@@ -566,7 +566,7 @@ fn package_tests_run() {
               "Contact": [{ "id": "cccccccccccccccccccccccccccccccc", "name": "Ada", "email": null, "isPublic": false, "leitwegId": null }],
               "Invoice": [{ "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "number": null, "issued": null, "buyer": "cccccccccccccccccccccccccccccccc", "lines": [], "status": "draft" }] } },
           "run": { "action": "issue", "args": { "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
-          "expect": { "outcome": "committed", "records": { "Invoice": [{ "number": "RE-1", "status": "issued" }] } } },
+          "expect": { "outcome": "committed", "records": { "Invoice": [{ "number": "RE-1", "status": "issued" }] }, "checks": ["inv.number == \"RE-1\"", "inv.status == issued"] } },
         { "name": "a wrong expectation fails",
           "given": { "state": {
               "Contact": [{ "id": "cccccccccccccccccccccccccccccccc", "name": "Ada", "email": null, "isPublic": false, "leitwegId": null }],
