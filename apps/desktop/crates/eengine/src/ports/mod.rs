@@ -26,9 +26,12 @@
 //!   cancel, a resumable cursor.
 //! - [`builtin`]: the generic first-party ports: `files` (a picked folder),
 //!   `net` (an https allow-list), `webhook`, `kv` and `vault` (the Vault).
+//! - [`capability`]: format 6 capabilities migrated onto ports
+//!   (`device.<name>` kinds over the existing natives and the bridge).
 
 pub mod broker;
 pub mod builtin;
+pub mod capability;
 pub mod decl;
 pub mod effects;
 pub mod jobs;

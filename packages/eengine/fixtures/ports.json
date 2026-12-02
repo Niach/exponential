@@ -1,5 +1,5 @@
 {
-  "$comment": "#VAPP-313 (epic #VAPP-310 App Express v1; plan v3 §2.9, app-express-stack §2.1 + §6 decisions 2 and 6): PORTS ARE THE ONLY PERMISSION MODEL. A package's authority is exactly its declared ports (`port name: kind(ops…, scope…)`) and `app` imports (`uses-app`), intersected with the grants the person gave; nothing is ambient (no network, files, clock, random or other app's records). THE HOST PORT SDK: a host registers ONE `Port` per kind in a `PortRegistry` (kind = `kindPattern`, not a `reservedKinds` entry, unique; ops = `opPattern`, unique). Each op has a CLASS (`opClasses`, docs/spec/apps.md A6.2): `read` = no outside change, its result is a logged input of the action; `reserve` = runs now as a prepare that joins the action's transaction (the port sees commit or abort, e.g. an archive put); `effect` = an outside change that NEVER runs inside the action: the outbox releases it after commit. Kinds may be namespaced (`test.mail`, `erechner.invoice`); `engineKinds` (`app`, `seq`) are the engine's own and never registered. An op also carries the checker's signature (docs/spec/apps.md A7: named `params` in positional order with optional `default`, `result` = a type or null, optional `maxItems`/`maxItemsArg`/`source`/`clearance`), a kind its `types` and its `scope` keys `{key: {type, required}}`; the registry hands the core its `portKinds` in exactly express-check.json's shape (`testPorts` = express-check.json `portKinds` `test.mail` and `test.codec`, plus a label and verbs). Anything domain-specific (invoice codecs, PDF, archive, mail, storage) is registered by its app (erechner) through the SDK; `builtins` are the generic first-party ports (files = one folder the person picks per install (a package may only say `scope: \"picked-folder\"`; `read` answers a File `{hash, name, mime, size}` whose `hash` is the blob store's handle, `write` takes one), net = https to declared origins where `{name}` is one DNS label (an optional `auth` names the app's Vault secret sent as a bearer token; `get` answers `{status, body}`), webhook = an inbound path with no ops that only triggers, kv = small state in the Vault, its writes `reserve` ops staged per transaction, vault = the declared secrets the person stored). HOST PROFILES: `profiles` are the baseline kinds per host class; a host's own profile = its registry's kinds + `engineKinds`; a package whose `requires` a profile lacks is not installable there (`profileCases`, missing in requires order). THE PORTS of a package are the IR's `body.ports` map `{name: {kind, ops, scope, optional?, why?, target?, imports?}}`, read in name order; an `app` port has kind `app`, no ops, `target {id, major, hash}` and `imports {records, actions}`. The type-level load check (uses, declared ⊆ kind ops, scope keys, grants, disabled actions) is the core's (express-check.json `portCases`). HOST CHECK (`hostCheckCases`, ports in name order, `path` = a pointer into the body): a non-engine kind is registered on this host (`portKindUnknown`, detail = the kind), each op exists (`opUnknown`, detail = the op), the port accepts the scope's VALUES (`scopeInvalid` at `/scope`, detail = the port's message); an `app` port targets another app (`selfImport`), installed (`appNotInstalled`, detail = the id) with the pinned hash (`appHash`, detail = the installed hash), exporting every import (`importUnknown`, detail = the name) and closing no cycle over installed app ports (`importCycle`). GRANTS are `{binding: {ops, scope}}` (absent = not granted), attenuation only (`withinCases`: granted ops ⊆ declared ops; every granted scope key is declared and equal, a list a subset); a call runs under the EFFECTIVE scope = the declared scope overlaid with the grant's keys. CALL CHECK (`decideCases`, at every call and again when the outbox runs an effect): undeclared binding = unknown `undeclaredPort`; an op the binding does not declare (an `app` port: does not import) = denied `undeclaredOp`; no grant = denied `portNotGranted`; an `app` port with a grant = call; an op outside the grant = denied `opNotGranted`; `seq` = call; a kind this host lacks = unavailable; the port refuses the args under the effective scope = denied `outOfScope: <message>`; else call. CONSENT (`consentCases`): ONE sheet at install generated from the ports: a bottom Drawer titled `copy.sheetTitle`, one Switch per port in name order except `silentKinds` (`seq` reaches nothing outside: always granted, no line); label = the kind's label, then `: ` + the declared ops' verbs when it has ops, then ` (` + the port's scope description + `)` when it has one; an `app` port = `copy.appLine` with the target id and its imported actions; description = the why, + ` ` + `copy.optional` for an optional port; checked bound to /grants/<binding>, all true; the footer Button `copy.confirm` answers `ports.consent {grants}`, dismissing = `ports.consent {dismissed: true}`; only existing genUI components. The answer: true = the FULL grant (declared ops and scope), anything else = none, undeclared names ignored; a required port left without a grant refuses the install (`missing`, name order). UPDATE (`updateCases`): a grant survives a package update where the binding asks for no more than was granted (same kind, ops ⊆ the granted ops, scope within the old effective scope; an `app` port: the same target and imports ⊆ before) and is renewed as the new declaration's full grant (never above the old one, never above the new declaration); everything else is asked again, gone bindings drop. OUTBOX RUNNER (`backoffCases`, `effectCases`): a committed transaction's outbox entries `{key, port, op, args}` (the core's, A6.3: `key` is stable across replays) are released in step order; the key is the entry's id and is passed to the port (net sends it as `Idempotency-Key`); releasing a key already queued queues nothing. `run_due(now)` runs entries oldest first; one waits while an earlier entry of the same app and binding is not done or dead (order per port). `unavailable`/`transient` retry after `backoff.baseMs × factor^(failures−1)` capped at `capMs`, up to `maxAttempts` attempts; any other error, a refusal at run time (the grant is re-checked) or the last attempt = `dead`. The UI shows `copy.dead(One)` while any is dead, else `copy.waiting(One)` while any waits, with Retry (a fresh set of attempts, due now) and Dismiss (dropped, never sent). TRIGGERS (`cronCases`, `cronInvalid`, `durationCases`, `triggerCases`, `triggerInvalid`, `hmacCases`) come from the IR's `actions.<name>.on` (actions in name order, each one's triggers in order; one key of `schedule` · `event` (+ `debounce`) · `record {kind, change}` (+ `debounce`) · `webhook` (a webhook port's binding), else `badTrigger`): `schedule` = five-field cron (`*`, `a-b`, `a,b`, `*/n`, `a/n`, `a-b/n`; day-of-week 0–7 with 0 and 7 Sunday; both day fields restricted = either matches) read in the runner's wall-clock offset, the next fire strictly after; missed runs coalesce into ONE fire; `event`/`record` fire at once or, with `debounce` (`^[0-9]+(s|m|h)$`; `0s` = none), once the source was quiet that long (each hit restarts the wait, the last payload wins); events never cross apps; `webhook` fires when the host verified the request: HMAC-SHA256 over the raw body, signature as `sha256=<hex>`, bare hex or base64, compared in constant time. A fire's time is the tick's or the hit's time (the action's `now`, an input). JOBS (`jobCases`): a long job runs as batches, each one transaction under `jobs.fuelPerBatch` fuel that consumes the cursor and answers the next; the cursor persists after each committed batch (restart = resume from it); progress = processed against a known total (per mille); a retryable batch failure keeps the job running with the error shown, any other fails it; Cancel takes effect before the next batch. The interpreter that makes the calls is #VAPP-312; the IR that carries `ports`/`uses`/`on` is #VAPP-311.",
+  "$comment": "#VAPP-313 (epic #VAPP-310 App Express v1; plan v3 §2.9, app-express-stack §2.1 + §6 decisions 2 and 6): PORTS ARE THE ONLY PERMISSION MODEL. A package's authority is exactly its declared ports (`port name: kind(ops…, scope…)`) and `app` imports (`uses-app`), intersected with the grants the person gave; nothing is ambient (no network, files, clock, random or other app's records). THE HOST PORT SDK: a host registers ONE `Port` per kind in a `PortRegistry` (kind = `kindPattern`, not a `reservedKinds` entry, unique; ops = `opPattern`, unique). Each op has a CLASS (`opClasses`, docs/spec/apps.md A6.2): `read` = no outside change, its result is a logged input of the action; `reserve` = runs now as a prepare that joins the action's transaction (the port sees commit or abort, e.g. an archive put); `effect` = an outside change that NEVER runs inside the action: the outbox releases it after commit. Kinds may be namespaced (`test.mail`, `erechner.invoice`); `engineKinds` (`app`, `seq`) are the engine's own and never registered. An op also carries the checker's signature (docs/spec/apps.md A7: named `params` in positional order with optional `default`, `result` = a type or null, optional `maxItems`/`maxItemsArg`/`source`/`clearance`), a kind its `types` and its `scope` keys `{key: {type, required}}`; the registry hands the core its `portKinds` in exactly express-check.json's shape (`testPorts` = express-check.json `portKinds` `test.mail` and `test.codec`, plus a label and verbs). Anything domain-specific (invoice codecs, PDF, archive, mail, storage) is registered by its app (erechner) through the SDK; `builtins` are the generic first-party ports (files = one folder the person picks per install (a package may only say `scope: \"picked-folder\"`; `read` answers a File `{hash, name, mime, size}` whose `hash` is the blob store's handle, `write` takes one), net = https to declared origins where `{name}` is one DNS label (an optional `auth` names the app's Vault secret sent as a bearer token; `get` answers `{status, body}`), webhook = an inbound path with no ops that only triggers, kv = small state in the Vault, its writes `reserve` ops staged per transaction, vault = the declared secrets the person stored). HOST PROFILES: `profiles` are the baseline kinds per host class; a host's own profile = its registry's kinds + `engineKinds`; a package whose `requires` a profile lacks is not installable there (`profileCases`, missing in requires order). THE PORTS of a package are the IR's `body.ports` map `{name: {kind, ops, scope, optional?, why?, target?, imports?}}`, read in name order; an `app` port has kind `app`, no ops, `target {id, major, hash}` and `imports {records, actions}`. The type-level load check (uses, declared ⊆ kind ops, scope keys, grants, disabled actions) is the core's (express-check.json `portCases`). HOST CHECK (`hostCheckCases`, ports in name order, `path` = a pointer into the body): a non-engine kind is registered on this host (`portKindUnknown`, detail = the kind), each op exists (`opUnknown`, detail = the op), the port accepts the scope's VALUES (`scopeInvalid` at `/scope`, detail = the port's message); an `app` port targets another app (`selfImport`), installed (`appNotInstalled`, detail = the id) with the pinned hash (`appHash`, detail = the installed hash), exporting every import (`importUnknown`, detail = the name) and closing no cycle over installed app ports (`importCycle`). GRANTS are `{binding: {ops, scope}}` (absent = not granted), attenuation only (`withinCases`: granted ops ⊆ declared ops; every granted scope key is declared and equal, a list a subset); a call runs under the EFFECTIVE scope = the declared scope overlaid with the grant's keys. CALL CHECK (`decideCases`, at every call and again when the outbox runs an effect): undeclared binding = unknown `undeclaredPort`; an op the binding does not declare (an `app` port: does not import) = denied `undeclaredOp`; no grant = denied `portNotGranted`; an `app` port with a grant = call; an op outside the grant = denied `opNotGranted`; `seq` = call; a kind this host lacks = unavailable; the port refuses the args under the effective scope = denied `outOfScope: <message>`; else call. CONSENT (`consentCases`): ONE sheet at install generated from the ports: a bottom Drawer titled `copy.sheetTitle`, one Switch per port in name order except `silentKinds` (`seq` reaches nothing outside: always granted, no line); label = the kind's label, then `: ` + the declared ops' verbs when it has ops, then ` (` + the port's scope description + `)` when it has one; an `app` port = `copy.appLine` with the target id and its imported actions; description = the why, + ` ` + `copy.optional` for an optional port; checked bound to /grants/<binding>, all true; the footer Button `copy.confirm` answers `ports.consent {grants}`, dismissing = `ports.consent {dismissed: true}`; only existing genUI components. The answer: true = the FULL grant (declared ops and scope), anything else = none, undeclared names ignored; a required port left without a grant refuses the install (`missing`, name order). UPDATE (`updateCases`): a grant survives a package update where the binding asks for no more than was granted (same kind, ops ⊆ the granted ops, scope within the old effective scope; an `app` port: the same target and imports ⊆ before) and is renewed as the new declaration's full grant (never above the old one, never above the new declaration); everything else is asked again, gone bindings drop. OUTBOX RUNNER (`backoffCases`, `effectCases`): a committed transaction's outbox entries `{key, port, op, args}` (the core's, A6.3: `key` is stable across replays) are released in step order; the key is the entry's id and is passed to the port (net sends it as `Idempotency-Key`); releasing a key already queued queues nothing. `run_due(now)` runs entries oldest first; one waits while an earlier entry of the same app and binding is not done or dead (order per port). `unavailable`/`transient` retry after `backoff.baseMs × factor^(failures−1)` capped at `capMs`, up to `maxAttempts` attempts; any other error, a refusal at run time (the grant is re-checked) or the last attempt = `dead`. The UI shows `copy.dead(One)` while any is dead, else `copy.waiting(One)` while any waits, with Retry (a fresh set of attempts, due now) and Dismiss (dropped, never sent). TRIGGERS (`cronCases`, `cronInvalid`, `durationCases`, `triggerCases`, `triggerInvalid`, `hmacCases`) come from the IR's `actions.<name>.on` (actions in name order, each one's triggers in order; one key of `schedule` · `event` (+ `debounce`) · `record {kind, change}` (+ `debounce`) · `webhook` (a webhook port's binding), else `badTrigger`): `schedule` = five-field cron (`*`, `a-b`, `a,b`, `*/n`, `a/n`, `a-b/n`; day-of-week 0–7 with 0 and 7 Sunday; both day fields restricted = either matches) read in the runner's wall-clock offset, the next fire strictly after; missed runs coalesce into ONE fire; `event`/`record` fire at once or, with `debounce` (`^[0-9]+(s|m|h)$`; `0s` = none), once the source was quiet that long (each hit restarts the wait, the last payload wins); events never cross apps; `webhook` fires when the host verified the request: HMAC-SHA256 over the raw body, signature as `sha256=<hex>`, bare hex or base64, compared in constant time. A fire's time is the tick's or the hit's time (the action's `now`, an input). JOBS (`jobCases`): a long job runs as batches, each one transaction under `jobs.fuelPerBatch` fuel that consumes the cursor and answers the next; the cursor persists after each committed batch (restart = resume from it); progress = processed against a known total (per mille); a retryable batch failure keeps the job running with the error shown, any other fails it; Cancel takes effect before the next batch. The interpreter that makes the calls is #VAPP-312; the IR that carries `ports`/`uses`/`on` is #VAPP-311. MIGRATION (`capabilityPorts`): a format 6 capability becomes the port kind `kinds[<capability>]` (`device.<name>`; `http` is the builtin `net`); its ops are the capability's tools in catalog order with `classes[<capability>.<tool>]`, the scope's verb, and signatures generated from the v1 tools' app-facing JSON Schemas (string Text, integer Int, number Dec, boolean Bool, array `List<T>`, object = a named type `<Tool>_<field>` in PascalCase with its `maxItems` as `max`; an optional param without a default becomes `T?` defaulting to null and is left out of the native call; an effect has no result, other ops return their output shape `<Tool>Result`); a host registers its existing native through `CapabilityPort`, which calls through the same bridge as format 6 (invalid params = `invalid`, isError = `failed`, unreachable or timeout = `transient`). `unmapped` lists the capabilities that do not migrate yet, with why. `snapshot` locks the generated kind of one capability.",
   "$portKindsFrom": "express-check.json portKinds: the test ports' kind_json() equals these entries (the shape the core's checker reads)",
   "kindPattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)?$",
   "kindMaxLength": 32,
@@ -3063,5 +3063,172 @@
         }
       ]
     }
-  ]
+  ],
+  "capabilityPorts": {
+    "kinds": {
+      "files": "device.files",
+      "focus": "device.focus",
+      "http": "net",
+      "launch": "device.launch",
+      "notifications": "device.notifications",
+      "photos": "device.photos",
+      "print": "device.print",
+      "share": "device.share",
+      "windows": "device.windows"
+    },
+    "unmapped": {
+      "camera": "no v1 tool definition",
+      "clipboard": "no v1 tool definition",
+      "location": "no v1 tool definition",
+      "shell": "host only"
+    },
+    "classes": {
+      "files.open": "read",
+      "files.save": "effect",
+      "focus.window": "effect",
+      "launch.app": "effect",
+      "notifications.cancel": "effect",
+      "notifications.post": "effect",
+      "photos.get": "read",
+      "photos.list": "read",
+      "photos.pick": "read",
+      "print.pdf": "read",
+      "print.print": "effect",
+      "share.send": "effect",
+      "windows.list": "read"
+    },
+    "snapshot": {
+      "capability": "photos",
+      "portKind": {
+        "ops": {
+          "get": {
+            "class": "read",
+            "params": [
+              {
+                "name": "id",
+                "type": "Text"
+              }
+            ],
+            "result": "GetResult"
+          },
+          "list": {
+            "class": "read",
+            "params": [
+              {
+                "name": "limit",
+                "type": "Int",
+                "default": 50
+              },
+              {
+                "name": "cursor",
+                "type": "Text?",
+                "default": null
+              }
+            ],
+            "result": "ListResult"
+          },
+          "pick": {
+            "class": "read",
+            "params": [
+              {
+                "name": "limit",
+                "type": "Int",
+                "default": 1
+              }
+            ],
+            "result": "PickResult"
+          }
+        },
+        "types": {
+          "GetResultPhoto": {
+            "fields": {
+              "id": {
+                "type": "Text"
+              },
+              "name": {
+                "type": "Text"
+              },
+              "mimeType": {
+                "type": "Text"
+              },
+              "takenAt": {
+                "type": "Text"
+              },
+              "size": {
+                "type": "Int"
+              },
+              "fileId": {
+                "type": "Text"
+              }
+            }
+          },
+          "GetResult": {
+            "fields": {
+              "photo": {
+                "type": "GetResultPhoto"
+              }
+            }
+          },
+          "ListResultPhotos": {
+            "fields": {
+              "id": {
+                "type": "Text"
+              },
+              "name": {
+                "type": "Text"
+              },
+              "mimeType": {
+                "type": "Text"
+              },
+              "takenAt": {
+                "type": "Text"
+              }
+            }
+          },
+          "ListResult": {
+            "fields": {
+              "photos": {
+                "type": "List<ListResultPhotos>",
+                "max": 100
+              },
+              "cursor": {
+                "type": "Text"
+              }
+            }
+          },
+          "PickResultPhotos": {
+            "fields": {
+              "id": {
+                "type": "Text"
+              },
+              "name": {
+                "type": "Text"
+              },
+              "mimeType": {
+                "type": "Text"
+              },
+              "takenAt": {
+                "type": "Text"
+              },
+              "size": {
+                "type": "Int"
+              },
+              "fileId": {
+                "type": "Text"
+              }
+            }
+          },
+          "PickResult": {
+            "fields": {
+              "photos": {
+                "type": "List<PickResultPhotos>",
+                "max": 50
+              }
+            }
+          }
+        },
+        "scope": {}
+      }
+    }
+  }
 }

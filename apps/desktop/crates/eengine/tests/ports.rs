@@ -447,3 +447,52 @@ fn vault_port_reads_declared_secrets_only() {
     assert_eq!(port.call(&cx, "read", &json!({"name": "imap-password"})).unwrap_err().code, PortErrorCode::Denied);
     assert_eq!(port.call(&PortContext::new("b", "keys", &scope), "read", &json!({"name": "shopify-token"})).unwrap(), Value::Null);
 }
+
+struct FakePhotos;
+
+impl eengine::capability::Capability for FakePhotos {
+    fn name(&self) -> &str {
+        "photos"
+    }
+    fn tools(&self) -> Vec<Value> {
+        vec![]
+    }
+    fn call(&self, tool: &str, _arguments: &Value) -> Result<Value, eengine::providers::Failure> {
+        match tool {
+            "list" => Ok(json!({"structuredContent": {"photos": [], "cursor": "c1"}})),
+            _ => Ok(json!({"isError": true, "content": [{"type": "text", "text": "denied by the OS"}]})),
+        }
+    }
+}
+
+#[test]
+fn capabilities_migrate_onto_ports() {
+    use eengine::ports::capability::{capability_kind, capability_spec, CapabilityPort};
+    let mapping = &PORTS["capabilityPorts"];
+    let mut r = registry();
+    for (cap, kind) in mapping["kinds"].as_object().unwrap() {
+        assert_eq!(capability_kind(cap).as_deref(), kind.as_str());
+        if kind.as_str().unwrap().starts_with("device.") {
+            let spec = capability_spec(cap).unwrap_or_else(|| panic!("{cap} has a spec"));
+            r.register(Arc::new(SpecPort(spec))).unwrap_or_else(|e| panic!("{cap}: {e:?}"));
+        }
+    }
+    for cap in mapping["unmapped"].as_object().unwrap().keys() {
+        assert!(capability_spec(cap).is_none(), "{cap}");
+    }
+    let snap = &mapping["snapshot"];
+    let got = capability_spec(snap["capability"].as_str().unwrap()).unwrap().kind_json();
+    assert_eq!(got, snap["portKind"]);
+    // A host's native runs through the format 6 bridge.
+    let dir = std::env::temp_dir().join(format!("eengine-capport-{}", std::process::id()));
+    let blobs = eengine::stores::FsBlobStore::new(dir.clone());
+    let port = CapabilityPort::new(Arc::new(FakePhotos), vec![]).unwrap();
+    let scope = json!({});
+    let mut cx = PortContext::new("a", "photos", &scope);
+    cx.blobs = Some(&blobs);
+    let listed = port.call(&cx, "list", &json!({"limit": 10, "cursor": null}));
+    assert!(listed.is_ok(), "{listed:?}");
+    assert_eq!(port.call(&cx, "pick", &json!({"limit": 1})).unwrap_err().code, PortErrorCode::Failed);
+    assert_eq!(port.call(&cx, "list", &json!({"limit": 1000})).unwrap_err().code, PortErrorCode::Invalid);
+    let _ = std::fs::remove_dir_all(&dir);
+}
