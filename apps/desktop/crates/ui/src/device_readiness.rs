@@ -184,7 +184,7 @@ pub(crate) fn dev_doctor_case() -> Option<DeviceDoctor> {
 }
 
 /// NEW-78 / NEW-55: the voice rows THIS device adds, read on the main thread.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct VoiceRows {
     /// A bound key or the wake word listens here: the `microphone` row.
     pub listening: bool,
