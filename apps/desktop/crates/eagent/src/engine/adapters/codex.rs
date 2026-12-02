@@ -62,7 +62,7 @@ use super::codex_wire::{
     self, ApprovalKind, AppServer, CodexMode, ServerRequest, TurnRequest,
 };
 use super::LaunchSpec;
-use crate::engine::launch::NATIVE_SESSION_META_KEY;
+use crate::engine::launch::{FRESH_CONTEXT_META_KEY, NATIVE_SESSION_META_KEY};
 use crate::engine::launch::{EngineError, ResumeHandle};
 
 /// How long a single app-server call may take before the adapter gives up on
@@ -1231,10 +1231,32 @@ async fn run_prompt(
     cx: &ConnectionTo<Client>,
     request: PromptRequest,
 ) -> Result<StopReason, Error> {
-    let thread_id = shared
+    let mut thread_id = shared
         .session_id()
         .map(|id| id.0.to_string())
         .ok_or_else(|| internal("codex has no thread yet"))?;
+
+    // #EXP-2312 (EXP-1280's codex half): a plan approved "in a fresh
+    // context" starts a NEW thread first, the twin of claude's injected
+    // `/clear`; between turns only (a live turn keeps its conversation).
+    let fresh = request
+        .meta
+        .as_ref()
+        .and_then(|meta| meta.get(FRESH_CONTEXT_META_KEY))
+        .and_then(Value::as_bool)
+        == Some(true);
+    let idle = shared
+        .turns
+        .lock()
+        .map(|turns| turns.live.as_ref().map_or(true, |id| turns.outcome(id).is_some()))
+        .unwrap_or(true);
+    if fresh && idle {
+        new_thread(shared, cx).await?;
+        thread_id = shared
+            .session_id()
+            .map(|id| id.0.to_string())
+            .ok_or_else(|| internal("codex has no thread yet"))?;
+    }
 
     // `/compact` is a command, not a turn: it has its own method and its own
     // completion notification.
