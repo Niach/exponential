@@ -370,11 +370,12 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `design_systems`,
     label: `design systems`,
     group: `apps`,
-    blurb: `A team's design systems (genUI theme: colours, type, radius, spacing, density, motion, icons; guidance; extensions): list, get, render_draft (a surface with one), create, update (draft; expectedRevision), publish (an immutable version), set_default (team or repository).`,
+    blurb: `A team's design systems (genUI theme: colours, type, radius, spacing, density, motion, icons; guidance; extensions): list, get, render_draft (a surface with one), export (CSS, Tailwind, SwiftUI, Compose, W3C tokens files + losses), create, update (draft; expectedRevision), publish (an immutable version), set_default (team or repository).`,
     ops: {
       list: `design_systems_list`,
       get: `design_systems_get`,
       render_draft: `design_systems_render_draft`,
+      export: `design_systems_export`,
       create: `design_systems_create`,
       update: `design_systems_update`,
       publish: `design_systems_publish`,
