@@ -1145,6 +1145,7 @@ private fun RunFaceContent(
                 answer = a.answer,
                 answers = a.answers?.let(AnswerInput::questionAnswers),
                 surfaceData = a.surfaceData,
+                attachmentIds = a.attachmentIds,
             ),
             "question",
             settled,
@@ -1159,6 +1160,7 @@ private fun RunFaceContent(
                 feedback = d.feedback,
                 answers = d.answers?.let(AnswerInput::planAnswers),
                 surfaceData = d.surfaceData,
+                attachmentIds = d.attachmentIds,
             ),
             "plan",
             settled,
@@ -3984,6 +3986,7 @@ internal fun rememberSessionDock(viewModel: AgentSessionViewModel, onOpenUsage: 
                         answer = a.answer,
                         answers = a.answers?.let(AnswerInput::questionAnswers),
                         surfaceData = a.surfaceData,
+                        attachmentIds = a.attachmentIds,
                     ),
                     "question",
                     settled,
@@ -3998,6 +4001,7 @@ internal fun rememberSessionDock(viewModel: AgentSessionViewModel, onOpenUsage: 
                         feedback = d.feedback,
                         answers = d.answers?.let(AnswerInput::planAnswers),
                         surfaceData = d.surfaceData,
+                        attachmentIds = d.attachmentIds,
                     ),
                     "plan",
                     settled,
@@ -6394,6 +6398,7 @@ internal fun SessionComposer(
                 state.picked,
                 viewModel::setTeamsPick,
                 state.own?.let { com.exponential.app.domain.TeamsPick.Owner.Root(it) } ?: com.exponential.app.domain.TeamsPick.Owner.Assistant,
+                current = state.current,
             )
         },
     )
@@ -7126,10 +7131,6 @@ private fun ExpandedSteerComposer(
         // #EXP-2253: dropped files stage like a pick.
         onDrop = attach::drop,
         strip = {
-            // #EXP-1715: the Assistant's picked teams (a subset only).
-            menu.teams?.let {
-                com.exponential.app.ui.agent.TeamPickChips(it, enabled = !sending, modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp))
-            }
             PendingAttachmentStrip(
                 items = pendingImages,
                 enabled = !sending,

@@ -259,6 +259,9 @@ class AgentSessionViewModel @AssistedInject constructor(
         val picked: List<String>?,
         val own: String? = null,
         val scope: kotlinx.serialization.json.JsonElement? = null,
+        /** #EXP-2321: the `Only this team` shortcut's team (the Assistant's =
+         *  the screen's: the conversation's team). */
+        val current: String? = null,
     )
 
     /** #EXP-2122: a plain root's own team, for its starter. */
@@ -273,10 +276,11 @@ class AgentSessionViewModel @AssistedInject constructor(
         plainRow,
         dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.TeamEntity>()) { it.teamDao().observeAll() },
         _teamsPick,
-    ) { assistant, plain, rows, picked ->
+        session.map { it?.teamId }.distinctUntilChanged(),
+    ) { assistant, plain, rows, picked, screenTeam ->
         val teams = com.exponential.app.ui.agent.pickTeams(com.exponential.app.data.crossTeamOrder(rows))
         when {
-            assistant -> TeamsPickState(teams, picked, scope = SessionsSendInput.scope(picked))
+            assistant -> TeamsPickState(teams, picked, scope = SessionsSendInput.scope(picked), current = screenTeam)
             // A team the viewer left offers no pick.
             plain == null || teams.none { it.id == plain.teamId } -> null
             else -> {

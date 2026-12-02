@@ -43,6 +43,8 @@ struct PlanPageBody: View {
         let step = drafts.step(card.id, steps: count)
         let draft = drafts.draft(card.id)
         let decided = card.decision != nil
+        let attachments = drafts.attachments(card.id, sessionId: card.sessionId)
+        let answering = canAnswer && !decided
         let padding = CGFloat(PlanPage.Layout.columnPaddingPhone)
         VStack(spacing: 0) {
             ScrollView {
@@ -54,6 +56,7 @@ struct PlanPageBody: View {
                             model: model, step: model.steps[step], draft: draft,
                             editable: canAnswer && !decided && !busy, markdownContext: markdownContext,
                             large: true, closedAnswers: decided ? (card.answers ?? [:]) : nil,
+                            attachments: answering ? attachments : nil,
                             onJump: { go($0, count: count) }
                         )
                         // A picture opens THE plan lightbox.
@@ -81,10 +84,16 @@ struct PlanPageBody: View {
                     go(step + (dx < 0 ? 1 : -1), count: count)
                 }
             )
-            DecisionFooterControls(
-                model: model, step: step, draft: draft, interactive: canAnswer && !decided, busy: busy,
-                onStep: { go($0, count: count) }, onSubmit: onSubmit
-            )
+            // #EXP-2324: THE strip over the pinned footer.
+            VStack(alignment: .leading, spacing: CGFloat(DecisionCard.Layout.gap)) {
+                if answering {
+                    DecisionAttachmentStrip(attachments: attachments)
+                }
+                DecisionFooterControls(
+                    model: model, step: step, draft: draft, interactive: answering, busy: busy,
+                    onStep: { go($0, count: count) }, onSubmit: onSubmit
+                )
+            }
             .frame(maxWidth: CGFloat(PlanPage.Layout.columnMaxWidth))
             .padding(.horizontal, padding)
             .padding(.vertical, 10)
@@ -92,6 +101,8 @@ struct PlanPageBody: View {
             .overlay(alignment: .top) { GlassSheetDivider() }
         }
         .pictureViewer($lightbox)
+        .modifier(PlanPageDropState())
+        .decisionFileDrop(attachments, field: model.fieldKey(step), enabled: answering && !busy)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(PlanPage.TestIds.page)
     }
@@ -163,6 +174,22 @@ struct PlanPageBody: View {
             accountId: accountId,
             httpClient: deps.httpClient
         )
+    }
+}
+
+/// #EXP-2324: files hover the plan page: THE composer card's drop state
+/// (the hairline in `ring` over the `accent` fill) around the page.
+private struct PlanPageDropState: ViewModifier {
+    @Environment(\.composerDropTargeted) private var dropTargeted
+
+    func body(content: Content) -> some View {
+        content
+            .background { if dropTargeted { DesignTokens.Palette.accent } }
+            .overlay {
+                if dropTargeted {
+                    Rectangle().strokeBorder(DesignTokens.Palette.ring, lineWidth: GlassTokens.hairline)
+                }
+            }
     }
 }
 

@@ -379,11 +379,15 @@ fn explicit_model(agent: CodingAgent, model: &str, settings: &Settings) -> Strin
 
 fn runner_options(row: &SessionRow, base: &LaunchOptions, settings: &Settings) -> LaunchOptions {
     use crate::settings::normalize_choice;
+    // #FEED-342: the row's agent, a NULL (or unknown) one being claude's —
+    // as every client reads it. Never the machine's default agent (the
+    // last used one): a codex sign-in moved that, and an MCP start naming a
+    // claude login and model launched as codex on a codex login.
     let agent = row
         .cli
         .as_deref()
         .and_then(CodingAgent::parse)
-        .unwrap_or(base.agent);
+        .unwrap_or(CodingAgent::Claude);
     let mut options = if agent == base.agent {
         base.clone()
     } else {
@@ -4680,7 +4684,7 @@ mod tests {
         assert_eq!(session_launch_options(&plain, &blank_host, &deps.settings).model, "opus");
         plain.cli = Some("codex".to_string());
         deps.settings.codex_model = String::new();
-        assert_eq!(session_launch_options(&plain, &blank_host, &deps.settings).model, "gpt-5.6-sol");
+        assert_eq!(session_launch_options(&plain, &blank_host, &deps.settings).model, "gpt-6-luna");
     }
 
     /// EXP-1341: the label = THE session title over what the launch knows
@@ -5012,11 +5016,30 @@ mod tests {
         // every agent's, the row's pick).
         let mut codex = row("s-3", None);
         codex.cli = Some("codex".to_string());
-        codex.model = Some("gpt-5.6-sol".to_string());
+        codex.model = Some("gpt-6-luna".to_string());
         let options = session_launch_options(&codex, &base_options(), &deps.settings);
         assert_eq!(options.agent, CodingAgent::Codex);
-        assert_eq!(options.model, "gpt-5.6-sol");
+        assert_eq!(options.model, "gpt-6-luna");
         assert_eq!(options.plan_mode, codex.plan_mode);
+    }
+
+    /// #FEED-342: a row naming no agent runs claude, its claude login and
+    /// model kept, also on a machine whose default (last used) agent is
+    /// codex: never the machine's default agent.
+    #[test]
+    fn a_row_without_an_agent_runs_claude_on_a_codex_default_machine() {
+        let dir = temp_dir("null-cli-claude");
+        let mut deps = make_deps("http://127.0.0.1:1", &dir.0, fake_worktrees(&dir.0.join("wt")));
+        deps.settings.default_agent = CodingAgent::Codex;
+        let host = LaunchOptions::defaults_for(&deps.settings, CodingAgent::Codex);
+        let mut root = row("n-1", None);
+        root.cli = None;
+        root.model = Some("opus".to_string());
+        root.account = Some("4aa18f80".to_string());
+        let options = session_launch_options(&root, &host, &deps.settings);
+        assert_eq!(options.agent, CodingAgent::Claude);
+        assert_eq!(options.model, "opus");
+        assert_eq!(options.account.as_deref(), Some("4aa18f80"));
     }
 
     // ---- the fresh session happy path ----
@@ -5847,7 +5870,7 @@ Not shared: Max (not connected). Until a member shares their connection (Setting
         let deps = make_deps(&base, &dir.0, fake_worktrees(&worktree));
         let mut codex = row("sess-1", Some("repo-codex"));
         codex.cli = Some("codex".to_string());
-        codex.model = Some("gpt-5.6-sol".to_string());
+        codex.model = Some("gpt-6-luna".to_string());
         codex.effort = Some("high".to_string());
 
         let prepared = ready(launch(session_request(codex, &["EXP-42"]), &deps));
@@ -5867,7 +5890,7 @@ Not shared: Max (not connected). Until a member shares their connection (Setting
             .env
             .contains(&("EXP_MCP_TOKEN".to_string(), "expu_seeded".to_string())));
         assert!(prepared.bypass_permissions, "codex never plans");
-        assert_eq!(prepared.acp.options.model, "gpt-5.6-sol");
+        assert_eq!(prepared.acp.options.model, "gpt-6-luna");
         assert_eq!(prepared.acp.options.effort, "high");
         // EXP-443: the per-session originator is minted and stamped into the
         // spawn env for rollout discovery.
@@ -7125,13 +7148,13 @@ Not shared: Max (not connected). Until a member shares their connection (Setting
     fn codex_session(account: Option<&str>) -> SessionLaunchRequest {
         let mut codex = row("s-codex", None);
         codex.cli = Some("codex".to_string());
-        codex.model = Some("gpt-5.6-sol".to_string());
+        codex.model = Some("gpt-6-luna".to_string());
         codex.effort = Some("high".to_string());
         codex.account = account.map(str::to_string);
         let mut req = session_request(codex, &[]);
         req.options = LaunchOptions {
             agent: CodingAgent::Codex,
-            model: "gpt-5.6-sol".to_string(),
+            model: "gpt-6-luna".to_string(),
             ..base_options()
         };
         req

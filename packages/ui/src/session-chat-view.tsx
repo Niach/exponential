@@ -61,7 +61,7 @@ import {
   useSurfaceDataRef,
 } from "./plan-card"
 import { Dock, DockSheetBody, DockSheetFooter, useDockSheetMeta } from "./dock"
-import { DecisionCard, foldedDecisionRow, type DecisionRow } from "./decision-card"
+import { AnsweredAttachments, DecisionCard, foldedDecisionRow, type DecisionRow } from "./decision-card"
 import { ElicitationCard } from "./elicitation-card"
 import { Button } from "./button"
 import { cn } from "./cn"
@@ -1201,6 +1201,8 @@ export type ChatQuestionAnswer = {
   answer: string
   answers?: string[]
   surfaceData?: Record<string, unknown>
+  /** #EXP-2324: the answer's strip (the host uploads it). */
+  files?: File[]
 }
 
 /** A closed card's free answers (not an option) as THE answered line. */
@@ -1274,9 +1276,13 @@ function ChatQuestionCard({
       )}
       <QuestionOptions row={row} form={form} attachmentSrc={attachmentSrc} />
       {row.answered ? (
-        form.free.length > 0 || form.shown.length === 0 ? (
-          <AskAnsweredLine answer={form.free.length > 0 ? joinAnswers(form.free) : row.answer} />
-        ) : null
+        <>
+          {form.free.length > 0 || form.shown.length === 0 ? (
+            <AskAnsweredLine answer={form.free.length > 0 ? joinAnswers(form.free) : row.answer} />
+          ) : null}
+          {/* #EXP-2324: the answer's pictures and files. */}
+          <AnsweredAttachments row={row} attachmentSrc={attachmentSrc} />
+        </>
       ) : busy ? (
         <AskPrompt options={[]} answerable={false} locked={{ labels: form.labels }} onAnswer={noop} />
       ) : onAnswer ? (
@@ -1340,6 +1346,8 @@ export type ChatPlanDecision = {
   feedback?: string
   answers?: Record<string, string[]>
   surfaceData?: Record<string, unknown>
+  /** #EXP-2324: the answer's strip (the host uploads it). */
+  files?: File[]
 }
 
 /** N-12: THE question sheet (a DockCard opened): the question, the inline
@@ -1665,6 +1673,8 @@ function PlanClosedLines({ row }: { row: Extract<SessionChatRow, { type: `plan` 
           {PLAN_CARD_COPY.feedbackLine.replace(`{feedback}`, () => row.feedback ?? ``)}
         </div>
       )}
+      {/* #EXP-2324: the answer's pictures and files. */}
+      <AnsweredAttachments row={row} attachmentSrc={defaultAttachmentSrc} />
     </>
   )
 }

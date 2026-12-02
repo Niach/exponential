@@ -25,6 +25,9 @@ import {
   selectEventSchema,
   selectSyncedPromptSchema,
   selectSyncedSkillSchema,
+  selectDesignSystemSchema,
+  selectSyncedDesignSystemVersionSchema,
+  selectDesignSystemDefaultSchema,
   selectAppSchema,
   selectSyncedAppVersionSchema,
   selectSyncedAppRecordSchema,
@@ -291,6 +294,46 @@ export const skillCollection = createCollection(
       gcTime: KEEP_SYNCED,
       shapeOptions: shapeOptions(`/api/shapes/skills`),
       schema: selectSyncedSkillSchema,
+      getKey: (item) => item.id,
+    })
+  )
+)
+
+// #EXP-2328 (fixtures/design-systems.json): the team's design systems (the
+// draft rides along), their published versions (no document: tRPC
+// `designSystems.get`) and the team/repository defaults. Synced on demand:
+// nothing in the chrome reads them yet (the phase-2 pages will).
+export const designSystemCollection = createCollection(
+  onDisk(
+    electricCollectionOptions({
+      id: `design_systems`,
+      gcTime: KEEP_SYNCED,
+      shapeOptions: shapeOptions(`/api/shapes/design-systems`),
+      schema: selectDesignSystemSchema,
+      getKey: (item) => item.id,
+    })
+  )
+)
+
+export const designSystemVersionCollection = createCollection(
+  onDisk(
+    electricCollectionOptions({
+      id: `design_system_versions`,
+      gcTime: KEEP_SYNCED,
+      shapeOptions: shapeOptions(`/api/shapes/design-system-versions`),
+      schema: selectSyncedDesignSystemVersionSchema,
+      getKey: (item) => item.id,
+    })
+  )
+)
+
+export const designSystemDefaultCollection = createCollection(
+  onDisk(
+    electricCollectionOptions({
+      id: `design_system_defaults`,
+      gcTime: KEEP_SYNCED,
+      shapeOptions: shapeOptions(`/api/shapes/design-system-defaults`),
+      schema: selectDesignSystemDefaultSchema,
       getKey: (item) => item.id,
     })
   )
@@ -724,6 +767,9 @@ const SYNCED_COLLECTIONS = [
   eventCollection,
   promptCollection,
   skillCollection,
+  designSystemCollection,
+  designSystemVersionCollection,
+  designSystemDefaultCollection,
   appCollection,
   appVersionCollection,
   appRecordCollection,

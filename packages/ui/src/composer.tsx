@@ -232,5 +232,5 @@ function ComposerSubmit({
   )
 }
 
-export { Composer, ComposerSubmit, ComposerTool }
+export { Composer, ComposerSubmit, ComposerTool, useFileDrop as useComposerFileDrop }
 export type { ComposerProps, ComposerSubmitProps }

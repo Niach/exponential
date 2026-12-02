@@ -298,6 +298,70 @@ object ScopePicker {
         else -> Follow(if (opened.teamId == null) held else opened, false)
     }
 
+    // ── #EXP-2321 (`multiPick`): the multi arm stays open while rows toggle ──
+
+    const val MULTI_COPY_ALL = "All teams"
+    const val MULTI_COPY_ONLY = "Only this team"
+    const val MULTI_COPY_DONE = "Done"
+    const val TEST_ID_SHORTCUT_ALL = "scope-shortcut-all"
+    const val TEST_ID_SHORTCUT_ONLY = "scope-shortcut-only"
+    const val TEST_ID_DONE = "scope-done"
+
+    /** The checked teams in sidebar order: null, or none left, = every team. */
+    private fun checkedTeams(teams: List<Team>, teamIds: List<String>?): List<Team> {
+        val kept = teams.filter { teamIds?.contains(it.id) == true }
+        return if (teamIds == null || kept.isEmpty()) teams else kept
+    }
+
+    /** A row press: the new checked set (null = every team); the last checked
+     *  team and a [locked] one (a plain chat's own) never uncheck. */
+    fun multiToggle(teams: List<Team>, teamIds: List<String>?, toggle: String, locked: String? = null): List<String>? {
+        val checked = checkedTeams(teams, teamIds).map { it.id }.toMutableSet()
+        if (toggle in checked) {
+            if (checked.size > 1 && toggle != locked) checked -= toggle
+        } else if (teams.any { it.id == toggle }) {
+            checked += toggle
+        }
+        val next = teams.filter { it.id in checked }.map { it.id }
+        return if (next.size == teams.size) null else next
+    }
+
+    /** A shortcut chip; [teamIds] = what a press sets (null = every team). */
+    data class MultiShortcut(val id: String, val label: String, val enabled: Boolean, val active: Boolean, val teamIds: List<String>?)
+
+    /** The two chips over the rows: All teams, Only this team ([current] = the surface's team). */
+    fun multiShortcuts(teams: List<Team>, teamIds: List<String>?, current: String?): List<MultiShortcut> {
+        val checked = checkedTeams(teams, teamIds)
+        val every = checked.size == teams.size
+        val team = teams.firstOrNull { it.id == current }
+        return listOf(
+            MultiShortcut("all", MULTI_COPY_ALL, enabled = true, active = every, teamIds = null),
+            MultiShortcut(
+                "only",
+                MULTI_COPY_ONLY,
+                enabled = team != null,
+                active = team != null && !every && checked.size == 1 && checked[0].id == team.id,
+                teamIds = team?.let { listOf(it.id) },
+            ),
+        )
+    }
+
+    enum class MultiKeyAction { TOGGLE, TOGGLE_CLEAR, CLOSE }
+
+    /** A key in the open multi picker's search field (a hardware keyboard). */
+    fun multiKey(key: String, query: String): MultiKeyAction? {
+        val typed = query.isNotEmpty()
+        return when (key) {
+            " " -> if (typed) null else MultiKeyAction.TOGGLE
+            "Enter" -> if (typed) MultiKeyAction.TOGGLE_CLEAR else MultiKeyAction.CLOSE
+            "Escape" -> MultiKeyAction.CLOSE
+            else -> null
+        }
+    }
+
+    /** The checked teams' names, sidebar order (the pill's accessibility label). */
+    fun multiNames(teams: List<Team>, teamIds: List<String>?): List<String> = checkedTeams(teams, teamIds).map { it.name }
+
     /** A successful create's destination leads the surface's recents. */
     fun recordUse(recents: List<Entry>, entry: Entry): List<Entry> =
         (listOf(entry) + recents.filter { it != entry }).take(RECENT_MAX)

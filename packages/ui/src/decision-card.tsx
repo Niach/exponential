@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { askDockTitle, PLAN_OPTIONS } from "@exp/domain-contract/ask-dock"
 import {
   DECISION_CARD_COPY,
@@ -7,6 +7,7 @@ import {
   decisionCounter,
   decisionCountsLine,
   decisionFooter,
+  decisionHeadline,
   decisionSteps,
   planTitle,
   reviewRows,
@@ -15,6 +16,15 @@ import {
 import { answerIssue, joinAnswers, optionRows, PLAN_CARD_COPY, planPages } from "@exp/domain-contract/plan-card"
 import type { ChatPlanQuestion, ChatQuestionOption, SessionChatRow } from "@exp/domain-contract/session-tree"
 import { Button } from "./button"
+import { useComposerFileDrop } from "./composer"
+import {
+  DecisionAttachButton,
+  DecisionAttachmentStrip,
+  dropDecisionFile,
+  stageDecisionFiles,
+  useDecisionAttachHost,
+  type DecisionAttachment,
+} from "./decision-attach"
 import { CheckboxMark } from "./checkbox"
 import { ChoiceTiles } from "./choice-tiles"
 import { cn } from "./cn"
@@ -55,8 +65,8 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
     return [
       {
         title: null,
-        // A question longer than its first line keeps the rest as the page.
-        text: row.question.trim().includes(`\n`) ? stripPendingUploads(row.question) : null,
+        // #EXP-2326: the whole question is the card's headline, never repeated here.
+        text: null,
         question: { id: `question`, prompt: row.question, multi: row.multi, custom: row.custom, options: row.options },
       },
     ]
@@ -64,9 +74,9 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
   const byId = new Map(row.questions.map((question) => [question.id, question]))
   const raw: { title: string | null; text: string | null; questionId: string | null }[] = row.pages
     ? row.pages.map((page) => {
-        const pictures = page.pictures
-          .filter((picture) => picture.attachmentId)
-          .map((picture) => `![${picture.label}](/api/attachments/${picture.attachmentId})`)
+        const pictures = page.pictures.map(
+          (picture) => `![${picture.label}](${picture.attachmentId ? `/api/attachments/${picture.attachmentId}` : `upload:${picture.label}`})`
+        )
         const text = [page.text, ...pictures].filter(Boolean).join(`\n\n`)
         return { title: page.title, text: text === `` ? null : text, questionId: page.questionId }
       })
@@ -93,9 +103,15 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
   return pages.filter((page) => page.title || page.text || page.question)
 }
 
-/** The card's title: the plan's title, or the question. */
+/** The card's title: the plan's title, or the question's first line. */
 export function decisionTitle(row: DecisionRow, pages: readonly DecisionCardPage[]): string {
-  if (row.type === `question`) return askDockTitle(row.question) || row.question
+  return decisionHeadline(row.type, decisionFullTitle(row, pages), true).text
+}
+
+/** #EXP-2326: the headline's whole title: the plan's title, or the WHOLE
+ *  question (the open card wraps it, `decisionHeadline`). */
+export function decisionFullTitle(row: DecisionRow, pages: readonly DecisionCardPage[]): string {
+  if (row.type === `question`) return stripPendingUploads(row.question)
   // The card's own title, else the plan's h1, else the first page's title.
   return row.title?.trim() || askDockTitle(row.plan) || planTitle(pages, row.plan)
 }
@@ -108,8 +124,17 @@ export interface DecisionDraft {
   custom: Record<string, string>
   notes: string
   step: number
+  /** #EXP-2324: the answer's ONE strip (decision-card.json ATTACH). */
+  attachments: DecisionAttachment[]
 }
-const EMPTY_DRAFT: DecisionDraft = { picks: {}, custom: {}, notes: ``, step: 0 }
+const EMPTY_DRAFT: DecisionDraft = { picks: {}, custom: {}, notes: ``, step: 0, attachments: [] }
+
+/** #EXP-2324: an answer text field: a question's free-text row or Review's notes. */
+export type DecisionField = { kind: `custom`; questionId: string } | { kind: `notes` }
+const fieldText = (draft: DecisionDraft, field: DecisionField) =>
+  field.kind === `notes` ? draft.notes : (draft.custom[field.questionId] ?? ``)
+const withFieldText = (draft: DecisionDraft, field: DecisionField, text: string): DecisionDraft =>
+  field.kind === `notes` ? { ...draft, notes: text } : { ...draft, custom: { ...draft.custom, [field.questionId]: text } }
 const drafts = new Map<string, DecisionDraft>()
 const listeners = new Set<() => void>()
 function setDraft(id: string, update: (draft: DecisionDraft) => DecisionDraft) {
@@ -166,6 +191,47 @@ export function useDecision(row: DecisionRow, busy: boolean, handlers: DecisionH
           { kind: `question`, question: row.question, options: row.options.map((o) => o.label), multi: row.multi, custom: row.custom },
           { answers: answers.question ?? [] }
         )
+  // #EXP-2324 (decision-card.json ATTACH): the answer's strip, staged
+  // like THE composer's into the field the files came from.
+  const attachHost = useDecisionAttachHost()
+  const canAttach = interactive && attachHost !== null
+  const files = draft.attachments.map((entry) => entry.file)
+  /** Stage `files` with their markers at `caret` of `field` (null = no
+   *  marker); returns the caret behind the last marker. */
+  const attach = (picked: File[], field: DecisionField | null, caret?: number): number | null => {
+    if (!canAttach || !attachHost) return null
+    let landed: number | null = null
+    update((d) => {
+      const text = field ? fieldText(d, field) : ``
+      const staged = stageDecisionFiles(attachHost, d.attachments, picked, text, caret ?? text.length)
+      if (!staged) return d
+      landed = staged.caret
+      const next = { ...d, attachments: staged.attachments }
+      return field ? withFieldText(next, field, staged.text) : next
+    })
+    return landed
+  }
+  const detach = (url: string) => {
+    update((d) => {
+      const texts: Record<string, string> = { notes: d.notes }
+      for (const [id, text] of Object.entries(d.custom)) texts[`custom:${id}`] = text
+      const dropped = dropDecisionFile(d.attachments, url, texts)
+      if (!dropped) return d
+      if (typeof URL.revokeObjectURL === `function`) URL.revokeObjectURL(url)
+      const custom: Record<string, string> = {}
+      for (const id of Object.keys(d.custom)) custom[id] = dropped.texts[`custom:${id}`] ?? ``
+      return { ...d, attachments: dropped.attachments, notes: dropped.texts.notes ?? ``, custom }
+    })
+  }
+  /** The field a drop on the card lands in: the step's own. */
+  const stepField = (): DecisionField | null => {
+    const current = steps[step]
+    if (!current) return null
+    if (current.kind === `review`) return { kind: `notes` }
+    const question = pages[current.index]?.question
+    return question?.custom ? { kind: `custom`, questionId: question.id } : null
+  }
+
   const decide = (decision: `approved` | `rejected`, fresh = false) => {
     if (!interactive || row.type !== `plan`) return
     if (decision === `approved` && approveIssue) return
@@ -174,6 +240,7 @@ export function useDecision(row: DecisionRow, busy: boolean, handlers: DecisionH
       decision,
       ...(decision === `approved` && fresh ? { fresh: true } : {}),
       ...(note ? { feedback: note } : {}),
+      ...(files.length > 0 ? { files } : {}),
       ...(Object.keys(answers).length > 0 ? { answers } : {}),
       ...(row.surface && surfaceData.current ? { surfaceData: surfaceData.current } : {}),
     })
@@ -184,10 +251,29 @@ export function useDecision(row: DecisionRow, busy: boolean, handlers: DecisionH
     handlers.onAnswer?.({
       answer: joinAnswers(labels),
       answers: labels,
+      ...(files.length > 0 ? { files } : {}),
       ...(row.surface && surfaceData.current ? { surfaceData: surfaceData.current } : {}),
     })
   }
-  return { pages, steps, step, setStep, draft, update, decided, interactive, answers, approveIssue, decide, answer, surfaceData }
+  return {
+    pages,
+    steps,
+    step,
+    setStep,
+    draft,
+    update,
+    decided,
+    interactive,
+    answers,
+    approveIssue,
+    decide,
+    answer,
+    surfaceData,
+    canAttach,
+    attach,
+    detach,
+    stepField,
+  }
 }
 
 export interface DecisionHandlers {
@@ -344,7 +430,24 @@ export function DecisionStepBody({
   hideTitle?: string
   size?: `card` | `page`
 }) {
-  const { steps, step, pages, draft, update, interactive, answers, decided, setStep, surfaceData } = decision
+  const { steps, step, pages, draft, update, interactive, answers, decided, setStep, surfaceData, canAttach, attach } = decision
+  // #EXP-2324: the step's text field, so a pick or paste lands at its caret.
+  const fieldRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+  const attachTo = (field: DecisionField) => (files: File[]) => {
+    const node = fieldRef.current
+    const at = attach(files, field, node?.selectionStart ?? undefined)
+    if (at === null || !node) return
+    requestAnimationFrame(() => {
+      node.focus()
+      node.setSelectionRange(at, at)
+    })
+  }
+  const pasteInto = (field: DecisionField) => (event: React.ClipboardEvent) => {
+    const files = Array.from(event.clipboardData?.files ?? [])
+    if (!canAttach || files.length === 0) return
+    event.preventDefault()
+    attachTo(field)(files)
+  }
   const current = steps[step]
   if (!current) return null
   if (current.kind === `review`) {
@@ -378,20 +481,32 @@ export function DecisionStepBody({
           </div>
         )}
         {decided && row.type === `plan` ? (
-          row.feedback ? <div className="text-xs text-muted-foreground">{PLAN_CARD_COPY.feedbackLine.replace(`{feedback}`, () => row.feedback ?? ``)}</div> : null
+          <>
+            {row.feedback ? <div className="text-xs text-muted-foreground">{PLAN_CARD_COPY.feedbackLine.replace(`{feedback}`, () => row.feedback ?? ``)}</div> : null}
+            <AnsweredAttachments row={row} attachmentSrc={attachmentSrc} />
+          </>
         ) : (
           <label className="flex flex-col gap-1.5">
           <span className="text-xs text-muted-foreground">{DECISION_CARD_COPY.notes}</span>
-          <Textarea
-            value={draft.notes}
-            onChange={(event) => update((d) => ({ ...d, notes: event.target.value }))}
-            placeholder={DECISION_CARD_COPY.notesPlaceholder}
-            aria-label={DECISION_CARD_COPY.notes}
-            rows={2}
-            disabled={!interactive}
-            data-testid={DECISION_CARD_TEST_IDS.notes}
-            className="min-h-14 text-sm"
-          />
+          <div className="relative">
+            <Textarea
+              ref={fieldRef as React.Ref<HTMLTextAreaElement>}
+              value={draft.notes}
+              onChange={(event) => update((d) => ({ ...d, notes: event.target.value }))}
+              onPaste={pasteInto({ kind: `notes` })}
+              placeholder={DECISION_CARD_COPY.notesPlaceholder}
+              aria-label={DECISION_CARD_COPY.notes}
+              rows={2}
+              disabled={!interactive}
+              data-testid={DECISION_CARD_TEST_IDS.notes}
+              className={cn(`min-h-14 text-sm`, canAttach && `pr-9`)}
+            />
+            {canAttach && (
+              <div className="absolute right-1.5 bottom-1.5">
+                <DecisionAttachButton onFiles={attachTo({ kind: `notes` })} />
+              </div>
+            )}
+          </div>
           </label>
         )}
       </div>
@@ -435,14 +550,24 @@ export function DecisionStepBody({
             label={question.prompt}
           />
           {interactive && question.custom && (
-            <Input
-              value={draft.custom[question.id] ?? ``}
-              onChange={(event) => update((d) => ({ ...d, custom: { ...d.custom, [question.id]: event.target.value } }))}
-              placeholder={PLAN_CARD_COPY.custom}
-              aria-label={`${question.prompt}: ${PLAN_CARD_COPY.custom}`}
-              className="h-8 text-sm md:text-sm"
-            />
+            <div className="relative">
+              <Input
+                ref={fieldRef as React.Ref<HTMLInputElement>}
+                value={draft.custom[question.id] ?? ``}
+                onChange={(event) => update((d) => ({ ...d, custom: { ...d.custom, [question.id]: event.target.value } }))}
+                onPaste={pasteInto({ kind: `custom`, questionId: question.id })}
+                placeholder={PLAN_CARD_COPY.custom}
+                aria-label={`${question.prompt}: ${PLAN_CARD_COPY.custom}`}
+                className={cn(`h-8 text-sm md:text-sm`, canAttach && `pr-9`)}
+              />
+              {canAttach && (
+                <div className="absolute inset-y-0 right-1 flex items-center">
+                  <DecisionAttachButton onFiles={attachTo({ kind: `custom`, questionId: question.id })} />
+                </div>
+              )}
+            </div>
           )}
+          {decided && row.type === `question` && <AnsweredAttachments row={row} attachmentSrc={attachmentSrc} />}
         </div>
       )}
     </div>
@@ -612,6 +737,7 @@ export function DecisionCard({
   })
   const decision = useDecision(row, busy, { onDecide, onAnswer, onDismiss })
   const title = decisionTitle(row, decision.pages)
+  const headline = decisionHeadline(row.type, decisionFullTitle(row, decision.pages), false)
   const counter = decisionCounter(decision.step, decision.steps.length)
   const keys = useStepKeys(true, decision)
   const swipe = useSwipe(decision)
@@ -619,6 +745,7 @@ export function DecisionCard({
     .filter(Boolean)
     .join(DECISION_CARD_COPY.separator)
   const { radius, padding, gap, headerGap, maxBodyFraction } = DECISION_CARD_LAYOUT
+  const drop = useDecisionDrop(decision)
   return (
     <section
       data-testid={DECISION_CARD_TEST_IDS.card}
@@ -627,7 +754,14 @@ export function DecisionCard({
       aria-label={title}
       tabIndex={-1}
       onKeyDown={keys}
-      className={cn(`pointer-events-auto flex min-w-0 flex-col border border-border bg-card text-card-foreground outline-none`, className)}
+      data-dragover={drop.over || undefined}
+      {...drop.props}
+      /* #EXP-2326: THE one gray of the band (dock.json): the DockCards' and the desktop card's surface. */
+      className={cn(
+        `pointer-events-auto flex min-w-0 flex-col border border-glass-stroke-card bg-glass-card-opaque text-card-foreground outline-none transition-colors`,
+        `data-[dragover]:border-ring data-[dragover]:bg-accent`,
+        className
+      )}
       style={{ borderRadius: radius, padding, gap }}
     >
       <header className="flex flex-col" style={{ gap: 2 }}>
@@ -650,13 +784,53 @@ export function DecisionCard({
             </Button>
           )}
         </div>
-        <div className="truncate text-sm font-semibold">{title}</div>
+        {/* #EXP-2326: the whole title, wrapped (a question as markdown),
+            scrolling inside its cap so the options below stay in view. */}
+        <div
+          data-slot="decision-card-headline"
+          className={cn(`min-h-0 overflow-y-auto overscroll-contain text-sm break-words [overflow-wrap:anywhere]`, !headline.markdown && `font-semibold`)}
+          style={{ maxHeight: headline.maxHeight ?? undefined }}
+        >
+          {headline.markdown ? renderText(headline.text) : headline.text}
+        </div>
       </header>
       <div className="min-h-0 overflow-y-auto overscroll-contain" style={{ maxHeight: `${maxBodyFraction * 100}vh` }} {...swipe}>
         <DecisionStepBody decision={decision} row={row} renderText={renderText} attachmentSrc={attachmentSrc} hideTitle={title} />
       </div>
+      <DecisionStrip decision={decision} busy={busy} />
       <DecisionFooterBar decision={decision} row={row} busy={busy} onDismiss={onDismiss} />
     </section>
+  )
+}
+
+/** #EXP-2324: a drag carrying files over the card paints THE composer
+ *  card's drop state; a drop stages them into the step's field. */
+export function useDecisionDrop(decision: ReturnType<typeof useDecision>) {
+  const { canAttach, attach, stepField } = decision
+  return useComposerFileDrop(canAttach ? (files) => void attach(files, stepField()) : undefined, {})
+}
+
+/** #EXP-2324: the card's pending strip (absent while empty). */
+export function DecisionStrip({ decision, busy, className }: { decision: ReturnType<typeof useDecision>; busy: boolean; className?: string }) {
+  const { draft, detach, interactive } = decision
+  if (!interactive || draft.attachments.length === 0) return null
+  return (
+    <DecisionAttachmentStrip
+      className={className}
+      entries={draft.attachments.map((entry) => ({ key: entry.url, kind: entry.kind, src: entry.url, name: entry.file.name }))}
+      onRemove={detach}
+      disabled={busy}
+    />
+  )
+}
+
+/** #EXP-2324: a closed card's answer pictures and files, read-only. */
+export function AnsweredAttachments({ row, attachmentSrc }: { row: DecisionRow; attachmentSrc: (attachmentId: string) => string }) {
+  const list = row.answerAttachments ?? []
+  return (
+    <DecisionAttachmentStrip
+      entries={list.map((entry) => ({ key: entry.id, kind: entry.image ? `image` : `file`, src: entry.image ? attachmentSrc(entry.id) : null, name: entry.name }))}
+    />
   )
 }
 

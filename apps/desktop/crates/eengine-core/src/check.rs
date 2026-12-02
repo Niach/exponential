@@ -122,6 +122,22 @@ struct Frame {
     vars: Vec<Var>,
 }
 
+/// A node of the fn / computed-field graph; computed fields sort first.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Node {
+    Computed(String, String),
+    Fn(String),
+}
+
+impl Node {
+    fn path(&self) -> String {
+        match self {
+            Node::Computed(k, f) => format!("/records/{k}/fields/{f}/computed"),
+            Node::Fn(n) => format!("/fns/{n}"),
+        }
+    }
+}
+
 impl Checker<'_> {
     fn expr(&mut self, cel: &crate::ir::Cel, vars: &[Var], this: Option<&str>, expected: Option<&Ty>) -> Option<T> {
         let ast = match &cel.ast {
@@ -185,7 +201,8 @@ impl Checker<'_> {
                     }
                 }
                 if f.unique.is_some() {
-                    if matches!(ty.strip_opt(), Ty::List(..) | Ty::File | Ty::Named(_) | Ty::Struct(_)) {
+                    // a computed field is never stored: nothing to index
+                    if f.computed.is_some() || matches!(ty.strip_opt(), Ty::List(..) | Ty::File | Ty::Named(_) | Ty::Struct(_)) {
                         self.errors.push(d("uniqueType", format!("{fp}/unique")));
                         continue;
                     }
@@ -210,50 +227,97 @@ impl Checker<'_> {
         }
     }
 
-    fn fn_order_and_costs(&mut self) {
-        // recursion: DFS over the fn call graph
-        let mut graph: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-        for (name, f) in &self.body.fns {
-            let mut calls = Vec::new();
-            if let Ok(a) = &f.expr.ast {
-                called_fns(a, &mut calls);
+    /// The facts of one node of the fn / computed-field graph: a fn's body
+    /// over its params, a computed field's expression over its record.
+    fn node_facts(&self, n: &Node) -> Option<T> {
+        match n {
+            Node::Fn(name) => {
+                let f = &self.body.fns[name];
+                let vars: Vec<Var> = f.params.iter().filter_map(|p| Some(Var { name: p.name.clone(), ty: p.ty.clone()?, labels: Vec::new() })).collect();
+                self.typer.infer(f.expr.ast.as_ref().ok()?, &Scope { vars: &vars, this: None }, None).ok()
             }
-            calls.retain(|c| self.body.fns.contains_key(c));
-            graph.insert(name, calls);
+            Node::Computed(kind, field) => {
+                let f = &self.body.records[kind].fields[field];
+                let ast = f.computed.as_ref()?.ast.as_ref().ok()?;
+                self.typer.infer(ast, &Scope { vars: &[], this: Some(kind) }, f.ty.as_ref()).ok()
+            }
         }
-        let mut reported = BTreeSet::new();
+    }
+
+    /// Fns and computed fields form ONE DAG (#VAPP-324): a fn calls fns and
+    /// reads computed fields through `Ref`s; a computed field reads its own
+    /// kind's and (through `Ref`s) other kinds' computed fields and calls
+    /// fns. A cycle is `recursion` at its first member (computed fields in
+    /// (kind, field) order, then fns), so no read can loop over the data.
+    /// Then each node's facts (cost, labels, derefs) in dependency order;
+    /// a cycle's members cost 0.
+    fn fn_order_and_costs(&mut self) {
+        let mut nodes: Vec<Node> = Vec::new();
+        for (kname, k) in &self.body.records {
+            for (fname, f) in &k.fields {
+                if f.computed.is_some() {
+                    nodes.push(Node::Computed(kname.clone(), fname.clone()));
+                }
+            }
+        }
+        nodes.extend(self.body.fns.keys().map(|n| Node::Fn(n.clone())));
+        let mut graph: BTreeMap<Node, Vec<Node>> = BTreeMap::new();
+        for n in &nodes {
+            let mut deps: Vec<Node> = Vec::new();
+            let ast = match n {
+                Node::Fn(name) => self.body.fns[name].expr.ast.as_ref().ok(),
+                Node::Computed(k, f) => self.body.records[k].fields[f].computed.as_ref().and_then(|c| c.ast.as_ref().ok()),
+            };
+            if let Some(a) = ast {
+                let mut calls = Vec::new();
+                called_fns(a, &mut calls);
+                deps.extend(calls.into_iter().filter(|c| self.body.fns.contains_key(c)).map(Node::Fn));
+            }
+            if let Some(t) = self.node_facts(n) {
+                deps.extend(t.reads.into_iter().map(|(k, f)| Node::Computed(k, f)));
+            }
+            deps.sort();
+            deps.dedup();
+            graph.insert(n.clone(), deps);
+        }
+        let mut reported: BTreeSet<Node> = BTreeSet::new();
         for start in graph.keys() {
-            if cycle_from(start, &graph) && !reported.contains(*start) {
-                // report the first member (sorted) of the cycle once
+            if !reported.contains(start) && cycle_from(start, &graph) {
                 let members = cycle_members(start, &graph);
                 if let Some(first) = members.iter().next() {
-                    if reported.insert(first.clone()) {
-                        self.errors.push(d("recursion", format!("/fns/{first}")));
-                    }
+                    self.errors.push(d("recursion", first.path()));
                 }
                 reported.extend(members);
             }
         }
-        // costs in dependency order (recursive members cost 0)
-        let mut done: BTreeMap<String, u64> = BTreeMap::new();
-        for _ in 0..=self.body.fns.len() {
-            for (name, f) in &self.body.fns {
-                if done.contains_key(name) {
+        let mut fn_costs: BTreeMap<String, u64> = BTreeMap::new();
+        let mut computed: BTreeMap<(String, String), T> = BTreeMap::new();
+        let mut done: BTreeSet<Node> = BTreeSet::new();
+        for _ in 0..=nodes.len() {
+            for n in &nodes {
+                if done.contains(n) || !(reported.contains(n) || graph[n].iter().all(|c| done.contains(c) || reported.contains(c))) {
                     continue;
                 }
-                let deps = &graph[name.as_str()];
-                if deps.iter().all(|c| done.contains_key(c) || reported.contains(c)) || reported.contains(name) {
-                    self.typer.fn_costs = done.clone();
-                    let vars: Vec<Var> = f.params.iter().filter_map(|p| Some(Var { name: p.name.clone(), ty: p.ty.clone()?, labels: Vec::new() })).collect();
-                    let cost = match &f.expr.ast {
-                        Ok(a) => self.typer.infer(a, &Scope { vars: &vars, this: None }, None).map(|t| t.cost).unwrap_or(0),
-                        Err(_) => 0,
-                    };
-                    done.insert(name.clone(), cost);
+                self.typer.fn_costs = fn_costs.clone();
+                self.typer.computed = computed.clone();
+                let facts = if reported.contains(n) { None } else { self.node_facts(n) };
+                match n {
+                    Node::Fn(name) => {
+                        fn_costs.insert(name.clone(), facts.map_or(0, |t| t.cost));
+                    }
+                    Node::Computed(k, f) => {
+                        let mut t = facts.unwrap_or_else(|| T { ty: Ty::Never, cost: 0, labels: Vec::new(), derefs: false, reads: Vec::new() });
+                        if reported.contains(n) {
+                            t.cost = 0;
+                        }
+                        computed.insert((k.clone(), f.clone()), t);
+                    }
                 }
+                done.insert(n.clone());
             }
         }
-        self.typer.fn_costs = done;
+        self.typer.fn_costs = fn_costs;
+        self.typer.computed = computed;
     }
 
     fn fns(&mut self) {
@@ -304,7 +368,8 @@ impl Checker<'_> {
                         self.errors.push(d("syncClass", p.clone()));
                         continue;
                     }
-                    match kind.fields.get(field).and_then(|f| f.ty.clone()) {
+                    // a computed field is never written, so it has no transitions
+                    match kind.fields.get(field).filter(|f| f.computed.is_none()).and_then(|f| f.ty.clone()) {
                         Some(Ty::Enum(vals)) => {
                             'edges: for (k, (a, b)) in edges.iter().enumerate() {
                                 for (j, s) in [a, b].iter().enumerate() {
@@ -488,6 +553,10 @@ impl Checker<'_> {
                             for (i, (f, _)) in q.order_by.iter().enumerate() {
                                 if self.field_ty(&q.kind, f).is_none() {
                                     self.errors.push(d("unknownField", format!("{p}/query/orderBy/{i}/field")));
+                                }
+                                // a computed sort key is evaluated per hit
+                                if let Some(t) = self.typer.computed.get(&(q.kind.clone(), f.clone())) {
+                                    c = c.saturating_add(q.limit.saturating_mul(t.cost));
                                 }
                             }
                             (Some(Ty::List(alloc::boxed::Box::new(Ty::Ref(q.kind.clone())), Some(q.limit))), c, Vec::new())
@@ -741,10 +810,10 @@ impl Checker<'_> {
     }
 
     fn action_recursion_and_cost(&mut self) {
-        let graph: BTreeMap<&str, Vec<String>> = self.action_calls.iter().map(|(k, v)| (k.as_str(), v.iter().cloned().collect())).collect();
+        let graph: BTreeMap<String, Vec<String>> = self.action_calls.iter().map(|(k, v)| (k.clone(), v.iter().cloned().collect())).collect();
         let mut reported = BTreeSet::new();
         for start in graph.keys() {
-            if !reported.contains(*start) && cycle_from(start, &graph) {
+            if !reported.contains(start) && cycle_from(start, &graph) {
                 let members = cycle_members(start, &graph);
                 if let Some(first) = members.iter().next() {
                     self.errors.push(d("recursion", format!("/actions/{first}")));
@@ -753,7 +822,7 @@ impl Checker<'_> {
             }
         }
         // total cost: own + callees' (recursive ones are already errors)
-        fn total(name: &str, own: &BTreeMap<String, u64>, graph: &BTreeMap<&str, Vec<String>>, seen: &mut BTreeSet<String>) -> u64 {
+        fn total(name: &str, own: &BTreeMap<String, u64>, graph: &BTreeMap<String, Vec<String>>, seen: &mut BTreeSet<String>) -> u64 {
             if !seen.insert(name.to_string()) {
                 return 0;
             }
@@ -807,7 +876,7 @@ fn declassify_steps(steps: &[Step], out: &mut Vec<String>) {
     }
 }
 
-fn reach(from: &str, graph: &BTreeMap<&str, Vec<String>>, seen: &mut BTreeSet<String>) {
+fn reach<N: Ord + Clone>(from: &N, graph: &BTreeMap<N, Vec<N>>, seen: &mut BTreeSet<N>) {
     for n in graph.get(from).map(|v| v.as_slice()).unwrap_or(&[]) {
         if seen.insert(n.clone()) {
             reach(n, graph, seen);
@@ -815,13 +884,13 @@ fn reach(from: &str, graph: &BTreeMap<&str, Vec<String>>, seen: &mut BTreeSet<St
     }
 }
 
-fn cycle_from(start: &str, graph: &BTreeMap<&str, Vec<String>>) -> bool {
+fn cycle_from<N: Ord + Clone>(start: &N, graph: &BTreeMap<N, Vec<N>>) -> bool {
     let mut seen = BTreeSet::new();
     reach(start, graph, &mut seen);
     seen.contains(start)
 }
 
-fn cycle_members(start: &str, graph: &BTreeMap<&str, Vec<String>>) -> BTreeSet<String> {
+fn cycle_members<N: Ord + Clone>(start: &N, graph: &BTreeMap<N, Vec<N>>) -> BTreeSet<N> {
     let mut from = BTreeSet::new();
     reach(start, graph, &mut from);
     from.into_iter()
@@ -838,7 +907,7 @@ pub fn check(body: &Body, kinds: &BTreeMap<String, PortKind>, ctx: &LoadContext)
     let mut c = Checker {
         body,
         kinds,
-        typer: Typer { body, kinds, fn_costs: BTreeMap::new() },
+        typer: Typer::new(body, kinds),
         errors: Vec::new(),
         warnings: Vec::new(),
         used_ports: BTreeSet::new(),
@@ -919,5 +988,8 @@ impl Shapes for Body {
     }
     fn default(&self, name: &str, field: &str) -> Option<serde_json::Value> {
         self.records.get(name)?.fields.get(field)?.default.clone()
+    }
+    fn computed(&self, name: &str, field: &str) -> bool {
+        crate::typeck::is_computed(self, name, field)
     }
 }

@@ -279,43 +279,12 @@ public enum ComposerMenu {
         teams.filter { team in picked.map { $0.contains(team.id) } ?? true }.map(\.id)
     }
 
-    /// A changed set back to the stored pick: every team (or none) = nil.
-    public static func nextTeamsPick(_ next: [String], teams: [PickTeam]) -> [String]? {
-        let kept = teams.filter { next.contains($0.id) }.map(\.id)
-        if kept.isEmpty || kept.count == teams.count { return nil }
-        return kept
-    }
-
-    /// The teams riding as chips: the pick while it is a SUBSET, else none.
-    public static func teamsPickChips(_ picked: [String]?, teams: [PickTeam]) -> [PickTeam] {
-        guard let picked else { return [] }
-        let chosen = teams.filter { picked.contains($0.id) }
-        return chosen.count == teams.count ? [] : chosen
-    }
-
-    /// Removing a chip unchecks its team; the last one = every team again.
-    public static func removingTeamChip(_ id: String, picked: [String]?, teams: [PickTeam]) -> [String]? {
-        let chosen = teamsPickChips(picked, teams: teams).map(\.id)
-        let rest = chosen.filter { $0 != id }
-        return rest.isEmpty ? nil : nextTeamsPick(rest, teams: teams)
-    }
-
     /// Who the pick belongs to: the Assistant, a plain root (`own` = its own
-    /// team), or Home's plain chat.
+    /// team, locked: #EXP-2321), or Home's plain chat.
     public enum TeamPickOwner: Equatable, Sendable {
         case assistant
         case root(own: String)
         case home
-    }
-
-    /// #EXP-2122 (`removableCases`, TS `removableTeamChips`): the chips with
-    /// an ×: never one that could only widen a plain chat's pick.
-    public static func removableTeamChips(owner: TeamPickOwner, chips: [String]) -> [String] {
-        switch owner {
-        case .assistant: chips
-        case .root(let own): chips.filter { $0 != own }
-        case .home: chips.count == 1 ? [] : chips
-        }
     }
 
     /// #EXP-2122 (`plainCases`, TS `plainTeamsPick`): a plain root's pick: its

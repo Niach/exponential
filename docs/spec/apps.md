@@ -97,6 +97,8 @@ Danny's calls (2026-12-02): all ten in v1; unsafe components first-party and rev
 | `if` | `cond`, `then`, `else?` | branch |
 | `declassify` | `name`, `expr`, `drop: [label]` | bind a copy with labels removed (gesture only, logged) |
 
+**Computed fields** (`Field.computed`, a CEL expression over the kind's fields, `self` and `id`) are never stored: a host sends none, and the engine evaluates one on every read against the record's current fields in the transaction, so a value written earlier in the same action counts (#VAPP-324). They are read off a stored record: through a `Ref`, or bare / `self.f` in the kind's own scope (a query `where` or `orderBy`, an invariant, another computed field); a failing one fails the reading expression with its code. Cases: `express-actions.json` (`computed-*`).
+
 Names starting with `_` are the compiler's temporaries (`for m in inbox.fetch(…)` lowers to a `port` step binding `_0`, then `for`). The `.express` grammar (EBNF) and source → IR pairs are `express-grammar.json`; the decompiler (#VAPP-314) is their inverse.
 
 ## A5. Values, typing, totality (`express-values.json`, `express-check.json`)
@@ -124,8 +126,8 @@ No doubles anywhere. `1` is an Int, `1.5` a Dec. `+ - *` on Int stay Int (checke
 
 ### A5.3 Typing and totality (the checker, on the IR)
 
-- **Typing:** every name resolves (records, fields, fns, ports, ops, params, lets); every CEL expression has one type; `require`, `if`, `where`, invariants and `ensures` are Bool; `set`/`insert`/`update` values match the field; `insert` gives every field without a default that is not optional; `id` and computed fields are read-only; a `Ref<K>` is accepted where `K` is expected (deref) and `T?` where `T` is (null fails at run time); an effect op's result cannot be used.
-- **Totality:** no recursion (fns, actions and `app` ports form DAGs); `for` only over lists with a static bound (a field's `max`, a query's `limit` ≤ 100 000, a port op's `maxItemsArg` given as an Int literal ≤ its `maxItems` (`boundArg`), a literal, `map`/`filter` keep the bound, `+` adds bounds); `for` nests at most 4 deep; the static worst-case cost of an action is ≤ the fuel cap (10 000 000); the runtime still counts fuel as a backstop (`fuel`).
+- **Typing:** every name resolves (records, fields, fns, ports, ops, params, lets); every CEL expression has one type; `require`, `if`, `where`, invariants and `ensures` are Bool; `set`/`insert`/`update` values match the field; `insert` gives every field without a default that is not optional; `id` and computed fields are read-only; a computed field read off a record value (an embedded record, a fn param of a kind type) = `computedNeedsRef`, and one is never `unique` nor a transition's field; a `Ref<K>` is accepted where `K` is expected (deref) and `T?` where `T` is (null fails at run time); an effect op's result cannot be used.
+- **Totality:** no recursion (fns, actions and `app` ports form DAGs; fns and computed fields form one DAG over calls and computed reads, through `Ref`s too); `for` only over lists with a static bound (a field's `max`, a query's `limit` ≤ 100 000, a port op's `maxItemsArg` given as an Int literal ≤ its `maxItems` (`boundArg`), a literal, `map`/`filter` keep the bound, `+` adds bounds); `for` nests at most 4 deep; a computed read costs its expression (a computed `where` or `orderBy` key: limit × it); the static worst-case cost of an action is ≤ the fuel cap (10 000 000); the runtime still counts fuel as a backstop (`fuel`).
 - Error codes and the cases are `express-check.json` (`typeCases`, `totalityCases`); every refusal names the code and the IR path (`/actions/issue/steps/3/expr`).
 
 ### A5.4 The CEL stdlib, engine 1

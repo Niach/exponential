@@ -324,6 +324,11 @@ pub trait Shapes {
     fn default(&self, _name: &str, _field: &str) -> Option<Json> {
         None
     }
+    /// A computed field (#VAPP-324): never part of a record's JSON form
+    /// (a sent one is ignored); reads evaluate it.
+    fn computed(&self, _name: &str, _field: &str) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -370,6 +375,9 @@ pub fn from_json(j: &Json, ty: &Ty, shapes: &dyn Shapes) -> Result<Value, FormEr
             let fields = shapes.fields(name).ok_or_else(bad)?;
             let mut out = BTreeMap::new();
             for (f, fty) in &fields {
+                if shapes.computed(name, f) {
+                    continue;
+                }
                 match o.get(f) {
                     Some(v) => {
                         out.insert(f.clone(), from_json(v, fty, shapes)?);

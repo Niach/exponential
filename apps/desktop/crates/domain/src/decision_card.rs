@@ -42,6 +42,8 @@ pub struct DecisionCopy {
     pub fold: String,
     pub open_full: String,
     pub counts: DecisionCounts,
+    /// #EXP-2324 ATTACH: the answer fields' attach button.
+    pub attach: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -52,6 +54,8 @@ pub struct DecisionIcons {
     pub answered: String,
     pub unanswered: String,
     pub approve_menu: String,
+    /// #EXP-2324 ATTACH (`ui-attach`).
+    pub attach: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -72,6 +76,8 @@ pub struct DecisionLayout {
     pub page_dot_current: f32,
     pub page_dot_gap: f32,
     pub max_body_fraction: f32,
+    /// #EXP-2326: the open headline's scroll cap (px).
+    pub max_title_height: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -92,6 +98,9 @@ pub struct DecisionTestIds {
     pub notes: String,
     pub review_row: String,
     pub option: String,
+    /// #EXP-2324 ATTACH: the attach button, the card's strip.
+    pub attach: String,
+    pub attachments: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -307,6 +316,35 @@ pub fn plan_title(pages: &[DecisionPage], plan: &str) -> String {
     }
 }
 
+/// #EXP-2326 THE HEADLINE of a card (decision-card.json `headlineCases`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionHeadline {
+    pub text: String,
+    /// `None` = wrapped over as many lines as it takes.
+    pub lines: Option<u32>,
+    /// A question's prompt renders as markdown; a plan's title stays plain.
+    pub markdown: bool,
+    /// The open headline's scroll cap (`layout.maxTitleHeight`).
+    pub max_height: Option<f32>,
+}
+
+/// THE headline: open = the whole title wrapped (a question's prompt as
+/// markdown) under `layout.maxTitleHeight`; folded = one plain line.
+pub fn decision_headline(kind: DecisionKind, title: &str, folded: bool) -> DecisionHeadline {
+    if folded {
+        let first = crate::ask_dock::ask_dock_title(title);
+        let text = if first.is_empty() { title.trim().to_string() } else { first };
+        return DecisionHeadline { text, lines: Some(1), markdown: false, max_height: None };
+    }
+    DecisionHeadline {
+        text: title.trim().to_string(),
+        lines: None,
+        markdown: kind == DecisionKind::Question,
+        max_height: Some(DECISION_CARD.layout.max_title_height),
+    }
+}
+
 impl From<&crate::plan_card::PlanPage> for DecisionPage {
     fn from(page: &crate::plan_card::PlanPage) -> Self {
         DecisionPage {
@@ -409,6 +447,7 @@ mod tests {
         assert_eq!(spec.icons.fold, "ui-chevron-down");
         assert_eq!(spec.layout.radio_dot, 8.);
         assert_eq!(spec.layout.option_row_padding, [6., 10.]);
+        assert_eq!(spec.layout.max_title_height, 160.);
         assert_eq!(spec.test_ids.card, "decision-card");
     }
 
@@ -457,6 +496,16 @@ mod tests {
         for case in fixture()["titleCases"].as_array().unwrap() {
             let actual = plan_title(&pages(&case["pages"]), case["plan"].as_str().unwrap());
             assert_eq!(actual, case["expected"].as_str().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn headline_matches_the_fixture() {
+        for case in fixture()["headlineCases"].as_array().unwrap() {
+            let actual = decision_headline(kind(&case["kind"]), case["title"].as_str().unwrap(), case["folded"].as_bool().unwrap());
+            // The whole expected value (parsed: the fixture's `160` = 160.0 px).
+            let expected: DecisionHeadline = serde_json::from_value(case["expected"].clone()).unwrap();
+            assert_eq!(actual, expected, "{}", case["name"]);
         }
     }
 

@@ -19,6 +19,9 @@ pub(crate) const OWNER: &str = "EXP-1341";
 // The web `AskDockSpecimen` content, line for line.
 const PLAN_TEXT: &str = "# Lazy-load the markdown editor\n\n## Where we are\n\nCold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.\n\n## The markdown editor\n\nIt loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point.";
 
+/// #EXP-2326: a long question, wrapped whole in the open card's headline.
+const QUESTION: &str = "Cold start is at **740 ms** on the Pixel 6a, under the 800 ms target, and the Galaxy A54 run is still going (about two more minutes). Lazy-loading the markdown editor would save another ~90 ms, but it touches the editor entry point that #EXP-2283 also changes, so the diff gets bigger and the review slower.\n\nOpen the PR now with what we have, or also lazy-load the editor first?";
+
 fn option(label: &str, description: Option<&str>) -> QuestionOption {
     QuestionOption { label: label.into(), description: description.map(str::to_string), attachment_id: None }
 }
@@ -61,7 +64,7 @@ fn question() -> SessionChatRow {
     SessionChatRow::Question {
         id: "specimen-question".into(),
         session_id: "a".into(),
-        question: "Open the PR now?".into(),
+        question: QUESTION.into(),
         options: vec![
             option("Also lazy-load the editor", Some("~90 ms more, touches the editor entry point")),
             option("Open the PR with what we have", Some("Target is met; keep the diff small")),
@@ -151,6 +154,21 @@ mod tests {
             crate::decision_card::fold_row(&mut rows[0], &plan("p"), None, cx);
             assert_eq!(rows[0].meta.as_deref(), Some("5 pages · 2 questions"));
             assert_eq!(rows[0].label, "Needs you · Plan");
+        });
+    }
+
+    /// #EXP-2326: the question card's title is the WHOLE prompt (the open
+    /// headline wraps it); folded it is its first plain line.
+    #[gpui::test]
+    fn the_question_headline_is_the_whole_prompt(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let model = crate::decision_card::model_of(&question(), cx);
+            let title = crate::decision_card::card_title(&question(), &model.pages);
+            assert_eq!(title, QUESTION);
+            let open = domain::decision_card::decision_headline(model.kind, &title, false);
+            assert!(open.markdown && open.lines.is_none());
+            let folded = domain::decision_card::decision_headline(model.kind, &title, true);
+            assert!(folded.text.starts_with("Cold start is at 740 ms") && !folded.text.contains("Open the PR now"));
         });
     }
 }

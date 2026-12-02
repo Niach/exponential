@@ -112,3 +112,21 @@ export function planTitle(pages: readonly DecisionPage[], plan: string): string 
   const first = pages[0]?.title?.trim()
   return first || askDockTitle(plan)
 }
+
+export interface DecisionHeadline {
+  text: string
+  /** 1 = one line truncated (folded); null = wrapped in full (open). */
+  lines: number | null
+  /** A question's prompt renders as markdown on the open card. */
+  markdown: boolean
+  /** The open card's headline scrolls inside this many px. */
+  maxHeight: number | null
+}
+
+/** #EXP-2326: the header's title row. Open = the whole title wrapped
+ *  (a question's prompt as markdown) under `layout.maxTitleHeight`;
+ *  folded = its first plain line, one line. */
+export function decisionHeadline(kind: DecisionKind, title: string, folded: boolean): DecisionHeadline {
+  if (folded) return { text: askDockTitle(title) || title.trim(), lines: 1, markdown: false, maxHeight: null }
+  return { text: title.trim(), lines: null, markdown: kind === `question`, maxHeight: fixture.layout.maxTitleHeight }
+}

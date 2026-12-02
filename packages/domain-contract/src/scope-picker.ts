@@ -403,3 +403,77 @@ export function scopeFollow(input: {
     return { scope: fresh, flash: fresh.teamId !== held.teamId || fresh.boardId !== held.boardId }
   return { scope: opened.teamId === null ? held : opened, flash: false }
 }
+
+// ── The multi arm (#EXP-2321, `multiPick`) ──────────────────────────────────
+
+export const SCOPE_MULTI_COPY = fixture.multiPick.copy
+export const SCOPE_MULTI_TEST_IDS = fixture.multiPick.testIds
+
+/** The checked teams, sidebar order; null (or none left) = every team. */
+function checkedTeams(teams: readonly ScopeTeam[], teamIds: readonly string[] | null): ScopeTeam[] {
+  const kept = teams.filter((team) => teamIds?.includes(team.id))
+  return teamIds === null || kept.length === 0 ? [...teams] : kept
+}
+
+/** A row press: the new checked set (null = every team). */
+export function scopeMultiToggle(input: {
+  teams: readonly ScopeTeam[]
+  teamIds: readonly string[] | null
+  toggle: string
+  /** A team that never unchecks (a plain chat's own). */
+  locked?: string | null
+}): string[] | null {
+  const checked = new Set(checkedTeams(input.teams, input.teamIds).map((team) => team.id))
+  if (checked.has(input.toggle)) {
+    if (checked.size > 1 && input.toggle !== input.locked) checked.delete(input.toggle)
+  } else if (input.teams.some((team) => team.id === input.toggle)) checked.add(input.toggle)
+  const next = input.teams.filter((team) => checked.has(team.id)).map((team) => team.id)
+  return next.length === input.teams.length ? null : next
+}
+
+export interface ScopeMultiShortcut {
+  id: `all` | `only`
+  label: string
+  enabled: boolean
+  active: boolean
+  /** What a press sets (null = every team; a disabled one sets nothing). */
+  teamIds: string[] | null
+}
+
+/** The two chips over the rows: All teams, Only this team. */
+export function scopeMultiShortcuts(input: {
+  teams: readonly ScopeTeam[]
+  teamIds: readonly string[] | null
+  /** The surface's team; null = none. */
+  current: string | null
+}): ScopeMultiShortcut[] {
+  const checked = checkedTeams(input.teams, input.teamIds)
+  const every = checked.length === input.teams.length
+  const current = input.teams.find((team) => team.id === input.current)
+  return [
+    { id: `all`, label: SCOPE_MULTI_COPY.all, enabled: true, active: every, teamIds: null },
+    {
+      id: `only`,
+      label: SCOPE_MULTI_COPY.only,
+      enabled: current !== undefined,
+      active: current !== undefined && !every && checked.length === 1 && checked[0]!.id === current.id,
+      teamIds: current ? [current.id] : null,
+    },
+  ]
+}
+
+export type ScopeMultiKeyAction = `toggle` | `toggleClear` | `close`
+
+/** A key in the open multi picker's search field. */
+export function scopeMultiKey(input: { key: string; query: string }): ScopeMultiKeyAction | null {
+  const typed = input.query.length > 0
+  if (input.key === ` `) return typed ? null : `toggle`
+  if (input.key === `Enter`) return typed ? `toggleClear` : `close`
+  if (input.key === `Escape`) return `close`
+  return null
+}
+
+/** The checked teams' names, sidebar order (the pill's tooltip). */
+export function scopeMultiNames(input: { teams: readonly ScopeTeam[]; teamIds: readonly string[] | null }): string[] {
+  return checkedTeams(input.teams, input.teamIds).map((team) => team.name)
+}

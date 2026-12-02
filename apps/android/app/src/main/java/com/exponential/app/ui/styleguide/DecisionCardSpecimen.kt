@@ -80,7 +80,7 @@ internal val SPECIMEN_FOLDED = specimenPlan("specimen-plan-folded")
 internal val SPECIMEN_QUESTION = SessionTree.SessionChatRow.Question(
     id = "specimen-question",
     sessionId = "a",
-    question = "Open the PR now?",
+    question = "Cold start is at **740 ms** on the Pixel 6a, under the 800 ms target, and the Galaxy A54 run is still going (about two more minutes). Lazy-loading the markdown editor would save another ~90 ms, but it touches the editor entry point that #EXP-2283 also changes, so the diff gets bigger and the review slower.\n\nOpen the PR now with what we have, or also lazy-load the editor first?",
     options = listOf(
         SessionTree.SessionChatRow.QuestionChoice("Also lazy-load the editor", "~90 ms more, touches the editor entry point"),
         SessionTree.SessionChatRow.QuestionChoice("Open the PR with what we have", "Target is met; keep the diff small"),

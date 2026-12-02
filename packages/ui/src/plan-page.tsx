@@ -7,9 +7,11 @@ import {
   DecisionDot,
   DecisionFooterBar,
   DecisionStepBody,
+  DecisionStrip,
   DecisionStepper,
   decisionTitle,
   useDecision,
+  useDecisionDrop,
   useDecisionKeys,
   useDecisionSwipe,
 } from "./decision-card"
@@ -42,7 +44,8 @@ function documentPictures(blocks: ReturnType<typeof planBlocks>): PlanPicture[] 
       }
     }
   }
-  return out
+  // #EXP-2322: a pending picture paints a placeholder, never a lightbox slide.
+  return out.filter((picture) => !picture.src.startsWith(`upload:`))
 }
 
 export function PlanPage({
@@ -75,6 +78,7 @@ export function PlanPage({
   const counts = decisionCountsLine(pages.map((page) => ({ question: page.question })))
   const waiting = row.decision === null
   const keys = useDecisionKeys(!mobile, decision)
+  const drop = useDecisionDrop(decision)
   const swipe = useDecisionSwipe(decision)
 
   // ── the lightbox over the step's pictures ──
@@ -150,7 +154,9 @@ export function PlanPage({
       data-decision={row.decision ?? undefined}
       tabIndex={-1}
       onKeyDown={keys}
-      className={cn(`flex h-full min-h-0 outline-none`, className)}
+      data-dragover={drop.over || undefined}
+      {...drop.props}
+      className={cn(`flex h-full min-h-0 outline-none transition-colors data-[dragover]:bg-accent`, className)}
     >
       {wide && (
         <nav
@@ -210,6 +216,7 @@ export function PlanPage({
           className="mx-auto w-full shrink-0 border-t border-border"
           style={{ maxWidth: PLAN_PAGE_LAYOUT.columnMaxWidth + 2 * padding, padding: `12px ${padding}px`, [FAB_FOOT_INSET_VAR]: `${padding}px` } as CSSProperties}
         >
+          <DecisionStrip decision={decision} busy={busy} className="pb-3 pt-0" />
           <div className={FAB_FOOT_CLASS}>
             <DecisionFooterBar decision={decision} row={row} busy={busy} />
           </div>

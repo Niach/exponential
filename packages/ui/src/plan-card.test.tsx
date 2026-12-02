@@ -3,9 +3,9 @@ import { cardMediaAllowed, closedPicks, questionAnswer, stripPendingUploads, tog
 
 // EXP-1280: the rich card's pure helpers (mirrors desktop `plan_card.rs`).
 describe(`plan card helpers`, () => {
-  it(`a pending upload renders nothing, a resolved picture stays`, () => {
+  it(`a pending upload shows a placeholder, a resolved picture stays`, () => {
     expect(stripPendingUploads(`Before\n\n![a](/api/attachments/x)\n\n![b](upload:b) after`)).toBe(
-      `Before\n\n![a](/api/attachments/x)\n\n after`
+      `Before\n\n![a](/api/attachments/x)\n\n**Picture upload pending: b** after`
     )
     expect(stripPendingUploads(`no pictures`)).toBe(`no pictures`)
   })

@@ -43,8 +43,6 @@ import {
 import { useMcpServersForTeams } from "@/hooks/use-mcp-servers"
 import {
   plainTeamsPick,
-  TeamPickChips,
-  teamPickShowsChips,
   TeamScopePill,
   type ComposerTeamsBinding,
 } from "@/components/launch-dialog/team-pick"
@@ -208,7 +206,9 @@ function useTeamsPick(
     userId?: string | null
     scopeTeamIds?: string[] | null
   } | null,
-  agentId: string | undefined
+  agentId: string | undefined,
+  /** The composer's team (Only this team, #EXP-2321). */
+  current: string
 ): { pick: ComposerTeamsBinding | null; scope: string[] | null | undefined } {
   const { data: auth } = useSession()
   const me = auth?.user?.id
@@ -232,7 +232,8 @@ function useTeamsPick(
     () => myTeams.map((team) => ({ id: team.id, name: team.name, iconUrl: team.iconUrl ?? null })),
     [myTeams]
   )
-  if (assistant) return { pick: { teams, picked, onChange: setPicked, owner: { kind: `assistant` } }, scope: picked === null ? null : [...picked] }
+  if (assistant)
+    return { pick: { teams, picked, onChange: setPicked, owner: { kind: `assistant` }, current }, scope: picked === null ? null : [...picked] }
   if (!plain || !row?.teamId) return { pick: null, scope: undefined }
   const own = row.teamId
   const { shown, scope } = plainTeamsPick({ own, stored, picked, teams })
@@ -486,7 +487,7 @@ export function SessionComposer({
   // `@` members, `#` refs and the MCP pick read the chat teams.
   // #EXP-1715 (composer-menu.json `teamsPick`): the viewer's Assistant's
   // Teams pick, seeded from its conversation root (null = every team).
-  const { pick: teamsPick, scope: teamsScope } = useTeamsPick(row, agentId)
+  const { pick: teamsPick, scope: teamsScope } = useTeamsPick(row, agentId, teamId)
   // #EXP-2082: the lists follow the pick being edited at once (removing the
   // Teams chip widens them before the next send), not the stored one.
   const chatTeams = useSessionChatTeams(row, teamId, teamsPick ? teamsPick.picked : undefined)
@@ -705,9 +706,8 @@ export function SessionComposer({
         // card: `+` left, the context ring + send right, growing upward.
         flat
         strip={
-          files.length > 0 || (teamsPick && teamPickShowsChips(teamsPick.picked, teamsPick.teams)) ? (
+          files.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
-              {teamsPick && <TeamPickChips {...teamsPick} disabled={sending} />}
               <ComposerAttachmentTiles attachments={files} onRemove={pending.remove} />
             </div>
           ) : undefined

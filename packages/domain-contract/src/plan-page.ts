@@ -119,8 +119,17 @@ export function planRowLabel(plan: string): string {
  *  line outside a code fence = a `section` block (its anchor deduped `-2`,
  *  `-3`…), a run of two or more picture-only lines (blank lines between
  *  them allowed) = ONE `pictures` block; a lone picture stays in the prose.
- *  A pending `upload:` picture renders nothing: it is dropped. Prose blocks
+ *  A pending `upload:` picture stays as a placeholder tile; inline pending
+ *  pictures become visible text. Prose blocks
  *  are trimmed of blank edge lines; an empty one is dropped. */
+/** #EXP-2322: a pending picture left in prose (inline, or a lone line) =
+ *  the bold `copy.picturePending: <alt>` marker, never silently nothing. */
+function markPending(line: string): string {
+  return line.replace(PICTURE_ANY, (whole, src: string) =>
+    src.startsWith(PENDING) ? `**${fixture.copy.picturePending}: ${/^!\[([^\]]*)\]/.exec(whole)![1]!.trim() || `unnamed`}**` : whole
+  )
+}
+
 export function planBlocks(markdown: string): PlanBlock[] {
   const blocks: PlanBlock[] = []
   // #EXP-1662: a leading `# ` line = the document's title.
@@ -148,7 +157,7 @@ export function planBlocks(markdown: string): PlanBlock[] {
       flushProse()
       blocks.push({ kind: `pictures`, pictures: run })
     } else {
-      prose.push(...runLines)
+      prose.push(...runLines.map(markPending))
     }
     run = []
     runLines = []
@@ -167,7 +176,6 @@ export function planBlocks(markdown: string): PlanBlock[] {
     }
     const picture = PICTURE_LINE.exec(line)
     if (picture) {
-      if (picture[2]!.startsWith(PENDING)) continue
       run.push({ alt: picture[1]!, src: picture[2]! })
       runLines.push(line)
       continue
@@ -187,7 +195,7 @@ export function planBlocks(markdown: string): PlanBlock[] {
       blocks.push({ kind: `section`, id: n === 1 ? base : `${base}-${n}`, title })
       continue
     }
-    prose.push(line.replace(PICTURE_ANY, (whole, src: string) => (src.startsWith(PENDING) ? `` : whole)))
+    prose.push(markPending(line))
   }
   flushRun()
   flushProse()
@@ -202,7 +210,7 @@ function picturesIn(block: PlanBlock): number {
   let count = 0
   for (const line of block.text.split(`\n`)) {
     if (FENCE.test(line)) fenced = !fenced
-    else if (!fenced) count += [...line.matchAll(PICTURE_ANY)].filter((match) => !match[1]!.startsWith(PENDING)).length
+    else if (!fenced) count += [...line.matchAll(PICTURE_ANY)].length
   }
   return count
 }

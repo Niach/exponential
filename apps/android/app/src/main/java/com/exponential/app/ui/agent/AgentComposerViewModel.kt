@@ -260,7 +260,7 @@ class AgentComposerViewModel @Inject constructor(
     /** The composer's own team before any pick: its seed subject's (EXP-1186:
      *  an issue or prompt starts in ITS team), else the first member team. It
      *  keys the draft, so a pick never loses the typing. */
-    private val homeTeamId: StateFlow<String?> =
+    val homeTeamId: StateFlow<String?> =
         routeTeamIdFlow(dbFlow, savedStateHandle, firstTeamIdFlow(dbFlow))
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 

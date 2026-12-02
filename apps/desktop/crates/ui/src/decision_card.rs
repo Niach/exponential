@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
 use domain::decision_card::{
-    decision_counter, decision_counts_line, decision_footer, decision_steps, plan_title, review_rows, DecisionKind, DecisionPage, DecisionPrimary, DecisionSecondary, DecisionStepKind, DECISION_CARD,
+    decision_counter, decision_counts_line, decision_footer, decision_headline, decision_steps, plan_title, review_rows, DecisionKind, DecisionPage, DecisionPrimary, DecisionSecondary, DecisionStepKind, DECISION_CARD,
 };
 use domain::dock::{DockKind, DockRow, DockTint};
 use domain::session_tree::{PlanQuestion, QuestionOption, SessionChatRow};
@@ -147,7 +147,22 @@ fn card_json(row: &SessionChatRow, cx: &App) -> Value {
 pub(crate) fn model_of(row: &SessionChatRow, cx: &App) -> DecisionModel {
     let card = card_json(row, cx);
     let raw = domain::plan_card::plan_pages(&card);
-    let pages = domain::decision_card::titled_pages(raw.iter().map(DecisionPage::from).collect());
+    let pictures = card.get("pictures");
+    let pages = domain::decision_card::titled_pages(raw.iter().map(|page| {
+        let mut page = DecisionPage::from(page);
+        let images = page.pictures.iter().map(|label| {
+            match domain::plan_card::picture_for(pictures, Some(label)) {
+                Some(id) => format!("![{label}](/api/attachments/{id})"),
+                None => format!("![{label}](upload:{label})"),
+            }
+        }).collect::<Vec<_>>();
+        if !images.is_empty() {
+            let mut blocks = page.text.take().into_iter().collect::<Vec<_>>();
+            blocks.extend(images);
+            page.text = Some(blocks.join("\n\n"));
+        }
+        page
+    }).collect());
     let (kind, questions) = match row {
         // Stored pages carry their own questions; a legacy card's are the row's.
         SessionChatRow::Plan { questions, .. } if card.get("pages").and_then(Value::as_array).is_none_or(Vec::is_empty) => {
@@ -181,11 +196,12 @@ pub(crate) fn model_of(row: &SessionChatRow, cx: &App) -> DecisionModel {
     DecisionModel { kind, pages, questions }
 }
 
-/// The card's title: `planTitle` for a plan, the question's first line.
+/// The card's title: `planTitle` for a plan, the question's WHOLE prompt
+/// (#EXP-2326; [`decision_headline`] makes it the open or folded headline).
 pub(crate) fn card_title(row: &SessionChatRow, pages: &[DecisionPage]) -> String {
     match row {
         SessionChatRow::Plan { plan, .. } => domain::decision_card::plan_h1(plan).unwrap_or_else(|| plan_title(pages, plan)),
-        SessionChatRow::Question { question, .. } => domain::ask_dock::ask_dock_title(question),
+        SessionChatRow::Question { question, .. } => question.trim().to_string(),
         _ => String::new(),
     }
 }
@@ -216,7 +232,7 @@ pub(crate) fn fold_row(dock: &mut DockRow, row: &SessionChatRow, session_name: O
     dock.tint = DockTint::Muted;
     dock.label = caption_line(kind, session_name);
     dock.caption = None;
-    let title = card_title(row, &pages);
+    let title = decision_headline(kind, &card_title(row, &pages), true).text;
     if !title.is_empty() {
         dock.title = title;
     }
@@ -440,17 +456,25 @@ pub(crate) fn review_block(
             .min_w_0()
             .gap_1p5()
             .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(copy.notes.clone())))
-            .child(
-                div()
+            .child(crate::answer_attachments::pastes_files(
+                // #EXP-2324 ATTACH: the trailing attach button in its row.
+                h_flex()
+                    .id(SharedString::from(format!("{}-{message_id}-field", DECISION_CARD.test_ids.notes)))
                     .w_full()
                     .min_w_0()
-                    .px_2()
+                    .items_end()
+                    .gap_1()
+                    .pl_2()
+                    .pr_1()
                     .py_1p5()
                     .rounded(px(DECISION_CARD.layout.option_row_radius))
                     .border_1()
                     .border_color(border)
-                    .child(Textarea::new(&state).appearance(false).w_full().text_sm()),
-            )
+                    .child(div().flex_1().min_w_0().child(Textarea::new(&state).appearance(false).w_full().text_sm()))
+                    .child(crate::answer_attachments::attach_button(message_id, crate::answer_attachments::NOTES_KEY, cx)),
+                message_id,
+                crate::answer_attachments::NOTES_KEY,
+            ))
     });
     v_flex()
         .w_full()
@@ -658,7 +682,7 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
                             surface_data: card::surface_data(&id, surface.as_ref(), cx),
                             ..Default::default()
                         };
-                        crate::session_chat::answer_card(input, cx);
+                        crate::answer_attachments::answer(input, cx);
                     }),
             );
         }
@@ -805,16 +829,30 @@ pub(crate) fn decision_card(
                 .children(open_full)
                 .child(fold_glyph),
         )
-        .child(
+        .child({
+            // #EXP-2326 THE HEADLINE, open: the whole title wrapped (a
+            // question's prompt as markdown) in its own scroll region capped
+            // at `layout.maxTitleHeight`, so the body stays in the card.
+            let headline = decision_headline(kind, &title, false);
+            let content = if headline.markdown {
+                let view = crate::session_chat::message_markdown(
+                    SharedString::from(format!("decision-{message_id}-headline")),
+                    &headline.text,
+                    text,
+                    images,
+                );
+                crate::steer_viewer::ask_body_text(cx).text_color(foreground).child(view).into_any_element()
+            } else {
+                div().w_full().min_w_0().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(headline.text)).into_any_element()
+            };
             div()
+                .id(SharedString::from(format!("decision-headline-{message_id}")))
                 .w_full()
                 .min_w_0()
-                .truncate()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(foreground)
-                .child(SharedString::from(title.clone())),
-        );
+                .when_some(headline.max_height, |this, max| this.max_h(px(max)))
+                .overflow_y_scroll()
+                .child(content)
+        });
 
     // ── body: the current step ──
     let current = steps.get(step);
@@ -863,22 +901,13 @@ pub(crate) fn decision_card(
                         ));
                     }
                 }
-                SessionChatRow::Question { question, options, multi, custom, surface, .. } => {
-                    // The title is the question's first line; the rest reads
-                    // under it.
+                SessionChatRow::Question { options, multi, custom, surface, .. } => {
+                    // The headline IS the whole question (#EXP-2326): never
+                    // repeated here.
                     if let Some(page_text) = page.text.as_deref() {
                         let view = crate::session_chat::message_markdown(
                             SharedString::from(format!("decision-{message_id}-text")),
                             &card::strip_pending_uploads(page_text),
-                            text,
-                            images,
-                        );
-                        body = body.child(crate::steer_viewer::ask_body_text(cx).text_color(muted).child(view));
-                    }
-                    if question.trim() != title.trim() {
-                        let view = crate::session_chat::message_markdown(
-                            SharedString::from(format!("decision-{message_id}-question")),
-                            question,
                             text,
                             images,
                         );
@@ -904,8 +933,21 @@ pub(crate) fn decision_card(
         .child(body);
 
     let footer = footer(FooterFacts { row, questions: &questions, kind, step, steps: steps.len(), interactive, on_tab: false }, cx);
+    // #EXP-2324 ATTACH: THE strip between the body and the footer; a drop
+    // on the card stages into the current step's field.
+    let strip = crate::answer_attachments::strip(&message_id, cx);
+    let drop_field = interactive
+        .then(|| {
+            let current = current.map(|step| step.kind);
+            let question = match (row, current) {
+                (SessionChatRow::Question { .. }, _) => Some(card::QUESTION_KEY.to_string()),
+                (_, Some(DecisionStepKind::Page)) => pages.get(step).and_then(|page| page_question(&questions, page)).map(|q| q.id.clone()),
+                _ => None,
+            };
+            crate::answer_attachments::step_field(&message_id, question.as_deref(), current == Some(DecisionStepKind::Review), cx)
+        });
     let fill = crate::dock::card_fill();
-    v_flex()
+    let card = v_flex()
         .id(SharedString::from(format!("{}-{message_id}", ids.card)))
         .occlude()
         .w_full()
@@ -918,8 +960,12 @@ pub(crate) fn decision_card(
         .bg(fill)
         .child(header)
         .child(body)
-        .child(footer)
-        .into_any_element()
+        .children(strip)
+        .child(footer);
+    match drop_field {
+        Some(field) => crate::answer_attachments::drop_target(card, &message_id, field).into_any_element(),
+        None => card.into_any_element(),
+    }
 }
 
 #[cfg(test)]

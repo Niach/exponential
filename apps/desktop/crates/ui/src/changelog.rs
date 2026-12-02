@@ -58,6 +58,41 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
 /// An earlier head entry, kept so the mirror's history reads in place.
 #[allow(dead_code)]
 const PREVIOUS_418: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-answer-attachments",
+    date: "2026-12-03",
+    title: "Attach pictures and files when you answer",
+    summary: "Answering a question or a plan, you can attach pictures and files the way you do in the composer: pick them, paste them or drop them on the card.",
+    body: r#"- **Where**: in a question's free text, a plan question's own answer and the plan's notes, on the pinned card and the plan page.
+- **Like the composer**: a picture leaves an [Image #N] marker where you typed, the X takes it back out, and the same limits apply.
+- **The agent gets them**: they reach it with your answer, as files it can open and pass on."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_ANSWER_ATTACHMENTS: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-team-scope-picker",
+    date: "2026-12-03",
+    title: "Pick several teams without the picker closing",
+    summary: "The composer's team pill now stays open while you check teams, has All teams and Only this team shortcuts, and is the one place the pick shows.",
+    body: r#"- **Stays open**: check and uncheck as many teams as you like; Escape, a click outside or Done on phones closes it.
+- **Shortcuts**: All teams and Only this team sit above the list; on a computer Space toggles the highlighted team and Enter closes.
+- **One pill**: the row of team chips above the composer is gone; hover the pill (or ask VoiceOver/TalkBack) for every picked team."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_SCOPE_PICKER: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-decision-card-full-question",
+    date: "2026-12-03",
+    title: "Read a long question in full",
+    summary: "A question pinned over the composer now shows all of it, wrapped and formatted, with its answers right below.",
+    body: r#"- **The whole question**: the open card wraps a long question over as many lines as it needs, with its formatting; a very long one scrolls inside the card while the answers stay in view.
+- **Folded stays one line**: the folded card still shows the question's first line; a tap anywhere on it opens it."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_FULL_QUESTION: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-apps-format-7",
     date: "2026-12-03",
     title: "Apps run on App Express (format 7)",

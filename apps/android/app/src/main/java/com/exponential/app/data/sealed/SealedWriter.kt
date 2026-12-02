@@ -318,6 +318,8 @@ class SealedWriter @Inject constructor(
             decision = input.decision,
             fresh = input.fresh,
             sealedCard = sealedCard,
+            // #EXP-2324: files stay in clear (the server stamps the card).
+            attachmentIds = input.attachmentIds,
         )
     }
 

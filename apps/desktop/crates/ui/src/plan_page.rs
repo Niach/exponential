@@ -253,6 +253,8 @@ fn document_pictures(blocks: &[PlanBlock]) -> Vec<GalleryPicture> {
             PlanBlock::Title { .. } | PlanBlock::Section { .. } => {}
         }
     }
+    // #EXP-2322: a pending picture paints a placeholder, never a lightbox slide.
+    out.retain(|picture| !picture.url.starts_with("upload:"));
     out
 }
 
@@ -458,6 +460,8 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
             content = content.child(crate::decision_card::review_block(message_id, &pages, &answers, interactive, window, cx));
             if let Some(decision) = facts.decision {
                 content = content.child(crate::plan_card::closed_decision(&facts, decision, cx));
+                // #EXP-2324: the decision's pictures and files, read-only.
+                content = content.children(crate::answer_attachments::answered_files(message_id, props.text, props.images, cx));
             }
         }
         Some(DecisionStepKind::Page) => {
@@ -545,7 +549,9 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         );
     // The footer pinned under the scroll, a hairline over it (as web, iOS,
     // Android): Back · dots · Next / Request changes · Approve.
-    let foot = div()
+    // #EXP-2324 ATTACH: THE strip over the pinned footer.
+    let strip = interactive.then(|| crate::answer_attachments::strip(message_id, cx)).flatten();
+    let foot = v_flex()
         .flex_shrink_0()
         .w_full()
         .max_w(px(layout.column_max_width + 2. * pad))
@@ -553,8 +559,32 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         .border_color(border)
         .px(px(pad))
         .py_3()
+        .gap_3()
+        .children(strip)
         .child(footer);
-    let document = v_flex().flex_1().min_w_0().h_full().items_center().child(document).child(foot);
+    // #EXP-2324 ATTACH: a drop on the page stages into the current step's
+    // field (THE composer card's drop look on the document).
+    let drop_field = interactive.then(|| {
+        let current = steps.get(step).map(|step| step.kind);
+        let question = (current == Some(DecisionStepKind::Page))
+            .then(|| pages.get(step).and_then(|page| crate::decision_card::page_question(&questions, page)).map(|q| q.id.clone()))
+            .flatten();
+        crate::answer_attachments::step_field(message_id, question.as_deref(), current == Some(DecisionStepKind::Review), cx)
+    });
+    let document = v_flex()
+        .id(SharedString::from(format!("{}-{message_id}-drop", ids.page)))
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .items_center()
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .child(document)
+        .child(foot);
+    let document = match drop_field {
+        Some(field) => crate::answer_attachments::drop_target(document, message_id, field).into_any_element(),
+        None => document.into_any_element(),
+    };
     h_flex()
         .id(SharedString::from(format!("{}-{message_id}", ids.page)))
         .relative()

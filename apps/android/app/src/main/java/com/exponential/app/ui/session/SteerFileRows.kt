@@ -47,8 +47,14 @@ interface SteerFileEntryPoint {
  * never a broken image.
  */
 @Composable
-internal fun SteerFileRows(files: List<SteerFile>, modifier: Modifier = Modifier) {
-    if (files.isEmpty()) return
+internal fun SteerFileRows(
+    files: List<SteerFile>,
+    modifier: Modifier = Modifier,
+    /** #EXP-2324: tiles drawn before the files in the same scrolling row
+     *  (an answered card's picture thumbnails). */
+    leading: (@Composable () -> Unit)? = null,
+) {
+    if (files.isEmpty() && leading == null) return
     val context = LocalContext.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
@@ -58,6 +64,7 @@ internal fun SteerFileRows(files: List<SteerFile>, modifier: Modifier = Modifier
             .padding(top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        leading?.invoke()
         files.forEach { file ->
             FileTile(
                 filename = file.name,

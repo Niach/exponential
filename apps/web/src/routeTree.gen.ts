@@ -85,6 +85,9 @@ import { Route as ApiShapesCiRunsRouteImport } from './routes/api/shapes/ci-runs
 import { Route as ApiShapesCommentsRouteImport } from './routes/api/shapes/comments'
 import { Route as ApiShapesComposerDraftsRouteImport } from './routes/api/shapes/composer-drafts'
 import { Route as ApiShapesConversationsRouteImport } from './routes/api/shapes/conversations'
+import { Route as ApiShapesDesignSystemDefaultsRouteImport } from './routes/api/shapes/design-system-defaults'
+import { Route as ApiShapesDesignSystemVersionsRouteImport } from './routes/api/shapes/design-system-versions'
+import { Route as ApiShapesDesignSystemsRouteImport } from './routes/api/shapes/design-systems'
 import { Route as ApiShapesDeviceWorktreesRouteImport } from './routes/api/shapes/device-worktrees'
 import { Route as ApiShapesDevicesRouteImport } from './routes/api/shapes/devices'
 import { Route as ApiShapesEventsRouteImport } from './routes/api/shapes/events'
@@ -594,6 +597,23 @@ const ApiShapesComposerDraftsRoute = ApiShapesComposerDraftsRouteImport.update({
 const ApiShapesConversationsRoute = ApiShapesConversationsRouteImport.update({
   id: '/api/shapes/conversations',
   path: '/api/shapes/conversations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiShapesDesignSystemDefaultsRoute =
+  ApiShapesDesignSystemDefaultsRouteImport.update({
+    id: '/api/shapes/design-system-defaults',
+    path: '/api/shapes/design-system-defaults',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiShapesDesignSystemVersionsRoute =
+  ApiShapesDesignSystemVersionsRouteImport.update({
+    id: '/api/shapes/design-system-versions',
+    path: '/api/shapes/design-system-versions',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiShapesDesignSystemsRoute = ApiShapesDesignSystemsRouteImport.update({
+  id: '/api/shapes/design-systems',
+  path: '/api/shapes/design-systems',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiShapesDeviceWorktreesRoute =
@@ -1321,6 +1341,9 @@ export interface FileRoutesByFullPath {
   '/api/shapes/comments': typeof ApiShapesCommentsRoute
   '/api/shapes/composer-drafts': typeof ApiShapesComposerDraftsRoute
   '/api/shapes/conversations': typeof ApiShapesConversationsRoute
+  '/api/shapes/design-system-defaults': typeof ApiShapesDesignSystemDefaultsRoute
+  '/api/shapes/design-system-versions': typeof ApiShapesDesignSystemVersionsRoute
+  '/api/shapes/design-systems': typeof ApiShapesDesignSystemsRoute
   '/api/shapes/device-worktrees': typeof ApiShapesDeviceWorktreesRoute
   '/api/shapes/devices': typeof ApiShapesDevicesRoute
   '/api/shapes/events': typeof ApiShapesEventsRoute
@@ -1513,6 +1536,9 @@ export interface FileRoutesByTo {
   '/api/shapes/comments': typeof ApiShapesCommentsRoute
   '/api/shapes/composer-drafts': typeof ApiShapesComposerDraftsRoute
   '/api/shapes/conversations': typeof ApiShapesConversationsRoute
+  '/api/shapes/design-system-defaults': typeof ApiShapesDesignSystemDefaultsRoute
+  '/api/shapes/design-system-versions': typeof ApiShapesDesignSystemVersionsRoute
+  '/api/shapes/design-systems': typeof ApiShapesDesignSystemsRoute
   '/api/shapes/device-worktrees': typeof ApiShapesDeviceWorktreesRoute
   '/api/shapes/devices': typeof ApiShapesDevicesRoute
   '/api/shapes/events': typeof ApiShapesEventsRoute
@@ -1712,6 +1738,9 @@ export interface FileRoutesById {
   '/api/shapes/comments': typeof ApiShapesCommentsRoute
   '/api/shapes/composer-drafts': typeof ApiShapesComposerDraftsRoute
   '/api/shapes/conversations': typeof ApiShapesConversationsRoute
+  '/api/shapes/design-system-defaults': typeof ApiShapesDesignSystemDefaultsRoute
+  '/api/shapes/design-system-versions': typeof ApiShapesDesignSystemVersionsRoute
+  '/api/shapes/design-systems': typeof ApiShapesDesignSystemsRoute
   '/api/shapes/device-worktrees': typeof ApiShapesDeviceWorktreesRoute
   '/api/shapes/devices': typeof ApiShapesDevicesRoute
   '/api/shapes/events': typeof ApiShapesEventsRoute
@@ -1910,6 +1939,9 @@ export interface FileRouteTypes {
     | '/api/shapes/comments'
     | '/api/shapes/composer-drafts'
     | '/api/shapes/conversations'
+    | '/api/shapes/design-system-defaults'
+    | '/api/shapes/design-system-versions'
+    | '/api/shapes/design-systems'
     | '/api/shapes/device-worktrees'
     | '/api/shapes/devices'
     | '/api/shapes/events'
@@ -2102,6 +2134,9 @@ export interface FileRouteTypes {
     | '/api/shapes/comments'
     | '/api/shapes/composer-drafts'
     | '/api/shapes/conversations'
+    | '/api/shapes/design-system-defaults'
+    | '/api/shapes/design-system-versions'
+    | '/api/shapes/design-systems'
     | '/api/shapes/device-worktrees'
     | '/api/shapes/devices'
     | '/api/shapes/events'
@@ -2300,6 +2335,9 @@ export interface FileRouteTypes {
     | '/api/shapes/comments'
     | '/api/shapes/composer-drafts'
     | '/api/shapes/conversations'
+    | '/api/shapes/design-system-defaults'
+    | '/api/shapes/design-system-versions'
+    | '/api/shapes/design-systems'
     | '/api/shapes/device-worktrees'
     | '/api/shapes/devices'
     | '/api/shapes/events'
@@ -2475,6 +2513,9 @@ export interface RootRouteChildren {
   ApiShapesCommentsRoute: typeof ApiShapesCommentsRoute
   ApiShapesComposerDraftsRoute: typeof ApiShapesComposerDraftsRoute
   ApiShapesConversationsRoute: typeof ApiShapesConversationsRoute
+  ApiShapesDesignSystemDefaultsRoute: typeof ApiShapesDesignSystemDefaultsRoute
+  ApiShapesDesignSystemVersionsRoute: typeof ApiShapesDesignSystemVersionsRoute
+  ApiShapesDesignSystemsRoute: typeof ApiShapesDesignSystemsRoute
   ApiShapesDeviceWorktreesRoute: typeof ApiShapesDeviceWorktreesRoute
   ApiShapesDevicesRoute: typeof ApiShapesDevicesRoute
   ApiShapesEventsRoute: typeof ApiShapesEventsRoute
@@ -3064,6 +3105,27 @@ declare module '@tanstack/react-router' {
       path: '/api/shapes/conversations'
       fullPath: '/api/shapes/conversations'
       preLoaderRoute: typeof ApiShapesConversationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shapes/design-system-defaults': {
+      id: '/api/shapes/design-system-defaults'
+      path: '/api/shapes/design-system-defaults'
+      fullPath: '/api/shapes/design-system-defaults'
+      preLoaderRoute: typeof ApiShapesDesignSystemDefaultsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shapes/design-system-versions': {
+      id: '/api/shapes/design-system-versions'
+      path: '/api/shapes/design-system-versions'
+      fullPath: '/api/shapes/design-system-versions'
+      preLoaderRoute: typeof ApiShapesDesignSystemVersionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shapes/design-systems': {
+      id: '/api/shapes/design-systems'
+      path: '/api/shapes/design-systems'
+      fullPath: '/api/shapes/design-systems'
+      preLoaderRoute: typeof ApiShapesDesignSystemsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/shapes/device-worktrees': {
@@ -4221,6 +4283,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiShapesCommentsRoute: ApiShapesCommentsRoute,
   ApiShapesComposerDraftsRoute: ApiShapesComposerDraftsRoute,
   ApiShapesConversationsRoute: ApiShapesConversationsRoute,
+  ApiShapesDesignSystemDefaultsRoute: ApiShapesDesignSystemDefaultsRoute,
+  ApiShapesDesignSystemVersionsRoute: ApiShapesDesignSystemVersionsRoute,
+  ApiShapesDesignSystemsRoute: ApiShapesDesignSystemsRoute,
   ApiShapesDeviceWorktreesRoute: ApiShapesDeviceWorktreesRoute,
   ApiShapesDevicesRoute: ApiShapesDevicesRoute,
   ApiShapesEventsRoute: ApiShapesEventsRoute,

@@ -15,6 +15,7 @@ import { TRPCError } from "@trpc/server"
 import { contract } from "@exp/domain-contract"
 import { RUNNER_DEFAULTS } from "@exp/domain-contract/ci-run"
 import { CARD_CLEAR_FIELDS } from "@exp/domain-contract/sealed-content"
+import { EXPORT_TARGETS, type ExportTarget } from "@exp/domain-contract/design-systems-export"
 import { validSealedCard } from "@/lib/sessions/sealed"
 import {
   CATEGORY_ANCHOR,
@@ -81,6 +82,7 @@ import {
   apps,
   prompts,
   skills,
+  designSystems,
   attachments,
   comments,
   events,
@@ -258,6 +260,7 @@ import { inlineShowResult } from "@exp/mcp-apps/genui-result"
 import { ALL_MCP_TOOL_GATES, watchedByLiveSession, type McpToolGates } from "./gates"
 import type { McpUser } from "./server"
 import { trainEdge } from "@/lib/merge-train/edge"
+import { sessionDesignSystem } from "@/lib/design-systems"
 import { loadIssuePullRequests, loadIssueSessions } from "@/lib/emcp/issue-pull-requests"
 import {
   assertFullAccess,
@@ -2649,7 +2652,7 @@ export function registerExponentialTools(
   server.registerTool(
     `exponential_sessions_send`,
     {
-      description: `sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.`,
+      description: `sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         teamId: uuidString.optional(),
@@ -4738,6 +4741,213 @@ export function registerExponentialTools(
         return ok({ ok: true, id })
       } catch (e) {
         return err(ownerOnly(e))
+      }
+    }
+  )
+
+  // -----------------------------------------------------------------------
+  // Design systems (#EXP-2328, fixtures/design-systems.json: the team's
+  // genUI theme objects; members read and write like boards)
+  // -----------------------------------------------------------------------
+  // Every op goes through the tRPC router (`resolveTeamAccess`, the
+  // reference's validation and revisions); a confined grant needs the team.
+
+  const dsVersion = z.union([z.number().int().min(1), z.literal(`draft`)])
+  const dsDocument = z.record(z.string(), z.unknown())
+  async function designSystemTeam(id: string): Promise<string> {
+    const [row] = await db.select({ teamId: designSystems.teamId }).from(designSystems).where(eq(designSystems.id, id)).limit(1)
+    if (!row) throw new Error(`Design system not found`)
+    if (!access.full) assertTeamFullyGranted(access, row.teamId)
+    return row.teamId
+  }
+
+  server.registerTool(
+    `exponential_design_systems_list`,
+    {
+      annotations: READ_ONLY,
+      description: `List a team's design systems (no teamId = your session's team, else every team you reach) with the team default and repository overrides.`,
+      inputSchema: strictInput({ teamId: uuidString.optional(), ...pageInput }),
+    },
+    async ({ teamId, limit, offset }) => {
+      try {
+        const own = teamId ? null : await loadCallerSession()
+        const teamIds = teamId
+          ? [teamId]
+          : own
+            ? [own.teamId]
+            : (await getUserTeamIds(user.id)).filter((id) => isTeamFullyGranted(access, id))
+        for (const id of teamIds) if (!access.full) assertTeamFullyGranted(access, id)
+        const trpc = caller(user, request)
+        const teams = await Promise.all(
+          teamIds.map(async (id) => {
+            const listed = await trpc.designSystems.list({ teamId: id })
+            return { teamId: id, ...listed, designSystems: page(listed.designSystems, limit, offset) }
+          })
+        )
+        return ok(teamIds.length === 1 ? teams[0] : { teams })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_get`,
+    {
+      annotations: READ_ONLY,
+      description: `Read a design system's document (tokens, guidance, extensions, sources), its eUI theme and versions. version = a number or "draft"; default the draft, else the newest published.`,
+      inputSchema: strictInput({ id: uuidString, version: dsVersion.optional() }),
+    },
+    async ({ id, version }) => {
+      try {
+        await designSystemTeam(id)
+        return ok(await caller(user, request).designSystems.get({ id, version }))
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_render_draft`,
+    {
+      annotations: READ_ONLY,
+      description: `Preview a genUI surface ({root, data?}, exponential_show's form) with a design system: the theme to render with, an outline and diagnostics. id defaults to your session's design system.`,
+      inputSchema: strictInput({
+        surface: z.object({ version: z.string().optional(), root: dsDocument, data: z.unknown().optional() }),
+        id: uuidString.optional(),
+        version: dsVersion.optional(),
+        mode: z.enum([`light`, `dark`]).optional(),
+        data: dsDocument.optional(),
+      }),
+    },
+    async ({ surface, id, version, mode, data }) => {
+      try {
+        let target = id
+        let at = version
+        if (!target) {
+          const own = await loadCallerSession()
+          const pinned = own ? await sessionDesignSystem(own.id) : null
+          if (!pinned) throw new Error(`This session has no design system: pass id`)
+          target = pinned.id
+          at ??= pinned.version
+        }
+        await designSystemTeam(target)
+        return ok(await caller(user, request).designSystems.render({ id: target, version: at, mode, surface, data }))
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_export`,
+    {
+      annotations: READ_ONLY,
+      description: `Export a design system version as files: target css, tailwind, swiftui, compose or tokens (W3C/Figma). Returns files [{path, content}] and losses (what the target can't express). version as in get.`,
+      inputSchema: strictInput({ id: uuidString, version: dsVersion.optional(), target: z.enum(EXPORT_TARGETS as [ExportTarget, ...ExportTarget[]]) }),
+    },
+    async (input) => {
+      try {
+        await designSystemTeam(input.id)
+        return ok(await caller(user, request).designSystems.export(input))
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_create`,
+    {
+      description: `Create a design system in a team; its draft = document (format 1: theme {extends, modes, tokens, fonts}, density, icons, guidance, extensions, sources) or the default.`,
+      inputSchema: strictInput({
+        teamId: uuidString,
+        name: z.string().min(1).max(64),
+        description: z.string().max(1024).optional(),
+        document: dsDocument.optional(),
+      }),
+    },
+    async (input) => {
+      try {
+        if (!access.full) assertTeamFullyGranted(access, input.teamId)
+        return ok((await caller(user, request).designSystems.create(input)).designSystem)
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_update`,
+    {
+      description: `Edit a design system's draft: document replaces it, patch (JSON merge patch) merges into it or the newest published one. expectedRevision must be current. unlink = refs of linked sources to drop.`,
+      inputSchema: strictInput({
+        id: uuidString,
+        expectedRevision: z.number().int().min(1),
+        name: z.string().min(1).max(64).optional(),
+        description: z.string().max(1024).optional(),
+        document: dsDocument.optional(),
+        patch: dsDocument.optional(),
+        unlink: z.array(z.string().min(1).max(512)).max(16).optional(),
+      }),
+    },
+    async (input) => {
+      try {
+        await designSystemTeam(input.id)
+        return ok((await caller(user, request).designSystems.update(input)).designSystem)
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_publish`,
+    {
+      description: `Publish a design system's draft as its next immutable version (expectedRevision must be current).`,
+      inputSchema: strictInput({ id: uuidString, expectedRevision: z.number().int().min(1), note: z.string().max(1024).optional() }),
+    },
+    async (input) => {
+      try {
+        await designSystemTeam(input.id)
+        const result = await caller(user, request).designSystems.publish(input)
+        return ok({ designSystem: result.designSystem, version: result.version.number })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_set_default`,
+    {
+      description: `Set a team's default design system (no repositoryId; designSystemId null clears it) or a repository's override: state inherit, none, or pinned (designSystemId + published version).`,
+      inputSchema: strictInput({
+        teamId: uuidString,
+        repositoryId: uuidString.optional(),
+        designSystemId: uuidString.nullable().optional(),
+        state: z.enum([`inherit`, `none`, `pinned`]).optional(),
+        version: z.number().int().min(1).optional(),
+      }),
+    },
+    async ({ teamId, repositoryId, designSystemId, state, version }) => {
+      try {
+        if (!access.full) assertTeamFullyGranted(access, teamId)
+        const trpc = caller(user, request)
+        const result = repositoryId
+          ? await trpc.designSystems.setDefault({
+              teamId,
+              scope: `repository`,
+              repositoryId,
+              state: state ?? (designSystemId ? `pinned` : `inherit`),
+              designSystemId: designSystemId ?? null,
+              version: version ?? null,
+            })
+          : await trpc.designSystems.setDefault({ teamId, scope: `team`, designSystemId: designSystemId ?? null })
+        return ok({ default: result.default })
+      } catch (e) {
+        return err(e)
       }
     }
   )

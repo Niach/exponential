@@ -63,6 +63,7 @@ use super::codex_wire::{
 };
 use super::LaunchSpec;
 use crate::engine::launch::{FRESH_CONTEXT_META_KEY, NATIVE_SESSION_META_KEY};
+use crate::engine::mapper::RATE_LIMIT_META_KEY;
 use crate::engine::launch::{EngineError, ResumeHandle};
 
 /// How long a single app-server call may take before the adapter gives up on
@@ -193,7 +194,26 @@ impl CodexConnection {
             "--listen".to_string(),
             "stdio://".to_string(),
         ];
+        // EXP-2317: opt-in, session-local custom Responses backend. Codex
+        // still owns MCP execution; only its HTTP endpoint is redirected.
+        let upstream = spec.env.iter().rev().find(|(key, _)| key == "EXP_RESPONSES_UPSTREAM").map(|(_, value)| value.clone())
+            .or_else(|| std::env::var("EXP_RESPONSES_UPSTREAM").ok());
+        let responses_proxy = upstream.filter(|url| !url.trim().is_empty())
+            .map(|upstream| super::super::responses_proxy::ResponsesProxyHandle::start_background(upstream.trim().to_owned()))
+            .transpose()?;
+        if let Some(proxy) = &responses_proxy {
+            for (key, value) in [
+                ("model_provider", "exp_responses_proxy".to_owned()),
+                ("model_providers.exp_responses_proxy.name", "\"Custom Responses (flattened)\"".to_owned()),
+                ("model_providers.exp_responses_proxy.wire_api", "\"responses\"".to_owned()),
+                ("model_providers.exp_responses_proxy.base_url", format!("\"{}\"", proxy.base_url())),
+                ("model_providers.exp_responses_proxy.requires_openai_auth", "false".to_owned()),
+            ] {
+                spec.args.extend(["--config".to_owned(), format!("{key}={value}")]);
+            }
+        }
         let (server, notifications, requests, exit, pid) = AppServer::spawn(&spec)?;
+        server.keep_responses_proxy(responses_proxy);
         Ok(CodexConnection {
             server,
             notifications,
@@ -350,6 +370,9 @@ struct Shared {
     /// them with no turn to attach to, and flushing them at turn start is what
     /// keeps the first error of a turn from vanishing.
     pending_errors: Mutex<Vec<String>>,
+    /// #EXP-2312: the rate-limit wall this run last published (`None` =
+    /// none up), so a limit reached / reopened is published once.
+    wall: Mutex<Option<Value>>,
     compaction: Mutex<Option<String>>,
     /// Turns whose compaction already reached the feed as a `contextCompaction`
     /// item, so the `thread/compacted` notification for the SAME compaction
@@ -505,6 +528,7 @@ impl ConnectTo<Client> for CodexAgent {
                 answered: Mutex::new(HashSet::new()),
                 in_flight: Mutex::new(HashMap::new()),
                 pending_errors: Mutex::new(Vec::new()),
+                wall: Mutex::new(None),
                 compaction: Mutex::new(None),
                 compacted: Mutex::new(HashSet::new()),
                 usage,
@@ -993,6 +1017,11 @@ async fn seed_config(shared: &Arc<Shared>, thread: &Value) {
             _ => break,
         }
     }
+    // #EXP-2312: the launch's picks (the row's model and effort) win over the
+    // thread's defaults (CODEX_HOME's config.toml), the way Claude's launch
+    // argv carries them; blank = codex's own. `turn/start` then sends them.
+    let options = &shared.spec.options;
+    let (model, effort) = resolve_pick(&models, &options.model, &options.effort, model, effort);
     if let Ok(mut config) = shared.config.lock() {
         config.models = models;
         config.model = model;
@@ -1001,6 +1030,41 @@ async fn seed_config(shared: &Arc<Shared>, thread: &Value) {
         // EXP-1280: Exponential's plan flag, launched as the row picked.
         config.plan_mode = shared.spec.options.plan_mode;
     }
+}
+
+/// #EXP-2312: a model / effort pick (the launch's, or a live switch) checked
+/// against what THIS codex and THIS account offer (`model/list`). A blank or
+/// unknown model keeps `current` (a model the account cannot run fails every
+/// turn: "not supported when using Codex with a ChatGPT account"); an effort
+/// the model does not support falls back to the model's default. An empty list
+/// (a codex that cannot list models) trusts the pick.
+fn resolve_pick(
+    models: &[ModelInfo],
+    model: &str,
+    effort: &str,
+    current_model: String,
+    current_effort: Option<String>,
+) -> (String, Option<String>) {
+    let model = model.trim();
+    let effort = effort.trim();
+    let offered = |id: &str| models.iter().find(|entry| entry.id == id || entry.model == id);
+    let picked = !model.is_empty() && (models.is_empty() || offered(model).is_some());
+    let (model, mut effort_pick) = if picked {
+        (model.to_string(), (!effort.is_empty()).then(|| effort.to_string()).or(current_effort))
+    } else {
+        if !model.is_empty() {
+            log::info!("engine: codex does not offer model {model} here; keeping {current_model}");
+        }
+        (current_model, (!effort.is_empty()).then(|| effort.to_string()).or(current_effort))
+    };
+    if let Some(entry) = offered(&model) {
+        if !entry.efforts.is_empty() {
+            effort_pick = effort_pick
+                .filter(|effort| entry.efforts.contains(effort))
+                .or_else(|| entry.default_effort.clone());
+        }
+    }
+    (model, effort_pick)
 }
 
 fn model_info(entry: &Value) -> ModelInfo {
@@ -1104,23 +1168,18 @@ async fn apply_config_option(shared: &Arc<Shared>, request: &SetSessionConfigOpt
     match (id.as_str(), value) {
         ("model", ConfigPick::Id(model)) => {
             if let Ok(mut config) = shared.config.lock() {
-                let effort = config
-                    .models
-                    .iter()
-                    .find(|entry| entry.id == model || entry.model == model)
-                    .and_then(|entry| {
-                        let current = config.effort.clone();
-                        current
-                            .filter(|effort| entry.efforts.contains(effort))
-                            .or_else(|| entry.default_effort.clone())
-                    });
+                let current = (config.model.clone(), config.effort.clone());
+                let (model, effort) = resolve_pick(&config.models, &model, "", current.0, current.1);
                 config.model = model;
                 config.effort = effort;
             }
         }
         ("reasoning_effort", ConfigPick::Id(effort)) => {
             if let Ok(mut config) = shared.config.lock() {
-                config.effort = Some(effort);
+                let current = (config.model.clone(), config.effort.clone());
+                let model = current.0.clone();
+                let (_, effort) = resolve_pick(&config.models, &model, &effort, current.0, current.1);
+                config.effort = effort;
             }
         }
         ("fast-mode", ConfigPick::Bool(on)) => {
@@ -1595,6 +1654,8 @@ fn on_notification(
             shared
                 .usage
                 .store(crate::usage::parse_codex_rate_limits(params));
+            // #EXP-2312: the same wall claude's `rate_limit_event` raises.
+            publish_wall(shared, cx, codex_wire::rate_limit_wall(params));
         }
         "thread/compacted" => {
             finish_compaction(shared);
@@ -1618,6 +1679,9 @@ fn on_notification(
                 .and_then(Value::as_str)
                 .unwrap_or("codex reported an error")
                 .to_string();
+            if let Some(wall) = codex_wire::usage_limit_wall(params) {
+                publish_wall(shared, cx, Some(wall));
+            }
             let live = shared
                 .turns
                 .lock()
@@ -1773,6 +1837,36 @@ fn finish_compaction(shared: &Arc<Shared>) {
         *slot = None;
     }
     shared.wake.notify_waiters();
+}
+
+/// #EXP-2312: the `rate_limit` slot ([`RATE_LIMIT_META_KEY`]) on a no-op
+/// `session_info_update`, the way the claude adapter publishes it: `Some`
+/// raises (or moves) the wall, `None` lifts one that is up; nothing is sent
+/// twice.
+fn publish_wall(shared: &Arc<Shared>, cx: &ConnectionTo<Client>, wall: Option<Value>) {
+    let slot = {
+        let Ok(mut published) = shared.wall.lock() else { return };
+        match (&*published, wall) {
+            (None, None) => return,
+            (Some(up), Some(next)) if *up == next => return,
+            (_, Some(next)) => {
+                *published = Some(next.clone());
+                next
+            }
+            (Some(_), None) => {
+                *published = None;
+                json!({ "status": "ok" })
+            }
+        }
+    };
+    let Some(session_id) = shared.session_id() else { return };
+    let mut meta = Map::new();
+    meta.insert(RATE_LIMIT_META_KEY.to_string(), slot);
+    let notification =
+        SessionNotification::new(session_id, SessionUpdate::SessionInfoUpdate(SessionInfoUpdate::new())).meta(meta);
+    if let Err(error) = cx.send_notification(notification) {
+        log::debug!("engine: codex rate limit not delivered: {error}");
+    }
 }
 
 fn emit(shared: &Arc<Shared>, cx: &ConnectionTo<Client>, update: SessionUpdate) {

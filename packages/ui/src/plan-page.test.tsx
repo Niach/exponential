@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { resetDecisionDrafts } from "./decision-card"
+import { decisionPagesOf, type DecisionRow } from "./decision-card"
 import { PLAN_PAGE_TEST_IDS } from "@exp/domain-contract/plan-page"
 import { chatAskRow } from "@exp/domain-contract/session-tree"
 import { PlanPage } from "./plan-page"
@@ -9,6 +10,14 @@ import { TooltipProvider } from "./tooltip"
 
 describe(`PlanPage`, () => {
   afterEach(() => resetDecisionDrafts())
+
+  it(`preserves unresolved pictures on paged cards for placeholder rendering`, () => {
+    const row = {
+      type: `plan`, plan: ``, title: `Screens`, questions: [],
+      pages: [{ title: `Screens`, text: null, pictures: [{ label: `web-team-menu`, attachmentId: null }], questionId: null }],
+    } as unknown as DecisionRow
+    expect(decisionPagesOf(row)[0]?.text).toBe(`![web-team-menu](upload:web-team-menu)`)
+  })
 
   it(`#EXP-2293 wide: the outline lists every step (the pages, then Review), no Stepper (#EXP-2301), Next in the footer`, () => {
     render(

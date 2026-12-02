@@ -475,7 +475,7 @@ export function sealAnswerInput(
   input: CardAnswerInput,
   holder: Pick<KeyHolder, `keysFor` | `current`> | undefined,
   standIn?: { card: Card; key: { epoch: number; publicKey: string } }
-): CardAnswerInput | { decision?: `approved` | `rejected`; fresh?: boolean; sealedCard: Card } {
+): CardAnswerInput | { decision?: `approved` | `rejected`; fresh?: boolean; sealedCard: Card; attachmentIds?: string[] } {
   if (!message.card || typeof message.card.sealed !== `string`) return input
   const locked = new Error(`This card is end-to-end encrypted and this browser holds no key for it yet`)
   const opened = holder ? openCardCached(message.card, holder.keysFor(message.rootId)) : null
@@ -492,6 +492,8 @@ export function sealAnswerInput(
   return {
     ...(input.decision ? { decision: input.decision } : {}),
     ...(input.fresh !== undefined ? { fresh: input.fresh } : {}),
+    // #EXP-2324: the files ride in clear beside it (the server names them).
+    ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
     sealedCard,
   }
 }

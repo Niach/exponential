@@ -28,6 +28,21 @@ final class DecisionDrafts {
     }
 
     func step(_ id: String, steps count: Int) -> Int { DecisionCard.clamp(steps[id] ?? 0, steps: count) }
+
+    /// #EXP-2324: the card's ONE answer strip (and its fields' editors).
+    @ObservationIgnored private var attachments: [String: DecisionAttachments] = [:]
+
+    func attachments(_ id: String, sessionId: String?) -> DecisionAttachments {
+        let staged = attachments[id] ?? DecisionAttachments()
+        attachments[id] = staged
+        if let sessionId { staged.sessionId = sessionId }
+        return staged
+    }
+
+    /// The card's strip when it holds something (the decision uploads it).
+    func stagedAttachments(_ id: String) -> DecisionAttachments? {
+        attachments[id].flatMap { $0.isEmpty ? nil : $0 }
+    }
 }
 
 /// A waiting card's model for the decision card: its kind, pages, steps.
@@ -54,17 +69,16 @@ struct DecisionModel {
             plan = card
             question = nil
         case let .question(card):
-            let prompt = AskDock.title(card.question)
+            // #EXP-2326: the title IS the whole prompt (the open headline
+            // wraps it as markdown); the body holds only the options.
+            let prompt = PlanCard.renderableMarkdown(card.question).trimmingCharacters(in: .whitespacesAndNewlines)
             let asked = ChatPlanQuestion(
                 id: "", prompt: prompt, multi: card.multi, custom: card.custom, options: card.options
             )
             id = card.id
             kind = .question
             title = prompt.isEmpty ? DecisionCard.Copy.question : prompt
-            pages = DecisionCard.questionPage(
-                text: Self.dropLeadingLine(PlanCard.renderableMarkdown(card.question), title: prompt),
-                question: asked
-            )
+            pages = DecisionCard.questionPage(text: "", question: asked)
             questions = [asked]
             plan = nil
             question = card
@@ -76,28 +90,33 @@ struct DecisionModel {
 
     var countsLine: String { DecisionCard.countsLine(pages) }
 
+    var sessionId: String? { plan?.sessionId ?? question?.sessionId }
+
+    /// #EXP-2324: the answer field of a step (a drop's marker lands there):
+    /// a page's free-text row, Review's notes; nil = none.
+    func fieldKey(_ step: Int) -> String? {
+        guard steps.indices.contains(step) else { return nil }
+        switch steps[step].kind {
+        case .review:
+            return DecisionAttachments.notesKey
+        case .page:
+            guard let question = pages[steps[step].index].question, question.custom else { return nil }
+            return DecisionAttachments.customKey(question.id)
+        }
+    }
+
     /// The band's row for this ask painted as THE folded decision card
     /// (decision-card.json FOLD): `Needs you · Plan` (+ the session), the
-    /// card's title, the counts line as meta.
+    /// folded headline (one line), the counts line as meta.
     func dockRow(_ row: Dock.Row, sessionName: String?) -> Dock.Row {
         let meta = countsLine
         return Dock.Row(
             id: row.id, kind: row.kind, tint: row.tint, icon: row.icon,
             label: DecisionCard.Copy.caption(kind, sessionName: sessionName),
-            caption: nil, meta: meta.isEmpty ? nil : meta, title: title,
+            caption: nil, meta: meta.isEmpty ? nil : meta,
+            title: DecisionCard.headline(kind: kind, title: title, folded: true).text,
             expandable: true, action: nil
         )
-    }
-
-    /// A question's body without its first plain line when that line IS the
-    /// card's title (it reads in the header).
-    private static func dropLeadingLine(_ text: String, title: String) -> String {
-        var lines = text.components(separatedBy: "\n")
-        guard let index = lines.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
-              AskDock.title(lines[index]) == title
-        else { return text }
-        lines.remove(at: index)
-        return lines.joined(separator: "\n")
     }
 }
 
@@ -113,6 +132,8 @@ struct DecisionStepBody: View {
     var large = false
     /// The stamped answers of a decided card (its options inert).
     var closedAnswers: [String: [String]]?
+    /// #EXP-2324: the card's answer strip (nil = no answer fields attach).
+    var attachments: DecisionAttachments?
     let onJump: (Int) -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -200,16 +221,27 @@ struct DecisionStepBody: View {
                 }
             }
             if question.custom, editable {
-                PlanCardField(
-                    placeholder: PlanCard.Copy.custom,
-                    text: Binding(
-                        get: { draft.custom[question.id] ?? "" },
-                        set: { draft.type(question.id, text: $0, multi: question.multi) }
-                    ),
-                    multiline: false,
-                    identifier: PlanCard.TestIds.custom
-                )
-                .padding(.top, 4)
+                if let attachments {
+                    DecisionAnswerField(
+                        attachments: attachments,
+                        key: DecisionAttachments.customKey(question.id),
+                        text: draft.custom[question.id] ?? "",
+                        placeholder: PlanCard.Copy.custom,
+                        identifier: PlanCard.TestIds.custom
+                    ) { draft.type(question.id, text: $0, multi: question.multi) }
+                    .padding(.top, 4)
+                } else {
+                    PlanCardField(
+                        placeholder: PlanCard.Copy.custom,
+                        text: Binding(
+                            get: { draft.custom[question.id] ?? "" },
+                            set: { draft.type(question.id, text: $0, multi: question.multi) }
+                        ),
+                        multiline: false,
+                        identifier: PlanCard.TestIds.custom
+                    )
+                    .padding(.top, 4)
+                }
             }
         }
     }
@@ -234,15 +266,26 @@ struct DecisionStepBody: View {
                 Text(DecisionCard.Copy.notes)
                     .font(.expCaption.weight(.semibold))
                     .foregroundStyle(DesignTokens.Palette.foreground)
-                GlassTextField(
-                    DecisionCard.Copy.notesPlaceholder,
-                    text: Binding(get: { draft.feedback }, set: { draft.feedback = $0 }),
-                    lines: 2...5,
-                    verticalPadding: PlanCard.Card.optionsGap,
-                    minHeight: PlanCard.Card.fieldMinHeight,
-                    accessibilityIdentifier: DecisionCard.TestIds.notes
-                )
-                .font(.expCaption)
+                if let attachments {
+                    DecisionAnswerField(
+                        attachments: attachments,
+                        key: DecisionAttachments.notesKey,
+                        text: draft.feedback,
+                        placeholder: DecisionCard.Copy.notesPlaceholder,
+                        identifier: DecisionCard.TestIds.notes,
+                        lines: 2
+                    ) { draft.feedback = $0 }
+                } else {
+                    GlassTextField(
+                        DecisionCard.Copy.notesPlaceholder,
+                        text: Binding(get: { draft.feedback }, set: { draft.feedback = $0 }),
+                        lines: 2...5,
+                        verticalPadding: PlanCard.Card.optionsGap,
+                        minHeight: PlanCard.Card.fieldMinHeight,
+                        accessibilityIdentifier: DecisionCard.TestIds.notes
+                    )
+                    .font(.expCaption)
+                }
             }
         } else if let plan = model.plan, let decision = plan.decision {
             // A decided plan: the decision label + the feedback line.
@@ -255,6 +298,9 @@ struct DecisionStepBody: View {
                         .font(.expCaption)
                         .foregroundStyle(DesignTokens.Palette.mutedForeground)
                 }
+                // #EXP-2324: the decision's pictures and files, read-only.
+                AnswerAttachmentsView(attachments: plan.answerAttachments, markdownContext: markdownContext)
+                    .padding(.top, 4)
             }
         }
     }
@@ -433,11 +479,18 @@ struct DecisionCardView: View {
         let count = model.steps.count
         let step = drafts.step(model.id, steps: count)
         let draft = drafts.draft(model.id)
+        let attachments = drafts.attachments(model.id, sessionId: model.sessionId)
         DecisionCardFrame(
             header: DecisionCardHeader(
                 caption: DecisionCard.Copy.caption(model.kind, sessionName: sessionName),
-                title: model.title,
+                headline: DecisionCard.headline(kind: model.kind, title: model.title, folded: false),
                 counter: DecisionCard.counter(step: step, steps: count),
+                markdown: { text in
+                    AnyView(
+                        AgentMarkdownText(text: text, context: markdownContext, style: .document.autolinked)
+                            .fixedSize(horizontal: false, vertical: true)
+                    )
+                },
                 onOpenFull: model.kind == .plan ? onOpenFull : nil,
                 onFold: onFold
             ),
@@ -449,15 +502,21 @@ struct DecisionCardView: View {
                 DecisionStepBody(
                     model: model, step: model.steps[step], draft: draft,
                     editable: canAnswer && !busy, markdownContext: markdownContext,
+                    attachments: canAnswer ? attachments : nil,
                     onJump: { go($0) }
                 )
             }
         } footer: {
-            DecisionFooterControls(
-                model: model, step: step, draft: draft, interactive: canAnswer, busy: busy,
-                onStep: { go($0) }, onSubmit: onSubmit
-            )
+            // #EXP-2324: THE strip between the body and the footer.
+            VStack(alignment: .leading, spacing: CGFloat(DecisionCard.Layout.gap)) {
+                DecisionAttachmentStrip(attachments: attachments)
+                DecisionFooterControls(
+                    model: model, step: step, draft: draft, interactive: canAnswer, busy: busy,
+                    onStep: { go($0) }, onSubmit: onSubmit
+                )
+            }
         }
+        .decisionFileDrop(attachments, field: model.fieldKey(step), enabled: canAnswer && !busy)
     }
 
     private func go(_ next: Int) {

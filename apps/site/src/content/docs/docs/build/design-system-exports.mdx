@@ -1,0 +1,85 @@
+---
+title: Design system exports
+description: Export a team design system as CSS variables, Tailwind, SwiftUI, Jetpack Compose or W3C design tokens for Figma, with a report of what each target can't express.
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+A team design system is a [genUI theme](/docs/sdk/genui/reference/themes/) plus density, icon style, guidance and catalogue extensions. Agents and genUI surfaces use it directly. An **export** turns one version of it into source files for code that doesn't run genUI: a web app's stylesheet, a native app's theme, a Figma library.
+
+Every export is generated from one published version (or the draft), contains every token, and comes with a **loss report**: the parts of the design system the target can't express.
+
+## Run an export
+
+Ask an agent, or call the MCP tool yourself:
+
+```text
+exponential_design_systems {
+  "op": "export",
+  "id": "<design system id>",
+  "version": 3,
+  "target": "swiftui"
+}
+```
+
+`version` is a published version number or `"draft"`. Without it, the export uses the draft if there is one, otherwise the newest published version. The result has `files` (`path`, `mediaType`, `content`) and `losses`. The web app's tRPC route is `designSystems.export`, with the same input.
+
+## What gets exported
+
+The export starts from the **resolved** theme: every token the system sets, plus every token it inherits from the theme it extends. You get the whole design system, not only your overrides.
+
+| Target | `target` | Files |
+| --- | --- | --- |
+| CSS custom properties | `css` | `tokens.css` |
+| Tailwind CSS | `tailwind` | `theme.css` (v4), `tokens.css` + `tailwind.config.js` (v3) |
+| SwiftUI | `swiftui` | `<Name>Theme.swift` |
+| Jetpack Compose | `compose` | `<Name>Theme.kt` |
+| W3C design tokens (Figma, Style Dictionary) | `tokens` | `base.tokens.json`, `light.tokens.json`, `dark.tokens.json`, plus `light-high-contrast.tokens.json` and `dark-high-contrast.tokens.json` when the theme has contrast overrides |
+
+Every target also writes a `DESIGN.md` with the version, density, icon style, guidance, catalogue extensions and the loss report.
+
+### CSS and Tailwind
+
+The variable names follow Tailwind v4's theme namespaces, so `tokens.css` and `theme.css` use the same names: `--color-primary-foreground`, `--spacing-md`, `--radius-lg`, `--text-base` with `--text-base--line-height`, `--font-sans`, `--font-weight-semibold`, `--shadow-md`, `--ease-standard`. Tokens with no Tailwind namespace keep their own variables: `--control-input`, `--border-width-hairline`, `--opacity-secondary`, `--duration-fast`, `--scale-press`.
+
+- **Light and dark:** light values are on `:root`. Dark values apply with `.dark` or `[data-mode="dark"]`, or when the system prefers dark and the page sets neither `.light` nor `[data-mode="light"]`.
+- **High contrast:** the theme's contrast overrides apply under `@media (prefers-contrast: more)`.
+- **Density:** `:root` has `spacing` and `control` at the design system's density. `[data-density="compact"]`, `[data-density="default"]` and `[data-density="comfortable"]` switch to the others.
+
+For Tailwind v4, import `theme.css` after `@import "tailwindcss";`. Utilities like `bg-primary`, `p-md` and `rounded-lg` then follow mode, contrast and density. For Tailwind v3, include `tokens.css` and merge `tailwind.config.js` into your config. Its values are `var(--…)` references, so they switch the same way.
+
+### SwiftUI
+
+One `public enum <Name>Theme` with:
+
+- a `Palette` of colours and shadows: `light`, `dark` and, with contrast overrides, `lightHighContrast` and `darkHighContrast`
+- `palette(_ colorScheme:, contrast:)`, which picks the right one
+- `Spacing`, `Radius`, `Control`, `TextSize`, `LineHeight` and other `CGFloat` points, `Weight` as `Font.Weight`, `Family` names, `Motion` in seconds, and `Ease` curves with `.animation(duration:)`
+
+### Jetpack Compose
+
+One `object <Name>Theme` in package `designsystem`, with `Light`, `Dark` (and high-contrast) palettes, `palette(dark, highContrast)`, and Material 3 `LightColorScheme` and `DarkColorScheme`. These map `primary`, `secondary`, `accent` (tertiary), `background`, `card` (surface), `muted` (surface variant), `destructive` (error), `border` and `input` (outlines). Material roles with no matching design-system colour keep Material's defaults. Sizes are `.dp`, type sizes `.sp`, weights are `FontWeight`, and easings are `CubicBezierEasing`.
+
+### W3C design tokens and Figma
+
+The `tokens` target writes the [Design Tokens Community Group](https://www.designtokens.org/) format. Colours are sRGB components with the exact hex, sizes are `dimension` in px, durations are `duration` in ms, and easings are `cubicBezier`. Figma imports one file per variable mode: import `light.tokens.json` and `dark.tokens.json` (and the high-contrast files) as modes of a colour collection, and `base.tokens.json` as a second collection. The design system's id, version, density, icons, guidance and extensions are in `base.tokens.json` under `$extensions["at.exponential.design-system"]`.
+
+## The loss report
+
+Each loss has a `code`, a `kind` and a `message`:
+
+- **dropped:** not in the output at all (SwiftUI shadows have no spread).
+- **approximated:** in the output, but changed (SwiftUI shadow radius is blur ÷ 2, a weight of 650 becomes `.bold`, Tailwind v3 colours lose opacity modifiers).
+- **metadata:** in the output as data or text that the target doesn't apply by itself (Compose shadow layers, font families you still need to bundle, density multipliers, the icon set, catalogue extensions).
+
+<Aside>
+Catalogue extensions are genUI components, so no export can render them. They appear in `DESIGN.md` (and in the tokens' `$extensions`) as guidance, and every export with extensions lists them as a `metadata` loss.
+</Aside>
+
+## Round trips
+
+Exports go one way. Exponential never reads exported files back, and editing them changes nothing in the design system. To change a value, edit the design system, publish, and export again.
+
+The same version always produces byte-identical files, so a re-export only shows real changes in your diff. File names, variable names and identifiers stay stable between versions. A token that's removed from the design system also disappears from the next export.
+
+Exported files are not an import format. A design system records where its values came from as `sources` (for example `css` or `tailwind`), and an import notes anything it couldn't map as a warning. Shadows, motion, density, icons, guidance and extensions only travel intact inside the design system itself: read it with `get`, or base a new one on its document.

@@ -34,6 +34,8 @@ pub struct PlanPageCopy {
     pub counts: PlanPageCounts,
     pub needs_you: String,
     pub row_prefix: String,
+    /// #EXP-2322: a picture whose upload never landed (tile caption + inline marker).
+    pub picture_pending: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -257,6 +259,21 @@ pub fn plan_row_label(plan: &str) -> String {
 /// them allowed) = ONE `pictures` block; a lone picture stays in the prose.
 /// A pending `upload:` picture renders nothing: it is dropped. Prose blocks
 /// are trimmed of blank edge lines; an empty one is dropped.
+/// #EXP-2322: a pending picture left in prose (inline, or a lone line) = the
+/// bold `copy.picturePending: <alt>` marker, never silently nothing.
+fn mark_pending(line: &str) -> String {
+    PICTURE_ANY
+        .replace_all(line, |caps: &regex::Captures| {
+            if caps[1].starts_with(PENDING) {
+                let alt = caps[0].split(']').next().unwrap_or_default().trim_start_matches("![").trim();
+                format!("**{}: {}**", PLAN_PAGE.copy.picture_pending, if alt.is_empty() { "unnamed" } else { alt })
+            } else {
+                caps[0].to_string()
+            }
+        })
+        .into_owned()
+}
+
 pub fn plan_blocks(markdown: &str) -> Vec<PlanBlock> {
     let mut blocks = Vec::new();
     let mut lines: Vec<&str> = markdown.split('\n').collect();
@@ -278,7 +295,7 @@ pub fn plan_blocks(markdown: &str) -> Vec<PlanBlock> {
                 flush_prose(blocks, prose);
                 blocks.push(PlanBlock::Pictures { pictures: std::mem::take(run) });
             } else {
-                prose.append(run_lines);
+                prose.extend(run_lines.iter().map(|line| mark_pending(line)));
             }
             run.clear();
             run_lines.clear();
@@ -297,9 +314,6 @@ pub fn plan_blocks(markdown: &str) -> Vec<PlanBlock> {
         }
         if let Some(picture) = PICTURE_LINE.captures(line) {
             let src = &picture[2];
-            if src.starts_with(PENDING) {
-                continue;
-            }
             run.push(PlanPicture { alt: picture[1].to_string(), src: src.to_string() });
             run_lines.push(line.to_string());
             continue;
@@ -319,10 +333,7 @@ pub fn plan_blocks(markdown: &str) -> Vec<PlanBlock> {
             blocks.push(PlanBlock::Section { id, title });
             continue;
         }
-        let kept = PICTURE_ANY.replace_all(line, |caps: &regex::Captures| {
-            if caps[1].starts_with(PENDING) { String::new() } else { caps[0].to_string() }
-        });
-        prose.push(kept.into_owned());
+        prose.push(mark_pending(line));
     }
     flush_run(&mut blocks, &mut prose, &mut run, &mut run_lines);
     flush_prose(&mut blocks, &mut prose);
@@ -341,7 +352,7 @@ fn pictures_in(block: &PlanBlock) -> usize {
                 if FENCE.is_match(line) {
                     fenced = !fenced;
                 } else if !fenced {
-                    count += PICTURE_ANY.captures_iter(line).filter(|caps| !caps[1].starts_with(PENDING)).count();
+                    count += PICTURE_ANY.captures_iter(line).count();
                 }
             }
             count

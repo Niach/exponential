@@ -42,7 +42,7 @@ use eagent::agent::CodingAgent;
 use eagent::engine::local::{EnginePhase, LocalFeedEvent};
 use eagent::engine::{
     start_with, ChildExitLink, EngineExit, EngineHost, EngineSession, EventSink, NoBackend,
-    RecordingSink, ResumeHandle, RunBackend, SessionCtx, SessionSpec,
+    PromptLocalizer, RecordingSink, ResumeHandle, RunBackend, SessionCtx, SessionSpec,
 };
 use eagent::wire::RemoteAnswer;
 
@@ -82,6 +82,10 @@ struct FakeState {
     /// EXP-1910: the fake never answers `initialize` (a wedged CLI, a long
     /// `session/load`).
     mute_handshake: AtomicBool,
+    /// #EXP-2324: whether each prompt asked for a fresh context, in order.
+    fresh: Mutex<Vec<bool>>,
+    /// #EXP-2324: the run's attachment localizer (taken at the start).
+    localizer: Mutex<Option<Arc<dyn PromptLocalizer>>>,
 }
 
 struct FakeAgent {
@@ -212,6 +216,13 @@ impl ConnectTo<Client> for FakeAgent {
                 .on_receive_request(
                     async move |request: PromptRequest, responder, cx| {
                         let text = prompt_text(&request);
+                        let fresh = request
+                            .meta
+                            .as_ref()
+                            .and_then(|meta| meta.get(eagent::engine::launch::FRESH_CONTEXT_META_KEY))
+                            .and_then(serde_json::Value::as_bool)
+                            == Some(true);
+                        prompt_state.fresh.lock().expect("the fresh log is not poisoned").push(fresh);
                         prompt_state
                             .prompts
                             .lock()
@@ -699,7 +710,7 @@ fn try_start_adapter<A: ConnectTo<Client> + 'static>(
         prompt,
         aside: false,
         child_exit,
-        attachments: None,
+        attachments: state.localizer.lock().expect("the localizer slot is not poisoned").take(),
         host_tools: Arc::new(eagent::engine::NoHostTools),
         sink: Some(sink.clone() as Arc<dyn EventSink>),
     };
@@ -1029,6 +1040,53 @@ fn a_turn_note_leads_the_next_input_once() {
     harness.session.deliver("m-2".to_string(), "after".to_string());
     turn(7);
     assert_eq!(prompts()[6], "after", "dropped, not held");
+    harness.session.kill("killed");
+    assert!(harness.session.wait_timeout(BUDGET).is_some());
+}
+
+/// #EXP-2324: a fake localizer: every `/api/attachments/<id>` embed becomes
+/// the manifest line the real one writes.
+struct ManifestLocalizer;
+
+impl PromptLocalizer for ManifestLocalizer {
+    fn wants(&self, text: &str) -> bool {
+        text.contains("](/api/attachments/")
+    }
+
+    fn localize(&self, text: String) -> std::pin::Pin<Box<dyn std::future::Future<Output = String> + Send + '_>> {
+        let out = text.replace("![image](/api/attachments/a-1)", "Image #1: /wt/.exp-steer-images/a.png (attachment a-1)");
+        Box::pin(async move { out })
+    }
+}
+
+/// #EXP-2324: an answer delivered in a FRESH context (a fresh approval
+/// carrying pictures) localizes its embeds like a message and still asks
+/// for the reset; one without embeds goes as it is, fresh too.
+#[test]
+fn a_fresh_answer_localizes_its_attachments() {
+    let state = Arc::new(FakeState::default());
+    *state.localizer.lock().unwrap() = Some(Arc::new(ManifestLocalizer));
+    let harness = start_adapter("fresh-localize", None, None, state, FakeAgent::new, |host| Arc::new(NoBackend::with_host(host)));
+    until("the live phase", || harness.session.phase() == Some(EnginePhase::Live));
+    let turn = |count: usize| {
+        until("the turn's prompt", || harness.state.prompts.lock().unwrap().len() == count);
+        until("the turn's end", || harness.state.answered.lock().unwrap().len() == count && harness.session.turn_signal().is_idle());
+    };
+    harness.session.deliver_fresh("m-f".to_string(), "Approved.\n\n![image](/api/attachments/a-1)".to_string());
+    turn(1);
+    harness.session.deliver_fresh("m-g".to_string(), "the plan".to_string());
+    turn(2);
+    harness.session.deliver("m-h".to_string(), "Rejected.\n\n![image](/api/attachments/a-1)".to_string());
+    turn(3);
+    assert_eq!(
+        *harness.state.prompts.lock().unwrap(),
+        [
+            "Approved.\n\nImage #1: /wt/.exp-steer-images/a.png (attachment a-1)",
+            "the plan",
+            "Rejected.\n\nImage #1: /wt/.exp-steer-images/a.png (attachment a-1)",
+        ]
+    );
+    assert_eq!(*harness.state.fresh.lock().unwrap(), [true, true, false]);
     harness.session.kill("killed");
     assert!(harness.session.wait_timeout(BUDGET).is_some());
 }

@@ -175,7 +175,12 @@ class AgentConversationViewModel @Inject constructor(
         _teamsPick,
     ) { row, me, teams, picked ->
         if (row != null && row.isAssistant && row.ownerId == me) {
-            com.exponential.app.ui.session.AgentSessionViewModel.TeamsPickState(com.exponential.app.ui.agent.pickTeams(teams), picked)
+            com.exponential.app.ui.session.AgentSessionViewModel.TeamsPickState(
+                com.exponential.app.ui.agent.pickTeams(teams),
+                picked,
+                // #EXP-2321: `Only this team` = the screen's (the Assistant's) team.
+                current = row.teamId,
+            )
         } else {
             null
         }
@@ -674,7 +679,7 @@ fun AgentConversationScreen(
                                     }
                                 },
                                 teams = teamsPickState?.let { state ->
-                                    com.exponential.app.ui.agent.TeamsPickBinding(state.teams, state.picked, viewModel::setTeamsPick)
+                                    com.exponential.app.ui.agent.TeamsPickBinding(state.teams, state.picked, viewModel::setTeamsPick, current = state.current)
                                 },
                             ),
                             onRemoveImage = viewModel::removeImage,
