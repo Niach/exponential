@@ -399,7 +399,7 @@ fn step(j: &Json, path: &str) -> R<Step> {
 pub fn parse_body(j: &Json) -> R<Body> {
     let o = obj(j, "")?;
     // VAPP-315: format 6 keys carried in format 7 shape; no engine semantics.
-    only(o, &["records", "fns", "invariants", "ports", "actions", "screens", "templates", "tests", "catalogId", "theme", "sources", "queries", "share"], "")?;
+    only(o, &["records", "fns", "invariants", "ports", "actions", "screens", "templates", "tests", "queryTests", "catalogId", "theme", "sources", "queries", "share"], "")?;
     let mut body = Body::default();
     if let Some(r) = o.get("records") {
         for (name, k) in obj(r, "/records")? {

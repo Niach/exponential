@@ -18,6 +18,7 @@ pub mod envelope;
 pub mod eval;
 pub mod ir;
 pub mod log;
+pub mod packtest;
 #[cfg(kani)]
 mod proofs;
 pub mod root;

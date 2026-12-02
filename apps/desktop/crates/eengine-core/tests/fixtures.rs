@@ -552,3 +552,30 @@ fn ui_port_effects() {
         ]
     );
 }
+
+/// A package's own `tests` (VAPP-315's shape) run against the core.
+#[test]
+fn package_tests_run() {
+    let check = fixture("express-check.json");
+    let kinds = host_kinds(&check["portKinds"]);
+    let mut b = check["base"].clone();
+    b["queryTests"] = json!([]);
+    b["tests"] = json!([
+        { "name": "issue numbers the invoice",
+          "given": { "state": {
+              "Contact": [{ "id": "cccccccccccccccccccccccccccccccc", "name": "Ada", "email": null, "isPublic": false, "leitwegId": null }],
+              "Invoice": [{ "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "number": null, "issued": null, "buyer": "cccccccccccccccccccccccccccccccc", "lines": [], "status": "draft" }] } },
+          "run": { "action": "issue", "args": { "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
+          "expect": { "outcome": "committed", "records": { "Invoice": [{ "number": "RE-1", "status": "issued" }] } } },
+        { "name": "a wrong expectation fails",
+          "given": { "state": {
+              "Contact": [{ "id": "cccccccccccccccccccccccccccccccc", "name": "Ada", "email": null, "isPublic": false, "leitwegId": null }],
+              "Invoice": [{ "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "number": null, "issued": null, "buyer": "cccccccccccccccccccccccccccccccc", "lines": [], "status": "draft" }] } },
+          "run": { "action": "issue", "args": { "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
+          "expect": { "outcome": "committed", "records": { "Invoice": [{ "number": "RE-2" }] } } }
+    ]);
+    let body = parse_body(&b).unwrap();
+    let results = eengine_core::packtest::run_tests("fixture", &b, &body, &kinds);
+    assert_eq!(results[0].failure, None, "{results:?}");
+    assert_eq!(results[1].failure.as_deref(), Some("records.Invoice differ"));
+}
