@@ -12,7 +12,7 @@
 //!   [`port_decide`] (declared, granted, inside the effective scope) before
 //!   the port sees it; `reserve` ops run with the transaction's id.
 //! - **Commit**: the prepared reservations commit, the blobs are stored
-//!   (their `File` hashes in the outbox args become the store's handles),
+//!   content-addressed, so a `File`'s hash IS the store's id),
 //!   the outbox entries are released to the [`EffectOutbox`] under the
 //!   core's keys, and the record changes hit the `record` triggers.
 //!   **Rollback**: every prepared reservation aborts; nothing is released.
@@ -189,14 +189,12 @@ impl ExpressApp {
                 RunResult::RolledBack { code: failure.code, message: failure.message, path: failure.path }
             }
             Outcome::Committed(c) => {
-                // The blobs the transaction made, stored for every package in it; hashes → handles.
-                let mut handles: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+                // The blobs the transaction made, stored content-addressed for every package in it
+                // (a File's hash is the store's id; a store that cannot leaves effects to fail on them).
                 if let Some(blobs) = cx.blobs {
                     for app in &apps {
-                        for (hash, bytes) in &c.blobs {
-                            if let Ok(id) = blobs.put(&app.id, "", "application/octet-stream", bytes) {
-                                handles.entry(app.id.clone()).or_default().insert(hex(hash), id);
-                            }
+                        for bytes in c.blobs.values() {
+                            let _ = blobs.put_content(&app.id, "", "application/octet-stream", bytes);
                         }
                     }
                 }
@@ -213,10 +211,7 @@ impl ExpressApp {
                     for port in app.reserve_ports(cx.registry, reserved) {
                         port.commit(&app.id, &txn);
                     }
-                    let none = BTreeMap::new();
-                    let hs = handles.get(&app.id).unwrap_or(&none);
-                    let effects: Vec<PendingEffect> =
-                        outbox.iter().map(|e| PendingEffect { key: e.key.clone(), port: e.port.clone(), op: e.op.clone(), args: with_handles(&e.args, hs) }).collect();
+                    let effects: Vec<PendingEffect> = outbox.iter().map(|e| PendingEffect { key: e.key.clone(), port: e.port.clone(), op: e.op.clone(), args: e.args.clone() }).collect();
                     let commit = hex(&post_root);
                     let keys = cx.outbox.map(|o| o.release(&app.id, &commit, &effects, inv.now)).unwrap_or_default();
                     let fires = match cx.triggers {
@@ -293,21 +288,6 @@ impl PortHost for Host<'_> {
         let reserve = native.spec().op(op).is_some_and(|o| o.class == crate::ports::port::OpClass::Reserve);
         let cx = PortContext { app: &app.id, binding: port, scope: &scope, txn: reserve.then_some(self.txn), idempotency_key: None, blobs: self.blobs };
         native.call(&cx, op, args).map_err(|e| format!("{}: {}", serde_json::to_value(e.code).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(), e.message))
-    }
-}
-
-/// Replace each `File` (`{hash, …}`) whose hash the commit stored with the store's handle.
-fn with_handles(v: &Value, handles: &BTreeMap<String, String>) -> Value {
-    match v {
-        Value::Object(m) => {
-            let mut out: Map<String, Value> = m.iter().map(|(k, v)| (k.clone(), with_handles(v, handles))).collect();
-            if let Some(id) = m.get("hash").and_then(Value::as_str).and_then(|h| handles.get(h)) {
-                out.insert("hash".into(), Value::String(id.clone()));
-            }
-            Value::Object(out)
-        }
-        Value::Array(a) => Value::Array(a.iter().map(|v| with_handles(v, handles)).collect()),
-        other => other.clone(),
     }
 }
 

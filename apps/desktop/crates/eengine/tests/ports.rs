@@ -360,9 +360,16 @@ fn files_port_stays_in_its_folder() {
     assert_eq!(std::fs::read_to_string(picked.join("2026/EXTF.csv")).unwrap(), "a;b");
     let read = files.call(&cx, "read", &json!({"path": "2026/EXTF.csv"})).unwrap();
     assert_eq!((read["name"].as_str(), read["size"].as_u64()), (Some("EXTF.csv"), Some(3)));
+    // Content-addressed: the File's hash is BLAKE3 of the bytes (a format 7 `File`) and the store's id.
+    assert_eq!(read["hash"], eengine::providers::content_id(b"a;b"));
+    assert_eq!(read["hash"].as_str().unwrap().len(), 64);
     assert_eq!(blobs.get("a", read["hash"].as_str().unwrap()).unwrap().unwrap(), b"a;b");
+    // A content id written back out resolves too (with or without the `blake3:` prefix).
+    files.call(&cx, "write", &json!({"path": "copy.csv", "file": {"hash": format!("blake3:{}", read["hash"].as_str().unwrap()), "name": "c", "mime": "text/csv", "size": 3}})).unwrap();
+    assert_eq!(std::fs::read_to_string(picked.join("copy.csv")).unwrap(), "a;b");
     let size = std::fs::metadata(picked.join("2026")).unwrap().len();
-    assert_eq!(files.call(&cx, "list", &json!({})).unwrap(), json!([{"name": "2026", "size": size, "dir": true}]));
+    let listed = files.call(&cx, "list", &json!({})).unwrap();
+    assert_eq!(listed[0], json!({"name": "2026", "size": size, "dir": true}));
     assert_eq!(files.call(&cx, "write", &json!({"path": "../escape", "file": file})).unwrap_err().code, PortErrorCode::Denied);
     // Another install's binding has its own folder.
     assert_eq!(files.call(&PortContext::new("b", "out", &scope), "read", &json!({"path": "2026/EXTF.csv"})).unwrap_err().code, PortErrorCode::Unavailable);
