@@ -1721,6 +1721,15 @@ export const devices = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::uuid[]`),
+    // #EXP-2305 (fixtures/device-sharing.json): the teams whose CI and
+    // hosted-repository (eCode) jobs this device runs, the owner's pick
+    // (replaces the runner's on/off switch: `runner.enabled` is derived).
+    // A deleted team or one the owner leaves drops out (trigger #16, the
+    // leave path). Synced.
+    runnerTeamIds: uuid(`runner_team_ids`)
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
     // #EXP-2161 (fixtures/member-space.json): the teams whose members may run
     // their private Assistant here (the OWNER's opt-in, per team). Always a
     // subset of `shared_team_ids` (trigger `clamp_device_assistant_teams`).
@@ -1826,6 +1835,8 @@ export const devices = pgTable(
     index(`idx_devices_user`).on(table.userId),
     // Serves the per-team shared listing (`&&` / `@>` on the array).
     index(`idx_devices_shared_teams`).using(`gin`, table.sharedTeamIds),
+    // #EXP-2305: dispatch picks a team's runners by `@>`.
+    index(`idx_devices_runner_teams`).using(`gin`, table.runnerTeamIds),
     // #EXP-2161: at most one space per member; a host's spaces.
     uniqueIndex(`uniq_devices_space_user`)
       .on(table.userId)

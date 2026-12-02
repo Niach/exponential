@@ -59,6 +59,7 @@ async function world() {
       kind: `server`,
       caps: [`ecode-jobs`],
       runner: { enabled: true, labels: [], slots: 1, timeoutMin: 30 },
+      runnerTeamIds: [team!.id],
       lastSeenAt: new Date(),
     })
     .returning({ id: devices.id })

@@ -126,7 +126,6 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_devices_list: [`list`, `device`],
   exponential_devices_share: [],
   exponential_devices_unshare: [],
-  exponential_devices_runner: [],
   // #FEED-295
   exponential_transfers_send: [],
   exponential_transfers_list: [],

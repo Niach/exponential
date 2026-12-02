@@ -38,8 +38,8 @@ const h = vi.hoisted(() => {
     statuses: { create: vi.fn(), update: vi.fn(), delete: vi.fn() },
     // EXP-1199: the device commands behind devices_account_login.
     devices: { createCommand: vi.fn(), getCommand: vi.fn(), setShared: vi.fn() },
-    // #EXP-2305: the runner switch behind devices_runner.
-    ci: { setRunner: vi.fn() },
+    // #EXP-2305: the CI teams behind devices share/unshare role ci.
+    ci: { setRunnerTeams: vi.fn() },
   }
 
   // A chainable, thenable drizzle query stub. Every builder method returns the
@@ -2285,8 +2285,8 @@ describe(`exponential_devices_list`, () => {
         caps: [`actions`, `resume-run`],
         version: `1.2.3`,
         sharedTeamIds: [],
-        // #EXP-2305: never set up = off.
-        runnerEnabled: false,
+        // #EXP-2305: the teams the device runs CI for.
+        runnerTeamIds: [],
         isDefault: true,
         // EXP-484: null until the machine's collector reports.
         agentAccounts: null,
@@ -2342,83 +2342,66 @@ describe(`exponential_devices_list`, () => {
   })
 })
 
-// #EXP-2305 / #FEED-339 (device-sharing.json `tools`): the device settings'
-// Teams switches and runner switch, through the same procedures.
-describe(`exponential_devices_share / unshare / runner`, () => {
-  it(`shares through devices.setShared and answers the row's teams`, async () => {
+// #EXP-2305 / #FEED-339 (device-sharing.json `tools`): a device's teams per
+// setting, through the same procedures.
+describe(`exponential_devices_share / unshare`, () => {
+  it(`role sessions shares through devices.setShared and answers both sets`, async () => {
     caller.devices.setShared.mockResolvedValue({ ok: true, txid: 1 })
-    dbRows.current = [{ sharedTeamIds: [WS], sandbox: true, runner: null }]
-    const result = await tool(`exponential_devices_share`)({ deviceId: `box-1`, teamId: WS })
+    dbRows.current = [{ sharedTeamIds: [WS], runnerTeamIds: [], sandbox: true }]
+    const result = await tool(`exponential_devices_share`)({ deviceId: `box-1`, teamId: WS, role: `sessions` })
     expect(caller.devices.setShared).toHaveBeenCalledWith({ deviceId: `box-1`, teamId: WS, shared: true })
-    expect(parseOk(result)).toEqual({ deviceId: `box-1`, teamId: WS, shared: true, sharedTeamIds: [WS], sandbox: true })
+    expect(parseOk(result)).toEqual({ deviceId: `box-1`, teamId: WS, role: `sessions`, sharedTeamIds: [WS], runnerTeamIds: [], sandbox: true })
   })
 
-  it(`unshares through devices.setShared`, async () => {
+  it(`role sessions unshares through devices.setShared`, async () => {
     caller.devices.setShared.mockResolvedValue({ ok: true, txid: 1 })
-    dbRows.current = [{ sharedTeamIds: [], sandbox: true, runner: null }]
-    await tool(`exponential_devices_unshare`)({ deviceId: `box-1`, teamId: WS })
+    dbRows.current = [{ sharedTeamIds: [], runnerTeamIds: [], sandbox: true }]
+    await tool(`exponential_devices_unshare`)({ deviceId: `box-1`, teamId: WS, role: `sessions` })
     expect(caller.devices.setShared).toHaveBeenCalledWith({ deviceId: `box-1`, teamId: WS, shared: false })
+  })
+
+  it(`role ci adds and removes the team in ci.setRunnerTeams' whole set`, async () => {
+    caller.ci.setRunnerTeams.mockResolvedValue({ runnerTeamIds: [] })
+    dbRows.current = [{ sharedTeamIds: [], runnerTeamIds: [`other`] }]
+    await tool(`exponential_devices_share`)({ deviceId: `box-1`, teamId: WS, role: `ci` })
+    expect(caller.ci.setRunnerTeams).toHaveBeenCalledWith({ deviceId: `box-1`, teamIds: [`other`, WS] })
+    dbRows.current = [{ sharedTeamIds: [], runnerTeamIds: [`other`, WS] }]
+    await tool(`exponential_devices_unshare`)({ deviceId: `box-1`, teamId: WS, role: `ci` })
+    expect(caller.ci.setRunnerTeams).toHaveBeenLastCalledWith({ deviceId: `box-1`, teamIds: [`other`] })
+    expect(caller.devices.setShared).not.toHaveBeenCalled()
+  })
+
+  it(`needs a role`, async () => {
+    const result = await tool(`exponential_devices_share`)({ deviceId: `box-1`, teamId: WS })
+    expect(result.isError).toBe(true)
   })
 
   it(`refuses a team the connection is not granted, before any write`, async () => {
     const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, SCOPED_TO_WS).get(`exponential_devices_share`)!({
       deviceId: `box-1`,
       teamId: PROJ,
+      role: `sessions`,
     })
     expect(result.isError).toBe(true)
     expect(caller.devices.setShared).not.toHaveBeenCalled()
   })
 
-  it(`refuses, on a confined connection, a device shared with a team it is not granted`, async () => {
-    dbRows.current = [{ sharedTeamIds: [PROJ], runner: null }]
-    const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, SCOPED_TO_WS).get(`exponential_devices_runner`)!({
+  it(`refuses, on a confined connection, a device that serves a team it is not granted`, async () => {
+    dbRows.current = [{ sharedTeamIds: [], runnerTeamIds: [PROJ] }]
+    const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, SCOPED_TO_WS).get(`exponential_devices_share`)!({
       deviceId: `box-b`,
-      enabled: true,
+      teamId: WS,
+      role: `ci`,
     })
     expect(result.isError).toBe(true)
-    expect(caller.ci.setRunner).not.toHaveBeenCalled()
-  })
-
-  it(`surfaces the procedure's refusal (not the owner, a desktop app)`, async () => {
-    dbRows.current = [{ sharedTeamIds: [], runner: null }]
-    caller.devices.setShared.mockRejectedValueOnce(
-      new TRPCError({ code: `PRECONDITION_FAILED`, message: `Only server machines can be shared` })
-    )
-    const result = await tool(`exponential_devices_share`)({ deviceId: `mac-1`, teamId: WS })
-    expect(result.isError).toBe(true)
-    expect(result.content[0].text).toContain(`Only server machines can be shared`)
-  })
-
-  it(`switches the runner on, keeping the other settings`, async () => {
-    dbRows.current = [{ sharedTeamIds: [], runner: { enabled: false, labels: [`gpu`], slots: 2, timeoutMin: 30, memoryMaxMb: 4096, pauseWhenBusy: false } }]
-    caller.ci.setRunner.mockImplementation(async (input: Record<string, unknown>) => ({ runner: input }))
-    const result = await tool(`exponential_devices_runner`)({ deviceId: `box-1`, enabled: true })
-    expect(caller.ci.setRunner).toHaveBeenCalledWith({
-      deviceId: `box-1`,
-      enabled: true,
-      labels: [`gpu`],
-      slots: 2,
-      timeoutMin: 30,
-      memoryMaxMb: 4096,
-      pauseWhenBusy: false,
-    })
-    expect(parseOk(result)).toMatchObject({ deviceId: `box-1`, runner: { enabled: true } })
-  })
-
-  it(`fills a never-set-up runner with the defaults`, async () => {
-    dbRows.current = [{ sharedTeamIds: [], runner: null }]
-    caller.ci.setRunner.mockResolvedValue({ runner: {} })
-    await tool(`exponential_devices_runner`)({ deviceId: `box-1`, enabled: true })
-    expect(caller.ci.setRunner).toHaveBeenCalledWith(
-      expect.objectContaining({ deviceId: `box-1`, enabled: true, labels: [], slots: 1, timeoutMin: 60 })
-    )
+    expect(caller.ci.setRunnerTeams).not.toHaveBeenCalled()
   })
 
   it(`answers not found for a device that is not yours`, async () => {
     dbRows.current = []
-    const result = await tool(`exponential_devices_runner`)({ deviceId: `theirs`, enabled: true })
+    const result = await tool(`exponential_devices_share`)({ deviceId: `theirs`, teamId: WS, role: `ci` })
     expect(result.isError).toBe(true)
-    expect(caller.ci.setRunner).not.toHaveBeenCalled()
+    expect(caller.ci.setRunnerTeams).not.toHaveBeenCalled()
   })
 })
 

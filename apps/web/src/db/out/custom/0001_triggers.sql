@@ -1386,6 +1386,12 @@ BEGIN
   UPDATE devices
     SET shared_team_ids = array_remove(shared_team_ids, OLD.id)
     WHERE shared_team_ids @> ARRAY[OLD.id];
+  -- #EXP-2305: and from every runner's CI teams.
+  UPDATE devices
+    SET runner_team_ids = array_remove(runner_team_ids, OLD.id),
+        runner = CASE WHEN runner IS NULL THEN NULL
+          ELSE jsonb_set(runner, '{enabled}', to_jsonb(cardinality(array_remove(runner_team_ids, OLD.id)) > 0)) END
+    WHERE runner_team_ids @> ARRAY[OLD.id];
   RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;

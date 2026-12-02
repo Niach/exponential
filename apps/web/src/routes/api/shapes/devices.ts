@@ -58,6 +58,8 @@ export const DEVICE_COLUMNS = [
   `update_requested_at`,
   // #EXP-1617: the CI runner settings (NULL = not a runner).
   `runner`,
+  // #EXP-2305: the teams whose CI runs here (device-sharing.json).
+  `runner_team_ids`,
   // #EXP-2231 (device-sandbox.json): the sandbox and the owner's host
   // allowlist sync; `sandbox_decided_at` stays server-only behind the list.
   `sandbox`,

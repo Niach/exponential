@@ -48,7 +48,7 @@ import { assertSandboxComputerUse, hostSandbox, startSandboxed, treeUserIdOf, ty
 import { uniqueViolationConstraint } from "@/lib/trpc/db-errors"
 import { startDiskWarning } from "@/lib/device-disk"
 import { issueOverlapWarning } from "@/lib/sessions/issue-overlap"
-import { assertTeamMember, getMemberTeamIds, getPersonalTeamId, getTeamMember, getUserTeamIds } from "@/lib/auth/membership"
+import { assertTeamMember, getMemberTeamIds, getTeamMember, getUserTeamIds } from "@/lib/auth/membership"
 import { rules as eagentRules } from "@exp/eagent/copy"
 import { maySpaceRun } from "@exp/domain-contract/member-space"
 import { isSpaceDeviceId } from "@/lib/spaces/grant"
@@ -106,7 +106,6 @@ import {
   type MoveTarget,
 } from "@/lib/sessions/move"
 import { hostRowCondition, resolveSessionHost, SHARING_ORDER } from "@/lib/sessions/host"
-import { DEVICE_OTHER_TEAM_MESSAGE, deviceUsableInTeam } from "@/lib/session-device-move"
 import { agentReuseRefusal } from "@/lib/sessions/agent-reuse"
 import { meetingAgentIsPrivate, MEETING_SHARED_REFUSED } from "@/lib/sessions/meeting-access"
 import type { Db, Tx } from "@/lib/sessions/tx"
@@ -297,13 +296,8 @@ async function findSessionDevice(
     .orderBy(...SHARING_ORDER)
   const own = rows.find((row) => row.userId === userId)
   if (own) {
-    // #EXP-1440: a machine shared with other teams belongs to them; only a
-    // personal one (shared with no team) or one shared with THIS team runs
-    // this team's sessions. #EXP-1720: the owner's personal team (their
-    // Assistant) runs on any machine of theirs.
-    if (!deviceUsableInTeam(own, teamId) && teamId !== (await getPersonalTeamId(userId))) {
-      throw new TRPCError({ code: `FORBIDDEN`, message: DEVICE_OTHER_TEAM_MESSAGE })
-    }
+    // #EXP-2305 (device-sharing.json `pickupCases`): the owner is never
+    // restricted on their own machine; sharing only adds teammates.
     return { shared: (own.sharedTeamIds ?? []).includes(teamId), ownerId: userId, sandbox: hostSandbox(own) }
   }
   // FEED-148: the first sharing row (`SHARING_ORDER`), as every host read.

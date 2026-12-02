@@ -44,7 +44,6 @@ import {
   pullRequestChecks,
   pullRequests,
   repositories,
-  teamMembers,
   teams,
   type CiJob,
   type CiJobSpec,
@@ -160,7 +159,7 @@ async function teamHasRunner(teamId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: devices.id })
     .from(devices)
-    .where(and(servesTeam(teamId), sql`(${devices.runner}->>'enabled')::boolean IS TRUE`, sql`${devices.caps} ? ${CI_RUNNER_CAP}`))
+    .where(and(servesTeam(teamId), sql`${devices.caps} ? ${CI_RUNNER_CAP}`))
     .limit(1)
   return Boolean(row)
 }
@@ -765,7 +764,6 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
         and(
           servesTeam(teamId),
           isNull(devices.spaceHostId),
-          sql`(${devices.runner}->>'enabled')::boolean IS TRUE`,
           sql`${devices.caps} ? ${CI_RUNNER_CAP}`,
           // #EXP-2193: the desktop app on macOS / Windows runs no jobs yet.
           sql`NOT (${devices.kind} = 'desktop' AND ${devices.platform} IN ('macos', 'darwin', 'windows'))`,
@@ -891,24 +889,19 @@ export async function claimJob(args: { userId: string; deviceId: string; jobId: 
       caps: devices.caps,
       runner: devices.runner,
       lastSeenAt: devices.lastSeenAt,
-      sharedTeamIds: devices.sharedTeamIds,
+      runnerTeamIds: devices.runnerTeamIds,
     })
     .from(devices)
     .where(and(eq(devices.userId, args.userId), eq(devices.deviceId, args.deviceId)))
-    .limit(1)) as Array<RunnerRow & { kind: string; sharedTeamIds: string[] | null }>
+    .limit(1)) as Array<RunnerRow & { kind: string; runnerTeamIds: string[] | null }>
   if (!device) throw new TRPCError({ code: `NOT_FOUND`, message: `Device not found` })
-  if (!device.runner?.enabled || runnerUnsupported(device.kind, device.platform)) {
+  if ((device.runnerTeamIds ?? []).length === 0 || runnerUnsupported(device.kind, device.platform)) {
     throw new TRPCError({ code: `FORBIDDEN`, message: `This device is not a CI runner` })
   }
   const [job] = await db.select().from(ciJobs).where(eq(ciJobs.id, args.jobId)).limit(1)
   if (!job) return null
-  const [member] = await db
-    .select({ id: teamMembers.id })
-    .from(teamMembers)
-    .where(and(eq(teamMembers.teamId, job.teamId), eq(teamMembers.userId, args.userId)))
-    .limit(1)
-  // #EXP-2305: a device shared with the job's team serves it too.
-  if (!member && !(device.sharedTeamIds ?? []).includes(job.teamId)) return null
+  // #EXP-2305: only a team the runner serves (its owner's pick).
+  if (!(device.runnerTeamIds ?? []).includes(job.teamId)) return null
 
   const token = `expci_${randomBytes(32).toString(`base64url`)}`
   const claimed = await db.transaction(async (tx) => {

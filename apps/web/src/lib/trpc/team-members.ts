@@ -382,6 +382,16 @@ export const teamMembersRouter = router({
               arrayContains(devices.sharedTeamIds, [target.teamId])
             )
           )
+        // #EXP-2305 (device-sharing.json): and off the leaver's runners' CI
+        // teams (`runner.enabled` follows the set).
+        await tx
+          .update(devices)
+          .set({
+            runnerTeamIds: sql`array_remove(${devices.runnerTeamIds}, ${target.teamId}::uuid)`,
+            runner: sql`CASE WHEN ${devices.runner} IS NULL THEN NULL ELSE jsonb_set(${devices.runner}, '{enabled}', to_jsonb(cardinality(array_remove(${devices.runnerTeamIds}, ${target.teamId}::uuid)) > 0)) END`,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(devices.userId, target.userId), arrayContains(devices.runnerTeamIds, [target.teamId])))
         // Membership end = reading end (#EXP-1951, sealed-content.json
         // `rotation`): the ex-member's installs (their devices' too) lose
         // their wraps of this team's trees, which are due for rotation.

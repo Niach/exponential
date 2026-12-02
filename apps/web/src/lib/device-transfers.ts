@@ -22,8 +22,6 @@ import { deviceCommands, devices, deviceTransfers, installs, mcpTasks, sessions,
 import { contract } from "@exp/domain-contract"
 import { insertMessage } from "@/lib/sessions/messages"
 import type { Db, Tx } from "@/lib/sessions/tx"
-import { DEVICE_OTHER_TEAM_MESSAGE, deviceUsableInTeam } from "@/lib/session-device-move"
-import { getPersonalTeamId } from "@/lib/auth/membership"
 import { endTransferTasks } from "@/lib/sessions/task-watchers"
 import { formatBytes } from "@exp/emcp/tasks"
 
@@ -171,13 +169,6 @@ export async function startTransfer(
   const from = rows.find((row) => row.deviceId === args.fromDeviceId)
   const to = rows.find((row) => row.deviceId === args.toDeviceId)
   if (!from || !to) throw new TRPCError({ code: `NOT_FOUND`, message: TRANSFER_COPY.notYours })
-  const teamId = args.teamId
-  if (teamId && ![from, to].every((row) => deviceUsableInTeam(row, teamId))) {
-    // #EXP-1720: the owner's personal team (their Assistant) reaches any machine of theirs.
-    if (teamId !== (await getPersonalTeamId(args.userId))) {
-      throw new TRPCError({ code: `FORBIDDEN`, message: DEVICE_OTHER_TEAM_MESSAGE })
-    }
-  }
   for (const row of [from, to]) {
     if (!(row.caps ?? []).includes(FILE_TRANSFER_CAP)) {
       throw new TRPCError({ code: `PRECONDITION_FAILED`, message: TRANSFER_COPY.noCap(row.label) })

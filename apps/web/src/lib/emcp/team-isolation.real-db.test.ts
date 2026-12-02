@@ -6,8 +6,9 @@
 // every noun, and both verbs, with team B's ids. Each call errors, or (a
 // read) answers nothing of B: no marker, no id of B's rows; a write never
 // changes a row of B. A new op without a case fails the meta-test. Plus the
-// device rule: one of U's own machines shared only with B neither lists nor
-// runs (or receives) a session of A, for an agent caller and a person alike.
+// device rule (#EXP-2305, replacing #EXP-1440's): one of U's own machines
+// shared only with B still lists (never B's id) and runs U's A sessions:
+// the owner is never restricted on their own machine.
 import { watchedSessionIds } from "@/lib/sessions/watches"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { eq, sql } from "drizzle-orm"
@@ -80,7 +81,6 @@ const { FULL_ACCESS } = await import(`./scope`)
 const { conversationInTx } = await import(`@/lib/agents/conversation`)
 const { sendSession, resolveSessionDevice } = await import(`@/lib/sessions/send`)
 const { confineMcpAccessToActingSession } = await import(`@/lib/sessions/acting`)
-const { DEVICE_OTHER_TEAM_MESSAGE } = await import(`@/lib/session-device-move`)
 const { insertMessage } = await import(`@/lib/sessions/messages`)
 
 type ToolResult = { isError?: boolean; content: Array<{ type: string; text?: string }> }
@@ -128,7 +128,7 @@ async function world() {
   const bBox = `b-box-${id8()}`
   await db.insert(devices).values([
     { userId: u.id, deviceId: personal, label: `personal`, kind: `server`, sharedTeamIds: [] },
-    { userId: u.id, deviceId: bBox, label: `${MARK} box`, kind: `server`, sharedTeamIds: [teamB] },
+    { userId: u.id, deviceId: bBox, label: `beta box`, kind: `server`, sharedTeamIds: [teamB] },
   ])
   const [agentA] = await db.insert(agents).values({ teamId: teamA, name: `Alpha agent`, deviceId: personal, ownerId: u.id }).returning()
   const caller = (await db.transaction((tx) => conversationInTx(tx, agentA!, u.id))).session
@@ -336,7 +336,7 @@ async function snapshotB(w: World): Promise<Record<string, string>> {
 }
 
 /** B's ids, the strings a read must never carry. */
-const secretIds = (w: World) => [w.b.ciRunId, w.b.ciJobId, w.b.teamId, w.b.boardId, w.b.repositoryId, w.b.issueId, w.b.identifier, w.b.issue2Id, w.b.commentId, w.b.labelId, w.b.statusId, w.b.promptId, w.b.skillId, w.b.designSystemId, w.b.agentId, w.b.eventId, w.b.sessionId, w.b.messageId, w.b.appId, w.b.appSlug, w.b.recordId, w.b.attachmentId, w.b.mcpServerId, w.b.pullRequestId, w.b.inviteId, w.b.notificationId, w.b.mateId, w.b.deviceId]
+const secretIds = (w: World) => [w.b.ciRunId, w.b.ciJobId, w.b.teamId, w.b.boardId, w.b.repositoryId, w.b.issueId, w.b.identifier, w.b.issue2Id, w.b.commentId, w.b.labelId, w.b.statusId, w.b.promptId, w.b.skillId, w.b.designSystemId, w.b.agentId, w.b.eventId, w.b.sessionId, w.b.messageId, w.b.appId, w.b.appSlug, w.b.recordId, w.b.attachmentId, w.b.mcpServerId, w.b.pullRequestId, w.b.inviteId, w.b.notificationId, w.b.mateId]
 
 type Kind = `read` | `write`
 interface Case {
@@ -485,14 +485,12 @@ const CASES: Record<string, Case> = {
   [`sessions_send B agent`]: wr(`sessions_send`, (w) => ({ agentId: w.b.agentId, text: `leak` })),
   [`sessions_send B parent`]: wr(`sessions_send`, (w) => ({ parentId: w.b.sessionId, text: `leak` })),
   [`sessions_send B app`]: wr(`sessions_send`, (w) => ({ appId: w.b.appId, text: `leak` })),
-  [`sessions_send b-box`]: wr(`sessions_send`, (w) => ({ deviceId: w.b.deviceId, text: `leak` })),
   [`sessions_send B prompt`]: wr(`sessions_send`, (w) => ({ deviceId: w.personal, promptId: w.b.promptId })),
   [`sessions_send B issue`]: wr(`sessions_send`, (w) => ({ deviceId: w.personal, issueIds: [w.b.identifier], text: `leak` })),
   [`sessions_send B repository`]: wr(`sessions_send`, (w) => ({ deviceId: w.personal, repositoryId: w.b.repositoryId, text: `leak` })),
   [`sessions_send B mcp server`]: wr(`sessions_send`, (w) => ({ deviceId: w.personal, mcpServerIds: [w.b.mcpServerId], text: `leak` })),
   // Answers (its own session) but watches nothing outside its team: below.
   [`sessions_send wakeOn B`]: r(`sessions_send`, (w) => ({ sessionId: w.callerId, wakeOn: [w.b.sessionId] })),
-  [`sessions_send move A chat to b-box`]: wr(`sessions_send`, (w) => ({ sessionId: w.chatA, deviceId: w.b.deviceId })),
   // sessions
   [`sessions.get B`]: r(`sessions.get`, (w) => ({ op: `get`, id: w.b.sessionId, messages: 5 })),
   [`sessions.get own`]: r(`sessions.get`, () => ({ op: `get` })),
@@ -526,9 +524,9 @@ const CASES: Record<string, Case> = {
   [`devices.list teamId`]: r(`devices.list`, (w) => ({ op: `list`, teamId: w.b.teamId })),
   [`devices.account_login`]: wr(`devices.account_login`, (w) => ({ op: `account_login`, deviceId: w.b.deviceId, agent: `claude` })),
   // #EXP-2305: share / unshare / runner on the machine shared only with B.
-  [`devices.share`]: wr(`devices.share`, (w) => ({ op: `share`, deviceId: w.b.deviceId, teamId: w.b.teamId })),
-  [`devices.unshare`]: wr(`devices.unshare`, (w) => ({ op: `unshare`, deviceId: w.b.deviceId, teamId: w.b.teamId })),
-  [`devices.runner`]: wr(`devices.runner`, (w) => ({ op: `runner`, deviceId: w.b.deviceId, enabled: true })),
+  [`devices.share`]: wr(`devices.share`, (w) => ({ op: `share`, deviceId: w.b.deviceId, teamId: w.b.teamId, role: `sessions` })),
+  [`devices.share ci`]: wr(`devices.share`, (w) => ({ op: `share`, deviceId: w.b.deviceId, teamId: w.b.teamId, role: `ci` })),
+  [`devices.unshare`]: wr(`devices.unshare`, (w) => ({ op: `unshare`, deviceId: w.b.deviceId, teamId: w.b.teamId, role: `sessions` })),
   // #FEED-295: b's box is U's own machine, but shared only with team B.
   [`transfers.send push to B`]: wr(`transfers.send`, (w) => ({ op: `send`, fromDeviceId: w.personal, toDeviceId: w.b.deviceId, srcPath: `~/a`, destPath: `~/b` })),
   [`transfers.send pull from B`]: wr(`transfers.send`, (w) => ({ op: `send`, fromDeviceId: w.b.deviceId, toDeviceId: w.personal, srcPath: `~/a`, destPath: `~/b` })),
@@ -610,24 +608,21 @@ describe.skipIf(!ready.ok)(`an agent-tree caller of team A never reaches team B 
     expect(await snapshotB(w), `a row of B changed`).toEqual(before)
   })
 
-  it(`devices list (no teamId) names neither b-box nor team B; the personal machine stays`, async () => {
+  // #EXP-2305 (device-sharing.json `pickupCases`): the owner is never
+  // restricted on their own machine, so b-box lists (never team B's id) and
+  // runs the person's A chats; sharing only adds teammates.
+  it(`devices list (no teamId) lists b-box, the person's own machine, but never team B's id`, async () => {
     const result = await tools(`devices`)({ op: `list` })
     expect(result.isError, result.content[0]?.text).toBeFalsy()
     const text = result.content[0]!.text!
     expect(text).toContain(w.personal)
-    expect(text).not.toContain(w.b.deviceId)
+    expect(text).toContain(w.b.deviceId)
     expect(text).not.toContain(w.b.teamId)
   })
 
-  it(`sessions_send refuses a new chat on b-box and a move of an A chat to it, with the device message`, async () => {
+  it(`sessions_send starts the person's A chat on b-box (the owner's machine)`, async () => {
     const start = await tools(`sessions_send`)({ text: `On b-box`, deviceId: w.b.deviceId })
-    expect(start.isError).toBe(true)
-    expect(start.content[0]!.text).toContain(DEVICE_OTHER_TEAM_MESSAGE)
-    const move = await tools(`sessions_send`)({ sessionId: w.chatA, deviceId: w.b.deviceId })
-    expect(move.isError).toBe(true)
-    expect(move.content[0]!.text).toContain(DEVICE_OTHER_TEAM_MESSAGE)
-    const [chat] = await db.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, w.chatA))
-    expect(chat!.deviceId).toBe(w.personal)
+    expect(start.isError, start.content[0]?.text).toBeFalsy()
   })
 
   it(`wakeOn never watches a session of B`, async () => {
@@ -648,22 +643,14 @@ describe.skipIf(!ready.ok)(`an agent-tree caller of team A never reaches team B 
   })
 })
 
-describe.skipIf(!ready.ok)(`a person's own machine shared only with another team (#EXP-1440)`, () => {
-  it(`resolveSessionDevice refuses it for A and serves it shared for B`, async () => {
+describe.skipIf(!ready.ok)(`a person's own machine shared only with another team (#EXP-2305: the owner is never restricted)`, () => {
+  it(`resolveSessionDevice serves it unshared for A and shared for B`, async () => {
     const u = await user()
     const teamA = await team(`Alpha`, u.id)
     const teamB = await team(`Beta`, u.id)
     const bBox = `b-box-${id8()}`
     await db.insert(devices).values({ userId: u.id, deviceId: bBox, label: `b`, kind: `server`, sharedTeamIds: [teamB] })
-    const refused = resolveSessionDevice(u.id, teamA, bBox)
-    await expect(refused).rejects.toMatchObject({ code: `FORBIDDEN`, message: DEVICE_OTHER_TEAM_MESSAGE })
+    await expect(resolveSessionDevice(u.id, teamA, bBox)).resolves.toMatchObject({ shared: false, ownerId: u.id })
     await expect(resolveSessionDevice(u.id, teamB, bBox)).resolves.toMatchObject({ shared: true, ownerId: u.id })
-    // Without an agent tree, the move of a person's A chat is refused too.
-    const personal = `a-box-${id8()}`
-    await db.insert(devices).values({ userId: u.id, deviceId: personal, label: `a`, kind: `server` })
-    const chat = await sendSession({ userId: u.id, input: { teamId: teamA, deviceId: personal, text: `Mine` } as never })
-    await expect(
-      sendSession({ userId: u.id, input: { sessionId: chat.sessionId, deviceId: bBox } as never })
-    ).rejects.toMatchObject({ code: `FORBIDDEN`, message: DEVICE_OTHER_TEAM_MESSAGE })
   })
 })

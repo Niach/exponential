@@ -6,10 +6,9 @@
 // write OBJECTS (a pack: the squash commit, a rebase); every ref move stays
 // the server's CAS.
 //
-// Which device: an online one of the team that advertises the `ecode-jobs`
-// cap AND whose owner turned its runner on (`devices.runner.enabled`, the
-// same opt-in as our CI): a server shared with the team first, then any
-// other member's runner. #EXP-2170: every daemon advertises the cap, so
+// Which device: an online one that advertises the `ecode-jobs` cap AND whose
+// owner picked the team for its runner (#EXP-2305 `runner_team_ids`, the
+// same pick as our CI): one shared with the team first, then any other. #EXP-2170: every daemon advertises the cap, so
 // without the opt-in a member's daemon set up for something else (another
 // team's machine, a lab box) got the team's code and a job token. The
 // payload carries a short-lived JOB token (`repo-token.ts`, scope `job`) for
@@ -78,8 +77,7 @@ export async function pickJobDevice(teamId: string, now = new Date()): Promise<J
         servesTeam(teamId),
         isNull(devices.spaceHostId),
         gt(devices.lastSeenAt, new Date(now.getTime() - ONLINE_MS)),
-        sql`${devices.caps} @> ${JSON.stringify([ECODE_JOBS_CAP])}::jsonb`,
-        sql`(${devices.runner}->>'enabled')::boolean IS TRUE`
+        sql`${devices.caps} @> ${JSON.stringify([ECODE_JOBS_CAP])}::jsonb`
       )
     )
     .orderBy(desc(sql`coalesce(${arrayContains(devices.sharedTeamIds, [teamId])}, false)`), desc(devices.lastSeenAt))

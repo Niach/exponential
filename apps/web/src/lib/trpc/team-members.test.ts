@@ -219,6 +219,11 @@ describe(`teamMembers.remove — offboarding cleanup (REV-8)`, () => {
         // FEED-33: `array_remove(shared_team_ids, team)` — an SQL chunk.
         values: { sharedTeamIds: expect.anything(), updatedAt: expect.any(Date) },
       },
+      // #EXP-2305: and off their runners' CI teams.
+      {
+        table: devices,
+        values: { runnerTeamIds: expect.anything(), runner: expect.anything(), updatedAt: expect.any(Date) },
+      },
     ])
     // No machine shared into the team: nothing locked, nothing to end.
     expect(lockDeviceShares).not.toHaveBeenCalled()
@@ -264,6 +269,11 @@ describe(`teamMembers.remove — offboarding cleanup (REV-8)`, () => {
       {
         table: devices,
         values: { sharedTeamIds: expect.anything(), updatedAt: expect.any(Date) },
+      },
+      // #EXP-2305: and off their runners' CI teams.
+      {
+        table: devices,
+        values: { runnerTeamIds: expect.anything(), runner: expect.anything(), updatedAt: expect.any(Date) },
       },
     ])
   })

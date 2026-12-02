@@ -2,7 +2,7 @@
 // server daemon. Against the REAL migrated Postgres (+ the custom triggers):
 // the owner shares their desktop row (no machine key: the desktop app proves
 // none yet), the worktree mirror follows, a teammate's device list carries
-// it, its CI runner serves the shared team, and a desktop row whose machine
+// it (#EXP-2305: a session share alone never makes it the team's runner), and a desktop row whose machine
 // id has a CLI key pinned still refuses.
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { eq, sql } from "drizzle-orm"
@@ -22,6 +22,7 @@ if (!ready.ok) console.info(`[desktop-share.real-db] skipped: ${ready.reason}`)
 
 const { devicesRouter, visibleDeviceRows } = await import(`@/lib/trpc/devices`)
 const { servesTeam } = await import(`@/lib/ci/serves-team`)
+const { ciRouter } = await import(`@/lib/trpc/ci`)
 
 const id8 = () => crypto.randomUUID().slice(0, 8)
 const made = { teams: [] as string[], users: [] as string[] }
@@ -63,7 +64,7 @@ afterAll(async () => {
 })
 
 describe.skipIf(!ready.ok)(`a desktop app shares like a server (#EXP-2305)`, () => {
-  it(`shares, mirrors, lists for a teammate, serves the team's CI, unshares`, async () => {
+  it(`shares, mirrors, lists for a teammate, does not serve CI by the share, unshares`, async () => {
     const w = await world()
     await devicesRouter.createCaller(ctx(w.owner)).setShared({ deviceId: w.deviceId, teamId: w.teamId, shared: true })
     const [row] = await db.select().from(devices).where(eq(devices.id, w.rowId))
@@ -75,7 +76,7 @@ describe.skipIf(!ready.ok)(`a desktop app shares like a server (#EXP-2305)`, () 
     const visible = await visibleDeviceRows(db as never, w.mate, w.teamId)
     expect(visible.rows.map((r) => r.id)).toContain(w.rowId)
     const served = await db.select({ id: devices.id }).from(devices).where(servesTeam(w.teamId))
-    expect(served.map((r) => r.id)).toContain(w.rowId)
+    expect(served.map((r) => r.id)).not.toContain(w.rowId)
 
     await devicesRouter.createCaller(ctx(w.owner)).setShared({ deviceId: w.deviceId, teamId: w.teamId, shared: false })
     const [after] = await db.select({ ids: deviceWorktrees.sharedTeamIds }).from(deviceWorktrees).where(eq(deviceWorktrees.deviceRowId, w.rowId))
@@ -95,5 +96,42 @@ describe.skipIf(!ready.ok)(`a desktop app shares like a server (#EXP-2305)`, () 
     await expect(
       devicesRouter.createCaller(ctx(w.owner)).setShared({ deviceId: w.deviceId, teamId: w.teamId, shared: true })
     ).rejects.toThrow(/Update Exponential/)
+  })
+
+  // #EXP-2305 (device-sharing.json `dispatchCases`): CI follows the runner
+  // teams alone; the old on/off switch maps to every team / none.
+  it(`runner teams: set, served, the old switch maps, an unsupported platform refuses`, async () => {
+    const w = await world()
+    const ci = ciRouter.createCaller(ctx(w.owner))
+    await ci.setRunnerTeams({ deviceId: w.deviceId, teamIds: [w.teamId] })
+    let [row] = await db.select().from(devices).where(eq(devices.id, w.rowId))
+    expect(row!.runnerTeamIds).toEqual([w.teamId])
+    expect(row!.runner?.enabled).toBe(true)
+    expect((await db.select({ id: devices.id }).from(devices).where(servesTeam(w.teamId))).map((r) => r.id)).toContain(w.rowId)
+    await ci.setRunner({ deviceId: w.deviceId, enabled: false, labels: [], slots: 1, timeoutMin: 60 })
+    ;[row] = await db.select().from(devices).where(eq(devices.id, w.rowId))
+    expect(row!.runnerTeamIds).toEqual([])
+    expect(row!.runner?.enabled).toBe(false)
+    await ci.setRunner({ deviceId: w.deviceId, enabled: true, labels: [`gpu`], slots: 2, timeoutMin: 60 })
+    ;[row] = await db.select().from(devices).where(eq(devices.id, w.rowId))
+    expect(row!.runnerTeamIds).toEqual([w.teamId])
+    expect(row!.runner?.labels).toEqual([`gpu`])
+    // A teammate never sets another's runner; a team the owner is not in is refused.
+    await expect(ciRouter.createCaller(ctx(w.mate)).setRunnerTeams({ deviceId: w.deviceId, teamIds: [] })).rejects.toThrow(/not found/i)
+    const [other] = await db.insert(teams).values({ name: `Other`, slug: `ot-${id8()}` }).returning({ id: teams.id })
+    made.teams.push(other!.id)
+    await expect(ci.setRunnerTeams({ deviceId: w.deviceId, teamIds: [w.teamId, other!.id] })).rejects.toThrow()
+    await db.update(devices).set({ platform: `macos` }).where(eq(devices.id, w.rowId))
+    await ci.setRunnerTeams({ deviceId: w.deviceId, teamIds: [] })
+    await expect(ci.setRunnerTeams({ deviceId: w.deviceId, teamIds: [w.teamId] })).rejects.toThrow(/Not on this computer yet/)
+  })
+
+  it(`a deleted team leaves the runner teams; leaving a team too`, async () => {
+    const w = await world()
+    await ciRouter.createCaller(ctx(w.owner)).setRunnerTeams({ deviceId: w.deviceId, teamIds: [w.teamId] })
+    await db.delete(teams).where(eq(teams.id, w.teamId))
+    const [row] = await db.select().from(devices).where(eq(devices.id, w.rowId))
+    expect(row!.runnerTeamIds).toEqual([])
+    expect(row!.runner?.enabled).toBe(false)
   })
 })
