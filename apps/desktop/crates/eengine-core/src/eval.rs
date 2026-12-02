@@ -671,6 +671,22 @@ fn encode(s: &str, charset: &str) -> Result<Vec<u8>, EvalError> {
     }
 }
 
+/// Int `+ - * %` (checked; `/` makes a Dec). The error is the code.
+pub fn int_arith(op: BinOp, x: i64, y: i64) -> Result<i64, &'static str> {
+    match op {
+        BinOp::Add => x.checked_add(y).ok_or("overflow"),
+        BinOp::Sub => x.checked_sub(y).ok_or("overflow"),
+        BinOp::Mul => x.checked_mul(y).ok_or("overflow"),
+        BinOp::Mod => {
+            if y == 0 {
+                return Err("divisionByZero");
+            }
+            x.checked_rem(y).ok_or("overflow")
+        }
+        _ => Err("typeMismatch"),
+    }
+}
+
 /// `+ - * / %` over Int and Dec (spec A5.2).
 pub fn arith(op: BinOp, a: Value, b: Value) -> R {
     match (op, &a, &b) {
@@ -686,18 +702,10 @@ pub fn arith(op: BinOp, a: Value, b: Value) -> R {
         }
         (_, Value::Int(x), Value::Int(y)) => {
             let (x, y) = (*x, *y);
-            match op {
-                BinOp::Add => x.checked_add(y).map(Value::Int).ok_or(err("overflow")),
-                BinOp::Sub => x.checked_sub(y).map(Value::Int).ok_or(err("overflow")),
-                BinOp::Mul => x.checked_mul(y).map(Value::Int).ok_or(err("overflow")),
-                BinOp::Mod => {
-                    if y == 0 {
-                        return Err(err("divisionByZero"));
-                    }
-                    x.checked_rem(y).map(Value::Int).ok_or(err("overflow"))
-                }
-                _ => Ok(Value::Dec(Dec::from_int(x).div(Dec::from_int(y))?)),
+            if op == BinOp::Div {
+                return Ok(Value::Dec(Dec::from_int(x).div(Dec::from_int(y))?));
             }
+            int_arith(op, x, y).map(Value::Int).map_err(err)
         }
         (_, Value::Int(_) | Value::Dec(_), Value::Int(_) | Value::Dec(_)) => {
             let to = |v: &Value| match v {

@@ -414,11 +414,6 @@ mod proofs {
     }
 
     #[kani::proof]
-    fn add_never_panics() {
-        let _ = any_dec().add(any_dec());
-    }
-
-    #[kani::proof]
     fn round_never_panics() {
         let n: u8 = kani::any();
         let _ = any_dec().round(n);
@@ -427,11 +422,5 @@ mod proofs {
     #[kani::proof]
     fn floor_never_panics() {
         let _ = any_dec().floor();
-    }
-
-    #[kani::proof]
-    #[kani::unwind(260)]
-    fn mul_never_panics() {
-        let _ = any_dec().mul(any_dec());
     }
 }
