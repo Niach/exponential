@@ -56,8 +56,7 @@ pub(crate) const QUESTION_KEY: &str = "";
 // Pure helpers (tested)
 // ---------------------------------------------------------------------------
 
-/// The markdown the card paints: an `![alt](upload:<label>)` embed whose
-/// upload has not landed renders NOTHING (`plan-card.json`).
+/// Keep a visible marker for an `upload:<label>` embed whose upload did not land.
 pub(crate) fn strip_pending_uploads(markdown: &str) -> String {
     let scheme = &model::PLAN_CARD.upload_scheme;
     let needle = format!("]({scheme}");
@@ -74,6 +73,8 @@ pub(crate) fn strip_pending_uploads(markdown: &str) -> String {
         match (open, close) {
             (Some(open), Some(close)) => {
                 out.push_str(&rest[..open]);
+                let alt = rest[open + 2..at].split(']').next().unwrap_or_default();
+                out.push_str(&format!("**Picture upload pending: {}**", if alt.trim().is_empty() { "unnamed" } else { alt.trim() }));
                 rest = &rest[close..];
             }
             _ => {

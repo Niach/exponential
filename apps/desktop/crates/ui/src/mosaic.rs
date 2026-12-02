@@ -111,6 +111,21 @@ fn mosaic_tile(
         .bg(cx.theme().muted)
         .cursor_pointer()
         .children(picture)
+        .when(src.starts_with("upload:"), |tile| {
+            tile.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(SharedString::from("Picture upload pending")),
+            )
+        })
         .when(entry.more > 0, |tile| {
             tile.child(
                 div()

@@ -309,10 +309,11 @@ object PlanCard {
         return pages
     }
 
-    /** A markdown image whose source is still `upload:<label>` renders
-     *  NOTHING until the upload lands: such embeds are dropped. */
-    private val UPLOAD_IMAGE = Regex("""!\[[^\]]*\]\(\s*upload:[^)]*\)""")
+    /** A still-pending upload stays visible as a textual placeholder. */
+    private val UPLOAD_IMAGE = Regex("""!\[([^\]]*)\]\(\s*upload:[^)]*\)""")
 
     fun withoutPendingUploads(markdown: String): String =
-        if (!markdown.contains(UPLOAD_SCHEME)) markdown else UPLOAD_IMAGE.replace(markdown, "")
+        if (!markdown.contains(UPLOAD_SCHEME)) markdown else UPLOAD_IMAGE.replace(markdown) { match ->
+            "**Picture upload pending: ${match.groupValues[1].ifBlank { "unnamed" }}**"
+        }
 }
