@@ -39,8 +39,6 @@ apps/web/public/enet/
 apps/web/public/chat-store/
 # eAgent's reducer as wasm (scripts/build-eagent-wasm.sh, EXP-1509)
 packages/eagent/wasm/
-# App Express's engine as wasm (scripts/build-eengine-express-wasm.sh, VAPP-317)
-packages/eengine/wasm/
 
 # Raw capture output for the screenshot store (EXP-566) — only the optimized
 # shots/**.webp are committed; regenerate with `bun run shots`.

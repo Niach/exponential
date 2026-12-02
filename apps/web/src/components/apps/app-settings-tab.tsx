@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
+import { expressApp } from "@/lib/apps/express-run"
 import type { BoardIcon } from "@exp/db-schema/domain"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import { APPS_COPY, APPS_TEST_IDS, APP_DESCRIPTION_MAX, grantVersion, policyCaption, policyKinds } from "@exp/domain-contract/apps"
@@ -61,7 +62,8 @@ export function AppSettingsTab({
   // VAPP-120: the typed actions the RUNNING package declares (eApps V1: the
   // published one, else the head's), each with its grant (the synced row); a
   // toggle writes the whole list.
-  const grantPackage = (app.row?.package ?? app.row?.draftPackage ?? null) as { functions?: string[]; records?: Record<string, unknown> } | null
+  // #VAPP-324: the format 7 envelope's view (its kinds; format 7 calls ports, so no typed functions).
+  const grantPackage = useMemo(() => (expressApp(app.row?.express ?? app.row?.expressDraft ?? null)?.view ?? null) as { functions?: string[]; records?: Record<string, unknown> } | null, [app.row?.express, app.row?.expressDraft])
   // #VAPP-243 (apps.json `policyRowCases`): each declared kind's effective
   // record policy, read-only (the package's, written by the agent).
   const policies = useMemo(

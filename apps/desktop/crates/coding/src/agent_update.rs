@@ -235,6 +235,8 @@ mod tests {
         let binary = crate::managed_codex::binary_path(&dir);
         std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
         std::fs::write(&binary, b"").unwrap();
+        // #EXP-2312: the pin is the CLI plus its code-mode host.
+        std::fs::write(crate::managed_codex::code_mode_host_path(&dir), b"").unwrap();
         let outcome = update_agent(&Settings::default(), &dir, CodingAgent::Codex).unwrap();
         assert!(!outcome.changed());
         assert_eq!(outcome.after, crate::managed_codex::PINNED_VERSION);

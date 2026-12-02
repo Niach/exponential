@@ -54,8 +54,9 @@ pub enum CompactionStep {
 }
 
 /// The `/compact` line the agent gets. `keep` rides verbatim as the
-/// command's argument — claude reads it as the summary's instructions, codex
-/// ignores it (its `thread/compact/start` takes none).
+/// command's argument — claude reads it as the summary's instructions; codex
+/// gets it as a developer message injected right before its
+/// `thread/compact/start`, which takes none (#EXP-2312).
 pub fn compact_command(keep: Option<&str>) -> String {
     match keep.map(str::trim).filter(|keep| !keep.is_empty()) {
         Some(keep) => format!("/compact {keep}"),

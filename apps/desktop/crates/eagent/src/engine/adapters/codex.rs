@@ -62,7 +62,7 @@ use super::codex_wire::{
     self, ApprovalKind, AppServer, CodexMode, ServerRequest, TurnRequest,
 };
 use super::LaunchSpec;
-use crate::engine::launch::NATIVE_SESSION_META_KEY;
+use crate::engine::launch::{FRESH_CONTEXT_META_KEY, NATIVE_SESSION_META_KEY};
 use crate::engine::launch::{EngineError, ResumeHandle};
 
 /// How long a single app-server call may take before the adapter gives up on
@@ -1231,16 +1231,39 @@ async fn run_prompt(
     cx: &ConnectionTo<Client>,
     request: PromptRequest,
 ) -> Result<StopReason, Error> {
-    let thread_id = shared
+    let mut thread_id = shared
         .session_id()
         .map(|id| id.0.to_string())
         .ok_or_else(|| internal("codex has no thread yet"))?;
+
+    // #EXP-2312 (EXP-1280's codex half): a plan approved "in a fresh
+    // context" starts a NEW thread first, the twin of claude's injected
+    // `/clear`; between turns only (a live turn keeps its conversation).
+    let fresh = request
+        .meta
+        .as_ref()
+        .and_then(|meta| meta.get(FRESH_CONTEXT_META_KEY))
+        .and_then(Value::as_bool)
+        == Some(true);
+    let idle = shared
+        .turns
+        .lock()
+        .map(|turns| turns.live.as_ref().map_or(true, |id| turns.outcome(id).is_some()))
+        .unwrap_or(true);
+    if fresh && idle {
+        new_thread(shared, cx).await?;
+        thread_id = shared
+            .session_id()
+            .map(|id| id.0.to_string())
+            .ok_or_else(|| internal("codex has no thread yet"))?;
+    }
 
     // `/compact` is a command, not a turn: it has its own method and its own
     // completion notification.
     let text = prompt_text(&request.prompt);
     if text.trim() == "/compact" || text.trim().starts_with("/compact ") {
-        return compact(shared, &thread_id).await;
+        let keep = text.trim().strip_prefix("/compact").unwrap_or_default().trim();
+        return compact(shared, &thread_id, keep).await;
     }
     // `/new` = a fresh conversation in the SAME session: a new thread, never
     // prompt text. The host holds a mid-turn `/new` until the turn ends.
@@ -1426,7 +1449,23 @@ fn adopt_new_thread(shared: &Shared, thread_id: &str) {
     }
 }
 
-async fn compact(shared: &Arc<Shared>, thread_id: &str) -> Result<StopReason, Error> {
+/// `keep` = the `/compact <keep>` text (blank = none). #EXP-2312:
+/// `thread/compact/start` takes no instructions, so they go into the thread's
+/// model-visible history first (`thread/inject_items`, a developer message)
+/// where the compaction pass reads them, the way claude reads `/compact`'s
+/// argument. Best effort: a codex without the method still compacts.
+async fn compact(shared: &Arc<Shared>, thread_id: &str, keep: &str) -> Result<StopReason, Error> {
+    if !keep.is_empty() {
+        if let Err(err) = call(
+            shared,
+            "thread/inject_items",
+            codex_wire::compaction_instructions_params(thread_id, keep),
+        )
+        .await
+        {
+            log::warn!("engine: codex compaction instructions not injected ({err}); compacting without them");
+        }
+    }
     if let Ok(mut slot) = shared.compaction.lock() {
         *slot = Some(thread_id.to_string());
     }
