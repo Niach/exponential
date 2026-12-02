@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { MemoryAlertState, REPEAT_MS, memoryAlerts } from "./evaluate"
+import { DEFAULT_THRESHOLDS, MemoryAlertState, REPEAT_MS, memoryAlerts } from "./evaluate"
 import { alertRecipients, createMemoryWatch, memoryWatchEnabled, thresholdsFrom } from "./index"
 import { processHeapLine, readProcessHeap, type ProcessHeap } from "./process-heap"
 import { readMemory, type MemoryReading } from "./readings"
@@ -59,8 +59,9 @@ describe(`memoryAlerts`, () => {
     expect(memoryAlerts(healthy)).toEqual([])
     expect(memoryAlerts({ ...healthy, host: { ...healthy.host!, swapTotalBytes: 0, swapFreeBytes: 0 }, containers: [{ ...healthy.containers[0]!, usedBytes: 99 * GB, limitBytes: null }] })).toEqual([])
     expect(memoryAlerts({ host: null, disk: null, containers: [] })).toEqual([])
-    // A disk that could never hold the threshold.
-    expect(memoryAlerts({ ...healthy, disk: { totalBytes: 20 * GB, freeBytes: GB } })).toEqual([])
+    // 79% used; and a disk that could never hold the opt-in GB threshold.
+    expect(memoryAlerts({ ...healthy, disk: { totalBytes: 100 * GB, freeBytes: 21 * GB } })).toEqual([])
+    expect(memoryAlerts({ ...healthy, disk: { totalBytes: 20 * GB, freeBytes: 10 * GB } }, { ...DEFAULT_THRESHOLDS, diskFreeBytes: 15 * GB })).toEqual([])
   })
 
   it(`names low memory, full swap and a container at its limit`, () => {
@@ -125,7 +126,8 @@ describe(`the watch`, () => {
     const mail = vi.fn().mockRejectedValueOnce(new Error(`smtp down`)).mockResolvedValue(undefined)
     const watch = createMemoryWatch({
       env: { MEMORY_ALERT_EMAIL: `a@example.com, b@example.com`, BETTER_AUTH_URL: `https://app.example.com` },
-      read: () => readMemory({ meminfo: join(dir, `meminfo`), ownCgroup: join(dir, `nope`) }),
+      admins: async () => [],
+      read: () => readMemory({ meminfo: join(dir, `meminfo`), ownCgroup: join(dir, `nope`), disk: join(dir, `nope`) }),
       report,
       mail,
     })
@@ -140,20 +142,35 @@ describe(`the watch`, () => {
     expect(mail).toHaveBeenCalledTimes(2)
   })
 
-  it(`a disk below 15 GB is mailed the same way (#EXP-2147)`, async () => {
+  it(`a disk 80% full is mailed to the instance admins too (#ERR-40)`, async () => {
     vi.spyOn(console, `error`).mockImplementation(() => {})
     const report = vi.fn()
     const mail = vi.fn().mockResolvedValue(undefined)
     const watch = createMemoryWatch({
       env: { MEMORY_ALERT_EMAIL: `a@example.com` },
-      read: async () => ({ ...healthy, disk: { totalBytes: 75 * GB, freeBytes: 14 * GB } }),
+      read: async () => ({ ...healthy, disk: { totalBytes: 75 * GB, freeBytes: 15 * GB } }),
       report,
       mail,
+      admins: async () => [`root@example.com`, `A@example.com`],
     })
     for (let i = 0; i < 5; i++) await watch.tick()
-    expect(report).toHaveBeenCalledExactlyOnceWith({ key: `host-disk`, text: `The host has 14.0 GB of 75.0 GB disk free` })
-    expect(mail).toHaveBeenCalledTimes(1)
+    expect(report).toHaveBeenCalledExactlyOnceWith({ key: `host-disk`, text: `The host has 15.0 GB of 75.0 GB disk free (80% used)` })
+    expect(mail.mock.calls.map((call) => call[0])).toEqual([`a@example.com`, `root@example.com`])
     expect(thresholdsFrom({ MEMORY_WATCH_DISK_FREE_GB: `20` }).diskFreeBytes).toBe(20 * GB)
+    expect(thresholdsFrom({ MEMORY_WATCH_DISK_USED_PERCENT: `90` }).diskUsedPercent).toBe(90)
+  })
+
+  it(`without MEMORY_ALERT_EMAIL the admins get it; a failed admin lookup leaves the env addresses`, async () => {
+    vi.spyOn(console, `error`).mockImplementation(() => {})
+    const full = async () => ({ ...healthy, disk: { totalBytes: 75 * GB, freeBytes: 3 * GB } })
+    const mail = vi.fn().mockResolvedValue(undefined)
+    const watch = createMemoryWatch({ env: {}, read: full, report: vi.fn(), mail, admins: async () => [`root@example.com`] })
+    for (let i = 0; i < 3; i++) await watch.tick()
+    expect(mail.mock.calls.map((call) => call[0])).toEqual([`root@example.com`])
+    const mail2 = vi.fn().mockResolvedValue(undefined)
+    const broken = createMemoryWatch({ env: { MEMORY_ALERT_EMAIL: `a@example.com` }, read: full, report: vi.fn(), mail: mail2, admins: () => Promise.reject(new Error(`db down`)) })
+    for (let i = 0; i < 3; i++) await broken.tick()
+    expect(mail2.mock.calls.map((call) => call[0])).toEqual([`a@example.com`])
   })
 
   it(`a threshold of 100 fires on real readings (the rollout's proof), bad values keep the default`, () => {

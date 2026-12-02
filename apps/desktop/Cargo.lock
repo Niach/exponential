@@ -2879,13 +2879,21 @@ name = "eagent"
 version = "0.2.0"
 dependencies = [
  "agent-client-protocol",
+ "bytes",
  "dirs 6.0.0",
  "ecore",
+ "exp-http",
  "flume 0.11.1",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "libc",
  "log",
  "portable-pty",
  "regex",
+ "reqwest",
  "serde",
  "serde_json",
  "tokio",
@@ -3126,7 +3134,7 @@ dependencies = [
 
 [[package]]
 name = "eengine-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "serde_json",

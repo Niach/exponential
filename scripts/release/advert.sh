@@ -14,3 +14,6 @@ coolify app update $U --docker-tag $S >/dev/null 2>&1
 [ -z "$DRY_RUN" ] && { deploy_app $U $EXP_PROD_URL; require_rev $U ${S#sha-} prod || echo "ADVERT REDEPLOY: prod does not run $S"; }
 settle_tag $U "$prev" "$S"
 [ -z "$DRY_RUN" ] && curl -s $EXP_PROD_URL/api/version; echo
+# #EXP-2147: the new advert moved a release out of the last 3 (or raised a floor): GlitchTip's
+# debug files follow now, not at the nightly task. A refusal or failure never fails the advert.
+case " $* " in *" CLIENT_"*) "$REL/glitchtip-retention.sh" --apply || echo "GLITCHTIP RETENTION: see above; the nightly task retries";; esac

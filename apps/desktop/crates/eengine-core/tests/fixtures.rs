@@ -104,7 +104,7 @@ fn cel_cases() {
     let f = fixture("express-values.json");
     let body = shapes_body(&f["shapes"]);
     let kinds = BTreeMap::new();
-    let typer = Typer { body: &body, kinds: &kinds, fn_costs: BTreeMap::new() };
+    let typer = Typer::new(&body, &kinds);
     for c in f["celCases"].as_array().unwrap() {
         let id = c["id"].as_str().unwrap();
         let mut tvars = Vec::new();
@@ -280,6 +280,9 @@ impl eengine_core::value::Shapes for Shp<'_> {
     }
     fn default(&self, name: &str, field: &str) -> Option<serde_json::Value> {
         self.0.records.get(name)?.fields.get(field)?.default.clone()
+    }
+    fn computed(&self, name: &str, field: &str) -> bool {
+        eengine_core::typeck::is_computed(self.0, name, field)
     }
 }
 
