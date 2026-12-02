@@ -1,0 +1,134 @@
+import { z } from "zod"
+import { DESIGN_SYSTEM_LIMITS } from "@exp/domain-contract/design-systems"
+import { router, authedProcedure, generateTxId } from "@/lib/trpc"
+import { resolveTeamAccess } from "@/lib/auth/access"
+import {
+  createDesignSystem,
+  listDesignSystems,
+  loadDesignSystem,
+  publishDesignSystem,
+  readDesignSystem,
+  renderDraft,
+  setDesignSystemDefault,
+  updateDesignSystem,
+} from "@/lib/design-systems"
+
+// #EXP-2328 (fixtures/design-systems.json): team DESIGN SYSTEMS. Regular team
+// objects (Danny, 2026-12-02): every member reads (`read`) and creates,
+// edits, publishes and sets the team or repository default
+// (`mutate_resources`), the boards' rule, through `resolveTeamAccess`. Lists
+// are Electric-synced (three member-only shapes); `get` is the published
+// document read. Every write returns a txId barrier.
+
+const noNul = (value: string) => !value.includes(`\u0000`)
+const nameSchema = z.string().trim().min(1).max(DESIGN_SYSTEM_LIMITS.nameMax).refine(noNul, `Must not contain NUL bytes`)
+const descriptionSchema = z.string().max(DESIGN_SYSTEM_LIMITS.descriptionMax).refine(noNul, `Must not contain NUL bytes`)
+/** A document or a merge patch: an object; the reference validates it. */
+const documentSchema = z.record(z.string(), z.unknown())
+const versionSchema = z.union([z.number().int().min(1), z.literal(`draft`)])
+
+export const designSystemCreateInputSchema = z.strictObject({
+  teamId: z.string().uuid(),
+  name: nameSchema,
+  description: descriptionSchema.optional(),
+  document: documentSchema.optional(),
+})
+
+export const designSystemUpdateInputSchema = z
+  .strictObject({
+    id: z.string().uuid(),
+    expectedRevision: z.number().int().min(1),
+    name: nameSchema.optional(),
+    description: descriptionSchema.optional(),
+    document: documentSchema.optional(),
+    patch: documentSchema.optional(),
+    unlink: z.array(z.string().min(1).max(DESIGN_SYSTEM_LIMITS.refMax)).max(DESIGN_SYSTEM_LIMITS.sourcesMax).optional(),
+  })
+  .refine((input) => !(input.document && input.patch), `Pass document or patch, not both`)
+
+export const designSystemPublishInputSchema = z.strictObject({
+  id: z.string().uuid(),
+  expectedRevision: z.number().int().min(1),
+  note: z.string().max(1024).refine(noNul, `Must not contain NUL bytes`).optional(),
+})
+
+export const designSystemSetDefaultInputSchema = z.discriminatedUnion(`scope`, [
+  z.strictObject({ teamId: z.string().uuid(), scope: z.literal(`team`), designSystemId: z.string().uuid().nullable() }),
+  z.strictObject({
+    teamId: z.string().uuid(),
+    scope: z.literal(`repository`),
+    repositoryId: z.string().uuid(),
+    state: z.enum([`inherit`, `none`, `pinned`]),
+    designSystemId: z.string().uuid().nullish(),
+    version: z.number().int().min(1).nullish(),
+  }),
+])
+
+export const designSystemRenderInputSchema = z.strictObject({
+  id: z.string().uuid(),
+  version: versionSchema.optional(),
+  mode: z.enum([`light`, `dark`]).optional(),
+  surface: z.object({ version: z.string().optional(), root: z.record(z.string(), z.unknown()), data: z.unknown().optional() }),
+  data: z.unknown().optional(),
+})
+
+export const designSystemsRouter = router({
+  list: authedProcedure.input(z.object({ teamId: z.string().uuid() })).query(async ({ ctx, input }) => {
+    await resolveTeamAccess(ctx.session.user.id, input.teamId, `read`)
+    return await listDesignSystems(input.teamId)
+  }),
+
+  /** A version's document (`draft`, a number; default: the draft, else
+   *  the newest published), its eUI theme and the version list. */
+  get: authedProcedure
+    .input(z.object({ id: z.string().uuid(), version: versionSchema.optional() }))
+    .query(async ({ ctx, input }) => {
+      const row = await loadDesignSystem(input.id)
+      await resolveTeamAccess(ctx.session.user.id, row.teamId, `read`)
+      return await readDesignSystem(input.id, input.version)
+    }),
+
+  create: authedProcedure.input(designSystemCreateInputSchema).mutation(async ({ ctx, input }) => {
+    await resolveTeamAccess(ctx.session.user.id, input.teamId, `mutate_resources`)
+    return await ctx.db.transaction(async (tx) => {
+      const txId = await generateTxId(tx)
+      const designSystem = await createDesignSystem(tx, input, ctx.session.user.id)
+      return { designSystem, txId }
+    })
+  }),
+
+  update: authedProcedure.input(designSystemUpdateInputSchema).mutation(async ({ ctx, input }) => {
+    const row = await loadDesignSystem(input.id)
+    await resolveTeamAccess(ctx.session.user.id, row.teamId, `mutate_resources`)
+    return await ctx.db.transaction(async (tx) => {
+      const txId = await generateTxId(tx)
+      const designSystem = await updateDesignSystem(tx, input, ctx.session.user.id)
+      return { designSystem, txId }
+    })
+  }),
+
+  publish: authedProcedure.input(designSystemPublishInputSchema).mutation(async ({ ctx, input }) => {
+    const row = await loadDesignSystem(input.id)
+    await resolveTeamAccess(ctx.session.user.id, row.teamId, `mutate_resources`)
+    return await ctx.db.transaction(async (tx) => {
+      const txId = await generateTxId(tx)
+      const published = await publishDesignSystem(tx, input, ctx.session.user.id)
+      return { designSystem: published.designSystem, version: { id: published.version.id, number: published.version.number }, txId }
+    })
+  }),
+
+  setDefault: authedProcedure.input(designSystemSetDefaultInputSchema).mutation(async ({ ctx, input }) => {
+    await resolveTeamAccess(ctx.session.user.id, input.teamId, `mutate_resources`)
+    return await ctx.db.transaction(async (tx) => {
+      const txId = await generateTxId(tx)
+      const row = await setDesignSystemDefault(tx, input, ctx.session.user.id)
+      return { default: row, txId }
+    })
+  }),
+
+  render: authedProcedure.input(designSystemRenderInputSchema).query(async ({ ctx, input }) => {
+    const row = await loadDesignSystem(input.id)
+    await resolveTeamAccess(ctx.session.user.id, row.teamId, `read`)
+    return await renderDraft(input)
+  }),
+})

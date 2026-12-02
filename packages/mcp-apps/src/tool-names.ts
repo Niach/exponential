@@ -52,6 +52,7 @@ export const NOUN_READ_OPS: Readonly<Record<string, readonly string[]>> = {
   repositories: [`list`, `runs`, `run_log`],
   devices: [`list`],
   transfers: [`list`, `status`],
+  design_systems: [`list`, `get`, `render_draft`],
   agents: [`list`, `get`],
   prompts: [`list`, `get`],
   skills: [`list`, `get`],
