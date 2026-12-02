@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-apps-format-7-native",
+    date: "2026-12-03",
+    title: "Desktop and phones run apps on App Express",
+    summary: "Desktop, iOS and Android read every app as its format 7 App Express package: its actions run in the engine on the device, one checked transaction each.",
+    body: r#"- **Same engine everywhere**: a button in an app runs its action in the App Express engine on your device; a failed check changes nothing and its message shows as a toast.
+- **Format 7 only**: the app screens read each app's format 7 version; editors preview the draft, everyone else runs the published version.
+- **Offline**: records an action writes still queue while you are offline and land in one batch."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_FORMAT_7_NATIVE: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-apps-format-7",
     date: "2026-12-03",
     title: "Apps run on App Express (format 7)",

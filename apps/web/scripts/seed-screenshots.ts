@@ -32,7 +32,7 @@
  *   bun run seed:screenshots --shared-dev-db  # the shared dev DB, on purpose
  *   bun run screenshots:desktop   # second shell, stays up during the capture
  */
-import timeTracker7 from "../../../samples/apps/v7/time-tracker/package.json" with { type: "json" }
+import { formatExpress7Report, runExpress7Migration } from "@/lib/apps/express-migrate"
 import { ASSISTANT_COPY, assistantScheduleTriggers } from "@exp/domain-contract/agent-settings"
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
@@ -930,10 +930,6 @@ async function seedSessionTree(ctx: {
       color: `#10b981`,
       description: `Your hours per day, a month at a time: log them, see the total against the target, keep the issues you worked on.`,
       package: hoursPackage(`1.4.0`),
-      // #VAPP-324: hosts read ONLY format 7: the published envelope is the
-      // v7 time tracker (its Entry/Settings kinds read the stored entry/settings rows).
-      express: timeTracker7 as Record<string, unknown>,
-      expressHash: timeTracker7.hash,
       headVersion: 5,
       // VAPP-242: v5 is live, so the run view has something to run (`app-run`).
       publishedVersion: 5,
@@ -3424,6 +3420,11 @@ async function main() {
     .update(issues)
     .set({ deletedAt: daysAgo(3), deletedBy: demoId })
     .where(eq(issues.id, trashedIssue.id))
+
+  // #VAPP-324: hosts read ONLY format 7: every seeded app gets its `express`
+  // envelope the way the flag day's migration writes it (held ones published too).
+  const express7 = await runExpress7Migration(db, { apply: true, publishHeld: (await db.select({ slug: apps.slug }).from(apps)).map((a) => a.slug) })
+  if (!express7.ok) throw new Error(`the format 7 migration of the seeded apps failed:\n${formatExpress7Report(express7)}`)
 
   console.log(`
 Seeded screenshot demo data:
