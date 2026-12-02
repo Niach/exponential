@@ -299,7 +299,7 @@ describe.skipIf(!ready.ok)(`#EXP-2170: the merge train on a hosted repository`, 
       // The world's own PR #1 is not part of this story.
       await db.update(pullRequests).set({ state: `closed` }).where(eq(pullRequests.id, w.prId))
       // The team's device runs CI (our `merge_train` run gets planned).
-      await db.update(devices).set({ runner: { enabled: true }, caps: [`ci-runner`] }).where(eq(devices.userId, w.owner))
+      await db.update(devices).set({ runner: { enabled: true, labels: [`linux`], slots: 1, timeoutMin: 60 }, caps: [`ci-runner`] }).where(eq(devices.userId, w.owner))
       const [mainRef] = Object.entries(await listRefs(w.repoId)).filter(([ref]) => ref === `refs/heads/main`).map(([, sha]) => sha)
       expect(
         await compareAndSwapRefs(w.repoId, [
