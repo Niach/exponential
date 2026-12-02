@@ -1,5 +1,5 @@
 {
-  "id": "2d702396-f7b6-4634-8210-ddccb669d8ee",
+  "id": "5225d1f2-a7d5-42f5-a1c4-a56059f985a0",
   "prevId": "7c863583-9eb6-4dbf-9d25-f5e7e03919f5",
   "version": "7",
   "dialect": "postgresql",
@@ -1600,8 +1600,8 @@
         }
       },
       "indexes": {
-        "uniq_app_versions_app_hash": {
-          "name": "uniq_app_versions_app_hash",
+        "idx_app_versions_app_hash": {
+          "name": "idx_app_versions_app_hash",
           "columns": [
             {
               "expression": "app_id",
@@ -1616,7 +1616,7 @@
               "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "where": "package_hash IS NOT NULL",
           "concurrently": false,
           "method": "btree",

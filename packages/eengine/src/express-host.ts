@@ -157,7 +157,23 @@ export function hostView(envelope: unknown): HostView {
   view.functions = []
   view.records = Object.fromEntries(Object.entries(kindsOf(body)).map(([kind, k]) => [kind, recordKind6(k)]))
   const actions = isObject(body.actions) ? Object.keys(body.actions).sort() : []
+  // The marker the renderers' package check reads: PascalCase kinds are
+  // fine, and a press names one of these engine actions (no format 6 args).
+  view.express = { actions }
   return { ok: true, id: envelope.id, hash: typeof envelope.hash === `string` ? envelope.hash : null, actions, view }
+}
+
+/** An action's args from a screen (format 6 JSON: a NumberField's Dec is a
+ *  JSON number) → the engine's JSON forms: each declared param by its type,
+ *  with the same rules as `hostState`; undeclared args and an unknown action
+ *  pass unchanged (the engine refuses them). */
+export function hostArgs(request: { body: unknown; action: string; args: Record<string, unknown> }): Record<string, unknown> {
+  const body = isObject(request.body) ? request.body : {}
+  const action = isObject(body.actions) && isObject(body.actions[request.action]) ? (body.actions[request.action] as Record<string, unknown>) : null
+  const params = action && Array.isArray(action.params) ? (action.params as { name?: unknown; type?: unknown }[]) : []
+  const out: Record<string, unknown> = { ...request.args }
+  for (const p of params) if (typeof p.name === `string` && typeof p.type === `string` && own(out, p.name)) out[p.name] = toEngine(p.type, out[p.name])
+  return out
 }
 
 /** One stored record (an `app_records` row: `kind` as stored, lowercase or PascalCase). */

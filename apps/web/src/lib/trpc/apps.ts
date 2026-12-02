@@ -18,16 +18,18 @@ import {
   slugify,
 } from "@exp/domain-contract/apps"
 import { router, authedProcedure, generateTxId, type Context } from "@/lib/trpc"
-import { agents, appVersions, apps, mcpCalls, mcpServers, sessions, teams, type App, type AppPackageJson } from "@/db/schema"
+import { agents, appVersions, apps, mcpCalls, mcpServers, sessions, teams, type App } from "@/db/schema"
 import { assertTeamMember, getTeamMember } from "@/lib/auth/membership"
 import { resolveTeamAccess } from "@/lib/auth/access"
-import { appPackageIssues, packageBytes, recordKindSchema, upstreamIssues, validateAppPackage } from "@/lib/apps/package"
+import { appPackageIssues, packageBytes, recordKindSchema } from "@/lib/apps/package"
+import { FORMAT6_RETIRED, isExpressEnvelope, validateExpressPackage, type ExpressEnvelope } from "@/lib/apps/express"
+import { convertPackage6, kindName7 } from "@exponential_app/eui/host/package7"
 import { APP_TEMPLATES_COPY } from "@exp/domain-contract/app-templates"
 import { APP_EXPORT_COPY, APP_EXPORT_LIMITS, parseAppImportShape, type ImportIssue, type ParsedAppImport } from "@exp/domain-contract/app-export"
-import { ACTION_LIMITS, validateRecord, verifyPackageFile, type AppPackage } from "@exponential_app/eui"
+import { ACTION_LIMITS, validateRecord, verifyPackageFile } from "@exponential_app/eui"
 import { teamAppLevels } from "@/lib/apps/app-access-level"
 import { appAccessLevel, commitRecordBatch, deleteRecord, importRecords, listRecordEvents, listRecords, loadApp, queryRecords, restoreRecord, teamMemberIds, undoEvents, upsertRecord, type RecordWriteVia } from "@/lib/apps/records-service"
-import { RECORD_POLICY_COPY, migrationRefusal, packageMigrations } from "@exponential_app/eui/host"
+import { RECORD_POLICY_COPY } from "@exponential_app/eui/host"
 import { APP_RECORD_KIND_PATTERN, APP_RECORD_MAX_BYTES } from "@exp/domain-contract/apps"
 import { APP_CSV_IMPORT, importAuthor } from "@exp/domain-contract/app-records"
 import { VIA_APP_RECORDS_FUNCTION, type ViaAppClaim } from "@exp/domain-contract/via-app"
@@ -38,7 +40,7 @@ import { isUniqueViolation, uniqueViolationConstraint } from "@/lib/trpc/db-erro
 import type { Tx } from "@/lib/sessions/tx"
 import { readUpstreamBinding } from "@/lib/emcp/upstream-reads"
 import { recordMcpCalls, type McpCallRow } from "@/lib/emcp/audit"
-import { bindingsOf, declaredUpstreams, writeUpstreamMappings } from "@/lib/apps/upstream-mapping"
+import { declaredUpstreams, writeUpstreamMappings } from "@/lib/apps/upstream-mapping"
 import { resolveUpstreamServer } from "@exp/emcp/upstream"
 import { runVia, validateExposes, type AgentRun, type Expose } from "@exp/emcp/exposes"
 import { handOff } from "@/lib/apps/agent-handoff"
@@ -128,19 +130,6 @@ function grantPackage(app: Pick<App, `package` | `draftPackage`>): unknown {
   return app.package ?? app.draftPackage
 }
 
-/** VAPP-120: the grants follow the package that RUNS: a name it no longer
- *  declares loses its grant, so a later version re-declaring it asks again
- *  (review of #1222: a grant is a person's choice about THIS package, never
- *  inherited). Release train 2026-10-25: only an OWNER keeps the
- *  still-declared grants; anyone else (`byOwner: false`) starts with none,
- *  so a member's code never runs on an owner's grant without asking. */
-function carriedGrants(current: readonly string[] | null | undefined, pkg: unknown, byOwner: boolean): string[] {
-  const declared = packageActions(pkg)
-  // VAPP-158: a stored grant that is no longer grantable (an owner-only or
-  // destructive action) is dropped on the way.
-  return byOwner ? (current ?? []).filter((name) => declared.includes(name) && actionGrantable(name)) : []
-}
-
 /** A new version row = the new HEAD (the editor's draft), in one
  *  transaction. eApps V1 (#VAPP-210): it never touches the published
  *  `package`; members keep running the published version until a Publish
@@ -159,28 +148,22 @@ export async function writeVersionInTx(
     .for(`update`)
   const number = (locked?.headVersion ?? app.headVersion) + 1
   const unpublished = (locked?.publishedVersion ?? app.publishedVersion) === 0
-  // eApps R8 (#VAPP-233): a major bump that changes a published kind
-  // incompatibly needs a migration that covers it (record-migrations.json).
-  const refusal = unpublished ? null : migrationRefusal(locked?.package ?? app.package, pkg)
-  if (refusal) throw new TRPCError({ code: `BAD_REQUEST`, message: refusal })
-  const grantedTools = unpublished ? carriedGrants(locked?.grantedTools ?? app.grantedTools, pkg, args.byOwner) : (locked?.grantedTools ?? app.grantedTools ?? [])
-  const [version] = await tx
-    .insert(appVersions)
-    .values({
-      appId: app.id,
-      teamId: app.teamId,
-      number,
-      package: pkg,
-      note: args.note,
-      sessionId: args.sessionId,
-      createdBy: args.createdBy,
-    })
-    .returning({ id: appVersions.id })
-  await tx
-    .update(apps)
-    .set({ draftPackage: pkg, headVersion: number, grantedTools, updatedAt: new Date() })
-    .where(eq(apps.id, app.id))
-  return { number, versionId: version!.id }
+  // #VAPP-324: a version is a format 7 envelope from the flag day on (the
+  // callers validate it, `validateExpressPackage`); it lands on
+  // `express_draft`, never on the frozen format 6 `draft_package`.
+  if (isExpressEnvelope(pkg)) {
+    const hash = typeof pkg.hash === `string` ? pkg.hash : null
+    const [version] = await tx
+      .insert(appVersions)
+      .values({ appId: app.id, teamId: app.teamId, number, package: pkg, format: 7, packageHash: hash, note: args.note, sessionId: args.sessionId, createdBy: args.createdBy })
+      .returning({ id: appVersions.id })
+    await tx
+      .update(apps)
+      .set({ expressDraft: pkg, headVersion: number, ...(unpublished ? { grantedTools: [] } : {}), updatedAt: new Date() })
+      .where(eq(apps.id, app.id))
+    return { number, versionId: version!.id }
+  }
+  throw new TRPCError({ code: `BAD_REQUEST`, message: FORMAT6_RETIRED })
 }
 
 /** eApps V1 (#VAPP-210): PUBLISH version `number` (default: the head; an
@@ -195,47 +178,38 @@ export async function publishVersionInTx(
   args: { number?: number; byOwner: boolean; userId: string | null }
 ): Promise<{ published: number; head: number }> {
   const [locked] = await tx
-    .select({ headVersion: apps.headVersion, publishedVersion: apps.publishedVersion, grantedTools: apps.grantedTools, package: apps.package, draftPackage: apps.draftPackage })
+    .select({ headVersion: apps.headVersion, publishedVersion: apps.publishedVersion, express: apps.express, expressDraft: apps.expressDraft })
     .from(apps)
     .where(eq(apps.id, app.id))
     .for(`update`)
   if (!locked || locked.headVersion === 0) throw new TRPCError({ code: `BAD_REQUEST`, message: APPS_COPY.publishNothing })
   const number = args.number ?? locked.headVersion
-  const headPackage = locked.draftPackage ?? locked.package
-  let pkg: AppPackageJson | null = number === locked.headVersion ? headPackage : null
-  if (!pkg) {
-    const [row] = await tx
-      .select({ package: appVersions.package })
-      .from(appVersions)
-      .where(and(eq(appVersions.appId, app.id), eq(appVersions.number, number)))
-      .limit(1)
-    if (!row) throw new TRPCError({ code: `NOT_FOUND`, message: `Version not found` })
-    pkg = row.package
-  }
+  // #VAPP-324: only a format 7 version publishes (a format 6 one is kept for
+  // the rollback, never served to a format 7 host).
+  const versionAt = async (n: number) =>
+    (
+      await tx
+        .select({ package: appVersions.package, format: appVersions.format, packageHash: appVersions.packageHash })
+        .from(appVersions)
+        .where(and(eq(appVersions.appId, app.id), eq(appVersions.number, n)))
+        .limit(1)
+    )[0]
+  const row = await versionAt(number)
+  if (!row) throw new TRPCError({ code: `NOT_FOUND`, message: `Version not found` })
+  if (row.format !== 7 || !isExpressEnvelope(row.package)) throw new TRPCError({ code: `BAD_REQUEST`, message: FORMAT6_RETIRED })
+  const head = number === locked.headVersion ? null : await versionAt(locked.headVersion)
   await tx
     .update(apps)
     .set({
-      package: pkg,
+      express: row.package,
+      expressHash: row.packageHash ?? (typeof row.package.hash === `string` ? row.package.hash : null),
       publishedVersion: number,
       // #VAPP-220: the automations' default sponsor.
       publishedBy: args.userId,
-      draftPackage: number === locked.headVersion ? null : headPackage,
-      grantedTools: carriedGrants(locked.grantedTools, pkg, args.byOwner),
+      expressDraft: head && head.format === 7 ? head.package : null,
       updatedAt: new Date(),
     })
     .where(eq(apps.id, app.id))
-  // eApps R8 (#VAPP-233): a version with migrations sweeps the app's records
-  // into its shape (lib/apps/record-sweep.ts); a sweep still running for an
-  // earlier publish stops there (superseded).
-  await tx
-    .update(appVersions)
-    .set({ migrationState: `superseded` })
-    .where(and(eq(appVersions.appId, app.id), eq(appVersions.migrationState, `running`)))
-  if (locked.publishedVersion > 0 && number !== locked.publishedVersion && packageMigrations(pkg).length > 0)
-    await tx
-      .update(appVersions)
-      .set({ migrationState: `running`, migrationFrom: locked.publishedVersion, migrationTotal: 0, migrationDone: 0, migrationError: null, migrationBy: args.userId })
-      .where(and(eq(appVersions.appId, app.id), eq(appVersions.number, number)))
   return { published: number, head: locked.headVersion }
 }
 
@@ -321,18 +295,20 @@ export async function checkAppImport(
   return issues.length > 0 ? { issues, file: null } : { issues: [], file, ...(Array.isArray(automations) && automations.length > 0 ? { automations: automations as Automation[] } : {}) }
 }
 
-/** VAPP-180: a written package's `upstreams` are MCP servers of the app's
- *  team (an import keeps its names: an unknown one answers upstreamMissing
- *  until an owner adds the server or maps one). #VAPP-254: `known` = names
- *  the app already maps or declares. */
-async function assertTeamUpstreams(db: Pick<Tx, `select`>, teamId: string, pkg: AppPackage, known: readonly string[] = []): Promise<void> {
-  if (!pkg.upstreams?.length) return
-  const rows = await db.select({ name: mcpServers.name }).from(mcpServers).where(eq(mcpServers.teamId, teamId))
-  const issue = upstreamIssues(pkg, rows.map((r) => r.name), known)[0]
-  if (issue) throw new TRPCError({ code: `BAD_REQUEST`, message: issue.message })
-}
-
 const IMPORT_SLUG_ATTEMPTS = 5
+
+/** #VAPP-324: an import's package as a format 7 envelope: an envelope as
+ *  is, a format 6 package through the converter (its issues refuse). */
+async function importedEnvelope(pkg: unknown): Promise<ExpressEnvelope> {
+  if (isExpressEnvelope(pkg)) return validateExpressPackage(pkg)
+  const converted = convertPackage6({ package: pkg })
+  if (converted.issues.length > 0) {
+    const listed = converted.issues.slice(0, 10).map((i) => `${i.path}: ${i.code}${i.detail ? ` (${i.detail})` : ``}`)
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `the app's format 6 package does not convert to format 7: ${listed.join(`; `)}` })
+  }
+  if (Object.keys(converted.assets).length > 0) throw new TRPCError({ code: `BAD_REQUEST`, message: `the converted package carries assets, which synced apps do not store yet` })
+  return validateExpressPackage(converted.envelope)
+}
 
 /** #EXP-1829: an imported file's automations as the new agent's triggers. */
 async function importAutomationsInTx(tx: Tx, app: App, automations: Automation[]): Promise<void> {
@@ -350,7 +326,15 @@ async function importAutomationsInTx(tx: Tx, app: App, automations: Automation[]
  *  once), the records as the importer's within the team's quota. No grants:
  *  an owner grants on the settings page. Any member. `import` and
  *  `importTemplate` (VAPP-234) share it. */
-async function importAppText(ctx: Context & { session: NonNullable<Context[`session`]> }, teamId: string, text: string, note: string, upstreamMappings: readonly { upstream: string; serverId: string }[] = []) {
+async function importAppText(
+  ctx: Context & { session: NonNullable<Context[`session`]> },
+  teamId: string,
+  text: string,
+  note: string,
+  upstreamMappings: readonly { upstream: string; serverId: string }[] = [],
+  // #VAPP-324: a gallery template's signed format 7 envelope (samples/apps/v7), used instead of converting the file's package.
+  signedEnvelope?: Record<string, unknown>
+) {
   const userId = ctx.session.user.id
   const member = await assertTeamMember(userId, teamId)
   const { issues, file, automations } = await checkAppImport(text, { userId, role: member.role, members: await teamMemberIds(ctx.db, teamId) })
@@ -363,6 +347,12 @@ async function importAppText(ctx: Context & { session: NonNullable<Context[`sess
   const declared = declaredUpstreams(file.package)
   const undeclared = upstreamMappings.find((m) => !declared.includes(m.upstream))
   if (undeclared) throw new TRPCError({ code: `BAD_REQUEST`, message: `the app does not declare ${undeclared.upstream}` })
+  // #VAPP-324: a format 6 file imports CONVERTED (the mechanical converter,
+  // express-convert.json): its package becomes the format 7 v1, its records
+  // keep their data under the PascalCase kind; anything the converter
+  // cannot carry refuses the import (nothing guessed).
+  const envelope = await importedEnvelope(signedEnvelope ?? file.package)
+  const records = file.records.map((r) => ({ ...r, kind: kindName7(r.kind) }))
   const icon = boardIconSchema.safeParse(file.app.icon)
   const color = colorSchema.safeParse(file.app.color)
   let mappingAudit: McpCallRow[] = []
@@ -384,13 +374,13 @@ async function importAppText(ctx: Context & { session: NonNullable<Context[`sess
     // #EXP-1730: an app comes with its agent.
     app!.agentId = await createAppAgentInTx(tx, app!, userId)
     if (automations?.length) await importAutomationsInTx(tx, app!, automations)
-    const { number } = await writeVersionInTx(tx, app!, file.package, { note, sessionId: null, createdBy: userId, byOwner: false })
+    const { number } = await writeVersionInTx(tx, app!, envelope, { note, sessionId: null, createdBy: userId, byOwner: false })
     // eApps V1: an imported app file is a finished app: v1 is published at once.
     await publishVersionInTx(tx, app!, { number, byOwner: false, userId })
     mappingAudit = await writeUpstreamMappings(tx, app!, userId, upstreamMappings)
     // #VAPP-193: last in the transaction (it switches to role eapps).
-    await importRecords(tx, { ...app!, package: file.package as App[`package`] }, userId, member.role, file.records)
-    return { txid: txId, app: { ...app!, headVersion: number, publishedVersion: number }, records: file.records.length }
+    await importRecords(tx, { ...app!, package: null, express: envelope }, userId, member.role, records)
+    return { txid: txId, app: { ...app!, headVersion: number, publishedVersion: number, express: envelope, expressHash: envelope.hash }, records: records.length }
   })
   // VAPP-154: two same-name imports at once derive the same slug; the
   // loser's insert hits the unique index and retries on a fresh read of
@@ -466,8 +456,10 @@ export const appsRouter = router({
       await assertTeamMember(ctx.session.user.id, app.teamId)
       await assertAppAccess(ctx.db, app, ctx.session.user.id, `read`)
       // eApps V1: no version = the HEAD (the editor's draft, else the published package).
-      if (input.version === undefined || input.version === app.headVersion) return { app, version: app.headVersion, package: app.draftPackage ?? app.package }
-      if (input.version === app.publishedVersion) return { app, version: app.publishedVersion, package: app.package }
+      // #VAPP-324: the head and the published version are format 7 envelopes
+      // (`express_draft ?? express`); an older version reads its row as stored.
+      if (input.version === undefined || input.version === app.headVersion) return { app, version: app.headVersion, package: app.expressDraft ?? app.express }
+      if (input.version === app.publishedVersion) return { app, version: app.publishedVersion, package: app.express }
       const [row] = await ctx.db
         .select({ package: appVersions.package, number: appVersions.number })
         .from(appVersions)
@@ -536,8 +528,8 @@ export const appsRouter = router({
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id
       await assertTeamMember(userId, input.teamId)
-      const pkg = input.package ? validateAppPackage(input.package) : null
-      if (pkg) await assertTeamUpstreams(ctx.db, input.teamId, pkg)
+      // #VAPP-324: a format 7 envelope only.
+      const pkg = input.package ? await validateExpressPackage(input.package) : null
       // Release train 2026-10-23: hoisted so the CONFLICT message names a derived slug too.
       let slug = input.slug
       const name = input.name ?? APPS_COPY.untitled
@@ -566,7 +558,7 @@ export const appsRouter = router({
             // new slug) publishes it as v1; every later version is a draft.
             await publishVersionInTx(tx, app!, { number: headVersion, byOwner: false, userId })
           }
-          return { txid: txId, app: { ...app!, headVersion, publishedVersion: headVersion, package: pkg ?? null } }
+          return { txid: txId, app: { ...app!, headVersion, publishedVersion: headVersion, express: pkg ?? null, expressHash: pkg?.hash ?? null } }
         })
       } catch (error) {
         if (isUniqueViolation(error)) {
@@ -610,7 +602,7 @@ export const appsRouter = router({
     .mutation(async ({ ctx, input }) => {
       const found = await templateImportText(input.template, input.includeRecords)
       if (`error` in found) throw new TRPCError({ code: `BAD_REQUEST`, message: found.error })
-      return importAppText(ctx, input.teamId, found.text, APP_TEMPLATES_COPY.note)
+      return importAppText(ctx, input.teamId, found.text, APP_TEMPLATES_COPY.note, [], found.envelope)
     }),
 
   update: authedProcedure
@@ -669,8 +661,8 @@ export const appsRouter = router({
       const app = await loadApp(ctx.db, input)
       const { member } = await resolveTeamAccess(userId, app.teamId)
       await assertAppAccess(ctx.db, app, userId, `write`)
-      const pkg = validateAppPackage(input.package)
-      await assertTeamUpstreams(ctx.db, app.teamId, pkg, [...(await bindingsOf(ctx.db, app.id)).keys(), ...declaredUpstreams(app.package), ...declaredUpstreams(app.draftPackage)])
+      // #VAPP-324: a format 7 envelope only (format 6 = FORMAT6_RETIRED).
+      const pkg = await validateExpressPackage(input.package)
       // Release train 2026-10-23: the version always names its author; the
       // session is kept only when it is the caller's own editor session for
       // THIS app (anything else is ignored, never a 400: old callers).

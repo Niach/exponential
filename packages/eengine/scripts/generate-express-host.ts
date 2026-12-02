@@ -5,7 +5,7 @@
 //   bun packages/eengine/scripts/generate-express-host.ts
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { hostChanges, hostState, hostView, decText, storedKind } from "../src/express-host"
+import { hostArgs, hostChanges, hostState, hostView, decText, storedKind } from "../src/express-host"
 
 const path = join(import.meta.dir, `../fixtures/express-host.json`)
 const fx = JSON.parse(readFileSync(path, `utf8`))
@@ -13,6 +13,7 @@ for (const c of fx.viewCases) c.expect = hostView(c.envelope)
 for (const c of fx.stateCases) c.expect = hostState({ body: fx.body, rows: c.rows })
 for (const c of fx.changeCases) if (c.post === null) c.post = hostState({ body: fx.body, rows: c.rows })
 for (const c of fx.changeCases) c.expect = hostChanges({ app: fx.app, body: fx.body, rows: c.rows, post: c.post })
+for (const c of fx.argsCases) c.expect = hostArgs({ body: fx.body, action: c.action, args: c.args })
 for (const c of fx.decCases) c.expect = decText(c.number)
 for (const c of fx.storedKindCases) c.expect = storedKind(c.kind, c.stored)
 writeFileSync(path, `${JSON.stringify(fx, null, 2)}\n`)

@@ -1,4 +1,5 @@
 import { AGENT_MCP_ROW } from "@exp/domain-contract/agent-settings"
+import { expressView } from "@/lib/apps/express"
 import { listTrashedIssues } from "@/lib/issue-trash"
 import { insertMcpServer, secretValuesFor } from "@/lib/trpc/mcp-servers"
 import { storeSecret } from "@/lib/emcp/upstream/credentials"
@@ -4785,7 +4786,7 @@ export function registerExponentialTools(
     async ({ slug, teamId, version }) => {
       try {
         const result = await caller(user, request).apps.get({ slug, teamId: await appsTeam(teamId), version })
-        const { package: _omit, draftPackage: _draft, ...app } = result.app
+        const { package: _omit, draftPackage: _draft, express: _express, expressDraft: _expressDraft, ...app } = result.app
         // #VAPP-292: who reads it (the genUI view runs the package as them).
         const mine = await caller(user, request)
           .appAccess.mine({ appId: app.id })
@@ -4795,7 +4796,7 @@ export function registerExponentialTools(
           .appAccess.levels({ appId: app.id })
           .catch(() => null)
         const accessView = levels ? { access: { default: levels.default, members: levels.levels } } : {}
-        return ok({ ...app, url: await teamPageUrl(app.teamId, `apps/${app.slug}`), version: result.version, package: result.package, linkableScreens: linkableScreens(app.slug, result.package), viewer: { id: user.id, access: mine.level }, ...accessView })
+        return ok({ ...app, url: await teamPageUrl(app.teamId, `apps/${app.slug}`), version: result.version, package: result.package, linkableScreens: linkableScreens(app.slug, expressView(result.package) ?? result.package), viewer: { id: user.id, access: mine.level }, ...accessView })
       } catch (e) {
         return err(e)
       }
@@ -4805,7 +4806,7 @@ export function registerExponentialTools(
   server.registerTool(
     `exponential_apps_upsert`,
     {
-      description: `Write a NEW DRAFT VERSION of an app's package (the editor previews it live; members keep the published version until op publish); a new slug creates the app (name required); on a draft (no version yet) name/icon/color/description rename it and the slug follows (use the returned slug). package = the format exponential_apps {op: "catalog"} describes; note = one line on what changed.`,
+      description: `Write a NEW DRAFT VERSION of an app's package (the editor previews it live; members keep the published version until op publish); a new slug creates the app (name required); on a draft (no version yet) name/icon/color/description rename it and the slug follows (use the returned slug). package = a format 7 App Express envelope {format: "exponential-app", version: 7, kind: "app", id, packageVersion, engine: 1, name, body} (format 6 is refused); note = one line on what changed.`,
       inputSchema: strictInput({
         slug: appSlug,
         teamId: uuidString.optional(),

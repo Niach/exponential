@@ -3063,8 +3063,8 @@ export const appVersions = pgTable(
     migrationPinned: boolean(`migration_pinned`).notNull().default(false),
     // #VAPP-324: the package format of `package` (6 = the A2UI 1.0 package,
     // 7 = an App Express envelope), a format 7 version's content address
-    // (`blake3:<hex>`, the key with the app: the same id + hash the desktop's
-    // Install from file store uses), and when the flag day superseded a
+    // (`blake3:<hex>`, the lookup key with the app: the same id + hash the
+    // desktop's Install from file store uses; a Restore repeats a hash), and when the flag day superseded a
     // format 6 version (kept for the rollback, never served to a format 7 host).
     format: smallint().notNull().default(6),
     packageHash: varchar(`package_hash`, { length: 71 }),
@@ -3072,7 +3072,7 @@ export const appVersions = pgTable(
   },
   (table) => [
     unique().on(table.appId, table.number),
-    uniqueIndex(`uniq_app_versions_app_hash`).on(table.appId, table.packageHash).where(sql`package_hash IS NOT NULL`),
+    index(`idx_app_versions_app_hash`).on(table.appId, table.packageHash).where(sql`package_hash IS NOT NULL`),
     index(`idx_app_versions_app`).on(table.appId),
     index(`idx_app_versions_team`).on(table.teamId),
   ]
