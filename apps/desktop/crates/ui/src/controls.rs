@@ -703,7 +703,7 @@ pub(crate) fn danger_pointer_menu_item(
     .on_click(move |_, window, cx| on_select(window, cx))
 }
 
-/// A pointer row with a switch on the right (Ultracode, Computer use): a
+/// A pointer row with a switch on the right (Computer use): a
 /// click anywhere on the row flips it.
 pub(crate) fn pointer_toggle_item(
     id: impl Into<SharedString>,

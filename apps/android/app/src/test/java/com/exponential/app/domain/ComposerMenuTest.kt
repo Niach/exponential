@@ -81,7 +81,6 @@ class ComposerMenuTest {
                     account = b("account"),
                     model = b("model"),
                     repositories = b("repositories"),
-                    ultracode = b("ultracode"),
                     mcp = b("mcp"),
                     mcpPick = b("mcpPick"),
                     skills = b("skills"),
@@ -97,6 +96,21 @@ class ComposerMenuTest {
                 layout.map { if (it is ComposerMenuEntry.Row) it.id.wire else "-" },
             )
         }
+    }
+
+    /** #EXP-2306: no Ultracode row on any surface, Effort never locked. */
+    @Test
+    fun `the plus menu never lists an ultracode row`() {
+        val all = ComposerMenuConditions(
+            temporary = true, device = true, account = true, model = true, repositories = true,
+            mcp = true, mcpPick = true, skills = true, computerUse = true, prompts = true,
+        )
+        for (surface in ComposerMenuSurface.entries) {
+            val ids = ComposerMenu.composerMenuLayout(surface, all)
+                .filterIsInstance<ComposerMenuEntry.Row>().map { it.id.wire }
+            assertTrue(ids.none { it.contains("ultracode") })
+        }
+        assertTrue(ComposerMenuCondition.entries.none { it.wire == "ultracode" })
     }
 
     @Test

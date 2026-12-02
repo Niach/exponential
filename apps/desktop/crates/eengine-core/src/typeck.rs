@@ -81,7 +81,7 @@ pub fn shape_fields(body: &Body, kinds: &BTreeMap<String, PortKind>, name: &str)
 /// May a value of `a` stand where `b` is expected?
 pub fn assignable(a: &Ty, b: &Ty) -> bool {
     match (a, b) {
-        (Ty::Never, _) => true,
+        (Ty::Never, _) | (_, Ty::Any) => true,
         (Ty::Null, Ty::Opt(_)) => true,
         (a, Ty::Opt(b)) => assignable(a.strip_opt(), b),
         (Ty::Opt(a), b) => assignable(a, b),
@@ -429,6 +429,19 @@ impl Typer<'_> {
         let int = |t: &Ty| matches!(t, Ty::Int);
         let date = |t: &Ty| matches!(t, Ty::Date);
         let ty = match name {
+            // format 6 carry-overs (VAPP-315): `orElse(v, d)` = `v ?? d`;
+            // `coalesce(list)` = the first non-null item, or null.
+            "orElse" => {
+                arity(2, 2)?;
+                unify(tys[0], &ts[1].ty).ok_or("typeMismatch")?
+            }
+            "coalesce" => {
+                arity(1, 1)?;
+                match tys[0] {
+                    Ty::List(t, _) => Ty::Opt(Box::new(t.strip_opt().clone())),
+                    _ => return Err("typeMismatch"),
+                }
+            }
             "size" => {
                 arity(1, 1)?;
                 is(0, &|t| matches!(t, Ty::Text | Ty::List(..)))?;

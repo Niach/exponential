@@ -14,7 +14,7 @@ import { assertRunnerVocabulary, effectiveCli, liftWallInTx, runnerPicks } from 
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 
 // EXP-1334 — `sessions.configure`: a live session's launch options change
-// MID-SESSION (plan mode, effort, ultracode, computer use, MCP picks). The
+// MID-SESSION (plan mode, effort, computer use, MCP picks). The
 // DB is the bus again: the row moves, the host device sees it on the
 // sessions shape and applies it — plan mode and the model at once (live
 // switches), the rest between turns by resuming the SAME run with the new
@@ -41,7 +41,6 @@ export async function configureSession(
     cli,
     model: input.model,
     effort: effort ?? undefined,
-    ultracode: input.ultracode,
   })
   // #EXP-1984: the Assistant's conversation (its member's personal team)
   // picks among the rows of every team of theirs.

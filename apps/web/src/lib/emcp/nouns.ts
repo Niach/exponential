@@ -244,8 +244,14 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `devices`,
     label: `devices`,
     group: `team`,
-    blurb: `Devices (machines running sessions): list, account_login (sign a device's agent login in).`,
-    ops: { list: `devices_list`, account_login: `devices_account_login` },
+    blurb: `Devices (machines running sessions): list, account_login (sign a device's agent login in), share/unshare with a team, runner (its CI runner).`,
+    ops: {
+      list: `devices_list`,
+      account_login: `devices_account_login`,
+      share: `devices_share`,
+      unshare: `devices_unshare`,
+      runner: `devices_runner`,
+    },
   },
   // #FEED-295: its own noun, deferred like every tool outside ALWAYS_LOAD_TOOLS.
   {

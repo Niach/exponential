@@ -37,7 +37,6 @@ public enum ComposerMenu {
         case model
         case repository
         case effort
-        case ultracode
         case mcpServers = "mcp-servers"
         /// #EXP-1661: the team's skills as a multi picker (skills.json `menuRow`).
         case skills
@@ -52,7 +51,7 @@ public enum ComposerMenu {
 
     /// One fixture `conditions` key.
     public enum Condition: String, Equatable, Sendable, CaseIterable {
-        case temporary, device, account, model, repositories, ultracode, mcp, mcpPick, skills, computerUse, prompts
+        case temporary, device, account, model, repositories, mcp, mcpPick, skills, computerUse, prompts
         case assistant, teams
     }
 
@@ -72,8 +71,6 @@ public enum ComposerMenu {
         public var model: Bool
         /// The team has more than one repository.
         public var repositories: Bool
-        /// The picked agent supports ultracode (claude).
-        public var ultracode: Bool
         /// The team has at least one MCP server.
         public var mcp: Bool
         /// #EXP-1793: the MCP servers pick can change here (launch while
@@ -97,7 +94,6 @@ public enum ComposerMenu {
             account: Bool = false,
             model: Bool = false,
             repositories: Bool = false,
-            ultracode: Bool = false,
             mcp: Bool = false,
             mcpPick: Bool = false,
             skills: Bool = false,
@@ -111,7 +107,6 @@ public enum ComposerMenu {
             self.account = account
             self.model = model
             self.repositories = repositories
-            self.ultracode = ultracode
             self.mcp = mcp
             self.mcpPick = mcpPick
             self.skills = skills
@@ -128,7 +123,6 @@ public enum ComposerMenu {
             case .account: account
             case .model: model
             case .repositories: repositories
-            case .ultracode: ultracode
             case .mcp: mcp
             case .mcpPick: mcpPick
             case .skills: skills
@@ -176,7 +170,6 @@ public enum ComposerMenu {
         Row(id: .repository, kind: .submenu, label: "Repository", codexLabel: nil, icon: "settings-repositories", surfaces: [.launch], when: [.temporary, .repositories]),
         nil,
         Row(id: .effort, kind: .submenu, label: "Effort", codexLabel: "Reasoning", icon: "ui-estimate", surfaces: [.launch], when: [.temporary]),
-        Row(id: .ultracode, kind: .toggle, label: "Ultracode", codexLabel: nil, icon: "action-default", surfaces: [.launch], when: [.temporary, .ultracode]),
         nil,
         Row(id: .mcpServers, kind: .submenu, label: "MCP servers", codexLabel: nil, icon: "ui-mcp", surfaces: [.launch, .agent], when: [.mcpPick, .mcp]),
         Row(id: .skills, kind: .submenu, label: "Skills", codexLabel: nil, icon: "ui-docs", surfaces: [.launch], when: [.temporary, .skills]),

@@ -146,6 +146,10 @@ fn cel_cases() {
                     Ty::Opt(t) => *t,
                     t => t,
                 };
+                let got = match got {
+                    Ty::Opt(t) => *t,
+                    t => t,
+                };
                 assert_eq!(got.name(), want.name(), "{id}: type");
             }
             (got, exp) => panic!("{id}: got {got:?}, expected error {exp:?}"),
@@ -520,4 +524,58 @@ fn cross_app_cases() {
 
 fn check_fn(body: &Body, kinds: &BTreeMap<String, PortKind>, uses: Vec<UseEntry>) -> Verdict {
     check(body, kinds, &LoadContext { uses, ..Default::default() })
+}
+
+/// VAPP-315's builtin `ui` port: effects with an `Any` param land in the outbox.
+#[test]
+fn ui_port_effects() {
+    let kinds = builtin_kinds();
+    let body = parse_body(&json!({
+        "ports": { "ui": { "kind": "ui", "ops": ["toast", "navigate", "setSurface"], "scope": {} } },
+        "actions": { "go": { "params": [], "uses": ["ui"], "steps": [
+            { "op": "port", "port": "ui", "call": "toast", "args": { "message": "\"Saved\"" } },
+            { "op": "port", "port": "ui", "call": "navigate", "args": { "screen": "\"detail\"", "params": "{\"id\": 7}" } },
+            { "op": "port", "port": "ui", "call": "setSurface", "args": { "path": "\"/form/open\"", "value": "[1, 2]" } }
+        ] } }
+    }))
+    .unwrap();
+    assert!(matches!(check(&body, &kinds, &LoadContext::default()), Verdict::Ok { .. }));
+    let inv = Invocation { action: "go".into(), args: Map::new(), origin: Origin::Gesture, now: 0, rand: [0; 32], device: "d".into(), fuel: None };
+    let Outcome::Committed(cm) = run("p", &body, &kinds, &State::default(), &BTreeMap::new(), &inv, &mut Replay { inputs: vec![], next: 0 }) else { panic!("commits") };
+    let got: Vec<Json> = cm.outbox.iter().map(|o| json!({"op": o.op, "args": o.args})).collect();
+    assert_eq!(
+        got,
+        vec![
+            json!({"op": "toast", "args": {"message": "Saved", "tone": "info"}}),
+            json!({"op": "navigate", "args": {"screen": "detail", "params": {"id": 7}}}),
+            json!({"op": "setSurface", "args": {"path": "/form/open", "value": [1, 2]}}),
+        ]
+    );
+}
+
+/// A package's own `tests` (VAPP-315's shape) run against the core.
+#[test]
+fn package_tests_run() {
+    let check = fixture("express-check.json");
+    let kinds = host_kinds(&check["portKinds"]);
+    let mut b = check["base"].clone();
+    b["queryTests"] = json!([]);
+    b["tests"] = json!([
+        { "name": "issue numbers the invoice",
+          "given": { "state": {
+              "Contact": [{ "id": "cccccccccccccccccccccccccccccccc", "name": "Ada" }],
+              "Invoice": [{ "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "buyer": "cccccccccccccccccccccccccccccccc", "lines": [] }] } },
+          "run": { "action": "issue", "args": { "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
+          "expect": { "outcome": "committed", "records": { "Invoice": [{ "number": "RE-1", "status": "issued" }] }, "checks": ["inv.number == \"RE-1\"", "inv.status == issued"] } },
+        { "name": "a wrong expectation fails",
+          "given": { "state": {
+              "Contact": [{ "id": "cccccccccccccccccccccccccccccccc", "name": "Ada", "email": null, "isPublic": false, "leitwegId": null }],
+              "Invoice": [{ "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "number": null, "issued": null, "buyer": "cccccccccccccccccccccccccccccccc", "lines": [], "status": "draft" }] } },
+          "run": { "action": "issue", "args": { "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
+          "expect": { "outcome": "committed", "records": { "Invoice": [{ "number": "RE-2" }] } } }
+    ]);
+    let body = parse_body(&b).unwrap();
+    let results = eengine_core::packtest::run_tests("fixture", &b, &body, &kinds);
+    assert_eq!(results[0].failure, None, "{results:?}");
+    assert_eq!(results[1].failure.as_deref(), Some("records.Invoice differ"));
 }

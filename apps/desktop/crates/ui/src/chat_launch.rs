@@ -130,7 +130,6 @@ pub(crate) fn send_input(
         plan_mode: None,
         // EXP-1249: `None` = the target's own switch.
         computer_use: options.computer_use,
-        ultracode: options.ultracode.then_some(true),
         mcp_server_ids: Some(options.mcp_server_ids.clone()).filter(|ids| !ids.is_empty()),
         text: (!text.is_empty()).then(|| text.to_string()),
         attachment_ids: Some(attachment_ids).filter(|ids| !ids.is_empty()),
@@ -350,7 +349,6 @@ mod tests {
             agent: CodingAgent::Claude,
             model: "opus".to_string(),
             effort: String::new(),
-            ultracode: false,
             plan_mode: true,
             subagent_model: String::new(),
             mcp_server_ids: Vec::new(),
@@ -422,7 +420,7 @@ mod tests {
         assert_eq!(input.text.as_deref(), Some("hello"));
         assert_eq!(input.attachment_ids, Some(vec!["att-1".to_string()]));
         assert!(input.device_id.is_none() && input.cli.is_none() && input.model.is_none());
-        assert!(input.plan_mode.is_none() && input.ultracode.is_none());
+        assert!(input.plan_mode.is_none());
         let bare = agent_send_input("team-1", "agent-1", " ", Vec::new());
         assert!(bare.text.is_none() && bare.attachment_ids.is_none());
     }

@@ -182,8 +182,6 @@ export function buildSendInput(args: {
     ...(options.account ? { account: options.account } : {}),
     ...(options.model ? { model: options.model } : {}),
     ...(options.effort ? { effort: options.effort } : {}),
-    // EXP-1583: claude only (buildOptions clamps it).
-    ultracode: options.ultracode,
     ...(options.computerUse !== undefined ? { computerUse: options.computerUse } : {}),
     ...(options.mcpServerIds && options.mcpServerIds.length > 0
       ? { mcpServerIds: [...options.mcpServerIds] }

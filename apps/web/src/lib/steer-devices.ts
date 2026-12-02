@@ -472,8 +472,7 @@ export function composeDeviceList(
         .filter(
           (row) =>
             row.userId !== currentUserId &&
-            (row.sharedTeamIds ?? []).some((id) => teams.has(id)) &&
-            row.kind === `server`
+            (row.sharedTeamIds ?? []).some((id) => teams.has(id))
         )
         .sort(stableOrder)
     : []

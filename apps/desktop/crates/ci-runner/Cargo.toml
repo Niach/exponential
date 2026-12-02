@@ -13,7 +13,8 @@ publish = false
 
 [dependencies]
 api = { path = "../api" }
-ecode = { path = "../ecode", default-features = false, features = ["exponential", "runner"] }
+# #EXP-2304: and eCode's git jobs (`ecode_job`: LocalRepo, the train's compose).
+ecode = { path = "../ecode", default-features = false, features = ["repo", "exponential", "runner", "compose"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 libc = { workspace = true }

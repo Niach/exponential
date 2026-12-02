@@ -137,7 +137,7 @@ pub fn outbox_key(pre: &[u8; 32], args_hash: &[u8; 32], index: u32) -> String {
     hex(&blake3(&[b"exp.outbox.v1", pre, args_hash, &index.to_be_bytes()]))[..32].to_string()
 }
 
-struct Shp<'a>(&'a Body, &'a BTreeMap<String, PortKind>);
+pub(crate) struct Shp<'a>(pub &'a Body, pub &'a BTreeMap<String, PortKind>);
 impl Shapes for Shp<'_> {
     fn fields(&self, name: &str) -> Option<Vec<(String, Ty)>> {
         shape_fields(self.0, self.1, name)

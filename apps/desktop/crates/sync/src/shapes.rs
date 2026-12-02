@@ -446,6 +446,7 @@ pub const SHAPES: [ShapeSpec; 40] = [
             "effort",
             "plan_mode",
             "computer_use",
+            // Read by nothing (#EXP-2306); kept until #EXP-2307.
             "ultracode",
             // EXP-1583: the launch's subagent model.
             "subagent_model",

@@ -399,7 +399,7 @@ fn step(j: &Json, path: &str) -> R<Step> {
 pub fn parse_body(j: &Json) -> R<Body> {
     let o = obj(j, "")?;
     // VAPP-315: format 6 keys carried in format 7 shape; no engine semantics.
-    only(o, &["records", "fns", "invariants", "ports", "actions", "screens", "templates", "tests", "catalogId", "theme", "sources", "queries", "share"], "")?;
+    only(o, &["records", "fns", "invariants", "ports", "actions", "screens", "templates", "tests", "queryTests", "catalogId", "theme", "sources", "queries", "share"], "")?;
     let mut body = Body::default();
     if let Some(r) = o.get("records") {
         for (name, k) in obj(r, "/records")? {
@@ -660,7 +660,7 @@ pub fn parse_port_kinds(j: &Json) -> Result<BTreeMap<String, PortKind>, IrError>
     Ok(out)
 }
 
-/// Engine 1's built-in kinds: `seq` and `app`.
+/// Engine 1's built-in kinds: `seq`, `app` and `ui`.
 pub fn builtin_kinds() -> BTreeMap<String, PortKind> {
     let mut seq_ops = BTreeMap::new();
     seq_ops.insert(
@@ -679,7 +679,16 @@ pub fn builtin_kinds() -> BTreeMap<String, PortKind> {
             clearance: None,
         },
     );
+    // `ui` (VAPP-315): format 6 UI actions as effects, applied by a host
+    // with a surface after commit (dropped for trigger and agent origins).
+    let effect = |params: Vec<OpParam>| OpSig { class: OpClass::Effect, params, result: None, max_items: None, max_items_arg: None, source: Vec::new(), clearance: None };
+    let p = |name: &str, ty: Ty, default: Option<Json>| OpParam { name: name.into(), ty, default };
+    let mut ui_ops = BTreeMap::new();
+    ui_ops.insert("toast".to_string(), effect(alloc::vec![p("message", Ty::Text, None), p("tone", Ty::Text, Some(Json::String("info".into())))]));
+    ui_ops.insert("navigate".to_string(), effect(alloc::vec![p("screen", Ty::Text, None), p("params", Ty::Any, Some(Json::Object(Map::new())))]));
+    ui_ops.insert("setSurface".to_string(), effect(alloc::vec![p("path", Ty::Text, None), p("value", Ty::Any, None)]));
     let mut out = BTreeMap::new();
+    out.insert("ui".to_string(), PortKind { builtin: true, ops: ui_ops, types: BTreeMap::new(), scope: BTreeMap::new() });
     out.insert("seq".to_string(), PortKind { builtin: true, ops: seq_ops, types: BTreeMap::new(), scope: BTreeMap::new() });
     out.insert("app".to_string(), PortKind { builtin: true, ops: BTreeMap::new(), types: BTreeMap::new(), scope: BTreeMap::new() });
     out

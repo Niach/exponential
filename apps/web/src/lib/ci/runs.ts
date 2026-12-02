@@ -20,6 +20,7 @@ import { linkedTrainId } from "@/lib/merge-train/commit-checks"
 import { createHash, randomBytes } from "node:crypto"
 import { TRPCError } from "@trpc/server"
 import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm"
+import { servesTeam } from "@/lib/ci/serves-team"
 import {
   PIPELINE_FILE,
   RUNNER_LOST_MS,
@@ -159,8 +160,7 @@ async function teamHasRunner(teamId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: devices.id })
     .from(devices)
-    .innerJoin(teamMembers, and(eq(teamMembers.userId, devices.userId), eq(teamMembers.teamId, teamId)))
-    .where(and(sql`(${devices.runner}->>'enabled')::boolean IS TRUE`, sql`${devices.caps} ? ${CI_RUNNER_CAP}`))
+    .where(and(servesTeam(teamId), sql`(${devices.runner}->>'enabled')::boolean IS TRUE`, sql`${devices.caps} ? ${CI_RUNNER_CAP}`))
     .limit(1)
   return Boolean(row)
 }
@@ -761,9 +761,9 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
         lastSeenAt: devices.lastSeenAt,
       })
       .from(devices)
-      .innerJoin(teamMembers, and(eq(teamMembers.userId, devices.userId), eq(teamMembers.teamId, teamId)))
       .where(
         and(
+          servesTeam(teamId),
           isNull(devices.spaceHostId),
           sql`(${devices.runner}->>'enabled')::boolean IS TRUE`,
           sql`${devices.caps} ? ${CI_RUNNER_CAP}`,
@@ -891,10 +891,11 @@ export async function claimJob(args: { userId: string; deviceId: string; jobId: 
       caps: devices.caps,
       runner: devices.runner,
       lastSeenAt: devices.lastSeenAt,
+      sharedTeamIds: devices.sharedTeamIds,
     })
     .from(devices)
     .where(and(eq(devices.userId, args.userId), eq(devices.deviceId, args.deviceId)))
-    .limit(1)) as Array<RunnerRow & { kind: string }>
+    .limit(1)) as Array<RunnerRow & { kind: string; sharedTeamIds: string[] | null }>
   if (!device) throw new TRPCError({ code: `NOT_FOUND`, message: `Device not found` })
   if (!device.runner?.enabled || runnerUnsupported(device.kind, device.platform)) {
     throw new TRPCError({ code: `FORBIDDEN`, message: `This device is not a CI runner` })
@@ -906,7 +907,8 @@ export async function claimJob(args: { userId: string; deviceId: string; jobId: 
     .from(teamMembers)
     .where(and(eq(teamMembers.teamId, job.teamId), eq(teamMembers.userId, args.userId)))
     .limit(1)
-  if (!member) return null
+  // #EXP-2305: a device shared with the job's team serves it too.
+  if (!member && !(device.sharedTeamIds ?? []).includes(job.teamId)) return null
 
   const token = `expci_${randomBytes(32).toString(`base64url`)}`
   const claimed = await db.transaction(async (tx) => {

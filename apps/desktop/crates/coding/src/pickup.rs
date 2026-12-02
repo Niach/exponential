@@ -79,7 +79,6 @@ pub struct LaunchedOptions {
     pub plan_mode: bool,
     /// Trimmed; `None` = the agent's default.
     pub effort: Option<String>,
-    pub ultracode: bool,
     pub computer_use: bool,
     /// The team MCP pick the launch resolved (sorted ids,
     /// `PreparedLaunch::mcp_pick`); `None` = unknown, never compared. The
@@ -129,7 +128,6 @@ impl LaunchedOptions {
         Self {
             plan_mode: row.plan_mode,
             effort: row_effort(row),
-            ultracode: row.ultracode,
             computer_use: row.computer_use,
             mcp,
             mcp_checked_at: row.updated_at.clone(),
@@ -216,7 +214,7 @@ pub struct OptionsDelta {
     /// `model` config option, `/model`) at once. A cleared row model never
     /// moves it.
     pub model: Option<String>,
-    /// Effort, ultracode or computer use moved: launch flags, applied by a
+    /// Effort or computer use moved: launch flags, applied by a
     /// between-turn restart that resumes the SAME run.
     pub restart: bool,
     /// The row moved since the MCP pick (#EXP-1658: and the skill pick) was
@@ -233,7 +231,6 @@ pub fn options_delta(row: &SessionRow, launched: &LaunchedOptions) -> OptionsDel
         plan_mode: (row.plan_mode != launched.plan_mode && !stale).then_some(row.plan_mode),
         model: row_model(row).filter(|model| !model_stale && Some(model) != launched.model.as_ref()),
         restart: row_effort(row) != launched.effort
-            || row.ultracode != launched.ultracode
             || row.computer_use != launched.computer_use,
         mcp_due: (launched.mcp.is_some() || launched.skills.is_some())
             && row.updated_at != launched.mcp_checked_at,
@@ -4594,7 +4591,6 @@ fn row_from_record(record: &RunRecord, device_id: &str) -> SessionRow {
         account: record.account(),
         model: some(&record.model),
         effort: some(&record.effort),
-        ultracode: record.ultracode,
         repository_id: record.repository_id.clone(),
         branch: record.branch.clone(),
         status: Some(SESSION_STATUS_IDLE.to_string()),
@@ -7360,7 +7356,6 @@ mod tests {
             codex_originator: None,
             model: String::new(),
             effort: String::new(),
-            ultracode: false,
             transport: Some(crate::launcher::ACP_TRANSPORT.to_string()),
             acp_session_id: None,
             agent_native_session_id: None,
@@ -8364,7 +8359,7 @@ mod tests {
 
     /// A live row whose options moved past its engine's plans a RECONFIGURE
     /// (a Switch with no account): plan mode at once (even mid-turn, no
-    /// message needed), effort/ultracode/computer use only with a turn to
+    /// message needed), effort/computer use only with a turn to
     /// carry them, the MCP re-check only for an idle row that moved; an
     /// engine with unknown options never.
     #[test]
@@ -8389,7 +8384,6 @@ mod tests {
 
         for moved in [
             SessionRow { effort: Some("high".to_string()), ..base.clone() },
-            SessionRow { ultracode: true, ..base.clone() },
             SessionRow { computer_use: true, ..base.clone() },
         ] {
             assert!(run(&moved, &[], &view).is_empty(), "waits for a turn: {moved:?}");
@@ -8436,7 +8430,7 @@ mod tests {
         assert!(options_delta(&row, view.options.as_ref().unwrap()).plan_mode.is_none());
     }
 
-    /// Effort / ultracode / computer use: the idle engine is suspended and
+    /// Effort / computer use: the idle engine is suspended and
     /// the SAME run resumed with the row's new pickers (the plan mode the
     /// run is in carried over), the pending message its seed turn. A busy
     /// engine is never touched.
@@ -8464,7 +8458,6 @@ mod tests {
         host.deps.live.set_options("sess-1", Some(LaunchedOptions::of(&launched, Some(Vec::new()))));
         let row = SessionRow {
             effort: Some("high".to_string()),
-            ultracode: true,
             computer_use: true,
             ..launched.clone()
         };
@@ -8488,11 +8481,10 @@ mod tests {
         assert_eq!(spawned[0].seed_message_id.as_deref(), Some("m1"));
         let options = host.launched.lock().unwrap()[0].clone();
         assert_eq!(options.effort, "high");
-        assert!(options.ultracode && options.plan_mode);
+        assert!(options.plan_mode);
         assert_eq!(options.computer_use, Some(true));
         let record = crate::run_registry::get(&dir.0, "sess-1").expect("record");
         assert_eq!(record.effort, "high");
-        assert!(record.ultracode);
         // The new engine honors the row: nothing more to do.
         let honored = host.deps.live.options("sess-1").expect("options");
         assert_eq!(options_delta(&row, &honored), OptionsDelta::default());

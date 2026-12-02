@@ -4,9 +4,9 @@
 //! plan tab, under the chat's own header + strip, on its ground, no page
 //! header. #EXP-2293 (plan-page.json): the body is PAGED like THE decision
 //! card ([`crate::decision_card`]): the header (title, counts line), THE
-//! outline of the steps (wide) beside the page column (THE Stepper, the
-//! step, the footer Back · dots · Next / Request changes · Approve); narrow
-//! = no outline, the Stepper collapsed. Any picture opens THE lightbox over
+//! outline of the steps (wide) beside the page column (the step, the footer
+//! Back · dots · Next / Request changes · Approve; no Stepper, #EXP-2301);
+//! narrow = no outline, the Stepper collapsed. Any picture opens THE lightbox over
 //! every picture of the plan ([`crate::image_preview::open_picture_gallery`]).
 //!
 //! [`open`] is every way in that names a plan (a Conversation row, a Needs you
@@ -31,10 +31,8 @@ use gpui::{
 use gpui_component::{
     h_flex,
     scroll::{Scrollbar, ScrollbarAxis},
-    v_flex, ActiveTheme as _, Icon, Sizable as _,
+    v_flex, ActiveTheme as _,
 };
-
-use crate::icons::registry;
 
 use crate::image_preview::GalleryPicture;
 use crate::markdown::{attachment_natural_size, ImageCache, ImageSlot};
@@ -192,8 +190,10 @@ enum Piece {
 /// long plan's wrapped paragraphs, tables and code painted taller than their
 /// boxes and over the next block. The display-block column inside a
 /// full-width item resolves its width first (`issue_detail::centered_column`,
-/// EXP-179).
-pub(crate) fn plan_column(element: AnyElement, max_width: f32) -> gpui::Div {
+/// EXP-179). Only #EXP-1728's height test paints it now (the page
+/// column takes its own max width).
+#[cfg(test)]
+fn plan_column(element: AnyElement, max_width: f32) -> gpui::Div {
     div().flex_shrink_0().w_full().child(div().w_full().max_w(px(max_width)).mx_auto().min_w_0().child(element))
 }
 
@@ -307,92 +307,25 @@ fn collapsed_step(step: usize, steps: &[DecisionStep]) -> String {
     template.replace("{step}", &(step + 1).to_string()).replace("{total}", &steps.len().to_string()).replace("{label}", label)
 }
 
-/// The full Stepper fits the column at this many steps at most (`collapse:
-/// auto`); past it the collapsed line reads.
-const STEPPER_MAX: usize = 5;
-
-/// THE genUI Stepper's exponential look (the quiet recipe, #EXP-2293): a
-/// 20 px marker per step (current = the foreground disc, done = the muted
-/// disc with a check, upcoming = the hairline ring, its number muted), the
-/// label beside it (upcoming muted), hairlines between; a press jumps.
-fn stepper(message_id: &str, step: usize, steps: &[DecisionStep], collapsed: bool, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let (foreground, background, muted, muted_fill, border) =
-        (theme.foreground, theme.background, theme.muted_foreground, theme.muted, theme.border);
-    if collapsed || steps.len() > STEPPER_MAX {
-        return div()
-            .id(SharedString::from(format!("plan-stepper-{message_id}")))
-            .w_full()
-            .truncate()
-            .text_xs()
-            .text_color(muted)
-            .child(SharedString::from(collapsed_step(step, steps)))
-            .into_any_element();
-    }
-    let mut row = h_flex().id(SharedString::from(format!("plan-stepper-{message_id}"))).w_full().min_w_0().gap_2().items_center();
-    for (at, item) in steps.iter().enumerate() {
-        if at > 0 {
-            row = row.child(div().flex_1().min_w(px(12.)).h(px(1.)).bg(border));
-        }
-        let (current, done) = (at == step, at < step);
-        let marker = div()
-            .flex_shrink_0()
-            .size(px(20.))
-            .rounded_full()
-            .border_1()
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_xs()
-            .font_weight(FontWeight::MEDIUM)
-            .map(|marker| {
-                if current {
-                    marker.bg(foreground).border_color(foreground).text_color(background).child(SharedString::from((at + 1).to_string()))
-                } else if done {
-                    marker
-                        .bg(muted_fill)
-                        .border_color(muted_fill)
-                        .child(Icon::new(registry::UI_CHECK).with_size(px(12.)).text_color(foreground))
-                } else {
-                    marker.bg(background).border_color(theme::tokens::glass::STROKE_STRONG.to_hsla()).text_color(muted).child(SharedString::from((at + 1).to_string()))
-                }
-            });
-        let id = message_id.to_string();
-        row = row.child(
-            h_flex()
-                .id(SharedString::from(format!("plan-stepper-{message_id}-{at}")))
-                .role(gpui::Role::Button)
-                .aria_label(format!("Page {}", at + 1))
-                .flex_shrink(1.)
-                .min_w_0()
-                .gap_1p5()
-                .items_center()
-                .cursor_pointer()
-                .child(marker)
-                .child(
-                    div()
-                        .min_w_0()
-                        .max_w(px(140.))
-                        .truncate()
-                        .text_sm()
-                        .text_color(if at > step { muted } else { foreground })
-                        .child(SharedString::from(item.label.clone())),
-                )
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    crate::plan_card::set_step(&id, at, cx);
-                }),
-        );
-    }
-    row.into_any_element()
+/// THE Stepper collapsed (genUI `collapse: always`), narrow only: wide
+/// reads the outline column instead (#EXP-2301).
+fn stepper(message_id: &str, step: usize, steps: &[DecisionStep], cx: &App) -> AnyElement {
+    div()
+        .id(SharedString::from(format!("plan-stepper-{message_id}")))
+        .w_full()
+        .truncate()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(SharedString::from(collapsed_step(step, steps)))
+        .into_any_element()
 }
 
 /// THE plan page body (plan-page.json #EXP-2293): PAGED like the decision
 /// card. The header (the plan's title over the counts line, `Needs you`
 /// with the status dot leading it while it waits); wide = THE outline
 /// column (one row per step, the current one barred) beside the page
-/// column (the Stepper, the step, the footer Back · dots · Next / Request
-/// changes · Approve); narrow = no outline, the Stepper collapsed.
+/// column (the step, the footer Back · dots · Next / Request changes ·
+/// Approve); narrow = no outline, the Stepper collapsed.
 pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> AnyElement {
     let Some((message_id, plan, facts)) = crate::session_chat::plan_facts(props.row) else {
         return div().into_any_element();
@@ -412,7 +345,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         crate::decision_card::prepare(row, &questions, window, cx);
     }
     let theme = cx.theme();
-    let (foreground, muted, border) = (theme.foreground, theme.muted_foreground, theme.border);
+    let (foreground, muted, muted_fill, border) = (theme.foreground, theme.muted_foreground, theme.muted, theme.border);
     let blocks_all = plan_blocks(plan);
     let pictures = Rc::new(document_pictures(&blocks_all));
     let measured = props.state.width.get();
@@ -449,7 +382,13 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                     .rounded(px(6.))
                     .cursor_pointer()
                     .hover(|row| row.bg(theme::tokens::glass::FILL_ACTIVE.to_hsla()))
+                    .when(active, |row| row.bg(muted_fill))
                     .child(div().flex_shrink_0().w(px(layout.outline_active_bar)).h(px(16.)).rounded_full().when(active, |bar| bar.bg(foreground)))
+                    // The step's number (web's outline; Review has none).
+                    .child(div().flex_shrink_0().w(px(16.)).text_xs().text_color(muted).child(SharedString::from(match item.kind {
+                        DecisionStepKind::Review => String::new(),
+                        DecisionStepKind::Page => (at + 1).to_string(),
+                    })))
                     .child(
                         div()
                             .flex_1()
@@ -457,6 +396,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                             .truncate()
                             .text_sm()
                             .text_color(if active { foreground } else { muted })
+                            .when(active, |label| label.font_weight(FontWeight::MEDIUM))
                             .child(SharedString::from(item.label.clone())),
                     )
                     .on_click(move |_, _, cx| {
@@ -482,17 +422,18 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
 
     // ── the header ──
     let counts = decision_counts_line(&pages);
-    let mut line = h_flex().gap_1p5().items_center().text_sm().text_color(muted);
+    // One muted caption line, as web: the dot, then `Needs you · counts`.
+    let mut line = h_flex().gap_1p5().items_center().text_xs().text_color(muted);
     if !decided {
-        line = line
-            .child(div().flex_shrink_0().size(px(DECISION_CARD.layout.status_dot)).rounded_full().bg(theme::tokens::YELLOW.to_hsla()))
-            .child(SharedString::from(copy.needs_you.clone()));
-        if !counts.is_empty() {
-            line = line.child(SharedString::from(DECISION_CARD.copy.separator.trim().to_string()));
-        }
+        line = line.child(div().flex_shrink_0().size(px(DECISION_CARD.layout.status_dot)).rounded_full().bg(theme::tokens::YELLOW.to_hsla()));
     }
-    if !counts.is_empty() {
-        line = line.child(SharedString::from(counts.clone()));
+    let caption = [(!decided).then(|| copy.needs_you.clone()), (!counts.is_empty()).then(|| counts.clone())]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(DECISION_CARD.copy.separator.as_str());
+    if !caption.is_empty() {
+        line = line.child(SharedString::from(caption));
     }
     let header = v_flex()
         .w_full()
@@ -576,9 +517,8 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         .min_w_0()
         .gap(px(layout.block_gap + 6.))
         .child(header)
-        .child(stepper(message_id, step, &steps, !wide, cx))
-        .child(content)
-        .child(div().pt_2().child(footer));
+        .when(!wide, |column| column.child(stepper(message_id, step, &steps, cx)))
+        .child(content);
     let scroll = &props.state.scroll;
     let document = v_flex()
         .id(SharedString::from(ids.document.clone()))
@@ -591,8 +531,8 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
     let document = div()
         .relative()
         .flex_1()
-        .min_w_0()
-        .h_full()
+        .min_h_0()
+        .w_full()
         .child(document)
         .child(
             div()
@@ -603,6 +543,18 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                 .bottom_0()
                 .child(Scrollbar::new(scroll).axis(ScrollbarAxis::Vertical)),
         );
+    // The footer pinned under the scroll, a hairline over it (as web, iOS,
+    // Android): Back · dots · Next / Request changes · Approve.
+    let foot = div()
+        .flex_shrink_0()
+        .w_full()
+        .max_w(px(layout.column_max_width + 2. * pad))
+        .border_t_1()
+        .border_color(border)
+        .px(px(pad))
+        .py_3()
+        .child(footer);
+    let document = v_flex().flex_1().min_w_0().h_full().items_center().child(document).child(foot);
     h_flex()
         .id(SharedString::from(format!("{}-{message_id}", ids.page)))
         .relative()

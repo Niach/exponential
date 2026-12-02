@@ -44,10 +44,12 @@ describe(`express wasm`, () => {
     expect(readFileSync(new URL(`../../wasm/express/SOURCE_HASH`, import.meta.url), `utf8`).trim()).toBe(rev!)
   })
 
-  // The full build (compile, stream, decompile, the prompt) is ~600 KB raw,
-  // ~245 KB gzipped; a growth past this means a new rev grew on purpose.
-  test(`stays inside the 640 KB raw budget`, () => {
-    expect(readFileSync(wasmUrl).byteLength).toBeLessThanOrEqual(640_000)
+  // The full build (compile, stream, decompile, the prompt, and since 0.4.0
+  // the at_exponential_express extension: theme, style, motion, patch) is
+  // ~748 KB raw, ~315 KB gzipped; a growth past this means a new rev grew on
+  // purpose. (App Express, `app`, is not exported to wasm.)
+  test(`stays inside the 760 KB raw budget`, () => {
+    expect(readFileSync(wasmUrl).byteLength).toBeLessThanOrEqual(760_000)
   })
 })
 

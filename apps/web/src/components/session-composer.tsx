@@ -105,7 +105,7 @@ import { cn } from "@/lib/utils"
 // chat and the session view render the SAME frame (`ComposerFrame`): the
 // card = the field (the `/` menu over it) and ONE tool row. N-12 (owner
 // 2026-10-22, the iOS row ×4): the row = the "+" = THE options menu
-// (composer-menu.json rows minus the subject rows: Effort ›, Ultracode,
+// (composer-menu.json rows minus the subject rows: Effort ›,
 // MCP servers ›, Computer use, Add file — changed mid-session through
 // `sessions.configure`; the "+" is the only tool, no inline edit tools) …
 // the context ring (its usage popover on click) beside Send ⇄ Stop. Nothing

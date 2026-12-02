@@ -43,49 +43,49 @@ final class ChatComposerPicksTests: XCTestCase {
         var picks = ChatComposerPicks()
         picks.apply(.init(sessionId: "s", effort: "high"))
         XCTAssertEqual(picks, ChatComposerPicks(effort: "high"))
-        picks.apply(.init(sessionId: "s", ultracode: true, mcpServerIds: ["m1"]))
-        XCTAssertEqual(picks, ChatComposerPicks(effort: "high", ultracode: true, mcpServerIds: ["m1"]))
+        picks.apply(.init(sessionId: "s", computerUse: true, mcpServerIds: ["m1"]))
+        XCTAssertEqual(picks, ChatComposerPicks(effort: "high", computerUse: true, mcpServerIds: ["m1"]))
     }
 
     // MARK: - settle
 
     func testAPickGoesOnceTheRowReadsIt() {
-        var picks = ChatComposerPicks(effort: "high", ultracode: true, computerUse: false)
-        picks.settle(.init(effort: "high", ultracode: true, computerUse: false))
+        var picks = ChatComposerPicks(effort: "high", computerUse: false)
+        picks.settle(.init(effort: "high", computerUse: false))
         XCTAssertEqual(picks, ChatComposerPicks())
     }
 
     func testAPickTheRowStillDisagreesWithStays() {
-        var picks = ChatComposerPicks(effort: "high", ultracode: true, computerUse: true)
-        picks.settle(.init(effort: "low", ultracode: nil, computerUse: nil))
-        XCTAssertEqual(picks, ChatComposerPicks(effort: "high", ultracode: true, computerUse: true))
+        var picks = ChatComposerPicks(effort: "high", computerUse: true)
+        picks.settle(.init(effort: "low", computerUse: nil))
+        XCTAssertEqual(picks, ChatComposerPicks(effort: "high", computerUse: true))
     }
 
     func testOnlyTheSettledKeysGo() {
-        var picks = ChatComposerPicks(effort: "high", ultracode: true, computerUse: true)
-        picks.settle(.init(effort: "low", ultracode: true, computerUse: false))
-        XCTAssertEqual(picks, ChatComposerPicks(effort: "high", computerUse: true))
+        var picks = ChatComposerPicks(effort: "high", computerUse: true)
+        picks.settle(.init(effort: "high", computerUse: false))
+        XCTAssertEqual(picks, ChatComposerPicks(computerUse: true))
     }
 
     func testASentCliDefaultSettlesAgainstANullOrBlankRowEffort() {
         // The pick went out as "" (wireEffort); the row stores NULL.
         var picks = ChatComposerPicks(effort: LaunchVocabulary.wireEffort(LaunchVocabulary.cliDefault))
-        picks.settle(.init(effort: nil, ultracode: nil, computerUse: nil))
+        picks.settle(.init(effort: nil, computerUse: nil))
         XCTAssertNil(picks.effort)
 
         picks = ChatComposerPicks(effort: "")
-        picks.settle(.init(effort: "", ultracode: nil, computerUse: nil))
+        picks.settle(.init(effort: "", computerUse: nil))
         XCTAssertNil(picks.effort)
 
         // A row still on "high" keeps the CLI default pick up.
         picks = ChatComposerPicks(effort: "")
-        picks.settle(.init(effort: "high", ultracode: nil, computerUse: nil))
+        picks.settle(.init(effort: "high", computerUse: nil))
         XCTAssertEqual(picks.effort, "")
     }
 
     func testTheMcpPickNeverSettlesAgainstTheRow() {
         var picks = ChatComposerPicks(mcpServerIds: ["m1"])
-        picks.settle(.init(effort: nil, ultracode: nil, computerUse: nil))
+        picks.settle(.init(effort: nil, computerUse: nil))
         XCTAssertEqual(picks.mcpServerIds, ["m1"])
     }
 }

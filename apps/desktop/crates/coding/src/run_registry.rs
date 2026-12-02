@@ -203,8 +203,6 @@ pub struct RunRecord {
     pub model: String,
     #[serde(default)]
     pub effort: String,
-    #[serde(default)]
-    pub ultracode: bool,
     /// EXP-746: which engine ran it. EXP-773 left ONE
     /// ([`crate::launcher::ACP_TRANSPORT`]) and the field stays on the
     /// record so an older reader still parses it. A pre-773 `"pty"` value
@@ -682,6 +680,7 @@ struct Registry {
 /// carries them resumes as the plain issue or batch run it was. (An old
 /// `planWorkflow`/`reviewNode`/`fixReviewFindings` entry no longer parses at
 /// all and is carried verbatim as an unknown one until the retention prune.)
+/// `ultracode` went with the mode (#EXP-2306).
 const DEAD_KEYS: &[&str] = &[
     "skipPermissions",
     "externalAgent",
@@ -689,6 +688,7 @@ const DEAD_KEYS: &[&str] = &[
     "workflowId",
     "workflowNodeId",
     "workflowRole",
+    "ultracode",
 ];
 
 fn load_registry(data_dir: &Path) -> Registry {
@@ -1093,7 +1093,6 @@ pub(crate) fn sample_record(session_id: &str) -> RunRecord {
         codex_originator: None,
         model: "fable".to_string(),
         effort: "high".to_string(),
-        ultracode: false,
         recorded_at: now_secs(),
         extra: BTreeMap::new(),
         transport: None,
@@ -1618,6 +1617,7 @@ mod tests {
         let loaded = get(&dir, "sess-1").expect("a record with the dead key still parses");
         assert_eq!(loaded.title.as_deref(), Some("Code review"));
         assert!(loaded.extra.get("skipPermissions").is_none());
+        assert!(loaded.extra.get("ultracode").is_none());
 
         // And the rewrite drops it for good.
         record(&dir, sample("sess-2"));
@@ -1625,7 +1625,7 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(registry_path(&dir)).unwrap()).unwrap();
         assert!(entries
             .iter()
-            .all(|entry| entry.get("skipPermissions").is_none()));
+            .all(|entry| entry.get("skipPermissions").is_none() && entry.get("ultracode").is_none()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

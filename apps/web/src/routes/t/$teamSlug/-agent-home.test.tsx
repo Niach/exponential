@@ -102,8 +102,6 @@ function fakeModel(): LaunchComposerModel {
     setModel: vi.fn(),
     effortValue: `cli-default`,
     setEffortValue: vi.fn(),
-    ultracode: false,
-    setUltracode: vi.fn(),
     mcpServerIds: [],
     setMcpServerIds: vi.fn(),
     toggleMcpServer: vi.fn(),
@@ -113,7 +111,7 @@ function fakeModel(): LaunchComposerModel {
     accountOptions: [],
     accountKey: undefined,
     setAccountKey: vi.fn(),
-    buildOptions: () => ({ agent: `claude`, model: `opus`, effort: ``, ultracode: false }),
+    buildOptions: () => ({ agent: `claude`, model: `opus`, effort: `` }),
   }
   return {
     teamId: `t1`,

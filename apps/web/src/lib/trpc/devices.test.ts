@@ -336,11 +336,11 @@ describe(`devices.register`, () => {
     expect(seeded).toEqual({
       defaultAgent: `claude`,
       agents: {
-        // #NEW-14: a pre-S-3 device's planMode is stripped.
+        // #NEW-14: a pre-S-3 device's planMode is stripped (#EXP-2306:
+        // ultracode too).
         claude: {
           model: `fable`,
           effort: ``,
-          ultracode: false,
         },
         // Every model is explicit: a blank codex model is dropped (it reads
         // as the contract default), a blank effort is still CLI default.
@@ -875,17 +875,23 @@ describe(`devices.setShared`, () => {
     expect(h.state.updates[0]?.set).toMatchObject({ sharedTeamIds: [] })
   })
 
-  it(`rejects desktop devices — only servers are shareable`, async () => {
+  // #EXP-2305: a desktop app shares like a server; it proves no machine key
+  // yet, so a keyless desktop row shares while no CLI key is pinned.
+  it(`shares a keyless desktop row (#EXP-2305)`, async () => {
     h.state.selectQueue = [
-      [{ id: `row-1`, kind: `desktop`, sharedTeamIds: [] }],
+      [{ id: `row-1`, kind: `desktop`, label: `mint`, sharedTeamIds: [], publicKey: null, pinnedKey: null, sandbox: false, sandboxDecidedAt: null }],
     ]
+    await caller
+      .setShared({ deviceId: `dev-1`, teamId: `11111111-1111-4111-8111-111111111111`, shared: true })
+      .catch(() => null)
+    expect(h.state.updates.length).toBeGreaterThan(0)
+  })
+
+  it(`refuses a keyless desktop row when a CLI key is pinned for its machine id (#EXP-2305)`, async () => {
+    h.state.selectQueue = [[{ id: `row-1`, kind: `desktop`, label: `mint`, sharedTeamIds: [], publicKey: null, pinnedKey: `ab`.repeat(32) }]]
     await expect(
-      caller.setShared({
-        deviceId: `dev-1`,
-        teamId: `11111111-1111-4111-8111-111111111111`,
-        shared: true,
-      })
-    ).rejects.toMatchObject({ code: `PRECONDITION_FAILED` })
+      caller.setShared({ deviceId: `dev-1`, teamId: `11111111-1111-4111-8111-111111111111`, shared: true })
+    ).rejects.toMatchObject({ code: `PRECONDITION_FAILED`, message: `Update Exponential on this machine to share it` })
     expect(h.state.updates).toHaveLength(0)
   })
 
@@ -1267,7 +1273,8 @@ describe(`devices.setLaunchDefaults`, () => {
     expect(result.launchDefaults).toEqual({
       defaultAgent: `codex`,
       agents: {
-        claude: { model: `fable`, ultracode: true },
+        // #EXP-2306: an old client's ultracode is stripped, never stored.
+        claude: { model: `fable` },
         codex: { effort: `high` },
       },
     })
