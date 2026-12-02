@@ -733,6 +733,9 @@
         "indicators": {
           "description": "Page dots."
         },
+        "arrows": {
+          "description": "Prev/next buttons; false when the host pages itself."
+        },
         "counter": {
           "description": "`i / n`."
         },

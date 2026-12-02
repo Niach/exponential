@@ -629,6 +629,9 @@ RETURNS jsonb AS $$
       'question', CASE WHEN jsonb_typeof(m.card->'question') = 'string' THEN left(conversation_digest_text(m.card->>'question'), 500) END,
       'plan', CASE WHEN jsonb_typeof(m.card->'plan') = 'string' THEN left(conversation_digest_text(m.card->>'plan'), 500) END,
       'title', CASE WHEN jsonb_typeof(m.card->'title') = 'string' THEN left(m.card->>'title', 500) END,
+      -- #EXP-2293 (decision-card.json): a paged plan's page and question counts (Needs you's meta).
+      'pageCount', CASE WHEN jsonb_typeof(m.card->'pages') = 'array' AND jsonb_array_length(m.card->'pages') > 0 THEN jsonb_array_length(m.card->'pages') END,
+      'questionCount', CASE WHEN m.card->>'kind' = 'plan' AND jsonb_typeof(m.card->'questions') = 'array' AND jsonb_array_length(m.card->'questions') > 0 THEN jsonb_array_length(m.card->'questions') END,
       'sessionId', CASE WHEN m.card->>'kind' = 'ask' AND jsonb_typeof(m.card->'sessionId') = 'string' THEN m.card->>'sessionId' END,
       'messageId', CASE WHEN m.card->>'kind' = 'ask' AND jsonb_typeof(m.card->'messageId') = 'string' THEN m.card->>'messageId' END)) END,
     'answeredAt', CASE WHEN m.answered_at IS NULL THEN NULL ELSE conversation_digest_ms(m.answered_at) END,

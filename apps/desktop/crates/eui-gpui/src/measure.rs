@@ -1513,12 +1513,15 @@ impl<'a> GpuiMeasure<'a> {
             // The dots row: the `Carousel/indicator` recipe sizes each DOT,
             // never the row (so no border box around it).
             ("Box", Some("indicator")) => {
+                // #EXP-2293: the selected dot may be wider (a capsule).
                 let n = num_prop(props, "count").unwrap_or(0.0).max(0.0) as f32;
                 let dot_props = self.part("Carousel", "indicator", props, &[]);
                 let dot = px_prop(&dot_props, "width").unwrap_or(8.0);
                 let dot_h = px_prop(&dot_props, "height").unwrap_or(dot);
+                let current = px_prop(&self.part("Carousel", "indicator", props, &["selected".to_string()]), "width").unwrap_or(dot);
                 let gap = spacing(self.theme, "xs");
-                return (n * dot + (n - 1.0).max(0.0) * gap, dot_h, None);
+                let dots = if n > 0.0 { (n - 1.0) * dot + current } else { 0.0 };
+                return (dots + (n - 1.0).max(0.0) * gap, dot_h, None);
             }
             // #EXP-1629: a `row` field leads with its label (+ the gap).
             ("Input", Some("field")) if str_prop(props, "variant") == "row" && !str_prop(props, "label").is_empty() => {

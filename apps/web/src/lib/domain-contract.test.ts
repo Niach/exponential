@@ -64,6 +64,7 @@ import {
   PLAN_CARD_PICTURES_MAX,
   PLAN_CARD_PROMPT_MAX,
   PLAN_CARD_QUESTIONS_MAX,
+  PLAN_CARD_PAGES_MAX,
   PLAN_CARD_SURFACE_MAX_BYTES,
   PLAN_CARD_SURFACE_MAX_COMPONENTS,
   PLAN_CARD_UPLOAD_SCHEME,
@@ -248,6 +249,7 @@ describe(`domain-contract parity`, () => {
     const { $comment: _comment, ...caps } = PLAN_CARD_CAPS
     expect(caps).toEqual({
       questionsMax: PLAN_CARD_QUESTIONS_MAX,
+      pagesMax: PLAN_CARD_PAGES_MAX,
       optionsMax: PLAN_CARD_OPTIONS_MAX,
       picturesMax: PLAN_CARD_PICTURES_MAX,
       promptMax: PLAN_CARD_PROMPT_MAX,

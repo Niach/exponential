@@ -269,7 +269,7 @@ export interface ComponentProps {
   AudioPlayer: { src: string | Dynamic; title?: string; durationMs?: number; peaks?: number[] | Dynamic }
   Avatar: { name: string | Dynamic; src?: string | Dynamic; size?: AvatarSizeValue; seed?: string | Dynamic }
   QrCode: { value: string | Dynamic; size?: number; level?: QrLevelValue; label?: string }
-  Carousel: { page?: number | Dynamic; loop?: boolean; indicators?: boolean; counter?: boolean; thumbnails?: string[] }
+  Carousel: { page?: number | Dynamic; loop?: boolean; indicators?: boolean; arrows?: boolean; counter?: boolean; thumbnails?: string[] }
   Mosaic: { pictures: Shapes["picture"][]; label?: string }
   Tabs: { tabs: Shapes["tab"][]; value?: string | Dynamic; variant?: TabsVariantValue; fill?: boolean; closable?: TabClosableValue; addable?: boolean; swipeable?: boolean }
   Segmented: { items: Shapes["option"][]; type?: GroupTypeValue; value?: string | Dynamic; variant?: SegmentedVariantValue; size?: ControlSizeValue; fill?: boolean; orientation?: OrientationValue }

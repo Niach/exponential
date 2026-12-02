@@ -2195,6 +2195,11 @@ export const notifications = pgTable(
     deviceId: uuid(`device_id`).references(() => devices.id, {
       onDelete: `set null`,
     }),
+    // #EXP-2292 (notification-actions.json CLEARS): the question/plan card a
+    // push is about; answering the card anywhere reads the row and pulls
+    // the push off every phone. Server-only (not in the shape allowlist), no
+    // FK: the card's message may be pruned while the row stays.
+    messageId: uuid(`message_id`),
     type: notificationTypeEnum().notNull(),
     title: varchar({ length: 500 }).notNull(),
     body: text(),
@@ -2238,6 +2243,10 @@ export const notifications = pgTable(
     index(`idx_notifications_device`)
       .on(table.deviceId)
       .where(sql`device_id IS NOT NULL`),
+    // #EXP-2292: an answered card reads its rows.
+    index(`idx_notifications_message`)
+      .on(table.messageId)
+      .where(sql`message_id IS NOT NULL`),
   ]
 )
 

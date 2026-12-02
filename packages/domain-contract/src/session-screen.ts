@@ -1,6 +1,7 @@
 // #EXP-1732: THE session screen ×4 (a chat, an agent's or the Assistant's
 // conversation, an app's editor session): the header tabs per kind, the
-// `…` menu (#FEED-239: no gear) and the wide-screen beside rule. fixtures/session-screen.json (its
+// `…` menu (#FEED-239: no gear) and the layout (#EXP-2295: no right sidebar,
+// only an app's Preview keeps the chat beside it). fixtures/session-screen.json (its
 // `$comment` is the spec); mirrors: desktop `domain::session_screen`, iOS
 // ExpCore `SessionScreen.swift`, Android `domain/SessionScreen.kt`.
 
@@ -13,10 +14,11 @@ export const SESSION_SCREEN_BESIDE = fixture.beside
 export const SESSION_SCREEN_MENU_COPY = fixture.copy.menu
 export const SESSION_SCREEN_MENU_ICONS = fixture.menuIcons
 export const SESSION_SCREEN_MENU_SENDS = fixture.menuSends
+export const SESSION_SCREEN_DETAILS_COPY = fixture.copy.details
 
 export type SessionScreenKind = `session` | `agent` | `assistant` | `app`
 export type SessionScreenTab = `chat` | `issues` | `sessions` | `results` | `preview` | `data` | `events` | `versions`
-export type SessionScreenOpen = `issue` | `session` | `plan` | `settings`
+export type SessionScreenOpen = `issue` | `session` | `plan` | `settings` | `details`
 export type SessionScreenLayout = `chat` | `beside` | `tab` | `item`
 
 export interface SessionScreenTabEntry {
@@ -40,7 +42,7 @@ export interface SessionScreenInput {
   wide: boolean
   /** The route's `?tab=` (legacy values included). */
   requested: string | null | undefined
-  /** The item opened over the tab (an issue, a session, a plan, settings). */
+  /** The item opened over the tab (an issue, a session, a plan, settings, details). */
   open: string | null | undefined
   counts: SessionScreenCounts
 }
@@ -50,17 +52,25 @@ export interface SessionScreen {
   active: SessionScreenTab
   /** The kind has a settings item (the `…`'s settings entry opens it). */
   settings: boolean
+  /** #EXP-2295: the kind has the session details page (`open: details`). */
+  details: boolean
   open: SessionScreenOpen | null
+  /** #EXP-2295: `beside` = an app's Preview on wide only. */
   layout: SessionScreenLayout
-  /** #FEED-239: wide, the right pane leads with THE collapse button. */
-  collapse: boolean
 }
 
-type KindSpec = { tabs: string[]; settings: boolean; wideChatTab: boolean; wideDefault: string }
+type KindSpec = {
+  tabs: string[]
+  settings: boolean
+  details: boolean
+  wideChatTab: boolean
+  wideDefault: string
+  besideTab: string | null
+}
 const KINDS = fixture.kinds as Record<string, KindSpec>
 const LEGACY = fixture.legacyTabs as Record<string, string>
 const COUNTED = fixture.counted as string[]
-const OPENS: readonly string[] = [`issue`, `session`, `plan`, `settings`]
+const OPENS: readonly string[] = [`issue`, `session`, `plan`, `settings`, `details`]
 
 /** The screen's kind from its ROOT session (an app wins over its agent). */
 export function sessionScreenKind(input: {
@@ -112,6 +122,7 @@ export function sessionScreen(input: SessionScreenInput): SessionScreen {
   let open: SessionScreenOpen | null = input.open && OPENS.includes(input.open) ? (input.open as SessionScreenOpen) : null
   if (open === null && req === `settings`) open = `settings`
   if (open === `settings` && !spec.settings) open = null
+  if (open === `details` && !spec.details) open = null
   const follows = open === `session` ? `sessions` : open === `issue` ? `issues` : null
   const active = (
     follows !== null && spec.tabs.includes(follows)
@@ -122,16 +133,61 @@ export function sessionScreen(input: SessionScreenInput): SessionScreen {
           ? spec.wideDefault
           : `chat`
   ) as SessionScreenTab
-  const layout: SessionScreenLayout = input.wide
-    ? active !== `chat` || open !== null
-      ? `beside`
-      : `chat`
-    : open !== null
-      ? `item`
-      : active === `chat`
-        ? `chat`
-        : `tab`
-  return { tabs, active, settings: spec.settings, open, layout, collapse: layout === `beside` }
+  // #EXP-2295: ONE pane at every width; an app's Preview on wide is the one beside.
+  const layout: SessionScreenLayout =
+    open !== null ? `item` : active === `chat` ? `chat` : input.wide && active === spec.besideTab ? `beside` : `tab`
+  return { tabs, active, settings: spec.settings, details: spec.details, open, layout }
+}
+
+/** #EXP-2295: whether the kind has the session details page. */
+export function sessionScreenHasDetails(kind: string): boolean {
+  return (KINDS[kind] ?? KINDS.session).details
+}
+
+export interface SessionDetailsInput {
+  device: string | null | undefined
+  model: string | null | undefined
+  effort: string | null | undefined
+  account: string | null | undefined
+  branch: string | null | undefined
+  /** The root's newest pull request; `state` = its state word (absent = none). */
+  pullRequest: { number: number; state?: string | null } | null | undefined
+}
+
+export type SessionDetailsRowId = `device` | `model` | `account` | `branch` | `pullRequest`
+
+export interface SessionDetailsRow {
+  id: SessionDetailsRowId
+  label: string
+  value: string
+}
+
+/** #EXP-2295 (`detailsCases`): THE session details page's Session band:
+ *  device always, then model (· effort), account, branch and the pull
+ *  request when set. */
+export function sessionDetailsRows(input: SessionDetailsInput): SessionDetailsRow[] {
+  const copy = fixture.copy.details
+  const sep = fixture.copy.separator
+  const trim = (value: string | null | undefined) => (value ?? ``).trim()
+  const rows: SessionDetailsRow[] = [{ id: `device`, label: copy.device, value: trim(input.device) || copy.noDevice }]
+  const model = trim(input.model)
+  if (model) {
+    const effort = trim(input.effort)
+    rows.push({ id: `model`, label: copy.model, value: effort ? `${model}${sep}${effort}` : model })
+  }
+  const account = trim(input.account)
+  if (account) rows.push({ id: `account`, label: copy.account, value: account })
+  const branch = trim(input.branch)
+  if (branch) rows.push({ id: `branch`, label: copy.branch, value: branch })
+  if (input.pullRequest) {
+    const state = trim(input.pullRequest.state)
+    rows.push({
+      id: `pullRequest`,
+      label: copy.pullRequest,
+      value: state ? `#${input.pullRequest.number}${sep}${state}` : `#${input.pullRequest.number}`,
+    })
+  }
+  return rows
 }
 
 export interface SessionScreenStatusInput {
@@ -240,7 +296,16 @@ export function sessionScreenTone(status: string, offline = false): `attention` 
   return `muted`
 }
 
-export type SessionScreenMenuEntry = `linkIssue` | `publish` | `compact` | `newConversation` | `settings` | `export` | `delete` | `separator`
+export type SessionScreenMenuEntry =
+  | `linkIssue`
+  | `publish`
+  | `compact`
+  | `newConversation`
+  | `details`
+  | `settings`
+  | `export`
+  | `delete`
+  | `separator`
 
 export interface SessionScreenMenuInput {
   kind: string
@@ -262,7 +327,7 @@ export interface SessionScreenMenuInput {
 
 /** #FEED-239: THE `…` of every kind (`menuCases`): groups in order, a
  *  `separator` between non-empty ones: link an issue (not an app) · publish (an app on a phone) ·
- *  compact + new conversation (not a chat) · settings · export + delete. */
+ *  compact + new conversation (not a chat) · details (#EXP-2295) + settings · export + delete. */
 export function sessionScreenMenu(input: SessionScreenMenuInput): SessionScreenMenuEntry[] {
   const spec = KINDS[input.kind] ?? KINDS.session
   const app = input.kind === `app`
@@ -272,7 +337,7 @@ export function sessionScreenMenu(input: SessionScreenMenuInput): SessionScreenM
     links && input.linkIssue ? [`linkIssue`] : [],
     app && input.phone && input.publish ? [`publish`] : [],
     conversation && input.member ? [`compact`, `newConversation`] : [],
-    spec.settings && input.settings ? [`settings`] : [],
+    [...(spec.details ? ([`details`] as const) : []), ...(spec.settings && input.settings ? ([`settings`] as const) : [])],
     [...(app && input.export ? ([`export`] as const) : []), ...(input.delete ? ([`delete`] as const) : [])],
   ]
   const out: SessionScreenMenuEntry[] = []

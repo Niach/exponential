@@ -209,6 +209,8 @@ pub mod options;
 // EXP-1280: THE plan / question card (answer text, issues, uploads, tiles), fixture-locked ×4.
 pub mod plan_card;
 pub mod plan_page;
+// #EXP-2293: THE decision card (steps, counter, footer, Review, counts line), fixture-locked ×4.
+pub mod decision_card;
 // #EXP-1710: the merge train's status pill, `…` rows, stuck row and pr_merge lines (merge-train.json).
 pub mod merge_train;
 // #EXP-2161: member spaces (member-space.json).

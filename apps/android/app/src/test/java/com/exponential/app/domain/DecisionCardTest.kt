@@ -1,0 +1,227 @@
+package com.exponential.app.domain
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** [DecisionCard] replays EVERY `*Cases` array of
+ *  `fixtures/decision-card.json`, comparing the WHOLE expected value. */
+class DecisionCardTest {
+
+    private val fixture: JsonObject by lazy {
+        Json.parseToJsonElement(contractFixtureJson("decision-card.json")).jsonObject
+    }
+
+    private fun cases(key: String) = fixture.getValue(key).jsonArray.map { it.jsonObject }.also { assertTrue(it.isNotEmpty()) }
+
+    private fun JsonObject.str(key: String): String? = this[key]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content
+
+    private fun pages(value: JsonElement?): List<DecisionCard.Page> = value!!.jsonArray.map { raw ->
+        val page = raw.jsonObject
+        val question = page["question"]?.takeUnless { it is JsonNull }?.jsonObject
+        DecisionCard.Page(
+            title = page.str("title"),
+            text = page.str("text"),
+            question = question?.let { DecisionCard.PageQuestion(it.str("id")!!, it.str("prompt")!!) },
+        )
+    }
+
+    private fun kind(case: JsonObject) = DecisionCard.Kind.entries.first { it.wire == case.str("kind") }
+
+    private fun nullable(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: JsonNull
+
+    @Test
+    fun `constants match the fixture`() {
+        val copy = fixture.getValue("copy").jsonObject
+        assertEquals(copy.str("needsYou"), DecisionCard.Copy.NEEDS_YOU)
+        assertEquals(copy.str("plan"), DecisionCard.Copy.PLAN)
+        assertEquals(copy.str("question"), DecisionCard.Copy.QUESTION)
+        assertEquals(copy.str("separator"), DecisionCard.Copy.SEPARATOR)
+        assertEquals(copy.str("counter"), DecisionCard.Copy.COUNTER)
+        assertEquals(copy.str("pageN"), DecisionCard.Copy.PAGE_N)
+        assertEquals(copy.str("review"), DecisionCard.Copy.REVIEW)
+        assertEquals(copy.str("notAnswered"), DecisionCard.Copy.NOT_ANSWERED)
+        assertEquals(copy.str("notes"), DecisionCard.Copy.NOTES)
+        assertEquals(copy.str("notesPlaceholder"), DecisionCard.Copy.NOTES_PLACEHOLDER)
+        assertEquals(copy.str("back"), DecisionCard.Copy.BACK)
+        assertEquals(copy.str("next"), DecisionCard.Copy.NEXT)
+        assertEquals(copy.str("approve"), DecisionCard.Copy.APPROVE)
+        assertEquals(copy.str("approveFresh"), DecisionCard.Copy.APPROVE_FRESH)
+        assertEquals(copy.str("requestChanges"), DecisionCard.Copy.REQUEST_CHANGES)
+        assertEquals(copy.str("answer"), DecisionCard.Copy.ANSWER)
+        assertEquals(copy.str("dismiss"), DecisionCard.Copy.DISMISS)
+        assertEquals(copy.str("fold"), DecisionCard.Copy.FOLD)
+        assertEquals(copy.str("openFull"), DecisionCard.Copy.OPEN_FULL)
+        val counts = copy.getValue("counts").jsonObject
+        assertEquals(counts.getValue("pages").jsonArray.map { it.jsonPrimitive.content }, DecisionCard.Copy.COUNTS_PAGES)
+        assertEquals(counts.getValue("questions").jsonArray.map { it.jsonPrimitive.content }, DecisionCard.Copy.COUNTS_QUESTIONS)
+        val icons = fixture.getValue("icons").jsonObject
+        assertEquals(icons.str("fold"), DecisionCard.Icons.FOLD)
+        assertEquals(icons.str("openFull"), DecisionCard.Icons.OPEN_FULL)
+        assertEquals(icons.str("answered"), DecisionCard.Icons.ANSWERED)
+        assertEquals(icons.str("unanswered"), DecisionCard.Icons.UNANSWERED)
+        assertEquals(icons.str("approveMenu"), DecisionCard.Icons.APPROVE_MENU)
+        val layout = fixture.getValue("layout").jsonObject
+        fun n(key: String) = layout.getValue(key).jsonPrimitive.content.toDouble()
+        assertEquals(n("radius"), DecisionCard.Layout.RADIUS.toDouble(), 0.0)
+        assertEquals(n("padding"), DecisionCard.Layout.PADDING.toDouble(), 0.0)
+        assertEquals(n("gap"), DecisionCard.Layout.GAP.toDouble(), 0.0)
+        assertEquals(n("statusDot"), DecisionCard.Layout.STATUS_DOT.toDouble(), 0.0)
+        assertEquals(n("headerGap"), DecisionCard.Layout.HEADER_GAP.toDouble(), 0.0)
+        assertEquals(n("optionRowRadius"), DecisionCard.Layout.OPTION_ROW_RADIUS.toDouble(), 0.0)
+        assertEquals(layout.getValue("optionRowPadding").jsonArray.map { it.jsonPrimitive.int }, DecisionCard.Layout.OPTION_ROW_PADDING)
+        assertEquals(n("optionGap"), DecisionCard.Layout.OPTION_GAP.toDouble(), 0.0)
+        assertEquals(n("radio"), DecisionCard.Layout.RADIO.toDouble(), 0.0)
+        assertEquals(n("radioDot"), DecisionCard.Layout.RADIO_DOT.toDouble(), 0.0)
+        assertEquals(n("pageDot"), DecisionCard.Layout.PAGE_DOT.toDouble(), 0.0)
+        assertEquals(n("pageDotCurrent"), DecisionCard.Layout.PAGE_DOT_CURRENT.toDouble(), 0.0)
+        assertEquals(n("pageDotGap"), DecisionCard.Layout.PAGE_DOT_GAP.toDouble(), 0.0)
+        assertEquals(n("maxBodyFraction"), DecisionCard.Layout.MAX_BODY_FRACTION, 0.0)
+        val ids = fixture.getValue("testIds").jsonObject
+        assertEquals(ids.str("card"), DecisionCard.TestIds.CARD)
+        assertEquals(ids.str("step"), DecisionCard.TestIds.STEP)
+        assertEquals(ids.str("counter"), DecisionCard.TestIds.COUNTER)
+        assertEquals(ids.str("dots"), DecisionCard.TestIds.DOTS)
+        assertEquals(ids.str("fold"), DecisionCard.TestIds.FOLD)
+        assertEquals(ids.str("openFull"), DecisionCard.TestIds.OPEN_FULL)
+        assertEquals(ids.str("back"), DecisionCard.TestIds.BACK)
+        assertEquals(ids.str("next"), DecisionCard.TestIds.NEXT)
+        assertEquals(ids.str("approve"), DecisionCard.TestIds.APPROVE)
+        assertEquals(ids.str("requestChanges"), DecisionCard.TestIds.REQUEST_CHANGES)
+        assertEquals(ids.str("answer"), DecisionCard.TestIds.ANSWER)
+        assertEquals(ids.str("dismiss"), DecisionCard.TestIds.DISMISS)
+        assertEquals(ids.str("notes"), DecisionCard.TestIds.NOTES)
+        assertEquals(ids.str("reviewRow"), DecisionCard.TestIds.REVIEW_ROW)
+        assertEquals(ids.str("option"), DecisionCard.TestIds.OPTION)
+    }
+
+    @Test
+    fun stepsCases() {
+        for (case in cases("stepsCases")) {
+            val actual = JsonArray(
+                DecisionCard.steps(kind(case), pages(case["pages"])).map {
+                    buildJsonObject {
+                        put("kind", it.kind.wire)
+                        put("index", it.index)
+                        put("label", it.label)
+                        put("questionId", nullable(it.questionId))
+                    }
+                },
+            )
+            assertEquals(case.str("name"), case["expected"], actual)
+        }
+    }
+
+    @Test
+    fun countsCases() {
+        for (case in cases("countsCases")) {
+            assertEquals(case.str("name"), case.str("expected"), DecisionCard.countsLine(pages(case["pages"])))
+        }
+    }
+
+    @Test
+    fun counterCases() {
+        for (case in cases("counterCases")) {
+            val step = case.getValue("step").jsonPrimitive.int
+            val steps = case.getValue("steps").jsonPrimitive.int
+            assertEquals("$step/$steps", case.str("expected"), DecisionCard.counter(step, steps))
+        }
+    }
+
+    @Test
+    fun footerCases() {
+        for (case in cases("footerCases")) {
+            val footer = DecisionCard.footer(
+                kind(case),
+                case.getValue("step").jsonPrimitive.int,
+                case.getValue("steps").jsonPrimitive.int,
+            )
+            val actual = buildJsonObject {
+                put("back", footer.back)
+                put("secondary", nullable(footer.secondary?.wire))
+                put("primary", footer.primary.wire)
+            }
+            assertEquals(case.str("name"), case["expected"], actual)
+        }
+    }
+
+    @Test
+    fun reviewCases() {
+        for (case in cases("reviewCases")) {
+            val answers = case.getValue("answers").jsonObject.mapValues { (_, v) -> v.jsonArray.map { it.jsonPrimitive.content } }
+            val actual = JsonArray(
+                DecisionCard.reviewRows(pages(case["pages"]), answers).map {
+                    buildJsonObject {
+                        put("questionId", it.questionId)
+                        put("step", it.step)
+                        put("prompt", it.prompt)
+                        put("answer", nullable(it.answer))
+                    }
+                },
+            )
+            assertEquals(case.str("name"), case["expected"], actual)
+        }
+    }
+
+    @Test
+    fun titleCases() {
+        for (case in cases("titleCases")) {
+            assertEquals(case.str("name"), case.str("expected"), DecisionCard.planTitle(pages(case["pages"]), case.str("plan")!!))
+        }
+    }
+
+    @Test
+    fun `an untitled first page takes its h1 as its title`() {
+        val q = SessionTree.SessionChatRow.PlanQuestion("q1", "Lazy-load it?", false, true, emptyList())
+        val plan = "# Reduce cold start\n\n## Where we are\n\n740 ms.\n\n```\n## not a heading\n```\n\n## Next\n\nMore."
+        val pages = DecisionCard.withoutTitleHeading(DecisionCard.planPages(plan, listOf(q)))
+        assertEquals(
+            listOf(
+                DecisionCard.Page(title = "Reduce cold start"),
+                DecisionCard.Page(title = "Where we are", text = "740 ms.\n\n```\n## not a heading\n```"),
+                DecisionCard.Page(title = "Next", text = "More."),
+                DecisionCard.Page(question = DecisionCard.PageQuestion("q1", "Lazy-load it?", emptyList(), false, true)),
+            ),
+            pages,
+        )
+        assertEquals("Reduce cold start", DecisionCard.planTitle(pages, plan))
+        assertEquals(
+            listOf(DecisionCard.Page(title = "T", text = "Intro.")),
+            DecisionCard.withoutTitleHeading(DecisionCard.planPages("# T\n\nIntro.", emptyList())),
+        )
+        // A titled first page keeps its text as it is.
+        val titled = listOf(DecisionCard.Page(title = "A", text = "# x"))
+        assertEquals(titled, DecisionCard.withoutTitleHeading(titled))
+    }
+
+    @Test
+    fun `the needs-you meta from a digest's counts`() {
+        assertEquals("4 pages · 2 questions", DecisionCard.countsLine(4, 2))
+        assertEquals("3 pages", DecisionCard.countsLine(3, 0))
+        assertEquals("1 question", DecisionCard.countsLine(1, 1))
+        assertEquals("", DecisionCard.countsLine(1, 0))
+        assertEquals("2 questions", DecisionCard.countsLine(null, 2))
+        assertEquals("", DecisionCard.countsLine(null, 0))
+    }
+
+    @Test
+    fun `the card's pages convert whole`() {
+        val card = Json.parseToJsonElement(
+            """{"kind":"plan","plan":"# T\n\n## A\n\nx","questions":[{"id":"q","prompt":"?","multi":true,"custom":false,"options":[{"label":"a"}]}]}""",
+        ).jsonObject
+        val pages = PlanCard.pages(card).map(DecisionCard::page)
+        assertEquals(DecisionCard.planPages("# T\n\n## A\n\nx", SessionTree.planQuestions(card)), pages)
+    }
+}

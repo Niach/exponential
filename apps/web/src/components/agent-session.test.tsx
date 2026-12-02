@@ -448,18 +448,18 @@ describe(`AgentSessionView tool-posted cards (EXP-1280)`, () => {
     settled: true,
   }
 
-  it(`#EXP-1662: a waiting plan never docks; it is ONE row that opens the plan tab`, () => {
+  it(`#EXP-2293: a waiting plan is THE decision card above the composer, never an inline row`, () => {
     messages = [planMessage()]
     snapshot = snap({ feed: [{ id: 1, seq: 1, kind: `narration`, text: `Planned.` }, proposeCall] })
     render(<AgentSessionView session={session} composer={<div data-testid="composer" />} />)
-    // dock.json: the plan is not a DockCard; the composer stays.
-    expect(screen.queryByTestId(`dock-card`)).toBeNull()
+    // decision-card.json: the band holds the waiting card; the composer stays under it.
+    const card = screen.getByTestId(`decision-card`)
+    expect(card.textContent).toContain(`Lift the partition`)
     expect(screen.getByTestId(`composer`)).toBeTruthy()
-    const card = screen.getByTestId(`session-tool-card`)
-    expect(card.textContent).toContain(`Plan: Lift the partition`)
-    expect(card.textContent).toContain(`Needs you`)
-    expect(card.textContent).not.toContain(`Which layout?`)
-    fireEvent.click(within(card).getByTestId(`plan-row`))
+    expect(card.compareDocumentPosition(screen.getByTestId(`composer`)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Not twice: the transcript draws no inline copy of a waiting card.
+    expect(screen.queryByTestId(`session-tool-card`)).toBeNull()
+    fireEvent.click(screen.getByTestId(`decision-card-open-full`))
     expect(openPlan).toHaveBeenCalledWith(session.id, `m-plan`)
   })
 
@@ -706,7 +706,9 @@ describe(`AgentSessionView as the Chat tab (#EXP-1732)`, () => {
         authorId: null,
         body: ``,
         consumedAt: null,
-        card: { kind: `plan`, plan: `1. Lift the partition`, questions: [] },
+        // #EXP-2293: an ANSWERED card stays inline (a waiting one is the band's).
+        card: { kind: `plan`, plan: `1. Lift the partition`, questions: [], decision: `approved`, fresh: false },
+        answeredAt: new Date().toISOString(),
       },
     ]
     snapshot = snap({ feed: [{ id: 1, seq: 1, kind: `narration`, text: `On it.` }] })

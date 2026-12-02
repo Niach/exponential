@@ -3,6 +3,7 @@ import { isGroupChatRoot } from "@/lib/group-chat"
 import { useNavigate } from "@tanstack/react-router"
 import { needsYou, type NeedsYouMessageInput, type NeedsYouRow, type NeedsYouSessionInput } from "@exp/domain-contract/needs-you"
 import { needsYouCounts } from "@exp/domain-contract/nav-badges"
+import { DECISION_CARD_COPY, decisionCountsLine } from "@exp/domain-contract/decision-card"
 import { resultAge } from "@exp/domain-contract/results-tab"
 import { offlineSince, stuckRow, type HoldReason, type StuckRow, type TeamMergeMode } from "@exp/domain-contract/merge-train"
 import { useLiveQuery } from "@tanstack/react-db"
@@ -133,6 +134,20 @@ export function useCrossTeamNeedsYou(
 }
 
 /** The digest messages that can wait on the viewer (plans, questions). */
+/** #EXP-2293 (needs-you.json, decision-card.json): a plan row's meta =
+ *  THE `N pages · M questions` line from its digest's counts. */
+function planCountsMeta(messages: readonly NeedsYouMessageInput[], id: string): string {
+  const card = messages.find((message) => message.id === id)?.card
+  const pages = typeof card?.pageCount === `number` ? card.pageCount : 0
+  const questions = typeof card?.questionCount === `number` ? card.questionCount : 0
+  // A legacy card has no page count: the questions part alone.
+  const shaped = Array.from({ length: pages > 0 ? Math.max(pages, questions) : Math.min(questions, 1) }, (_, i) => ({
+    question: i < questions ? { id: `${i}`, prompt: `` } : null,
+  }))
+  const line = decisionCountsLine(shaped)
+  return pages > 0 || questions <= 1 ? line : `${questions} ${DECISION_CARD_COPY.counts.questions[1]}`
+}
+
 function waitingInputs(messages: readonly TreeMessage[]): NeedsYouMessageInput[] {
   return messages
     .filter((message) => isWaitingKind(message.card as { kind?: unknown } | null))
@@ -190,7 +205,7 @@ export function needsYouListRows(input: {
     })),
     mergeMode,
     groupChatIds: input.groupChatIds,
-  })
+  }).map((row) => (row.kind === `plan` ? { ...row, meta: planCountsMeta(input.messages, row.messageId) } : row))
   const folded = withStuckRows(base, {
     pullRequests,
     sessions: byId,

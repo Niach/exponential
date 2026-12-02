@@ -189,6 +189,8 @@ mod pickers;
 // EXP-1029: the shared picker API (primitive + typed pickers, EXP-1021).
 mod picker;
 mod plan_card;
+// #EXP-2293: THE decision card over the composer (decision-card.json).
+mod decision_card;
 // #NEW-146: THE elicitation card (a third-party MCP server asks).
 mod elicitation_card;
 mod plan_page;

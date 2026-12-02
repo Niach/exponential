@@ -1,12 +1,18 @@
 import { showActionOrigin } from "@exp/domain-contract/chat-express"
 import { postSurfaceAction } from "@/lib/surface-action"
 import { useMemo } from "react"
-import { SESSION_SCREEN_TEST_IDS } from "@exp/domain-contract/session-screen"
+import {
+  SESSION_SCREEN_DETAILS_COPY,
+  SESSION_SCREEN_TEST_IDS,
+  type SessionDetailsRow,
+} from "@exp/domain-contract/session-screen"
 import {
   FAB_CLEARANCE_CLASS,
   ChatSessionTree,
   conceptIcon,
   EmptyState,
+  GlassGroup,
+  GlassSectionHeader,
   ListRow,
   menuProps,
   StatusGlyph,
@@ -33,6 +39,7 @@ import { cn } from "@/lib/utils"
 
 const IssuesIcon = conceptIcon(`nav-issues`)
 const SessionsIcon = conceptIcon(`session-tree`)
+const ChevronIcon = conceptIcon(`ui-chevron-right`)
 
 /** The issues tab's context menu kind (`menuProps`): Unlink rides it. */
 export const SESSION_ISSUE_MENU = `chat-issue`
@@ -179,6 +186,86 @@ export function SessionResultsTab({
               : undefined
           }
         />
+      </div>
+    </div>
+  )
+}
+
+/** #EXP-2295 (session-screen.json DETAILS): THE session details page, a
+ *  settings-style page: the Session band (`sessionDetailsRows`: device,
+ *  model · effort, account, branch, the pull request) and the Issues band
+ *  (THE issue rows of the Issues tab). Read-only. */
+export function SessionDetailsBody({
+  rows,
+  issues,
+  onPullRequest,
+  onIssue,
+}: {
+  rows: readonly SessionDetailsRow[]
+  issues: readonly SessionIssueEntry[]
+  /** The pull request row's press (its review). */
+  onPullRequest?: () => void
+  onIssue: (issueId: string) => void
+}) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid={SESSION_SCREEN_TEST_IDS.details}>
+      <div className={`mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-4 pb-10 ${FAB_CLEARANCE_CLASS}`}>
+        <div>
+          <GlassSectionHeader label={SESSION_SCREEN_DETAILS_COPY.section} />
+          <GlassGroup>
+            {rows.map((row) => {
+              const press = row.id === `pullRequest` ? onPullRequest : undefined
+              const body = (
+                <>
+                  <span className="shrink-0 text-muted-foreground">{row.label}</span>
+                  <span className={cn(`min-w-0 flex-1 truncate text-right`, row.id === `branch` && `font-mono text-xs`)}>
+                    {row.value}
+                  </span>
+                  {press && <ChevronIcon className="size-4 shrink-0 text-muted-foreground" />}
+                </>
+              )
+              return press ? (
+                <button
+                  key={row.id}
+                  type="button"
+                  data-testid={`session-details-${row.id}`}
+                  className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left text-sm transition-colors hover:bg-glass-active/50"
+                  onClick={press}
+                >
+                  {body}
+                </button>
+              ) : (
+                <div key={row.id} data-testid={`session-details-${row.id}`} className="flex items-center gap-3 px-4 py-3 text-sm">
+                  {body}
+                </div>
+              )
+            })}
+          </GlassGroup>
+        </div>
+        {issues.length > 0 && (
+          <div>
+            <GlassSectionHeader label={SESSION_SCREEN_DETAILS_COPY.issues} count={issues.length} />
+            <div className="flex flex-col gap-1 pt-1">
+              {issues.map((issue) => (
+                <ListRow
+                  key={issue.issueId}
+                  interactive
+                  data-testid="session-details-issue"
+                  className={cn(`gap-2 text-sm`, issue.nested && `pl-8`)}
+                  onClick={() => onIssue(issue.issueId)}
+                >
+                  {issue.status ? (
+                    <StatusGlyph {...issue.status} className="size-3.5 shrink-0" />
+                  ) : (
+                    <span aria-hidden className="size-3.5 shrink-0" />
+                  )}
+                  <span className="shrink-0 font-mono text-xs text-muted-foreground">{issue.identifier}</span>
+                  <span className="min-w-0 flex-1 truncate">{issue.title ?? ``}</span>
+                </ListRow>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

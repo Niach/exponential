@@ -215,9 +215,12 @@ export function ChatScreenHeaderMenu({
   closeRef,
   className,
   onFind,
+  onDetails,
 }: {
   /** #EDE-129: Search in chat (first, its own group). */
   onFind?: () => void
+  /** #EXP-2295: Session details opens the details page. */
+  onDetails?: () => void
   root: SessionRow
   title: string
   /** #EXP-1834: THE link menu's rows (`useChatTabMenu().linkRows`). */
@@ -231,7 +234,7 @@ export function ChatScreenHeaderMenu({
   actions: Pick<ReturnType<typeof useChatActions>, `requestDelete`>
   className?: string
 }) {
-  const chat = useChatScreenMenuRows(root, actions, linkIssue)
+  const chat = useChatScreenMenuRows(root, actions, linkIssue, onDetails)
   const close = usePullRequestClose(pr ?? NO_PR, canClosePr && pr !== null)
   // #EXP-1710 (merge-train.json `menu`): the PR's Checks submenu (any
   // viewer), Merge now (owners), Hold | Resume auto-merge, Close.

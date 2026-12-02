@@ -926,7 +926,11 @@ internal fun CarouselIndicatorLeaf(cx: LeafContext) {
     // The current dot = the recipe's `selected` state (neutral: primary), the
     // rest its base (neutral: border), like the gpui painter.
     val current = cx.part("Carousel", "indicator", states = listOf("selected"))
-    val size = dot.width ?: 8f
+    // #EXP-2293: a dot is `height` tall and `width` wide (the selected one
+    // may be a capsule), rounded to a pill.
+    val size = dot.height ?: dot.width ?: 8f
+    val width = max(dot.width ?: size, size)
+    val currentWidth = max(current.width ?: width, size)
     val gap = cx.spacing("xs")
     val base = dot.style.background ?: cx.ink.copy(alpha = cx.ink.alpha * 0.35f)
     val currentFill = current.style.background ?: cx.ink
@@ -937,7 +941,7 @@ internal fun CarouselIndicatorLeaf(cx: LeafContext) {
             for (i in 0 until count) {
                 Box(
                     Modifier
-                        .size(size.dp)
+                        .size(width = (if (i == page) currentWidth else width).dp, height = size.dp)
                         .background(if (i == page) currentFill else base, CircleShape)
                         .clickable(role = Role.Tab) { model.carouselPage(index, i) }
                         .semantics {

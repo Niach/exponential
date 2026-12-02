@@ -835,6 +835,116 @@
           }
         ]
       }
+    },
+    {
+      "name": "pages: every page's text resolves with the legacy plan",
+      "card": {
+        "kind": "plan",
+        "plan": "## One\n\n![x](upload:x)",
+        "pages": [
+          {
+            "title": "One",
+            "text": null,
+            "pictures": [
+              "x"
+            ],
+            "question": null
+          },
+          {
+            "title": null,
+            "text": "See ![x](upload:x)",
+            "pictures": [],
+            "question": null
+          }
+        ],
+        "pictures": [
+          {
+            "label": "x",
+            "attachmentId": null,
+            "width": null,
+            "height": null,
+            "caption": null
+          }
+        ]
+      },
+      "upload": {
+        "label": "x",
+        "attachmentId": "att-9",
+        "width": 800,
+        "height": 600
+      },
+      "expected": {
+        "kind": "plan",
+        "plan": "## One\n\n![x](/api/attachments/att-9)",
+        "pages": [
+          {
+            "title": "One",
+            "text": null,
+            "pictures": [
+              "x"
+            ],
+            "question": null
+          },
+          {
+            "title": null,
+            "text": "See ![x](/api/attachments/att-9)",
+            "pictures": [],
+            "question": null
+          }
+        ],
+        "pictures": [
+          {
+            "label": "x",
+            "attachmentId": "att-9",
+            "width": 800,
+            "height": 600,
+            "caption": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "a question card's text resolves",
+      "card": {
+        "kind": "question",
+        "question": "Q",
+        "text": "![x](upload:x)",
+        "options": [
+          "A"
+        ],
+        "pictures": [
+          {
+            "label": "x",
+            "attachmentId": null,
+            "width": null,
+            "height": null,
+            "caption": null
+          }
+        ]
+      },
+      "upload": {
+        "label": "x",
+        "attachmentId": "att-9",
+        "width": 800,
+        "height": 600
+      },
+      "expected": {
+        "kind": "question",
+        "question": "Q",
+        "text": "![x](/api/attachments/att-9)",
+        "options": [
+          "A"
+        ],
+        "pictures": [
+          {
+            "label": "x",
+            "attachmentId": "att-9",
+            "width": 800,
+            "height": 600,
+            "caption": null
+          }
+        ]
+      }
     }
   ],
   "pictureForCases": [
@@ -920,7 +1030,7 @@
     }
   ],
   "stepper": {
-    "$comment": "N-12 (was NEW-6): a PENDING card opens as THE DockCard sheet (dock.json `sheet`): page 0 = the plan (markdown, pictures, surface) and, below `minQuestions` questions, every question under it; with `minQuestions` or more questions, ONE page per question (`copy.stepLabel` ({n} 1-based, {m} the count) as the sheet header's trailing meta, the question block as the body). The sheet's pinned FOOTER: `copy.back` / `copy.next` as small secondary buttons (`buttonGap` apart, right-aligned; Back hidden on the first page, Next on the last); the LAST page (the only one without pages) carries THE DECISION in the footer instead of Next: ask-dock `planOptions` `reject` (\"No, keep planning\") as a small secondary button, then `approve` (\"Yes\") as the small primary button with a trailing ui-chevron-down menu holding `approve-fresh`; the primary is disabled while a required answer is missing (`copy.answerIssues.missing` under the footer); picking the reject button opens the feedback field (ask-dock `feedbackPlaceholder`, `fieldMinHeight`, multi-line) above the footer and the footer reads `copy.cancel` (secondary) + the reject label as the primary; rejecting never needs answers. A question card's footer = `copy.answer` (the small primary button, disabled until an answer). Back in the footer leads the row. The page is local UI state, never synced. A CLOSED card (in the transcript) lists every question closed as before (no pages, no sheet).",
+    "$comment": "#EXP-2293: SUPERSEDED for a waiting card by decision-card.json (the band's decision card and THE plan page step through planPages + Review; no DockCard sheet). Kept for the closed card only. N-12 (was NEW-6): a PENDING card opens as THE DockCard sheet (dock.json `sheet`): page 0 = the plan (markdown, pictures, surface) and, below `minQuestions` questions, every question under it; with `minQuestions` or more questions, ONE page per question (`copy.stepLabel` ({n} 1-based, {m} the count) as the sheet header's trailing meta, the question block as the body). The sheet's pinned FOOTER: `copy.back` / `copy.next` as small secondary buttons (`buttonGap` apart, right-aligned; Back hidden on the first page, Next on the last); the LAST page (the only one without pages) carries THE DECISION in the footer instead of Next: ask-dock `planOptions` `reject` (\"No, keep planning\") as a small secondary button, then `approve` (\"Yes\") as the small primary button with a trailing ui-chevron-down menu holding `approve-fresh`; the primary is disabled while a required answer is missing (`copy.answerIssues.missing` under the footer); picking the reject button opens the feedback field (ask-dock `feedbackPlaceholder`, `fieldMinHeight`, multi-line) above the footer and the footer reads `copy.cancel` (secondary) + the reject label as the primary; rejecting never needs answers. A question card's footer = `copy.answer` (the small primary button, disabled until an answer). Back in the footer leads the row. The page is local UI state, never synced. A CLOSED card (in the transcript) lists every question closed as before (no pages, no sheet).",
     "minQuestions": 2,
     "buttonGap": 8
   },
@@ -983,6 +1093,565 @@
       "name": "a parent segment opens nothing",
       "href": "~/../admin",
       "opens": false
+    }
+  ],
+  "pages": {
+    "$comment": "#EXP-2294 (#EXP-2283 schema step 1, ADDITIVE): a plan is a sequence of PAGES. `exponential_show {plan: {title?, pages: [{title?, text?, pictures?: [label], question?: {id, prompt, options, multi?, custom?}}]}}` (`text` + `questions` stays accepted, never both forms in one call; caps: contract.json planCard `pagesMax` pages, `questionsMax` questions over all pages, question ids unique across pages, a page needs text, pictures or a question; `pictures` = labels of the call's top-level `pictures` upload namespace). `ask` gains `text?` (GFM above the question) + `pictures?` (labels), stored on the question card as `text` + `textPictures`. STORED: the plan card keeps `title` + `pages` (each page normalized: {title, text, pictures, question}, nulls and [] spelled out) AND the legacy `plan` + `questions` = `legacyPlan(title, pages)` (server + the desktop gateway, `legacyPlanCases`): each page's blocks `## {title}`, the text, one `![{label}](upload:{label})` per picture, blocks and pages joined by a blank line (question-only pages add nothing); empty text = the title, else \"\"; `questions` = the pages' questions in page order. So an old client renders the joined markdown + every question, answers stay keyed by question id (`answerIssue`/`answerText` read `questions`), `resolveUpload` rewrites `upload:<label>` in `plan`, every page's `text` and a question card's `text`. READ ×4: `planPages(card)` (`planPagesCases`: the WHOLE list): a plan with a non-empty `pages` = those pages normalized (title/text trimmed, empty = null; `pictures` = the string labels; a question normalized {id, prompt, multi (default false), custom (default true), options [{label, description|null, picture|null}]}, one without a string id/prompt = null; a page left with nothing = dropped); a LEGACY plan = its `plan` split at level-2 headings (a line starting `## ` outside a ``` / ~~~ fence; the heading = the page title, the lines up to the next = its text; the text before the first heading = an untitled page when non-empty) then ONE page per question; a question card = ONE page {text, textPictures, the question as a plan question with id `questionId`}. Pages are a view of the card, never answered separately: the decision + answers stay the card's.",
+    "questionId": "question"
+  },
+  "planPagesCases": [
+    {
+      "name": "legacy: text without a heading = one page, then one page per question",
+      "card": {
+        "kind": "plan",
+        "plan": "Ship the pages.\n\n- one\n- two",
+        "questions": [
+          {
+            "id": "layout",
+            "prompt": "Which layout?",
+            "options": [
+              {
+                "label": "Pinned"
+              },
+              {
+                "label": "Inline",
+                "description": "In the chat"
+              }
+            ]
+          }
+        ]
+      },
+      "expected": [
+        {
+          "title": null,
+          "text": "Ship the pages.\n\n- one\n- two",
+          "pictures": [],
+          "question": null
+        },
+        {
+          "title": null,
+          "text": null,
+          "pictures": [],
+          "question": {
+            "id": "layout",
+            "prompt": "Which layout?",
+            "multi": false,
+            "custom": true,
+            "options": [
+              {
+                "label": "Pinned",
+                "description": null,
+                "picture": null
+              },
+              {
+                "label": "Inline",
+                "description": "In the chat",
+                "picture": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "legacy: split at ## headings, the preamble its own page, a ### stays inside",
+      "card": {
+        "kind": "plan",
+        "plan": "Intro line.\n\n## Layout\n\nThe card sits above.\n\n### Detail\n\nSmall.\n\n## Schema \nPages."
+      },
+      "expected": [
+        {
+          "title": null,
+          "text": "Intro line.",
+          "pictures": [],
+          "question": null
+        },
+        {
+          "title": "Layout",
+          "text": "The card sits above.\n\n### Detail\n\nSmall.",
+          "pictures": [],
+          "question": null
+        },
+        {
+          "title": "Schema",
+          "text": "Pages.",
+          "pictures": [],
+          "question": null
+        }
+      ]
+    },
+    {
+      "name": "legacy: no preamble, a heading without a body keeps its page, a fenced ## never splits",
+      "card": {
+        "kind": "plan",
+        "plan": "## Empty\n\n## Code\n\n```md\n## not a page\n```\n\n~~~\n## nor this\n~~~"
+      },
+      "expected": [
+        {
+          "title": "Empty",
+          "text": null,
+          "pictures": [],
+          "question": null
+        },
+        {
+          "title": "Code",
+          "text": "```md\n## not a page\n```\n\n~~~\n## nor this\n~~~",
+          "pictures": [],
+          "question": null
+        }
+      ]
+    },
+    {
+      "name": "legacy: an empty plan text = the question pages only",
+      "card": {
+        "kind": "plan",
+        "plan": "  ",
+        "questions": [
+          {
+            "id": "schema",
+            "prompt": "Remove the legacy fields when?",
+            "multi": true,
+            "custom": false,
+            "options": [
+              {
+                "label": "Next store release",
+                "description": null,
+                "picture": null
+              }
+            ]
+          }
+        ]
+      },
+      "expected": [
+        {
+          "title": null,
+          "text": null,
+          "pictures": [],
+          "question": {
+            "id": "schema",
+            "prompt": "Remove the legacy fields when?",
+            "multi": true,
+            "custom": false,
+            "options": [
+              {
+                "label": "Next store release",
+                "description": null,
+                "picture": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "pages win over the legacy fields: trimmed, empty = null, an empty page dropped",
+      "card": {
+        "kind": "plan",
+        "title": "Paged plans",
+        "plan": "## Legacy\n\nIgnored.",
+        "questions": [
+          {
+            "id": "layout",
+            "prompt": "Which layout?",
+            "multi": false,
+            "custom": true,
+            "options": [
+              {
+                "label": "Pinned",
+                "description": null,
+                "picture": null
+              },
+              {
+                "label": "Inline",
+                "description": "In the chat",
+                "picture": null
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "title": " Layout ",
+            "text": " The card. ",
+            "pictures": [
+              "web-chat",
+              3
+            ]
+          },
+          {
+            "text": "   ",
+            "pictures": []
+          },
+          {
+            "question": {
+              "id": "schema",
+              "prompt": "Remove the legacy fields when?",
+              "options": [
+                {
+                  "label": "Next store release"
+                }
+              ],
+              "multi": true,
+              "custom": false
+            }
+          },
+          {
+            "question": {
+              "prompt": "no id"
+            },
+            "text": "A broken question."
+          },
+          {
+            "title": "Last",
+            "text": "Done.",
+            "question": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "title": "Layout",
+          "text": "The card.",
+          "pictures": [
+            "web-chat"
+          ],
+          "question": null
+        },
+        {
+          "title": null,
+          "text": null,
+          "pictures": [],
+          "question": {
+            "id": "schema",
+            "prompt": "Remove the legacy fields when?",
+            "multi": true,
+            "custom": false,
+            "options": [
+              {
+                "label": "Next store release",
+                "description": null,
+                "picture": null
+              }
+            ]
+          }
+        },
+        {
+          "title": null,
+          "text": "A broken question.",
+          "pictures": [],
+          "question": null
+        },
+        {
+          "title": "Last",
+          "text": "Done.",
+          "pictures": [],
+          "question": null
+        }
+      ]
+    },
+    {
+      "name": "an empty pages list falls back to the legacy fields",
+      "card": {
+        "kind": "plan",
+        "plan": "Plan.",
+        "pages": []
+      },
+      "expected": [
+        {
+          "title": null,
+          "text": "Plan.",
+          "pictures": [],
+          "question": null
+        }
+      ]
+    },
+    {
+      "name": "a question card = one page: its text, pictures and the question",
+      "card": {
+        "kind": "question",
+        "question": "Which one?",
+        "text": " Two drafts. ",
+        "textPictures": [
+          "a",
+          "b"
+        ],
+        "options": [
+          "A",
+          "B"
+        ],
+        "optionDescriptions": [
+          "first",
+          null
+        ],
+        "optionPictures": [
+          "a",
+          null
+        ],
+        "multi": false
+      },
+      "expected": [
+        {
+          "title": null,
+          "text": "Two drafts.",
+          "pictures": [
+            "a",
+            "b"
+          ],
+          "question": {
+            "id": "question",
+            "prompt": "Which one?",
+            "multi": false,
+            "custom": true,
+            "options": [
+              {
+                "label": "A",
+                "description": "first",
+                "picture": "a"
+              },
+              {
+                "label": "B",
+                "description": null,
+                "picture": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a question card without text: the question alone",
+      "card": {
+        "kind": "question",
+        "question": "Go?",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "multi": true,
+        "custom": false
+      },
+      "expected": [
+        {
+          "title": null,
+          "text": null,
+          "pictures": [],
+          "question": {
+            "id": "question",
+            "prompt": "Go?",
+            "multi": true,
+            "custom": false,
+            "options": [
+              {
+                "label": "Yes",
+                "description": null,
+                "picture": null
+              },
+              {
+                "label": "No",
+                "description": null,
+                "picture": null
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "legacyPlanCases": [
+    {
+      "name": "titles, texts and picture embeds join; questions in page order",
+      "title": "Paged plans",
+      "pages": [
+        {
+          "title": "Layout",
+          "text": "The card.",
+          "pictures": [
+            "web-chat"
+          ],
+          "question": null
+        },
+        {
+          "title": null,
+          "text": null,
+          "pictures": [],
+          "question": {
+            "id": "layout",
+            "prompt": "Which layout?",
+            "multi": false,
+            "custom": true,
+            "options": [
+              {
+                "label": "Pinned",
+                "description": null,
+                "picture": null
+              },
+              {
+                "label": "Inline",
+                "description": "In the chat",
+                "picture": null
+              }
+            ]
+          }
+        },
+        {
+          "title": null,
+          "text": "Then the schema.",
+          "pictures": [],
+          "question": {
+            "id": "schema",
+            "prompt": "Remove the legacy fields when?",
+            "multi": true,
+            "custom": false,
+            "options": [
+              {
+                "label": "Next store release",
+                "description": null,
+                "picture": null
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "plan": "## Layout\n\nThe card.\n\n![web-chat](upload:web-chat)\n\nThen the schema.",
+        "questions": [
+          {
+            "id": "layout",
+            "prompt": "Which layout?",
+            "multi": false,
+            "custom": true,
+            "options": [
+              {
+                "label": "Pinned",
+                "description": null,
+                "picture": null
+              },
+              {
+                "label": "Inline",
+                "description": "In the chat",
+                "picture": null
+              }
+            ]
+          },
+          {
+            "id": "schema",
+            "prompt": "Remove the legacy fields when?",
+            "multi": true,
+            "custom": false,
+            "options": [
+              {
+                "label": "Next store release",
+                "description": null,
+                "picture": null
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "no text at all: the title stands in",
+      "title": "Pick one",
+      "pages": [
+        {
+          "title": null,
+          "text": null,
+          "pictures": [],
+          "question": {
+            "id": "layout",
+            "prompt": "Which layout?",
+            "multi": false,
+            "custom": true,
+            "options": [
+              {
+                "label": "Pinned",
+                "description": null,
+                "picture": null
+              },
+              {
+                "label": "Inline",
+                "description": "In the chat",
+                "picture": null
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "plan": "Pick one",
+        "questions": [
+          {
+            "id": "layout",
+            "prompt": "Which layout?",
+            "multi": false,
+            "custom": true,
+            "options": [
+              {
+                "label": "Pinned",
+                "description": null,
+                "picture": null
+              },
+              {
+                "label": "Inline",
+                "description": "In the chat",
+                "picture": null
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "no text and no title: empty",
+      "title": null,
+      "pages": [
+        {
+          "title": null,
+          "text": null,
+          "pictures": [],
+          "question": {
+            "id": "layout",
+            "prompt": "Which layout?",
+            "multi": false,
+            "custom": true,
+            "options": [
+              {
+                "label": "Pinned",
+                "description": null,
+                "picture": null
+              },
+              {
+                "label": "Inline",
+                "description": "In the chat",
+                "picture": null
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "plan": "",
+        "questions": [
+          {
+            "id": "layout",
+            "prompt": "Which layout?",
+            "multi": false,
+            "custom": true,
+            "options": [
+              {
+                "label": "Pinned",
+                "description": null,
+                "picture": null
+              },
+              {
+                "label": "Inline",
+                "description": "In the chat",
+                "picture": null
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

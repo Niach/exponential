@@ -19,7 +19,7 @@
 //! team switch drops all tabs (they are team-scoped). Tabs that don't fit
 //! the strip collapse into a "+N" overflow menu (EXP-288).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gpui::{
     div, prelude::FluentBuilder as _, px, App, AppContext as _, Entity, FocusHandle,
@@ -74,6 +74,56 @@ pub(crate) fn screens_for_window_id(
 ) -> Option<Entity<ScreensPanel>> {
     cx.try_global::<ScreensRegistry>()
         .and_then(|registry| registry.by_window.get(&window_id).cloned())
+}
+
+/// #EXP-2295 (session-screen.json DESKTOP WINDOWS): the OTHER window whose
+/// tab already shows `screen`'s chat (a chat, an agent's conversation, a
+/// session of a tree), `None` = none or this window holds it too. A chat is
+/// shown by at most one window.
+pub(crate) fn chat_window_elsewhere(window: &Window, screen: &Screen, cx: &App) -> Option<WindowId> {
+    let root = screen_root(screen, cx)?;
+    let here = window.window_handle().window_id();
+    let held = cx.try_global::<HeldChats>()?;
+    // A snapshot each panel refreshes as it draws: reading the panels here
+    // would re-enter one mid-update (a tab click navigates from inside it).
+    let own = match screen {
+        Screen::Chat { session_id } | Screen::Agent { agent_id: session_id } => Some(session_id.as_str()),
+        _ => None,
+    };
+    let holds = |(screens, roots): &(Vec<Screen>, HashSet<String>)| {
+        screens.contains(screen) || roots.contains(&root) || own.is_some_and(|id| roots.contains(id))
+    };
+    if held.0.get(&here).is_some_and(holds) {
+        return None;
+    }
+    held.0.iter().find(|(id, tabs)| **id != here && holds(tabs)).map(|(id, _)| *id)
+}
+
+/// #EXP-2295: every window's tab screens and tree roots (the chats it
+/// shows), refreshed as its [`ScreensPanel`] draws.
+#[derive(Default)]
+struct HeldChats(HashMap<WindowId, (Vec<Screen>, HashSet<String>)>);
+
+impl gpui::Global for HeldChats {}
+
+/// #EXP-2295: opening a chat another window's tab shows FOCUSES that window
+/// and selects that tab (its own navigation finds the tab); whether it did.
+pub(crate) fn reveal_chat_elsewhere(window: &Window, screen: &Screen, cx: &mut App) -> bool {
+    let Some(owner) = chat_window_elsewhere(window, screen, cx) else {
+        return false;
+    };
+    let Some(handle) = cx.windows().into_iter().find(|handle| handle.window_id() == owner) else {
+        return false;
+    };
+    let screen = screen.clone();
+    // Deferred: a cross-window `update` from inside this window's no-ops.
+    cx.defer(move |cx| {
+        let _ = handle.update(cx, |_, window, cx| {
+            crate::navigation::navigate(window, cx, screen.clone());
+            window.activate_window();
+        });
+    });
+    true
 }
 
 /// EXP-746: every window's open screen for `session_id` (usually zero or
@@ -1272,6 +1322,8 @@ impl ScreensPanel {
             resize_drag: None,
             _subscriptions: subscriptions,
         };
+        // #EXP-2295: a new window never shows a chat another window shows.
+        crate::navigation::skip_chat_held_elsewhere(window, cx);
         this.sync_tabs(window, cx);
         this.sync_active_screen(cx);
         this.sync_issue_draft(window, cx);
@@ -2910,6 +2962,12 @@ impl Render for ScreensPanel {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "ScreensPanel").entered();
         let screen = resolved_screen(&self.nav, cx);
+        // #EXP-2295: what this window shows, for the one-window-per-chat rule.
+        let held = (
+            self.tabs.iter().map(|tab| tab.screen.clone()).collect::<Vec<_>>(),
+            self.tabs.iter().filter_map(|tab| tab.root_id.clone()).collect::<HashSet<_>>(),
+        );
+        cx.default_global::<HeldChats>().0.insert(window.window_handle().window_id(), held);
 
         self.fire_dev_dialog(window, cx);
 

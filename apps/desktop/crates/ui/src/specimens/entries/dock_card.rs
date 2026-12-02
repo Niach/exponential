@@ -120,7 +120,7 @@ pub(super) fn pile_specimen(key: &'static str, rows: &[DockRow], fanned: bool, w
         _ => domain::dock::DockMode::Pile,
     };
     let mut actions = vec![("banner:wall".to_string(), switch_button(key))];
-    crate::dock::pile(&state, &SharedString::from(key), rows, mode, &mut actions, window, cx)
+    crate::dock::pile(&state, &SharedString::from(key), rows, mode, &mut actions, None, window, cx)
 }
 
 pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {

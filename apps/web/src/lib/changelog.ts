@@ -25,6 +25,27 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-02-decision-card`,
+    date: `2026-12-02`,
+    title: `Plans and questions wait above the composer`,
+    summary: `A waiting plan or question now sits open right above the chat box, one page at a time, and the plan page reads the same way.`,
+    body: `- **Right where you type**: a plan or question waiting on you is a quiet card directly above the composer, in every chat and session. Fold it to one row when you want the room.
+- **One page at a time**: Back and Next step through the plan's pages; the last page, Review, lists your answers with a notes field, then Request changes or Approve.
+- **The plan page pages too**: an outline of the pages on the left, the page with its steps on top, and the same Review at the end.
+- **Fewer chips**: the waiting chips in the chat header are gone; Needs you shows how many pages and questions a plan has.`,
+  },
+  {
+    id: `2026-12-02-no-side-pane`,
+    date: `2026-12-02`,
+    title: `No more side pane: tabs, details and settings as pages`,
+    summary: `A chat's Issues, Sessions and Results tabs now fill the screen, and an opened issue, session or plan is its own page with Back.`,
+    body: `- **Whole pages**: Issues, Sessions and Results switch the whole content instead of opening next to the chat.
+- **Back**: an issue, a session or a plan you open is its own page; Back returns to where you were.
+- **Session details**: the … menu of a chat has Session details: its device, model, account, branch, pull request and issues.
+- **Settings pages**: Agent settings and App settings open as their own pages.
+- **Apps**: the app editor keeps the chat next to the live Preview; Data, Events and Versions fill the screen.`,
+  },
+  {
     id: `2026-12-02-phone-tap-areas`,
     date: `2026-12-02`,
     title: `Easier to tap on phones`,

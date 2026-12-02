@@ -1,13 +1,12 @@
-//! `ask-dock` (Special components): THE ask cards on THE Dock
-//! (`fixtures/ask-dock.json` + `dock.json` ×4), the IDE half of the web
-//! entry (`AskDockSpecimen`, packages/ui/src/ask-dock-specimen.tsx): the
-//! REAL DockCard rows of a waiting plan and question in four states: one
-//! waiting plan (a single card); a plan, a question, the suggested tasks,
-//! THE Queue and the queued messages piled; the pile fanned; the plan's sheet (the REAL
-//! [`crate::plan_card::plan_sheet`] in the sheet's static frame: "Question
-//! 1 of 2" in the header, the question, Back / Next in the footer).
+//! `ask-dock` (Special components): #EXP-2293 THE decision card
+//! (`fixtures/decision-card.json` ×4, [`crate::decision_card`]), the IDE
+//! half of the web entry (`AskDockSpecimen`,
+//! packages/ui/src/ask-dock-specimen.tsx, the CANONICAL one): a waiting
+//! plan open over the composer on its second page, the same plan on Review
+//! (answers, notes, Request changes · Approve), a question card, and the
+//! band with the plan folded to its one-row DockCard in the pile.
 
-use domain::dock::{dock_rows, DockSource};
+use domain::dock::{dock_rows, DockQueue, DockQueueCompleted, DockQueueItem, DockQueueTodo, DockSource};
 use domain::session_tree::{PlanQuestion, QuestionOption, SessionChatRow};
 use gpui::{div, px, App, Div, ParentElement as _, Styled as _, Window};
 use gpui_component::{v_flex, ActiveTheme as _};
@@ -17,8 +16,8 @@ use crate::markdown::ImageCache;
 pub(crate) const ID: &str = "ask-dock";
 pub(crate) const OWNER: &str = "EXP-1341";
 
-// The web `AskDockSpecimen` rows, line for line.
-const LONG_PLAN: &str = "## Plan: one Dock ×4\n\n1. Add `fixtures/dock.json` + the TS model, mirrored ×4.\n2. Float the waiting cards above the composer; the transcript is the one scroll.\n3. Pile several cards like the toasts; a tap opens one as a sheet.\n4. Share THE plan options: Yes · Yes, and start with a fresh context · No.\n5. Styleguide entry + scoped shots on every platform.\n6. Open the PR with the Guide.";
+// The web `AskDockSpecimen` content, line for line.
+const PLAN_TEXT: &str = "# Lazy-load the markdown editor\n\n## Where we are\n\nCold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.\n\n## The markdown editor\n\nIt loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point.";
 
 fn option(label: &str, description: Option<&str>) -> QuestionOption {
     QuestionOption { label: label.into(), description: description.map(str::to_string), attachment_id: None }
@@ -27,31 +26,27 @@ fn option(label: &str, description: Option<&str>) -> QuestionOption {
 fn questions() -> Vec<PlanQuestion> {
     vec![
         PlanQuestion {
-            id: "q-scope".into(),
-            prompt: "Which cards move into the Dock first?".into(),
+            id: "q-lazy".into(),
+            prompt: "Lazy-load the markdown editor in this PR?".into(),
             multi: false,
             custom: true,
-            options: vec![
-                option("Plan and question cards", Some("The rest follows as its own issue")),
-                option("Everything", Some("Plan, question, tasks, queued messages, banners")),
-            ],
+            options: vec![option("Yes, in this PR", None), option("Separate PR", None)],
         },
         PlanQuestion {
-            id: "q-eui".into(),
-            prompt: "Should DockCard also go into Exponential UI?".into(),
-            multi: false,
+            id: "q-devices".into(),
+            prompt: "Which devices must pass before merge?".into(),
+            multi: true,
             custom: false,
-            options: vec![option("Yes, as DockCard", None), option("Styleguide only for now", None)],
+            options: vec![option("Pixel 6a", Some("CI device")), option("Galaxy A54", Some("Slowest we support"))],
         },
     ]
 }
 
-/// The rich plan row the sheet draws.
-pub(super) fn rich_plan(id: &str) -> SessionChatRow {
+fn plan(id: &str) -> SessionChatRow {
     SessionChatRow::Plan {
         id: id.to_string(),
         session_id: "a".into(),
-        plan: LONG_PLAN.to_string(),
+        plan: PLAN_TEXT.to_string(),
         questions: questions(),
         surface: None,
         decision: None,
@@ -62,16 +57,39 @@ pub(super) fn rich_plan(id: &str) -> SessionChatRow {
     }
 }
 
-fn asks() -> Vec<DockSource> {
-    vec![
-        DockSource::Plan { id: "p1".into(), text: LONG_PLAN.into(), session_name: Some("Ask dock".into()), questions: 2, created_at: 10 },
-        DockSource::Question {
-            id: "q1".into(),
-            text: "Ship both fixes in one PR, or split them?".into(),
-            session_name: Some("Dock polish".into()),
-            created_at: 30,
-        },
-    ]
+fn question() -> SessionChatRow {
+    SessionChatRow::Question {
+        id: "specimen-question".into(),
+        session_id: "a".into(),
+        question: "Open the PR now?".into(),
+        options: vec![
+            option("Also lazy-load the editor", Some("~90 ms more, touches the editor entry point")),
+            option("Open the PR with what we have", Some("Target is met; keep the diff small")),
+        ],
+        custom: false,
+        multi: false,
+        surface: None,
+        answer: None,
+        answers: None,
+        surface_data: None,
+        answered: false,
+        dismissed: None,
+        elicitation: None,
+    }
+}
+
+/// The band's other card (web `STATE`): THE Queue.
+fn state() -> Vec<DockSource> {
+    vec![DockSource::Tasks {
+        session_name: None,
+        queue: Some(DockQueue {
+            todo: DockQueueTodo {
+                title: "3 to do".into(),
+                items: vec![DockQueueItem { label: "Measuring on the Galaxy A54".into(), description: Some("2m 35s".into()), state: "running".into() }],
+            },
+            completed: Some(DockQueueCompleted { title: "2 completed".into() }),
+        }),
+    }]
 }
 
 fn case(label: &'static str, body: impl gpui::IntoElement, cx: &App) -> Div {
@@ -84,42 +102,55 @@ fn case(label: &'static str, body: impl gpui::IntoElement, cx: &App) -> Div {
 
 pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
     let images = window.use_keyed_state("sg-ask-dock-images", cx, |_, _| ImageCache::new(None)).clone();
-    let single = dock_rows(&asks()[..1]);
-    let mut all: Vec<DockSource> = super::dock_card::sources().into_iter().take(3).collect();
-    all.extend(asks());
-    let rows = dock_rows(&all);
-    // The sheet at rest on page 0, the plan (web `ChatPlanSheet`, iOS and
-    // Android draw the same page: Next in the footer, no step in the header).
-    let plan_row = rich_plan("sg-ask-dock-sheet-plan");
-    let sheet = crate::dock::sheet_host(|| {
-        crate::session_chat::ask_row_sheet(&plan_row, &crate::session_chat::ChatText::default(), &images, window, cx)
-    })
-    .map(|content| crate::dock::sheet_frame(&single[0], content, 420., cx));
+    let text = crate::session_chat::ChatText::default();
+    let (page_row, review_row, question_row, folded) =
+        (plan("specimen-plan-page"), plan("specimen-plan-review"), question(), plan("specimen-plan-folded"));
+    crate::plan_card::seed_draft("specimen-plan-page", 1, &[("q-lazy", &["Yes, in this PR"])], cx);
+    crate::plan_card::seed_draft("specimen-plan-review", 5, &[("q-lazy", &["Yes, in this PR"]), ("q-devices", &["Pixel 6a", "Galaxy A54"])], cx);
+    crate::plan_card::seed_draft("specimen-question", 0, &[(crate::plan_card::QUESTION_KEY, &["Open the PR with what we have"])], cx);
+    let card = |row: &SessionChatRow, window: &mut Window, cx: &mut App| {
+        crate::dock::sheet_host(|| crate::decision_card::decision_card(row, None, &text, true, &images, window, cx))
+    };
+    let page = card(&page_row, window, cx);
+    let review = card(&review_row, window, cx);
+    let asked = card(&question_row, window, cx);
+    let mut sources = state();
+    sources.push(DockSource::Plan { id: folded.id().into(), text: PLAN_TEXT.into(), session_name: None, questions: 2, created_at: 1 });
+    let mut rows = dock_rows(&sources);
+    for row in rows.iter_mut() {
+        if row.id == folded.id() {
+            crate::decision_card::fold_row(row, &folded, None, cx);
+        }
+    }
     v_flex()
         .w(px(672.))
         .gap_6()
-        .child(case("One waiting plan", crate::dock::dock_card(&single[0], 0., None, cx), cx))
+        .child(case("A waiting plan over the composer: its second page", page, cx))
+        .child(case("Review: the answers, notes, Request changes or Approve", review, cx))
+        .child(case("A question", asked, cx))
         .child(case(
-            "A plan, a question, the suggested tasks, the Queue and the queued messages, piled",
-            super::dock_card::pile_specimen("sg-ask-dock-pile", &rows, false, window, cx),
+            "Folded: the one-row card in the pile",
+            super::dock_card::pile_specimen("sg-ask-dock-folded", &rows, true, window, cx),
             cx,
         ))
-        .child(case("The pile fanned (hover or a tap)", super::dock_card::pile_specimen("sg-ask-dock-fan", &rows, true, window, cx), cx))
-        .child(case("The plan's sheet", div().w_full().children(sheet), cx))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The pile's rows are the web specimen's (`[...STATE, ...ASKS]`), in
-    /// the Dock's order.
-    #[test]
-    fn the_pile_is_the_state_then_the_asks() {
-        let mut all: Vec<DockSource> = super::super::dock_card::sources().into_iter().take(3).collect();
-        all.extend(asks());
-        let ids: Vec<String> = dock_rows(&all).into_iter().map(|row| row.id).collect();
-        assert_eq!(ids, ["queued", "tasks", "m4", "p1", "q1"]);
-        assert_eq!(dock_rows(&asks()[..1])[0].meta.as_deref(), Some("2 questions"));
+    /// The web specimen's plan: five pages (the h1 alone is the first),
+    /// then Review; folded, its meta is the counts line.
+    #[gpui::test]
+    fn the_specimen_plan_has_five_pages(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let model = crate::decision_card::model_of(&plan("p"), cx);
+            assert_eq!(model.pages.len(), 5);
+            assert_eq!(crate::decision_card::card_title(&plan("p"), &model.pages), "Lazy-load the markdown editor");
+            let mut rows = dock_rows(&[DockSource::Plan { id: "p".into(), text: PLAN_TEXT.into(), session_name: None, questions: 2, created_at: 1 }]);
+            crate::decision_card::fold_row(&mut rows[0], &plan("p"), None, cx);
+            assert_eq!(rows[0].meta.as_deref(), Some("5 pages · 2 questions"));
+            assert_eq!(rows[0].label, "Needs you · Plan");
+        });
     }
 }

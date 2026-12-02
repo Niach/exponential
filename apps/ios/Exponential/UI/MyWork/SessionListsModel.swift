@@ -217,6 +217,25 @@ final class SessionListsModel {
             out += rows(input)
         }
         out = (rows(decisions) + out).sorted { $0.createdAt > $1.createdAt }
+        // #EXP-2293 (needs-you.json): a plan row's meta = decision-card
+        // `decisionCountsLine` over the digest's page and question counts.
+        let plans = Dictionary(
+            inputs.values.flatMap(\.messages).compactMap { message -> (String, String)? in
+                guard let card = message.card, card.kind == "plan" else { return nil }
+                return (message.id, DecisionCard.countsLine(
+                    pageCount: card.pageCount, questionCount: card.questionCount ?? card.questions.count
+                ))
+            },
+            uniquingKeysWith: { a, _ in a }
+        )
+        out = out.map { row in
+            guard row.kind == .plan, row.meta.isEmpty, let meta = plans[row.messageId], !meta.isEmpty else { return row }
+            return NeedsYou.Row(
+                messageId: row.messageId, sessionId: row.sessionId, rootId: row.rootId, kind: row.kind,
+                opens: row.opens, title: row.title, chat: row.chat, meta: meta, age: row.age,
+                createdAt: row.createdAt, actions: row.actions, number: row.number
+            )
+        }
         needsYouMemo = (key, out)
         return out
     }

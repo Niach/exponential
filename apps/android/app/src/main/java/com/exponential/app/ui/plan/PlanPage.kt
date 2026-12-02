@@ -43,6 +43,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import at.exponential.ui.compose.ExponentialSurface
+import com.exponential.app.domain.CardSurface
+import com.exponential.app.domain.DecisionCard
+import com.exponential.app.ui.chat.rememberCardSurfaceModel
+import com.exponential.app.ui.components.DecisionActions
+import com.exponential.app.ui.components.DecisionDrafts
+import com.exponential.app.ui.components.DecisionFooterRow
+import com.exponential.app.ui.components.DecisionModel
+import com.exponential.app.ui.components.DecisionPager
+import com.exponential.app.ui.components.DecisionStatusDot
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -103,16 +116,17 @@ data class PlanPageState(
 )
 
 /**
- * #EXP-1493 → #EXP-1662 THE PLAN TAB, phone form (fixtures/plan-page.json; web
- * packages/ui plan-page.tsx, iOS PlanPageScreen.swift): the BODY of a chat's
- * plan tab, under the chat's own header + strip, on its ground; no own header,
- * no composer. ONE scroll: the blocks ([PlanPage.blocks]): the big title, prose
- * through THE chat markdown renderer, a section = its h2 (the outline's anchor),
- * a picture group = THE carousel. A press on a picture opens THE lightbox
- * (`‹ i / n ›`) over every plan picture in document order. The `ui-menu` ghost
- * button at the document's top right opens the outline in a bottom sheet (THE
- * eUI Drawer's phone form). THE questions float over the document's foot
- * ([PlanQuestionsPanel]).
+ * #EXP-2293 THE PLAN PAGE, phone form (fixtures/plan-page.json; web
+ * packages/ui plan-page.tsx, iOS PlanPageScreen.swift): the body is PAGED,
+ * the decision card's steps ([DecisionCard.steps] over the card's pages) at
+ * full size: the header (the plan's title over the muted counts line, the
+ * status dot + `Needs you` leading it while it waits), THE genUI Stepper
+ * collapsed (`Step n of m · label`), the page (swipe between steps), the
+ * footer (Back · the dots · Next / Request changes · Approve). The questions
+ * rail, the floating panel and the document form are gone. A decided plan:
+ * every step readable, the options inert, Review shows the decision. The
+ * answers in progress are the band card's draft ([DecisionDrafts]). A press
+ * on a picture opens THE lightbox over every plan picture.
  */
 @Composable
 fun PlanPageContent(
@@ -122,99 +136,86 @@ fun PlanPageContent(
     /** The header band over the body / the bar under it. */
     topInset: Dp = 0.dp,
     bottomInset: Dp = 0.dp,
-    /** The specimen's still: this outline row active. */
-    activeSection: String? = null,
+    /** The specimen's still: start on this step. */
+    initialStep: Int = 0,
 ) {
     val row = state.row
-    val plan = row.plan
-    val blocks = remember(plan) { PlanPage.blocks(plan) }
-    val outline = remember(plan) { PlanPage.outline(plan) }
-    val pictures = remember(plan) { PlanPage.pictures(plan) }
-    val hasOutline = outline.isNotEmpty() || row.questions.isNotEmpty()
-    var outlineOpen by remember { mutableStateOf(false) }
+    val model = remember(row) { DecisionModel(row) }
+    val draft = remember(row.id) { DecisionDrafts.of(row.id) }
+    var step by rememberSaveable(row.id) { mutableIntStateOf(initialStep) }
+    val surfaceHandle = remember(row.id) { CardSurfaceHandle() }
+    val pictures = remember(row.plan) { PlanPage.pictures(row.plan) }
     var lightbox by remember { mutableStateOf<Int?>(null) }
-    var panelHeightPx by remember { mutableIntStateOf(0) }
-    val panelHeight = with(LocalDensity.current) { panelHeightPx.toDp() }
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val gap = PlanPage.Panel.GAP.dp
     val openPicture: (String) -> Unit = { src ->
         lightbox = pictures.indexOfFirst { it.src == src }.coerceAtLeast(0)
     }
-
-    BoxWithConstraints(
+    val actions = remember(onDecidePlan) {
+        DecisionActions(
+            onAnswer = { _, _, settled -> settled(false) },
+            onDecidePlan = onDecidePlan,
+            onDismiss = null,
+            onOpenFull = null,
+        )
+    }
+    val padding = PlanPage.Layout.COLUMN_PADDING_PHONE.dp
+    val waiting = row.decision == null
+    Column(
         modifier
             .fillMaxSize()
-            // The bar's inset is the panel's own; the keyboard lifts it.
             .consumeWindowInsets(PaddingValues(bottom = bottomInset))
             .imePadding()
+            .padding(top = topInset + padding, start = padding, end = padding, bottom = bottomInset + 12.dp)
             .testTag(PlanPage.TestIds.PAGE),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        PlanDocument(
-            state = state,
-            blocks = blocks,
-            hasOutline = hasOutline,
-            listState = listState,
-            topInset = topInset,
-            // The document scrolls clear of the floating panel.
-            bottomPadding = panelHeight + gap * 2 + bottomInset,
-            onOpenPicture = openPicture,
-        )
-        if (hasOutline) {
-            CircleIconButton(
-                ExpIcons.uiMenu,
-                PlanPage.Copy.OUTLINE,
-                onClick = { outlineOpen = true },
-                borderless = true,
-                // Web: the ghost icon-sm button's 16 glyph (never a circle).
-                glyphSize = 16.dp,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = topInset + 8.dp, end = 8.dp)
-                    .testTag(PlanPage.TestIds.OUTLINE_TOGGLE),
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                model.title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = PlanPage.Layout.TITLE_SIZE.sp,
+                    lineHeight = (PlanPage.Layout.TITLE_SIZE * 1.25f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-        }
-        val panelMaxHeight = (maxHeight - topInset) * PlanPage.Panel.MAX_HEIGHT_FRACTION
-        // EXP-1676: the page's ground under the panel, so the document never
-        // shows beneath it (iOS `floatingBarEdge`).
-        FloatingBarEdge(
-            bottomInset = bottomInset,
-            ground = true,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(bottom = bottomInset),
-        ) {
-            Box(
-                contentAlignment = Alignment.BottomCenter,
-                modifier = Modifier.fillMaxWidth().padding(start = gap, end = gap, bottom = gap),
-            ) {
-                PlanQuestionsPanel(
-                    row = row,
-                    onDecidePlan = onDecidePlan,
-                    maxHeight = panelMaxHeight,
-                    modifier = Modifier
-                        .onSizeChanged { if (it.height != panelHeightPx) panelHeightPx = it.height },
-                )
+            val counts = DecisionCard.countsLine(model.pages)
+            val line = listOfNotNull(DecisionCard.Copy.NEEDS_YOU.takeIf { waiting }, counts.ifEmpty { null })
+                .joinToString(DecisionCard.Copy.SEPARATOR)
+            if (line.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (waiting) DecisionStatusDot()
+                    Text(
+                        line,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                        maxLines = 1,
+                    )
+                }
             }
         }
-    }
-    if (outlineOpen) {
-        // Scroll-spy: the last section whose heading passed the top.
-        val active = activeSection ?: activeOutlineRow(blocks, listState)
-        GlassSheet(title = null, onDismiss = { outlineOpen = false }) {
-            PlanOutlineList(
-                sections = outline,
-                active = active,
-                questions = row.questions.size,
-                onSelect = { id ->
-                    outlineOpen = false
-                    val index = blocks.indexOfFirst { it is PlanPage.Block.Section && it.id == id }
-                    if (index >= 0) scope.launch { listState.animateScrollToItem(index) }
-                },
-                modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 12.dp),
+        PlanStepper(model.steps, step)
+        CompositionLocalProvider(LocalMarkdownImageClick provides openPicture) {
+            DecisionPager(
+                model = model,
+                draft = draft,
+                step = step,
+                onStep = { step = it },
+                maxHeight = Dp.Infinity,
+                modifier = Modifier.weight(1f),
+                large = true,
+                surfaceHandle = surfaceHandle,
             )
         }
+        DecisionFooterRow(
+            model = model,
+            draft = draft,
+            actions = actions,
+            step = step,
+            onStep = { step = it },
+            surfaceHandle = surfaceHandle,
+        )
     }
     lightbox?.let { start ->
         PlanLightbox(pictures = pictures, start = start, onDismiss = { lightbox = null })
@@ -222,154 +223,28 @@ fun PlanPageContent(
     BackHandler(enabled = lightbox != null) { lightbox = null }
 }
 
-/**
- * THE questions (plan-page.json `panel`): the menu surface fill + hairline +
- * `panel.radius`, hugging its content up to [maxHeight], scrolling inside past
- * that, the footer pinned. Inside = plan-card `stepper`: the step label top right
- * (more than one question), one question at a time, Back / Next bottom right, the
- * decision on the last step, the feedback field after the reject pick; a plan
- * without questions = the decision alone; decided or superseded = the closed card.
- */
+/** THE genUI Stepper (its exponential look), collapsed on phones:
+ *  `Step n of m · label`, painted by the eUI core like every surface. */
 @Composable
-private fun PlanQuestionsPanel(
-    row: SessionTree.SessionChatRow.Plan,
-    onDecidePlan: ChatPlanDecision,
-    maxHeight: Dp,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(PlanPage.Panel.RADIUS.dp)
-    val steps = remember(row.id) { DockSheetScope() }
-    Column(
-        modifier
-            .widthIn(max = PlanPage.Panel.MAX_WIDTH.dp)
-            .fillMaxWidth()
-            .heightIn(max = maxHeight)
-            .shadow(12.dp, shape)
-            .clip(shape)
-            .background(GlassTokens.OpaqueCardFill)
-            .border(GlassTokens.Hairline, GlassTokens.StrokeCard, shape)
-            // The document under it never takes a press on the panel.
-            .pointerInput(Unit) {}
-            .padding(PlanPage.Panel.PADDING.dp)
-            .testTag(PlanPage.TestIds.RAIL),
-    ) {
-        CompositionLocalProvider(LocalAskCardPlain provides true) {
-            if (row.decision == null) {
-                steps.meta?.let { meta ->
-                    Text(
-                        meta,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal),
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-                        maxLines = 1,
-                        modifier = Modifier.align(Alignment.End).padding(bottom = 12.dp).testTag("plan-card-step"),
-                    )
-                }
-                PlanAskCard(
-                    row = row,
-                    onAnswer = { _, _, settled -> settled(false) },
-                    onDecidePlan = onDecidePlan,
-                    sheet = steps,
-                    questionsOnly = true,
-                    panel = true,
-                )
-            } else {
-                Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    PlanAskCard(
-                        row = row,
-                        onAnswer = { _, _, settled -> settled(false) },
-                        onDecidePlan = onDecidePlan,
-                        questionsOnly = true,
-                    )
-                }
-            }
+private fun PlanStepper(steps: List<DecisionCard.Step>, step: Int) {
+    val root = remember(steps, step) {
+        buildJsonObject {
+            put("id", "root")
+            put("component", "Stepper")
+            put(
+                "props",
+                buildJsonObject {
+                    put("steps", JsonArray(steps.map { buildJsonObject { put("label", it.label) } }))
+                    put("current", step.coerceIn(0, (steps.size - 1).coerceAtLeast(0)))
+                    put("collapse", "always")
+                },
+            )
         }
     }
-}
-
-/** The document: the blocks, ONE scroll. */
-@Composable
-private fun PlanDocument(
-    state: PlanPageState,
-    blocks: List<PlanPage.Block>,
-    hasOutline: Boolean,
-    listState: LazyListState,
-    topInset: Dp,
-    bottomPadding: Dp,
-    onOpenPicture: (String) -> Unit,
-) {
-    val padding = PlanPage.Layout.COLUMN_PADDING_PHONE.dp
-    val surface = state.row.surface
-    CompositionLocalProvider(
-        LocalMarkdownBodyStyle provides TranscriptBodyStyle,
-        LocalInlineCodeStyle provides MdStyle.Chat,
-        LocalMarkdownImageClick provides onOpenPicture,
-    ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().detailHazeSource().testTag(PlanPage.TestIds.DOCUMENT),
-            contentPadding = PaddingValues(start = padding, end = padding, top = topInset + padding, bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(PlanPage.Layout.BLOCK_GAP.dp),
-        ) {
-            blocks.forEachIndexed { index, block ->
-                item(key = (block as? PlanPage.Block.Section)?.id ?: "block-$index") {
-                    Box(Modifier.widthIn(max = PlanPage.Layout.COLUMN_MAX_WIDTH.dp)) {
-                        when (block) {
-                            is PlanPage.Block.Title -> Text(
-                                block.text,
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = PlanPage.Layout.TITLE_SIZE.sp,
-                                    lineHeight = (PlanPage.Layout.TITLE_SIZE * 1.25f).sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                // Clear of the outline's ghost button.
-                                modifier = Modifier.padding(end = if (hasOutline) 32.dp else 0.dp),
-                            )
-                            is PlanPage.Block.Markdown -> MarkdownView(block.text)
-                            is PlanPage.Block.Section -> MarkdownView("## ${block.title}")
-                            is PlanPage.Block.Pictures -> PlanPictureCarousel(
-                                pictures = block.pictures,
-                                aspect = groupAspect(block.pictures.firstOrNull(), state.card),
-                                onOpen = { onOpenPicture(block.pictures[it].src) },
-                            )
-                        }
-                    }
-                }
-            }
-            if (surface != null) {
-                item(key = "surface") {
-                    val handle = remember { CardSurfaceHandle() }
-                    CardSurfaceView(surface, handle, inert = true, modifier = Modifier.padding(top = PlanCard.Look.BLOCK_GAP.dp))
-                }
-            }
-        }
+    val model = rememberCardSurfaceModel(CardSurface(root, null, "1.0"))
+    Box(Modifier.fillMaxWidth().testTag("plan-page-stepper")) {
+        if (model != null) ExponentialSurface(model)
     }
-}
-
-/** Scroll-spy: the last section whose heading passed the top; none yet = null. */
-@Composable
-private fun activeOutlineRow(blocks: List<PlanPage.Block>, listState: LazyListState): String? {
-    val active by remember(blocks) {
-        derivedStateOf {
-            val top = listState.firstVisibleItemIndex
-            blocks.withIndex()
-                .lastOrNull { (at, block) -> block is PlanPage.Block.Section && at <= top }
-                ?.let { (it.value as PlanPage.Block.Section).id }
-        }
-    }
-    return active
-}
-
-/** The group's box = the first picture's probed aspect (unknown = 16:10). */
-private fun groupAspect(picture: PlanPage.Picture?, card: JsonObject?): Float {
-    val id = picture?.src?.substringBefore('?')?.substringAfterLast('/') ?: return 1.6f
-    val entry = (card?.get("pictures") as? JsonArray).orEmpty().firstOrNull {
-        ((it as? JsonObject)?.get("attachmentId") as? JsonPrimitive)?.content == id
-    } as? JsonObject ?: return 1.6f
-    val width = (entry["width"] as? JsonPrimitive)?.doubleOrNull
-    val height = (entry["height"] as? JsonPrimitive)?.doubleOrNull
-    if (width == null || height == null || width <= 0 || height <= 0) return 1.6f
-    return (width / height).toFloat().coerceIn(0.5f, 2.4f)
 }
 
 /** One plan picture fitted (contain) on black; the muted fill while it loads

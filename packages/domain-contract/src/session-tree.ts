@@ -13,7 +13,7 @@ import listFixture from "../fixtures/chat-list.json" with { type: "json" }
 import chats from "../fixtures/chats.json" with { type: "json" }
 import mergeTrainFixture from "../fixtures/merge-train.json" with { type: "json" }
 import { sessionTitles, titleIndex } from "./session-title"
-import { pictureFor, type CardSurface, type PlanCardPicture } from "./plan-card"
+import { pictureFor, planPages, type CardSurface, type PlanCardPicture } from "./plan-card"
 import { chatTimeLabel, commandDivider } from "./chats"
 import type { LockedReason } from "./sealed-content"
 import type { ElicitationSidecar } from "./elicitation-card"
@@ -871,6 +871,11 @@ export type SessionChatRow =
       answers: Record<string, string[]> | null
       feedback: string | null
       surfaceData: Record<string, unknown> | null
+      /** #EXP-2294/#EXP-2293: a paged card's stored pages (planPages), its
+       *  pictures resolved; absent = a legacy card (its `plan` splits). */
+      pages?: ChatPlanPage[]
+      /** The paged card's title. */
+      title?: string | null
     }
   | { type: `subagent`; id: string; title: string; status: string }
   | {
@@ -935,7 +940,30 @@ function askRow(
     answers: planAnswers(card.answers),
     feedback: typeof card.feedback === `string` && card.feedback !== `` ? card.feedback : null,
     surfaceData: dataRecord(card.surfaceData),
+    ...pagedFields(card),
   }
+}
+
+/** #EXP-2293: one page of a paged plan in the row form. */
+export interface ChatPlanPage {
+  title: string | null
+  text: string | null
+  /** The page's pictures (their labels resolved; an unresolved one = null). */
+  pictures: { label: string; attachmentId: string | null }[]
+  /** The id of the page's question (in the row's `questions`), else null. */
+  questionId: string | null
+}
+
+function pagedFields(card: Record<string, unknown>): { pages?: ChatPlanPage[]; title?: string | null } {
+  if (!Array.isArray(card.pages) || card.pages.length === 0) return {}
+  const pictures = Array.isArray(card.pictures) ? (card.pictures as PlanCardPicture[]) : null
+  const pages = planPages({ kind: `plan`, plan: String(card.plan ?? ``), pages: card.pages } as never).map((page) => ({
+    title: page.title,
+    text: page.text,
+    pictures: page.pictures.map((label) => ({ label, attachmentId: pictureFor(pictures, label) })),
+    questionId: page.question?.id ?? null,
+  }))
+  return { pages, title: typeof card.title === `string` && card.title.trim() ? card.title.trim() : null }
 }
 
 /** #NEW-146: the card's elicitation sidecar, when it is a well-formed one. */

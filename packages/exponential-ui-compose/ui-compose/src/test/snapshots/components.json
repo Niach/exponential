@@ -5896,6 +5896,78 @@
       }
     ]
   },
+  "Carousel\/arrows=false" : {
+    "height" : 20,
+    "nodes" : [
+      {
+        "component" : "Carousel",
+        "frame" : [
+          0,
+          0,
+          390,
+          20
+        ],
+        "id" : "carousel"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          390,
+          20
+        ],
+        "id" : "carousel.page",
+        "part" : "page"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          0,
+          0,
+          390,
+          20
+        ],
+        "id" : "carousel_child"
+      }
+    ]
+  },
+  "Carousel\/arrows=true" : {
+    "height" : 20,
+    "nodes" : [
+      {
+        "component" : "Carousel",
+        "frame" : [
+          0,
+          0,
+          390,
+          20
+        ],
+        "id" : "carousel"
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          390,
+          20
+        ],
+        "id" : "carousel.page",
+        "part" : "page"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          0,
+          0,
+          390,
+          20
+        ],
+        "id" : "carousel_child"
+      }
+    ]
+  },
   "Carousel\/counter=false" : {
     "height" : 20,
     "nodes" : [
@@ -40075,7 +40147,7 @@
         "id" : "stepper.full.step.0"
       },
       {
-        "bg" : "#e5e5e5",
+        "bg" : "#ffffff0a",
         "border" : 1,
         "component" : "Box",
         "frame" : [
@@ -40128,7 +40200,7 @@
         "id" : "stepper.full.step.1"
       },
       {
-        "bg" : "#e5e5e5",
+        "bg" : "#fafafa",
         "border" : 1,
         "component" : "Box",
         "frame" : [
@@ -40246,7 +40318,7 @@
     ]
   },
   "Stepper\/collapse=never" : {
-    "height" : 48,
+    "height" : 44,
     "nodes" : [
       {
         "component" : "Box",
@@ -40254,7 +40326,7 @@
           0,
           0,
           390,
-          48
+          44
         ],
         "id" : "stepper"
       },
@@ -40264,19 +40336,19 @@
           0,
           0,
           122,
-          48
+          44
         ],
         "id" : "stepper.step.0"
       },
       {
-        "bg" : "#e5e5e5",
+        "bg" : "#ffffff0a",
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          49,
+          51,
           0,
-          24,
-          24
+          20,
+          20
         ],
         "id" : "stepper.step.0.marker",
         "radius" : 9999
@@ -40284,10 +40356,10 @@
       {
         "component" : "Icon",
         "frame" : [
-          53,
+          55,
           4,
-          16,
-          16
+          12,
+          12
         ],
         "id" : "stepper.step.0.marker.check"
       },
@@ -40295,7 +40367,7 @@
         "component" : "Box",
         "frame" : [
           33,
-          28,
+          24,
           56,
           20
         ],
@@ -40305,7 +40377,7 @@
         "component" : "Text",
         "frame" : [
           33,
-          28,
+          24,
           56,
           20
         ],
@@ -40317,19 +40389,19 @@
           134,
           0,
           122,
-          48
+          44
         ],
         "id" : "stepper.step.1"
       },
       {
-        "bg" : "#e5e5e5",
+        "bg" : "#fafafa",
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          183,
+          185,
           0,
-          24,
-          24
+          20,
+          20
         ],
         "id" : "stepper.step.1.marker",
         "radius" : 9999
@@ -40338,7 +40410,7 @@
         "component" : "Text",
         "frame" : [
           191,
-          2,
+          0,
           8,
           20
         ],
@@ -40348,7 +40420,7 @@
         "component" : "Box",
         "frame" : [
           179,
-          28,
+          24,
           32,
           20
         ],
@@ -40358,7 +40430,7 @@
         "component" : "Text",
         "frame" : [
           179,
-          28,
+          24,
           32,
           20
         ],
@@ -40370,7 +40442,7 @@
           268,
           0,
           122,
-          48
+          44
         ],
         "id" : "stepper.step.2"
       },
@@ -40379,10 +40451,10 @@
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          317,
+          319,
           0,
-          24,
-          24
+          20,
+          20
         ],
         "id" : "stepper.step.2.marker",
         "radius" : 9999
@@ -40391,7 +40463,7 @@
         "component" : "Text",
         "frame" : [
           325,
-          2,
+          0,
           8,
           20
         ],
@@ -40401,7 +40473,7 @@
         "component" : "Box",
         "frame" : [
           313,
-          28,
+          24,
           32,
           20
         ],
@@ -40411,7 +40483,7 @@
         "component" : "Text",
         "frame" : [
           313,
-          28,
+          24,
           32,
           20
         ],
@@ -40420,7 +40492,7 @@
     ]
   },
   "Stepper\/example" : {
-    "height" : 48,
+    "height" : 44,
     "nodes" : [
       {
         "component" : "Box",
@@ -40428,7 +40500,7 @@
           0,
           0,
           390,
-          48
+          44
         ],
         "id" : "stepper"
       },
@@ -40438,19 +40510,19 @@
           0,
           0,
           122,
-          48
+          44
         ],
         "id" : "stepper.step.0"
       },
       {
-        "bg" : "#e5e5e5",
+        "bg" : "#ffffff0a",
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          49,
+          51,
           0,
-          24,
-          24
+          20,
+          20
         ],
         "id" : "stepper.step.0.marker",
         "radius" : 9999
@@ -40458,10 +40530,10 @@
       {
         "component" : "Icon",
         "frame" : [
-          53,
+          55,
           4,
-          16,
-          16
+          12,
+          12
         ],
         "id" : "stepper.step.0.marker.check"
       },
@@ -40469,7 +40541,7 @@
         "component" : "Box",
         "frame" : [
           33,
-          28,
+          24,
           56,
           20
         ],
@@ -40479,7 +40551,7 @@
         "component" : "Text",
         "frame" : [
           33,
-          28,
+          24,
           56,
           20
         ],
@@ -40491,19 +40563,19 @@
           134,
           0,
           122,
-          48
+          44
         ],
         "id" : "stepper.step.1"
       },
       {
-        "bg" : "#e5e5e5",
+        "bg" : "#fafafa",
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          183,
+          185,
           0,
-          24,
-          24
+          20,
+          20
         ],
         "id" : "stepper.step.1.marker",
         "radius" : 9999
@@ -40512,7 +40584,7 @@
         "component" : "Text",
         "frame" : [
           191,
-          2,
+          0,
           8,
           20
         ],
@@ -40522,7 +40594,7 @@
         "component" : "Box",
         "frame" : [
           179,
-          28,
+          24,
           32,
           20
         ],
@@ -40532,7 +40604,7 @@
         "component" : "Text",
         "frame" : [
           179,
-          28,
+          24,
           32,
           20
         ],
@@ -40544,7 +40616,7 @@
           268,
           0,
           122,
-          48
+          44
         ],
         "id" : "stepper.step.2"
       },
@@ -40553,10 +40625,10 @@
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          317,
+          319,
           0,
-          24,
-          24
+          20,
+          20
         ],
         "id" : "stepper.step.2.marker",
         "radius" : 9999
@@ -40565,7 +40637,7 @@
         "component" : "Text",
         "frame" : [
           325,
-          2,
+          0,
           8,
           20
         ],
@@ -40575,7 +40647,7 @@
         "component" : "Box",
         "frame" : [
           313,
-          28,
+          24,
           32,
           20
         ],
@@ -40585,7 +40657,7 @@
         "component" : "Text",
         "frame" : [
           313,
-          28,
+          24,
           32,
           20
         ],
@@ -40594,7 +40666,7 @@
     ]
   },
   "Stepper\/orientation=horizontal" : {
-    "height" : 48,
+    "height" : 44,
     "nodes" : [
       {
         "component" : "Box",
@@ -40602,7 +40674,7 @@
           0,
           0,
           390,
-          48
+          44
         ],
         "id" : "stepper"
       },
@@ -40612,19 +40684,19 @@
           0,
           0,
           122,
-          48
+          44
         ],
         "id" : "stepper.step.0"
       },
       {
-        "bg" : "#e5e5e5",
+        "bg" : "#ffffff0a",
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          49,
+          51,
           0,
-          24,
-          24
+          20,
+          20
         ],
         "id" : "stepper.step.0.marker",
         "radius" : 9999
@@ -40632,10 +40704,10 @@
       {
         "component" : "Icon",
         "frame" : [
-          53,
+          55,
           4,
-          16,
-          16
+          12,
+          12
         ],
         "id" : "stepper.step.0.marker.check"
       },
@@ -40643,7 +40715,7 @@
         "component" : "Box",
         "frame" : [
           33,
-          28,
+          24,
           56,
           20
         ],
@@ -40653,7 +40725,7 @@
         "component" : "Text",
         "frame" : [
           33,
-          28,
+          24,
           56,
           20
         ],
@@ -40665,19 +40737,19 @@
           134,
           0,
           122,
-          48
+          44
         ],
         "id" : "stepper.step.1"
       },
       {
-        "bg" : "#e5e5e5",
+        "bg" : "#fafafa",
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          183,
+          185,
           0,
-          24,
-          24
+          20,
+          20
         ],
         "id" : "stepper.step.1.marker",
         "radius" : 9999
@@ -40686,7 +40758,7 @@
         "component" : "Text",
         "frame" : [
           191,
-          2,
+          0,
           8,
           20
         ],
@@ -40696,7 +40768,7 @@
         "component" : "Box",
         "frame" : [
           179,
-          28,
+          24,
           32,
           20
         ],
@@ -40706,7 +40778,7 @@
         "component" : "Text",
         "frame" : [
           179,
-          28,
+          24,
           32,
           20
         ],
@@ -40718,7 +40790,7 @@
           268,
           0,
           122,
-          48
+          44
         ],
         "id" : "stepper.step.2"
       },
@@ -40727,10 +40799,10 @@
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          317,
+          319,
           0,
-          24,
-          24
+          20,
+          20
         ],
         "id" : "stepper.step.2.marker",
         "radius" : 9999
@@ -40739,7 +40811,7 @@
         "component" : "Text",
         "frame" : [
           325,
-          2,
+          0,
           8,
           20
         ],
@@ -40749,7 +40821,7 @@
         "component" : "Box",
         "frame" : [
           313,
-          28,
+          24,
           32,
           20
         ],
@@ -40759,7 +40831,7 @@
         "component" : "Text",
         "frame" : [
           313,
-          28,
+          24,
           32,
           20
         ],
@@ -40786,19 +40858,19 @@
           0,
           0,
           390,
-          24
+          20
         ],
         "id" : "stepper.step.0"
       },
       {
-        "bg" : "#e5e5e5",
+        "bg" : "#ffffff0a",
         "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
           0,
-          24,
-          24
+          20,
+          20
         ],
         "id" : "stepper.step.0.marker",
         "radius" : 9999
@@ -40808,15 +40880,15 @@
         "frame" : [
           4,
           4,
-          16,
-          16
+          12,
+          12
         ],
         "id" : "stepper.step.0.marker.check"
       },
       {
         "component" : "Box",
         "frame" : [
-          28,
+          24,
           0,
           56,
           20
@@ -40826,7 +40898,7 @@
       {
         "component" : "Text",
         "frame" : [
-          28,
+          24,
           0,
           56,
           20
@@ -40837,21 +40909,21 @@
         "component" : "Box",
         "frame" : [
           0,
-          36,
+          32,
           390,
-          24
+          20
         ],
         "id" : "stepper.step.1"
       },
       {
-        "bg" : "#e5e5e5",
+        "bg" : "#fafafa",
         "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
-          36,
-          24,
-          24
+          32,
+          20,
+          20
         ],
         "id" : "stepper.step.1.marker",
         "radius" : 9999
@@ -40859,8 +40931,8 @@
       {
         "component" : "Text",
         "frame" : [
-          8,
-          38,
+          6,
+          32,
           8,
           20
         ],
@@ -40869,8 +40941,8 @@
       {
         "component" : "Box",
         "frame" : [
-          28,
-          36,
+          24,
+          32,
           32,
           20
         ],
@@ -40879,8 +40951,8 @@
       {
         "component" : "Text",
         "frame" : [
-          28,
-          36,
+          24,
+          32,
           32,
           20
         ],
@@ -40890,9 +40962,9 @@
         "component" : "Box",
         "frame" : [
           0,
-          72,
+          64,
           390,
-          24
+          20
         ],
         "id" : "stepper.step.2"
       },
@@ -40902,9 +40974,9 @@
         "component" : "Box",
         "frame" : [
           0,
-          72,
-          24,
-          24
+          64,
+          20,
+          20
         ],
         "id" : "stepper.step.2.marker",
         "radius" : 9999
@@ -40912,8 +40984,8 @@
       {
         "component" : "Text",
         "frame" : [
-          8,
-          74,
+          6,
+          64,
           8,
           20
         ],
@@ -40922,8 +40994,8 @@
       {
         "component" : "Box",
         "frame" : [
-          28,
-          72,
+          24,
+          64,
           32,
           20
         ],
@@ -40932,8 +41004,8 @@
       {
         "component" : "Text",
         "frame" : [
-          28,
-          72,
+          24,
+          64,
           32,
           20
         ],
