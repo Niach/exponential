@@ -30,3 +30,5 @@ export const TABLE_COLUMN_MIN: number = layoutJson.tableColumnMin
 export const TAB_STRIP_MAX_WIDTH: number = layoutJson.tabStripMaxWidth
 export const TAB_DRAG_THRESHOLD: number = layoutJson.tabDragThreshold
 export const TAB_LONG_PRESS_MS: number = layoutJson.tabLongPressMs
+/** #EXP-2303: the smallest hit area of an interactive control on the phone form factor (src/touch-target.ts). */
+export const TOUCH_TARGET: number = layoutJson.touchTarget

@@ -11,6 +11,7 @@
 import { For, Show, batch, createComputed, createEffect, createMemo, createSignal, createUniqueId, mergeProps, on, onCleanup, onMount, untrack, type JSX } from "solid-js"
 import {
   activeBreakpoint,
+  formFactorOf,
   applyContrast,
   applyDensity,
   builtinTheme,
@@ -186,7 +187,7 @@ export interface LayoutInputs {
 
 /** The only layout facts that reach the tree: the active breakpoint and the
  *  matching JS-evaluated conditions (`data-xq`). */
-export function surfaceLayout(box: SurfaceBox, inputs: LayoutInputs): { breakpoint: string | null; xq: string } {
+export function surfaceLayout(box: SurfaceBox, inputs: LayoutInputs): { breakpoint: string | null; xq: string; touch: boolean } {
   const breakpoint = activeBreakpoint(box.width, inputs.breakpoints)
   const height = inputs.viewportHeight ?? box.height
   const ctx = { width: box.width, height, hover: inputs.hover, reducedMotion: inputs.reducedMotion, breakpoints: inputs.breakpoints, formFactor: inputs.formFactor }
@@ -197,7 +198,9 @@ export function surfaceLayout(box: SurfaceBox, inputs: LayoutInputs): { breakpoi
     })
     .map(queryToken)
     .join(` `)
-  return { breakpoint, xq }
+  // #EXP-2303: a phone surface grows its controls' invisible hit areas
+  // (base-css.ts TOUCH_CSS); an unmeasured box (SSR, jsdom) is no phone yet.
+  return { breakpoint, xq, touch: (inputs.formFactor !== undefined || box.measured) && formFactorOf(ctx) === `phone` }
 }
 
 const FOCUSABLE = `input:not([disabled]),textarea:not([disabled]),select:not([disabled]),button:not([disabled]),a[href],[tabindex]:not([tabindex="-1"]),[contenteditable="true"]`
@@ -417,7 +420,7 @@ export function ExponentialSurface(input: ExponentialSurfaceProps): JSX.Element 
   const layout = createMemo(
     () => surfaceLayout(box(), { breakpoints: theme().tokens.breakpoint ?? {}, queries: sheet().queries, viewportHeight: props.viewportHeight, formFactor: props.formFactor, hover: hover(), reducedMotion: reducedMotion() }),
     undefined,
-    { equals: (a, b) => a.breakpoint === b.breakpoint && a.xq === b.xq }
+    { equals: (a, b) => a.breakpoint === b.breakpoint && a.xq === b.xq && a.touch === b.touch }
   )
   const breakpoint = () => layout().breakpoint
   const xq = () => layout().xq
@@ -618,6 +621,7 @@ export function ExponentialSurface(input: ExponentialSurfaceProps): JSX.Element 
       data-xui-density={props.density === `default` ? undefined : props.density}
       data-xui-motion={reducedMotion() ? `reduce` : undefined}
       data-xq={xq() || undefined}
+      data-xui-touch={layout().touch ? `` : undefined}
       dir={direction()}
       style={rootStyle()}
     >
