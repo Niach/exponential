@@ -1,0 +1,838 @@
+{
+  "$comment": "VAPP-315 (epic VAPP-310, docs/spec/apps.md Part I A3): THE BYTES OF THE FORMAT 7 CONTENT ADDRESS AND SIGNATURE. Inputs hand-written; every `expect` filled by packages/eengine/scripts/generate-express-315.ts from the TS reference (exponential-ui src/host/envelope.ts, blake3.ts) and replayed by the TS test and the Rust core (eui-core host::envelope, the blake3 crate, the host's Ed25519). BLAKE3 (`blake3Cases`): the hash of `text` (UTF-8) or of `length` bytes `i mod 251`, lowercase hex. HASH: `hash` = \"blake3:\" + hex(blake3(UTF-8 of \"exp.package.v1\" + JCS(the envelope without `hash` and `signature`))), JCS = RFC 8785 (the package file's canonicalJson: keys sorted by UTF-16 code units, ECMAScript numbers and strings). ASSETS: each `assets[i]` = {path, mime, size: the byte length, hash: \"blake3:\" + hex(blake3(bytes))}; the bytes ship beside the IR, the envelope covers them through these entries. SIGNATURE: {alg: \"ed25519\", key: the 32-byte public key, sig: Ed25519 (RFC 8032) over the 32 HASH BYTES}, both unpadded base64url; the key here is RFC 8032 §7.1 TEST 1 (`key`), public, never a real author's. `signCases`: the `envelope` with `assets` (text, UTF-8) → `expect` {assets: the entries (in input order, set as the envelope's `assets` before hashing), jcs (what is hashed after the domain), hash, signature}. VERIFY (`verifyCases`, `verifyEnvelope(envelope, {assets, allowUnsigned})`), the first failure wins: `hash` (a `hash` or `signature` is present and `hash` is not the content address), then when asset bytes are given (`assets`, path → text) every entry's bytes in entry order: `assetMissing` (detail = path), `assetHash` (size or hash differs, detail = path); then no `signature` = `unsigned` (status `unsigned` when `allowUnsigned`, else invalid `unsigned`); `signature` (alg is not ed25519, key not 32 bytes, sig not 64 bytes, or Ed25519 does not verify over the hash bytes); else `valid` with the key. A case's `envelope` = signCases[`from`]'s signed envelope with `tamper` ([JSON pointer, value] pairs set in order; value null removes the key). USES (`usesCases`, `checkUses(envelope, installed)`): each `uses` entry in order must find an installed package of its kind and id (`usesMissing`), with exactly its hash (`usesHash`), whose packageVersion's major is its `major` (`usesMajor`); detail = the id.",
+  "engine": 1,
+  "key": {
+    "seed": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+    "public": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+  },
+  "blake3Cases": [
+    {
+      "id": "empty",
+      "text": "",
+      "expect": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+    },
+    {
+      "id": "domain",
+      "text": "exp.package.v1",
+      "expect": "87abd09ae7682020fbb438d37b98a57b00eca7f6122d7fe7238cdceff3afd9da"
+    },
+    {
+      "id": "one-block",
+      "length": 64,
+      "expect": "4eed7141ea4a5cd4b788606bd23f46e212af9cacebacdc7d1f4c6dc7f2511b98"
+    },
+    {
+      "id": "one-chunk",
+      "length": 1024,
+      "expect": "42214739f095a406f3fc83deb889744ac00df831c10daa55189b5d121c855af7"
+    },
+    {
+      "id": "chunk-and-a-byte",
+      "length": 1025,
+      "expect": "d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444"
+    },
+    {
+      "id": "three-chunks",
+      "length": 3073,
+      "expect": "7124b49501012f81cc7f11ca069ec9226cecb8a2c850cfe644e327d22d3e1cd3"
+    },
+    {
+      "id": "eight-chunks-and-a-block",
+      "length": 8256,
+      "expect": "53762e54cb75ba5b89d0bd617b55cf0f57694e05844b24f11d28904bbd9420e4"
+    }
+  ],
+  "signCases": [
+    {
+      "id": "minimal-app",
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "notes",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Notes",
+        "body": {}
+      },
+      "assets": [],
+      "expect": {
+        "assets": [],
+        "jcs": "{\"body\":{},\"engine\":1,\"format\":\"exponential-app\",\"id\":\"notes\",\"kind\":\"app\",\"name\":\"Notes\",\"packageVersion\":\"1.0.0\",\"version\":7}",
+        "hash": "blake3:9ac8856a544bca8b82d6c73530561af1db1b6a3c7153dd506ac9bec88c9db738",
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "pQHp_DLT8xUAte-1vvEMWEgiPjifHgizqADD_Hpja_dLexazC2KMyLyIXbFiczv2tO2Q2nrzhYK_2LQ1uQOpCQ"
+        }
+      }
+    },
+    {
+      "id": "assets-covered",
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "rechnungen",
+        "packageVersion": "1.2.0",
+        "engine": 1,
+        "name": "Rechnungen",
+        "requires": [
+          "seq"
+        ],
+        "body": {
+          "records": {
+            "Invoice": {
+              "fields": {
+                "number": {
+                  "type": "Text?"
+                },
+                "total": {
+                  "type": "Money",
+                  "default": "0.00"
+                }
+              }
+            }
+          }
+        }
+      },
+      "assets": [
+        {
+          "path": "invoice.typ",
+          "mime": "text/plain",
+          "text": "#set page(paper: \"a4\")\n= Rechnung {number}\n"
+        },
+        {
+          "path": "mail/de.txt",
+          "mime": "text/plain",
+          "text": "Grüß Gott,\nanbei die Rechnung {number}.\n"
+        }
+      ],
+      "expect": {
+        "assets": [
+          {
+            "path": "invoice.typ",
+            "mime": "text/plain",
+            "size": 43,
+            "hash": "blake3:d1a24d96864a483870c9a6a8ac3f0ff07300b672ac3b2215b09e4e9d0215a964"
+          },
+          {
+            "path": "mail/de.txt",
+            "mime": "text/plain",
+            "size": 42,
+            "hash": "blake3:e9525741c7c6e308379b14929bff2f6191acf972fa54eeb63d05edd228f4ab2b"
+          }
+        ],
+        "jcs": "{\"assets\":[{\"hash\":\"blake3:d1a24d96864a483870c9a6a8ac3f0ff07300b672ac3b2215b09e4e9d0215a964\",\"mime\":\"text/plain\",\"path\":\"invoice.typ\",\"size\":43},{\"hash\":\"blake3:e9525741c7c6e308379b14929bff2f6191acf972fa54eeb63d05edd228f4ab2b\",\"mime\":\"text/plain\",\"path\":\"mail/de.txt\",\"size\":42}],\"body\":{\"records\":{\"Invoice\":{\"fields\":{\"number\":{\"type\":\"Text?\"},\"total\":{\"default\":\"0.00\",\"type\":\"Money\"}}}}},\"engine\":1,\"format\":\"exponential-app\",\"id\":\"rechnungen\",\"kind\":\"app\",\"name\":\"Rechnungen\",\"packageVersion\":\"1.2.0\",\"requires\":[\"seq\"],\"version\":7}",
+        "hash": "blake3:c45003888299d94ac2f3889f14a6691fe5c6ba8b85c9156b0fd850df54c84e32",
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "TTT9NyiPVmahG4ZLTIFcT2LYm0pM-qVRoUBC0-FImYiBVIFppcXGc7T1SZne-RyMZ-CBRtpn8QBdlOlvmi9lDA"
+        }
+      }
+    },
+    {
+      "id": "jcs-order-and-numbers",
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "catalog",
+        "id": "erechner-ui",
+        "packageVersion": "0.3.0-beta.1",
+        "engine": 1,
+        "name": "erechner UI ✓",
+        "description": "Zeilen \"quoted\"\tand tabbed",
+        "uses": [
+          {
+            "kind": "catalog",
+            "id": "base-ui",
+            "major": 2,
+            "hash": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+          }
+        ],
+        "body": {
+          "components": {
+            "b": {
+              "size": 1e+21
+            },
+            "a": {
+              "z": 1.5,
+              "é": 0,
+              "A": 100
+            }
+          }
+        }
+      },
+      "assets": [],
+      "expect": {
+        "assets": [],
+        "jcs": "{\"body\":{\"components\":{\"a\":{\"A\":100,\"z\":1.5,\"é\":0},\"b\":{\"size\":1e+21}}},\"description\":\"Zeilen \\\"quoted\\\"\\tand tabbed\",\"engine\":1,\"format\":\"exponential-app\",\"id\":\"erechner-ui\",\"kind\":\"catalog\",\"name\":\"erechner UI ✓\",\"packageVersion\":\"0.3.0-beta.1\",\"uses\":[{\"hash\":\"blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262\",\"id\":\"base-ui\",\"kind\":\"catalog\",\"major\":2}],\"version\":7}",
+        "hash": "blake3:d79db18d1569dac1d2ee4c28b23db348e8bc3b3f798140921106ae2ae5332941",
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "eNh887lX6Sre7kzN0ptAua-QIonKia0H1KkOCSsUmOwPfwsDSpmUSs22NiNNOhogijaXqjuZwxrSp3a-sgEJBw"
+        }
+      }
+    }
+  ],
+  "verifyCases": [
+    {
+      "id": "valid",
+      "from": "assets-covered",
+      "tamper": [],
+      "assets": {
+        "invoice.typ": "#set page(paper: \"a4\")\n= Rechnung {number}\n",
+        "mail/de.txt": "Grüß Gott,\nanbei die Rechnung {number}.\n"
+      },
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "rechnungen",
+        "packageVersion": "1.2.0",
+        "engine": 1,
+        "name": "Rechnungen",
+        "requires": [
+          "seq"
+        ],
+        "body": {
+          "records": {
+            "Invoice": {
+              "fields": {
+                "number": {
+                  "type": "Text?"
+                },
+                "total": {
+                  "type": "Money",
+                  "default": "0.00"
+                }
+              }
+            }
+          }
+        },
+        "assets": [
+          {
+            "path": "invoice.typ",
+            "mime": "text/plain",
+            "size": 43,
+            "hash": "blake3:d1a24d96864a483870c9a6a8ac3f0ff07300b672ac3b2215b09e4e9d0215a964"
+          },
+          {
+            "path": "mail/de.txt",
+            "mime": "text/plain",
+            "size": 42,
+            "hash": "blake3:e9525741c7c6e308379b14929bff2f6191acf972fa54eeb63d05edd228f4ab2b"
+          }
+        ],
+        "hash": "blake3:c45003888299d94ac2f3889f14a6691fe5c6ba8b85c9156b0fd850df54c84e32",
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "TTT9NyiPVmahG4ZLTIFcT2LYm0pM-qVRoUBC0-FImYiBVIFppcXGc7T1SZne-RyMZ-CBRtpn8QBdlOlvmi9lDA"
+        }
+      },
+      "expect": {
+        "status": "valid",
+        "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+        "hash": "blake3:c45003888299d94ac2f3889f14a6691fe5c6ba8b85c9156b0fd850df54c84e32"
+      }
+    },
+    {
+      "id": "valid-without-bytes",
+      "from": "assets-covered",
+      "tamper": [],
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "rechnungen",
+        "packageVersion": "1.2.0",
+        "engine": 1,
+        "name": "Rechnungen",
+        "requires": [
+          "seq"
+        ],
+        "body": {
+          "records": {
+            "Invoice": {
+              "fields": {
+                "number": {
+                  "type": "Text?"
+                },
+                "total": {
+                  "type": "Money",
+                  "default": "0.00"
+                }
+              }
+            }
+          }
+        },
+        "assets": [
+          {
+            "path": "invoice.typ",
+            "mime": "text/plain",
+            "size": 43,
+            "hash": "blake3:d1a24d96864a483870c9a6a8ac3f0ff07300b672ac3b2215b09e4e9d0215a964"
+          },
+          {
+            "path": "mail/de.txt",
+            "mime": "text/plain",
+            "size": 42,
+            "hash": "blake3:e9525741c7c6e308379b14929bff2f6191acf972fa54eeb63d05edd228f4ab2b"
+          }
+        ],
+        "hash": "blake3:c45003888299d94ac2f3889f14a6691fe5c6ba8b85c9156b0fd850df54c84e32",
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "TTT9NyiPVmahG4ZLTIFcT2LYm0pM-qVRoUBC0-FImYiBVIFppcXGc7T1SZne-RyMZ-CBRtpn8QBdlOlvmi9lDA"
+        }
+      },
+      "expect": {
+        "status": "valid",
+        "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+        "hash": "blake3:c45003888299d94ac2f3889f14a6691fe5c6ba8b85c9156b0fd850df54c84e32"
+      }
+    },
+    {
+      "id": "body-changed",
+      "from": "minimal-app",
+      "tamper": [
+        [
+          "/name",
+          "Notizen"
+        ]
+      ],
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "notes",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Notizen",
+        "body": {},
+        "hash": "blake3:9ac8856a544bca8b82d6c73530561af1db1b6a3c7153dd506ac9bec88c9db738",
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "pQHp_DLT8xUAte-1vvEMWEgiPjifHgizqADD_Hpja_dLexazC2KMyLyIXbFiczv2tO2Q2nrzhYK_2LQ1uQOpCQ"
+        }
+      },
+      "expect": {
+        "status": "invalid",
+        "code": "hash"
+      }
+    },
+    {
+      "id": "hash-forged-to-match",
+      "from": "minimal-app",
+      "tamper": [
+        [
+          "/name",
+          "Notizen"
+        ],
+        [
+          "/hash",
+          "blake3:recompute"
+        ]
+      ],
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "notes",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Notizen",
+        "body": {},
+        "hash": "blake3:5cd48f66bc6b5db36d0951d67173e7dcf56b5d622e930f0a216c8d4fbbbf6950",
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "pQHp_DLT8xUAte-1vvEMWEgiPjifHgizqADD_Hpja_dLexazC2KMyLyIXbFiczv2tO2Q2nrzhYK_2LQ1uQOpCQ"
+        }
+      },
+      "expect": {
+        "status": "invalid",
+        "code": "signature"
+      }
+    },
+    {
+      "id": "hash-missing-but-signed",
+      "from": "minimal-app",
+      "tamper": [
+        [
+          "/hash",
+          null
+        ]
+      ],
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "notes",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Notes",
+        "body": {},
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "pQHp_DLT8xUAte-1vvEMWEgiPjifHgizqADD_Hpja_dLexazC2KMyLyIXbFiczv2tO2Q2nrzhYK_2LQ1uQOpCQ"
+        }
+      },
+      "expect": {
+        "status": "invalid",
+        "code": "hash"
+      }
+    },
+    {
+      "id": "asset-entry-changed",
+      "from": "assets-covered",
+      "tamper": [
+        [
+          "/assets/0/size",
+          1
+        ]
+      ],
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "rechnungen",
+        "packageVersion": "1.2.0",
+        "engine": 1,
+        "name": "Rechnungen",
+        "requires": [
+          "seq"
+        ],
+        "body": {
+          "records": {
+            "Invoice": {
+              "fields": {
+                "number": {
+                  "type": "Text?"
+                },
+                "total": {
+                  "type": "Money",
+                  "default": "0.00"
+                }
+              }
+            }
+          }
+        },
+        "assets": [
+          {
+            "path": "invoice.typ",
+            "mime": "text/plain",
+            "size": 1,
+            "hash": "blake3:d1a24d96864a483870c9a6a8ac3f0ff07300b672ac3b2215b09e4e9d0215a964"
+          },
+          {
+            "path": "mail/de.txt",
+            "mime": "text/plain",
+            "size": 42,
+            "hash": "blake3:e9525741c7c6e308379b14929bff2f6191acf972fa54eeb63d05edd228f4ab2b"
+          }
+        ],
+        "hash": "blake3:c45003888299d94ac2f3889f14a6691fe5c6ba8b85c9156b0fd850df54c84e32",
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "TTT9NyiPVmahG4ZLTIFcT2LYm0pM-qVRoUBC0-FImYiBVIFppcXGc7T1SZne-RyMZ-CBRtpn8QBdlOlvmi9lDA"
+        }
+      },
+      "expect": {
+        "status": "invalid",
+        "code": "hash"
+      }
+    },
+    {
+      "id": "asset-bytes-differ",
+      "from": "assets-covered",
+      "tamper": [],
+      "assets": {
+        "invoice.typ": "#set page(paper: \"a5\")\n= Rechnung {number}\n",
+        "mail/de.txt": "Grüß Gott,\nanbei die Rechnung {number}.\n"
+      },
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "rechnungen",
+        "packageVersion": "1.2.0",
+        "engine": 1,
+        "name": "Rechnungen",
+        "requires": [
+          "seq"
+        ],
+        "body": {
+          "records": {
+            "Invoice": {
+              "fields": {
+                "number": {
+                  "type": "Text?"
+                },
+                "total": {
+                  "type": "Money",
+                  "default": "0.00"
+                }
+              }
+            }
+          }
+        },
+        "assets": [
+          {
+            "path": "invoice.typ",
+            "mime": "text/plain",
+            "size": 43,
+            "hash": "blake3:d1a24d96864a483870c9a6a8ac3f0ff07300b672ac3b2215b09e4e9d0215a964"
+          },
+          {
+            "path": "mail/de.txt",
+            "mime": "text/plain",
+            "size": 42,
+            "hash": "blake3:e9525741c7c6e308379b14929bff2f6191acf972fa54eeb63d05edd228f4ab2b"
+          }
+        ],
+        "hash": "blake3:c45003888299d94ac2f3889f14a6691fe5c6ba8b85c9156b0fd850df54c84e32",
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "TTT9NyiPVmahG4ZLTIFcT2LYm0pM-qVRoUBC0-FImYiBVIFppcXGc7T1SZne-RyMZ-CBRtpn8QBdlOlvmi9lDA"
+        }
+      },
+      "expect": {
+        "status": "invalid",
+        "code": "assetHash",
+        "detail": "invoice.typ"
+      }
+    },
+    {
+      "id": "asset-missing",
+      "from": "assets-covered",
+      "tamper": [],
+      "assets": {
+        "invoice.typ": "#set page(paper: \"a4\")\n= Rechnung {number}\n"
+      },
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "rechnungen",
+        "packageVersion": "1.2.0",
+        "engine": 1,
+        "name": "Rechnungen",
+        "requires": [
+          "seq"
+        ],
+        "body": {
+          "records": {
+            "Invoice": {
+              "fields": {
+                "number": {
+                  "type": "Text?"
+                },
+                "total": {
+                  "type": "Money",
+                  "default": "0.00"
+                }
+              }
+            }
+          }
+        },
+        "assets": [
+          {
+            "path": "invoice.typ",
+            "mime": "text/plain",
+            "size": 43,
+            "hash": "blake3:d1a24d96864a483870c9a6a8ac3f0ff07300b672ac3b2215b09e4e9d0215a964"
+          },
+          {
+            "path": "mail/de.txt",
+            "mime": "text/plain",
+            "size": 42,
+            "hash": "blake3:e9525741c7c6e308379b14929bff2f6191acf972fa54eeb63d05edd228f4ab2b"
+          }
+        ],
+        "hash": "blake3:c45003888299d94ac2f3889f14a6691fe5c6ba8b85c9156b0fd850df54c84e32",
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "TTT9NyiPVmahG4ZLTIFcT2LYm0pM-qVRoUBC0-FImYiBVIFppcXGc7T1SZne-RyMZ-CBRtpn8QBdlOlvmi9lDA"
+        }
+      },
+      "expect": {
+        "status": "invalid",
+        "code": "assetMissing",
+        "detail": "mail/de.txt"
+      }
+    },
+    {
+      "id": "unsigned-refused",
+      "from": "minimal-app",
+      "tamper": [
+        [
+          "/signature",
+          null
+        ]
+      ],
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "notes",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Notes",
+        "body": {},
+        "hash": "blake3:9ac8856a544bca8b82d6c73530561af1db1b6a3c7153dd506ac9bec88c9db738"
+      },
+      "expect": {
+        "status": "invalid",
+        "code": "unsigned"
+      }
+    },
+    {
+      "id": "unsigned-allowed",
+      "from": "minimal-app",
+      "tamper": [
+        [
+          "/signature",
+          null
+        ]
+      ],
+      "allowUnsigned": true,
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "notes",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Notes",
+        "body": {},
+        "hash": "blake3:9ac8856a544bca8b82d6c73530561af1db1b6a3c7153dd506ac9bec88c9db738"
+      },
+      "expect": {
+        "status": "unsigned",
+        "hash": "blake3:9ac8856a544bca8b82d6c73530561af1db1b6a3c7153dd506ac9bec88c9db738"
+      }
+    },
+    {
+      "id": "unsigned-no-hash-allowed",
+      "from": "minimal-app",
+      "tamper": [
+        [
+          "/signature",
+          null
+        ],
+        [
+          "/hash",
+          null
+        ]
+      ],
+      "allowUnsigned": true,
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "notes",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Notes",
+        "body": {}
+      },
+      "expect": {
+        "status": "unsigned",
+        "hash": "blake3:9ac8856a544bca8b82d6c73530561af1db1b6a3c7153dd506ac9bec88c9db738"
+      }
+    },
+    {
+      "id": "wrong-key",
+      "from": "minimal-app",
+      "tamper": [
+        [
+          "/signature/key",
+          "A4Nlc-7DVu6d3ySqVA1yiA6vR8XkD6v_gK4gN2gPxm4"
+        ]
+      ],
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "notes",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Notes",
+        "body": {},
+        "hash": "blake3:9ac8856a544bca8b82d6c73530561af1db1b6a3c7153dd506ac9bec88c9db738",
+        "signature": {
+          "alg": "ed25519",
+          "key": "A4Nlc-7DVu6d3ySqVA1yiA6vR8XkD6v_gK4gN2gPxm4",
+          "sig": "pQHp_DLT8xUAte-1vvEMWEgiPjifHgizqADD_Hpja_dLexazC2KMyLyIXbFiczv2tO2Q2nrzhYK_2LQ1uQOpCQ"
+        }
+      },
+      "expect": {
+        "status": "invalid",
+        "code": "signature"
+      }
+    },
+    {
+      "id": "short-sig",
+      "from": "minimal-app",
+      "tamper": [
+        [
+          "/signature/sig",
+          "AAAA"
+        ]
+      ],
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "notes",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Notes",
+        "body": {},
+        "hash": "blake3:9ac8856a544bca8b82d6c73530561af1db1b6a3c7153dd506ac9bec88c9db738",
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "AAAA"
+        }
+      },
+      "expect": {
+        "status": "invalid",
+        "code": "signature"
+      }
+    },
+    {
+      "id": "wrong-alg",
+      "from": "minimal-app",
+      "tamper": [
+        [
+          "/signature/alg",
+          "rsa"
+        ]
+      ],
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "notes",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Notes",
+        "body": {},
+        "hash": "blake3:9ac8856a544bca8b82d6c73530561af1db1b6a3c7153dd506ac9bec88c9db738",
+        "signature": {
+          "alg": "rsa",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "pQHp_DLT8xUAte-1vvEMWEgiPjifHgizqADD_Hpja_dLexazC2KMyLyIXbFiczv2tO2Q2nrzhYK_2LQ1uQOpCQ"
+        }
+      },
+      "expect": {
+        "status": "invalid",
+        "code": "signature"
+      }
+    }
+  ],
+  "usesCases": [
+    {
+      "id": "pinned",
+      "uses": [
+        {
+          "kind": "app",
+          "id": "kunden",
+          "major": 1,
+          "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "installed": [
+        {
+          "kind": "app",
+          "id": "kunden",
+          "packageVersion": "1.4.2",
+          "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "other-hash",
+      "uses": [
+        {
+          "kind": "app",
+          "id": "kunden",
+          "major": 1,
+          "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "installed": [
+        {
+          "kind": "app",
+          "id": "kunden",
+          "packageVersion": "1.4.3",
+          "hash": "blake3:2222222222222222222222222222222222222222222222222222222222222222"
+        }
+      ],
+      "expect": {
+        "refused": "usesHash",
+        "detail": "kunden"
+      }
+    },
+    {
+      "id": "other-major",
+      "uses": [
+        {
+          "kind": "catalog",
+          "id": "base-ui",
+          "major": 2,
+          "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "installed": [
+        {
+          "kind": "catalog",
+          "id": "base-ui",
+          "packageVersion": "3.0.0",
+          "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "expect": {
+        "refused": "usesMajor",
+        "detail": "base-ui"
+      }
+    },
+    {
+      "id": "kind-matters",
+      "uses": [
+        {
+          "kind": "catalog",
+          "id": "kunden",
+          "major": 1,
+          "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "installed": [
+        {
+          "kind": "app",
+          "id": "kunden",
+          "packageVersion": "1.4.2",
+          "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "expect": {
+        "refused": "usesMissing",
+        "detail": "kunden"
+      }
+    }
+  ]
+}
