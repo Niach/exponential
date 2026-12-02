@@ -1,5 +1,5 @@
 {
-  "$comment": "VAPP-315 (epic VAPP-310, docs/spec/apps.md Part I): THE MECHANICAL CONVERTER 6 -> 7 (`convertPackage6({file | package, triggers?})` -> {envelope (unsigned), assets (path -> UTF-8 text), issues, warnings}); TS exponential-ui src/host/convert6to7.ts, Rust eui-core host::convert; inputs hand-written, `expect` filled by packages/eengine/scripts/generate-express-315.ts and REVIEWED. RULE: what has a format 7 form is rewritten (a rewrite worth reviewing is a coded WARNING, same shape); everything else is LEFT OUT and reported as an ISSUE {path (JSON pointer into the format 6 package; `/file/records/<i>` the file's seed rows, `/triggers/<i>` the app agent's triggers), code, detail?}; nothing is guessed. ENVELOPE: format exponential-app, version 7, kind app, engine 1; id = the format 6 id lower-cased, every run outside [a-z0-9-] one `-`, trimmed, `app-` prefixed unless it starts with a letter, at most 64; packageVersion = version (not SemVer: `packageVersion`); name, description from the package (else the file's `app`); icon = the package's, else {glyph: app.icon, color: app.color}; requires = the ports' kinds but app/seq, sorted; a file's sample `records` = the asset `seed.json` (application/json, JCS of [{kind, data}] in file order, Dec fields as Dec text; a row of an unknown kind = `seedRecord`). RECORDS: kind `a_b` -> `AB`; a schema property -> a field: integer Int, number Dec, boolean Bool, string Text (format date Date, date-time DateTime, attachment Text + `attachment`; enum of identifiers `enum(a, b)`, else Text + `enumValue`), array List<T> with `max` = maxLength (none: `listBound`, kept without max); anything else `fieldType` (left out); not required = `T?`; `default` kept (Dec as text); minimum/maximum on Int/Dec = invariants `<Kind>.<field>_min|_max` (`f >= n`, optional `f == null || f >= n`); computed = a field {type: its format 6 type (number Dec, string Text, bool Bool, date Date, timestamp DateTime, optional `?`), computed: the expression} (else `computedType`); title, description, policy kept; transitions = `transitions`. ACTIONS: params schema -> params (same field rule); CEL outside string literals: `has(params.x)` -> `(x != null)`, `params.x`/`results.x` -> `x`, reading `data` = `surfaceVar`, `me` = `actorVar`, `now()`/`today()` = `clock`, a call of a function engine 1 lacks = `celFunction` (detail = the name; the expression is kept); a JSON literal in a CEL slot = its CEL text (an object or array = `literal`, left out). Steps: require -> {op: require, expr, else: the message as a CEL string}; records_upsert without id -> insert; with id `params.x` -> update target x (x becomes `Ref<Kind>`), else `upsertId`; records_delete `params.x` -> delete target x when a write of the action made x a Ref, else `deleteKind`; set and calls of harness_*, app_*, set, bind, openUrl = `uiStep` (screens keep them); `<cap>_<tool>` -> a port step on port `<cap>` of kind ports.json `capabilityPorts.kinds[cap]`, op `<tool>`, scope {} (`result` -> `let`); `http_fetch` -> port `http` kind `net`, op https.post when the `method` arg is the literal POST, else https.get (another method = `httpMethod`), args url (+ body, contentType for post), any other arg = `httpArg`; `tools_<id>__<tool>` -> port `<id>` kind `mcp` op `<tool>`; `exponential_<noun>_<op>` -> port `exponential` kind `exponential` op `<noun>.<op>`; a capability in `capabilityPorts.unmapped` = `unmappedCapability`; any other call = `unknownCall`; an op outside the op pattern = `opName`. `uses` = the ports its steps use, in first order. PORTS: the capability manifest (`<cap>.<scope>` -> port `<cap>`, ops = that scope's tools in capabilities.json, `why` kept; http.fetch -> `net` ops https.get + https.post, scope {origins}; unmapped = `unmappedCapability`), `tools` (kind mcp, scope {url}, ops = the exact `tools_<id>__<tool>` functions), `upstreams` (kind mcp, scope {server}, ops = the tools of `upstream:<server>/<tool>` binding sources in the templates), `exponential_<noun>_<op>` functions, and every call above; a port without ops = `noOps`. EXPOSES -> exposed actions named after the expose (a clash = `nameClash`, the expose's gets `_mcp`): params = the input schema; expose {description, access}; run.records upsert = the write step above with `${input.x}` templates (id `${input.x}` -> update); run.records list/get = `exposeRead`; run.action = its call step; run.upstream = a port step on that upstream; run.agent = `agentHandoff`. TEMPLATES -> CEL: no `${…}` = a Text literal, exactly one = its path, else `fill(\"…{p0}…\", {p0: path})` with `{`/`}` doubled; roots: `input.` (exposes) -> bare, `record.` (record triggers) -> `record.`; any other (`event.*`, `firedAt`) = `templateVar`. TRIGGERS (the app agent's, §7.1): with `run` -> an action with `on` (schedule {cron} -> {schedule: cron}, a tz other than UTC = `scheduleTz`; event -> {event}; record create/update/delete -> {record: {kind, change: insert/update/delete}} with param `record: Ref<Kind>`; webhook -> {webhook: name} + port `<name>` kind webhook op receive), named after the trigger's name (record and schedule triggers) else `on_<i>`; without `run` = `agentWake` (stays an agent trigger); anything else `trigger`. UI (format 6 screens, unchanged but for): every string `records:<kind>…` -> `records:<Kind>…`, every `@call` `harness_x` -> `app_x`; queries' `from`, share's `kind` and `sources` renamed the same; catalogId, theme, sources, queries, share, templates, screens kept in the body. REPORTED AS A WHOLE: `migrations`, `tests` (detail = the count), each `extensions` entry (`extension`: a catalog use needs a hash), an unknown package key (`unknownKey`), formatVersion not 6 (`formatVersion`). ROUND 2 (coordinator, 2026-12-02; WARNINGS unless said): `orElse`/`coalesce` are engine 1 stdlib (express-values.json); `string(` -> `text(` (`celRenamed`); a list without maxLength gets `max: listMax` (`listBound`); a non-SemVer version `N` or `N.M` is padded to `N.M.0` (`packageVersion`, else the issue); `now()`/`today()`/`me` in an action become the action INPUTS `now: DateTime`, `today: Date`, `me: Text` the host passes (params appended in first-use order, `inputParam`; when a param already has that name the input is `_now`/`_today`/`_me`), `${firedAt}` in a trigger run = `text(now)`; SURFACE READS: `data.<p>.rows` where `/p` is bound, in every template binding it, to the same `records:<kind>` source with at most sort, order, limit -> the let `_d_<p>` = query {kind, orderBy [{field: sort, desc: order != asc}] when sort is a field of the kind (else none, `surfaceOrder`), limit (default 100, at most 500)}, prepended to the action in first-use order (`surfaceQuery`); any other `data` read stays the issue `surfaceVar`; THE BUILTIN `ui` PORT (express-check.json `portKinds.ui`, all effects): `set {path, value}` -> ui.setSurface {path: the pointer as a CEL string, value: CEL when a string, else the JSON literal as CEL (`{\"k\": v}`, `[a]`)}, harness_toast/app_toast -> ui.toast {message}, harness_navigate/app_navigate -> ui.navigate {screen, params: a CEL map of the params}; other harness_*/app_* calls stay `uiStep`; an UPSERT whose id is no plain `params.x` -> let `_u<n>` = query {kind, where: `id == (<id>)`, limit 1}, then if size > 0 for `_r<n>` update else insert (`upsertQuery`; n counts per package); a DELETE of `params.x` that no write typed takes the kind named by x (`entry` -> Entry), else the package's only kind (`deleteKind` warning, x becomes Ref<K>); a delete of any other id expression -> the by-id query + for delete over the kind its surface reads name (one), else the only kind (`deleteQuery`); otherwise the issue `deleteKind`; an expose's run.records list/get stays a format 6 read expose in body `exposes` (kind renamed, `exposeRecords`); a trigger without `run` stays the agent's (`agentTrigger`). An enum whose values are not all identifiers = Text plus, on a record, the invariant `<Kind>.<field>_enum` (`f in [\"a\", \"b\"]`, optional: `f == null || …`) (`enumValue` warning; non-string values stay the issue). A call of a format 6 function engine 1 dropped that has a format 7 definition (`formatDuration(hours, format)`) adds that fn to the body's `fns` once (`fnAdded`, path /fns/<name>).",
+  "$comment": "VAPP-315 (epic VAPP-310, docs/spec/apps.md Part I): THE MECHANICAL CONVERTER 6 -> 7 (`convertPackage6({file | package, triggers?})` -> {envelope (unsigned), assets (path -> UTF-8 text), issues, warnings}); TS exponential-ui src/host/convert6to7.ts, Rust eui-core host::convert; inputs hand-written, `expect` filled by packages/eengine/scripts/generate-express-315.ts and REVIEWED. RULE: what has a format 7 form is rewritten (a rewrite worth reviewing is a coded WARNING, same shape); everything else is LEFT OUT and reported as an ISSUE {path (JSON pointer into the format 6 package; `/file/records/<i>` the file's seed rows, `/triggers/<i>` the app agent's triggers), code, detail?}; nothing is guessed. ENVELOPE: format exponential-app, version 7, kind app, engine 1; id = the format 6 id lower-cased, every run outside [a-z0-9-] one `-`, trimmed, `app-` prefixed unless it starts with a letter, at most 64; packageVersion = version (not SemVer: `packageVersion`); name, description from the package (else the file's `app`); icon = the package's, else {glyph: app.icon, color: app.color}; requires = the ports' kinds but app/seq, sorted; a file's sample `records` = the asset `seed.json` (application/json, JCS of [{kind, data}] in file order, Dec fields as Dec text; a row of an unknown kind = `seedRecord`). RECORDS: kind `a_b` -> `AB`; a schema property -> a field: integer Int, number Dec, boolean Bool, string Text (format date Date, date-time DateTime, attachment Text + `attachment`; enum of identifiers `enum(a, b)`, else Text + `enumValue`), array List<T> with `max` = maxLength (none: `listBound`, kept without max); anything else `fieldType` (left out); not required = `T?`; `default` kept (Dec as text); minimum/maximum on Int/Dec = invariants `<Kind>.<field>_min|_max` (`f >= n`, optional `f == null || f >= n`); computed = a field {type: its format 6 type (number Dec, string Text, bool Bool, date Date, timestamp DateTime, optional `?`), computed: the expression} (else `computedType`); title, description, policy kept; transitions = `transitions`. ACTIONS: params schema -> params (same field rule); CEL outside string literals: `has(params.x)` -> `(x != null)`, `params.x`/`results.x` -> `x`, reading `data` = `surfaceVar`, `me` = `actorVar`, `now()`/`today()` = `clock`, a call of a function engine 1 lacks = `celFunction` (detail = the name; the expression is kept); a JSON literal in a CEL slot = its CEL text (an object or array = `literal`, left out). Steps: require -> {op: require, expr, else: the message as a CEL string}; records_upsert without id -> insert; with id `params.x` -> update target x (x becomes `Ref<Kind>`), else `upsertId`; records_delete `params.x` -> delete target x when a write of the action made x a Ref, else `deleteKind`; set and calls of harness_*, app_*, set, bind, openUrl = `uiStep` (screens keep them); `<cap>_<tool>` -> a port step on port `<cap>` of kind ports.json `capabilityPorts.kinds[cap]`, op `<tool>`, scope {} (`result` -> `let`); `http_fetch` -> port `http` kind `net`, op https.post when the `method` arg is the literal POST, else https.get (another method = `httpMethod`), args url (+ body, contentType for post), any other arg = `httpArg`; `tools_<id>__<tool>` -> port `<id>` kind `mcp` op `<tool>`; `exponential_<noun>_<op>` -> port `exponential` kind `exponential` op `<noun>.<op>`; a capability in `capabilityPorts.unmapped` = `unmappedCapability`; any other call = `unknownCall`; an op outside the op pattern = `opName`. `uses` = the ports its steps use, in first order. PORTS: the capability manifest (`<cap>.<scope>` -> port `<cap>`, ops = that scope's tools in capabilities.json, `why` kept; http.fetch -> `net` ops https.get + https.post, scope {origins}; unmapped = `unmappedCapability`), `tools` (kind mcp, scope {url}, ops = the exact `tools_<id>__<tool>` functions), `upstreams` (kind mcp, scope {server}, ops = the tools of `upstream:<server>/<tool>` binding sources in the templates), `exponential_<noun>_<op>` functions, and every call above; a port without ops = `noOps`. EXPOSES -> exposed actions named after the expose (a clash = `nameClash`, the expose's gets `_mcp`): params = the input schema; expose {description, access}; run.records upsert = the write step above with `${input.x}` templates (id `${input.x}` -> update); run.records list/get = `exposeRead`; run.action = its call step; run.upstream = a port step on that upstream; run.agent = `agentHandoff`. TEMPLATES -> CEL: no `${…}` = a Text literal, exactly one = its path, else `fill(\"…{p0}…\", {p0: path})` with `{`/`}` doubled; roots: `input.` (exposes) -> bare, `record.` (record triggers) -> `record.`; any other (`event.*`, `firedAt`) = `templateVar`. TRIGGERS (the app agent's, §7.1): with `run` -> an action with `on` (schedule {cron} -> {schedule: cron}, a tz other than UTC = `scheduleTz`; event -> {event}; record create/update/delete -> {record: {kind, change: insert/update/delete}} with param `record: Ref<Kind>`; webhook -> {webhook: name} + port `<name>` kind webhook op receive), named after the trigger's name (record and schedule triggers) else `on_<i>`; without `run` = `agentWake` (stays an agent trigger); anything else `trigger`. UI (format 6 screens, unchanged but for): every string `records:<kind>…` -> `records:<Kind>…`, every `@call` `harness_x` -> `app_x`; queries' `from`, share's `kind` and `sources` renamed the same; catalogId, theme, sources, queries, share, templates, screens kept in the body. REPORTED AS A WHOLE: `migrations`, each `extensions` entry (`extension`: a catalog use needs a hash), an unknown package key (`unknownKey`), formatVersion not 6 (`formatVersion`). ROUND 2 (coordinator, 2026-12-02; WARNINGS unless said): `orElse`/`coalesce` are engine 1 stdlib (express-values.json); `string(` -> `text(` (`celRenamed`); a list without maxLength gets `max: listMax` (`listBound`); a non-SemVer version `N` or `N.M` is padded to `N.M.0` (`packageVersion`, else the issue); `now()`/`today()`/`me` in an action become the action INPUTS `now: DateTime`, `today: Date`, `me: Text` the host passes (params appended in first-use order, `inputParam`; when a param already has that name the input is `_now`/`_today`/`_me`), `${firedAt}` in a trigger run = `text(now)`; SURFACE READS: `data.<p>.rows` where `/p` is bound, in every template binding it, to the same `records:<kind>` source with at most sort, order, limit -> the let `_d_<p>` = query {kind, orderBy [{field: sort, desc: order != asc}] when sort is a field of the kind (else none, `surfaceOrder`), limit (default 100, at most 500)}, prepended to the action in first-use order (`surfaceQuery`); any other `data` read stays the issue `surfaceVar`; THE BUILTIN `ui` PORT (express-check.json `portKinds.ui`, all effects): `set {path, value}` -> ui.setSurface {path: the pointer as a CEL string, value: CEL when a string, else the JSON literal as CEL (`{\"k\": v}`, `[a]`)}, harness_toast/app_toast -> ui.toast {message}, harness_navigate/app_navigate -> ui.navigate {screen, params: a CEL map of the params}; other harness_*/app_* calls stay `uiStep`; an UPSERT whose id is no plain `params.x` -> let `_u<n>` = query {kind, where: `id == (<id>)`, limit 1}, then if size > 0 for `_r<n>` update else insert (`upsertQuery`; n counts per package); a DELETE of `params.x` that no write typed takes the kind named by x (`entry` -> Entry), else the package's only kind (`deleteKind` warning, x becomes Ref<K>); a delete of any other id expression -> the by-id query + for delete over the kind its surface reads name (one), else the only kind (`deleteQuery`); otherwise the issue `deleteKind`; an expose's run.records list/get stays a format 6 read expose in body `exposes` (kind renamed, `exposeRecords`); a trigger without `run` stays the agent's (`agentTrigger`). An enum whose values are not all identifiers = Text plus, on a record, the invariant `<Kind>.<field>_enum` (`f in [\"a\", \"b\"]`, optional: `f == null || …`) (`enumValue` warning; non-string values stay the issue). A call of a format 6 function engine 1 dropped that has a format 7 definition (`formatDuration(hours, format)`) adds that fn to the body's `fns` once (`fnAdded`, path /fns/<name>). TESTS (round 3): an `action` test -> a body `tests` entry {name, given: {state: {Kind: [rows sorted by id]}, inputs?}, run: {action, args, origin: gesture, now (the test's, else 2026-01-01T00:00:00.000Z), rand: 64 zeros, device: test}, expect} (express-package.json `test`): every seeded row id x becomes testRecordId(x) = hex(blake3(\"exp.test.id.v1\" || x))[0..32] and every string equal to a seeded id is mapped (rows, args, expectations); rows keep only the kind's stored fields (author, computed and row keys dropped), Dec as text; the action's `data.<p>.rows` of a mapped surface binding become rows of that kind (an id-less row = testRecordId(\"<p>/<index>\")), other `data` = issue `testSurface`; `results.<name>` = given.inputs [{port, op, result}] of the call step naming it (unmappable = `testPortResult`); args = the params (Dec as text) plus the inputs: now, today = its date, me = \"member\"; expect: {error} that is a `require` message of the action = {outcome: rolledBack, code: require, message}, any other error = issue `testError`; else {outcome: committed, records?: {Kind: [partial rows]} (a new row's id dropped), effects?: [{port: ui, op: setSurface, args: {path, value}} per `sets`, {port: ui, op: toast|navigate, args} per `calls`]} (an empty `calls` = warning `testNoCalls`: engine 1 tests do not assert the absence of effects). A test with `as` or `role` = issue `testAccess` (record policies are the records service's, not the action's). An `expr` or `query` test checks the format 6 UI side: kept as is in body `queryTests` (kinds renamed, `queryTest` warning).",
   "engine": 1,
   "cases": [
     {
@@ -141,7 +141,23 @@
                 ]
               }
             },
-            "catalogId": "https://ui.exponential.at/catalogs/exponential-app/v1"
+            "catalogId": "https://ui.exponential.at/catalogs/exponential-app/v1",
+            "queryTests": [
+              {
+                "name": "a",
+                "expr": {
+                  "expr": "1"
+                },
+                "expect": 1
+              },
+              {
+                "name": "b",
+                "expr": {
+                  "expr": "2"
+                },
+                "expect": 2
+              }
+            ]
           }
         },
         "assets": {
@@ -157,11 +173,6 @@
             "code": "migrations"
           },
           {
-            "path": "/tests",
-            "code": "tests",
-            "detail": "2"
-          },
-          {
             "path": "/extensions/0",
             "code": "extension"
           },
@@ -171,6 +182,14 @@
           }
         ],
         "warnings": [
+          {
+            "path": "/tests/0",
+            "code": "queryTest"
+          },
+          {
+            "path": "/tests/1",
+            "code": "queryTest"
+          },
           {
             "path": "/version",
             "code": "packageVersion",
@@ -2901,6 +2920,695 @@
             "path": "/version",
             "code": "packageVersion",
             "detail": "2 → 2.0.0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "tests",
+      "input": {
+        "package": {
+          "formatVersion": 6,
+          "id": "acme.tests",
+          "name": "Tests",
+          "version": "1.0.0",
+          "catalogId": "c",
+          "functions": [
+            "records_*",
+            "harness_toast",
+            "photos_pick"
+          ],
+          "capabilities": [
+            {
+              "id": "photos.read",
+              "why": "Pick."
+            }
+          ],
+          "records": {
+            "entry": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "hours": {
+                    "type": "number"
+                  },
+                  "photo": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "hours"
+                ]
+              },
+              "computed": {
+                "minutes": "hours * 60"
+              }
+            }
+          },
+          "templates": {
+            "main": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Text",
+                  "text": "x"
+                }
+              ],
+              "bindings": [
+                {
+                  "path": "/all",
+                  "source": "records:entry"
+                },
+                {
+                  "path": "/sum",
+                  "source": "records:entry?query=x"
+                }
+              ]
+            }
+          },
+          "actions": {
+            "log": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "hours": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "hours"
+                ]
+              },
+              "steps": [
+                {
+                  "require": "params.hours > 0",
+                  "message": "More than 0"
+                },
+                {
+                  "require": "!orElse(data.all.rows, []).exists(r, r.hours == params.hours)",
+                  "message": "Twice"
+                },
+                {
+                  "call": "photos_pick",
+                  "args": {
+                    "limit": 1
+                  },
+                  "result": "picked"
+                },
+                {
+                  "records_upsert": {
+                    "kind": "entry",
+                    "data": {
+                      "hours": "params.hours",
+                      "photo": "results.picked.photos[0].fileId"
+                    }
+                  }
+                },
+                {
+                  "set": {
+                    "path": "/draft/open",
+                    "value": false
+                  }
+                },
+                {
+                  "call": "harness_toast",
+                  "args": {
+                    "message": "'Logged'"
+                  }
+                }
+              ]
+            },
+            "edit": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "entry": {
+                    "type": "string"
+                  },
+                  "hours": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "entry",
+                  "hours"
+                ]
+              },
+              "steps": [
+                {
+                  "records_upsert": {
+                    "kind": "entry",
+                    "id": "params.entry",
+                    "data": {
+                      "hours": "params.hours"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "tests": [
+            {
+              "name": "logs",
+              "now": "2026-11-12T09:00:00.000Z",
+              "action": {
+                "name": "log",
+                "params": {
+                  "hours": 2.5
+                },
+                "data": {
+                  "all": {
+                    "rows": [
+                      {
+                        "hours": 1
+                      }
+                    ]
+                  }
+                },
+                "results": {
+                  "picked": {
+                    "photos": [
+                      {
+                        "fileId": "f1"
+                      }
+                    ]
+                  }
+                }
+              },
+              "expect": {
+                "records": {
+                  "entry": [
+                    {
+                      "id": "new-1",
+                      "hours": 2.5,
+                      "photo": "f1"
+                    }
+                  ]
+                },
+                "sets": [
+                  {
+                    "path": "/draft/open",
+                    "value": false
+                  }
+                ],
+                "calls": [
+                  {
+                    "name": "harness_toast",
+                    "args": {
+                      "message": "Logged"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "name": "refused",
+              "action": {
+                "name": "log",
+                "params": {
+                  "hours": 0
+                }
+              },
+              "expect": {
+                "error": "More than 0"
+              }
+            },
+            {
+              "name": "edit",
+              "records": {
+                "entry": [
+                  {
+                    "id": "e1",
+                    "hours": 1,
+                    "author": "ada",
+                    "minutes": 60
+                  },
+                  {
+                    "id": "e2",
+                    "hours": 3
+                  }
+                ]
+              },
+              "action": {
+                "name": "edit",
+                "params": {
+                  "entry": "e1",
+                  "hours": 4
+                }
+              },
+              "expect": {
+                "records": {
+                  "entry": [
+                    {
+                      "id": "e1",
+                      "hours": 4
+                    },
+                    {}
+                  ]
+                },
+                "calls": []
+              }
+            },
+            {
+              "name": "policy",
+              "as": "bob",
+              "action": {
+                "name": "edit",
+                "params": {
+                  "entry": "e1",
+                  "hours": 4
+                }
+              },
+              "expect": {
+                "error": "write 0: no"
+              }
+            },
+            {
+              "name": "other error",
+              "action": {
+                "name": "edit",
+                "params": {
+                  "entry": "e1",
+                  "hours": 4
+                }
+              },
+              "expect": {
+                "error": "write 0: record e1 not found"
+              }
+            },
+            {
+              "name": "named-query data",
+              "action": {
+                "name": "log",
+                "params": {
+                  "hours": 1
+                },
+                "data": {
+                  "sum": {
+                    "rows": []
+                  }
+                }
+              },
+              "expect": {
+                "error": "Twice"
+              }
+            },
+            {
+              "name": "an expression",
+              "records": {
+                "entry": [
+                  {
+                    "id": "e1",
+                    "hours": 1
+                  }
+                ]
+              },
+              "expr": {
+                "expr": "1 + 1"
+              },
+              "expect": 2
+            },
+            {
+              "name": "a query",
+              "records": {
+                "entry": [
+                  {
+                    "id": "e1",
+                    "hours": 1
+                  }
+                ]
+              },
+              "query": {
+                "source": "records:entry"
+              },
+              "expect": {
+                "count": 1
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "envelope": {
+          "format": "exponential-app",
+          "version": 7,
+          "kind": "app",
+          "id": "acme-tests",
+          "packageVersion": "1.0.0",
+          "engine": 1,
+          "name": "Tests",
+          "requires": [
+            "device.photos"
+          ],
+          "body": {
+            "records": {
+              "Entry": {
+                "fields": {
+                  "hours": {
+                    "type": "Dec"
+                  },
+                  "photo": {
+                    "type": "Text?"
+                  },
+                  "minutes": {
+                    "type": "Dec",
+                    "computed": "hours * 60"
+                  }
+                }
+              }
+            },
+            "ports": {
+              "photos": {
+                "kind": "device.photos",
+                "ops": [
+                  "get",
+                  "list",
+                  "pick"
+                ],
+                "scope": {},
+                "why": "Pick."
+              },
+              "ui": {
+                "kind": "ui",
+                "ops": [
+                  "setSurface",
+                  "toast"
+                ],
+                "scope": {}
+              }
+            },
+            "actions": {
+              "log": {
+                "params": [
+                  {
+                    "name": "hours",
+                    "type": "Dec"
+                  }
+                ],
+                "uses": [
+                  "photos",
+                  "ui"
+                ],
+                "steps": [
+                  {
+                    "op": "let",
+                    "name": "_d_all",
+                    "query": {
+                      "kind": "Entry",
+                      "limit": 100
+                    }
+                  },
+                  {
+                    "op": "require",
+                    "expr": "hours > 0",
+                    "else": "\"More than 0\""
+                  },
+                  {
+                    "op": "require",
+                    "expr": "!orElse(_d_all, []).exists(r, r.hours == hours)",
+                    "else": "\"Twice\""
+                  },
+                  {
+                    "op": "port",
+                    "port": "photos",
+                    "call": "pick",
+                    "args": {
+                      "limit": "1"
+                    },
+                    "let": "picked"
+                  },
+                  {
+                    "op": "insert",
+                    "kind": "Entry",
+                    "fields": {
+                      "hours": "hours",
+                      "photo": "picked.photos[0].fileId"
+                    }
+                  },
+                  {
+                    "op": "port",
+                    "port": "ui",
+                    "call": "setSurface",
+                    "args": {
+                      "path": "\"/draft/open\"",
+                      "value": "false"
+                    }
+                  },
+                  {
+                    "op": "port",
+                    "port": "ui",
+                    "call": "toast",
+                    "args": {
+                      "message": "'Logged'"
+                    }
+                  }
+                ]
+              },
+              "edit": {
+                "params": [
+                  {
+                    "name": "entry",
+                    "type": "Ref<Entry>"
+                  },
+                  {
+                    "name": "hours",
+                    "type": "Dec"
+                  }
+                ],
+                "uses": [],
+                "steps": [
+                  {
+                    "op": "update",
+                    "target": "entry",
+                    "fields": {
+                      "hours": "hours"
+                    }
+                  }
+                ]
+              }
+            },
+            "templates": {
+              "main": {
+                "components": [
+                  {
+                    "id": "root",
+                    "component": "Text",
+                    "text": "x"
+                  }
+                ],
+                "bindings": [
+                  {
+                    "path": "/all",
+                    "source": "records:Entry"
+                  },
+                  {
+                    "path": "/sum",
+                    "source": "records:Entry?query=x"
+                  }
+                ]
+              }
+            },
+            "catalogId": "c",
+            "tests": [
+              {
+                "name": "logs",
+                "given": {
+                  "state": {
+                    "Entry": [
+                      {
+                        "hours": "1",
+                        "id": "57812c76de0be6aca372009c2e7881d4"
+                      }
+                    ]
+                  },
+                  "inputs": [
+                    {
+                      "port": "photos",
+                      "op": "pick",
+                      "result": {
+                        "photos": [
+                          {
+                            "fileId": "f1"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "run": {
+                  "action": "log",
+                  "args": {
+                    "hours": "2.5"
+                  },
+                  "origin": "gesture",
+                  "now": "2026-11-12T09:00:00.000Z",
+                  "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+                  "device": "test"
+                },
+                "expect": {
+                  "outcome": "committed",
+                  "records": {
+                    "Entry": [
+                      {
+                        "hours": "2.5",
+                        "photo": "f1"
+                      }
+                    ]
+                  },
+                  "effects": [
+                    {
+                      "port": "ui",
+                      "op": "setSurface",
+                      "args": {
+                        "path": "/draft/open",
+                        "value": false
+                      }
+                    },
+                    {
+                      "port": "ui",
+                      "op": "toast",
+                      "args": {
+                        "message": "Logged"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "refused",
+                "given": {
+                  "state": {}
+                },
+                "run": {
+                  "action": "log",
+                  "args": {
+                    "hours": "0"
+                  },
+                  "origin": "gesture",
+                  "now": "2026-01-01T00:00:00.000Z",
+                  "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+                  "device": "test"
+                },
+                "expect": {
+                  "outcome": "rolledBack",
+                  "code": "require",
+                  "message": "More than 0"
+                }
+              },
+              {
+                "name": "edit",
+                "given": {
+                  "state": {
+                    "Entry": [
+                      {
+                        "id": "3d1bfaf5b4b12ae6d47e1f0b47d3696b",
+                        "hours": "3"
+                      },
+                      {
+                        "id": "bef06f49318d1eeac4819bad589eb654",
+                        "hours": "1"
+                      }
+                    ]
+                  }
+                },
+                "run": {
+                  "action": "edit",
+                  "args": {
+                    "entry": "bef06f49318d1eeac4819bad589eb654",
+                    "hours": "4"
+                  },
+                  "origin": "gesture",
+                  "now": "2026-01-01T00:00:00.000Z",
+                  "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+                  "device": "test"
+                },
+                "expect": {
+                  "outcome": "committed",
+                  "records": {
+                    "Entry": [
+                      {
+                        "id": "bef06f49318d1eeac4819bad589eb654",
+                        "hours": "4"
+                      },
+                      {}
+                    ]
+                  }
+                }
+              }
+            ],
+            "queryTests": [
+              {
+                "name": "an expression",
+                "records": {
+                  "Entry": [
+                    {
+                      "id": "e1",
+                      "hours": 1
+                    }
+                  ]
+                },
+                "expr": {
+                  "expr": "1 + 1"
+                },
+                "expect": 2
+              },
+              {
+                "name": "a query",
+                "records": {
+                  "Entry": [
+                    {
+                      "id": "e1",
+                      "hours": 1
+                    }
+                  ]
+                },
+                "query": {
+                  "source": "records:Entry"
+                },
+                "expect": {
+                  "count": 1
+                }
+              }
+            ]
+          }
+        },
+        "assets": {},
+        "issues": [
+          {
+            "path": "/tests/3",
+            "code": "testAccess"
+          },
+          {
+            "path": "/tests/4/expect/error",
+            "code": "testError"
+          },
+          {
+            "path": "/tests/5/action/data/sum",
+            "code": "testSurface"
+          }
+        ],
+        "warnings": [
+          {
+            "path": "/actions/log",
+            "code": "surfaceOrder",
+            "detail": "all"
+          },
+          {
+            "path": "/actions/log",
+            "code": "surfaceQuery",
+            "detail": "all"
+          },
+          {
+            "path": "/tests/2/expect/calls",
+            "code": "testNoCalls"
+          },
+          {
+            "path": "/tests/6",
+            "code": "queryTest"
+          },
+          {
+            "path": "/tests/7",
+            "code": "queryTest"
           }
         ]
       }

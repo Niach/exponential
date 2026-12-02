@@ -1032,12 +1032,401 @@
           ]
         ]
       }
-    }
+    },
+    "tests": [
+      {
+        "name": "an empty today is refused",
+        "given": {
+          "state": {}
+        },
+        "run": {
+          "action": "post",
+          "args": {
+            "yesterday": "x",
+            "today": "",
+            "_today": "2026-11-04",
+            "me": "member"
+          },
+          "origin": "gesture",
+          "now": "2026-11-04T08:30:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "require",
+          "message": "Say what you will do today"
+        }
+      }
+    ],
+    "queryTests": [
+      {
+        "name": "today's updates",
+        "now": "2026-11-04T08:30:00.000Z",
+        "records": {
+          "Update": [
+            {
+              "id": "u1",
+              "date": "2026-11-04",
+              "yesterday": "Shipped the CRM",
+              "today": "Standup app",
+              "author": "ada"
+            },
+            {
+              "id": "u2",
+              "date": "2026-11-04",
+              "yesterday": "Reviews",
+              "today": "Fix the sync bug",
+              "blockers": "Waiting on staging DB",
+              "author": "bob"
+            },
+            {
+              "id": "u3",
+              "date": "2026-11-03",
+              "yesterday": "Planning",
+              "today": "Reviews",
+              "blockers": "",
+              "author": "bob"
+            },
+            {
+              "id": "u4",
+              "date": "2026-11-02",
+              "yesterday": "Off",
+              "today": "Planning",
+              "blockers": "Laptop broke",
+              "author": "bob"
+            },
+            {
+              "id": "u5",
+              "date": "2026-10-30",
+              "yesterday": "x",
+              "today": "y",
+              "author": "ada"
+            },
+            {
+              "id": "u6",
+              "date": "2026-11-04",
+              "yesterday": "Calls",
+              "today": "Calls",
+              "blockers": "VPN down",
+              "author": "cy"
+            }
+          ]
+        },
+        "query": {
+          "name": "day",
+          "params": {
+            "day": "2026-11-04"
+          }
+        },
+        "expect": {
+          "count": 3,
+          "rows": [
+            {
+              "id": "u1"
+            },
+            {
+              "id": "u2"
+            },
+            {
+              "id": "u6"
+            }
+          ]
+        }
+      },
+      {
+        "name": "updates per member this week",
+        "now": "2026-11-04T08:30:00.000Z",
+        "records": {
+          "Update": [
+            {
+              "id": "u1",
+              "date": "2026-11-04",
+              "yesterday": "Shipped the CRM",
+              "today": "Standup app",
+              "author": "ada"
+            },
+            {
+              "id": "u2",
+              "date": "2026-11-04",
+              "yesterday": "Reviews",
+              "today": "Fix the sync bug",
+              "blockers": "Waiting on staging DB",
+              "author": "bob"
+            },
+            {
+              "id": "u3",
+              "date": "2026-11-03",
+              "yesterday": "Planning",
+              "today": "Reviews",
+              "blockers": "",
+              "author": "bob"
+            },
+            {
+              "id": "u4",
+              "date": "2026-11-02",
+              "yesterday": "Off",
+              "today": "Planning",
+              "blockers": "Laptop broke",
+              "author": "bob"
+            },
+            {
+              "id": "u5",
+              "date": "2026-10-30",
+              "yesterday": "x",
+              "today": "y",
+              "author": "ada"
+            },
+            {
+              "id": "u6",
+              "date": "2026-11-04",
+              "yesterday": "Calls",
+              "today": "Calls",
+              "blockers": "VPN down",
+              "author": "cy"
+            }
+          ]
+        },
+        "query": {
+          "name": "week",
+          "params": {
+            "start": "2026-11-02",
+            "end": "2026-11-08"
+          }
+        },
+        "expect": {
+          "count": 5,
+          "groups": [
+            {
+              "authorId": "bob",
+              "posted": 3,
+              "blocked": 2,
+              "last": "2026-11-04"
+            },
+            {
+              "authorId": "ada",
+              "posted": 1,
+              "blocked": 0
+            },
+            {
+              "authorId": "cy",
+              "posted": 1,
+              "blocked": 1
+            }
+          ]
+        }
+      },
+      {
+        "name": "N blockers today (an empty blocker is none)",
+        "now": "2026-11-04T08:30:00.000Z",
+        "records": {
+          "Update": [
+            {
+              "id": "u1",
+              "date": "2026-11-04",
+              "yesterday": "Shipped the CRM",
+              "today": "Standup app",
+              "author": "ada"
+            },
+            {
+              "id": "u2",
+              "date": "2026-11-04",
+              "yesterday": "Reviews",
+              "today": "Fix the sync bug",
+              "blockers": "Waiting on staging DB",
+              "author": "bob"
+            },
+            {
+              "id": "u3",
+              "date": "2026-11-03",
+              "yesterday": "Planning",
+              "today": "Reviews",
+              "blockers": "",
+              "author": "bob"
+            },
+            {
+              "id": "u4",
+              "date": "2026-11-02",
+              "yesterday": "Off",
+              "today": "Planning",
+              "blockers": "Laptop broke",
+              "author": "bob"
+            },
+            {
+              "id": "u5",
+              "date": "2026-10-30",
+              "yesterday": "x",
+              "today": "y",
+              "author": "ada"
+            },
+            {
+              "id": "u6",
+              "date": "2026-11-04",
+              "yesterday": "Calls",
+              "today": "Calls",
+              "blockers": "VPN down",
+              "author": "cy"
+            }
+          ]
+        },
+        "expr": {
+          "expr": "size(r.rows.filter(u, u.date == today() && has(u.blockers) && u.blockers != ''))",
+          "vars": {
+            "r": {
+              "source": "records:Update?query=recent"
+            }
+          }
+        },
+        "expect": 2
+      },
+      {
+        "name": "posted today",
+        "now": "2026-11-04T08:30:00.000Z",
+        "records": {
+          "Update": [
+            {
+              "id": "u1",
+              "date": "2026-11-04",
+              "yesterday": "Shipped the CRM",
+              "today": "Standup app",
+              "author": "ada"
+            },
+            {
+              "id": "u2",
+              "date": "2026-11-04",
+              "yesterday": "Reviews",
+              "today": "Fix the sync bug",
+              "blockers": "Waiting on staging DB",
+              "author": "bob"
+            },
+            {
+              "id": "u3",
+              "date": "2026-11-03",
+              "yesterday": "Planning",
+              "today": "Reviews",
+              "blockers": "",
+              "author": "bob"
+            },
+            {
+              "id": "u4",
+              "date": "2026-11-02",
+              "yesterday": "Off",
+              "today": "Planning",
+              "blockers": "Laptop broke",
+              "author": "bob"
+            },
+            {
+              "id": "u5",
+              "date": "2026-10-30",
+              "yesterday": "x",
+              "today": "y",
+              "author": "ada"
+            },
+            {
+              "id": "u6",
+              "date": "2026-11-04",
+              "yesterday": "Calls",
+              "today": "Calls",
+              "blockers": "VPN down",
+              "author": "cy"
+            }
+          ]
+        },
+        "expr": {
+          "expr": "r.rows.filter(u, u.date == today()).map(u, u.authorId)",
+          "vars": {
+            "r": {
+              "source": "records:Update?query=recent"
+            }
+          }
+        },
+        "expect": [
+          "ada",
+          "bob",
+          "cy"
+        ]
+      },
+      {
+        "name": "the week starts on Monday",
+        "now": "2026-11-04T08:30:00.000Z",
+        "expr": {
+          "expr": "[startOf(today(), 'week'), endOf(today(), 'week')]"
+        },
+        "expect": [
+          "2026-11-02",
+          "2026-11-08"
+        ]
+      },
+      {
+        "name": "everyone reads every update",
+        "now": "2026-11-04T08:30:00.000Z",
+        "records": {
+          "Update": [
+            {
+              "id": "u1",
+              "date": "2026-11-04",
+              "yesterday": "Shipped the CRM",
+              "today": "Standup app",
+              "author": "ada"
+            },
+            {
+              "id": "u2",
+              "date": "2026-11-04",
+              "yesterday": "Reviews",
+              "today": "Fix the sync bug",
+              "blockers": "Waiting on staging DB",
+              "author": "bob"
+            },
+            {
+              "id": "u3",
+              "date": "2026-11-03",
+              "yesterday": "Planning",
+              "today": "Reviews",
+              "blockers": "",
+              "author": "bob"
+            },
+            {
+              "id": "u4",
+              "date": "2026-11-02",
+              "yesterday": "Off",
+              "today": "Planning",
+              "blockers": "Laptop broke",
+              "author": "bob"
+            },
+            {
+              "id": "u5",
+              "date": "2026-10-30",
+              "yesterday": "x",
+              "today": "y",
+              "author": "ada"
+            },
+            {
+              "id": "u6",
+              "date": "2026-11-04",
+              "yesterday": "Calls",
+              "today": "Calls",
+              "blockers": "VPN down",
+              "author": "cy"
+            }
+          ]
+        },
+        "as": "zed",
+        "expr": {
+          "expr": "all.count",
+          "vars": {
+            "all": {
+              "source": "records:Update"
+            }
+          }
+        },
+        "expect": 6
+      }
+    ]
   },
-  "hash": "blake3:8c62abf6d832629e08d3594f928a7d5161e1facfd5704d36fcea1877719d0caf",
+  "hash": "blake3:bbf07e80bdb516b667e0873431307dc2fc28faf3753602dd86d63b1a744e988c",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "SeFwKERHXkY11lFsqeMyhWIbRPByaZFsBRYrfF1im70HdkSE_raQnW7jcSQUy39tglu4ihskS7u7vt4x_gvxBg"
+    "sig": "_vNfhfahWSc0FoZ0XZcgrYHd52emWZg-nIKO3CSR-_BG4ROLedzAjTWg7L79wp6jZCJt5qnqueTOvUKk0lglDg"
   }
 }

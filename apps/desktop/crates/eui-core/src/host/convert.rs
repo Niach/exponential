@@ -1198,6 +1198,280 @@ fn upstream_tools(v: &Value, out: &mut Vec<(String, Vec<String>)>) {
     }
 }
 
+/// A format 6 test row id → a format 7 record id (32 hex).
+pub fn test_record_id(id: &str) -> String {
+    blake3::hash(format!("exp.test.id.v1{id}").as_bytes()).to_hex()[..32].to_string()
+}
+const TEST_NOW: &str = "2026-01-01T00:00:00.000Z";
+const TEST_AS: &str = "member";
+
+/// The port and op a format 6 capability or tool call becomes, or None.
+fn port_of(name: &str) -> Option<(String, String)> {
+    if name.starts_with("tools_") && name.contains("__") {
+        let sep = name.find("__").unwrap();
+        return Some((ident(&name["tools_".len()..sep]), name[sep + 2..].to_string()));
+    }
+    if let Some(rest) = name.strip_prefix("exponential_") {
+        let u = rest.find('_').filter(|u| *u > 0)?;
+        return Some(("exponential".into(), format!("{}.{}", &rest[..u], &rest[u + 1..])));
+    }
+    let u = name.find('_').filter(|u| *u > 0)?;
+    let cap = &name[..u];
+    (lookup(CAPABILITY_PORT_KINDS, cap).is_some() && cap != "http").then(|| (cap.to_string(), name[u + 1..].to_string()))
+}
+
+/// Every string equal to a given format 6 id → its format 7 id.
+fn map_ids(v: &Value, ids: &Map<String, Value>) -> Value {
+    match v {
+        Value::String(s) => ids.get(s).cloned().unwrap_or_else(|| v.clone()),
+        Value::Array(a) => Value::Array(a.iter().map(|x| map_ids(x, ids)).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (k.clone(), map_ids(x, ids))).collect()),
+        _ => v.clone(),
+    }
+}
+
+/// A format 6 row → its format 7 JSON form.
+fn test_row(row: &Map<String, Value>, fields: &Map<String, Value>, ids: &Map<String, Value>, partial: bool) -> Map<String, Value> {
+    let mut out = Map::new();
+    for (k, v) in row {
+        if k == "id" {
+            if let Some(m) = v.as_str().and_then(|s| ids.get(s)) {
+                out.insert("id".into(), m.clone());
+            }
+            continue;
+        }
+        let Some(f) = fields.get(k) else { continue };
+        if f.get("computed").is_some() {
+            continue;
+        }
+        out.insert(k.clone(), map_ids(&json_form(f["type"].as_str().unwrap_or(""), v), ids));
+    }
+    if !partial && !out.contains_key("id") {
+        if let Some(id) = row.get("id").and_then(Value::as_str) {
+            out.insert("id".into(), Value::String(test_record_id(id)));
+        }
+    }
+    out
+}
+
+impl Ctx {
+    fn has_issue_at(&self, at: &str) -> bool {
+        let prefix = format!("{at}/");
+        self.issues.iter().any(|x| x["path"].as_str().is_some_and(|p| p == at || p.starts_with(&prefix)))
+    }
+
+    /// Format 6 action tests → format 7 `tests`; expression and query tests → `query_tests`.
+    fn convert_tests(&mut self, tests: &[Value], pkg: &Map<String, Value>, records: &Map<String, Value>, actions: &[(String, Value)], query_tests: &mut Vec<Value>) -> Vec<Value> {
+        let mut out = vec![];
+        let empty = Map::new();
+        let actions6 = pkg.get("actions").and_then(Value::as_object).unwrap_or(&empty);
+        let fields_of = |kind7: &str| -> Map<String, Value> { records.get(kind7).and_then(|r| r.get("fields")).and_then(Value::as_object).cloned().unwrap_or_default() };
+        for (i, raw) in tests.iter().enumerate() {
+            let at = format!("/tests/{i}");
+            let t = raw.as_object().cloned().unwrap_or_default();
+            if t.get("expr").is_some() || t.get("query").is_some() {
+                let mut kept = self.rewrite_ui(&Value::Object(t.clone()));
+                if let Some(recs) = kept.get("records").and_then(Value::as_object) {
+                    let renamed: Map<String, Value> = recs.iter().map(|(k, v)| (self.kind7(k).unwrap_or_else(|| k.clone()), v.clone())).collect();
+                    kept["records"] = Value::Object(renamed);
+                }
+                query_tests.push(kept);
+                self.warn(&at, "queryTest", None);
+                continue;
+            }
+            let Some(run) = t.get("action").and_then(Value::as_object) else {
+                self.issue(&at, "test", None);
+                continue;
+            };
+            let name = run.get("name").and_then(Value::as_str).unwrap_or("");
+            let Some((_, action7)) = actions.iter().find(|(n, _)| n == name) else {
+                self.issue(&at, "test", None);
+                continue;
+            };
+            if t.get("as").is_some() || t.get("role").is_some() {
+                self.issue(&at, "testAccess", None);
+                continue;
+            }
+            let steps6: Vec<Value> = actions6.get(name).and_then(|a| a.get("steps")).and_then(Value::as_array).cloned().unwrap_or_default();
+            // Port answers.
+            let mut inputs: Vec<Value> = vec![];
+            if let Some(res) = run.get("results") {
+                let results = res.as_object().cloned().unwrap_or_default();
+                let mut bad = false;
+                for s in &steps6 {
+                    let (Some(call), Some(result)) = (s.get("call").and_then(Value::as_str), s.get("result").and_then(Value::as_str)) else { continue };
+                    let Some(answer) = results.get(result) else { continue };
+                    match port_of(call) {
+                        Some((port, op)) => inputs.push(json!({ "port": port, "op": op, "result": answer })),
+                        None => {
+                            self.issue(&format!("{at}/action/results/{}", escape(result)), "testPortResult", None);
+                            bad = true;
+                            break;
+                        }
+                    }
+                }
+                if bad {
+                    continue;
+                }
+                if inputs.len() != results.len() {
+                    self.issue(&format!("{at}/action/results"), "testPortResult", None);
+                    continue;
+                }
+            }
+            // Given.
+            let mut ids = Map::new();
+            let seed = t.get("records").and_then(Value::as_object).cloned().unwrap_or_default();
+            for rows in seed.values() {
+                for r in rows.as_array().into_iter().flatten() {
+                    if let Some(id) = r.get("id").and_then(Value::as_str) {
+                        ids.insert(id.into(), Value::String(test_record_id(id)));
+                    }
+                }
+            }
+            let mut state: Vec<(String, Vec<Map<String, Value>>)> = vec![];
+            let push_row = |state: &mut Vec<(String, Vec<Map<String, Value>>)>, k: &str, row: Map<String, Value>| match state.iter_mut().find(|(n, _)| n == k) {
+                Some((_, rows)) => rows.push(row),
+                None => state.push((k.into(), vec![row])),
+            };
+            let mut bad = false;
+            for (kind, rows) in &seed {
+                let (Some(kind7), Some(rows)) = (self.kind7(kind), rows.as_array()) else {
+                    self.issue(&format!("{at}/records/{}", escape(kind)), "test", None);
+                    bad = true;
+                    break;
+                };
+                let fields = fields_of(&kind7);
+                for r in rows.iter().filter_map(Value::as_object) {
+                    push_row(&mut state, &kind7, test_row(r, &fields, &ids, false));
+                }
+            }
+            if bad {
+                continue;
+            }
+            let data = run.get("data").and_then(Value::as_object).cloned().unwrap_or_default();
+            for (p, v) in &data {
+                let q = self.surface_of(p).cloned();
+                let rows = v.get("rows").and_then(Value::as_array);
+                let (Some(q), Some(rows)) = (q, rows.filter(|_| v.as_object().is_some_and(|o| o.len() == 1))) else {
+                    self.issue(&format!("{at}/action/data/{}", escape(p)), "testSurface", None);
+                    bad = true;
+                    break;
+                };
+                let kind7 = self.kind7(&q.kind).unwrap();
+                let fields = fields_of(&kind7);
+                for (j, r) in rows.iter().enumerate() {
+                    let Some(r) = r.as_object() else { continue };
+                    let mut row = test_row(r, &fields, &ids, true);
+                    if !row.contains_key("id") {
+                        let key = r.get("id").and_then(Value::as_str).map_or(format!("{p}/{j}"), String::from);
+                        row.insert("id".into(), Value::String(test_record_id(&key)));
+                    }
+                    push_row(&mut state, &kind7, row);
+                }
+            }
+            if bad || self.has_issue_at(&at) {
+                continue;
+            }
+            for (_, rows) in state.iter_mut() {
+                rows.sort_by(|a, b| a["id"].as_str().unwrap_or("").cmp(b["id"].as_str().unwrap_or("")));
+            }
+            // Run.
+            let now = t.get("now").and_then(Value::as_str).unwrap_or(TEST_NOW).to_string();
+            let params = run.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+            let mut args = Map::new();
+            for p in action7["params"].as_array().into_iter().flatten() {
+                let (pname, ptype) = (p["name"].as_str().unwrap_or(""), p["type"].as_str().unwrap_or(""));
+                let base = pname.strip_prefix('_').unwrap_or(pname);
+                let input = lookup(ACTION_INPUTS, base).filter(|ty| *ty == ptype && !params.contains_key(pname));
+                if input.is_some() {
+                    let v = match base {
+                        "now" => now.clone(),
+                        "today" => now.chars().take(10).collect(),
+                        _ => TEST_AS.into(),
+                    };
+                    args.insert(pname.into(), Value::String(v));
+                } else if let Some(v) = params.get(pname) {
+                    args.insert(pname.into(), map_ids(&json_form(ptype, v), &ids));
+                }
+            }
+            // Expect.
+            let e = t.get("expect").and_then(Value::as_object).cloned().unwrap_or_default();
+            let mut expect = Map::new();
+            if let Some(err) = e.get("error").and_then(Value::as_str) {
+                if !steps6.iter().any(|s| s.get("message").and_then(Value::as_str) == Some(err)) {
+                    self.issue(&format!("{at}/expect/error"), "testError", None);
+                    continue;
+                }
+                expect.insert("outcome".into(), json!("rolledBack"));
+                expect.insert("code".into(), json!("require"));
+                expect.insert("message".into(), json!(err));
+            } else {
+                expect.insert("outcome".into(), json!("committed"));
+                if let Some(recs) = e.get("records").and_then(Value::as_object) {
+                    let mut out_recs = Map::new();
+                    for (kind, rows) in recs {
+                        let (Some(kind7), Some(rows)) = (self.kind7(kind), rows.as_array()) else {
+                            self.issue(&format!("{at}/expect/records/{}", escape(kind)), "test", None);
+                            bad = true;
+                            break;
+                        };
+                        let fields = fields_of(&kind7);
+                        out_recs.insert(kind7, Value::Array(rows.iter().map(|r| r.as_object().map_or(r.clone(), |o| Value::Object(test_row(o, &fields, &ids, true)))).collect()));
+                    }
+                    if bad {
+                        continue;
+                    }
+                    expect.insert("records".into(), Value::Object(out_recs));
+                }
+                let mut effects: Vec<Value> = vec![];
+                for s in e.get("sets").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object) {
+                    let mut a = Map::new();
+                    if let Some(p) = s.get("path") {
+                        a.insert("path".into(), p.clone());
+                    }
+                    if let Some(v) = s.get("value") {
+                        a.insert("value".into(), map_ids(v, &ids));
+                    }
+                    effects.push(json!({ "port": "ui", "op": "setSurface", "args": a }));
+                }
+                for c in e.get("calls").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object) {
+                    let op = match c.get("name").and_then(Value::as_str) {
+                        Some(n) => lookup(UI_CALLS, n),
+                        None => Some("toast"),
+                    };
+                    let Some(op) = op else {
+                        self.issue(&format!("{at}/expect/calls"), "testError", None);
+                        bad = true;
+                        break;
+                    };
+                    let args = c.get("args").filter(|a| !a.is_null()).map_or(json!({}), |a| map_ids(a, &ids));
+                    effects.push(json!({ "port": "ui", "op": op, "args": args }));
+                }
+                if bad {
+                    continue;
+                }
+                if !effects.is_empty() {
+                    expect.insert("effects".into(), Value::Array(effects));
+                }
+                if e.get("calls").and_then(Value::as_array).is_some_and(|c| c.is_empty()) {
+                    self.warn(&format!("{at}/expect/calls"), "testNoCalls", None);
+                }
+            }
+            if self.has_issue_at(&at) {
+                continue;
+            }
+            let mut given = Map::new();
+            given.insert("state".into(), Value::Object(state.into_iter().map(|(k, rows)| (k, Value::Array(rows.into_iter().map(Value::Object).collect()))).collect()));
+            if !inputs.is_empty() {
+                given.insert("inputs".into(), Value::Array(inputs));
+            }
+            let test_name = t.get("name").and_then(Value::as_str).map_or(format!("test {i}"), String::from);
+            out.push(json!({ "name": test_name, "given": given, "run": { "action": name, "args": args, "origin": "gesture", "now": now, "rand": "0".repeat(64), "device": "test" }, "expect": expect }));
+        }
+        out
+    }
+}
+
 const HANDLED: &[&str] = &[
     "formatVersion", "id", "name", "version", "catalogId", "templates", "functions", "sources", "theme", "icon", "description", "records", "tools", "extensions", "exposes", "upstreams", "queries", "migrations", "actions", "tests", "screens", "share", "capabilities",
 ];
@@ -1435,9 +1709,11 @@ pub fn convert_package6(input: &Value) -> Value {
     if pkg.contains_key("migrations") {
         ctx.issue("/migrations", "migrations", None);
     }
-    if let Some(tests) = pkg.get("tests").and_then(Value::as_array).filter(|t| !t.is_empty()) {
-        ctx.issue("/tests", "tests", Some(&tests.len().to_string()));
-    }
+    let mut query_tests: Vec<Value> = vec![];
+    let tests = match pkg.get("tests").and_then(Value::as_array) {
+        Some(t) => ctx.convert_tests(t, pkg, &records, &actions, &mut query_tests),
+        None => vec![],
+    };
     if let Some(ext) = pkg.get("extensions").and_then(Value::as_array) {
         for i in 0..ext.len() {
             ctx.issue(&format!("/extensions/{i}"), "extension", None);
@@ -1524,6 +1800,12 @@ pub fn convert_package6(input: &Value) -> Value {
     }
     if !read_exposes.is_empty() {
         body.insert("exposes".into(), Value::Array(read_exposes));
+    }
+    if !tests.is_empty() {
+        body.insert("tests".into(), Value::Array(tests));
+    }
+    if !query_tests.is_empty() {
+        body.insert("queryTests".into(), Value::Array(query_tests));
     }
 
     // Seed records → `seed.json`.

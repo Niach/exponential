@@ -274,6 +274,10 @@
         "exposes": {
           "type": "array",
           "$comment": "VAPP-315: format 6 records READ exposes (run.records list/get), served by the records service as in Part II §8"
+        },
+        "queryTests": {
+          "type": "array",
+          "$comment": "VAPP-315: format 6 expression and query tests (Part II §11, exponential-ui host/tests.ts), kept for the UI side the format 6 runner checks"
         }
       }
     },
@@ -1015,6 +1019,7 @@
     },
     "test": {
       "type": "object",
+      "$comment": "VAPP-315: `given` = {state: {Kind: [rows in the JSON form with id]}, inputs?: [{port, op, args?, result}]} (the store before; the port answers in call order, an input without `args` answers any args), `run` = an invocation (express-actions.json), `expect` = {outcome: committed | rolledBack | refused, code?, message?, state?, outbox?, records?, effects?}: `state`/`outbox` as express-actions.json; `records` = {Kind: [partial rows]}: the kind's rows after, as a MULTISET of exactly that many rows, each partial row matching a distinct row (a partial matches when every key it names is equal, null = missing; lists elementwise); `effects` = [partial {port, op, args}]: each matches a distinct outbox entry (more entries may exist). The converter (express-convert.json) writes `records` and `effects`.",
       "required": [
         "name",
         "run",

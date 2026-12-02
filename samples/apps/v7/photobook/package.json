@@ -804,12 +804,173 @@
     "sources": [
       "records:Album",
       "records:Page"
+    ],
+    "tests": [
+      {
+        "name": "a page from picked photos sets the cover",
+        "given": {
+          "state": {
+            "Album": [
+              {
+                "id": "2e2f039c8a8311f73474bd61e2c044bb",
+                "title": "Summer"
+              }
+            ]
+          },
+          "inputs": [
+            {
+              "port": "photos",
+              "op": "pick",
+              "result": {
+                "photos": [
+                  {
+                    "fileId": "f1"
+                  },
+                  {
+                    "fileId": "f2"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "run": {
+          "action": "addPage",
+          "args": {
+            "album": "2e2f039c8a8311f73474bd61e2c044bb",
+            "caption": "At the lake"
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "committed",
+          "records": {
+            "Album": [
+              {
+                "id": "2e2f039c8a8311f73474bd61e2c044bb",
+                "title": "Summer",
+                "cover": "f1"
+              }
+            ],
+            "Page": [
+              {
+                "album": "2e2f039c8a8311f73474bd61e2c044bb",
+                "photos": [
+                  "f1",
+                  "f2"
+                ],
+                "caption": "At the lake"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "a cancelled pick adds nothing",
+        "given": {
+          "state": {
+            "Album": [
+              {
+                "id": "2e2f039c8a8311f73474bd61e2c044bb",
+                "title": "Summer"
+              }
+            ]
+          },
+          "inputs": [
+            {
+              "port": "photos",
+              "op": "pick",
+              "result": {
+                "photos": []
+              }
+            }
+          ]
+        },
+        "run": {
+          "action": "addPage",
+          "args": {
+            "album": "2e2f039c8a8311f73474bd61e2c044bb"
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "require",
+          "message": "No photos picked"
+        }
+      },
+      {
+        "name": "photos onto a page, at most 4",
+        "given": {
+          "state": {
+            "Page": [
+              {
+                "id": "a7b4bd043059ff498c73dfd036d4f0a4",
+                "album": "a1",
+                "photos": [
+                  "f1"
+                ]
+              }
+            ]
+          },
+          "inputs": [
+            {
+              "port": "photos",
+              "op": "pick",
+              "result": {
+                "photos": [
+                  {
+                    "fileId": "f2"
+                  },
+                  {
+                    "fileId": "f3"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "run": {
+          "action": "addPhotos",
+          "args": {
+            "page": "a7b4bd043059ff498c73dfd036d4f0a4",
+            "photos": [
+              "f1"
+            ]
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "committed",
+          "records": {
+            "Page": [
+              {
+                "id": "a7b4bd043059ff498c73dfd036d4f0a4",
+                "photos": [
+                  "f1",
+                  "f2",
+                  "f3"
+                ]
+              }
+            ]
+          }
+        }
+      }
     ]
   },
-  "hash": "blake3:168b1be86eb2fdc7e5754548ca29e172f862df77f00098dc74e04264a11b700b",
+  "hash": "blake3:477c8baac68a5d940b3e1b1e1f7b77e3befb550671f8dc26405b9830b3d07927",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "Ag5SHwmNSBqmv42XSefUigK_7pFjRNoMTXbgZt4HbNEUG-5v0RQsamRjLV6j8uyk3B-cMOQ5js2h3DQfcYixBA"
+    "sig": "IUCg0-Fq9eFEaupj7O_RjeBD0IB2PeG5-m0Pn6NYPOo6Cnpxlg9uWIfzHgOoortdlr6zucAdTxEHBAJho2mwDg"
   }
 }

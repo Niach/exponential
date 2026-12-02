@@ -12,6 +12,7 @@ import { recordRowType } from "./expressions"
 import { isOptional } from "../cel"
 import type { ExprType } from "../cel"
 import { BUILTIN_PORT_KINDS, assetEntry } from "./envelope"
+import { blake3, toHex } from "./blake3"
 
 export interface ConvertIssue {
   path: string
@@ -811,6 +812,150 @@ function surfaceQueries(ctx: Ctx, templates: unknown): Record<string, SurfaceQue
   return out
 }
 
+/** A format 6 test row id → a format 7 record id (32 hex). */
+export const testRecordId = (id: string): string => toHex(blake3(new TextEncoder().encode(`exp.test.id.v1${id}`))).slice(0, 32)
+/** The fixed clock and member a format 6 test runs at when it names none (tests.ts `PACKAGE_TEST_DEFAULTS`). */
+const TEST_NOW = `2026-01-01T00:00:00.000Z`
+const TEST_AS = `member`
+
+/** The port and op a format 6 capability or tool call becomes (callStep's mapping), or null. */
+function portOf(name: string): { port: string; op: string } | null {
+  if (name.startsWith(`tools_`) && name.includes(`__`)) return { port: ident(name.slice(`tools_`.length, name.indexOf(`__`))), op: name.slice(name.indexOf(`__`) + 2) }
+  if (name.startsWith(`exponential_`)) {
+    const rest = name.slice(`exponential_`.length)
+    const u = rest.indexOf(`_`)
+    return u > 0 ? { port: `exponential`, op: `${rest.slice(0, u)}.${rest.slice(u + 1)}` } : null
+  }
+  const u = name.indexOf(`_`)
+  const cap = u > 0 ? name.slice(0, u) : ``
+  return own(CAPABILITY_PORT_KINDS, cap) && cap !== `http` ? { port: cap, op: name.slice(u + 1) } : null
+}
+
+/** A format 6 row → its format 7 JSON form: ids mapped, Dec as text, keys the kind lacks dropped. */
+function testRow(row: Record<string, unknown>, fields: Record<string, { type: string }>, ids: Record<string, string>, partial: boolean): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(row)) {
+    if (k === `id`) {
+      if (typeof v === `string` && own(ids, v)) out.id = ids[v]
+      continue
+    }
+    if (!own(fields, k) || (fields[k] as Record<string, unknown>).computed !== undefined) continue
+    out[k] = mapIds(jsonForm(fields[k].type, v), ids)
+  }
+  if (!partial && out.id === undefined && typeof row.id === `string`) out.id = testRecordId(row.id)
+  return out
+}
+
+/** Every string equal to a given format 6 id → its format 7 id. */
+function mapIds(v: unknown, ids: Record<string, string>): unknown {
+  if (typeof v === `string`) return own(ids, v) ? ids[v] : v
+  if (Array.isArray(v)) return v.map((x) => mapIds(x, ids))
+  if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, mapIds(x, ids)]))
+  return v
+}
+
+/** Format 6 action tests → format 7 `tests` ({name, given: {state}, run, expect}); expression and query tests stay issues. */
+function convertTests(ctx: Ctx, tests: unknown[], pkg: Record<string, unknown>, records: Record<string, unknown>, actions: Record<string, Action7>, queryTests: unknown[]): unknown[] {
+  const out: unknown[] = []
+  const actions6 = isObject(pkg.actions) ? pkg.actions : {}
+  const fieldsOf = (kind7: string) => ((records[kind7] as { fields?: Record<string, { type: string }> } | undefined)?.fields ?? {})
+  tests.forEach((raw, i) => {
+    const at = `/tests/${i}`
+    const t = isObject(raw) ? raw : {}
+    if (t.expr !== undefined || t.query !== undefined) {
+      // An expression or query test checks the format 6 UI side (queries, computed fields, policies): kept as is, kinds renamed.
+      const kept = rewriteUi(ctx, t) as Record<string, unknown>
+      if (isObject(kept.records)) kept.records = Object.fromEntries(Object.entries(kept.records).map(([k, v]) => [own(ctx.kinds, k) ? ctx.kinds[k] : k, v]))
+      queryTests.push(kept)
+      return warn(ctx, at, `queryTest`)
+    }
+    const run = isObject(t.action) ? t.action : null
+    const name = run && typeof run.name === `string` ? run.name : ``
+    if (!run || !own(actions, name)) return issue(ctx, at, `test`)
+    if (t.as !== undefined || t.role !== undefined) return issue(ctx, at, `testAccess`)
+    // Port answers: each `results.<name>` is the answer of the call step that names it, in step order.
+    const inputs: unknown[] = []
+    if (run.results !== undefined) {
+      const steps6 = isObject(actions6[name]) && Array.isArray((actions6[name] as Record<string, unknown>).steps) ? ((actions6[name] as Record<string, unknown>).steps as unknown[]) : []
+      const results = isObject(run.results) ? run.results : {}
+      for (const s of steps6) {
+        if (!isObject(s) || typeof s.call !== `string` || typeof s.result !== `string` || !own(results, s.result)) continue
+        const port = portOf(s.call)
+        if (!port) return issue(ctx, `${at}/action/results/${escape(s.result)}`, `testPortResult`)
+        inputs.push({ ...port, result: results[s.result] })
+      }
+      if (inputs.length !== Object.keys(results).length) return issue(ctx, `${at}/action/results`, `testPortResult`)
+    }
+    // Given: the seeded rows and the surface rows the action reads, ids mapped.
+    const ids: Record<string, string> = {}
+    const state: Record<string, Record<string, unknown>[]> = {}
+    const seed = isObject(t.records) ? t.records : {}
+    for (const rows of Object.values(seed)) if (Array.isArray(rows)) for (const r of rows) if (isObject(r) && typeof r.id === `string`) ids[r.id] = testRecordId(r.id)
+    const data = isObject(run.data) ? run.data : {}
+    for (const [kind, rows] of Object.entries(seed)) {
+      if (!own(ctx.kinds, kind) || !Array.isArray(rows)) return issue(ctx, `${at}/records/${escape(kind)}`, `test`)
+      const kind7 = ctx.kinds[kind]
+      for (const r of rows) if (isObject(r)) (state[kind7] ??= []).push(testRow(r, fieldsOf(kind7), ids, false))
+    }
+    for (const [p, v] of Object.entries(data)) {
+      const q = ctx.surface[p]
+      const rows = isObject(v) && Array.isArray(v.rows) ? v.rows : null
+      if (!q || !rows || Object.keys(v as object).length !== 1) return issue(ctx, `${at}/action/data/${escape(p)}`, `testSurface`)
+      const kind7 = ctx.kinds[q.kind]
+      rows.forEach((r, j) => {
+        if (!isObject(r)) return
+        const row = testRow(r, fieldsOf(kind7), ids, true)
+        if (row.id === undefined) row.id = testRecordId(typeof r.id === `string` ? r.id : `${p}/${j}`)
+        ;(state[kind7] ??= []).push(row)
+      })
+    }
+    if (ctx.issues.some((x) => x.path.startsWith(`${at}/`) || x.path === at)) return
+    for (const rows of Object.values(state)) rows.sort((a, b) => ((a.id as string) < (b.id as string) ? -1 : (a.id as string) > (b.id as string) ? 1 : 0))
+    // Run: the action with its params (and the inputs the host passes).
+    const now = typeof t.now === `string` ? t.now : TEST_NOW
+    const params = isObject(run.params) ? run.params : {}
+    const args: Record<string, unknown> = {}
+    for (const p of actions[name].params) {
+      const base = p.name.replace(/^_/, ``)
+      if (own(ACTION_INPUTS, base) && !own(params, p.name) && (p.name === base || p.name === `_${base}`) && ACTION_INPUTS[base] === p.type) args[p.name] = base === `now` ? now : base === `today` ? now.slice(0, 10) : TEST_AS
+      else if (own(params, p.name)) args[p.name] = mapIds(jsonForm(p.type, params[p.name]), ids)
+    }
+    // Expect: an error = the require that raised it; records and effects match as format 6 did, per kind as multisets.
+    const e = isObject(t.expect) ? t.expect : {}
+    const expect: Record<string, unknown> = {}
+    if (typeof e.error === `string`) {
+      const steps6 = isObject(actions6[name]) && Array.isArray((actions6[name] as Record<string, unknown>).steps) ? ((actions6[name] as Record<string, unknown>).steps as unknown[]) : []
+      if (!steps6.some((s) => isObject(s) && s.message === e.error)) return issue(ctx, `${at}/expect/error`, `testError`)
+      Object.assign(expect, { outcome: `rolledBack`, code: `require`, message: e.error })
+    } else {
+      expect.outcome = `committed`
+      if (isObject(e.records)) {
+        const recs: Record<string, unknown[]> = {}
+        for (const [kind, rows] of Object.entries(e.records)) {
+          if (!own(ctx.kinds, kind) || !Array.isArray(rows)) return issue(ctx, `${at}/expect/records/${escape(kind)}`, `test`)
+          const kind7 = ctx.kinds[kind]
+          recs[kind7] = rows.map((r) => (isObject(r) ? testRow(r, fieldsOf(kind7), ids, true) : r))
+        }
+        expect.records = recs
+      }
+      const effects: unknown[] = []
+      if (Array.isArray(e.sets)) for (const s of e.sets) if (isObject(s)) effects.push({ port: `ui`, op: `setSurface`, args: { path: s.path, value: mapIds(s.value, ids) } })
+      if (Array.isArray(e.calls))
+        for (const c of e.calls)
+          if (isObject(c)) {
+            const op = typeof c.name === `string` ? UI_CALLS[c.name] : `toast`
+            if (!op) return issue(ctx, `${at}/expect/calls`, `testError`)
+            effects.push({ port: `ui`, op, args: mapIds(c.args ?? {}, ids) })
+          }
+      if (effects.length) expect.effects = effects
+      if (Array.isArray(e.calls) && !e.calls.length) warn(ctx, `${at}/expect/calls`, `testNoCalls`)
+    }
+    if (ctx.issues.some((x) => x.path.startsWith(`${at}/`))) return
+    out.push({ name: typeof t.name === `string` ? t.name : `test ${i}`, given: { state, ...(inputs.length ? { inputs } : {}) }, run: { action: name, args, origin: `gesture`, now, rand: `0`.repeat(64), device: `test` }, expect })
+  })
+  return out
+}
+
 const HANDLED = new Set([
   `formatVersion`,
   `id`,
@@ -988,7 +1133,8 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
 
   // Reported, not converted.
   if (pkg.migrations !== undefined) issue(ctx, `/migrations`, `migrations`)
-  if (Array.isArray(pkg.tests) && pkg.tests.length) issue(ctx, `/tests`, `tests`, String(pkg.tests.length))
+  const queryTests: unknown[] = []
+  const tests = Array.isArray(pkg.tests) ? convertTests(ctx, pkg.tests, pkg, records, actions, queryTests) : []
   if (Array.isArray(pkg.extensions)) pkg.extensions.forEach((_, i) => issue(ctx, `/extensions/${i}`, `extension`))
   for (const name of ctx.portOrder) if (!ctx.ports[name].ops.length) issue(ctx, `/ports/${name}`, `noOps`)
 
@@ -1029,6 +1175,8 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
   }
   if (Array.isArray(pkg.share)) body.share = pkg.share.map((s) => (isObject(s) && typeof s.kind === `string` && own(ctx.kinds, s.kind) ? { ...s, kind: ctx.kinds[s.kind] } : s))
   if (readExposes.length) body.exposes = readExposes
+  if (tests.length) body.tests = tests
+  if (queryTests.length) body.queryTests = queryTests
 
   // Seed records → the `seed.json` asset.
   const assets: Record<string, string> = {}

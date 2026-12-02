@@ -1488,12 +1488,813 @@
           }
         }
       }
+    ],
+    "tests": [
+      {
+        "name": "logging lands an entry and a toast",
+        "given": {
+          "state": {}
+        },
+        "run": {
+          "action": "log",
+          "args": {
+            "date": "2026-11-12",
+            "hours": "2.25",
+            "note": "Review",
+            "project": "web"
+          },
+          "origin": "gesture",
+          "now": "2026-11-12T09:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "committed",
+          "records": {
+            "Entry": [
+              {
+                "date": "2026-11-12",
+                "hours": "2.25",
+                "note": "Review",
+                "project": "web"
+              }
+            ]
+          },
+          "effects": [
+            {
+              "port": "ui",
+              "op": "setSurface",
+              "args": {
+                "path": "/draft/open",
+                "value": false
+              }
+            },
+            {
+              "port": "ui",
+              "op": "toast",
+              "args": {
+                "message": "Logged 2:15 on 2026-11-12"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "zero hours are refused",
+        "given": {
+          "state": {}
+        },
+        "run": {
+          "action": "log",
+          "args": {
+            "date": "2026-11-12",
+            "hours": "0"
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "require",
+          "message": "Log more than 0 hours"
+        }
+      },
+      {
+        "name": "25 hours are refused",
+        "given": {
+          "state": {}
+        },
+        "run": {
+          "action": "log",
+          "args": {
+            "date": "2026-11-12",
+            "hours": "25"
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "require",
+          "message": "A day has 24 hours"
+        }
+      },
+      {
+        "name": "editing patches my entry",
+        "given": {
+          "state": {
+            "Entry": [
+              {
+                "id": "2e2f039c8a8311f73474bd61e2c044bb",
+                "date": "2026-11-04",
+                "hours": "5"
+              },
+              {
+                "id": "3d1bfaf5b4b12ae6d47e1f0b47d3696b",
+                "date": "2026-11-02",
+                "hours": "1"
+              },
+              {
+                "id": "6d8fd2b6f79ca1929c78a25d1570df75",
+                "date": "2026-11-03",
+                "hours": "8",
+                "project": "ios"
+              },
+              {
+                "id": "af96f704177bf9ad47555a5b7cc9332f",
+                "date": "2026-10-30",
+                "hours": "6"
+              },
+              {
+                "id": "bef06f49318d1eeac4819bad589eb654",
+                "date": "2026-11-02",
+                "hours": "7.5",
+                "note": "Sprint planning",
+                "project": "web"
+              }
+            ],
+            "Settings": [
+              {
+                "hours_per_month": "120"
+              }
+            ]
+          }
+        },
+        "run": {
+          "action": "edit",
+          "args": {
+            "date": "2026-11-02",
+            "hours": "1.5",
+            "entry": "3d1bfaf5b4b12ae6d47e1f0b47d3696b"
+          },
+          "origin": "gesture",
+          "now": "2026-11-12T09:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "committed",
+          "records": {
+            "Entry": [
+              {
+                "id": "bef06f49318d1eeac4819bad589eb654"
+              },
+              {
+                "id": "3d1bfaf5b4b12ae6d47e1f0b47d3696b",
+                "hours": "1.5"
+              },
+              {
+                "id": "6d8fd2b6f79ca1929c78a25d1570df75"
+              },
+              {
+                "id": "af96f704177bf9ad47555a5b7cc9332f"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "queryTests": [
+      {
+        "name": "the month's total, my rows only",
+        "now": "2026-11-12T09:00:00.000Z",
+        "records": {
+          "Entry": [
+            {
+              "id": "e1",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 7.5,
+              "note": "Sprint planning",
+              "project": "web"
+            },
+            {
+              "id": "e2",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 1
+            },
+            {
+              "id": "e3",
+              "author": "member",
+              "date": "2026-11-03",
+              "hours": 8,
+              "project": "ios"
+            },
+            {
+              "id": "e4",
+              "author": "member",
+              "date": "2026-10-30",
+              "hours": 6
+            },
+            {
+              "id": "a1",
+              "date": "2026-11-04",
+              "hours": 5,
+              "author": "ada"
+            }
+          ],
+          "Settings": [
+            {
+              "hours_per_month": 120,
+              "author": "owner1"
+            }
+          ]
+        },
+        "expr": {
+          "expr": "formatDuration(m.sum, 'h:mm')",
+          "vars": {
+            "m": {
+              "source": "records:Entry?query=month"
+            }
+          }
+        },
+        "expect": "16:30"
+      },
+      {
+        "name": "hours left against the newest target",
+        "now": "2026-11-12T09:00:00.000Z",
+        "records": {
+          "Entry": [
+            {
+              "id": "e1",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 7.5,
+              "note": "Sprint planning",
+              "project": "web"
+            },
+            {
+              "id": "e2",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 1
+            },
+            {
+              "id": "e3",
+              "author": "member",
+              "date": "2026-11-03",
+              "hours": 8,
+              "project": "ios"
+            },
+            {
+              "id": "e4",
+              "author": "member",
+              "date": "2026-10-30",
+              "hours": 6
+            },
+            {
+              "id": "a1",
+              "date": "2026-11-04",
+              "hours": 5,
+              "author": "ada"
+            }
+          ],
+          "Settings": [
+            {
+              "hours_per_month": 120,
+              "author": "owner1"
+            }
+          ]
+        },
+        "expr": {
+          "expr": "formatDuration(max((size(s.rows) > 0 && has(s.rows[0].hours_per_month) ? s.rows[0].hours_per_month : 160) - m.sum, 0), 'h:mm')",
+          "vars": {
+            "m": {
+              "source": "records:Entry?query=month"
+            },
+            "s": {
+              "source": "records:Settings?sort=createdAt&order=desc&limit=1"
+            }
+          }
+        },
+        "expect": "103:30"
+      },
+      {
+        "name": "no target falls back to 160 h",
+        "now": "2026-11-12T09:00:00.000Z",
+        "records": {
+          "Entry": [
+            {
+              "id": "e1",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 7.5,
+              "note": "Sprint planning",
+              "project": "web"
+            },
+            {
+              "id": "e2",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 1
+            },
+            {
+              "id": "e3",
+              "author": "member",
+              "date": "2026-11-03",
+              "hours": 8,
+              "project": "ios"
+            },
+            {
+              "id": "e4",
+              "author": "member",
+              "date": "2026-10-30",
+              "hours": 6
+            },
+            {
+              "id": "a1",
+              "date": "2026-11-04",
+              "hours": 5,
+              "author": "ada"
+            }
+          ]
+        },
+        "expr": {
+          "expr": "(size(s.rows) > 0 && has(s.rows[0].hours_per_month) ? s.rows[0].hours_per_month : 160)",
+          "vars": {
+            "s": {
+              "source": "records:Settings?limit=1"
+            }
+          }
+        },
+        "expect": 160
+      },
+      {
+        "name": "the month per day",
+        "now": "2026-11-12T09:00:00.000Z",
+        "records": {
+          "Entry": [
+            {
+              "id": "e1",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 7.5,
+              "note": "Sprint planning",
+              "project": "web"
+            },
+            {
+              "id": "e2",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 1
+            },
+            {
+              "id": "e3",
+              "author": "member",
+              "date": "2026-11-03",
+              "hours": 8,
+              "project": "ios"
+            },
+            {
+              "id": "e4",
+              "author": "member",
+              "date": "2026-10-30",
+              "hours": 6
+            },
+            {
+              "id": "a1",
+              "date": "2026-11-04",
+              "hours": 5,
+              "author": "ada"
+            }
+          ],
+          "Settings": [
+            {
+              "hours_per_month": 120,
+              "author": "owner1"
+            }
+          ]
+        },
+        "query": {
+          "name": "month",
+          "params": {
+            "month": "2026-11"
+          }
+        },
+        "expect": {
+          "count": 3,
+          "sum": 16.5,
+          "groups": [
+            {
+              "date": "2026-11-03",
+              "hours": 8,
+              "n": 1
+            },
+            {
+              "date": "2026-11-02",
+              "hours": 8.5,
+              "n": 2
+            }
+          ],
+          "totals": {
+            "hours": 16.5,
+            "n": 3
+          }
+        }
+      },
+      {
+        "name": "computed minutes and ISO weeks group the month",
+        "now": "2026-11-12T09:00:00.000Z",
+        "records": {
+          "Entry": [
+            {
+              "id": "e1",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 7.5,
+              "note": "Sprint planning",
+              "project": "web"
+            },
+            {
+              "id": "e2",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 1
+            },
+            {
+              "id": "e3",
+              "author": "member",
+              "date": "2026-11-03",
+              "hours": 8,
+              "project": "ios"
+            },
+            {
+              "id": "e4",
+              "author": "member",
+              "date": "2026-10-30",
+              "hours": 6
+            },
+            {
+              "id": "a1",
+              "date": "2026-11-04",
+              "hours": 5,
+              "author": "ada"
+            },
+            {
+              "id": "e5",
+              "author": "member",
+              "date": "2026-11-09",
+              "hours": 0.75,
+              "project": "web"
+            }
+          ],
+          "Settings": [
+            {
+              "hours_per_month": 120,
+              "author": "owner1"
+            }
+          ]
+        },
+        "query": {
+          "name": "weeks",
+          "params": {
+            "month": "2026-11"
+          }
+        },
+        "expect": {
+          "count": 4,
+          "groups": [
+            {
+              "week": 45,
+              "minutes": 990,
+              "hours": 16.5,
+              "days": 2
+            },
+            {
+              "week": 46,
+              "minutes": 45,
+              "hours": 0.75,
+              "days": 1
+            }
+          ],
+          "totals": {
+            "minutes": 1035,
+            "hours": 17.25,
+            "days": 3
+          }
+        }
+      },
+      {
+        "name": "a row carries its computed fields",
+        "now": "2026-11-12T09:00:00.000Z",
+        "records": {
+          "Entry": [
+            {
+              "id": "e1",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 7.5,
+              "note": "Sprint planning",
+              "project": "web"
+            },
+            {
+              "id": "e2",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 1
+            },
+            {
+              "id": "e3",
+              "author": "member",
+              "date": "2026-11-03",
+              "hours": 8,
+              "project": "ios"
+            },
+            {
+              "id": "e4",
+              "author": "member",
+              "date": "2026-10-30",
+              "hours": 6
+            },
+            {
+              "id": "a1",
+              "date": "2026-11-04",
+              "hours": 5,
+              "author": "ada"
+            },
+            {
+              "id": "e5",
+              "author": "member",
+              "date": "2026-11-09",
+              "hours": 0.75,
+              "project": "web"
+            }
+          ],
+          "Settings": [
+            {
+              "hours_per_month": 120,
+              "author": "owner1"
+            }
+          ]
+        },
+        "expr": {
+          "expr": "w.rows.filter(r, r.week == 46).map(r, r.minutes)",
+          "vars": {
+            "w": {
+              "source": "records:Entry?query=weeks"
+            }
+          }
+        },
+        "expect": [
+          45
+        ]
+      },
+      {
+        "name": "October is another month",
+        "now": "2026-11-12T09:00:00.000Z",
+        "records": {
+          "Entry": [
+            {
+              "id": "e1",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 7.5,
+              "note": "Sprint planning",
+              "project": "web"
+            },
+            {
+              "id": "e2",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 1
+            },
+            {
+              "id": "e3",
+              "author": "member",
+              "date": "2026-11-03",
+              "hours": 8,
+              "project": "ios"
+            },
+            {
+              "id": "e4",
+              "author": "member",
+              "date": "2026-10-30",
+              "hours": 6
+            },
+            {
+              "id": "a1",
+              "date": "2026-11-04",
+              "hours": 5,
+              "author": "ada"
+            }
+          ],
+          "Settings": [
+            {
+              "hours_per_month": 120,
+              "author": "owner1"
+            }
+          ]
+        },
+        "query": {
+          "name": "month",
+          "params": {
+            "month": "2026-10"
+          }
+        },
+        "expect": {
+          "count": 1,
+          "totals": {
+            "hours": 6
+          }
+        }
+      },
+      {
+        "name": "another member cannot read my entries",
+        "now": "2026-11-12T09:00:00.000Z",
+        "records": {
+          "Entry": [
+            {
+              "id": "e1",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 7.5,
+              "note": "Sprint planning",
+              "project": "web"
+            },
+            {
+              "id": "e2",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 1
+            },
+            {
+              "id": "e3",
+              "author": "member",
+              "date": "2026-11-03",
+              "hours": 8,
+              "project": "ios"
+            },
+            {
+              "id": "e4",
+              "author": "member",
+              "date": "2026-10-30",
+              "hours": 6
+            },
+            {
+              "id": "a1",
+              "date": "2026-11-04",
+              "hours": 5,
+              "author": "ada"
+            }
+          ],
+          "Settings": [
+            {
+              "hours_per_month": 120,
+              "author": "owner1"
+            }
+          ]
+        },
+        "as": "bob",
+        "expr": {
+          "expr": "all.count",
+          "vars": {
+            "all": {
+              "source": "records:Entry"
+            }
+          }
+        },
+        "expect": 0
+      },
+      {
+        "name": "ada reads only her own entry",
+        "now": "2026-11-12T09:00:00.000Z",
+        "records": {
+          "Entry": [
+            {
+              "id": "e1",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 7.5,
+              "note": "Sprint planning",
+              "project": "web"
+            },
+            {
+              "id": "e2",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 1
+            },
+            {
+              "id": "e3",
+              "author": "member",
+              "date": "2026-11-03",
+              "hours": 8,
+              "project": "ios"
+            },
+            {
+              "id": "e4",
+              "author": "member",
+              "date": "2026-10-30",
+              "hours": 6
+            },
+            {
+              "id": "a1",
+              "date": "2026-11-04",
+              "hours": 5,
+              "author": "ada"
+            }
+          ],
+          "Settings": [
+            {
+              "hours_per_month": 120,
+              "author": "owner1"
+            }
+          ]
+        },
+        "as": "ada",
+        "expr": {
+          "expr": "all.rows.map(r, r.id)",
+          "vars": {
+            "all": {
+              "source": "records:Entry"
+            }
+          }
+        },
+        "expect": [
+          "a1"
+        ]
+      },
+      {
+        "name": "an owner reads everyone's entries",
+        "now": "2026-11-12T09:00:00.000Z",
+        "records": {
+          "Entry": [
+            {
+              "id": "e1",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 7.5,
+              "note": "Sprint planning",
+              "project": "web"
+            },
+            {
+              "id": "e2",
+              "author": "member",
+              "date": "2026-11-02",
+              "hours": 1
+            },
+            {
+              "id": "e3",
+              "author": "member",
+              "date": "2026-11-03",
+              "hours": 8,
+              "project": "ios"
+            },
+            {
+              "id": "e4",
+              "author": "member",
+              "date": "2026-10-30",
+              "hours": 6
+            },
+            {
+              "id": "a1",
+              "date": "2026-11-04",
+              "hours": 5,
+              "author": "ada"
+            }
+          ],
+          "Settings": [
+            {
+              "hours_per_month": 120,
+              "author": "owner1"
+            }
+          ]
+        },
+        "as": "owner1",
+        "role": "owner",
+        "query": {
+          "name": "team",
+          "params": {
+            "month": "2026-11"
+          }
+        },
+        "expect": {
+          "count": 4,
+          "groups": [
+            {
+              "authorId": "member",
+              "hours": 16.5,
+              "days": 2
+            },
+            {
+              "authorId": "ada",
+              "hours": 5,
+              "days": 1
+            }
+          ]
+        }
+      }
     ]
   },
-  "hash": "blake3:f34e46644b68033103953d3968b46392701b29ebaff316ea801f656b64342ba0",
+  "hash": "blake3:9f56bf9d4db5b62116f452d14a9b0dc10f2974e78128d8a69ff43c11d539495b",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "aV5PvK82KUPyok0lyxWOPwohdx1I-1NllYRhBRJUaFdl8FeZt9vV_1vi10m94boiSTZ7wO2AVhOwBlk3-nXeCQ"
+    "sig": "g_d0_No-TyPiv3raB2yQ5KotKJzmIYb0solLtwwh428VcbFY2FiSyquZH3sA3vMM40Bn_AxygTsqAYhehxEuDQ"
   }
 }

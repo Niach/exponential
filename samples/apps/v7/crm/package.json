@@ -1294,12 +1294,684 @@
           ]
         ]
       }
-    }
+    },
+    "tests": [
+      {
+        "name": "adding a company defaults to lead",
+        "given": {
+          "state": {}
+        },
+        "run": {
+          "action": "addCompany",
+          "args": {
+            "name": "Initech"
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "committed",
+          "records": {
+            "Company": [
+              {
+                "name": "Initech",
+                "domain": null,
+                "stage": "lead"
+              }
+            ]
+          },
+          "effects": [
+            {
+              "port": "ui",
+              "op": "toast",
+              "args": {
+                "message": "Added Initech"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "a duplicate company is refused",
+        "given": {
+          "state": {
+            "Company": [
+              {
+                "name": "Acme",
+                "id": "6bfe03b06ff880f0967c2952cf719126"
+              },
+              {
+                "id": "9ae12634b6f405c66671e00b8a5b77ed",
+                "name": "Acme",
+                "domain": "acme.example",
+                "stage": "active"
+              },
+              {
+                "name": "Globex",
+                "id": "a473f8e9e716cdf8623df10346db6ba8"
+              },
+              {
+                "id": "e4c4a2f2b78c272c8860d6f869ace1b8",
+                "name": "Globex",
+                "stage": "lead"
+              }
+            ],
+            "Deal": [
+              {
+                "id": "0396e4d59673bb3cddba8b2735ef1e33",
+                "title": "Acme add-on",
+                "company": "Acme",
+                "amount": "3000",
+                "stage": "won",
+                "close": "2026-10-01"
+              },
+              {
+                "id": "a7be1b19fe61b1840b696faf7e9066c9",
+                "title": "Globex pilot",
+                "company": "Globex",
+                "amount": "5000",
+                "stage": "prospect",
+                "close": "2026-11-20"
+              },
+              {
+                "id": "ab5edb57bd7158203b34e9390bc48d0b",
+                "title": "Globex training",
+                "company": "Globex",
+                "amount": "800",
+                "stage": "lost"
+              },
+              {
+                "id": "e81a58ac0e2a07689ad9bd43bd97a48c",
+                "title": "Acme renewal",
+                "company": "Acme",
+                "amount": "12000",
+                "stage": "proposal",
+                "close": "2026-12-15"
+              },
+              {
+                "id": "f3aeaacd10b72e8ac9f56dd3e4fb247e",
+                "title": "Initech intro",
+                "company": "Initech",
+                "amount": "0",
+                "stage": "qualified"
+              }
+            ]
+          }
+        },
+        "run": {
+          "action": "addCompany",
+          "args": {
+            "name": "Acme"
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "require",
+          "message": "That company is already in the CRM"
+        }
+      },
+      {
+        "name": "a negative amount is refused",
+        "given": {
+          "state": {}
+        },
+        "run": {
+          "action": "addDeal",
+          "args": {
+            "title": "Oops",
+            "company": "Acme",
+            "amount": "-1"
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "require",
+          "message": "A deal's amount is 0 or more"
+        }
+      },
+      {
+        "name": "a deal lands as prospect",
+        "given": {
+          "state": {}
+        },
+        "run": {
+          "action": "addDeal",
+          "args": {
+            "title": "Big one",
+            "company": "Acme",
+            "amount": "50000",
+            "close": "2027-01-31"
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "committed",
+          "records": {
+            "Deal": [
+              {
+                "title": "Big one",
+                "stage": "prospect",
+                "amount": "50000",
+                "close": "2027-01-31"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "companies are team-shared: any member updates one",
+        "given": {
+          "state": {
+            "Company": [
+              {
+                "id": "9ae12634b6f405c66671e00b8a5b77ed",
+                "name": "Acme",
+                "domain": "acme.example",
+                "stage": "active"
+              },
+              {
+                "id": "e4c4a2f2b78c272c8860d6f869ace1b8",
+                "name": "Globex",
+                "stage": "lead"
+              }
+            ],
+            "Deal": [
+              {
+                "id": "0396e4d59673bb3cddba8b2735ef1e33",
+                "title": "Acme add-on",
+                "company": "Acme",
+                "amount": "3000",
+                "stage": "won",
+                "close": "2026-10-01"
+              },
+              {
+                "id": "a7be1b19fe61b1840b696faf7e9066c9",
+                "title": "Globex pilot",
+                "company": "Globex",
+                "amount": "5000",
+                "stage": "prospect",
+                "close": "2026-11-20"
+              },
+              {
+                "id": "ab5edb57bd7158203b34e9390bc48d0b",
+                "title": "Globex training",
+                "company": "Globex",
+                "amount": "800",
+                "stage": "lost"
+              },
+              {
+                "id": "e81a58ac0e2a07689ad9bd43bd97a48c",
+                "title": "Acme renewal",
+                "company": "Acme",
+                "amount": "12000",
+                "stage": "proposal",
+                "close": "2026-12-15"
+              },
+              {
+                "id": "f3aeaacd10b72e8ac9f56dd3e4fb247e",
+                "title": "Initech intro",
+                "company": "Initech",
+                "amount": "0",
+                "stage": "qualified"
+              }
+            ]
+          }
+        },
+        "run": {
+          "action": "setCompanyStage",
+          "args": {
+            "company": "e4c4a2f2b78c272c8860d6f869ace1b8",
+            "stage": "active"
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "committed",
+          "records": {
+            "Company": [
+              {
+                "id": "9ae12634b6f405c66671e00b8a5b77ed"
+              },
+              {
+                "id": "e4c4a2f2b78c272c8860d6f869ace1b8",
+                "stage": "active"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "queryTests": [
+      {
+        "name": "the pipeline per stage",
+        "records": {
+          "Company": [
+            {
+              "id": "c1",
+              "name": "Acme",
+              "domain": "acme.example",
+              "stage": "active",
+              "author": "ada"
+            },
+            {
+              "id": "c2",
+              "name": "Globex",
+              "stage": "lead",
+              "author": "ada"
+            }
+          ],
+          "Deal": [
+            {
+              "id": "d1",
+              "title": "Acme renewal",
+              "company": "Acme",
+              "amount": 12000,
+              "stage": "proposal",
+              "close": "2026-12-15",
+              "author": "ada"
+            },
+            {
+              "id": "d2",
+              "title": "Acme add-on",
+              "company": "Acme",
+              "amount": 3000,
+              "stage": "won",
+              "close": "2026-10-01",
+              "author": "ada"
+            },
+            {
+              "id": "d3",
+              "title": "Globex pilot",
+              "company": "Globex",
+              "amount": 5000,
+              "stage": "prospect",
+              "close": "2026-11-20",
+              "author": "ada"
+            },
+            {
+              "id": "d4",
+              "title": "Globex training",
+              "company": "Globex",
+              "amount": 800,
+              "stage": "lost",
+              "author": "ada"
+            },
+            {
+              "id": "d5",
+              "title": "Initech intro",
+              "company": "Initech",
+              "amount": 0,
+              "stage": "qualified",
+              "author": "member"
+            }
+          ]
+        },
+        "query": {
+          "name": "pipeline"
+        },
+        "expect": {
+          "count": 5,
+          "groups": [
+            {
+              "stage": "proposal",
+              "amount": 12000,
+              "n": 1
+            },
+            {
+              "stage": "prospect",
+              "amount": 5000,
+              "n": 1
+            },
+            {
+              "stage": "won",
+              "amount": 3000,
+              "n": 1
+            },
+            {
+              "stage": "lost",
+              "amount": 800,
+              "n": 1
+            },
+            {
+              "stage": "qualified",
+              "amount": 0,
+              "n": 1
+            }
+          ],
+          "totals": {
+            "amount": 20800,
+            "n": 5
+          }
+        }
+      },
+      {
+        "name": "open deals by close date (undated first)",
+        "records": {
+          "Company": [
+            {
+              "id": "c1",
+              "name": "Acme",
+              "domain": "acme.example",
+              "stage": "active",
+              "author": "ada"
+            },
+            {
+              "id": "c2",
+              "name": "Globex",
+              "stage": "lead",
+              "author": "ada"
+            }
+          ],
+          "Deal": [
+            {
+              "id": "d1",
+              "title": "Acme renewal",
+              "company": "Acme",
+              "amount": 12000,
+              "stage": "proposal",
+              "close": "2026-12-15",
+              "author": "ada"
+            },
+            {
+              "id": "d2",
+              "title": "Acme add-on",
+              "company": "Acme",
+              "amount": 3000,
+              "stage": "won",
+              "close": "2026-10-01",
+              "author": "ada"
+            },
+            {
+              "id": "d3",
+              "title": "Globex pilot",
+              "company": "Globex",
+              "amount": 5000,
+              "stage": "prospect",
+              "close": "2026-11-20",
+              "author": "ada"
+            },
+            {
+              "id": "d4",
+              "title": "Globex training",
+              "company": "Globex",
+              "amount": 800,
+              "stage": "lost",
+              "author": "ada"
+            },
+            {
+              "id": "d5",
+              "title": "Initech intro",
+              "company": "Initech",
+              "amount": 0,
+              "stage": "qualified",
+              "author": "member"
+            }
+          ]
+        },
+        "query": {
+          "name": "openDeals"
+        },
+        "expect": {
+          "count": 3,
+          "sum": 17000,
+          "rows": [
+            {
+              "id": "d5"
+            },
+            {
+              "id": "d3"
+            },
+            {
+              "id": "d1"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a company's deals",
+        "records": {
+          "Company": [
+            {
+              "id": "c1",
+              "name": "Acme",
+              "domain": "acme.example",
+              "stage": "active",
+              "author": "ada"
+            },
+            {
+              "id": "c2",
+              "name": "Globex",
+              "stage": "lead",
+              "author": "ada"
+            }
+          ],
+          "Deal": [
+            {
+              "id": "d1",
+              "title": "Acme renewal",
+              "company": "Acme",
+              "amount": 12000,
+              "stage": "proposal",
+              "close": "2026-12-15",
+              "author": "ada"
+            },
+            {
+              "id": "d2",
+              "title": "Acme add-on",
+              "company": "Acme",
+              "amount": 3000,
+              "stage": "won",
+              "close": "2026-10-01",
+              "author": "ada"
+            },
+            {
+              "id": "d3",
+              "title": "Globex pilot",
+              "company": "Globex",
+              "amount": 5000,
+              "stage": "prospect",
+              "close": "2026-11-20",
+              "author": "ada"
+            },
+            {
+              "id": "d4",
+              "title": "Globex training",
+              "company": "Globex",
+              "amount": 800,
+              "stage": "lost",
+              "author": "ada"
+            },
+            {
+              "id": "d5",
+              "title": "Initech intro",
+              "company": "Initech",
+              "amount": 0,
+              "stage": "qualified",
+              "author": "member"
+            }
+          ]
+        },
+        "query": {
+          "name": "companyDeals",
+          "params": {
+            "company": "Globex"
+          }
+        },
+        "expect": {
+          "count": 2,
+          "sum": 5800
+        }
+      },
+      {
+        "name": "won value from the pipeline",
+        "records": {
+          "Company": [
+            {
+              "id": "c1",
+              "name": "Acme",
+              "domain": "acme.example",
+              "stage": "active",
+              "author": "ada"
+            },
+            {
+              "id": "c2",
+              "name": "Globex",
+              "stage": "lead",
+              "author": "ada"
+            }
+          ],
+          "Deal": [
+            {
+              "id": "d1",
+              "title": "Acme renewal",
+              "company": "Acme",
+              "amount": 12000,
+              "stage": "proposal",
+              "close": "2026-12-15",
+              "author": "ada"
+            },
+            {
+              "id": "d2",
+              "title": "Acme add-on",
+              "company": "Acme",
+              "amount": 3000,
+              "stage": "won",
+              "close": "2026-10-01",
+              "author": "ada"
+            },
+            {
+              "id": "d3",
+              "title": "Globex pilot",
+              "company": "Globex",
+              "amount": 5000,
+              "stage": "prospect",
+              "close": "2026-11-20",
+              "author": "ada"
+            },
+            {
+              "id": "d4",
+              "title": "Globex training",
+              "company": "Globex",
+              "amount": 800,
+              "stage": "lost",
+              "author": "ada"
+            },
+            {
+              "id": "d5",
+              "title": "Initech intro",
+              "company": "Initech",
+              "amount": 0,
+              "stage": "qualified",
+              "author": "member"
+            }
+          ]
+        },
+        "expr": {
+          "expr": "size(p.groups.filter(g, g.stage == 'won')) > 0 ? orElse(p.groups.filter(g, g.stage == 'won')[0].amount, 0) : 0",
+          "vars": {
+            "p": {
+              "source": "records:Deal?query=pipeline"
+            }
+          }
+        },
+        "expect": 3000
+      },
+      {
+        "name": "win rate = won / (won + lost)",
+        "records": {
+          "Company": [
+            {
+              "id": "c1",
+              "name": "Acme",
+              "domain": "acme.example",
+              "stage": "active",
+              "author": "ada"
+            },
+            {
+              "id": "c2",
+              "name": "Globex",
+              "stage": "lead",
+              "author": "ada"
+            }
+          ],
+          "Deal": [
+            {
+              "id": "d1",
+              "title": "Acme renewal",
+              "company": "Acme",
+              "amount": 12000,
+              "stage": "proposal",
+              "close": "2026-12-15",
+              "author": "ada"
+            },
+            {
+              "id": "d2",
+              "title": "Acme add-on",
+              "company": "Acme",
+              "amount": 3000,
+              "stage": "won",
+              "close": "2026-10-01",
+              "author": "ada"
+            },
+            {
+              "id": "d3",
+              "title": "Globex pilot",
+              "company": "Globex",
+              "amount": 5000,
+              "stage": "prospect",
+              "close": "2026-11-20",
+              "author": "ada"
+            },
+            {
+              "id": "d4",
+              "title": "Globex training",
+              "company": "Globex",
+              "amount": 800,
+              "stage": "lost",
+              "author": "ada"
+            },
+            {
+              "id": "d5",
+              "title": "Initech intro",
+              "company": "Initech",
+              "amount": 0,
+              "stage": "qualified",
+              "author": "member"
+            }
+          ]
+        },
+        "expr": {
+          "expr": "(size(p.groups.filter(g, g.stage == 'won')) > 0 ? orElse(p.groups.filter(g, g.stage == 'won')[0].n, 0) : 0) / max((size(p.groups.filter(g, g.stage == 'won')) > 0 ? orElse(p.groups.filter(g, g.stage == 'won')[0].n, 0) : 0) + (size(p.groups.filter(g, g.stage == 'lost')) > 0 ? orElse(p.groups.filter(g, g.stage == 'lost')[0].n, 0) : 0), 1)",
+          "vars": {
+            "p": {
+              "source": "records:Deal?query=pipeline"
+            }
+          }
+        },
+        "expect": 0.5
+      }
+    ]
   },
-  "hash": "blake3:47c712afd4f27544af5ec3f1192a5ad256cbc617a9bf0c556972a0befa7499ac",
+  "hash": "blake3:09631d689a021847afba2ea6bbc2fbbbb4111fc37c238e741746502495be267d",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "fEqLa06ay1ttI4YdNapm1f17DW-b-Fq3Qxkw8CM2KBBE8pnP9TrkxGgobX_U6hi6iCw1K_ZPMZrSt0r2L9irCg"
+    "sig": "koqf52jW17J_6_uLjAJUh3nKFTSSrGDkEYPjPXxufVVmKsoCLNT2v-i-opDH5bWkCNsDMhznJeGrNJsjsOE7AA"
   }
 }

@@ -721,12 +721,139 @@
           }
         }
       }
+    ],
+    "tests": [
+      {
+        "name": "a request writes Requested and closes the dialog",
+        "given": {
+          "state": {}
+        },
+        "run": {
+          "action": "request",
+          "args": {
+            "who": "Lena",
+            "type": "Day off",
+            "start": "2026-11-25"
+          },
+          "origin": "gesture",
+          "now": "2026-11-03T09:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "committed",
+          "records": {
+            "Leave": [
+              {
+                "who": "Lena",
+                "type": "Day off",
+                "start": "2026-11-25",
+                "end": "2026-11-25",
+                "status": "Requested"
+              }
+            ]
+          },
+          "effects": [
+            {
+              "port": "ui",
+              "op": "setSurface",
+              "args": {
+                "path": "/draft/open",
+                "value": false
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "the last day before the first is refused",
+        "given": {
+          "state": {}
+        },
+        "run": {
+          "action": "request",
+          "args": {
+            "who": "Lena",
+            "type": "Day off",
+            "start": "2026-11-25",
+            "end": "2026-11-20"
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "require",
+          "message": "The last day is on or after the first"
+        }
+      }
+    ],
+    "queryTests": [
+      {
+        "name": "a span covers every day it spans in the month view",
+        "now": "2026-11-03T09:00:00.000Z",
+        "records": {
+          "Leave": [
+            {
+              "id": "a",
+              "author": "member",
+              "who": "Anna",
+              "type": "Vacation",
+              "start": "2026-11-02",
+              "end": "2026-11-06"
+            },
+            {
+              "id": "b",
+              "author": "member",
+              "who": "Max",
+              "type": "Sick",
+              "start": "2026-11-03"
+            }
+          ]
+        },
+        "expr": {
+          "expr": "m.month.agenda.count",
+          "vars": {
+            "m": {
+              "source": "records:Leave?query=month&day=2026-11-03"
+            }
+          }
+        },
+        "expect": 2
+      },
+      {
+        "name": "the computed label and detail",
+        "now": "2026-11-03T09:00:00.000Z",
+        "records": {
+          "Leave": [
+            {
+              "id": "a",
+              "author": "member",
+              "who": "Anna",
+              "type": "Vacation",
+              "start": "2026-11-02",
+              "end": "2026-11-06"
+            }
+          ]
+        },
+        "expr": {
+          "expr": "m.rows[0].label + ' / ' + m.rows[0].detail",
+          "vars": {
+            "m": {
+              "source": "records:Leave?query=month"
+            }
+          }
+        },
+        "expect": "Anna · Vacation / 2026-11-02 – 2026-11-06"
+      }
     ]
   },
-  "hash": "blake3:74ebebd27b510e559a88f7be56a051be1376934bcab0980d370fe1e40ceb38f1",
+  "hash": "blake3:674fba47d6dac0c9f7378178bcad6c96267d0c5ac999d63b6f0e7dbd56188f34",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "_oD999aIN_H83trGDOoRpQpP8rZsJa8Hn8jrjhcrIIDE3bEmOp-3ByKF2lyXoUfIocm6C8OJnEp_-tsZVx-lAw"
+    "sig": "sVRn23cl4XPc1zb1Vx2XrWH0yRtmYhLgHz030fyYQP8O_pbn02ZP2f15C6SIbiuOgbDM-7AX8vBismHZJA4XCA"
   }
 }
