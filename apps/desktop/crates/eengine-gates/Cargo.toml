@@ -20,7 +20,7 @@ z3 = []
 [dependencies]
 eengine-core = { path = "../eengine-core" }
 serde_json = { workspace = true }
-a2ui-express = { version = "=0.4.0", optional = true } # rev = "0bf2f9a42b8834a1e29b498e6b6954d10514b8ec"
+a2ui-express = { version = "=0.4.1", optional = true } # tag a2ui-express-v0.4.1: tests in the final shape
 
 [[bin]]
 name = "eengine-gates"

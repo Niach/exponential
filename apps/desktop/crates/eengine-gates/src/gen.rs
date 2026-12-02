@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Map, Value as Json};
 
-use eengine_core::eval::{Record, State};
+use eengine_core::eval::State;
 use eengine_core::ir::{Body, OpClass, PortKind};
 use eengine_core::run::PortHost;
 use eengine_core::typeck::shape_fields;
-use eengine_core::value::{from_json, Shapes, Ty};
+use eengine_core::value::Ty;
 
 use crate::Recorded;
 
@@ -45,13 +45,6 @@ impl Prng {
         } else {
             Some(&xs[self.below(xs.len() as u64) as usize])
         }
-    }
-}
-
-pub struct Shp<'a>(pub &'a Body, pub &'a BTreeMap<String, PortKind>);
-impl Shapes for Shp<'_> {
-    fn fields(&self, name: &str) -> Option<Vec<(String, Ty)>> {
-        shape_fields(self.0, self.1, name)
     }
 }
 
@@ -201,35 +194,6 @@ pub fn date_text(days: i64) -> String {
 
 pub fn datetime_text(ms: i64) -> String {
     eengine_core::value::format_datetime(ms)
-}
-
-/// A stored record from a JSON row: every stored field (computed ones are
-/// never stored) from the row, else its default, else null.
-pub fn record_of(body: &Body, kinds: &BTreeMap<String, PortKind>, kind: &str, row: &Json) -> Result<Record, String> {
-    let k = body.records.get(kind).ok_or_else(|| format!("unknown kind {kind}"))?;
-    let shp = Shp(body, kinds);
-    let mut rec = Record::new();
-    for (name, f) in &k.fields {
-        if f.computed.is_some() {
-            continue;
-        }
-        let Some(ty) = &f.ty else { return Err(format!("{kind}.{name}: no type")) };
-        let j = row.get(name).cloned().or_else(|| f.default.clone()).unwrap_or(Json::Null);
-        let v = from_json(&j, ty, &shp).map_err(|e| format!("{kind}.{name}: {}", e.0))?;
-        rec.insert(name.clone(), v);
-    }
-    if let Some(o) = row.as_object() {
-        for key in o.keys() {
-            if key != "id" && !k.fields.contains_key(key) {
-                return Err(format!("{kind}.{key}: unknown field"));
-            }
-        }
-    }
-    Ok(rec)
-}
-
-pub fn test_id(s: &str) -> String {
-    eengine_core::value::hex(&eengine_core::value::blake3(&[b"exp.test.id.v1", s.as_bytes()]))[..32].to_string()
 }
 
 /// Kinds in an order where every `Ref` field's target comes first (cycles

@@ -17,13 +17,13 @@ eengine-gates check app.express --profile host.json --spec spec.json --fixtures 
 
 | gate | id | how |
 |---|---|---|
-| 1 | compiles | a2ui-express 0.4 `compile_app` (screens against eUI's core catalog), then `envelope::load` |
+| 1 | compiles | a2ui-express 0.4.1 `compile_app` (screens against eUI's core catalog), then `envelope::load` |
 | 2 | typeChecks | `check::check`, codes outside ports and totality |
 | 3 | ports | checker port codes, plus `unusedPort`, `unusedOp`, `unusedUse`, `unusedRequire`, `kindNotAllowed`, `opNotAllowed` |
 | 4 | total | checker totality codes; logs the stats |
 | 5 | invariants | property runs, random walks and a bounded exhaustive check; an admitted run must not end in `invariant`/`transition`. z3 covers linear invariants (`src/smt.rs`). |
 | 6 | contracts | the same runs: no `ensures` failure and no fault after `requires` admitted the run |
-| 7 | packageTests | the package's `tests` through eengine-core's `packtest` runner (the compiler's test form normalized first, `checks` on the post-state); unrecorded port calls answered from `--fixtures` |
+| 7 | packageTests | the package's `tests` through eengine-core's `packtest` runner; unrecorded port calls answered from `--fixtures` |
 | 8 | function | spec fields shown or bound; spec actions reachable from a screen event or trigger |
 | 9 | screens | tokens here; layout + a11y via `ScreenGates`, or the caller works on `--emit-screens` |
 
