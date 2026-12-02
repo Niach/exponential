@@ -190,6 +190,9 @@ impl Shapes for Shp<'_> {
     fn fields(&self, name: &str) -> Option<Vec<(String, Ty)>> {
         shape_fields(self.0, self.1, name)
     }
+    fn computed(&self, name: &str, field: &str) -> bool {
+        eengine_core::typeck::is_computed(self.0, name, field)
+    }
 }
 
 /// The store in its JSON form: `{Kind: [{id, ...fields}]}`.
@@ -366,7 +369,7 @@ pub fn eval(request_json: &str) -> Result<String, Bad> {
     let records = req.get("records").cloned().unwrap_or_else(|| json!({}));
     let body = parse_body(&json!({ "records": records })).map_err(|e| format!("`records`: ir {}", e.path))?;
     let kinds = BTreeMap::new();
-    let typer = Typer { body: &body, kinds: &kinds, fn_costs: BTreeMap::new() };
+    let typer = Typer::new(&body, &kinds);
     let mut tvars = Vec::new();
     let mut vars = Vec::new();
     if let Some(env) = req.get("env").and_then(Json::as_object) {

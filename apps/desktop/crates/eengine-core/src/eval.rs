@@ -10,7 +10,7 @@ use core::cmp::Ordering;
 use crate::cel::{BinOp, Expr, Lit};
 use crate::dec::{Dec, DecError};
 use crate::ir::Body;
-use crate::value::{blake3, civil_from_days, days_from_civil, days_in_month, format_date, format_datetime, Value, DAY_MS, File, MAX_DAY, MIN_DAY};
+use crate::value::{blake3, Ty, civil_from_days, days_from_civil, days_in_month, format_date, format_datetime, Value, DAY_MS, File, MAX_DAY, MIN_DAY};
 
 pub type Record = BTreeMap<String, Value>;
 
@@ -62,8 +62,17 @@ pub struct Ctx<'a> {
 
 pub struct Env<'v> {
     pub vars: &'v [(String, Value)],
-    /// Bare field names read this record (`where`, invariants).
-    pub this: Option<&'v Record>,
+    /// Bare field names read this record (`where`, invariants, computed fields).
+    pub this: Option<This<'v>>,
+}
+
+/// A stored record in scope: its kind and id let a computed field be
+/// evaluated against it (#VAPP-324).
+#[derive(Debug, Clone, Copy)]
+pub struct This<'v> {
+    pub kind: &'v str,
+    pub id: &'v str,
+    pub rec: &'v Record,
 }
 
 impl Ctx<'_> {
@@ -80,34 +89,57 @@ impl Ctx<'_> {
         self.ev(e, env, &mut extra)
     }
 
-    fn lookup(&self, name: &str, env: &Env, extra: &[(String, Value)]) -> Option<Value> {
+    fn var(name: &str, env: &Env, extra: &[(String, Value)]) -> Option<Value> {
         if let Some((_, v)) = extra.iter().rev().find(|(n, _)| n == name) {
             return Some(v.clone());
         }
-        if let Some((_, v)) = env.vars.iter().rev().find(|(n, _)| n == name) {
-            return Some(v.clone());
+        env.vars.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.clone())
+    }
+
+    /// A field of a stored record: `id`, a stored field, or a computed one
+    /// evaluated now against the record's current fields (spec A4, #VAPP-324).
+    /// None = the kind has no such field.
+    pub fn this_field(&mut self, t: This, f: &str) -> Option<R> {
+        if f == "id" {
+            return Some(Ok(Value::Text(t.id.to_string())));
         }
-        if let Some(r) = env.this {
-            if name == "self" {
-                return Some(Value::Record(r.clone()));
-            }
-            if let Some(v) = r.get(name) {
-                return Some(v.clone());
-            }
+        if let Some(v) = t.rec.get(f) {
+            return Some(Ok(v.clone()));
         }
-        None
+        let body = self.body;
+        let field = body.records.get(t.kind)?.fields.get(f)?;
+        let c = field.computed.as_ref()?;
+        Some(self.computed(t, c, field.ty.as_ref()))
+    }
+
+    fn computed(&mut self, t: This, c: &crate::ir::Cel, ty: Option<&Ty>) -> R {
+        let ast = c.ast.as_ref().map_err(|_| err("syntax"))?;
+        let v = self.eval(ast, &Env { vars: &[], this: Some(t) })?;
+        // the field's type, as a write would hold it: Int widens to a Dec
+        // field, a list keeps its bound, null only in an optional field
+        match (ty, v) {
+            (Some(Ty::Opt(_)), Value::Null) => Ok(Value::Null),
+            (_, Value::Null) => Err(err("null")),
+            (Some(ty), Value::Int(i)) if matches!(ty.strip_opt(), Ty::Dec) => Ok(Value::Dec(Dec::from_int(i))),
+            (Some(ty), Value::List(l)) => match ty.strip_opt() {
+                Ty::List(_, Some(max)) if l.len() as u64 > *max => Err(err("listBound")),
+                _ => Ok(Value::List(l)),
+            },
+            (_, v) => Ok(v),
+        }
     }
 
     /// A record's field, dereferencing a `Ref`.
-    pub fn field(&self, v: &Value, f: &str) -> R {
+    pub fn field(&mut self, v: &Value, f: &str) -> R {
         match v {
             Value::Null => Err(err("null")),
             Value::Ref(kind, id) => {
                 if f == "id" {
                     return Ok(Value::Text(id.clone()));
                 }
-                let rec = self.state.get(kind, id).ok_or(err("dangling"))?;
-                Ok(rec.get(f).cloned().unwrap_or(Value::Null))
+                let state = self.state;
+                let rec = state.get(kind, id).ok_or(err("dangling"))?;
+                self.this_field(This { kind, id, rec }, f).unwrap_or(Ok(Value::Null))
             }
             Value::Record(r) => Ok(r.get(f).cloned().unwrap_or(Value::Null)),
             Value::File(file) => Ok(match f {
@@ -131,9 +163,29 @@ impl Ctx<'_> {
                 Lit::Dec(d) => Value::Dec(*d),
                 Lit::Text(s) => Value::Text(s.clone()),
             }),
-            // an unbound name is an enum symbol (the checker resolved it)
-            Expr::Ident(n) => Ok(self.lookup(n, env, extra).unwrap_or_else(|| Value::Enum(n.clone()))),
+            Expr::Ident(n) => {
+                if let Some(v) = Self::var(n, env, extra) {
+                    return Ok(v);
+                }
+                if let Some(t) = env.this {
+                    if n == "self" {
+                        return Ok(Value::Record(t.rec.clone()));
+                    }
+                    if let Some(r) = self.this_field(t, n) {
+                        return r;
+                    }
+                }
+                // an unbound name is an enum symbol (the checker resolved it)
+                Ok(Value::Enum(n.clone()))
+            }
             Expr::Field(t, f) => {
+                // `self.f` reads the record in scope, computed fields included
+                if let (Expr::Ident(n), Some(this)) = (&**t, env.this) {
+                    if n == "self" && Self::var(n, env, extra).is_none() {
+                        self.spend()?;
+                        return self.this_field(this, f).unwrap_or(Ok(Value::Null));
+                    }
+                }
                 let v = self.ev(t, env, extra)?;
                 self.field(&v, f)
             }
