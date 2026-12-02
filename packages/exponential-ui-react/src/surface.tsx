@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from "react"
 import {
   activeBreakpoint,
+  formFactorOf,
   applyContrast,
   applyDensity,
   builtinTheme,
@@ -215,7 +216,7 @@ export interface LayoutInputs {
 /** The only layout facts that reach React: the active breakpoint and the
  *  matching JS-evaluated conditions (`data-xq`). A resize that changes
  *  neither re-renders nothing. */
-export function surfaceLayout(box: SurfaceBox, inputs: LayoutInputs): { breakpoint: string | null; xq: string } {
+export function surfaceLayout(box: SurfaceBox, inputs: LayoutInputs): { breakpoint: string | null; xq: string; touch: boolean } {
   const breakpoint = activeBreakpoint(box.width, inputs.breakpoints)
   const height = inputs.viewportHeight ?? box.height
   const ctx = { width: box.width, height, hover: inputs.hover, reducedMotion: inputs.reducedMotion, breakpoints: inputs.breakpoints, formFactor: inputs.formFactor }
@@ -226,7 +227,9 @@ export function surfaceLayout(box: SurfaceBox, inputs: LayoutInputs): { breakpoi
     })
     .map(queryToken)
     .join(` `)
-  return { breakpoint, xq }
+  // #EXP-2303: a phone surface grows its controls' invisible hit areas
+  // (base-css.ts TOUCH_CSS); an unmeasured box (SSR, jsdom) is no phone yet.
+  return { breakpoint, xq, touch: (inputs.formFactor !== undefined || box.measured) && formFactorOf(ctx) === `phone` }
 }
 
 const NO_CHUNKS: ReadonlyMap<string, string> = new Map()
@@ -484,7 +487,7 @@ export function ExponentialSurface({
   // dragging a window edge does not re-render the tree 60 times a second.
   const box = useRef<SurfaceBox>({ width: typeof width === `number` ? width : 0, height: undefined, measured: false })
   const layoutInputs: LayoutInputs = { breakpoints: theme.tokens.breakpoint ?? {}, queries: sheet.queries, viewportHeight, formFactor, hover, reducedMotion }
-  const { breakpoint, xq } = surfaceLayout(box.current, layoutInputs)
+  const { breakpoint, xq, touch } = surfaceLayout(box.current, layoutInputs)
   const inputsRef = useRef(layoutInputs)
   inputsRef.current = layoutInputs
   const [, setLayoutKey] = useState(``)
@@ -499,7 +502,7 @@ export function ExponentialSurface({
       const explicit = rootEl.style.height !== `` && rootEl.style.height !== `auto`
       box.current = { width: r.width, height: explicit ? r.height : undefined, measured: true }
       const next = surfaceLayout(box.current, inputsRef.current)
-      setLayoutKey(`${next.breakpoint ?? ``}|${next.xq}`)
+      setLayoutKey(`${next.breakpoint ?? ``}|${next.xq}|${next.touch}`)
     }
     read()
     if (typeof ResizeObserver === `undefined`) return
@@ -672,6 +675,7 @@ export function ExponentialSurface({
       data-xui-motion={reducedMotion ? `reduce` : undefined}
       data-xui-overlays={inlineOverlays ? `inline` : undefined}
       data-xq={xq || undefined}
+      data-xui-touch={touch ? `` : undefined}
       dir={direction}
       style={width === undefined ? style : { width, ...style }}
     >

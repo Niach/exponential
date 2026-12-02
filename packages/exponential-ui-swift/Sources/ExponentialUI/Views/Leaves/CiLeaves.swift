@@ -233,11 +233,17 @@ struct LogLinesLeaf: View {
                 .frame(width: side, height: look.height ?? side)
                 .partBox(look)
                 .opacity(look.style.opacity ?? 1)
-                .contentShape(Rectangle())
+                .contentShape(TouchTargetShape(base: Rectangle(), outsets: toolbarHit(look.height ?? side)))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
         .accessibilityLabel(cx.model.builtinString(label))
+    }
+
+    /// #EXP-2303: a toolbar button on a phone is hit over the touch
+    /// target's height (beside it the next button is the direct hit).
+    private func toolbarHit(_ height: CGFloat) -> TouchOutsets? {
+        touchHitArea(width: touchTargetSize, height: height, formFactor: cx.model.formFactor)
     }
 
     private func toggleButton(_ part: String, on: Bool, action: @escaping () -> Void) -> some View {
@@ -249,7 +255,7 @@ struct LogLinesLeaf: View {
                 .padding(.horizontal, look.style.paddingHorizontal)
                 .frame(height: look.height ?? cx.control("buttonSm", 32))
                 .partBox(look)
-                .contentShape(Rectangle())
+                .contentShape(TouchTargetShape(base: Rectangle(), outsets: toolbarHit(look.height ?? cx.control("buttonSm", 32))))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(cx.model.builtinString(part))

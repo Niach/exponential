@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-02-phone-tap-areas`,
+    date: `2026-12-02`,
+    title: `Easier to tap on phones`,
+    summary: `Buttons, checkboxes, switches, chips and rows in agent cards now answer a tap anywhere within 44 points, without changing how they look.`,
+    body: `- **Bigger tap areas**: on phones, small controls in agent cards answer taps around them up to 44 points, so you hit them more easily.
+- **Same look**: nothing moves or grows on screen, and a tap that lands right on a neighbour still goes to that neighbour.
+- **Everywhere**: the same in the phone-sized web app, on iPhone and on Android. The desktop app and wide windows stay as they are.`,
+  },
+  {
     id: `2026-12-01-card-links-open-chats`,
     date: `2026-12-01`,
     title: `Links in agent cards open where they point`,
