@@ -1,0 +1,6 @@
+- Exponential is free: every team gets 500 MB of storage, no seats
+- Drop files into any composer
+- One team picker everywhere, and move issues between teams
+- Plans and questions page above the composer
+- Card links open where they point; the # menu lists every team
+- Links in a description open in the app

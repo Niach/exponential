@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-02-desktop-cli-0-14-193-android`,
+    date: `2026-12-02`,
+    title: `Desktop and CLI 0.14.193 and Android 0.14.165: a GPU that's busy is never written off`,
+    summary: `Desktop and CLI 0.14.193 and Android 0.14.165: the desktop app keeps a busy GPU, and Android gets free 500 MB teams, file drops, one team picker and plans above the composer.`,
+    body: `- **A busy GPU is never written off**: the desktop app no longer falls back to software rendering when the GPU is only busy, and "No usable GPU" says what it found and why.
+- **Android catches up**: Exponential is free with 500 MB per team, drop files into any composer, one team picker everywhere with issue moves between teams, plans and questions above the composer, card links that open where they point, and the # menu listing every team.
+- **Ultracode is gone** from every app.`,
+  },
+  {
     id: `2026-12-02-voice-busy-gpu`,
     date: `2026-12-02`,
     title: `Voice no longer gives up on a busy GPU`,
