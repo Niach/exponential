@@ -1513,3 +1513,57 @@ async fn the_skills_folder_is_an_extra_root_before_the_thread_starts() {
         }
     }
 }
+
+/// #EXP-2312 (EXP-1280's codex half): a prompt asking for a FRESH context (a
+/// plan approved "in a fresh context") starts a new thread first, the twin of
+/// claude's injected `/clear`, and its turn rides that thread; a plain prompt
+/// stays in the running conversation.
+#[tokio::test]
+async fn a_fresh_context_prompt_starts_a_new_thread_first() {
+    let _session = one_session_at_a_time();
+    let fresh_turn: Vec<Value> = frames("second-turn.jsonl")
+        .into_iter()
+        .map(|frame| serde_json::from_str(&frame.to_string().replace("thread_1", "thread_2")).unwrap())
+        .collect();
+    let (fake, connection) = FakeServer::new(vec![frames("turn.jsonl"), fresh_turn], Vec::new(), Vec::new());
+    let agent = CodexAgent::with_connection(spec(), connection);
+
+    Client
+        .v1()
+        .connect_with(agent, async move |cx: ConnectionTo<agent_client_protocol::Agent>| {
+            cx.send_request(
+                InitializeRequest::new(ProtocolVersion::V1)
+                    .client_capabilities(ClientCapabilities::new()),
+            )
+            .block_task()
+            .await?;
+            let session = cx
+                .send_request(NewSessionRequest::new(PathBuf::from("/work/tree")))
+                .block_task()
+                .await?;
+            let first = cx
+                .send_request(PromptRequest::new(session.session_id.clone(), vec![text("plan it")]))
+                .block_task()
+                .await?;
+            assert_eq!(first.stop_reason, StopReason::EndTurn);
+            let mut meta = serde_json::Map::new();
+            meta.insert(engine::host::FRESH_CONTEXT_META_KEY.to_string(), Value::Bool(true));
+            let approved = cx
+                .send_request(
+                    PromptRequest::new(session.session_id.clone(), vec![text("Plan approved. Go ahead.")])
+                        .meta(meta),
+                )
+                .block_task()
+                .await?;
+            assert_eq!(approved.stop_reason, StopReason::EndTurn);
+            Ok(())
+        })
+        .await
+        .expect("the session runs");
+
+    assert_eq!(fake.params_of("thread/start").len(), 2, "the session's thread, then the fresh one");
+    let turns = fake.params_of("turn/start");
+    assert_eq!(turns.len(), 2, "{turns:?}");
+    assert_eq!(turns[0]["threadId"], "thread_1");
+    assert_eq!(turns[1]["threadId"], "thread_2", "the approved plan runs in the fresh thread");
+}
