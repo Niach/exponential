@@ -446,3 +446,13 @@ fn log_entries_match_action_cases() {
     assert_eq!(e["post"], first["expect"]["postRoot"]);
     assert_eq!(e["args"], first["expect"]["argsHash"]);
 }
+
+/// VAPP-315: the format 6 keys the converter carries over load without meaning.
+#[test]
+fn format_6_carry_over_keys_load() {
+    let body = json!({
+        "catalogId": "https://ui.exponential.at/catalogs/core/v1", "theme": {}, "sources": [], "queries": {}, "share": {},
+        "records": { "Note": { "title": "Note", "description": "A note", "policy": { "read": "member" }, "fields": { "text": { "type": "Text" } } } }
+    });
+    parse_body(&body).expect("carry-over keys load");
+}

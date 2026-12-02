@@ -398,7 +398,8 @@ fn step(j: &Json, path: &str) -> R<Step> {
 /// Read an `app` body. Paths are pointers into the body.
 pub fn parse_body(j: &Json) -> R<Body> {
     let o = obj(j, "")?;
-    only(o, &["records", "fns", "invariants", "ports", "actions", "screens", "templates", "tests"], "")?;
+    // VAPP-315: format 6 keys carried in format 7 shape; no engine semantics.
+    only(o, &["records", "fns", "invariants", "ports", "actions", "screens", "templates", "tests", "catalogId", "theme", "sources", "queries", "share"], "")?;
     let mut body = Body::default();
     if let Some(r) = o.get("records") {
         for (name, k) in obj(r, "/records")? {
@@ -407,7 +408,7 @@ pub fn parse_body(j: &Json) -> R<Body> {
                 return bad(&p);
             }
             let ko = obj(k, &p)?;
-            only(ko, &["fields", "sync", "singleton", "labels"], &p)?;
+            only(ko, &["fields", "sync", "singleton", "labels", "title", "description", "policy"], &p)?;
             let mut fields = BTreeMap::new();
             for (fname, f) in obj(ko.get("fields").unwrap_or(&Json::Null), &format!("{p}/fields"))? {
                 let fp = format!("{p}/fields/{fname}");
