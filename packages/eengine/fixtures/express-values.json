@@ -1,0 +1,893 @@
+{
+  "$comment": "VAPP-311 (epic VAPP-310, docs/spec/apps.md Part I A5.1, A5.2, A5.4): VALUES, NUMBERS AND THE CEL STDLIB OF ENGINE 1. NO FLOATS EXIST: `1` is an Int (i64, checked: overflow = `overflow`), `1.5` a Dec (mantissa i128 + scale 0..18, |mantissa| < 10^38). `Money` is `Dec` with a display hint (one type for the checker). `jsonForms` is how each type crosses the IR, records and port args/results (the JSON form); the canonical binary form for hashing is express-log.json `cve`. DECIMAL RULES (`decimalCases`, operands and results in the JSON form, the result's SCALE is part of the value: `\"2.50\"` != `\"2.5\"` as text, equal as numbers): `+`/`-` keep max(scale a, scale b); `*` adds scales and rounds HALF_UP to 18 past 18; `/` is the quotient rounded HALF_UP at scale 18 with trailing zeros then stripped down to max(scale a, scale b); `round(x, n)` (n in 0..18) is HALF_UP, ties away from zero, to EXACTLY scale n (pads); a result with |mantissa| >= 10^38 = `overflow` (implementations need 256-bit intermediates for `*` and `/`); a zero divisor = `divisionByZero`. Int op Int stays Int for + - * and % (truncated, sign of the dividend); Int / Int is the Dec rule above; any Dec operand widens the Int (scale 0). Comparison and `==` are numeric across Int and Dec. `text(dec)` writes exactly `scale` decimals, `-` for negatives, no exponent, never `-0`. THE STDLIB (`stdlib`): the format 6 subset (packages/exponential-ui/src/cel.ts) minus `now()`/`today()` (time is an INPUT: an action reads `now`, express-log.json `determinism`) with doubles replaced as above, plus the engine 1 additions marked `new`. Signatures use the type grammar; `T`, `K` are type variables; `N` = Int or Dec (result Dec if either is). Macros (`map`, `filter`, `all`, `exists`, `exists_one`, `fold`, `groupBy`, `sortBy`) bind their variable over a BOUNDED list (express-check.json `totalityCases`). `celCases` evaluate one expression in `env` (`{name: {type, value}}`, values in the JSON form): `expect` = `{type, value}` or `{error}`. Text functions count code points; `lower`/`upper` change ASCII letters only (Unicode case tables vary by version, so they are not deterministic across hosts). `formatDate` tokens: yyyy yy MM dd HH mm ss SSS, any other letter run is copied; no month or day names. `encode(text, charset)` returns a `File` blob (express-actions.json `blobCases`): charsets `utf-8`, `windows-1252`, `iso-8859-1`; a code point the charset lacks = `encode`.",
+  "engine": 1,
+  "jsonForms": {
+    "Int": {
+      "json": "number",
+      "example": 42
+    },
+    "Dec": {
+      "json": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$",
+      "example": "12.50"
+    },
+    "Money": {
+      "json": "string",
+      "same": "Dec",
+      "example": "119.00"
+    },
+    "Text": {
+      "json": "string",
+      "example": "RE-2026-0001"
+    },
+    "Bool": {
+      "json": "boolean",
+      "example": true
+    },
+    "Date": {
+      "json": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "example": "2026-12-02"
+    },
+    "DateTime": {
+      "json": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+      "example": "2026-12-02T10:00:00.000Z"
+    },
+    "enum": {
+      "json": "string",
+      "example": "draft"
+    },
+    "Ref": {
+      "json": "string",
+      "pattern": "^([0-9a-f]{32}|singleton)$",
+      "example": "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+    },
+    "List": {
+      "json": "array"
+    },
+    "Option": {
+      "json": "the value or null"
+    },
+    "File": {
+      "json": "object",
+      "required": [
+        "hash",
+        "name",
+        "mime",
+        "size"
+      ],
+      "example": {
+        "hash": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
+        "name": "a.xml",
+        "mime": "application/xml",
+        "size": 0
+      }
+    },
+    "record value": {
+      "json": "object",
+      "note": "fields by name; a stored record also carries `id`"
+    }
+  },
+  "limits": {
+    "decScaleMax": 18,
+    "decMantissaLimit": "100000000000000000000000000000000000000",
+    "intMin": "-9223372036854775808",
+    "intMax": "9223372036854775807",
+    "textBytesMax": 1048576
+  },
+  "decimalCases": [
+    {
+      "id": "7 / 2",
+      "a": "7",
+      "op": "/",
+      "b": "2",
+      "value": "3.5"
+    },
+    {
+      "id": "10.00 / 4",
+      "a": "10.00",
+      "op": "/",
+      "b": "4",
+      "value": "2.50"
+    },
+    {
+      "id": "1 / 3",
+      "a": "1",
+      "op": "/",
+      "b": "3",
+      "value": "0.333333333333333333"
+    },
+    {
+      "id": "2 / 3",
+      "a": "2",
+      "op": "/",
+      "b": "3",
+      "value": "0.666666666666666667"
+    },
+    {
+      "id": "-2 / 3",
+      "a": "-2",
+      "op": "/",
+      "b": "3",
+      "value": "-0.666666666666666667"
+    },
+    {
+      "id": "1.0 / 3.00",
+      "a": "1.0",
+      "op": "/",
+      "b": "3.00",
+      "value": "0.333333333333333333"
+    },
+    {
+      "id": "10 / 4",
+      "a": "10",
+      "op": "/",
+      "b": "4",
+      "value": "2.5"
+    },
+    {
+      "id": "1 / 0",
+      "a": "1",
+      "op": "/",
+      "b": "0",
+      "error": "divisionByZero"
+    },
+    {
+      "id": "1.005 round 2",
+      "a": "1.005",
+      "op": "round",
+      "b": "2",
+      "value": "1.01"
+    },
+    {
+      "id": "-1.005 round 2",
+      "a": "-1.005",
+      "op": "round",
+      "b": "2",
+      "value": "-1.01"
+    },
+    {
+      "id": "2.5 round 0",
+      "a": "2.5",
+      "op": "round",
+      "b": "0",
+      "value": "3"
+    },
+    {
+      "id": "-2.5 round 0",
+      "a": "-2.5",
+      "op": "round",
+      "b": "0",
+      "value": "-3"
+    },
+    {
+      "id": "-0.5 round 0",
+      "a": "-0.5",
+      "op": "round",
+      "b": "0",
+      "value": "-1"
+    },
+    {
+      "id": "0.05 round 1",
+      "a": "0.05",
+      "op": "round",
+      "b": "1",
+      "value": "0.1"
+    },
+    {
+      "id": "12.5 round 2",
+      "a": "12.5",
+      "op": "round",
+      "b": "2",
+      "value": "12.50"
+    },
+    {
+      "id": "0.1 + 0.2",
+      "a": "0.1",
+      "op": "+",
+      "b": "0.2",
+      "value": "0.3"
+    },
+    {
+      "id": "1.10 + 2.2",
+      "a": "1.10",
+      "op": "+",
+      "b": "2.2",
+      "value": "3.30"
+    },
+    {
+      "id": "5 - 7.25",
+      "a": "5",
+      "op": "-",
+      "b": "7.25",
+      "value": "-2.25"
+    },
+    {
+      "id": "3.333 * 3",
+      "a": "3.333",
+      "op": "*",
+      "b": "3",
+      "value": "9.999"
+    },
+    {
+      "id": "19.99 * 3",
+      "a": "19.99",
+      "op": "*",
+      "b": "3",
+      "value": "59.97"
+    },
+    {
+      "id": "12.40 * 0.19",
+      "a": "12.40",
+      "op": "*",
+      "b": "0.19",
+      "value": "2.3560"
+    },
+    {
+      "id": "100 * 1.19",
+      "a": "100",
+      "op": "*",
+      "b": "1.19",
+      "value": "119.00"
+    },
+    {
+      "id": "0.000000001 * 0.000000000000000001",
+      "a": "0.000000001",
+      "op": "*",
+      "b": "0.000000000000000001",
+      "value": "0.000000000000000000"
+    },
+    {
+      "id": "0.123456789012345678 * 0.5",
+      "a": "0.123456789012345678",
+      "op": "*",
+      "b": "0.5",
+      "value": "0.061728394506172839"
+    },
+    {
+      "id": "99999999999999999999999999999999999999 + 1",
+      "a": "99999999999999999999999999999999999999",
+      "op": "+",
+      "b": "1",
+      "error": "overflow"
+    },
+    {
+      "id": "9999999999999999999.99 * 10000000000000000000",
+      "a": "9999999999999999999.99",
+      "op": "*",
+      "b": "10000000000000000000",
+      "error": "overflow"
+    }
+  ],
+  "stdlib": [
+    {
+      "name": "size",
+      "sig": "(Text|List<T>) -> Int"
+    },
+    {
+      "name": "dec",
+      "sig": "(Int|Dec|Text) -> Dec",
+      "new": true,
+      "note": "Text in the Dec JSON form, else `parse`"
+    },
+    {
+      "name": "money",
+      "sig": "(Int|Dec|Text) -> Money",
+      "new": true
+    },
+    {
+      "name": "int",
+      "sig": "(Int|Dec|Text) -> Int",
+      "new": true,
+      "note": "a Dec with a non-zero fraction = `fraction`"
+    },
+    {
+      "name": "text",
+      "sig": "(Int|Dec|Bool|Date|DateTime|enum|Text) -> Text",
+      "note": "Dec keeps its scale; Date/DateTime in the JSON form"
+    },
+    {
+      "name": "round",
+      "sig": "(N, Int) -> Dec",
+      "note": "HALF_UP, exact scale"
+    },
+    {
+      "name": "floor",
+      "sig": "(N) -> Dec"
+    },
+    {
+      "name": "ceil",
+      "sig": "(N) -> Dec"
+    },
+    {
+      "name": "abs",
+      "sig": "(N) -> N"
+    },
+    {
+      "name": "min",
+      "sig": "(N, N...) -> N"
+    },
+    {
+      "name": "max",
+      "sig": "(N, N...) -> N"
+    },
+    {
+      "name": "sum",
+      "sig": "(List<N>) -> N",
+      "new": true,
+      "note": "empty list = 0 (Int; Dec 0 when the element type is Dec)"
+    },
+    {
+      "name": "distinct",
+      "sig": "(List<T>) -> List<T>",
+      "new": true,
+      "note": "first occurrence order, numeric equality for N"
+    },
+    {
+      "name": "fold",
+      "sig": "l.fold(x, acc, init, body) -> A",
+      "new": true,
+      "note": "acc starts at init; body: A"
+    },
+    {
+      "name": "groupBy",
+      "sig": "l.groupBy(x, key) -> List<{key: K, items: List<T>}>",
+      "new": true,
+      "note": "groups in first-occurrence order"
+    },
+    {
+      "name": "sortBy",
+      "sig": "l.sortBy(x, key) -> List<T>",
+      "new": true,
+      "note": "stable ascending; key Int, Dec, Text (bytewise), Date, DateTime, enum (declaration order)"
+    },
+    {
+      "name": "map",
+      "sig": "l.map(x, e) -> List<U>"
+    },
+    {
+      "name": "filter",
+      "sig": "l.filter(x, e) -> List<T>"
+    },
+    {
+      "name": "all",
+      "sig": "l.all(x, e) -> Bool"
+    },
+    {
+      "name": "exists",
+      "sig": "l.exists(x, e) -> Bool"
+    },
+    {
+      "name": "exists_one",
+      "sig": "l.exists_one(x, e) -> Bool"
+    },
+    {
+      "name": "join",
+      "sig": "(List<Text>, Text = \"\") -> Text"
+    },
+    {
+      "name": "split",
+      "sig": "(Text, Text) -> List<Text>"
+    },
+    {
+      "name": "replace",
+      "sig": "(Text, Text, Text) -> Text",
+      "new": true,
+      "note": "every non-overlapping occurrence, left to right; empty `from` = `replace`"
+    },
+    {
+      "name": "fill",
+      "sig": "(Text, {name: any}) -> Text",
+      "new": true,
+      "note": "`{name}` placeholders, `{{` and `}}` escape; a missing name = `fill`"
+    },
+    {
+      "name": "startsWith",
+      "sig": "(Text, Text) -> Bool",
+      "new": true
+    },
+    {
+      "name": "endsWith",
+      "sig": "(Text, Text) -> Bool",
+      "new": true
+    },
+    {
+      "name": "contains",
+      "sig": "(Text, Text) -> Bool",
+      "new": true
+    },
+    {
+      "name": "trim",
+      "sig": "(Text) -> Text"
+    },
+    {
+      "name": "lower",
+      "sig": "(Text) -> Text",
+      "note": "ASCII only"
+    },
+    {
+      "name": "upper",
+      "sig": "(Text) -> Text",
+      "note": "ASCII only"
+    },
+    {
+      "name": "formatDate",
+      "sig": "(Date|DateTime, Text) -> Text",
+      "new": true
+    },
+    {
+      "name": "encode",
+      "sig": "(Text, Text) -> File",
+      "new": true
+    },
+    {
+      "name": "year",
+      "sig": "(Date) -> Int",
+      "new": true
+    },
+    {
+      "name": "month",
+      "sig": "(Date) -> Int",
+      "new": true
+    },
+    {
+      "name": "day",
+      "sig": "(Date) -> Int",
+      "new": true
+    },
+    {
+      "name": "date",
+      "sig": "(DateTime, Int) -> Date",
+      "new": true,
+      "note": "the calendar date at that UTC offset in minutes"
+    },
+    {
+      "name": "dateAdd",
+      "sig": "(Date, Int, Text) -> Date",
+      "note": "units day, week, month, quarter, year; month ends clamp (Jan 31 + 1 month = Feb 28/29)"
+    },
+    {
+      "name": "dateDiff",
+      "sig": "(Date, Date, Text) -> Int",
+      "note": "whole units from a to b"
+    },
+    {
+      "name": "weekday",
+      "sig": "(Date) -> Int",
+      "note": "1 = Monday … 7 = Sunday"
+    },
+    {
+      "name": "isoWeek",
+      "sig": "(Date) -> Int"
+    },
+    {
+      "name": "??",
+      "sig": "T? ?? T -> T",
+      "new": true,
+      "note": "the left value unless null"
+    },
+    {
+      "name": "in",
+      "sig": "T in List<T> -> Bool"
+    }
+  ],
+  "removed": [
+    "now()",
+    "today()",
+    "doubles",
+    "sumOf/avgOf/minOf/maxOf/countOf (use sum, fold, size)",
+    "hours",
+    "formatDuration (an app's own fn)"
+  ],
+  "celCases": [
+    {
+      "id": "int-add",
+      "expr": "1 + 2",
+      "env": {},
+      "expect": {
+        "type": "Int",
+        "value": 3
+      }
+    },
+    {
+      "id": "int-overflow",
+      "expr": "9223372036854775807 + 1",
+      "env": {},
+      "expect": {
+        "error": "overflow"
+      }
+    },
+    {
+      "id": "int-div-is-dec",
+      "expr": "7 / 2",
+      "env": {},
+      "expect": {
+        "type": "Dec",
+        "value": "3.5"
+      }
+    },
+    {
+      "id": "int-mod",
+      "expr": "-7 % 3",
+      "env": {},
+      "expect": {
+        "type": "Int",
+        "value": -1
+      }
+    },
+    {
+      "id": "mod-zero",
+      "expr": "7 % 0",
+      "env": {},
+      "expect": {
+        "error": "divisionByZero"
+      }
+    },
+    {
+      "id": "dec-literal-scale",
+      "expr": "1.50 + 1",
+      "env": {},
+      "expect": {
+        "type": "Dec",
+        "value": "2.50"
+      }
+    },
+    {
+      "id": "numeric-equality",
+      "expr": "2.50 == 2.5 && 2 == 2.0",
+      "env": {},
+      "expect": {
+        "type": "Bool",
+        "value": true
+      }
+    },
+    {
+      "id": "text-keeps-scale",
+      "expr": "text(round(dec(\"7\"), 2))",
+      "env": {},
+      "expect": {
+        "type": "Text",
+        "value": "7.00"
+      }
+    },
+    {
+      "id": "int-of-fraction",
+      "expr": "int(2.5)",
+      "env": {},
+      "expect": {
+        "error": "fraction"
+      }
+    },
+    {
+      "id": "dec-parse",
+      "expr": "dec(\"1e3\")",
+      "env": {},
+      "expect": {
+        "error": "parse"
+      }
+    },
+    {
+      "id": "sum-line-nets",
+      "expr": "sum(lines.map(l, round(l.qty * l.price, 2)))",
+      "env": {
+        "lines": {
+          "type": "List<Line>",
+          "value": [
+            {
+              "text": "A",
+              "qty": "2",
+              "unit": "C62",
+              "price": "9.99",
+              "vat": "19"
+            },
+            {
+              "text": "B",
+              "qty": "1.5",
+              "unit": "C62",
+              "price": "10.00",
+              "vat": "7"
+            },
+            {
+              "text": "C",
+              "qty": "3",
+              "unit": "C62",
+              "price": "0.35",
+              "vat": "19"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "type": "Dec",
+        "value": "36.03"
+      }
+    },
+    {
+      "id": "vat-per-rate",
+      "expr": "sum(distinct(lines.map(l, l.vat)).map(r, round(sum(lines.filter(l, l.vat == r).map(l, round(l.qty * l.price, 2))) * r / 100, 2)))",
+      "env": {
+        "lines": {
+          "type": "List<Line>",
+          "value": [
+            {
+              "text": "A",
+              "qty": "2",
+              "unit": "C62",
+              "price": "9.99",
+              "vat": "19"
+            },
+            {
+              "text": "B",
+              "qty": "1.5",
+              "unit": "C62",
+              "price": "10.00",
+              "vat": "7"
+            },
+            {
+              "text": "C",
+              "qty": "3",
+              "unit": "C62",
+              "price": "0.35",
+              "vat": "19"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "type": "Dec",
+        "value": "5.05"
+      }
+    },
+    {
+      "id": "distinct-order",
+      "expr": "distinct([3, 1, 3, 2, 1])",
+      "env": {},
+      "expect": {
+        "type": "List<Int>",
+        "value": [
+          3,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "fold",
+      "expr": "[1, 2, 3].fold(x, acc, 10, acc + x)",
+      "env": {},
+      "expect": {
+        "type": "Int",
+        "value": 16
+      }
+    },
+    {
+      "id": "group-by",
+      "expr": "lines.groupBy(l, l.vat).map(g, g.key)",
+      "env": {
+        "lines": {
+          "type": "List<Line>",
+          "value": [
+            {
+              "text": "A",
+              "qty": "2",
+              "unit": "C62",
+              "price": "9.99",
+              "vat": "19"
+            },
+            {
+              "text": "B",
+              "qty": "1.5",
+              "unit": "C62",
+              "price": "10.00",
+              "vat": "7"
+            },
+            {
+              "text": "C",
+              "qty": "3",
+              "unit": "C62",
+              "price": "0.35",
+              "vat": "19"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "type": "List<Dec>",
+        "value": [
+          "19",
+          "7"
+        ]
+      }
+    },
+    {
+      "id": "sort-by-stable",
+      "expr": "[\"b\", \"a\", \"B\"].sortBy(x, lower(x))",
+      "env": {},
+      "expect": {
+        "type": "List<Text>",
+        "value": [
+          "a",
+          "b",
+          "B"
+        ]
+      }
+    },
+    {
+      "id": "join",
+      "expr": "join([\"a\", \"b\", \"c\"], \";\")",
+      "env": {},
+      "expect": {
+        "type": "Text",
+        "value": "a;b;c"
+      }
+    },
+    {
+      "id": "replace",
+      "expr": "replace(\"12.50\", \".\", \",\")",
+      "env": {},
+      "expect": {
+        "type": "Text",
+        "value": "12,50"
+      }
+    },
+    {
+      "id": "fill",
+      "expr": "fill(\"RE-{y}-\", {y: 2026})",
+      "env": {},
+      "expect": {
+        "type": "Text",
+        "value": "RE-2026-"
+      }
+    },
+    {
+      "id": "fill-escape",
+      "expr": "fill(\"{{x}} {x}\", {x: 1})",
+      "env": {},
+      "expect": {
+        "type": "Text",
+        "value": "{x} 1"
+      }
+    },
+    {
+      "id": "fill-missing",
+      "expr": "fill(\"{a}\", {b: 1})",
+      "env": {},
+      "expect": {
+        "error": "fill"
+      }
+    },
+    {
+      "id": "format-date",
+      "expr": "formatDate(d, \"ddMM\") + \"|\" + formatDate(d, \"yyyyMMdd\")",
+      "env": {
+        "d": {
+          "type": "Date",
+          "value": "2026-03-07"
+        }
+      },
+      "expect": {
+        "type": "Text",
+        "value": "0703|20260307"
+      }
+    },
+    {
+      "id": "format-datetime",
+      "expr": "formatDate(t, \"yyyy-MM-dd HH:mm:ss.SSS\")",
+      "env": {
+        "t": {
+          "type": "DateTime",
+          "value": "2026-12-02T09:05:03.042Z"
+        }
+      },
+      "expect": {
+        "type": "Text",
+        "value": "2026-12-02 09:05:03.042"
+      }
+    },
+    {
+      "id": "date-at-offset",
+      "expr": "date(t, 60)",
+      "env": {
+        "t": {
+          "type": "DateTime",
+          "value": "2026-12-31T23:30:00.000Z"
+        }
+      },
+      "expect": {
+        "type": "Date",
+        "value": "2027-01-01"
+      }
+    },
+    {
+      "id": "date-add-month-clamps",
+      "expr": "dateAdd(d, 1, \"month\")",
+      "env": {
+        "d": {
+          "type": "Date",
+          "value": "2028-01-31"
+        }
+      },
+      "expect": {
+        "type": "Date",
+        "value": "2028-02-29"
+      }
+    },
+    {
+      "id": "year",
+      "expr": "year(d)",
+      "env": {
+        "d": {
+          "type": "Date",
+          "value": "2026-12-02"
+        }
+      },
+      "expect": {
+        "type": "Int",
+        "value": 2026
+      }
+    },
+    {
+      "id": "lower-ascii-only",
+      "expr": "lower(\"ÄBC\")",
+      "env": {},
+      "expect": {
+        "type": "Text",
+        "value": "Äbc"
+      }
+    },
+    {
+      "id": "size-code-points",
+      "expr": "size(\"Grüße\")",
+      "env": {},
+      "expect": {
+        "type": "Int",
+        "value": 5
+      }
+    },
+    {
+      "id": "coalesce",
+      "expr": "a ?? 10000",
+      "env": {
+        "a": {
+          "type": "Int?",
+          "value": null
+        }
+      },
+      "expect": {
+        "type": "Int",
+        "value": 10000
+      }
+    },
+    {
+      "id": "null-in-t-position",
+      "expr": "a + 1",
+      "env": {
+        "a": {
+          "type": "Int?",
+          "value": null
+        }
+      },
+      "expect": {
+        "error": "null"
+      }
+    },
+    {
+      "id": "ends-with",
+      "expr": "endsWith(\"x.XML\", \".xml\")",
+      "env": {},
+      "expect": {
+        "type": "Bool",
+        "value": false
+      }
+    },
+    {
+      "id": "no-now",
+      "expr": "now()",
+      "env": {},
+      "expect": {
+        "error": "unknownName"
+      }
+    }
+  ]
+}
