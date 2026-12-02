@@ -118,7 +118,7 @@ internal fun SpecimenDecisionQuestion() = DecisionCardView(DecisionAsk(QUESTION)
 
 @Composable
 fun DecisionCardSpecimenScreen(kind: DecisionCardSpecimenKind) {
-    remember { seedSpecimenDrafts() }
+    remember { seedSpecimenDrafts(); true } // seeded once, in the first composition (lint: remember must not return Unit)
     AppBackground {
         Box(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp).testTag(DecisionCardSpecimenTestId)) {
             Column(
