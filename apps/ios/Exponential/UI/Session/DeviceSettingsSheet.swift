@@ -112,6 +112,8 @@ struct DeviceSettingsSheet: View {
     @State private var savingAssistants = false
     /// #EXP-2231: the team whose first share waits for its confirm.
     @State private var shareConfirmTeamId: String?
+    /// #EXP-2305: the team whose unshare waits for its confirm.
+    @State private var unshareConfirmTeamId: String?
     @State private var confirmingSandboxOff = false
     @State private var savingSandbox = false
     @State private var spaceMembers = MemberSpaceMembersModel()
@@ -176,7 +178,9 @@ struct DeviceSettingsSheet: View {
                 Form {
                     nameSection(device)
                     defaultDeviceSection(device)
-                    if device.isServer {
+                    // #EXP-2305 (device-sharing.json): every own device, the
+                    // desktop app included (#EXP-2309).
+                    if DeviceSharing.sharingSection(mine: true, kind: device.kind, teams: teams.count) != .hidden {
                         sharingSection(device)
                         // #EXP-2231: the Sandbox group, right under Sharing.
                         sandboxSection(device)
@@ -225,7 +229,6 @@ struct DeviceSettingsSheet: View {
         .onAppear { seed(device) }
         // #EXP-2161: re-read whenever the opt-in moves (it may end spaces).
         .task(id: "\(device.rowId ?? "")/\(device.assistantTeamIds.joined(separator: ","))") {
-            guard device.isServer else { return }
             await spaceMembers.run(deps: deps, accountId: accountId, rowId: device.rowId)
         }
         // EXP-909: only a daemon server has an Update section to gate.
@@ -282,6 +285,17 @@ struct DeviceSettingsSheet: View {
                     GlassAlert(
                         prompt: DeviceSandbox.sharePrompt(team: teams.first { $0.id == teamId }?.name ?? ""),
                         handlers: ["share": { saveShare(teamId: teamId, shared: true) }]
+                    )
+                }
+        )
+        .background(
+            Color.clear
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .glassAlert(item: $unshareConfirmTeamId) { teamId in
+                    GlassAlert(
+                        prompt: Prompts.UnshareDevice.copy(team: teams.first { $0.id == teamId }?.name ?? ""),
+                        handlers: ["unshare": { saveShare(teamId: teamId, shared: false) }]
                     )
                 }
         )
@@ -532,17 +546,22 @@ struct DeviceSettingsSheet: View {
     /// row simply never changed). Every row waits while one write is out.
     private func sharingSection(_ device: SteerDevice) -> some View {
         Section {
-            ForEach(teams) { team in
+            if teams.isEmpty {
+                Text(DeviceSharing.Copy.noTeams)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(DeviceSharing.teamOrder(teams)) { team in
                 GlassToggleRow(
                     team.name,
                     isOn: Binding(
                         get: { device.sharedTeamIds.contains(team.id) },
                         set: { next in
-                            // #EXP-2231: the first share turns the sandbox on, so it asks.
-                            if DeviceSandbox.shareNeedsConfirm(sharedTeamIds: device.sharedTeamIds, sandbox: device.sandbox, shared: next) {
-                                shareConfirmTeamId = team.id
-                            } else {
-                                saveShare(teamId: team.id, shared: next)
+                            // #EXP-2231: the first share turns the sandbox on, so it
+                            // asks; #EXP-2305: an unshare always asks.
+                            switch DeviceSharing.shareConfirm(sharedTeamIds: device.sharedTeamIds, sandbox: device.sandbox, shared: next) {
+                            case .share: shareConfirmTeamId = team.id
+                            case .unshare: unshareConfirmTeamId = team.id
+                            case .none: saveShare(teamId: team.id, shared: next)
                             }
                         }
                     )
@@ -555,9 +574,9 @@ struct DeviceSettingsSheet: View {
                 }
             }
         } header: {
-            GlassSectionHeader("Sharing")
+            GlassSectionHeader(DeviceSharing.Copy.section)
         } footer: {
-            Text("Teammates of a shared team can start sessions on this server. Removing a team ends its sessions on it.")
+            Text(DeviceSharing.Copy.caption)
         }
         .listRowBackground(glassFormRowFill)
     }

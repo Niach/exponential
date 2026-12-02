@@ -1,5 +1,6 @@
 import ExpUI
 import ExpCore
+import GRDB
 import SwiftUI
 
 /// The ONE device setup block (EXP-725, EXP-1169): point the user at the two
@@ -35,6 +36,9 @@ struct DeviceSetup: View {
 
     @State private var viewModel: AgentsViewModel?
     @State private var settingsTarget: DeviceSettingsTarget?
+    /// #EXP-2305: the synced member teams, for the settings sheet's
+    /// Sharing switches (the onboarding hosts sit outside `TeamState`).
+    @State private var teams: [TeamEntity] = []
     /// The server card's one-time install token (`devices.createInstallToken`).
     /// Nil until it lands, and after any failed mint: the box then shows the
     /// plain command.
@@ -120,15 +124,15 @@ struct DeviceSetup: View {
         }
         // Cancelled on disappear, which orphans an in-flight mint.
         .task { await mintInstallTokens() }
+        .task { await observeTeams() }
         .onChange(of: myDevices.isEmpty) { _, empty in
             onDevicesChanged(!empty)
         }
         .sheet(item: $settingsTarget) { target in
             if let viewModel {
-                // No team list: sharing a machine with a team is a later
-                // decision, made from the Devices tab's own rows.
+                // #EXP-2305: the same Sharing switches as the Devices tab.
                 DeviceSettingsSheet(
-                    viewModel: viewModel, deviceId: target.id, teams: []
+                    viewModel: viewModel, deviceId: target.id, teams: teams
                 )
             }
         }
@@ -455,6 +459,14 @@ struct DeviceSetup: View {
     /// Mint the install token, and remint whenever it lapses while the block
     /// is visible. Any failure (offline, the mint rate limit) is silent: the
     /// box keeps the plain command.
+    private func observeTeams() async {
+        guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
+        let observation = ValueObservation.tracking { db in try TeamEntity.fetchAll(db) }
+        do {
+            for try await rows in observation.removeDuplicates().values(in: pool) { teams = rows }
+        } catch {}
+    }
+
     private func mintInstallTokens() async {
         while !Task.isCancelled {
             guard let minted = try? await deps.devicesApi.createInstallToken(accountId: accountId),
