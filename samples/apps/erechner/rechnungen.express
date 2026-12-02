@@ -219,12 +219,12 @@ test "issue numbers, validates, renders and archives" {
   given Contact { name: "Ada GmbH", email: "ada@example.org" }
   given Invoice { buyer: "00000000000000000000000000000001", due: "2026-12-16", format: "zugferd_en16931",
                   lines: [{text: "Beratung", qty: "2", price: "100.00", vat: "19", unit: "C62"}] }
-  run issue(inv: "00000000000000000000000000000002")
+  run issue(inv: "00000000000000000000000000000002") at "2026-12-02T10:00:00.000Z"
   port codec.encode -> {hash: "1111111111111111111111111111111111111111111111111111111111111111", name: "invoice.xml", mime: "application/xml", size: 4096}
   port codec.validate -> {errors: [], warnings: []}
   port pdf.render -> {hash: "2222222222222222222222222222222222222222222222222222222222222222", name: "RE-2026-1.pdf", mime: "application/pdf", size: 52000}
   port archive.put -> {hash: "2222222222222222222222222222222222222222222222222222222222222222", name: "RE-2026-1.pdf", mime: "application/pdf", size: 52000}
-  expect inv.number == fill("RE-{y}-1", {y: year(date(now, 60))})
+  expect inv.number == "RE-2026-1"
   expect inv.status == issued
   expect gross(inv) == 238.00
 }
@@ -280,10 +280,19 @@ test "sendInvoice queues the mail" {
                   lines: [{text: "Beratung", qty: "2", price: "100.00", vat: "19", unit: "C62"}] }
   run sendInvoice(inv: "00000000000000000000000000000002")
   expect inv.status == sent
+  expect effect outbox.smtp.send {to: "ada@example.org", subject: "Rechnung RE-2026-1"}
 }
 
-test "pollInbox imports the attachments" {
-  run pollInbox()
+test "sendInvoice refuses a draft" {
+  given Contact { name: "Ada GmbH", email: "ada@example.org" }
+  given Invoice { buyer: "00000000000000000000000000000001", due: "2026-12-16", format: "xrechnung_cii",
+                  lines: [{text: "Beratung", qty: "2", price: "100.00", vat: "19"}] }
+  run sendInvoice(inv: "00000000000000000000000000000002")
+  expect refused "requires"
+}
+
+test "pollInbox runs from its schedule and files the mail after commit" {
+  run pollInbox() at "2026-12-02T10:10:00.000Z" as trigger
   port inbox.imap.fetch -> [{id: "7", from: "rechnung@lieferant.example", subject: "Rechnung L-77", unseen: true,
                              attachments: [{name: "L-77.xml", mime: "application/xml", file: {hash: "3333333333333333333333333333333333333333333333333333333333333333", name: "L-77.xml", mime: "application/xml", size: 3000}}]}]
   port codec.detect -> "xrechnung_cii"
@@ -291,6 +300,7 @@ test "pollInbox imports the attachments" {
   port codec.validate -> {errors: [], warnings: []}
   port archive.put -> {hash: "3333333333333333333333333333333333333333333333333333333333333333", name: "L-77.xml", mime: "application/xml", size: 3000}
   expect size(Incoming) == 1
+  expect effect inbox.imap.move {id: "7", to: "Verarbeitet"}
 }
 
 test "backup copies a batch and moves the cursor" {

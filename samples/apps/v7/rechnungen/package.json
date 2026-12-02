@@ -1644,6 +1644,7 @@
           "args": {
             "inv": "00000000000000000000000000000002"
           },
+          "now": "2026-12-02T10:00:00.000Z",
           "inputs": [
             {
               "port": "codec",
@@ -1688,7 +1689,7 @@
         "expect": {
           "outcome": "committed",
           "checks": [
-            "inv.number == fill(\"RE-{y}-1\", {y: year(date(now, 60))})",
+            "inv.number == \"RE-2026-1\"",
             "inv.status == issued",
             "gross(inv) == 238.00"
           ]
@@ -2020,14 +2021,66 @@
           "outcome": "committed",
           "checks": [
             "inv.status == sent"
+          ],
+          "effects": [
+            {
+              "port": "outbox",
+              "op": "smtp.send",
+              "args": {
+                "to": "ada@example.org",
+                "subject": "Rechnung RE-2026-1"
+              }
+            }
           ]
         }
       },
       {
-        "name": "pollInbox imports the attachments",
+        "name": "sendInvoice refuses a draft",
+        "given": {
+          "state": {
+            "Contact": [
+              {
+                "name": "Ada GmbH",
+                "email": "ada@example.org",
+                "id": "00000000000000000000000000000001"
+              }
+            ],
+            "Invoice": [
+              {
+                "buyer": "00000000000000000000000000000001",
+                "due": "2026-12-16",
+                "format": "xrechnung_cii",
+                "lines": [
+                  {
+                    "text": "Beratung",
+                    "qty": "2",
+                    "price": "100.00",
+                    "vat": "19"
+                  }
+                ],
+                "id": "00000000000000000000000000000002"
+              }
+            ]
+          }
+        },
+        "run": {
+          "action": "sendInvoice",
+          "args": {
+            "inv": "00000000000000000000000000000002"
+          }
+        },
+        "expect": {
+          "outcome": "refused",
+          "code": "requires"
+        }
+      },
+      {
+        "name": "pollInbox runs from its schedule and files the mail after commit",
         "run": {
           "action": "pollInbox",
           "args": {},
+          "now": "2026-12-02T10:10:00.000Z",
+          "origin": "trigger",
           "inputs": [
             {
               "port": "inbox",
@@ -2096,6 +2149,16 @@
           "outcome": "committed",
           "checks": [
             "size(Incoming) == 1"
+          ],
+          "effects": [
+            {
+              "port": "inbox",
+              "op": "imap.move",
+              "args": {
+                "id": "7",
+                "to": "Verarbeitet"
+              }
+            }
           ]
         }
       },
@@ -2197,10 +2260,10 @@
       }
     ]
   },
-  "hash": "blake3:a0215b700b5cdcd23bec5b5d132653c0a649c7ac343148512bea40c1a6337600",
+  "hash": "blake3:80d45b9df08860aba16c69b486c5c2bc6fa014769d10573dcbca5ba494c223f5",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "ligLj3ywwkj0ALh-oDqcAUFZULG9lp-OVW0OC2c-oeaQXXgfc7a7CMyyKt_ESr1c0Cb8o_WkOwY6RyFfaZFuCA"
+    "sig": "URsYmLVQnkBqj4oUG0S0ytTac21ZztwaBUy1_3-xoUKEZE4axbm3RIpntAdNiugphuvKRv7QHaW0jf2rnjlGCQ"
   }
 }

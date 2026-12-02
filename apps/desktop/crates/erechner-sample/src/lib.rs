@@ -77,44 +77,9 @@ pub fn screens_compiler() -> Compiler {
 pub fn compile(source: &str, registry: &PortRegistry, resolved: Option<&Value>) -> Result<Value, AppError> {
     let kinds = Value::Object(registry.port_kinds());
     let screens = screens_compiler();
-    let mut ir = compile_app(source, &AppOptions { port_kinds: Some(&kinds), resolved, screens: Some(&screens) })?;
-    final_test_shape(&mut ir);
-    Ok(ir)
+    compile_app(source, &AppOptions { port_kinds: Some(&kinds), resolved, screens: Some(&screens) })
 }
 
-/// a2ui-express 0.4.0 writes a test's rows as `given: {Kind: [rows]}`; the
-/// final shape (0.4.1, express-package.json `$defs.test`) is
-/// `given: {state: {Kind: [rows with id]}}`, a row without an `id` taking
-/// the next of the test (32 hex digits from 1, in source order). Drop this
-/// once eui-core pins 0.4.1.
-pub fn final_test_shape(ir: &mut Value) {
-    let Some(tests) = ir.pointer_mut("/body/tests").and_then(Value::as_array_mut) else { return };
-    for t in tests {
-        let Some(given) = t.get_mut("given").and_then(Value::as_object_mut) else { continue };
-        if given.contains_key("state") {
-            continue;
-        }
-        let mut n: u64 = 0;
-        let mut state = serde_json::Map::new();
-        for (kind, rows) in std::mem::take(given) {
-            let rows: Vec<Value> = rows
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|mut row| {
-                    n += 1;
-                    if let Value::Object(o) = &mut row {
-                        o.entry("id").or_insert_with(|| Value::String(format!("{n:032x}")));
-                    }
-                    row
-                })
-                .collect();
-            state.insert(kind, Value::Array(rows));
-        }
-        given.insert("state".into(), Value::Object(state));
-    }
-}
 
 /// The package's content address (docs/spec/apps.md A3), `blake3:<hex>`.
 pub fn package_hash(env: &Value) -> String {
