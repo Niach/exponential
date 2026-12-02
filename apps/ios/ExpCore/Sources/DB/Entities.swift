@@ -409,7 +409,6 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
     public let effort: String?
     public let planMode: Bool
     public let computerUse: Bool
-    public let ultracode: Bool
     public let repositoryId: String?
     /// The working branch, device-written at claim.
     public let branch: String?
@@ -498,7 +497,6 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
         effort: String? = nil,
         planMode: Bool = false,
         computerUse: Bool = false,
-        ultracode: Bool = false,
         repositoryId: String? = nil,
         branch: String? = nil,
         status: String = DomainContract.sessionStatusQueued,
@@ -556,7 +554,6 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
         self.effort = effort
         self.planMode = planMode
         self.computerUse = computerUse
-        self.ultracode = ultracode
         self.repositoryId = repositoryId
         self.branch = branch
         self.status = status
@@ -584,7 +581,7 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
     public var isLive: Bool { status != DomainContract.sessionStatusEnded }
 
     enum CodingKeys: String, CodingKey {
-        case id, depth, cli, account, model, effort, ultracode, branch, status
+        case id, depth, cli, account, model, effort, branch, status
         case busy, background, blocked, shared, title, guide, digest, watching
         case teamId = "team_id"
         case parentId = "parent_id"
@@ -637,7 +634,6 @@ extension SessionEntity: Codable {
         effort = try c.decodeIfPresent(String.self, forKey: .effort)
         planMode = c.decodeWireBool(forKey: .planMode, default: false)
         computerUse = c.decodeWireBool(forKey: .computerUse, default: false)
-        ultracode = c.decodeWireBool(forKey: .ultracode, default: false)
         repositoryId = try c.decodeIfPresent(String.self, forKey: .repositoryId)
         branch = try c.decodeIfPresent(String.self, forKey: .branch)
         status = try c.decodeIfPresent(String.self, forKey: .status) ?? DomainContract.sessionStatusQueued

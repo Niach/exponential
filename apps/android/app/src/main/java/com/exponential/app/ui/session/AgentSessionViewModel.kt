@@ -1446,14 +1446,13 @@ class AgentSessionViewModel @AssistedInject constructor(
     // ── EXP-1334: THE session composer's "+" changes a RUNNING session ──────
 
     /** The person's live picks, ahead of the synced row (null = the row's).
-     *  A row pick (effort, ultracode, computer use) stays ONLY until the
+     *  A row pick (effort, computer use) stays ONLY until the
      *  synced row says it (web parity: the row then follows the agent and
      *  its own `/model`); a DISPATCHER's never
      *  reads back, so its picks stay. `mcpServerIds` has no row column: it is
      *  the read itself, seeded by `sessions.mcpPicks`. */
     data class ConfigurePicks(
         val effort: String? = null,
-        val ultracode: Boolean? = null,
         val computerUse: Boolean? = null,
         val mcpServerIds: List<String>? = null,
     )
@@ -1592,7 +1591,6 @@ class AgentSessionViewModel @AssistedInject constructor(
                     com.exponential.app.data.api.SessionConfigureInput(
                         sessionId = codingSessionId,
                         effort = change.effort,
-                        ultracode = change.ultracode,
                         computerUse = change.computerUse,
                         mcpServerIds = change.mcpServerIds,
                     ),
@@ -2029,7 +2027,6 @@ internal fun AgentSessionViewModel.ConfigurePicks.overriddenBy(
     change: AgentSessionViewModel.ConfigurePicks,
 ) = AgentSessionViewModel.ConfigurePicks(
     effort = change.effort ?: effort,
-    ultracode = change.ultracode ?: ultracode,
     computerUse = change.computerUse ?: computerUse,
     mcpServerIds = change.mcpServerIds ?: mcpServerIds,
 )
@@ -2039,7 +2036,7 @@ internal fun AgentSessionViewModel.ConfigurePicks.rowPicks() = copy(mcpServerIds
 
 /** True while any row-backed pick is set. */
 internal fun AgentSessionViewModel.ConfigurePicks.hasRowPick() =
-    effort != null || ultracode != null || computerUse != null
+    effort != null || computerUse != null
 
 /** Drops the row-backed overrides [picks] set, unless a later pick replaced
  *  them (web `dropSettled`). The MCP pick is never a row's: it stays. */
@@ -2047,7 +2044,6 @@ internal fun AgentSessionViewModel.ConfigurePicks.dropSettled(
     picks: AgentSessionViewModel.ConfigurePicks,
 ) = AgentSessionViewModel.ConfigurePicks(
     effort = effort?.takeUnless { it == picks.effort },
-    ultracode = ultracode?.takeUnless { it == picks.ultracode },
     computerUse = computerUse?.takeUnless { it == picks.computerUse },
     mcpServerIds = mcpServerIds,
 )
@@ -2057,7 +2053,6 @@ internal fun AgentSessionViewModel.ConfigurePicks.dropSettled(
 internal fun AgentSessionViewModel.ConfigurePicks.dropSettledBy(row: SessionEntity) = dropSettled(
     AgentSessionViewModel.ConfigurePicks(
         effort = row.effort.orEmpty(),
-        ultracode = row.ultracode,
         computerUse = row.computerUse,
     ),
 )

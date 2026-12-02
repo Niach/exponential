@@ -53,7 +53,6 @@ pub enum McpConfig<'a> {
 pub struct ClaudeArgs<'a> {
     pub print_mode: bool,
     pub model: Option<&'a str>,
-    /// `ultracode` wins over a plain effort level.
     pub effort: Option<&'a str>,
     /// The ARGV spelling, which is NOT the control-protocol spelling: the
     /// binary's choices are `acceptEdits|auto|bypassPermissions|manual|
@@ -2169,15 +2168,15 @@ mod tests {
     }
 
     #[test]
-    fn argv_for_plan_mode_and_ultracode() {
+    fn argv_for_plan_mode_and_effort() {
         let args = ClaudeArgs {
-            effort: Some("ultracode"),
+            effort: Some("high"),
             permission_mode: Some("plan"),
             ..ClaudeArgs::default()
         };
         let argv = claude_argv(&args);
         let effort = argv.iter().position(|arg| arg == "--effort").expect("--effort emitted");
-        assert_eq!(argv[effort + 1], "ultracode");
+        assert_eq!(argv[effort + 1], "high");
         let mode = argv
             .iter()
             .position(|arg| arg == "--permission-mode")

@@ -105,11 +105,7 @@ import { hostedIds, withdrawShareInTx, type HostedByTeam } from "@/lib/device-sh
 import { notifyAgentSignOuts, notifyDeviceShareRemoved } from "@/lib/integrations/notifications"
 import { detectAgentSignOuts, type AgentSignOut } from "@/lib/agent-sign-out"
 import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconcile"
-import {
-  agentEffortValues,
-  agentModelValues,
-  agentSupportsUltracode,
-} from "@/lib/coding-launch-prefs"
+import { agentEffortValues, agentModelValues } from "@/lib/coding-launch-prefs"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 import {
   createInstallToken,
@@ -199,13 +195,11 @@ function clampLaunchDefaults(
         entry.effort = d.effort
       }
       // #EXP-1734: old devices may still send subagentModel/threadModel:
-      // the settings are gone (opus everywhere), the schema strips them.
+      // the settings are gone (opus everywhere), the schema strips them
+      // (#EXP-2306: ultracode too).
       // `typeof === boolean`, not `!== undefined`: the nullish schema lets
       // explicit-null toggles through (EXP-495) and stored jsonb must stay
       // null-free (native clients parse it off the devices shape).
-      if (typeof d.ultracode === `boolean` && agentSupportsUltracode(agent)) {
-        entry.ultracode = d.ultracode
-      }
       // EXP-1082 §6: a boolean passes, anything else is dropped.
       if (typeof d.autoRotateAccounts === `boolean`) {
         entry.autoRotateAccounts = d.autoRotateAccounts

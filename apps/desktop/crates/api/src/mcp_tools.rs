@@ -441,8 +441,6 @@ pub struct SessionsSendInput {
     pub plan_mode: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub computer_use: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ultracode: Option<bool>,
     /// The team MCP servers the run gets (EXP-792); absent = the device's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mcp_server_ids: Option<Vec<String>>,

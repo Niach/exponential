@@ -1936,7 +1936,6 @@ mod tests {
             codex_originator: None,
             model: String::new(),
             effort: String::new(),
-            ultracode: false,
             transport: None,
             acp_session_id: None,
             agent_native_session_id: None,

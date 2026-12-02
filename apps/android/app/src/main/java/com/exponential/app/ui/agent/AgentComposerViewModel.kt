@@ -191,7 +191,6 @@ data class LaunchDraft(
     val agent: String = DEFAULT_AGENT,
     val model: String = "",
     val effort: String = "",
-    val ultracode: Boolean = false,
     val account: String = "",
 ) {
     /**
@@ -971,10 +970,6 @@ class AgentComposerViewModel @Inject constructor(
         _launch.value = _launch.value.copy(effort = value)
     }
 
-    fun setUltracode(value: Boolean) {
-        _launch.value = _launch.value.copy(ultracode = value)
-    }
-
     // ── EXP-1249: the "+" menu's MCP servers + Computer use ─────────────────
 
     private val _mcpServers = MutableStateFlow<List<McpServerOption>>(emptyList())
@@ -1103,7 +1098,6 @@ class AgentComposerViewModel @Inject constructor(
             agent = agent,
             model = seed.model,
             effort = seed.effort,
-            ultracode = seed.ultracode,
             // Profiles are per machine AND per agent — reset on either change.
             account = "",
         )
@@ -1115,8 +1109,8 @@ class AgentComposerViewModel @Inject constructor(
      * EXP-1291: the composer's runner pickers + subject as ONE `sessions.send`
      * NEW ROOT input (in the picked team, on the settled device). [text] is
      * the composed prompt (image embeds included), [attachmentIds] the
-     * uploaded files. Ultracode and computer use ride only where the agent /
-     * device reads them (S-3: no plan mode).
+     * uploaded files. Computer use rides only where the
+     * device reads it (S-3: no plan mode).
      */
     fun sendInput(
         teamId: String,
@@ -1145,7 +1139,6 @@ class AgentComposerViewModel @Inject constructor(
             account = draft.wireAccount,
             model = draft.model.takeIf { it.isNotEmpty() },
             effort = draft.effort.takeIf { it.isNotEmpty() },
-            ultracode = if (agent == DEFAULT_AGENT && draft.ultracode) true else null,
             // #EXP-1899: only an opt-out rides; untouched = the server stores
             // "follows the device's switch".
             computerUse = ComposerMenu.computerUseWire(

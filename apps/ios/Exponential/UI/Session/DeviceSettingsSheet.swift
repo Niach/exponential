@@ -21,7 +21,7 @@ import SwiftUI
 //              `copy.off*`, and devices.setSandboxHosts).
 //   Defaults — the device's SERVER-AUTHORITATIVE launch defaults
 //              (devices.setLaunchDefaults), debounced per edit: per agent,
-//              Model / Effort / Ultracode / Plan. EXP-1158: no default
+//              Model / Effort / Plan. EXP-1158: no default
 //              account — every start uses the login last used there. Editable while the device is OFFLINE too: the
 //              row is the truth and the device's settings.json converges on its
 //              next heartbeat, so the only offline concession is a footer
@@ -87,7 +87,6 @@ struct DeviceSettingsSheet: View {
     private struct AgentDraft: Equatable {
         var model: String
         var effort: String
-        var ultracode: Bool
         /// EXP-1005: claude's auto-rotate toggle as the row advertises it
         /// (nil = absent = ON). Echoed verbatim on a save until edited, so
         /// the whole-object replace never drops it.
@@ -355,7 +354,6 @@ struct DeviceSettingsSheet: View {
         return AgentDraft(
             model: model,
             effort: effort,
-            ultracode: agent == "claude" && (advertised?.ultracode ?? false),
             autoRotateAccounts: advertised?.autoRotateAccounts
         )
     }
@@ -798,7 +796,6 @@ struct DeviceSettingsSheet: View {
             onAgentChange: { selectedAgent = $0 },
             model: draftBinding(\.model),
             effort: draftBinding(\.effort),
-            ultracode: draftBinding(\.ultracode),
             autoRotateAccounts: autoRotateBinding,
             footerNote: device.isOnline ? nil : "Applies when the device comes online."
         )
@@ -853,7 +850,6 @@ struct DeviceSettingsSheet: View {
             agents[agent] = AgentLaunchDefaultsInput(
                 model: draft.model,
                 effort: draft.effort == LaunchVocabulary.cliDefault ? "" : draft.effort,
-                ultracode: agent == "claude" ? draft.ultracode : nil,
                 // EXP-1082 §6: echoed verbatim until edited (see the draft).
                 autoRotateAccounts: draft.autoRotateAccounts
             )

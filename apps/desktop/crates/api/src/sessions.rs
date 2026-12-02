@@ -59,8 +59,6 @@ pub struct SendInput {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub computer_use: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ultracode: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub mcp_server_ids: Option<Vec<String>>,
     /// #EXP-1656: the team skills a new session runs with (the "+" menu's
     /// Skills pick; omitted while empty, at most 20).
@@ -363,8 +361,6 @@ pub struct ConfigureInput {
     pub plan_mode: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ultracode: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub computer_use: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -77,7 +77,6 @@ struct LaunchOptionsSection: View {
     var onAccountSelect: ((AccountOption) -> Void)? = nil
     @Binding var model: String
     @Binding var effort: String
-    var ultracode: Binding<Bool>? = nil
     /// EXP-1005: claude's "Auto-rotate accounts" device toggle, bound only
     /// on a machine's launch defaults.
     var autoRotateAccounts: Binding<Bool>? = nil
@@ -163,11 +162,6 @@ struct LaunchOptionsSection: View {
         LaunchVocabulary.effortTitle(for: agent)
     }
 
-    /// Ultracode IS `--effort ultracode`, so it disables the Effort picker.
-    private var effortEnabled: Bool {
-        ultracode?.wrappedValue != true
-    }
-
     /// ONE grouped card (EXP-694): the agent strip is its first row, then
     /// Model + Effort, then whatever toggles the caller bound. The strip used
     /// to float above the card as an
@@ -238,14 +232,9 @@ struct LaunchOptionsSection: View {
                 effortTitle,
                 selection: $effort,
                 options: effortOptions,
-                label: { effortRowLabel($0) },
-                enabled: effortEnabled
+                label: { effortRowLabel($0) }
             )
-            // EXP-208: no helper notices, like the IDE. Ultracode is
-            // claude-only (EXP-441); S-3: no plan mode.
-            if let ultracode, agent == "claude" {
-                GlassToggleRow("Ultracode", isOn: ultracode)
-            }
+            // EXP-208: no helper notices, like the IDE. S-3: no plan mode.
             if let autoRotateAccounts, LaunchVocabulary.supportsAccountRotation(agent) {
                 GlassToggleRow("Auto-rotate accounts", isOn: autoRotateAccounts)
             }

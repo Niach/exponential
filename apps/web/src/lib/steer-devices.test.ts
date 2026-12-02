@@ -133,42 +133,26 @@ describe(`device launch defaults`, () => {
     expect(deviceAgentLaunchDefaults(server(), `claude`)).toBe(null)
   })
 
-  it(`agentSeed validates against the contract and capability-clamps`, () => {
+  it(`agentSeed validates against the contract`, () => {
     // The advertised values ride through; blank effort stays blank.
-    expect(agentSeed(`claude`, { model: `opus`, effort: `` })).toEqual(
-      {
-        model: `opus`,
-        effort: ``,
-        ultracode: false,
-      }
-    )
+    expect(agentSeed(`claude`, { model: `opus`, effort: `` })).toEqual({ model: `opus`, effort: `` })
     // No blank model anywhere, codex included: it reads as the default.
     expect(agentSeed(`codex`, { model: ``, effort: `high` })).toEqual({
       model: `gpt-5.6-sol`,
       effort: `high`,
-      ultracode: false,
     })
     // A foreign/unknown value falls back to the static default.
     expect(agentSeed(`claude`, { model: ``, effort: `warp9` })).toEqual({
       model: `opus`,
       effort: ``,
-      ultracode: false,
     })
-    // Capability masking beats a lying advertisement: claude ultracodes,
-    // codex does not (S-3: no plan seed at all).
-    expect(
-      agentSeed(`claude`, { model: `fable`, ultracode: true })
-    ).toEqual({
+    // #EXP-2306: an old device's stored ultracode default seeds nothing.
+    expect(agentSeed(`claude`, { model: `fable`, ultracode: true } as never)).toEqual({
       model: `fable`,
       effort: ``,
-      ultracode: true,
     })
     // `null` = the static fallback for devices that advertise nothing.
-    expect(agentSeed(`claude`, null)).toEqual({
-      model: `opus`,
-      effort: ``,
-      ultracode: false,
-    })
+    expect(agentSeed(`claude`, null)).toEqual({ model: `opus`, effort: `` })
   })
 })
 

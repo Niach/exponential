@@ -25,6 +25,7 @@ describe(`sessionsSendInputSchema — a message`, () => {
     for (const pick of [{ model: `opus` }, { effort: `high` }, { ultracode: false }, { account: `0a1b2c3d`, model: `opus` }]) {
       expect(sessionsSendInputSchema.safeParse({ sessionId: SESSION, ...pick }).success).toBe(true)
     }
+    // #EXP-2306: an old client's ultracode alone is still accepted (ignored).
     // #NEW-14: plan mode is gone; a pre-S-3 client's planMode is stripped, no pick.
     expect(sessionsSendInputSchema.safeParse({ sessionId: SESSION, planMode: false }).success).toBe(false)
     // A stale client's blank model is no pick.
@@ -103,6 +104,7 @@ describe(`sessionsConfigureInputSchema (EXP-1334)`, () => {
     for (const option of [
       { effort: null },
       { effort: `high` },
+      // #EXP-2306: an old client's ultracode is accepted (a no-op).
       { ultracode: false },
       { computerUse: true },
       { mcpServerIds: [] },

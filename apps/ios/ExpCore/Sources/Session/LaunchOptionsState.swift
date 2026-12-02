@@ -32,7 +32,6 @@ public final class LaunchOptionsState {
     public var agent = "claude"
     public var model = LaunchVocabulary.defaultModel(for: "claude")
     public var effort = LaunchVocabulary.cliDefault
-    public var ultracode = false
     /// EXP-825: the picked login profile id, sent verbatim (`system` = the
     /// ambient login); `""` = unnamed, the machine's last used login (sent as
     /// no account). Reset on every agent change and on a device change, unless
@@ -135,21 +134,12 @@ public final class LaunchOptionsState {
     }
 
     /// The per-agent half: reset to [value]'s static defaults, then overlay
-    /// what the machine advertises FOR THAT AGENT, and clamp the toggles to
-    /// the agent's capabilities.
+    /// what the machine advertises FOR THAT AGENT.
     private func applyAgentDefaults(for value: String, device: SteerDevice?) {
         let advertised = device?.agentDefaults(for: value)
         model = Self.seedModel(advertised?.model, for: value)
         effort = Self.seedEffort(advertised?.effort, for: value)
-        ultracode = advertised?.ultracode ?? false
         account = ""
-        clampToggles()
-    }
-
-    private func clampToggles() {
-        if agent != "claude" {
-            ultracode = false
-        }
     }
 
     /// An advertised model, validated against the agent's contract list;
@@ -222,8 +212,7 @@ public final class LaunchOptionsState {
     /// The chosen options in `sessions.send` form — shared by every new
     /// session (chat, agent, child).
     public func buildOptions() -> SessionLaunchOptions {
-        let isClaude = agent == "claude"
-        return SessionLaunchOptions(
+        SessionLaunchOptions(
             cli: agent,
             // EXP-1158: the picked id VERBATIM; blank (or a legacy `system`)
             // = unnamed = the machine's last used login.
@@ -232,15 +221,12 @@ public final class LaunchOptionsState {
             // contract values only (`seedModel` turns a blank into the default).
             model: wireModel,
             effort: LaunchVocabulary.wireEffort(effort),
-            // The toggles only exist for the agents that support them — never
-            // send a stale value the launcher would reject or misread.
             // S-3: no plan mode (contract `launchKeys`).
             // #EXP-1899: only an opt-out rides out (untouched or switched
             // back on = the run follows the device's switch); the composer
             // clears the pick on every device change, and the row exists only
             // where `ComposerMenu.computerUseOffered`.
             computerUse: computerUse == false ? false : nil,
-            ultracode: isClaude ? ultracode : nil,
             // EXP-792: omitted when nothing is picked.
             mcpServerIds: mcpServerIds.isEmpty ? nil : mcpServerIds,
             // #EXP-1661: omitted when nothing is picked.

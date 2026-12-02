@@ -101,11 +101,6 @@ impl CodingAgent {
         self.id()
     }
 
-    /// Dynamic workflows (`--effort ultracode`) — Claude Code only.
-    pub fn supports_ultracode(self) -> bool {
-        matches!(self, CodingAgent::Claude)
-    }
-
     /// EXP-981: a pinnable model for the agent's SUBAGENTS — Claude Code
     /// only (`CLAUDE_CODE_SUBAGENT_MODEL`).
     pub fn supports_subagent_model(self) -> bool {
@@ -208,17 +203,12 @@ mod tests {
 
     #[test]
     fn capability_matrix() {
-        // Ultracode is Claude-only (EXP-849 dropped pi); EXP-1280: plan
-        // mode is Exponential's, every agent's.
+        // EXP-1280: plan mode is Exponential's, every agent's.
         // EXP-690: there is no skip-permissions capability any more — every
         // run bypasses.
-        assert!(CodingAgent::Claude.supports_ultracode());
         // EXP-981: only claude pins a subagent model.
         assert!(CodingAgent::Claude.supports_subagent_model());
         assert!(!CodingAgent::Codex.supports_subagent_model());
-        for agent in [CodingAgent::Codex] {
-            assert!(!agent.supports_ultracode(), "{agent}");
-        }
     }
 
     /// EXP-877: a resolved id folds back onto the alias the picker offers —

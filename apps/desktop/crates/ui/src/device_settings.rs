@@ -363,7 +363,6 @@ pub struct DeviceSettingsView {
     effort_select: ChoiceSelect,
     codex_model_select: ChoiceSelect,
     codex_effort_select: ChoiceSelect,
-    claude_ultracode: bool,
     /// EXP-1005: `Settings.auto_rotate_accounts` (claude-only).
     claude_auto_rotate: bool,
     /// EXP-1196: `Settings.computer_use` — the DEVICE's switch (no agent
@@ -618,7 +617,6 @@ impl DeviceSettingsView {
             effort_select,
             codex_model_select,
             codex_effort_select,
-            claude_ultracode: seeded.claude_ultracode,
             claude_auto_rotate: seeded.auto_rotate_accounts,
             computer_use: seeded.computer_use,
             computer_use_model_select,
@@ -882,7 +880,6 @@ impl DeviceSettingsView {
                 select.set_selected_value(&SharedString::from(value), window, cx)
             });
         }
-        self.claude_ultracode = baseline.claude_ultracode;
         self.claude_auto_rotate = baseline.auto_rotate_accounts;
         self.computer_use = baseline.computer_use;
         self.refresh_work_screen(Some(&row), baseline.computer_use_display_id.as_deref(), window, cx);
@@ -903,7 +900,6 @@ impl DeviceSettingsView {
         drafted.claude_effort = selected(&self.effort_select, cx);
         drafted.codex_model = selected(&self.codex_model_select, cx);
         drafted.codex_effort = selected(&self.codex_effort_select, cx);
-        drafted.claude_ultracode = self.claude_ultracode;
         drafted.auto_rotate_accounts = self.claude_auto_rotate;
         drafted.computer_use = self.computer_use;
         drafted.computer_use_model = selected(&self.computer_use_model_select, cx);
@@ -1652,19 +1648,9 @@ impl DeviceSettingsView {
             },
             model,
             effort,
-        )
-        .effort_disabled(agent_tab == CodingAgent::Claude && self.claude_ultracode);
+        );
         if agent_tab == CodingAgent::Claude {
             group = group
-                .toggle(DefaultsToggle::new(
-                    "device-claude-ultracode",
-                    "Ultracode",
-                    self.claude_ultracode,
-                    |this: &mut Self, on, cx| {
-                        this.claude_ultracode = on;
-                        this.save_defaults(cx);
-                    },
-                ))
                 // EXP-1005: start on the login with the most headroom and
                 // move a rate-limited run to another one between turns.
                 .toggle(DefaultsToggle::new(

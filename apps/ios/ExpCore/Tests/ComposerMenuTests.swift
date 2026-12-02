@@ -50,7 +50,6 @@ final class ComposerMenuTests: XCTestCase {
                 account: c["account"] ?? false,
                 model: c["model"] ?? false,
                 repositories: c["repositories"] ?? false,
-                ultracode: c["ultracode"] ?? false,
                 mcp: c["mcp"] ?? false,
                 mcpPick: c["mcpPick"] ?? false,
                 skills: c["skills"] ?? false,
@@ -73,7 +72,7 @@ final class ComposerMenuTests: XCTestCase {
         // Separators sit where the fixture puts them.
         let layout = ComposerMenu.composerMenuLayout(ComposerMenu.Conditions(
             temporary: true, device: true, account: true, model: true, repositories: true,
-            ultracode: true, mcp: true, mcpPick: true, skills: true, computerUse: true, prompts: true,
+            mcp: true, mcpPick: true, skills: true, computerUse: true, prompts: true,
             assistant: true, teams: true
         ), surface: .launch)
         XCTAssertEqual(wire(layout), all.map { ($0["id"] as? String) ?? "-" })
@@ -91,6 +90,9 @@ final class ComposerMenuTests: XCTestCase {
         }
         XCTAssertEqual(ComposerMenu.row(.effort).label(codex: true), "Reasoning")
         XCTAssertNil(ComposerMenu.RowId(rawValue: "message-agent"))
+        // #EXP-2306: the Ultracode toggle row is gone.
+        XCTAssertNil(ComposerMenu.RowId(rawValue: "ultracode"))
+        XCTAssertNil(ComposerMenu.Condition(rawValue: "ultracode"))
     }
 
     /// #EXP-1899: the Computer use row shows only where the device's switch

@@ -41,7 +41,6 @@ data class DraftStart(
         val account: String? = null,
         val mcpServerIds: Set<String> = emptySet(),
         val computerUse: Boolean? = null,
-        val ultracode: Boolean? = null,
         /** The composer's Resume toggle (an absent one = off). */
         val resume: Boolean = false,
     )

@@ -654,7 +654,6 @@ fun AgentConversationScreen(
                             menu = com.exponential.app.ui.session.SessionComposerMenu(
                                 agent = row.runnerDefaults.cli ?: com.exponential.app.ui.components.DEFAULT_AGENT,
                                 effort = "",
-                                ultracode = false,
                                 computerUse = false,
                                 canComputerUse = false,
                                 // #EXP-1793: MCP servers › (`mcpPick`).
