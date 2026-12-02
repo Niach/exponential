@@ -728,7 +728,7 @@ internal interface UniffiCallbackInterfaceWindowHostMethod0 : com.sun.jna.Callba
     fun callback(`uniffiHandle`: Long,`app`: RustBuffer.ByValue,`screen`: RustBuffer.ByValue,`paramsJson`: RustBuffer.ByValue,`how`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceExpressPortsMethod0 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`port`: RustBuffer.ByValue,`op`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`package`: RustBuffer.ByValue,`port`: RustBuffer.ByValue,`op`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "put", "get", "delete")
 internal open class UniffiVTableCallbackInterfaceBlobStore(
@@ -1390,7 +1390,7 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_eengine_ffi_fn_init_callback_vtable_expressports(`vtable`: UniffiVTableCallbackInterfaceExpressPorts,
     ): Unit
-    external fun uniffi_eengine_ffi_fn_method_expressports_call(`ptr`: Long,`port`: RustBuffer.ByValue,`op`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_eengine_ffi_fn_method_expressports_call(`ptr`: Long,`package`: RustBuffer.ByValue,`port`: RustBuffer.ByValue,`op`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_func_engine_features(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -4627,19 +4627,21 @@ public object FfiConverterTypeEngineClock: FfiConverter<EngineClock, Long> {
 
 
 /**
- * The host's ports for one run: answers a `read` or `reserve` op
- * (`argsJson` = the op's arguments). Runs on the caller's thread.
+ * The host's ports for one run: answers a `read` or `reserve` op of
+ * `package` (the invoked app or an import it calls into; `argsJson` = the
+ * op's arguments). Runs on the caller's thread.
  */
 public interface ExpressPorts {
     
-    fun `call`(`port`: kotlin.String, `op`: kotlin.String, `argsJson`: kotlin.String): PortAnswer
+    fun `call`(`package`: kotlin.String, `port`: kotlin.String, `op`: kotlin.String, `argsJson`: kotlin.String): PortAnswer
     
     companion object
 }
 
 /**
- * The host's ports for one run: answers a `read` or `reserve` op
- * (`argsJson` = the op's arguments). Runs on the caller's thread.
+ * The host's ports for one run: answers a `read` or `reserve` op of
+ * `package` (the invoked app or an import it calls into; `argsJson` = the
+ * op's arguments). Runs on the caller's thread.
  */
 open class ExpressPortsImpl: Disposable, AutoCloseable, ExpressPorts
 {
@@ -4742,13 +4744,14 @@ open class ExpressPortsImpl: Disposable, AutoCloseable, ExpressPorts
         }
     }
 
-    override fun `call`(`port`: kotlin.String, `op`: kotlin.String, `argsJson`: kotlin.String): PortAnswer {
+    override fun `call`(`package`: kotlin.String, `port`: kotlin.String, `op`: kotlin.String, `argsJson`: kotlin.String): PortAnswer {
             return FfiConverterTypePortAnswer.lift(
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_eengine_ffi_fn_method_expressports_call(
         it,
         
+        FfiConverterString.lower(`package`),
         FfiConverterString.lower(`port`),
         FfiConverterString.lower(`op`),
         FfiConverterString.lower(`argsJson`),_status)
@@ -4777,10 +4780,11 @@ open class ExpressPortsImpl: Disposable, AutoCloseable, ExpressPorts
 // Put the implementation in an object so we don't pollute the top-level namespace
 internal object uniffiCallbackInterfaceExpressPorts {
     internal object `call`: UniffiCallbackInterfaceExpressPortsMethod0 {
-        override fun callback(`uniffiHandle`: Long,`port`: RustBuffer.ByValue,`op`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+        override fun callback(`uniffiHandle`: Long,`package`: RustBuffer.ByValue,`port`: RustBuffer.ByValue,`op`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeExpressPorts.handleMap.get(uniffiHandle)
             val makeCall = { ->
                 uniffiObj.`call`(
+                    FfiConverterString.lift(`package`),
                     FfiConverterString.lift(`port`),
                     FfiConverterString.lift(`op`),
                     FfiConverterString.lift(`argsJson`),
@@ -9586,8 +9590,8 @@ public object FfiConverterSequenceTypeCapability: FfiConverterRustBuffer<List<Ca
 
         /**
          * Run one action as a transaction (`{package, body, portKinds?, state,
-         * invocation}`): `{outcome: committed, state, preRoot, postRoot, argsHash,
-         * outbox, inputs, blobs, declassify}` or `{outcome: refused | rolledBack,
+         * imports?, invocation}`): `{outcome: committed, state, preRoot, postRoot,
+         * argsHash, outbox, inputs, blobs, declassify, imported}` or `{outcome: refused | rolledBack,
          * code, …}`. The host commits the state and releases the outbox.
          */
     @Throws(EngineException::class) fun `expressRun`(`requestJson`: kotlin.String, `ports`: ExpressPorts): kotlin.String {

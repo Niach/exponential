@@ -132,7 +132,7 @@ struct Replay {
 }
 
 impl ex::PortHost for Replay {
-    fn call(&mut self, port: &str, op: &str, args: &Json) -> Result<Json, String> {
+    fn call(&mut self, _package: &str, port: &str, op: &str, args: &Json) -> Result<Json, String> {
         let n = *self.next.borrow();
         let i = self.inputs.get(n).unwrap_or_else(|| panic!("no recorded input for {port}.{op}"));
         *self.next.borrow_mut() += 1;
@@ -167,6 +167,35 @@ fn actions() {
         if got["outcome"] == "committed" {
             assert_eq!(*host.next.borrow(), host.inputs.len(), "{id}: every input consumed");
         }
+    }
+}
+
+#[test]
+fn cross_app() {
+    let check = fixture("express-check.json");
+    let f = fixture("express-actions.json");
+    let mut base = check["base"].clone();
+    for (k, v) in f["extraPorts"].as_object().unwrap() {
+        base["ports"][k] = v.clone();
+    }
+    for (k, v) in f["extraActions"].as_object().unwrap() {
+        base["actions"][k] = v.clone();
+    }
+    for c in f["crossAppCases"].as_array().unwrap() {
+        let id = c["id"].as_str().unwrap();
+        // An import's `body: "base"` is the action cases' package.
+        let mut imports = c["imports"].clone();
+        for (_, i) in imports.as_object_mut().unwrap() {
+            if i["body"] == "base" {
+                i["body"] = base.clone();
+            }
+        }
+        let req = json!({
+            "package": c["callerPackage"], "body": f["crossAppBody"], "portKinds": check["portKinds"],
+            "state": c["state"], "imports": imports, "invocation": c["invocation"],
+        });
+        let mut host = Replay { inputs: vec![], next: RefCell::new(0) };
+        matches(id, &j(ex::run(&req.to_string(), &mut host).unwrap()), &c["expect"]);
     }
 }
 

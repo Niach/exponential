@@ -35,7 +35,7 @@ use eengine_core::check::{Diag, Grant, Installed, LoadContext, UseEntry, Verdict
 use eengine_core::dec::{Dec, DecError};
 use eengine_core::eval::{Ctx, Env, Record, State};
 use eengine_core::ir::{builtin_kinds, parse_body, parse_port_kinds, Body, PortKind};
-use eengine_core::run::{Failure, Invocation, Origin, Outcome};
+use eengine_core::run::{Failure, Imported, Invocation, Origin, Outcome};
 use eengine_core::typeck::{shape_fields, Scope, Typer, Var};
 use eengine_core::value::{cve_bytes, from_json, hash32, hex, parse_datetime, to_json, unhex, File, Shapes, Ty, Value};
 use serde_json::{json, Map, Value as Json};
@@ -255,11 +255,14 @@ fn failure(outcome: &str, f: Failure) -> Map<String, Json> {
 }
 
 /// Run one action as a transaction (spec A6). The request:
-/// `{package, body, portKinds?, state, invocation: {action, args, origin,
-/// now, rand, device, fuel?}}`; `ports` answers the `read`/`reserve` ops.
+/// `{package, body, portKinds?, state, imports?: {binding: {package, body,
+/// state}}, invocation: {action, args, origin, now, rand, device, fuel?}}`
+/// (`imports` = the installed apps its `app` ports bind, spec A7); `ports`
+/// answers the `read`/`reserve` ops, named with the package that calls them.
 /// The answer is `{outcome: "committed", state, preRoot, postRoot,
 /// argsHash, outbox: [{port, op, args, key}], inputs: [{port, op, hash}],
-/// blobs: [{hash, size, bytes}], declassify}`, or `{outcome: "refused" |
+/// blobs: [{hash, size, bytes}], declassify, imported: {binding: {package,
+/// state, preRoot, postRoot, outbox, inputs?}}}`, or `{outcome: "refused" |
 /// "rolledBack", code, message?, path?, invariant?, field?}` (+ `prepared`,
 /// the inputs the host aborts, on a rollback). The state is unchanged
 /// unless committed.
@@ -270,20 +273,45 @@ pub fn run(request_json: &str, ports: &mut dyn PortHost) -> Result<String, Bad> 
     let state = load_state(req.get("state").unwrap_or(&Json::Null), &body, &kinds)?;
     let inv = invocation(req.get("invocation").ok_or("`invocation`")?)?;
     let package = str_of(&req, "package")?;
+    // The installed dependencies the invoked package's `app` ports bind.
+    let mut deps: Vec<(String, String, Body, State)> = Vec::new();
+    if let Some(im) = req.get("imports").and_then(Json::as_object) {
+        for (binding, i) in im {
+            let b = body_of(i).map_err(|e| format!("`imports.{binding}`: {e}"))?;
+            let st = load_state(i.get("state").unwrap_or(&Json::Null), &b, &kinds).map_err(|e| format!("`imports.{binding}`: {e}"))?;
+            deps.push((binding.clone(), str_of(i, "package")?.into(), b, st));
+        }
+    }
+    let imports: BTreeMap<String, Imported> =
+        deps.iter().map(|(binding, package, body, state)| (binding.clone(), Imported { package, body, kinds: &kinds, state })).collect();
     let inputs = |list: &[eengine_core::run::InputRecord]| -> Json {
         Json::Array(list.iter().map(|i| json!({ "port": i.port, "op": i.op, "hash": hex(&i.hash) })).collect())
     };
-    Ok(match eengine_core::run::run(package, &body, &kinds, &state, &inv, ports) {
+    let outbox = |list: &[eengine_core::run::OutboxEntry]| -> Json {
+        Json::Array(list.iter().map(|o| json!({ "port": o.port, "op": o.op, "args": o.args, "key": o.key })).collect())
+    };
+    Ok(match eengine_core::run::run(package, &body, &kinds, &state, &imports, &inv, ports) {
         Outcome::Committed(cm) => json!({
             "outcome": "committed",
             "state": dump_state(&cm.state),
             "preRoot": hex(&cm.pre_root),
             "postRoot": hex(&cm.post_root),
             "argsHash": hex(&cm.args_hash),
-            "outbox": cm.outbox.iter().map(|o| json!({ "port": o.port, "op": o.op, "args": o.args, "key": o.key })).collect::<Vec<_>>(),
+            "outbox": outbox(&cm.outbox),
             "inputs": inputs(&cm.inputs),
             "blobs": cm.blobs.iter().map(|(h, b)| json!({ "hash": format!("blake3:{}", hex(h)), "size": b.len(), "bytes": hex(b) })).collect::<Vec<_>>(),
             "declassify": cm.declassify.iter().map(|(f, l)| json!({ "field": f, "labels": l })).collect::<Vec<_>>(),
+            "imported": cm.imported.iter().map(|(b, i)| {
+                let mut o = json!({
+                    "package": i.package, "state": dump_state(&i.state), "preRoot": hex(&i.pre_root), "postRoot": hex(&i.post_root),
+                    "outbox": outbox(&i.outbox),
+                });
+                // The import's recorded reads, when it made any.
+                if !i.inputs.is_empty() {
+                    o["inputs"] = inputs(&i.inputs);
+                }
+                (b.clone(), o)
+            }).collect::<Map<String, Json>>(),
         }),
         Outcome::Refused(f) => Json::Object(failure("refused", f)),
         Outcome::RolledBack { failure: f, prepared } => {

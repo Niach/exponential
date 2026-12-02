@@ -5,7 +5,7 @@
 //!
 //! ```js
 //! import init, { run } from "./eengine_express_wasm.js"
-//! const ports = { call: (port, op, argsJson) => JSON.stringify({ result: answer }) } // or { error: "text" }
+//! const ports = { call: (pkg, port, op, argsJson) => JSON.stringify({ result: answer }) } // or { error: "text" }
 //! const outcome = JSON.parse(run(JSON.stringify({ package, body, state, invocation }), ports))
 //! ```
 
@@ -13,18 +13,18 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 extern "C" {
-    /// The host's ports: `call(port, op, argsJson)` answers
+    /// The host's ports: `call(package, port, op, argsJson)` answers
     /// `{"result": …}` or `{"error": "…"}` as JSON text.
     pub type ExpressPorts;
     #[wasm_bindgen(method)]
-    fn call(this: &ExpressPorts, port: &str, op: &str, args_json: &str) -> String;
+    fn call(this: &ExpressPorts, package: &str, port: &str, op: &str, args_json: &str) -> String;
 }
 
 struct Ports<'a>(&'a ExpressPorts);
 
 impl eengine_express::PortHost for Ports<'_> {
-    fn call(&mut self, port: &str, op: &str, args: &serde_json::Value) -> Result<serde_json::Value, String> {
-        let answer: serde_json::Value = serde_json::from_str(&self.0.call(port, op, &args.to_string())).map_err(|e| format!("port answer: {e}"))?;
+    fn call(&mut self, package: &str, port: &str, op: &str, args: &serde_json::Value) -> Result<serde_json::Value, String> {
+        let answer: serde_json::Value = serde_json::from_str(&self.0.call(package, port, op, &args.to_string())).map_err(|e| format!("port answer: {e}"))?;
         match (answer.get("result"), answer.get("error")) {
             (_, Some(e)) => Err(e.as_str().map(str::to_string).unwrap_or_else(|| e.to_string())),
             (Some(r), None) => Ok(r.clone()),

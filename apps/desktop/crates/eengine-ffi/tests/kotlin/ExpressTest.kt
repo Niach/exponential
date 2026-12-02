@@ -163,7 +163,7 @@ fun main(args: Array<String>) {
         val inputs = list(c["inputs"]).map(::obj)
         var next = 0
         val ports = object : ExpressPorts {
-            override fun `call`(`port`: String, `op`: String, `argsJson`: String): PortAnswer {
+            override fun `call`(`package`: String, `port`: String, `op`: String, `argsJson`: String): PortAnswer {
                 val i = inputs.getOrNull(next++) ?: return PortAnswer.Error("no recorded input for $port.$op").also { check(false) { "$id: no recorded input for $port.$op" } }
                 check(i["port"] == port && i["op"] == op && i["args"] == Json.parse(argsJson)) { "$id: input $port.$op $argsJson" }
                 return if (i.containsKey("error")) PortAnswer.Error(i["error"] as String) else PortAnswer.Result(Json.write(i["result"]))
@@ -173,6 +173,20 @@ fun main(args: Array<String>) {
         val got = parse(expressRun(Json.write(req), ports))
         matches(id, got, obj(c["expect"]))
         if (got["outcome"] == "committed") check(next == inputs.size) { "$id: every input consumed ($next of ${inputs.size})" }
+    }
+
+    // express-actions: cross-app calls run inside the caller's transaction (no recorded inputs)
+    for (c in list(acts["crossAppCases"]).map(::obj)) {
+        val id = c["id"] as String
+        val imports = obj(c["imports"]).mapValues { (_, i) -> LinkedHashMap(obj(i)).also { if (it["body"] == "base") it["body"] = actionBase } }
+        val none = object : ExpressPorts {
+            override fun `call`(`package`: String, `port`: String, `op`: String, `argsJson`: String): PortAnswer {
+                check(false) { "$id: no recorded input for $port.$op" }
+                return PortAnswer.Error("no recorded input")
+            }
+        }
+        val req = mapOf("package" to c["callerPackage"], "body" to acts["crossAppBody"], "portKinds" to chk["portKinds"], "state" to c["state"], "imports" to imports, "invocation" to c["invocation"])
+        matches(id, parse(expressRun(Json.write(req), none)), obj(c["expect"]))
     }
 
     // express-log: CVE, state roots, entry hashes

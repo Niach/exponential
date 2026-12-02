@@ -104,6 +104,23 @@ export const replayExpress = (engine: () => ExpressEngine) => {
       }
     })
 
+    test(`express-actions: cross-app calls run inside the caller's transaction`, () => {
+      const base = structuredClone(check.base) as J
+      Object.assign(base.ports, actions.extraPorts)
+      Object.assign(base.actions, actions.extraActions)
+      for (const c of actions.crossAppCases as J[]) {
+        // An import's `body: "base"` is the action cases' package.
+        const imports = Object.fromEntries(Object.entries(c.imports as J).map(([b, i]) => [b, { ...i, body: i.body === `base` ? base : i.body }]))
+        const got = engine().run(
+          { package: c.callerPackage, body: actions.crossAppBody, portKinds: check.portKinds, state: c.state, imports, invocation: c.invocation },
+          (port, op) => {
+            throw new Error(`${c.id}: no recorded input for ${port}.${op}`)
+          },
+        ) as J
+        matches(c.id, got, c.expect)
+      }
+    })
+
     test(`express-log: CVE, state roots, entry hashes`, () => {
       expect(engine().emptyRoot()).toBe(log.emptyRoot)
       for (const c of log.cveCases as J[]) expect(engine().cveHex(c.value), c.id).toBe(c.hex)

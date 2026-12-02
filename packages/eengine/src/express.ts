@@ -7,8 +7,8 @@
 /** A port op's answer: its result or the host's error text. */
 export type PortAnswer = { result: unknown } | { error: string }
 
-/** The host's ports for one run (`read` and `reserve` ops), synchronous. */
-export type ExpressPorts = (port: string, op: string, args: unknown) => PortAnswer
+/** The host's ports for one run (`read` and `reserve` ops of `pkg`: the invoked app or an import it calls into), synchronous. */
+export type ExpressPorts = (port: string, op: string, args: unknown, pkg: string) => PortAnswer
 
 export type Diag = { code: string; path: string }
 export type CheckVerdict = { ok: true; warnings?: Diag[]; disabled?: string[] } | { errors: Diag[] } | { refused: Diag[] }
@@ -25,6 +25,7 @@ export type RunOutcome =
       inputs: InputRecord[]
       blobs: { hash: string; size: number; bytes: string }[]
       declassify: { field: string; labels: string[] }[]
+      imported: Record<string, { package: string; state: Record<string, Record<string, unknown>[]>; preRoot: string; postRoot: string; outbox: { port: string; op: string; args: unknown; key: string }[]; inputs?: InputRecord[] }>
     }
   | { outcome: `refused` | `rolledBack`; code: string; message?: string; path?: string; invariant?: string; field?: string; prepared?: InputRecord[] }
 
@@ -34,7 +35,7 @@ export type ExpressEngine = {
   load(pkg: unknown, hostPortKinds: string[]): { ok: true; kind: string; id: string } | { refused: string; detail?: string }
   parseIr(body: unknown): { ok: true } | { refused: `ir`; detail: string }
   check(request: { body: unknown; portKinds?: unknown; uses?: unknown; installed?: unknown; grants?: unknown }): CheckVerdict
-  run(request: { package: string; body: unknown; portKinds?: unknown; state: unknown; invocation: Invocation }, ports: ExpressPorts): RunOutcome
+  run(request: { package: string; body: unknown; portKinds?: unknown; state: unknown; imports?: Record<string, { package: string; body: unknown; state: unknown }>; invocation: Invocation }, ports: ExpressPorts): RunOutcome
   eval(request: { records?: unknown; expr: string; env?: Record<string, { type: string; value: unknown }> }): { value: unknown; type: string } | { error: string }
   decimal(a: string, op: `+` | `-` | `*` | `/` | `round`, b: string): { value: string } | { error: string }
   cveHex(tagged: unknown): string
@@ -49,7 +50,7 @@ export type ExpressWasm = {
   load(pkg: string, kinds: string): string
   parseIr(body: string): string
   check(request: string): string
-  run(request: string, ports: { call(port: string, op: string, argsJson: string): string }): string
+  run(request: string, ports: { call(pkg: string, port: string, op: string, argsJson: string): string }): string
   evalExpr(request: string): string
   decimal(a: string, op: string, b: string): string
   cveHex(tagged: string): string
@@ -89,7 +90,7 @@ export const expressEngine = (w: ExpressWasm): ExpressEngine => ({
   parseIr: (body) => parseExact(w.parseIr(s(body))),
   check: (request) => parseExact(w.check(s(request))),
   run: (request, ports) =>
-    parseExact(w.run(s(request), { call: (port, op, argsJson) => s(ports(port, op, parseExact(argsJson))) })),
+    parseExact(w.run(s(request), { call: (pkg, port, op, argsJson) => s(ports(port, op, parseExact(argsJson), pkg)) })),
   eval: (request) => parseExact(w.evalExpr(s(request))),
   decimal: (a, op, b) => parseExact(w.decimal(a, op, b)),
   cveHex: (tagged) => w.cveHex(s(tagged)),

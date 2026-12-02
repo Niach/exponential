@@ -17,18 +17,19 @@ pub enum PortAnswer {
     Error { message: String },
 }
 
-/// The host's ports for one run: answers a `read` or `reserve` op
-/// (`argsJson` = the op's arguments). Runs on the caller's thread.
+/// The host's ports for one run: answers a `read` or `reserve` op of
+/// `package` (the invoked app or an import it calls into; `argsJson` = the
+/// op's arguments). Runs on the caller's thread.
 #[uniffi::export(with_foreign)]
 pub trait ExpressPorts: Send + Sync {
-    fn call(&self, port: String, op: String, args_json: String) -> PortAnswer;
+    fn call(&self, package: String, port: String, op: String, args_json: String) -> PortAnswer;
 }
 
 struct Ports(Arc<dyn ExpressPorts>);
 
 impl eengine_express::PortHost for Ports {
-    fn call(&mut self, port: &str, op: &str, args: &Value) -> Result<Value, String> {
-        match self.0.call(port.into(), op.into(), args.to_string()) {
+    fn call(&mut self, package: &str, port: &str, op: &str, args: &Value) -> Result<Value, String> {
+        match self.0.call(package.into(), port.into(), op.into(), args.to_string()) {
             PortAnswer::Result { json } => serde_json::from_str(&json).map_err(|e| format!("port answer: {e}")),
             PortAnswer::Error { message } => Err(message),
         }
@@ -66,8 +67,8 @@ pub fn express_check(request_json: String) -> Result<String, EngineError> {
 }
 
 /// Run one action as a transaction (`{package, body, portKinds?, state,
-/// invocation}`): `{outcome: committed, state, preRoot, postRoot, argsHash,
-/// outbox, inputs, blobs, declassify}` or `{outcome: refused | rolledBack,
+/// imports?, invocation}`): `{outcome: committed, state, preRoot, postRoot,
+/// argsHash, outbox, inputs, blobs, declassify, imported}` or `{outcome: refused | rolledBack,
 /// code, …}`. The host commits the state and releases the outbox.
 #[uniffi::export]
 pub fn express_run(request_json: String, ports: Arc<dyn ExpressPorts>) -> Result<String, EngineError> {

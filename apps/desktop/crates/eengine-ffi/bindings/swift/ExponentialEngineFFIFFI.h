@@ -420,7 +420,7 @@ typedef void (*UniffiCallbackInterfaceWindowHostMethod0)(uint64_t, RustBuffer, R
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_EXPRESS_PORTS_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_EXPRESS_PORTS_METHOD0
-typedef void (*UniffiCallbackInterfaceExpressPortsMethod0)(uint64_t, RustBuffer, RustBuffer, RustBuffer, RustBuffer* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceExpressPortsMethod0)(uint64_t, RustBuffer, RustBuffer, RustBuffer, RustBuffer, RustBuffer* _Nonnull, 
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
@@ -1029,7 +1029,7 @@ void uniffi_eengine_ffi_fn_init_callback_vtable_expressports(const UniffiVTableC
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_EXPRESSPORTS_CALL
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_EXPRESSPORTS_CALL
-RustBuffer uniffi_eengine_ffi_fn_method_expressports_call(uint64_t ptr, RustBuffer port, RustBuffer op, RustBuffer args_json, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_eengine_ffi_fn_method_expressports_call(uint64_t ptr, RustBuffer package, RustBuffer port, RustBuffer op, RustBuffer args_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_ENGINE_FEATURES

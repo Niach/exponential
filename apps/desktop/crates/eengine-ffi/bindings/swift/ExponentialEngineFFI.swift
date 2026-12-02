@@ -2351,17 +2351,19 @@ public func FfiConverterTypeEngineClock_lower(_ value: EngineClock) -> UInt64 {
 
 
 /**
- * The host's ports for one run: answers a `read` or `reserve` op
- * (`argsJson` = the op's arguments). Runs on the caller's thread.
+ * The host's ports for one run: answers a `read` or `reserve` op of
+ * `package` (the invoked app or an import it calls into; `argsJson` = the
+ * op's arguments). Runs on the caller's thread.
  */
 public protocol ExpressPorts: AnyObject, Sendable {
     
-    func call(port: String, op: String, argsJson: String)  -> PortAnswer
+    func call(package: String, port: String, op: String, argsJson: String)  -> PortAnswer
     
 }
 /**
- * The host's ports for one run: answers a `read` or `reserve` op
- * (`argsJson` = the op's arguments). Runs on the caller's thread.
+ * The host's ports for one run: answers a `read` or `reserve` op of
+ * `package` (the invoked app or an import it calls into; `argsJson` = the
+ * op's arguments). Runs on the caller's thread.
  */
 open class ExpressPortsImpl: ExpressPorts, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -2416,11 +2418,12 @@ open class ExpressPortsImpl: ExpressPorts, @unchecked Sendable {
     
 
     
-open func call(port: String, op: String, argsJson: String) -> PortAnswer  {
+open func call(package: String, port: String, op: String, argsJson: String) -> PortAnswer  {
     return try!  FfiConverterTypePortAnswer_lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_eengine_ffi_fn_method_expressports_call(
             self.uniffiCloneHandle(),
+        FfiConverterString.lower(package),
         FfiConverterString.lower(port),
         FfiConverterString.lower(op),
         FfiConverterString.lower(argsJson),uniffiCallStatus
@@ -2458,6 +2461,7 @@ fileprivate struct UniffiCallbackInterfaceExpressPorts {
         },
         call: { (
             uniffiHandle: UInt64,
+            package: RustBuffer,
             port: RustBuffer,
             op: RustBuffer,
             argsJson: RustBuffer,
@@ -2470,6 +2474,7 @@ fileprivate struct UniffiCallbackInterfaceExpressPorts {
                     throw UniffiInternalError.unexpectedStaleHandle
                 }
                 return uniffiObj.call(
+                     package: try FfiConverterString.lift(package),
                      port: try FfiConverterString.lift(port),
                      op: try FfiConverterString.lift(op),
                      argsJson: try FfiConverterString.lift(argsJson)
@@ -6330,8 +6335,8 @@ public func expressRoot(recordsJson: String)throws  -> String  {
 }
 /**
  * Run one action as a transaction (`{package, body, portKinds?, state,
- * invocation}`): `{outcome: committed, state, preRoot, postRoot, argsHash,
- * outbox, inputs, blobs, declassify}` or `{outcome: refused | rolledBack,
+ * imports?, invocation}`): `{outcome: committed, state, preRoot, postRoot,
+ * argsHash, outbox, inputs, blobs, declassify, imported}` or `{outcome: refused | rolledBack,
  * code, …}`. The host commits the state and releases the outbox.
  */
 public func expressRun(requestJson: String, ports: ExpressPorts)throws  -> String  {
@@ -6410,7 +6415,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_eengine_ffi_checksum_func_express_root() != 34681) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_eengine_ffi_checksum_func_express_run() != 6997) {
+    if (uniffi_eengine_ffi_checksum_func_express_run() != 45649) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_method_appinstance_answer_consent() != 19031) {
@@ -6563,7 +6568,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_eengine_ffi_checksum_method_windowhost_present() != 44859) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_eengine_ffi_checksum_method_expressports_call() != 56134) {
+    if (uniffi_eengine_ffi_checksum_method_expressports_call() != 29008) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_constructor_engine_new() != 27386) {
