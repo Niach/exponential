@@ -1110,6 +1110,7 @@ private fun AuthenticatedNav(
                 else -> TeamSettingsScreen(
                     onBack = back,
                     onOpenRepo = { id -> navController.navigate(Routes.repo(teamId, id)) },
+                    onLeftTeam = { navController.landAfterTeamLeave() },
                 )
             }
             } }

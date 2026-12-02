@@ -290,6 +290,59 @@ impl ShapeStore {
         Ok(())
     }
 
+    // -- leaving a team (#FEED-328) -------------------------------------------
+
+    /// #FEED-328 (team-leave.json): drop the left team from the store in ONE
+    /// transaction: [`domain::team_leave::team_leave_drops`] over the synced
+    /// tables (the shape registry's, in its order, each with its on-disk
+    /// columns) = the `teams` row by `id` and, in every table with a
+    /// `team_id` column, the team's rows. Local-only tables (the outbox, the
+    /// cursors) are never touched. Answers each table's dropped keys, for
+    /// the collections to drop the same rows.
+    pub fn drop_team(&self, team_id: &str) -> Result<Vec<(&'static ShapeSpec, Vec<RowKey>)>> {
+        let mut conn = self.writer.lock().expect("writer poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut tables: Vec<(&'static str, Vec<String>)> = Vec::with_capacity(SHAPES.len());
+        for spec in &SHAPES {
+            let mut stmt = tx.prepare_cached("SELECT name FROM pragma_table_info(?1)")?;
+            let columns = stmt
+                .query_map(params![spec.name], |row| row.get::<_, String>(0))?
+                .collect::<std::result::Result<Vec<String>, _>>()?;
+            tables.push((spec.name, columns));
+        }
+        let mut dropped = Vec::new();
+        for (table, column) in domain::team_leave::team_leave_drops(&tables) {
+            let Some(spec) = crate::shapes::shape_by_name(&table) else {
+                continue;
+            };
+            let pk = spec.pk_columns();
+            let select = format!(
+                "SELECT {} FROM \"{}\" WHERE \"{column}\" = ?1",
+                pk.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", "),
+                spec.name
+            );
+            let keys = {
+                let mut stmt = tx.prepare(&select)?;
+                let keys = stmt
+                    .query_map(params![team_id], |row| {
+                        Ok(match spec.pk {
+                            PkKind::Id => RowKey::Single(row.get(0)?),
+                            PkKind::IssueLabelPair => RowKey::Pair(row.get(0)?, row.get(1)?),
+                        })
+                    })?
+                    .collect::<std::result::Result<Vec<RowKey>, _>>()?;
+                keys
+            };
+            if keys.is_empty() {
+                continue;
+            }
+            tx.execute(&format!("DELETE FROM \"{}\" WHERE \"{column}\" = ?1", spec.name), params![team_id])?;
+            dropped.push((spec, keys));
+        }
+        tx.commit()?;
+        Ok(dropped)
+    }
+
     // -- hydrate reads (§5.5) -------------------------------------------------
 
     /// Read every row of a shape as a JSON object (snake_case keys, TEXT/NULL
