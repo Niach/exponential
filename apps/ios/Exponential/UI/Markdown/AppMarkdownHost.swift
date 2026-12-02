@@ -146,7 +146,12 @@ final class AppMarkdownHost: HostPlugin {
         }
         let memoKey = "\(autolink ? 1 : 0)\(raw)"
         if let hit = prepared[memoKey] { return hit }
-        let markdown = chipped(raw)
+        // A plan may still reference an upload:<label> if the agent skipped
+        // its curl. Keep that failure visible in card markdown.
+        let pending = try! NSRegularExpression(pattern: #"!\[([^\]]*)\]\(\s*upload:[^)]*\)"#)
+        let range = NSRange(raw.startIndex..<raw.endIndex, in: raw)
+        let marked = pending.stringByReplacingMatches(in: raw, range: range, withTemplate: "**Picture upload pending: $1**")
+        let markdown = chipped(marked)
         let ns = markdown as NSString
         for m in Self.link.matches(in: markdown, range: NSRange(location: 0, length: ns.length)) {
             let href = ns.substring(with: m.range(at: 2))

@@ -178,7 +178,6 @@ object PlanPage {
             val picture = PICTURE_LINE.matchEntire(line)
             if (picture != null) {
                 val src = picture.groupValues[2]
-                if (src.startsWith(PENDING)) continue
                 run += Picture(picture.groupValues[1], src)
                 runLines += line
                 continue
@@ -198,7 +197,11 @@ object PlanPage {
                 blocks += Block.Section(if (n == 1) base else "$base-$n", title)
                 continue
             }
-            prose += line.replace(PICTURE_ANY) { if (it.groupValues[2].startsWith(PENDING)) "" else it.value }
+            prose += line.replace(PICTURE_ANY) {
+                if (it.groupValues[2].startsWith(PENDING)) {
+                    "**Picture upload pending: ${it.groupValues[1].ifBlank { "unnamed" }}**"
+                } else it.value
+            }
         }
         flushRun()
         flushProse()
@@ -214,7 +217,7 @@ object PlanPage {
                 fenced = !fenced
             } else if (!fenced) {
                 PICTURE_ANY.findAll(line)
-                    .filter { !it.groupValues[2].startsWith(PENDING) }
+                    .toList()
                     .forEach { out += Picture(it.groupValues[1], it.groupValues[2]) }
             }
         }

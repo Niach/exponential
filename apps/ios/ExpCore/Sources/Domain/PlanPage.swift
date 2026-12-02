@@ -269,7 +269,6 @@ public enum PlanPage {
             }
             if let picture = line.wholeMatch(of: pictureLine) {
                 let src = String(picture.2)
-                if src.hasPrefix(pending) { continue }
                 run.append(Picture(alt: String(picture.1), src: src))
                 runLines.append(line)
                 continue
@@ -289,7 +288,11 @@ public enum PlanPage {
                 continue
             }
             prose.append(line.replacing(pictureAny) { match in
-                match.1.hasPrefix(pending) ? "" : String(match.0)
+                if match.1.hasPrefix(pending) {
+                    let alt = String(match.0).components(separatedBy: "]").first?.replacingOccurrences(of: "![", with: "") ?? "unnamed"
+                    return "**Picture upload pending: \(alt.isEmpty ? "unnamed" : alt)**"
+                }
+                return String(match.0)
             })
         }
         flushRun()
@@ -309,7 +312,7 @@ public enum PlanPage {
                 if isFence(line) {
                     fenced.toggle()
                 } else if !fenced {
-                    count += line.matches(of: pictureAny).filter { !$0.1.hasPrefix(pending) }.count
+                    count += line.matches(of: pictureAny).count
                 }
             }
             return count
@@ -343,7 +346,7 @@ public enum PlanPage {
                     if isFence(line) {
                         fenced.toggle()
                     } else if !fenced {
-                        for match in line.matches(of: #/!\[([^\]]*)\]\(([^)\s]+)\)/#) where !match.2.hasPrefix(pending) {
+                        for match in line.matches(of: #/!\[([^\]]*)\]\(([^)\s]+)\)/#) {
                             out.append(Picture(alt: String(match.1), src: String(match.2)))
                         }
                     }

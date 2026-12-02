@@ -101,6 +101,8 @@ export interface CardUpload {
   label: string
   uploadUrl: string
   curl: string
+  status: `pending`
+  warning: string
 }
 
 const bad = (message: string) => new TRPCError({ code: `BAD_REQUEST`, message })
@@ -800,8 +802,13 @@ export function mintCardUploads(args: {
     return {
       label,
       uploadUrl,
+      status: `pending`,
+      warning: `Picture not uploaded yet. Run the curl command; the card shows a pending placeholder until it succeeds.`,
       // `--retry` (FEED-75) re-sends on the store's 503 throttling.
-      curl: `curl -sS --retry 4 -F file=@${label}.png "${uploadUrl}"`,
+      // `--fail-with-body` makes a rejected/expired upload fail the command;
+      // without it curl exits 0 for HTTP errors and agents can silently skip
+      // pictures while believing the upload succeeded.
+      curl: `curl -fSs --retry 4 --show-error --fail-with-body -F file=@${label}.png "${uploadUrl}"`,
     }
   })
 }

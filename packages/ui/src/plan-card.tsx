@@ -71,10 +71,12 @@ const PENDING_UPLOAD = new RegExp(
   `g`
 )
 
-/** The markdown the card paints: an `![alt](upload:<label>)` embed whose
- *  upload has not landed renders NOTHING (plan-card.json). */
+/** Keep a visible marker when a picture upload did not land. */
 export function stripPendingUploads(markdown: string): string {
-  return markdown.replace(PENDING_UPLOAD, ``)
+  return markdown.replace(PENDING_UPLOAD, (match) => {
+    const alt = /^!\[([^\]]*)\]/.exec(match)?.[1]?.trim()
+    return `**Picture upload pending: ${alt || `unnamed`}**`
+  })
 }
 
 /** A press on `label`: single = picks it (again = unpicks), multi = toggles

@@ -256,13 +256,19 @@ internal fun PlanPictureImage(src: String, modifier: Modifier = Modifier, conten
     val context = LocalContext.current
     val bytes = remember(src) { imageBytesForSrc(context, src) }
     ImageActionsBox(bytes = if (loaded) bytes else null, modifier = modifier.background(if (loaded) Color.Black else DesignTokens.Palette.Muted), onClick = onClick) {
-        AsyncImage(
-            model = LocalSpecimenPicture.current?.invoke(src) ?: src,
-            contentDescription = null,
-            contentScale = contentScale,
-            onSuccess = { loaded = true },
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (src.startsWith("upload:")) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Picture upload pending", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            AsyncImage(
+                model = LocalSpecimenPicture.current?.invoke(src) ?: src,
+                contentDescription = null,
+                contentScale = contentScale,
+                onSuccess = { loaded = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
