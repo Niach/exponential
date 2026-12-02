@@ -325,6 +325,10 @@ pub enum Event {
     /// after one or a failed load): tried again in `in_ms`. Comes before the
     /// empty [`Event::Voices`], which then never means "no usable GPU".
     VoiceRetry { in_ms: u64 },
+    /// #EXP-2308: no usable GPU here, and why: what was found and why it
+    /// can't speak (the doctor's `speech` detail). Comes before the empty
+    /// [`Event::Voices`] it explains.
+    NoGpu { reason: String },
     /// The first audio of `id` is playing.
     Started { id: String },
     /// `id` ended: played to the end, or `stopped`.

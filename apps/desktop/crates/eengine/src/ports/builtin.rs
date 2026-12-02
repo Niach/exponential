@@ -120,8 +120,8 @@ impl Port for FilesPort {
                 match cx.blobs {
                     Some(blobs) => {
                         let mime = "application/octet-stream";
-                        let id = blobs.put(cx.app, name, mime, &bytes).map_err(|f| PortError::transient(f.message))?;
-                        // A File value (express-actions.json): the host's handle in `hash`.
+                        // A File value (express-actions.json): `hash` = BLAKE3 of the bytes, the content-addressed store's id.
+                        let id = blobs.put_content(cx.app, name, mime, &bytes).map_err(|f| PortError::new(PortErrorCode::Unavailable, f.message))?;
                         Ok(json!({"hash": id, "name": name, "mime": mime, "size": bytes.len()}))
                     }
                     None => Err(PortError::new(PortErrorCode::Unavailable, "no blob store")),
@@ -129,8 +129,9 @@ impl Port for FilesPort {
             }
             "write" => {
                 let path = arg(args, "path")?;
-                // `file` = a File value; its `hash` is the handle the blob store resolves.
-                let id = args.get("file").and_then(|f| f.get("hash")).and_then(Value::as_str).ok_or_else(|| PortError::invalid("file is required"))?;
+                // `file` = a File value; its `hash` (BLAKE3, optionally `blake3:`-prefixed) is the content-addressed store's id.
+                let hash = args.get("file").and_then(|f| f.get("hash")).and_then(Value::as_str).ok_or_else(|| PortError::invalid("file is required"))?;
+                let id = hash.strip_prefix("blake3:").unwrap_or(hash);
                 let blobs = cx.blobs.ok_or_else(|| PortError::new(PortErrorCode::Unavailable, "no blob store"))?;
                 let bytes = blobs.get(cx.app, id).map_err(|f| PortError::transient(f.message))?.ok_or_else(|| PortError::failed("file not found"))?;
                 let target = folder.join(path);

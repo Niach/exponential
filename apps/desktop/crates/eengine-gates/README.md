@@ -17,7 +17,7 @@ eengine-gates check app.express --profile host.json --spec spec.json --fixtures 
 
 | gate | id | how |
 |---|---|---|
-| 1 | compiles | a2ui-express 0.4.1 `compile_app` (screens against eUI's core catalog), then `envelope::load` |
+| 1 | compiles | a2ui-express 0.4 `compile_app` (screens against eUI's core catalog), then `envelope::load` |
 | 2 | typeChecks | `check::check`, codes outside ports and totality |
 | 3 | ports | checker port codes, plus `unusedPort`, `unusedOp`, `unusedUse`, `unusedRequire`, `kindNotAllowed`, `opNotAllowed` |
 | 4 | total | checker totality codes; logs the stats |

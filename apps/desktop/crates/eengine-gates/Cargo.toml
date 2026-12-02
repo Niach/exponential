@@ -20,11 +20,7 @@ z3 = []
 [dependencies]
 eengine-core = { path = "../eengine-core" }
 serde_json = { workspace = true }
-# 0.4.1 writes tests in the final shape. Until eui-core's pin moves off =0.4.0
-# (one semver-compatible registry version per lock), it comes by its release
-# tag from git: a separate package source, so both can be in the lock. Back to
-# `version = "=0.4.x"` once eui-core is on 0.4.1.
-a2ui-express = { git = "https://github.com/Niach/a2ui-express-compiler-rust", tag = "a2ui-express-v0.4.1", optional = true }
+a2ui-express = { version = "=0.4.2", optional = true } # the workspace's one pin (eui-core); tests in the final shape since 0.4.1
 
 [[bin]]
 name = "eengine-gates"

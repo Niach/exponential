@@ -600,6 +600,36 @@ jobs:
         working-directory: packages/eagent
         run: bun run test:wasm
 
+  # #VAPP-317: App Express's engine (eengine-core) as the web's wasm
+  # (eengine-express-wasm) replays every express-*.json case through
+  # packages/eengine's replayer and stays inside 500 KB gzipped.
+  eengine-express-wasm:
+    needs: dedupe
+    if: needs.dedupe.outputs.run == 'true' && (!inputs.only || inputs.only == 'eengine-express-wasm')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: wasm toolchain
+        working-directory: apps/desktop
+        run: |
+          rustup target add wasm32-unknown-unknown
+          echo "WASM_BINDGEN_VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' Cargo.lock)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+          workspaces: apps/desktop
+          key: eengine-express-wasm
+      - uses: ./.github/actions/cargo-fetch
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ env.WASM_BINDGEN_VERSION }}
+      - run: scripts/build-eengine-express-wasm.sh
+      - uses: ./.github/actions/setup-bun
+      - run: bun install --frozen-lockfile
+      - name: Replay + size budget
+        working-directory: packages/eengine
+        run: bun run test:wasm
+
   # #EDE-115: the web's chat store through its wasm (chat-store-wasm): the
   # store, the catch-up loop and the big-chat open over the real build (the
   # PR gate builds no wasm, so these suites skip there).

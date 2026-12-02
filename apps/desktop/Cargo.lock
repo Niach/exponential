@@ -4,18 +4,9 @@ version = 4
 
 [[package]]
 name = "a2ui-express"
-version = "0.4.0"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d821eba92686ff092f455a529facb5aa810c876248a0249caa824f1a6d2e018"
-dependencies = [
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "a2ui-express"
-version = "0.4.1"
-source = "git+https://github.com/Niach/a2ui-express-compiler-rust?tag=a2ui-express-v0.4.1#a2b7a38ba4712989b9779694a6395f445649489e"
+checksum = "64d8d55b369742253b65fcc3cd5220db0a4895a6e5421566ccf1c2dd43fd0fae"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
@@ -3101,6 +3092,7 @@ name = "eengine"
 version = "0.1.1"
 dependencies = [
  "chrono",
+ "eengine-core",
  "emcp",
  "eui-core",
  "ring",
@@ -3168,10 +3160,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "eengine-express"
+version = "0.1.0"
+dependencies = [
+ "eengine-core",
+ "serde_json",
+]
+
+[[package]]
+name = "eengine-express-wasm"
+version = "0.1.0"
+dependencies = [
+ "eengine-express",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "eengine-ffi"
 version = "0.1.1"
 dependencies = [
  "eengine",
+ "eengine-express",
  "emcp",
  "eui-core",
  "serde",
@@ -3185,7 +3195,7 @@ dependencies = [
 name = "eengine-gates"
 version = "0.1.0"
 dependencies = [
- "a2ui-express 0.4.1",
+ "a2ui-express",
  "eengine-core",
  "serde_json",
 ]
@@ -3697,8 +3707,10 @@ dependencies = [
 name = "eui-core"
 version = "0.22.0"
 dependencies = [
- "a2ui-express 0.4.0",
+ "a2ui-express",
+ "blake3",
  "cosmic-text",
+ "ed25519-dalek",
  "indexmap 2.14.0",
  "libc",
  "rustc-hash 2.1.3",

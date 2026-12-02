@@ -390,7 +390,7 @@ jobs:
           EXP_REQUIRE_GPU: ${{ runner.environment == 'self-hosted' && '1' || '' }}
         run: >-
           cargo nextest run --locked --no-fail-fast
-          -p ecore -p ecode-core -p ecode -p eengine -p eengine-core -p eengine-gates -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle
+          -p ecore -p ecode-core -p ecode -p eengine -p eengine-core -p eengine-express -p eengine-gates -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle
           -p eagent -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p git-remote-exp -p eui-shot -p updater
           -p epilot -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner
           --features eengine/sqlite,eengine/hub,eengine-ffi/hub,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
@@ -399,7 +399,7 @@ jobs:
       # must build for a bare-metal target with no std at all.
       - name: eengine-core builds without std
         working-directory: apps/desktop
-        run: rustup target add thumbv7em-none-eabihf && cargo build --locked -p eengine-core --target thumbv7em-none-eabihf
+        run: rustup target add thumbv7em-none-eabihf && cargo build --locked -p eengine-core -p eengine-express --target thumbv7em-none-eabihf
       # #EXP-1950: the push-only facade (the iOS Notification Service
       # Extension's): sealed content replays, the wrap signature fails closed.
       - name: P2P push-only facade tests

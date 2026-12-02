@@ -3,7 +3,8 @@
 # release dylib (what `build-ios.sh` / `build-android.sh` wrap for devices):
 # both run an app through the facade with native providers (the lifecycle,
 # writes, the consent round trip) and replay providers.json's validateCases.
-# `swift` also runs the capabilities suite (#VAPP-265, capabilities.json) and
+# `swift` also runs the capabilities suite (#VAPP-265, capabilities.json), the
+# App Express replay (#VAPP-317, express-*.json) and
 # typechecks their UIKit half for iOS when Xcode has the iPhone SDK.
 #   bash apps/desktop/crates/eengine-ffi/run-binding-tests.sh [swift|kotlin|all]
 # Swift needs Xcode's swiftc. Kotlin needs a JDK 17+ and curl: the compiler,
@@ -56,6 +57,12 @@ if [ "$WHICH" = swift ] || [ "$WHICH" = all ]; then
   swiftc -module-name CapabilitiesSuite "${FFI[@]}" -I "$MODS" -L "$MODS" "${LINKS[@]}" \
     "$HERE/tests/swift-capabilities/main.swift" -o "$OUT/swift-capabilities-suite"
   DYLD_LIBRARY_PATH="$MODS:$TARGET/release" "$OUT/swift-capabilities-suite" "$(dirname "$FIXTURE")/capabilities.json"
+  # #VAPP-317: App Express's engine replays every express-*.json case, then
+  # one action through the app's wrapper (apps/ios AppExpress.swift).
+  echo "== swift express"
+  swiftc -O -module-name ExpressSuite "${FFI[@]}" -I "$MODS" -L "$MODS" -lExponentialEngine \
+    "$HERE/tests/swift-express/main.swift" "$HERE/../../../ios/Exponential/UI/Apps/AppExpress.swift" -o "$OUT/swift-express-suite"
+  DYLD_LIBRARY_PATH="$MODS:$TARGET/release" "$OUT/swift-express-suite" "$(dirname "$FIXTURE")"
   # The UIKit/PhotoKit half only compiles for iOS: typecheck each module against the iPhone SDK when Xcode has one.
   if IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)" && [ -n "$IOS_SDK" ]; then
     IOS="$OUT/swift-ios"; rm -rf "$IOS"; mkdir -p "$IOS"
@@ -106,14 +113,16 @@ if [ "$WHICH" = kotlin ] || [ "$WHICH" = all ]; then
   STDLIB="$(fetch org.jetbrains.kotlin kotlin-stdlib "$KOTLIN_VERSION" jar)"
   ANNOTATIONS="$(deps org.jetbrains.kotlin kotlin-stdlib "$KOTLIN_VERSION" | while read -r g a v; do fetch "$g" "$a" "$v" jar; done | paste -sd: -)"
   if [ -n "${KOTLINC:-}" ]; then
-    "$KOTLINC" -cp "$JNA_JAR" "$HERE/bindings/kotlin/at/exponential/engine/ffi/eengine_ffi.kt" "$HERE"/tests/kotlin/android-stubs/*.kt "$HERE/tests/kotlin/FacadeTest.kt" -d "$OUT/kotlin-suite.jar"
+    "$KOTLINC" -cp "$JNA_JAR" "$HERE/bindings/kotlin/at/exponential/engine/ffi/eengine_ffi.kt" "$HERE"/tests/kotlin/android-stubs/*.kt "$HERE/tests/kotlin/FacadeTest.kt" "$HERE/tests/kotlin/ExpressTest.kt" -d "$OUT/kotlin-suite.jar"
   else
     CC="$(fetch org.jetbrains.kotlin kotlin-compiler-embeddable "$KOTLIN_VERSION" jar)"
     while read -r g a v; do CC="$CC:$(fetch "$g" "$a" "$v" jar)"; done < <(deps org.jetbrains.kotlin kotlin-compiler-embeddable "$KOTLIN_VERSION")
     CC="$CC:$ANNOTATIONS"
     echo "kotlin $KOTLIN_VERSION, jna $JNA_VERSION"
     java -cp "$CC" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -cp "$STDLIB:$JNA_JAR" -jvm-target 17 \
-      "$HERE/bindings/kotlin/at/exponential/engine/ffi/eengine_ffi.kt" "$HERE"/tests/kotlin/android-stubs/*.kt "$HERE/tests/kotlin/FacadeTest.kt" -d "$OUT/kotlin-suite.jar"
+      "$HERE/bindings/kotlin/at/exponential/engine/ffi/eengine_ffi.kt" "$HERE"/tests/kotlin/android-stubs/*.kt "$HERE/tests/kotlin/FacadeTest.kt" "$HERE/tests/kotlin/ExpressTest.kt" -d "$OUT/kotlin-suite.jar"
   fi
   java -Djna.library.path="$TARGET/release" -cp "$OUT/kotlin-suite.jar:$STDLIB:$ANNOTATIONS:$JNA_JAR" tests.FacadeTestKt "$FIXTURE"
+  # #VAPP-317: App Express's engine replays every express-*.json case.
+  java -Djna.library.path="$TARGET/release" -cp "$OUT/kotlin-suite.jar:$STDLIB:$ANNOTATIONS:$JNA_JAR" tests.express.ExpressTestKt "$(dirname "$FIXTURE")"
 fi
