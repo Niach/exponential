@@ -5,6 +5,10 @@ import {
   recordScopeUse,
   resolveScopeDefault,
   scopeFollow,
+  scopeMultiKey,
+  scopeMultiNames,
+  scopeMultiShortcuts,
+  scopeMultiToggle,
   scopeOptions,
   scopePillLabel,
   scopeRecentKey,
@@ -63,4 +67,21 @@ describe(`scopeFollow`, () => {
 test(`the storage key is per account and surface`, () => {
   expect(scopeRecentKey(`acc1`, `share`)).toBe(`scope-recent:v1:acc1:share`)
   expect(fixture.storage.surfaces).toEqual([`chat`, `issue`, `share`])
+})
+
+describe(`multiPick (#EXP-2321)`, () => {
+  const teams = fixture.world.teams
+  for (const entry of fixture.multiPick.toggleCases) {
+    test(`toggle: ${entry.name}`, () => expect(scopeMultiToggle({ teams, ...entry.input })).toEqual(entry.expected))
+  }
+  for (const entry of fixture.multiPick.shortcutCases) {
+    test(`shortcuts: ${entry.name}`, () =>
+      expect(scopeMultiShortcuts({ teams, ...entry.input })).toEqual(entry.expected as never))
+  }
+  for (const entry of fixture.multiPick.keyCases) {
+    test(`keys: ${entry.name}`, () => expect(scopeMultiKey(entry.input)).toBe(entry.expected as never))
+  }
+  for (const entry of fixture.multiPick.namesCases) {
+    test(`names: ${entry.name}`, () => expect(scopeMultiNames({ teams, ...entry.input })).toEqual(entry.expected))
+  }
 })
