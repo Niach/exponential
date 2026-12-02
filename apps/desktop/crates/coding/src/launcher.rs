@@ -379,11 +379,15 @@ fn explicit_model(agent: CodingAgent, model: &str, settings: &Settings) -> Strin
 
 fn runner_options(row: &SessionRow, base: &LaunchOptions, settings: &Settings) -> LaunchOptions {
     use crate::settings::normalize_choice;
+    // #FEED-342: the row's agent, a NULL (or unknown) one being claude's —
+    // as every client reads it. Never the machine's default agent (the
+    // last used one): a codex sign-in moved that, and an MCP start naming a
+    // claude login and model launched as codex on a codex login.
     let agent = row
         .cli
         .as_deref()
         .and_then(CodingAgent::parse)
-        .unwrap_or(base.agent);
+        .unwrap_or(CodingAgent::Claude);
     let mut options = if agent == base.agent {
         base.clone()
     } else {
@@ -5017,6 +5021,25 @@ mod tests {
         assert_eq!(options.agent, CodingAgent::Codex);
         assert_eq!(options.model, "gpt-5.6-sol");
         assert_eq!(options.plan_mode, codex.plan_mode);
+    }
+
+    /// #FEED-342: a row naming no agent runs claude, its claude login and
+    /// model kept, also on a machine whose default (last used) agent is
+    /// codex: never the machine's default agent.
+    #[test]
+    fn a_row_without_an_agent_runs_claude_on_a_codex_default_machine() {
+        let dir = temp_dir("null-cli-claude");
+        let mut deps = make_deps("http://127.0.0.1:1", &dir.0, fake_worktrees(&dir.0.join("wt")));
+        deps.settings.default_agent = CodingAgent::Codex;
+        let host = LaunchOptions::defaults_for(&deps.settings, CodingAgent::Codex);
+        let mut root = row("n-1", None);
+        root.cli = None;
+        root.model = Some("opus".to_string());
+        root.account = Some("4aa18f80".to_string());
+        let options = session_launch_options(&root, &host, &deps.settings);
+        assert_eq!(options.agent, CodingAgent::Claude);
+        assert_eq!(options.model, "opus");
+        assert_eq!(options.account.as_deref(), Some("4aa18f80"));
     }
 
     // ---- the fresh session happy path ----
