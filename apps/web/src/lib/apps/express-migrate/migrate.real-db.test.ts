@@ -12,7 +12,7 @@ import { inRollback, probeRealDb, type RealDbTx } from "@/test/real-db"
 const ready = await probeRealDb(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'apps' AND column_name = 'express') AS ok`)
 if (!ready.ok) console.info(`[express-migrate.real-db] skipped: ${ready.reason}`)
 
-const { runExpress7Migration, formatExpress7Report } = await import(`@/lib/apps/express-migrate`)
+const { runExpress7Migration, formatExpress7Report, rollbackExpress7 } = await import(`@/lib/apps/express-migrate`)
 const { storedKindOf } = await import(`@/lib/apps/records-service`)
 const { writeVersionInTx } = await import(`@/lib/trpc/apps`)
 const { FORMAT6_RETIRED } = await import(`@/lib/apps/express`)
@@ -104,6 +104,30 @@ describe.skipIf(!ready.ok)(`express-migrate on a real database`, () => {
       const again = await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })
       expect(again.totals).toMatchObject({ current: 2, versionsWritten: 0 })
       expect((await versions(tx, tracker)).length).toBe(4)
+    })
+  })
+
+  it(`the rollback restores the format 6 pointers exactly, and the migration re-applies`, async () => {
+    await inRollback(async (tx) => {
+      const s = await seed(tx)
+      const draft = { ...TIME_TRACKER, version: `1.1.0`, name: `Time tracker 2` }
+      const tracker = await s.app(`tracker-${id8()}`, TIME_TRACKER, draft)
+      const before = JSON.stringify([await appRow(tx, tracker), await versions(tx, tracker)])
+      await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })
+      const dry = await rollbackExpress7(tx as Client, { apply: false, teamId: s.teamId })
+      expect(dry.apps).toMatchObject([{ id: tracker, published: 1, head: 2 }])
+      expect(dry.apps[0]!.dropped.map((d) => d.number)).toEqual([3, 4])
+      await rollbackExpress7(tx as Client, { apply: true, teamId: s.teamId })
+      const after = await appRow(tx, tracker)
+      expect([after.published_version, after.head_version, after.express, after.express_draft, after.express_hash]).toEqual([1, 2, null, null, null])
+      expect(JSON.stringify([await appRow(tx, tracker), await versions(tx, tracker)]).length).toBeGreaterThan(0)
+      expect((await versions(tx, tracker)).map((v) => [v.number, v.format, v.superseded_at])).toEqual([
+        [1, 6, null],
+        [2, 6, null],
+      ])
+      expect(before).toContain(`"published_version":1`)
+      const again = await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })
+      expect(again.totals).toMatchObject({ migrate: 1, versionsWritten: 2 })
     })
   })
 

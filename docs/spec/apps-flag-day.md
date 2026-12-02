@@ -1,0 +1,128 @@
+# The format 7 flag day (#VAPP-324)
+
+> Epic #VAPP-310. The flag-day PR switches the server and the web to format 7 (App Express, docs/spec/apps.md Part I). The native hosts follow in client releases. A dated **cutover** retires format 6 for good.
+> Release shepherd: you run everything below. No one else touches staging or prod.
+
+## 1. What changes, and what doesn't
+
+**Old clients use path (b), a compatibility window until the cutover.** At the flag day no native build reads format 7. iOS is at 0.14.149 live with a 0.14.148 floor, Android at 0.14.164, desktop and CLI at 0.14.192. So **no `CLIENT_MIN_VERSION_*` changes at the flag day**.
+
+| | flag day (this PR + the script) | cutover (held PR, target 2026-12-10, once format 7 iOS is live) |
+|---|---|---|
+| `apps.package`, `apps.draft_package` | **untouched**: the last format 6 package, frozen. Old clients run it | set to NULL. The format 6 versions stay in `app_versions` |
+| `apps.express`, `express_draft`, `express_hash` | new, SYNCED: the published format 7 envelope, the head's while ahead, its `blake3:` address | the only package |
+| `app_versions` | + `format` (6/7), `package_hash` (`blake3:…`, indexed with `app_id`), `superseded_at`. The script adds format 7 rows after the head; format 6 rows stay, marked superseded | unchanged |
+| upsert / create / import / publish | **format 6 refused** (`FORMAT6_RETIRED`). A format 6 `.app.json` import converts on the way. The gallery imports the signed `samples/apps/v7` envelopes | unchanged |
+| `app_records.kind` | **unchanged** (lowercase). The server maps a PascalCase kind to the stored spelling (`storedKindOf`), and new hosts normalise rows (`kindName7`, idempotent) | renamed in place to PascalCase (Drizzle migration at boot, idempotent) |
+| record data | unchanged (format 6 JSON forms: Dec = number, ids = uuid). Every host maps at the boundary (`packages/eengine/fixtures/express-host.json`) | unchanged |
+| web | reads only format 7 (`hostView` → the renderer; actions run in the wasm engine and commit through `apps.records.batch`) | |
+| desktop, iOS, Android | old builds keep the frozen format 6. New builds read only format 7 (eengine-ffi / `eengine-express` `host`) | `CLIENT_MIN_VERSION_*` = the first format 7 builds |
+
+**Kind rename:** this is **not** part of the flag day. It's the cutover PR's Drizzle migration, which runs at boot and touches only lowercase kinds (`WHERE kind ~ '^[a-z]'`), so a second run is a no-op. The flag-day PR's own Drizzle migration (`0320_vapp324_format7`) is additive only and runs at boot. It's harmless before the script runs.
+
+**Between the deploy and `--apply`,** web users see migrated apps as "not published", because the web reads only `express`. Keep that window short: deploy, dry run, apply.
+
+## 2. The script
+
+From `apps/web` in the deployed image, or in a checkout of the same commit. `DATABASE_URL` is the instance's database under the app's own role: the one the server uses, which owns `apps` and `app_versions`. **No signing key and no vault key are needed.** Migrated user apps are unsigned envelopes addressed by their `blake3:` hash. The gallery templates were signed in the repo.
+
+```bash
+cd apps/web
+# 1. dry run: ONE read-only transaction, writes nothing; prints one line per app + totals
+bun scripts/express-flag-day.ts --report /tmp/express7-dry.json
+# 2. apply (idempotent: a second run reports every app `current`)
+bun scripts/express-flag-day.ts --apply --report /tmp/express7-apply.json
+# optional
+bun scripts/express-flag-day.ts --apply --only <app id|slug>,...          # just these apps
+bun scripts/express-flag-day.ts --apply --publish-held <app id|slug>,...  # publish a held app anyway (a person decided)
+```
+
+- **Exit code:** 1 if any app `failed`, else 0.
+- **Statuses:**
+  - `migrate`: written, or would be.
+  - `current`: already migrated.
+  - `held`: converted, but its actions lose something. It gets a draft only and stays unpublished on format 7 hosts; old clients keep running it. Its editor reworks it.
+  - `skip`: no version.
+  - `failed`: nothing is written for that app.
+- **Each line shows:** published `vP→vN`, head `vH→vM`, the hashes, the converter issues and warnings, the kind mapping (`entry→Entry`), record counts per kind (unchanged), and the format 6 versions kept as superseded.
+- **Diff review:** compare the staging and prod dry runs app by app. Expected on prod (the #VAPP-315 round 3 dry run: 16 apps, 9 with versions, 36 versions): about 7 `migrate`, 1 `held` (app 4: three `set`s read `data.touched.rows` / `data.draft.lut`), and the rest `skip`. Stop on more than ~10 % deviation in any total, or on any `failed`.
+- **Hand fixes:**
+  - App 4 is reported `held`. Its editor reworks the three surface reads as action params on its format 7 draft, then publishes. Or the owner says publish as is: `--publish-held`.
+  - The two time-tracker copies (apps 5 and 6) lose only their 3 record-policy tests each (`testAccess`, `testError` under `/tests`). They are `migrate`. The records service keeps enforcing those policies, and the tests stay hand-written.
+- **Self-hosted** instances run the same migration once at boot (`data_migrations` row `express7`).
+
+## 3. Verified on staging (the checklist)
+
+After `--apply` on staging, with the new web image:
+
+1. **Report:** the apply's totals equal the dry run's. A second `--apply` reports every app `current` and `versionsWritten 0`.
+2. **DB spot checks** (read only):
+   - `SELECT count(*) FROM app_versions WHERE format = 7` = `versionsWritten`.
+   - `SELECT count(*) FROM app_versions WHERE format = 6 AND superseded_at IS NULL` = 0.
+   - `SELECT count(*) FROM apps WHERE published_version > 0 AND express IS NULL AND deleted_at IS NULL` = the `held` count.
+   - The total of `app_records` is unchanged (compare with the snapshot).
+3. **Web, as a member:**
+   - The time tracker (or any migrated app) **opens** and paints its screens.
+   - **Records read:** the existing entries show with the same totals as before.
+   - **Records write:** log an entry. It appears, and the row's `kind` in the DB is still lowercase (`entry`).
+   - **A form's checks:** log 0 hours. The action rolls back with its message as a toast, and nothing is written.
+   - Edit and delete an entry.
+4. **Gallery:** create an app from each template (time tracker, CRM, standup, leave planner). It opens, publishes v1 as format 7, and its sample records show.
+5. **Editor / MCP:**
+   - `exponential_apps {op: "get"}` returns a format 7 package.
+   - An `upsert` of a format 6 package is refused with the format 6 retired message.
+   - An `upsert` of a format 7 envelope makes a new draft version, and `publish` serves it.
+6. **Old clients** (any installed desktop ≤ 0.14.193, Android ≤ 0.14.165, iOS 0.14.149): a migrated app still opens from the frozen format 6 package, and logging an entry still works. The record lands with a lowercase kind and shows on the web too.
+7. **Native format 7 builds,** when one exists for a platform: the same as 3 on that platform.
+8. **Logs:** no new 5xx on `/api/trpc/apps.*` or `/api/shapes/apps`.
+
+## 4. Rollback
+
+Take the snapshot **before** anything, as in the shepherd's procedure: `pg_dump` plus the WAL-G mark.
+
+**A. Undo the data and keep the backup untouched.** This is the normal path: nothing else was rewritten. Run it from the NEW image or a checkout of the flag-day commit, **before** redeploying the previous image:
+
+```bash
+cd apps/web
+bun scripts/express-flag-day.ts --rollback --report /tmp/express7-rollback-dry.json          # what it would do
+bun scripts/express-flag-day.ts --rollback --apply --report /tmp/express7-rollback.json      # do it
+```
+
+For every app this does the following:
+- drops its format 7 version rows (the report keeps each dropped package, and the backup has them too);
+- resets `published_version` to the format 6 version whose package is the frozen `apps.package` (otherwise the newest format 6 version), and `head_version` to the newest format 6 version;
+- empties `express*` and clears `superseded_at`;
+- removes the self-hosted marker.
+
+`apps.package`, `draft_package` and every record were never touched. Format 7 versions written by editors after the flag day are lost from the live DB, but they stay in the report and the backup. Then **redeploy the previous image** (prod pin before the flag day). The additive columns stay; the old code ignores them.
+
+**B. Re-serve format 6 without a redeploy:** not possible. The new code refuses format 6. A is the path.
+
+**C. Restore from the backup:** only if A fails or data is damaged. Restore the `pg_dump` taken before step 1 (or WAL-G PITR to the mark), then redeploy the previous image. Anything written after the snapshot is lost: records, issues, everything. Prefer A.
+
+**D. Reverting the kind rename (cutover only).** The flag day renames nothing. If the cutover's rename must be undone:
+
+```sql
+BEGIN;
+UPDATE app_records r SET kind = m.k6
+FROM (SELECT DISTINCT v.app_id, k6, replace(initcap(k6), '_', '') AS k7
+      FROM app_versions v, jsonb_object_keys(v.package->'records') AS k6
+      WHERE v.format = 6 AND jsonb_typeof(v.package->'records') = 'object') m
+WHERE r.app_id = m.app_id AND r.kind = m.k7;
+UPDATE app_record_events e SET kind = m.k6
+FROM (SELECT DISTINCT v.app_id, k6, replace(initcap(k6), '_', '') AS k7
+      FROM app_versions v, jsonb_object_keys(v.package->'records') AS k6
+      WHERE v.format = 6 AND jsonb_typeof(v.package->'records') = 'object') m
+WHERE e.app_id = m.app_id AND e.kind = m.k7;
+COMMIT;
+```
+
+`replace(initcap(k), '_', '')` is exactly `kindName7` for format 6 kinds (`^[a-z][a-z0-9_]*$`), so this is the rename's exact inverse. Then lower the floors back.
+
+## 5. The cutover (held PR)
+
+Once the first format 7 build of every native platform is live in its store:
+1. Set `CLIENT_MIN_VERSION_{IOS,ANDROID,DESKTOP,CLI}` to those builds.
+2. Land the held PR. Its Drizzle migration renames `app_records.kind` and `app_record_events.kind` in place, idempotently, and sets `apps.package` and `draft_package` to NULL. From then on `storedKindOf` stores PascalCase.
+
+Rollback for the cutover: D above, plus the floors.

@@ -32,7 +32,7 @@ import type { db as appDb } from "@/db/connection"
 import { agents, appRecords, appVersions, apps, dataMigrations } from "@/db/schema"
 import { expressIssue } from "@/lib/apps/express"
 
-export type MigrationDb = Pick<typeof appDb, `execute` | `transaction` | `select`>
+export type MigrationDb = Pick<typeof appDb, `execute` | `transaction` | `select` | `delete`>
 
 export interface ConvertedVersion {
   /** The format 6 version it came from. */
@@ -276,3 +276,75 @@ export function formatExpress7Report(report: Express7Report): string {
   return lines.join(`\n`)
 }
 
+
+// ── Rollback (docs/spec/apps-flag-day.md §Rollback) ──────────────────────
+
+export interface RollbackApp {
+  id: string
+  slug: string
+  /** The pointers it gets back: the format 6 version whose package IS the
+   *  frozen `apps.package` (else the newest format 6 one), the newest format 6 head. */
+  published: number
+  head: number
+  /** The format 7 versions it drops (kept in this report, package included: the backup holds them too). */
+  dropped: { number: number; packageHash: string | null; note: string | null; package: unknown }[]
+}
+
+export interface RollbackReport {
+  mode: `dry-run` | `apply`
+  startedAt: string
+  finishedAt: string
+  apps: RollbackApp[]
+}
+
+/** Undo the flag day on the data: every format 7 version row goes (a later
+ *  old-code write takes head + 1), the pointers return to the format 6
+ *  versions, `express*` empties, the superseded marks clear, the
+ *  self-hosted marker goes. `apps.package`, `draft_package` and the records
+ *  were never touched. Run it BEFORE redeploying the previous image. */
+export async function rollbackExpress7(client: MigrationDb, options: { apply: boolean; teamId?: string; only?: readonly string[] }): Promise<RollbackReport> {
+  const startedAt = new Date().toISOString()
+  const rows = await client
+    .select({ id: apps.id, slug: apps.slug })
+    .from(apps)
+    .where(options.teamId ? eq(apps.teamId, options.teamId) : undefined)
+    .orderBy(asc(apps.createdAt), asc(apps.id))
+  const out: RollbackApp[] = []
+  for (const row of rows.filter((r) => !options.only?.length || matches(r, options.only))) {
+    const report = await client.transaction(
+      async (tx) => {
+        const [app] = options.apply ? await tx.select().from(apps).where(eq(apps.id, row.id)).for(`update`) : await tx.select().from(apps).where(eq(apps.id, row.id))
+        if (!app) return null
+        const all = await tx
+          .select({ number: appVersions.number, format: appVersions.format, packageHash: appVersions.packageHash, note: appVersions.note, package: appVersions.package })
+          .from(appVersions)
+          .where(eq(appVersions.appId, row.id))
+          .orderBy(asc(appVersions.number))
+        const f6 = all.filter((v) => v.format === 6)
+        const f7 = all.filter((v) => v.format === 7)
+        if (f7.length === 0 && app.express === null && app.expressDraft === null) return null
+        const frozen = JSON.stringify(app.package)
+        const published = app.package === null ? 0 : ([...f6].reverse().find((v) => JSON.stringify(v.package) === frozen)?.number ?? f6.at(-1)?.number ?? 0)
+        const head = f6.at(-1)?.number ?? 0
+        const r: RollbackApp = { id: row.id, slug: row.slug, published, head, dropped: f7.map((v) => ({ number: v.number, packageHash: v.packageHash, note: v.note, package: v.package })) }
+        if (!options.apply) return r
+        await tx.execute(sql`SELECT set_config('exponential.preserve_timestamps', 'on', true)`)
+        await tx.delete(appVersions).where(and(eq(appVersions.appId, row.id), eq(appVersions.format, 7)))
+        await tx.update(apps).set({ publishedVersion: published, headVersion: head, express: null, expressDraft: null, expressHash: null }).where(eq(apps.id, row.id))
+        await tx.update(appVersions).set({ supersededAt: null }).where(eq(appVersions.appId, row.id))
+        return r
+      },
+      options.apply ? undefined : { accessMode: `read only` }
+    )
+    if (report) out.push(report)
+  }
+  if (options.apply && !options.teamId && !options.only?.length) await client.delete(dataMigrations).where(eq(dataMigrations.name, EXPRESS7_MIGRATION))
+  return { mode: options.apply ? `apply` : `dry-run`, startedAt, finishedAt: new Date().toISOString(), apps: out }
+}
+
+export function formatRollbackReport(report: RollbackReport): string {
+  const lines = [`format 7 ROLLBACK (${report.mode}), ${report.startedAt} → ${report.finishedAt}`]
+  for (const a of report.apps) lines.push(`${a.id} ${a.slug} | published → v${a.published}, head → v${a.head} | drops format 7 ${a.dropped.map((d) => `v${d.number}`).join(` `) || `-`}`)
+  lines.push(`apps ${report.apps.length}; format 7 versions dropped ${report.apps.reduce((n, a) => n + a.dropped.length, 0)}`)
+  return lines.join(`\n`)
+}
