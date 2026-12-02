@@ -59,7 +59,7 @@
     "Every CEL expression is copied verbatim (whitespace trimmed); the compiler does not rewrite CEL.",
     "`record K @sync(c) @singleton @labels(\"l\")` -> `sync: c`, `singleton: true`, `labels: [l]`; a field's `@labels(...)` -> its `labels`. `uses` absent -> `uses: []`.",
     "`on schedule(\"cron\")` -> `{schedule}`; `on event(\"e\", debounce: \"5m\")` -> `{event, debounce}`; `on record(K, insert)` -> `{record: {kind: K, change: insert}}`; `on hook` -> `{webhook: hook}`; every `on` clause appends one trigger. `expose \"d\"` -> `expose: {description: d}`, a bare `expose` -> `expose: {}`.",
-    "`test \"n\" { ... }` -> `{name: n, given?, run, expect}`: `given K {f: v}` appends the JSON object to `given.K` (values are JSON literals; a bare name is a string); `run act(args)` -> `run: {action, args}` (JSON values, positional args named by the action's params); `port p.op -> JSON` appends `{port, op, result}` to `run.inputs` (call order); `expect rollback \"code\"` -> `expect: {outcome: rolledBack, code}`, else `outcome: committed`; each `expect CEL` appends to `expect.checks`.",
+    "`test \"n\" { ... }` -> `{name: n, given?, run, expect}`: `given K {f: v}` appends the JSON object to `given.state.K` (values are JSON literals; a bare name is a string; a row without `id` gets the next 32-hex-digit id of the test, counting from 1 across its given rows); `run act(args)` -> `run: {action, args}` (JSON values, positional args named by the action's params); `port p.op -> JSON` appends `{port, op, result}` to `run.inputs` (call order); `expect rollback \"code\"` -> `expect: {outcome: rolledBack, code}`, else `outcome: committed`; each `expect CEL` appends to `expect.checks`.",
     "Positional args whose callee's params are unknown (an undeclared port, a host profile without that kind) = compile error `portArgs`; an `uses-app` the compiler cannot resolve to a hash = `unresolvedApp`."
   ],
   "cases": [
@@ -231,7 +231,7 @@
             }
           },
           "tests": [
-            { "name": "adds one", "given": { "Counter": [{ "n": 1 }] }, "run": { "action": "add", "args": { "n": 2 } }, "expect": { "outcome": "committed", "checks": ["n == 2"] } },
+            { "name": "adds one", "given": { "state": { "Counter": [{ "n": 1, "id": "00000000000000000000000000000001" }] } }, "run": { "action": "add", "args": { "n": 2 } }, "expect": { "outcome": "committed", "checks": ["n == 2"] } },
             { "name": "refuses zero", "run": { "action": "add", "args": { "n": 0 } }, "expect": { "outcome": "rolledBack", "code": "require" } }
           ]
         }
