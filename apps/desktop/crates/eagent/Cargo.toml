@@ -49,7 +49,7 @@ http-body-util = "0.1"
 bytes = "1"
 reqwest = { workspace = true, features = ["stream"] }
 futures-util = { workspace = true }
-rustls = { workspace = true }
+exp-http = { path = "../exp-http" }
 uuid = { workspace = true }
 # #NEW-146: the elicitation card's URL review (WHATWG parsing, like the TS `new URL`).
 url = "2.5"

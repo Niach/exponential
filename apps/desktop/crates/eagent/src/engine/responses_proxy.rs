@@ -75,13 +75,11 @@ impl ResponsesProxy {
     /// Start a proxy for an OpenAI-compatible Responses endpoint. `upstream`
     /// is the backend's origin (for example `http://127.0.0.1:8080`).
     pub async fn bind(upstream: impl Into<String>) -> std::io::Result<Self> {
-        // reqwest's rustls-no-provider build shares the application's ring
-        // provider; stand-alone hosts of eagent need to install it too.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // Keep this client on the workspace's shared crypto-provider setup.
         let upstream = upstream.into().trim_end_matches('/').to_owned();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let addr = listener.local_addr()?;
-        let client = reqwest::Client::builder()
+        let client = exp_http::client()
             .no_proxy()
             .build()
             .map_err(std::io::Error::other)?;
@@ -238,6 +236,10 @@ mod tests {
     use serde_json::json;
     use tokio::net::TcpListener;
 
+    fn client() -> reqwest::Client {
+        exp_http::client().build().unwrap()
+    }
+
     async fn fake_backend(response: String, content_type: &'static str) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -271,7 +273,7 @@ mod tests {
             "application/json",
         ).await;
         let proxy = ResponsesProxy::bind(upstream).await.unwrap();
-        let response = reqwest::Client::new().post(format!("{}/responses", proxy.base_url()))
+        let response = client().post(format!("{}/responses", proxy.base_url()))
             .header(header::CONTENT_TYPE, "application/json").body(serde_json::to_vec(&request()).unwrap())
             .send().await.unwrap();
         let response: Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
@@ -284,7 +286,7 @@ mod tests {
         let event = format!("data: {}\n\n", json!({"type":"response.output_item.added","item":{"type":"function_call","name":"mcp__demo__issue_get","call_id":"c1"}}));
         let upstream = fake_backend(event, "text/event-stream").await;
         let proxy = ResponsesProxy::bind(upstream).await.unwrap();
-        let response = reqwest::Client::new().post(format!("{}/responses", proxy.base_url()))
+        let response = client().post(format!("{}/responses", proxy.base_url()))
             .header(header::CONTENT_TYPE, "application/json").body(serde_json::to_vec(&request()).unwrap())
             .send().await.unwrap();
         let text = response.text().await.unwrap();
