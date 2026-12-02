@@ -1906,8 +1906,8 @@
         "file": "shots/composer-menu/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 23664,
-        "sha256": "d01c7d237b679266c0a7c407b752ffd74f21d3e05504bee87b8d1a7fb22f44e2"
+        "bytes": 21062,
+        "sha256": "164eb33cf58e206827122183b8aac2146293bc0bb477f3d920a25e3be3488e32"
       },
       "web": {
         "file": "shots/composer-menu/web.webp",
@@ -6128,8 +6128,8 @@
         "file": "shots/machine-settings/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 39296,
-        "sha256": "60a62b6bbe692c732aaa67ea7948f7641ce1ca0595289cf4284f0211d5452e66"
+        "bytes": 39884,
+        "sha256": "1157bf335ac58e36d2c91f0ea73e314d157a8fba0df5f1895b5340824aff469e"
       },
       "web": {
         "file": "shots/machine-settings/web.webp",
