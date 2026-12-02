@@ -28,6 +28,9 @@ pub mod launch;
 pub mod local;
 pub mod mapper;
 pub mod reply;
+/// Compatibility transforms for Responses API backends with a narrower tool
+/// vocabulary than Codex's namespace extension.
+pub mod responses_tools;
 pub mod runtime;
 pub mod session;
 pub mod sink;
