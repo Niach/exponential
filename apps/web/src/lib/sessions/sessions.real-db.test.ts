@@ -3032,6 +3032,7 @@ describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async (
   const { buildPlanCard, buildQuestionCard, postAskCard, publishCardPicture, assertCardPictureOpen } =
     await import(`@/lib/sessions/plan`)
   const { getSessionAttachmentTeamContext } = await import(`@/lib/team-membership`)
+  const { PLAN_CARD_COPY } = await import(`@exp/domain-contract/plan-card`)
   const caller = (userId: string) =>
     sessionsRouter.createCaller({
       session: { user: { id: userId } },
@@ -3050,7 +3051,7 @@ describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async (
     height: 400,
   })
 
-  it(`FEED-140: a second plan supersedes the waiting one, never delivered as an answer`, async () => {
+  it(`FEED-338: a second plan never closes the waiting one; both wait and the result says so`, async () => {
     const w = await world({ shared: true })
     const sent = await sendSession({
       userId: w.mate,
@@ -3058,45 +3059,24 @@ describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async (
     })
     const host = caller(w.owner)
     await host.claim({ sessionId: sent.sessionId, deviceId: w.deviceId })
-    const first = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. Old` }) })
-    const second = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. New` }) })
-    const old = await message(first.messageId)
-    expect(old.card).toMatchObject({ kind: `plan`, plan: `1. Old`, decision: `superseded` })
-    expect(old.answeredAt).not.toBeNull()
-    // Consumed with it: the device never feeds a superseded card as an answer.
-    expect(old.consumedAt).not.toBeNull()
-    expect(await message(second.messageId)).toMatchObject({ answeredAt: null, consumedAt: null, card: { decision: null } })
-    expect(await row(sent.sessionId)).toMatchObject({ needsInput: true })
-    // A superseded card takes no answer.
-    await expect(caller(w.mate).answer({ messageId: first.messageId, decision: `approved` })).rejects.toMatchObject({
-      code: `CONFLICT`,
-    })
-    // A question never supersedes a plan.
-    await postAskCard({
+    const first = await postAskCard({
       userId: w.mate,
       sessionId: sent.sessionId,
-      card: buildQuestionCard({ question: `Q?`, options: [{ label: `A` }] }),
+      card: buildPlanCard({ plan: `1. Old`, questions: [{ id: `q1`, prompt: `Which?`, options: [{ label: `A` }, { label: `B` }] }] }),
     })
+    expect(first.next).toBe(PLAN_CARD_COPY.proposeNext)
+    const second = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. New` }) })
+    expect(second.next).toBe(PLAN_CARD_COPY.proposeNextWaiting.replace(`{n}`, `1`))
+    const old = await message(first.messageId)
+    expect(old.card).toMatchObject({ kind: `plan`, plan: `1. Old`, decision: null })
+    expect(old.answeredAt).toBeNull()
+    expect(old.consumedAt).toBeNull()
+    expect(await message(second.messageId)).toMatchObject({ answeredAt: null, consumedAt: null, card: { decision: null } })
+    expect(await row(sent.sessionId)).toMatchObject({ needsInput: true })
+    // Each stays answerable on its own.
+    await caller(w.mate).answer({ messageId: first.messageId, decision: `approved`, answers: { q1: [`A`] } })
+    expect((await message(first.messageId)).card).toMatchObject({ decision: `approved` })
     expect((await message(second.messageId)).answeredAt).toBeNull()
-  })
-
-  it(`FEED-140: a tool plan never supersedes an ENGINE plan card (its parked ask stays answerable)`, async () => {
-    const w = await world({ shared: true })
-    const sent = await sendSession({
-      userId: w.mate,
-      input: { teamId: w.teamId, deviceId: w.deviceId, text: `plan it` },
-    })
-    await caller(w.owner).claim({ sessionId: sent.sessionId, deviceId: w.deviceId })
-    const engine = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. Engine` }) })
-    await db
-      .update(messages)
-      .set({ card: sql`${messages.card} || '{"questionId": "q-engine"}'::jsonb` })
-      .where(eq(messages.id, engine.messageId))
-    await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. Tool` }) })
-    const parked = await message(engine.messageId)
-    expect(parked.answeredAt).toBeNull()
-    expect(parked.consumedAt).toBeNull()
-    expect(parked.card).toMatchObject({ questionId: `q-engine`, decision: null })
   })
 
   it(`proposes, takes its picture, is approved with answers and consumed by the device`, async () => {

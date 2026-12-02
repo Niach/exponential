@@ -19,7 +19,7 @@ import { parseSealedValue } from "@exp/domain-contract/sealed-content"
 import { db } from "@/db/connection"
 import { attachments, messages, sessions } from "@/db/schema"
 import { generateTxId } from "@/lib/trpc"
-import { askText, busAsk, closeAskMirrors, type ListenerCopy } from "@/lib/sessions/bus"
+import { askText, busAsk, type ListenerCopy } from "@/lib/sessions/bus"
 import { isSealedBody, isSealedCard, validSealedBody, validSealedCard } from "@/lib/sessions/sealed"
 import { isSessionPrincipal, loadSessionForUser } from "@/lib/sessions/access"
 import { isAssistantConversation, statusCardTarget } from "@/lib/agents/assistant-chat"
@@ -807,44 +807,31 @@ export function mintCardUploads(args: {
 }
 
 /**
- * FEED-140: a new `plan` SUPERSEDES the plan this session posted that still
- * waits: the old card closes with decision `superseded` (answered AND
- * consumed, so the device never feeds it to the agent as an answer; plan
- * mode and needs-you stay as they are: the new card waits next). Only
- * TOOL-posted plans: an engine's plan card (it carries the parked ask's
- * `questionId`) stays open for its ask.
+ * #FEED-338: how many cards this session posted ITSELF still wait on an
+ * answer besides `except`. A new plan or question never closes one (FEED-140
+ * superseded a waiting plan silently and its open questions were lost): they
+ * all wait, THE band pages them, and the tool's result names the count.
  */
-export async function supersedeWaitingPlans(tx: Tx, sessionId: string): Promise<string[]> {
-  const now = new Date()
-  const superseded = await tx
-    .update(messages)
-    .set({
-      card: sql`${messages.card} || '{"decision": "superseded"}'::jsonb`,
-      answeredAt: now,
-      consumedAt: now,
-      updatedAt: now,
-    })
+async function otherWaitingAsks(tx: Tx, sessionId: string, except: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(messages)
     .where(
       and(
         inSession(sessionId),
         eq(messages.authorSessionId, sessionId),
         isNull(messages.answeredAt),
-        sql`${messages.card}->>'kind' = 'plan'`,
-        // An ENGINE-posted plan (a parked ExitPlanMode ask, `questionId`)
-        // is answered through its ask: superseding it would strand the ask.
-        sql`${messages.card}->>'questionId' is null`
+        sql`${messages.card}->>'kind' IN ('question', 'plan')`,
+        sql`${messages.id} <> ${except}`
       )
     )
-    .returning({ id: messages.id })
-  const ids = superseded.map((row) => row.id)
-  await closeAskMirrors(tx, sessionId, ids, now)
-  return ids
+  return row?.n ?? 0
 }
 
 /**
  * Posts a built plan/question card on the caller's OWN session (the MCP
- * layer resolved it). A live session only; ONE open plan at a time (a
- * second SUPERSEDES the waiting one, FEED-140). → the card's message id +
+ * layer resolved it). A live session only; a waiting card stays open next to
+ * it (#FEED-338). → the card's message id +
  * the picture uploads + what to do next.
  */
 export async function postAskCard(args: {
@@ -854,6 +841,7 @@ export async function postAskCard(args: {
   /** EXP-1458: a sealed card's extras (`SealedShowExtras`). */
   sealed?: SealedShowExtras
 }): Promise<{ messageId: string; uploads: CardUpload[]; next: string }> {
+  let waiting = 0
   const messageId = await db.transaction(async (tx) => {
     const [session] = await tx
       .select({
@@ -875,8 +863,8 @@ export async function postAskCard(args: {
     }
     await assertSealedCardForTree(tx, session.rootId, args.card, session.id)
     await generateTxId(tx)
-    if (args.card.kind === `plan`) await supersedeWaitingPlans(tx, session.id)
     const messageId = await postOwnAskCard(tx, session, args.card)
+    waiting = await otherWaitingAsks(tx, session.id, messageId)
     if (isSealedCard(args.card)) {
       await claimCardAttachments(tx, {
         ids: sealedCardAttachmentIds(args.card),
@@ -910,7 +898,7 @@ export async function postAskCard(args: {
       messageId,
       labels: (args.card.pictures ?? []).filter((picture) => !picture.attachmentId).map((picture) => picture.label),
     }),
-    next: PLAN_CARD_COPY.proposeNext,
+    next: waiting > 0 ? PLAN_CARD_COPY.proposeNextWaiting.replace(`{n}`, String(waiting)) : PLAN_CARD_COPY.proposeNext,
   }
 }
 

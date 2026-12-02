@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-plans-stay-open",
+    date: "2026-12-02",
+    title: "A new plan no longer closes a waiting one",
+    summary: "When an agent posts a second plan while another still waits on you, both stay open until you answer each.",
+    body: r#"- **Nothing lost**: an earlier plan, with its open questions, stays waiting above the composer and in Needs you when the agent posts another one.
+- **Answer each**: step between the waiting plans and decide them one at a time.
+- **Revisions stay one card**: an agent that rewrites its latest plan edits that card in place."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_412_DC: ChangelogEntry = ChangelogEntry {
     id: "2026-12-02-decision-card",
     date: "2026-12-02",
     title: "Plans and questions wait above the composer",
