@@ -35,6 +35,7 @@ curl -fsS http://127.0.0.1:30000/v1/health; echo
 body="$(curl -fsS 'http://127.0.0.1:30000/v1/shape?table=smoke&offset=-1')" || { docker logs "$el"; exit 1; }
 echo "$body" | grep -q 'electric smoke' || { echo "the shape did not carry the row: $body" >&2; exit 1; }
 docker exec "$el" sh -c 'test -n "$(ls -A /app/persistent)"' || { echo "nothing written to /app/persistent" >&2; exit 1; }
-# Same release as upstream: the Erlang release still starts from /app/bin.
-docker exec "$el" /app/bin/electric version
+# Same release as upstream: the image starts /app/bin/entrypoint (there is no
+# /app/bin/electric in electricsql/electric:1.8.1) on release 1.8.1.
+docker exec "$el" sh -c 'test -x /app/bin/entrypoint && test -d /app/releases/1.8.1' || { echo "not the upstream 1.8.1 release layout" >&2; exit 1; }
 echo "electric smoke: ok"
