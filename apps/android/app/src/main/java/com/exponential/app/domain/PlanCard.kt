@@ -259,6 +259,18 @@ object PlanCard {
     private fun pictureMarkdown(label: String, attachmentId: String?): String =
         if (attachmentId != null) "![$label](/api/attachments/$attachmentId)" else "![$label](upload:$label)"
 
+    /** #EXP-2322 (web `decisionPagesOf`): the pages as the card PAINTS them:
+     *  each page's picture labels appended to its text as markdown, a label
+     *  still uploading as `upload:<label>` (the pending marker), never dropped. */
+    fun paintedPages(card: JsonObject): kotlin.collections.List<Page> {
+        val pictures = cardPictures(card["pictures"])
+        return pages(card).map { page ->
+            if (page.pictures.isEmpty()) return@map page
+            val images = page.pictures.map { label -> pictureMarkdown(label, pictureFor(pictures, label)) }
+            page.copy(text = (listOfNotNull(page.text) + images).joinToString("\n\n"))
+        }
+    }
+
     /** The card as pages (web `planPages`): stored `pages`, else the legacy
      *  `plan` split at its `## ` headings then one page per question; a
      *  question card = one page with its text, pictures and the question. */
@@ -272,24 +284,16 @@ object PlanCard {
                 custom = (card["custom"] as? JsonPrimitive)?.takeIf { !it.isString }?.content != "false",
                 options = SessionTree.questionOptions(card),
             )
-            val pictures = cardPictures(card["pictures"])
-            val labels = card["textPictures"].labels()
-            val images = labels.map { label -> pictureMarkdown(label, pictureFor(pictures, label)) }
-            val text = (listOfNotNull(card["text"].trimmedOrNull()) + images).joinToString("\n\n").ifBlank { null }
-            return listOf(Page(text = text, pictures = labels, question = question))
+            return listOf(Page(text = card["text"].trimmedOrNull(), pictures = card["textPictures"].labels(), question = question))
         }
         val stored = card["pages"] as? JsonArray
         if (stored != null && stored.isNotEmpty()) {
             return stored.mapNotNull { raw ->
                 val page = raw as? JsonObject ?: return@mapNotNull null
-                val labels = page["pictures"].labels()
-                val pictures = cardPictures(card["pictures"])
-                val images = labels.map { label -> pictureMarkdown(label, pictureFor(pictures, label)) }
-                val text = (listOfNotNull(page["text"].trimmedOrNull()) + images).joinToString("\n\n").ifBlank { null }
                 Page(
                     title = page["title"].trimmedOrNull(),
-                    text = text,
-                    pictures = labels,
+                    text = page["text"].trimmedOrNull(),
+                    pictures = page["pictures"].labels(),
                     question = pageQuestion(page["question"], card["pictures"]),
                 ).takeIf { it.title != null || it.text != null || it.pictures.isNotEmpty() || it.question != null }
             }

@@ -1208,7 +1208,7 @@ object SessionTree {
                 surfaceData = card["surfaceData"] as? JsonObject,
                 dismissed = if (card.isTrue("dismissed")) true else null,
                 elicitation = ElicitationCard.sidecar(card["elicitation"]),
-            ).also { it.pages = PlanCard.pages(card) }
+            ).also { it.pages = PlanCard.paintedPages(card) }
             DomainContract.messageCardKindPlan -> SessionChatRow.Plan(
                 id = message.id,
                 sessionId = message.sessionId,
@@ -1220,7 +1220,7 @@ object SessionTree {
                 answers = planAnswers(card["answers"]),
                 feedback = card.str("feedback")?.takeIf { it.isNotEmpty() },
                 surfaceData = card["surfaceData"] as? JsonObject,
-            ).also { it.pages = PlanCard.pages(card) }
+            ).also { it.pages = PlanCard.paintedPages(card) }
             else -> null
         }
     }
