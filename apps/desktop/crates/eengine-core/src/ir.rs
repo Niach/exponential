@@ -142,6 +142,8 @@ pub struct Action {
     pub requires: Option<Cel>,
     pub uses: Vec<String>,
     pub has_on: bool,
+    /// The webhook ports its `on` clauses name (`on hook` = `{webhook: hook}`): a use of the port.
+    pub webhooks: Vec<String>,
     pub expose: bool,
     pub steps: Vec<Step>,
     pub ensures: Option<Cel>,
@@ -548,6 +550,13 @@ pub fn parse_body(j: &Json) -> R<Body> {
                     requires: opt_cel(ao, "requires", &p)?,
                     uses: strings(ao, "uses", &p)?,
                     has_on: ao.get("on").and_then(Json::as_array).is_some_and(|a| !a.is_empty()),
+                    webhooks: ao
+                        .get("on")
+                        .and_then(Json::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|t| t.get("webhook").and_then(Json::as_str).map(String::from))
+                        .collect(),
                     expose: ao.contains_key("expose"),
                     steps: steps(ao.get("steps").unwrap_or(&Json::Null), &format!("{p}/steps"))?,
                     ensures: opt_cel(ao, "ensures", &p)?,

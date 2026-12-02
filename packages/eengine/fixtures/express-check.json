@@ -237,6 +237,15 @@
         }
       },
       "scope": {}
+    },
+    "test.hook": {
+      "ops": {},
+      "scope": {
+        "path": {
+          "type": "Text",
+          "required": true
+        }
+      }
     }
   },
   "base": {
@@ -1333,6 +1342,33 @@
           }
         ]
       }
+    },
+    {
+      "id": "cond-enum-names-unify",
+      "body": {
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "inv",
+                "field": "status",
+                "expr": "size(inv.lines) > 0 ? issued : draft"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
     }
   ],
   "totalityCases": [
@@ -2089,6 +2125,35 @@
             "path": "/ports/out"
           }
         ]
+      }
+    },
+    {
+      "id": "webhook-trigger-uses-its-port",
+      "body": {
+        "ports": {
+          "hook": {
+            "kind": "test.hook",
+            "ops": [],
+            "scope": {
+              "path": "orders/paid"
+            }
+          }
+        },
+        "actions": {
+          "onHook": {
+            "params": [],
+            "uses": [],
+            "on": [
+              {
+                "webhook": "hook"
+              }
+            ],
+            "steps": []
+          }
+        }
+      },
+      "expect": {
+        "ok": true
       }
     },
     {
