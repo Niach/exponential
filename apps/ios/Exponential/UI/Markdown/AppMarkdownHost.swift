@@ -49,9 +49,10 @@ final class AppMarkdownHost: HostPlugin {
     """
 
     private static func theme(planCard: Bool) -> ThemeHandle? {
-        guard planCard else { return ThemeHandle.builtin("exponential") }
-        return ThemeHandle.loadOrDefault(json: planCardThemeJSON) { issues in
-            assertionFailure("plan-card theme: \(issues.map { "\($0.path) \($0.message)" })")
+        let json = planCard ? planCardThemeJSON : nil
+        guard let json else { return ThemeHandle.builtin("exponential") }
+        return ThemeHandle.loadOrDefault(json: json) { issues in
+            assertionFailure("markdown theme: \(issues.map { "\($0.path) \($0.message)" })")
         }
     }
 
@@ -77,7 +78,9 @@ final class AppMarkdownHost: HostPlugin {
     private static var hosts: [String: AppMarkdownHost] = [:]
 
     /// The host of `context` (nil = none could be made: no theme core).
-    static func host(_ context: AgentMarkdownContext?, deps: AppDependencies?, planCard: Bool = false) -> AppMarkdownHost? {
+    static func host(
+        _ context: AgentMarkdownContext?, deps: AppDependencies?, planCard: Bool = false
+    ) -> AppMarkdownHost? {
         let refs = context?.issueRefs
         let key = [
             context?.accountId ?? "", context?.baseURL?.absoluteString ?? "",

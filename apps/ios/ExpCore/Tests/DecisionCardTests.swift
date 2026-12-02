@@ -72,6 +72,7 @@ final class DecisionCardTests: XCTestCase {
             "optionRowPadding": [L.optionRowPaddingVertical, L.optionRowPaddingHorizontal],
             "optionGap": L.optionGap, "radio": L.radio, "radioDot": L.radioDot, "pageDot": L.pageDot,
             "pageDotCurrent": L.pageDotCurrent, "pageDotGap": L.pageDotGap, "maxBodyFraction": L.maxBodyFraction,
+            "maxTitleHeight": L.maxTitleHeight,
         ], f["layout"], "layout")
         typealias T = DecisionCard.TestIds
         same([
@@ -212,5 +213,17 @@ final class DecisionCardTests: XCTestCase {
         let digest = TreeMessageCard(object: ["kind": "plan", "pageCount": 3, "questionCount": 1])
         XCTAssertEqual(digest.pageCount, 3)
         XCTAssertEqual(digest.questionCount, 1)
+    }
+
+    func testHeadlineCases() throws {
+        for c in try cases("headlineCases") {
+            let name = c["name"] as? String ?? "?"
+            let h = DecisionCard.headline(
+                kind: kind(c["kind"]), title: c["title"] as? String ?? "", folded: c["folded"] as? Bool ?? false
+            )
+            same([
+                "text": h.text, "lines": orNull(h.lines), "markdown": h.markdown, "maxHeight": orNull(h.maxHeight),
+            ], c["expected"], name)
+        }
     }
 }

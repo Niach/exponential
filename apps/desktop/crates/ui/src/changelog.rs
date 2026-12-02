@@ -46,6 +46,17 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-decision-card-full-question",
+    date: "2026-12-03",
+    title: "Read a long question in full",
+    summary: "A question pinned over the composer now shows all of it, wrapped and formatted, with its answers right below.",
+    body: r#"- **The whole question**: the open card wraps a long question over as many lines as it needs, with its formatting; a very long one scrolls inside the card while the answers stay in view.
+- **Folded stays one line**: the folded card still shows the question's first line; a tap anywhere on it opens it."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_FULL_QUESTION: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-apps-format-7",
     date: "2026-12-03",
     title: "Apps run on App Express (format 7)",

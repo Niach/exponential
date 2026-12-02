@@ -65,7 +65,12 @@ const QUESTION: Extract<SessionChatRow, { type: `question` }> = {
   type: `question`,
   id: `specimen-question`,
   sessionId: `a`,
-  question: `Open the PR now?`,
+  // #EXP-2326: a long question wraps in full on the open card.
+  question: [
+    `Cold start is at **740 ms** on the Pixel 6a, under the 800 ms target, and the Galaxy A54 run is still going (about two more minutes). Lazy-loading the markdown editor would save another ~90 ms, but it touches the editor entry point that #EXP-2283 also changes, so the diff gets bigger and the review slower.`,
+    ``,
+    `Open the PR now with what we have, or also lazy-load the editor first?`,
+  ].join(`\n`),
   options: [
     { label: `Also lazy-load the editor`, description: `~90 ms more, touches the editor entry point`, attachmentId: null },
     { label: `Open the PR with what we have`, description: `Target is met; keep the diff small`, attachmentId: null },

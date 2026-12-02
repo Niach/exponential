@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
 use domain::decision_card::{
-    decision_counter, decision_counts_line, decision_footer, decision_steps, plan_title, review_rows, DecisionKind, DecisionPage, DecisionPrimary, DecisionSecondary, DecisionStepKind, DECISION_CARD,
+    decision_counter, decision_counts_line, decision_footer, decision_headline, decision_steps, plan_title, review_rows, DecisionKind, DecisionPage, DecisionPrimary, DecisionSecondary, DecisionStepKind, DECISION_CARD,
 };
 use domain::dock::{DockKind, DockRow, DockTint};
 use domain::session_tree::{PlanQuestion, QuestionOption, SessionChatRow};
@@ -196,11 +196,12 @@ pub(crate) fn model_of(row: &SessionChatRow, cx: &App) -> DecisionModel {
     DecisionModel { kind, pages, questions }
 }
 
-/// The card's title: `planTitle` for a plan, the question's first line.
+/// The card's title: `planTitle` for a plan, the question's WHOLE prompt
+/// (#EXP-2326; [`decision_headline`] makes it the open or folded headline).
 pub(crate) fn card_title(row: &SessionChatRow, pages: &[DecisionPage]) -> String {
     match row {
         SessionChatRow::Plan { plan, .. } => domain::decision_card::plan_h1(plan).unwrap_or_else(|| plan_title(pages, plan)),
-        SessionChatRow::Question { question, .. } => domain::ask_dock::ask_dock_title(question),
+        SessionChatRow::Question { question, .. } => question.trim().to_string(),
         _ => String::new(),
     }
 }
@@ -231,7 +232,7 @@ pub(crate) fn fold_row(dock: &mut DockRow, row: &SessionChatRow, session_name: O
     dock.tint = DockTint::Muted;
     dock.label = caption_line(kind, session_name);
     dock.caption = None;
-    let title = card_title(row, &pages);
+    let title = decision_headline(kind, &card_title(row, &pages), true).text;
     if !title.is_empty() {
         dock.title = title;
     }
@@ -820,16 +821,30 @@ pub(crate) fn decision_card(
                 .children(open_full)
                 .child(fold_glyph),
         )
-        .child(
+        .child({
+            // #EXP-2326 THE HEADLINE, open: the whole title wrapped (a
+            // question's prompt as markdown) in its own scroll region capped
+            // at `layout.maxTitleHeight`, so the body stays in the card.
+            let headline = decision_headline(kind, &title, false);
+            let content = if headline.markdown {
+                let view = crate::session_chat::message_markdown(
+                    SharedString::from(format!("decision-{message_id}-headline")),
+                    &headline.text,
+                    text,
+                    images,
+                );
+                crate::steer_viewer::ask_body_text(cx).text_color(foreground).child(view).into_any_element()
+            } else {
+                div().w_full().min_w_0().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(headline.text)).into_any_element()
+            };
             div()
+                .id(SharedString::from(format!("decision-headline-{message_id}")))
                 .w_full()
                 .min_w_0()
-                .truncate()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(foreground)
-                .child(SharedString::from(title.clone())),
-        );
+                .when_some(headline.max_height, |this, max| this.max_h(px(max)))
+                .overflow_y_scroll()
+                .child(content)
+        });
 
     // ── body: the current step ──
     let current = steps.get(step);
@@ -878,22 +893,13 @@ pub(crate) fn decision_card(
                         ));
                     }
                 }
-                SessionChatRow::Question { question, options, multi, custom, surface, .. } => {
-                    // The title is the question's first line; the rest reads
-                    // under it.
+                SessionChatRow::Question { options, multi, custom, surface, .. } => {
+                    // The headline IS the whole question (#EXP-2326): never
+                    // repeated here.
                     if let Some(page_text) = page.text.as_deref() {
                         let view = crate::session_chat::message_markdown(
                             SharedString::from(format!("decision-{message_id}-text")),
                             &card::strip_pending_uploads(page_text),
-                            text,
-                            images,
-                        );
-                        body = body.child(crate::steer_viewer::ask_body_text(cx).text_color(muted).child(view));
-                    }
-                    if question.trim() != title.trim() {
-                        let view = crate::session_chat::message_markdown(
-                            SharedString::from(format!("decision-{message_id}-question")),
-                            question,
                             text,
                             images,
                         );
