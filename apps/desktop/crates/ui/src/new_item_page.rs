@@ -113,6 +113,8 @@ impl NewItemPage {
                 div().w_full().child(
                     h_flex()
                         .id(SharedString::from(format!("local-app-{id}")))
+                        .role(gpui::Role::Button)
+                        .aria_label(label.clone())
                         .w_full()
                         .gap_3()
                         .px_3()
