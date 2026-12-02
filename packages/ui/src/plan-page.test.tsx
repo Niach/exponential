@@ -44,6 +44,16 @@ describe(`PlanPage`, () => {
     expect(document.querySelector(`textarea`)).toBeNull()
   })
 
+  it(`shows a placeholder for an upload ref that has not landed`, () => {
+    const row = chatAskRow({
+      id: `pending`, sessionId: `s`, authorKind: `agent`, authorId: null, body: ``,
+      card: { kind: `plan`, plan: `## Screens\n\nPreview: ![Team menu](upload:web-team-menu)\n\n![One](upload:one)\n\n![Two](upload:two)`, questions: [] },
+      answeredAt: null, consumedAt: null, createdAt: new Date(0).toISOString(), authorSessionId: `s`,
+    }) as Extract<ReturnType<typeof chatAskRow>, { type: `plan` }>
+    render(<PlanPage row={row} mobile={false} renderText={(text) => <p>{text}</p>} busy={false} />)
+    expect(screen.getByText(`Picture upload pending: One`)).toBeTruthy()
+  })
+
   it(`a picture inside the prose (mid-sentence) opens THE lightbox, never the renderer's own preview`, () => {
     const plan = `## A\n\nThe bar ![bar](/api/attachments/a) counts.\n\n![one](/api/attachments/b)\n\n![two](/api/attachments/c)`
     const row = chatAskRow({
