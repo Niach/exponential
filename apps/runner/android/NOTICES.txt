@@ -1161,7 +1161,7 @@ Apache-2.0
 
 Applies to the following component:
 
-  a2ui-express 0.4.1
+  a2ui-express 0.4.2
     Copyright 2026 The a2ui-express-compiler-rust Authors
 
 ..............................................................................
@@ -3821,7 +3821,7 @@ NOTICE
 
 Applies to the following component:
 
-  a2ui-express 0.4.1
+  a2ui-express 0.4.2
     Copyright 2026 The a2ui-express-compiler-rust Authors
 
 ..............................................................................
