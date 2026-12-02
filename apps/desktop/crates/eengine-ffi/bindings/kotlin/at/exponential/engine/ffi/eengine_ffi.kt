@@ -1052,6 +1052,16 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_eval(
     ): Int
+    external fun uniffi_eengine_ffi_checksum_func_express_host_args(
+    ): Int
+    external fun uniffi_eengine_ffi_checksum_func_express_host_changes(
+    ): Int
+    external fun uniffi_eengine_ffi_checksum_func_express_host_state(
+    ): Int
+    external fun uniffi_eengine_ffi_checksum_func_express_host_stored_kind(
+    ): Int
+    external fun uniffi_eengine_ffi_checksum_func_express_host_view(
+    ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_load(
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_parse_ir(
@@ -1419,6 +1429,16 @@ internal object UniffiLib {
     external fun uniffi_eengine_ffi_fn_func_express_entry_hash(`entryJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_func_express_eval(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_eengine_ffi_fn_func_express_host_args(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_eengine_ffi_fn_func_express_host_changes(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_eengine_ffi_fn_func_express_host_state(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_eengine_ffi_fn_func_express_host_stored_kind(`kind`: RustBuffer.ByValue,`stored`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_eengine_ffi_fn_func_express_host_view(`envelopeJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_func_express_load(`packageJson`: RustBuffer.ByValue,`hostPortKindsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -9536,6 +9556,86 @@ public object FfiConverterSequenceTypeCapability: FfiConverterRustBuffer<List<Ca
     
         
         FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * #VAPP-324: an action's arguments in the engine's JSON forms (`{body,
+         * action, args}` → the args: a screen's Dec numbers → text, stored uuids → Refs).
+         */
+    @Throws(EngineException::class) fun `expressHostArgs`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_eengine_ffi_fn_func_express_host_args(
+    
+        
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * #VAPP-324: a committed run's post state → the record writes in stored
+         * forms (`{app, body, rows, post}` → `{changes}`, express-host.json `changeCases`).
+         */
+    @Throws(EngineException::class) fun `expressHostChanges`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_eengine_ffi_fn_func_express_host_changes(
+    
+        
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * #VAPP-324: stored `app_records` rows → the engine state (`{body, rows}`
+         * → `{Kind: [records]}`, express-host.json `stateCases`).
+         */
+    @Throws(EngineException::class) fun `expressHostState`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_eengine_ffi_fn_func_express_host_state(
+    
+        
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * #VAPP-324: the stored spelling of a format 7 kind (express-host.json `storedKindCases`).
+         */ fun `expressHostStoredKind`(`kind`: kotlin.String, `stored`: List<kotlin.String>): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_eengine_ffi_fn_func_express_host_stored_kind(
+    
+        
+        FfiConverterString.lower(`kind`),
+        FfiConverterSequenceString.lower(`stored`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * #VAPP-324: a synced format 7 app's screens: `{ok, id, hash, actions, view}`
+         * (view = the format 6 package shape the renderers paint) or `{refused}`
+         * (express-host.json `viewCases`).
+         */
+    @Throws(EngineException::class) fun `expressHostView`(`envelopeJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_eengine_ffi_fn_func_express_host_view(
+    
+        
+        FfiConverterString.lower(`envelopeJson`),_status)
 }
     )
     }

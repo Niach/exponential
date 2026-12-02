@@ -465,22 +465,24 @@ struct AppEditorScreen: View {
         Apps.shownVersion(app.versions, editing: model.editing, viewing: viewing)
     }
 
-    /// The shown version's package: the head's and the published one's ride
-    /// on the synced row, any other loads on demand.
-    private func shownPackage(_ app: AppListEntry) -> String? {
+    /// The shown version's format 7 envelope (#VAPP-324): the head's
+    /// (`express_draft ?? express`) and the published one's ride on the
+    /// synced row, any other loads on demand.
+    private func shownEnvelope(_ app: AppListEntry) -> String? {
         let number = shown(app)
         if number == 0 { return nil }
-        if number == app.headVersion { return app.headPackage }
-        if number == app.publishedVersion { return app.package }
+        if number == app.headVersion { return app.headExpress }
+        if number == app.publishedVersion { return app.express }
         return viewingPackage
     }
 
     /// eApps R8 (apps.json `migrationCases`): previewing a version other than
-    /// the published one: the published package's `version` its records are
-    /// read through (the draft's migrations, copies only); nil = as stored.
+    /// the published one: the published envelope's `packageVersion` its
+    /// records are read through (the draft's migrations, copies only); nil =
+    /// as stored.
     private func migrateFrom(_ app: AppListEntry, shown: Int) -> String? {
-        guard app.publishedVersion > 0, shown != app.publishedVersion, let published = app.package else { return nil }
-        return JSONValue.parse(published)["version"]?.string
+        guard app.publishedVersion > 0, shown != app.publishedVersion else { return nil }
+        return AppExpressRuntime.packageVersion(envelope: app.express)
     }
 
     private func preview(_ app: AppListEntry) -> some View {
@@ -513,7 +515,7 @@ struct AppEditorScreen: View {
                 }
                 // A grant is about the version it was made on (`grantVersion`):
                 // any other previews asking for everything.
-                AppPreview(packageJSON: shownPackage(app), appId: app.id, teamId: app.teamId, grants: number == Apps.grantVersion(app.versions), readOnly: access == "read", migrateFrom: migrateFrom(app, shown: number), screen: $screenRequest, glyph: app.glyph)
+                AppPreview(envelopeJSON: shownEnvelope(app), appId: app.id, teamId: app.teamId, grants: number == Apps.grantVersion(app.versions), readOnly: access == "read", migrateFrom: migrateFrom(app, shown: number), screen: $screenRequest, glyph: app.glyph)
             }
             .padding(16)
         }
@@ -884,7 +886,7 @@ struct AppSettingsPage: View {
     /// effective policy (`Apps.policyRows`).
     @ViewBuilder
     private func policiesGroup(_ app: AppListEntry) -> some View {
-        let rows = Apps.policyRows(package: app.package ?? app.draftPackage)
+        let rows = Apps.policyRows(package: app.runningView)
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 GlassSectionBand(Apps.Copy.Policies.title)

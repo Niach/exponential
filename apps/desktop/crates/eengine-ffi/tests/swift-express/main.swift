@@ -354,6 +354,30 @@ do { _ = try expressCheck(requestJson: "{}"); check(false, "malformed check") }
 catch EngineError.Invalid { check(true, "") }
 catch { check(false, "malformed check: \(error)") }
 
+// #VAPP-324 express-host: a synced format 7 app's boundary (view, state, changes, stored kinds)
+let host = fixture("express-host.json")
+for c in host["viewCases"].l {
+    check(call(c["id"].s ?? "", { try expressHostView(envelopeJson: c["envelope"].text) }) == c["expect"], "\(c["id"].text): view")
+}
+for c in host["stateCases"].l {
+    let req = obj(("body", host["body"]), ("rows", c["rows"]))
+    check(call(c["id"].s ?? "", { try expressHostState(requestJson: req.text) }) == c["expect"], "\(c["id"].text): state")
+}
+for c in host["changeCases"].l {
+    let req = obj(("app", host["app"]), ("body", host["body"]), ("rows", c["rows"]), ("post", c["post"]))
+    check(call(c["id"].s ?? "", { try expressHostChanges(requestJson: req.text) }) == c["expect"], "\(c["id"].text): changes")
+}
+for c in host["argsCases"].l {
+    let req = obj(("body", host["body"]), ("action", c["action"]), ("args", c["args"]))
+    check(call(c["id"].s ?? "", { try expressHostArgs(requestJson: req.text) }) == c["expect"], "\(c["id"].text): args")
+}
+for c in host["storedKindCases"].l {
+    check(expressHostStoredKind(kind: c["kind"].s ?? "", stored: c["stored"].l.compactMap(\.s)) == c["expect"].s, "storedKind \(c["kind"].text)")
+}
+do { _ = try expressHostState(requestJson: "{\"rows\": 1}"); check(false, "malformed host state") }
+catch EngineError.Invalid { check(true, "") }
+catch { check(false, "malformed host state: \(error)") }
+
 // The app's wrapper (AppExpress): the i64 case commits through it, `end` exact.
 final class WrapperPorts: AppExpressPorts {
     func call(package: String, port: String, op: String, argsJson: String) throws -> String {
@@ -378,6 +402,71 @@ if case .ok = try AppExpress.check(requestJson: obj(("body", base), ("portKinds"
 let firstLoad = fixture("express-package.json")["envelopeCases"].l[0]
 if case .ok = try AppExpress.load(packageJson: firstLoad["package"].text, hostPortKinds: ["seq", "app"]) {} else { check(false, "AppExpress load") }
 check(AppExpress.engine == 1, "AppExpress engine")
+
+// #VAPP-324: the iOS host (ExpCore AppExpressHost) presses the v7 time
+// tracker through the real engine: the writes `apps.records.batch` gets and
+// the `ui` effects, a rollback's message, a refusal's code.
+final class UnavailablePorts: AppExpressPorts {
+    func call(package: String, port: String, op: String, argsJson: String) throws -> String {
+        throw AppExpressPortError(AppExpressHost.portUnavailable)
+    }
+}
+let hostEngine = AppExpressHost.Engine(
+    state: { try expressHostState(requestJson: $0) },
+    args: { try expressHostArgs(requestJson: $0) },
+    changes: { try expressHostChanges(requestJson: $0) },
+    run: { request in
+        switch try AppExpress.run(requestJson: request, ports: UnavailablePorts()) {
+        case let .committed(c): return .committed(json: c.json)
+        case let .refused(code): return .refused(code: code)
+        case let .rolledBack(code, message, _): return .rolledBack(code: code, message: message)
+        }
+    }
+)
+let trackerSample = try! String(contentsOf: dir.appendingPathComponent("../../../samples/apps/v7/time-tracker/package.json"), encoding: .utf8)
+check(AppExpressHost.App(envelope: trackerSample, viewAnswer: try! expressHostView(envelopeJson: trackerSample)) != nil, "host: the v7 time tracker projects")
+// The sample's `log` toast adds a Date to Text (engine 1: typeMismatch, a
+// package bug reported on #VAPP-324): the press path is replayed without it.
+let trackerText = trackerSample.replacingOccurrences(of: " + ' on ' + date", with: "")
+let tracker = AppExpressHost.App(envelope: trackerText, viewAnswer: try! expressHostView(envelopeJson: trackerText))
+check(AppExpressHost.App(envelope: "{}", viewAnswer: try! expressHostView(envelopeJson: "{\"format\":\"exponential-app\",\"version\":6}")) == nil, "host: a refused envelope projects nothing")
+check(AppExpressHost.kindName7("time_entry") == "TimeEntry" && AppExpressHost.kindName7("Entry") == "Entry" && AppExpressHost.kindName7("entry") == "Entry", "host: kindName7")
+if let tracker {
+    check(J.parse(tracker.view)["express"]["actions"] == .arr(tracker.actions.map { .str($0) }) && tracker.actions.contains("log"), "host: the view is marked")
+    check(tracker.uiPorts == ["ui"], "host: ui ports \(tracker.uiPorts)")
+    let appId = "11111111-2222-4333-8444-555555555555"
+    let now = Date(timeIntervalSince1970: 1_764_669_600)
+    let rand = String(repeating: "0", count: 64)
+    func press(_ action: String, _ args: String, _ rows: [AppExpressHost.Row] = []) -> AppExpressHost.Press {
+        AppExpressHost.press(app: tracker, appId: appId, action: action, args: args, rows: rows, device: "ios-test", now: now, rand: rand, engine: hostEngine)
+    }
+    switch press("log", #"{"date":"2026-12-01","hours":7.5,"note":"Review","project":null}"#) {
+    case let .commit(writes, effects):
+        check(writes.count == 1, "host log: one write \(writes)")
+        if let w = writes.first {
+            check(w.op == "upsert" && w.kind == "Entry" && w.id == nil && (w.newId?.count ?? 0) == 36, "host log: an insert \(w.json)")
+            check(J.parse(w.data ?? "") == J.parse(#"{"date":"2026-12-01","hours":7.5,"note":"Review"}"#), "host log: data \(w.data ?? "")")
+        }
+        check(effects.map(\.op) == ["setSurface", "toast"], "host log: effects \(effects)")
+        check(J.parse(effects.first?.args ?? "") == J.parse(#"{"path":"/draft/open","value":false}"#), "host log: setSurface \(effects.first?.args ?? "")")
+        check(J.parse(effects.last?.args ?? "")["message"].s?.hasPrefix("Logged 7:30") == true, "host log: toast \(effects.last?.args ?? "")")
+    case let other: check(false, "host log: \(other)")
+    }
+    // A stored lowercase `entry` row is the view's `Entry` (the state maps it).
+    let stored = AppExpressHost.Row(id: "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", kind: "entry", data: #"{"date":"2026-11-12","hours":7.5,"note":"Review","project":null}"#)
+    switch press("edit", #"{"date":"2026-11-12","hours":8,"note":null,"project":null,"entry":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}"#, [stored]) {
+    case let .commit(writes, _):
+        check(writes.map(\.json).map(J.parse) == [J.parse(#"{"op":"upsert","kind":"Entry","id":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0","data":{"hours":8,"note":null}}"#)], "host edit: \(writes.map(\.json))")
+    case let other: check(false, "host edit: \(other)")
+    }
+    switch press("remove", #"{"entry":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}"#, [stored]) {
+    case let .commit(writes, _):
+        check(writes.map(\.json) == [#"{"op":"delete","id":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}"#], "host remove: \(writes.map(\.json))")
+    case let other: check(false, "host remove: \(other)")
+    }
+    check(press("log", #"{"date":"2026-12-01","hours":0,"note":null,"project":null}"#) == .failed("Log more than 0 hours"), "host: a rollback's message")
+    if case let .failed(code) = press("log", #"{"hours":"x"}"#) { check(!code.isEmpty, "host: a refusal's code") } else { check(false, "host: bad args refused") }
+}
 
 print("express: \(checks) checks, \(failures) failures")
 if failures > 0 { exit(1) }

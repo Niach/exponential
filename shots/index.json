@@ -741,15 +741,15 @@
         "file": "shots/app-run/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 57012,
-        "sha256": "7e0eb2375d1338cc5429c5fc4ea3214ee1f3e34880b29b5cc7281ef685dc707f"
+        "bytes": 58044,
+        "sha256": "99f64649de0e3286ee28dbe17cd052ca6d1d526291515471490d536cf33c3964"
       },
       "ios": {
         "file": "shots/app-run/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 43622,
-        "sha256": "dd8e2a5c726b8fd3ffd08cbce34d70bf045bd0e40ab69dd2b64a9f32329ce581"
+        "bytes": 43502,
+        "sha256": "420fce22a2e8cf0659ce6efb8f6f3a22996d6c62536084a98ca9d7a16b102b50"
       },
       "web": {
         "file": "shots/app-run/web.webp",

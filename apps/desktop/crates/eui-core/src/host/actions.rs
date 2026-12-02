@@ -434,6 +434,8 @@ pub fn validate_package_effects(pkg: &Map<String, Value>) -> Vec<PackageIssue> {
     let Some(templates) = pkg.get("templates").and_then(Value::as_object) else { return issues };
     let empty = Map::new();
     let actions = pkg.get("actions").and_then(Value::as_object).unwrap_or(&empty);
+    // #VAPP-324: a marked view's presses name its engine actions (no format 6 args).
+    let express = super::records::express_actions(pkg);
     for (id, template) in super::package::sorted_entries(templates) {
         let Some(components) = template.as_object().and_then(|t| t.get("components")).and_then(Value::as_array) else { continue };
         for (i, c) in components.iter().enumerate() {
@@ -455,7 +457,11 @@ pub fn validate_package_effects(pkg: &Map<String, Value>) -> Vec<PackageIssue> {
                             continue;
                         };
                         let call = fc.get("@call").and_then(Value::as_str).unwrap_or("");
-                        if let Some(action) = action_call_name(call) {
+                        if let (Some(action), Some(express)) = (action_call_name(call), &express) {
+                            if !express.contains(&action) {
+                                issues.push(issue(format!("{hat}/functionCall/@call"), format!("action {action} names no package action")));
+                            }
+                        } else if let Some(action) = action_call_name(call) {
                             if !actions.contains_key(action) {
                                 issues.push(issue(format!("{hat}/functionCall/@call"), format!("action {action} names no package action")));
                             }

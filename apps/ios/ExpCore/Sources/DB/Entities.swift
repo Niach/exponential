@@ -1768,6 +1768,13 @@ public struct AppEntity: FetchableRecord, PersistableRecord, Identifiable, Equat
     /// #EXP-1730: the app's agent (`apps.agent_id`; its editor = the agent's
     /// root session); nil = a standalone app.
     public let agentId: String?
+    /// #VAPP-324 (express-host.json): the PUBLISHED format 7 envelope (raw
+    /// jsonb text; nil = never published), the head's while it is ahead, and
+    /// the published one's content address. Format 7 hosts read ONLY these
+    /// (`package` / `draftPackage` stay for clients older than the cutover).
+    public let express: String?
+    public let expressDraft: String?
+    public let expressHash: String?
     public let deletedAt: String?
     public let createdAt: String
     public let updatedAt: String
@@ -1787,11 +1794,17 @@ public struct AppEntity: FetchableRecord, PersistableRecord, Identifiable, Equat
         createdBy: String,
         grantedTools: [String] = [],
         agentId: String? = nil,
+        express: String? = nil,
+        expressDraft: String? = nil,
+        expressHash: String? = nil,
         deletedAt: String? = nil,
         createdAt: String,
         updatedAt: String
     ) {
         self.agentId = agentId
+        self.express = express
+        self.expressDraft = expressDraft
+        self.expressHash = expressHash
         self.id = id
         self.teamId = teamId
         self.slug = slug
@@ -1814,6 +1827,9 @@ public struct AppEntity: FetchableRecord, PersistableRecord, Identifiable, Equat
         case id, slug, name, icon, color, description, package
         case grantedTools = "granted_tools"
         case agentId = "agent_id"
+        case express
+        case expressDraft = "express_draft"
+        case expressHash = "express_hash"
         case teamId = "team_id"
         case headVersion = "head_version"
         case publishedVersion = "published_version"
@@ -1831,6 +1847,9 @@ public struct AppEntity: FetchableRecord, PersistableRecord, Identifiable, Equat
 
     /// eApps V1: the HEAD's package (the draft, else the published one).
     public var headPackage: String? { draftPackage ?? package }
+
+    /// #VAPP-324: the HEAD's format 7 envelope (the draft, else the published one).
+    public var headExpress: String? { expressDraft ?? express }
 }
 
 extension AppEntity: Codable {
@@ -1854,6 +1873,10 @@ extension AppEntity: Codable {
             .flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) } ?? []
         // #EXP-1730: absent on a pre-v103 row / an older server = standalone.
         agentId = try c.decodeIfPresent(String.self, forKey: .agentId)
+        // #VAPP-324: absent on a pre-v122 row / an older server = none.
+        express = c.decodeWireJsonString(forKey: .express)
+        expressDraft = c.decodeWireJsonString(forKey: .expressDraft)
+        expressHash = try c.decodeIfPresent(String.self, forKey: .expressHash)
         deletedAt = try c.decodeIfPresent(String.self, forKey: .deletedAt)
         createdAt = try c.decode(String.self, forKey: .createdAt)
         updatedAt = try c.decode(String.self, forKey: .updatedAt)

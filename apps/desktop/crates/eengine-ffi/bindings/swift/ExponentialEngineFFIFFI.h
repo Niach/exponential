@@ -1106,6 +1106,31 @@ RustBuffer uniffi_eengine_ffi_fn_func_express_entry_hash(RustBuffer entry_json, 
 RustBuffer uniffi_eengine_ffi_fn_func_express_eval(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_ARGS
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_ARGS
+RustBuffer uniffi_eengine_ffi_fn_func_express_host_args(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_CHANGES
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_CHANGES
+RustBuffer uniffi_eengine_ffi_fn_func_express_host_changes(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_STATE
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_STATE
+RustBuffer uniffi_eengine_ffi_fn_func_express_host_state(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_STORED_KIND
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_STORED_KIND
+RustBuffer uniffi_eengine_ffi_fn_func_express_host_stored_kind(RustBuffer kind, RustBuffer stored, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_VIEW
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_VIEW
+RustBuffer uniffi_eengine_ffi_fn_func_express_host_view(RustBuffer envelope_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_LOAD
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_LOAD
 RustBuffer uniffi_eengine_ffi_fn_func_express_load(RustBuffer package_json, RustBuffer host_port_kinds_json, RustCallStatus *_Nonnull out_status
@@ -1467,6 +1492,36 @@ uint16_t uniffi_eengine_ffi_checksum_func_express_entry_hash(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_EVAL
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_EVAL
 uint16_t uniffi_eengine_ffi_checksum_func_express_eval(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_ARGS
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_ARGS
+uint16_t uniffi_eengine_ffi_checksum_func_express_host_args(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_CHANGES
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_CHANGES
+uint16_t uniffi_eengine_ffi_checksum_func_express_host_changes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_STATE
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_STATE
+uint16_t uniffi_eengine_ffi_checksum_func_express_host_state(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_STORED_KIND
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_STORED_KIND
+uint16_t uniffi_eengine_ffi_checksum_func_express_host_stored_kind(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_VIEW
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_VIEW
+uint16_t uniffi_eengine_ffi_checksum_func_express_host_view(void
     
 );
 #endif
