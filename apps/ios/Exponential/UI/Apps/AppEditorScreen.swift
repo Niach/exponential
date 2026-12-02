@@ -1375,7 +1375,9 @@ private struct AppEditorShell<Title: View, Chat: View>: View {
 /// THE floating composer for an editor with no session yet: text + files,
 /// sent as `sessions.send({appId, text, deviceId})` (the server opens my
 /// editor session, briefed). No device online = disabled, `copy.noDevice`.
-private struct AppFirstMessageComposer: View {
+/// #EXP-2329: a design system's editor chat uses it too (its draft sends
+/// `designSystemId`, `noDevice` / `placeholder` its copy).
+struct AppFirstMessageComposer: View {
     /// The editor's first-send draft (shared with a draft app's starters).
     let draft: AppFirstMessageDraft?
     let deviceId: String?
@@ -1387,6 +1389,9 @@ private struct AppFirstMessageComposer: View {
     let teamId: String?
     /// VAPP-176: a DRAFT app: `copy.draftPlaceholder`, opened focused.
     var isDraftApp = false
+    /// #EXP-2329: another editor's copy (nil = the app editor's).
+    var noDevice: String? = nil
+    var composerPlaceholder: String? = nil
 
     @Environment(\.toaster) private var toaster
     @Environment(\.motion) private var motion
@@ -1395,8 +1400,8 @@ private struct AppFirstMessageComposer: View {
     @State private var autoFocused = false
 
     private var placeholder: String {
-        if deviceId == nil { return Apps.Copy.noDevice }
-        return isDraftApp ? Apps.Copy.draftPlaceholder : Apps.Copy.composerPlaceholder
+        if deviceId == nil { return noDevice ?? Apps.Copy.noDevice }
+        return isDraftApp ? Apps.Copy.draftPlaceholder : (composerPlaceholder ?? Apps.Copy.composerPlaceholder)
     }
 
     var body: some View {
@@ -1425,7 +1430,7 @@ private struct AppFirstMessageComposer: View {
                 .animation(motion.standard, value: open)
                 // #FEED-219: the app editor's draft before its first session.
                 .composerDraft(
-                    .app(draft.appId),
+                    draft.designSystemId == nil ? .app(draft.appId) : nil,
                     teamId: draft.teamId.isEmpty ? nil : draft.teamId,
                     revision: draft.draftText,
                     read: { draft.draftText },
@@ -1501,6 +1506,11 @@ private struct AppFirstMessageComposer: View {
 @Observable
 final class AppFirstMessageDraft: SessionComposerDraft {
     let appId: String
+    /// #EXP-2329: a design system's editor chat (sends `designSystemId`,
+    /// sealed as a new tree; `appId` unused).
+    let designSystemId: String?
+    /// The started (or messaged) root, once the send went through.
+    @ObservationIgnored var onSent: @MainActor (SessionsSendResult) -> Void = { _ in }
     var deviceId: String?
     /// The app's team (the upload route); set once the app row is read.
     var teamId: String
@@ -1519,8 +1529,12 @@ final class AppFirstMessageDraft: SessionComposerDraft {
     @ObservationIgnored private let sessionsApi: SessionsApi
     @ObservationIgnored private let attachmentsApi: AttachmentsApi
 
-    init(appId: String, teamId: String = "", accountId: String, sessionsApi: SessionsApi, attachmentsApi: AttachmentsApi) {
+    init(
+        appId: String, designSystemId: String? = nil, teamId: String = "", accountId: String,
+        sessionsApi: SessionsApi, attachmentsApi: AttachmentsApi
+    ) {
         self.appId = appId
+        self.designSystemId = designSystemId
         self.teamId = teamId
         self.accountId = accountId
         self.sessionsApi = sessionsApi
@@ -1540,7 +1554,7 @@ final class AppFirstMessageDraft: SessionComposerDraft {
     func sendMessage(_ text: String, attachmentIds: [String]?) async -> Bool {
         sendError = nil
         guard let deviceId else {
-            sendError = Apps.Copy.noDevice
+            sendError = designSystemId == nil ? Apps.Copy.noDevice : DesignSystems.Copy.noDevice
             return false
         }
         let holdsFlag = !steerSending
@@ -1548,6 +1562,20 @@ final class AppFirstMessageDraft: SessionComposerDraft {
         defer { if holdsFlag { steerSending = false } }
         let picked = picks()
         do {
+            if let designSystemId {
+                let result = try await sessionsApi.send(
+                    accountId: accountId,
+                    .designSystem(
+                        designSystemId: designSystemId,
+                        teamId: teamId,
+                        deviceId: deviceId,
+                        text: text.isEmpty ? nil : text,
+                        attachmentIds: attachmentIds?.isEmpty == false ? attachmentIds : nil
+                    )
+                )
+                onSent(result)
+                return true
+            }
             _ = try await sessionsApi.send(
                 accountId: accountId,
                 .app(
