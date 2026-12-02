@@ -10,7 +10,7 @@ publish = false
 eengine = { path = "../eengine" }
 eengine-core = { path = "../eengine-core" }
 # The App Express compiler (#VAPP-314), the version eui-core pins.
-a2ui-express = "=0.4.0"
+a2ui-express = "0.4"
 serde_json = { workspace = true }
 blake3 = "1.8"
 base64 = "0.22"

@@ -63,7 +63,7 @@ fn id_of(h: &SampleHost, kind: &str, field: &str, value: &str) -> String {
 }
 
 fn contact(h: &mut SampleHost, name: &str, email: &str, public: bool) -> String {
-    committed(&h.run("rechnungen", "addContact", json!({"name": name, "email": email, "isPublic": public, "leitwegId": null, "datevAccount": 10001}), Origin::Gesture, NOW));
+    committed(&h.run("rechnungen", "addContact", json!({"name": name, "email": email, "isPublic": public, "leitwegId": ""}), Origin::Gesture, NOW));
     id_of(h, "Contact", "name", name)
 }
 

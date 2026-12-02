@@ -123,9 +123,10 @@ action backup() on schedule("0 18 * * *") on event("archive.put", debounce: "10m
 }
 
 // Contacts, drafts and the Shopify extension's entry point.
-action addContact(name: Text, email: Text?, isPublic: Bool, leitwegId: Text?, datevAccount: Int?) uses [] {
+action addContact(name: Text, email: Text, isPublic: Bool, leitwegId: Text) uses [] {
   require size(trim(name)) > 0 else "Name fehlt"
-  insert Contact { name: trim(name), email: email, isPublic: isPublic, leitwegId: leitwegId, datevAccount: datevAccount }
+  insert Contact { name: trim(name), email: size(trim(email)) > 0 ? trim(email) : null, isPublic: isPublic,
+                   leitwegId: size(trim(leitwegId)) > 0 ? trim(leitwegId) : null }
 }
 
 action draft(buyer: Ref<Contact>, lines: List<Line> @max(500), due: Date) uses [] {
@@ -145,18 +146,70 @@ action markPaid(inv: Ref<Invoice>) requires inv.status == issued || inv.status =
   set inv.status = paid
 }
 
+// The screen. Its data comes from `refresh`, which the host runs when the
+// screen opens and after every commit that touches the kinds it shows.
+port ui: ui(setSurface)
+
+fn row(i: Invoice): Text = fill("{n} · {b}", {n: i.number ?? "Entwurf", b: i.buyer.name})
+
+action refresh()
+  on event("screen.open") on record(Invoice, insert) on record(Invoice, update)
+  on record(Incoming, insert) on record(Contact, insert)
+  uses [ui]
+{
+  let invs = query(Invoice, orderBy: due desc, limit: 200)
+  let incs = query(Incoming, orderBy: issued desc, limit: 200)
+  let cs = query(Contact, orderBy: name, limit: 500)
+  ui.setSurface("/invoices", invs.map(i, {id: i.id, title: row(i), due: fill("fällig {d}", {d: formatDate(i.due, "dd.MM.yyyy")}),
+    total: i.total == null ? "–" : fill("{g} EUR", {g: de(i.total ?? 0)}), status: text(i.status),
+    canIssue: i.status == draft, canSend: i.status == issued && i.buyer.email != null, canPay: i.status == issued || i.status == sent}))
+  ui.setSurface("/incoming", incs.map(x, {title: fill("{s} · {n}", {s: x.supplier, n: x.number}), gross: fill("{g} EUR", {g: de(x.gross)}),
+    status: text(x.status), findings: join(x.findings, " · ")}))
+  ui.setSurface("/contacts", cs.map(c, {label: c.name, value: c.id}))
+}
+
+action draftOne(buyer: Ref<Contact>, text: Text, qty: Dec, price: Money, vat: Dec, due: Date) uses [] {
+  insert Invoice { buyer: buyer, lines: [{text: text, qty: qty, unit: "C62", price: price, vat: vat}], due: due, format: zugferd_en16931 }
+}
+
 root = Page(title="Rechnungen", children=[
-  Card(title="Ausgang", children=[List(divided=true, children=_template($/invoices, invoiceRow))]),
-  Card(title="Eingang", children=[List(divided=true, children=_template($/incoming, incomingRow))]),
   Toolbar(children=[
     Button(label="Posteingang abrufen", variant="outline", icon="mail", on={press: Event("pollInbox")}),
+    Button(label="E-Rechnung importieren", variant="outline", icon="upload", on={press: Event("importFile")}),
     Button(label="DATEV-Export", variant="outline", icon="download", on={press: Event("datevExport", {from: $/period/from, to: $/period/to})}),
-    Button(label="Sicherung", variant="outline", icon="hard-drive", on={press: Event("backup")})])])
-invoiceRow = Row(title=$number, subtitle=$buyerName, meta=$status, on={press: Event("issue", {inv: $id})})
-incomingRow = Row(title=$supplier, subtitle=$number, meta=$status)
+    Button(label="Sicherung", variant="outline", icon="hard-drive", on={press: Event("backup")})]),
+  Card(title="Ausgang", children=[List(divided=true, children=_template($/invoices, invoiceRow))]),
+  Card(title="Eingang", children=[List(divided=true, children=_template($/incoming, incomingRow))]),
+  Card(title="Neue Rechnung", children=[Form(name="draft", children=[
+    Select(label="Kunde", name="buyer", options=$/contacts, value=$/draft/buyer),
+    FieldGroup(columns=2, children=[
+      Input(label="Position", name="text", value=$/draft/text),
+      Input(label="Menge", name="qty", value=$/draft/qty),
+      Input(label="Preis netto", name="price", value=$/draft/price),
+      Input(label="USt %", name="vat", value=$/draft/vat)]),
+    DatePicker(label="Fällig", name="due", value=$/draft/due),
+    FormActions(submit="Entwurf anlegen", on={cancel: Event("refresh")})],
+    on={submit: Event("draftOne", {buyer: $/draft/buyer, text: $/draft/text, qty: $/draft/qty, price: $/draft/price, vat: $/draft/vat, due: $/draft/due})})]),
+  Card(title="Neuer Kunde", children=[Form(name="contact", children=[
+    FieldGroup(columns=2, children=[
+      Input(label="Name", name="name", value=$/contact/name),
+      Input(label="E-Mail", name="email", type="email", value=$/contact/email)]),
+    Switch(label="Öffentlicher Auftraggeber", name="isPublic", checked=$/contact/isPublic),
+    Input(label="Leitweg-ID", name="leitwegId", value=$/contact/leitwegId),
+    FormActions(submit="Kunde anlegen")],
+    on={submit: Event("addContact", {name: $/contact/name, email: $/contact/email, isPublic: $/contact/isPublic, leitwegId: $/contact/leitwegId})})])])
+invoiceRow = Row(title=$title, subtitle=$due, meta=$total, slots={trailing: Stack(direction="horizontal", gap="xs", children=[
+  Badge(text=$status, variant="secondary"),
+  Button(label="Ausstellen", size="sm", variant="outline", visible=$canIssue, on={press: Event("issue", {inv: $id})}),
+  Button(label="Senden", size="sm", variant="outline", visible=$canSend, on={press: Event("sendInvoice", {inv: $id})}),
+  Button(label="Bezahlt", size="sm", variant="ghost", visible=$canPay, on={press: Event("markPaid", {inv: $id})})])})
+incomingRow = Row(title=$title, subtitle=$findings, meta=$gross, slots={trailing: Badge(text=$status, variant="outline")})
 $/invoices = []
 $/incoming = []
+$/contacts = []
 $/period = {from: "2026-12-01", to: "2026-12-31"}
+$/draft = {buyer: "", text: "", qty: "1", price: "", vat: "19", due: "2026-12-16"}
+$/contact = {name: "", email: "", isPublic: false, leitwegId: ""}
 
 test "issue numbers, validates, renders and archives" {
   given Contact { name: "Ada GmbH", email: "ada@example.org" }
@@ -243,7 +296,7 @@ test "backup copies a batch and moves the cursor" {
 }
 
 test "addContact refuses an empty name" {
-  run addContact(name: " ", email: null, isPublic: false, leitwegId: null, datevAccount: null)
+  run addContact(name: " ", email: "", isPublic: false, leitwegId: "")
   expect rollback "require"
 }
 
