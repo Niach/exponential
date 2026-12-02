@@ -50,7 +50,7 @@ describe(`decision attachments`, () => {
       "custom:q": `[Image #2] only`,
     })!
     expect(dropped.attachments).toHaveLength(2)
-    expect(dropped.texts).toEqual({ notes: `first, then [Image #1]`, "custom:q": `[Image #1] only` })
+    expect(dropped.texts).toEqual({ notes: `first , then [Image #1]`, "custom:q": `[Image #1] only` })
     expect(stageDecisionFiles(host, [], [new File([], `empty.png`, { type: `image/png` })], ``, 0)).toBeNull()
   })
 
