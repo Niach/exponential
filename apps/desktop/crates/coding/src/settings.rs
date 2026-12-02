@@ -776,12 +776,12 @@ mod tests {
         let path = dir.0.join("settings.json");
         fs::write(
             &path,
-            r#"{"codexModel":" GPT-5.6-Sol ","codexEffort":"max"}"#,
+            r#"{"codexModel":" GPT-5.6-Sol ","codexEffort":"minimal"}"#,
         )
         .unwrap();
         let settings = Settings::load(&path);
         assert_eq!(settings.codex_model, "gpt-6-luna");
-        assert_eq!(settings.codex_effort, "", "codex has no max — degrade to blank");
+        assert_eq!(settings.codex_effort, "", "#EXP-2314: codex has no minimal — degrade to blank");
     }
 
     #[test]
