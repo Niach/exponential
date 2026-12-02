@@ -86,10 +86,10 @@ struct DecisionCardSpecimens: View {
     static let question = ChatQuestionRow(
         id: "sg-decision-question",
         sessionId: "sg-root",
-        question: "Open the PR now?\n\nCold start is at 740 ms (target < 800 ms).",
+        question: "Cold start is at **740 ms** on the Pixel 6a, under the 800 ms target, and the Galaxy A54 run is still going (about two more minutes). Lazy-loading the markdown editor would save another ~90 ms, but it touches the editor entry point that #EXP-2283 also changes, so the diff gets bigger and the review slower.\n\nOpen the PR now with what we have, or also lazy-load the editor first?",
         options: [
-            TreeQuestionOption(label: "Also lazy-load the editor"),
-            TreeQuestionOption(label: "Open the PR with what we have"),
+            TreeQuestionOption(label: "Also lazy-load the editor", description: "~90 ms more, touches the editor entry point"),
+            TreeQuestionOption(label: "Open the PR with what we have", description: "Target is met; keep the diff small"),
         ],
         answered: false
     )

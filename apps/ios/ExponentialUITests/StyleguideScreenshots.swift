@@ -1239,9 +1239,19 @@ final class StyleguideScreenshots: XCTestCase {
         snapshot("sg_trace", settle: 2)
         openChatCards(app, "code-block")
         snapshot("sg_code-block", settle: 2)
-        // ── sg_ask-dock: THE Dock (fixtures/dock.json + ask-dock.json): one
-        // plan card, the pile, the pile fanned, the plan's sheet.
+        // ── sg_ask-dock: THE decision card (fixtures/decision-card.json):
+        // a plan's second page, Review, a question, the folded pile;
+        // scrolled (a slow drag, no fling) to the question card (#EXP-2326:
+        // its whole prompt wraps in the header).
         openChatCards(app, "ask-dock")
+        let question = anyElement(app, identified: "ask-dock-question")
+        expect(question, within: Wait.nav, "The ask-dock specimen drew no question card")
+        for _ in 0..<3 {
+            let lift = min(question.frame.minY - app.windows.firstMatch.frame.minY - 120, 600)
+            guard lift > 8 else { break }
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -lift)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        }
         snapshot("sg_ask-dock", settle: 2)
         // ── sg_dock-card: THE DockCard primitive (fixtures/dock.json): one
         // card, a banner with its action, the pile, the fan, the sheet frame.

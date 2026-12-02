@@ -561,79 +561,77 @@ private struct SessionTabsSpecimens: View {
     }
 }
 
-/// N-12: THE Dock specimen (`sg_ask-dock`, web `AskDockSpecimen`, the IDE's
-/// `styleguide:ask-dock`; web `packages/ui/src/ask-dock-specimen.tsx` is THE
-/// canonical one), line for line: one waiting plan (a single DockCard), the
-/// pile (the queued messages, THE Queue, the suggested tasks, a plan, a
-/// question: the front card whole, the others peeking out above it), the
-/// pile fanned, and the plan's sheet (page 0 of the stepped plan: the plan,
-/// Next in the footer, in the sheet's static frame). Real `DockCard` /
-/// `DockPile` / `DockSheetSpecimenFrame`.
+/// #EXP-2293: THE decision card specimen (`sg_ask-dock`, decision-card.json
+/// ×4; web `packages/ui/src/ask-dock-specimen.tsx` is THE canonical one),
+/// line for line: a waiting plan on its second page, the same plan on
+/// Review, a question card (#EXP-2326: its whole prompt as the wrapped
+/// headline), the band with the plan folded in the pile. Real
+/// `DecisionCardView` / `DockPile`.
 private struct AskDockSpecimens: View {
-    private static let longPlan = [
-        "## Plan: one Dock ×4",
-        "",
-        "1. Add `fixtures/dock.json` + the TS model, mirrored ×4.",
-        "2. Float the waiting cards above the composer; the transcript is the one scroll.",
-        "3. Pile several cards like the toasts; a tap opens one as a sheet.",
-        "4. Share THE plan options: Yes · Yes, and start with a fresh context · No.",
-        "5. Styleguide entry + scoped shots on every platform.",
-        "6. Open the PR with the Guide.",
-    ].joined(separator: "\n")
-
-    private static let questions = [
-        ChatPlanQuestion(id: "q-scope", prompt: "Which cards move into the Dock first?", custom: true, options: [
-            TreeQuestionOption(label: "Plan and question cards", description: "The rest follows as its own issue"),
-            TreeQuestionOption(label: "Everything", description: "Plan, question, tasks, queued messages, banners"),
-        ]),
-        ChatPlanQuestion(id: "q-eui", prompt: "Should DockCard also go into Exponential UI?", custom: false, options: [
-            TreeQuestionOption(label: "Yes, as DockCard"),
-            TreeQuestionOption(label: "Styleguide only for now"),
-        ]),
-    ]
-
-    private static let asks: [Dock.Source] = [
-        .plan(id: "p1", text: longPlan, sessionName: "Ask dock", questions: 2, createdAt: 10),
-        .question(id: "q1", text: "Ship both fixes in one PR, or split them?", sessionName: "Dock polish", createdAt: 30),
-    ]
+    private static let planPage = ChatPlanRow(
+        id: "specimen-plan-page", sessionId: "a",
+        plan: DecisionCardSpecimens.plan.plan, questions: DecisionCardSpecimens.plan.questions
+    )
+    private static let planReview = ChatPlanRow(
+        id: "specimen-plan-review", sessionId: "a",
+        plan: DecisionCardSpecimens.plan.plan, questions: DecisionCardSpecimens.plan.questions
+    )
+    private static let folded = ChatPlanRow(
+        id: "specimen-plan-folded", sessionId: "a",
+        plan: DecisionCardSpecimens.plan.plan, questions: DecisionCardSpecimens.plan.questions
+    )
 
     private static let state: [Dock.Source] = [
-        .queued(["also check the watchdog once the root is idle", "then open the PR"]),
         .tasks(Dock.QueueSummary(
             todoTitle: "3 to do",
-            items: [
-                .init(label: "Measuring on the Galaxy A54", description: "2m 35s"),
-                .init(label: "Rerun the web captures", description: nil),
-                .init(label: "Open the PR with the numbers", description: nil),
-            ],
+            items: [.init(label: "Measuring on the Galaxy A54", description: "2m 35s")],
             completedTitle: "2 completed"
         )),
-        .suggestions(
-            id: "m4", label: "3 suggested tasks", caption: "1 started",
-            title: "Lazy-load the markdown editor", open: 2
-        ),
     ]
 
     var body: some View {
-        let single = Dock.rows([Self.asks[0]])
-        let rows = Dock.rows(Self.state + Self.asks)
+        let page = DecisionModel(.plan(Self.planPage))!
+        let review = DecisionModel(.plan(Self.planReview))!
+        let question = DecisionModel(.question(DecisionCardSpecimens.question))!
+        let foldedModel = DecisionModel(.plan(Self.folded))!
+        let pile = Dock.rows(Self.state + [
+            .plan(id: Self.folded.id, text: Self.folded.plan, sessionName: nil, questions: 2, createdAt: 1),
+        ]).map { $0.kind == .plan ? foldedModel.dockRow($0, sessionName: nil) : $0 }
         VStack(alignment: .leading, spacing: 24) {
-            section("One waiting plan") {
-                DockCard(row: single[0], onOpen: {})
-            }
-            section("A plan, a question, the suggested tasks, the Queue and the queued messages, piled") {
-                DockPile(rows: rows, expanded: .constant(false), onOpen: { _ in })
-            }
-            section("The pile fanned (hover or a tap)") {
-                DockPile(rows: rows, expanded: .constant(true), onOpen: { _ in })
-            }
-            section("The plan's sheet") {
-                PlanSheetSpecimen(row: single[0], card: ChatPlanRow(
-                    id: "p1", sessionId: "a", plan: Self.longPlan, questions: Self.questions
-                ))
+            section("A waiting plan over the composer: its second page") { card(page) }
+            section("Review: the answers, notes, Request changes or Approve") { card(review) }
+            section("A question") { card(question) }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("ask-dock-question")
+            section("Folded: the one-row card in the pile") {
+                DockPile(rows: pile, expanded: .constant(true), onOpen: { _ in })
             }
         }
+        .onAppear {
+            // web `initialDraft`.
+            let drafts = DecisionDrafts.shared
+            guard drafts.steps[page.id] == nil else { return }
+            let lazy = DecisionCardSpecimens.plan.questions[0]
+            let devices = DecisionCardSpecimens.plan.questions[1]
+            for model in [page, review] {
+                drafts.draft(model.id).toggle(lazy.id, label: "Yes, in this PR", multi: false, order: lazy.options.map(\.label))
+            }
+            drafts.steps[page.id] = 1
+            drafts.steps[review.id] = review.steps.count - 1
+            for label in ["Pixel 6a", "Galaxy A54"] {
+                drafts.draft(review.id).toggle(devices.id, label: label, multi: true, order: devices.options.map(\.label))
+            }
+            let options = DecisionCardSpecimens.question.options.map(\.label)
+            drafts.draft(question.id).toggle("", label: "Open the PR with what we have", multi: false, order: options)
+        }
         .accessibilityIdentifier("ask-dock-specimen")
+    }
+
+    private func card(_ model: DecisionModel) -> some View {
+        DecisionCardView(
+            model: model, canAnswer: true, busy: false, maxBodyHeight: 320,
+            onFold: {}, onOpenFull: {}, onSubmit: { _ in }
+        )
     }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
@@ -729,26 +727,6 @@ private struct DockCardSpecimens: View {
         Text(text)
             .font(.expCaption)
             .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-    }
-}
-
-/// The plan sheet at rest: page 0 of the stepped plan (the plan, no meta,
-/// Next in the footer; web `ChatPlanSheet` at its first page), the
-/// sheet's face without presenting.
-private struct PlanSheetSpecimen: View {
-    let row: Dock.Row
-    let card: ChatPlanRow
-
-    var body: some View {
-        DockSheetSpecimenFrame(row: row, height: 420, onOpenFull: {}) {
-            AgentMarkdownText(
-                text: PlanCard.renderableMarkdown(card.plan),
-                context: nil,
-                style: .document.autolinked.planCard
-            )
-        } footer: {
-            PlanCardFooter(onNext: {})
-        }
     }
 }
 
