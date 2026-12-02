@@ -115,7 +115,7 @@ fn commit_releases_effects_commits_reservations_and_fires_record_triggers() {
     let outbox = EffectOutbox::new(Arc::new(MemoryEffectStore::default()));
     let triggers = Mutex::new(TriggerRunner::new(0));
     app.arm(&mut triggers.lock().unwrap(), NOW).unwrap();
-    let cx = RunContext { registry: &rig.registry, blobs: None, outbox: Some(&outbox), triggers: Some(&triggers) };
+    let cx = RunContext { registry: &rig.registry, blobs: None, outbox: Some(&outbox), triggers: Some(&triggers), ui: None };
 
     let RunResult::Committed { state, outbox: keys, fires, pre_root, post_root, .. } = app.run(&cx, &State::default(), &none(), &inv("save", json!({"text": "hallo"}), NOW, 1)) else {
         panic!("save commits")
@@ -154,7 +154,7 @@ fn rollback_aborts_reservations_and_releases_nothing() {
     let body = body(false);
     let app = ExpressApp::load("notes", &body, &rig.registry, &Vec::<InstalledApp>::new(), all_granted(&body)).unwrap();
     let outbox = EffectOutbox::new(Arc::new(MemoryEffectStore::default()));
-    let cx = RunContext { registry: &rig.registry, blobs: None, outbox: Some(&outbox), triggers: None };
+    let cx = RunContext { registry: &rig.registry, blobs: None, outbox: Some(&outbox), triggers: None, ui: None };
     let got = app.run(&cx, &State::default(), &none(), &inv("fail", json!({"text": "nope"}), NOW, 3));
     let RunResult::RolledBack { code, message, .. } = got else { panic!("fail rolls back: {got:?}") };
     assert_eq!((code.as_str(), message.as_deref()), ("require", Some("refused on purpose")));
@@ -175,7 +175,7 @@ fn grants_decide_what_loads_and_runs() {
     let body = self::body(true);
     let app = ExpressApp::load("notes", &body, &rig.registry, &Vec::<InstalledApp>::new(), only_kv).unwrap();
     assert_eq!(app.disabled, ["save"]);
-    let cx = RunContext { registry: &rig.registry, blobs: None, outbox: None, triggers: None };
+    let cx = RunContext { registry: &rig.registry, blobs: None, outbox: None, triggers: None, ui: None };
     assert!(matches!(app.run(&cx, &State::default(), &none(), &inv("save", json!({"text": "x"}), NOW, 4)), RunResult::Refused { ref code, .. } if code == "disabled"));
     // A kind this host lacks never loads.
     let empty = PortRegistry::new();
@@ -189,7 +189,7 @@ fn a_revoked_grant_stops_a_queued_effect() {
     let body = body(false);
     let app = ExpressApp::load("notes", &body, &rig.registry, &Vec::<InstalledApp>::new(), all_granted(&body)).unwrap();
     let outbox = EffectOutbox::new(Arc::new(MemoryEffectStore::default()));
-    let cx = RunContext { registry: &rig.registry, blobs: None, outbox: Some(&outbox), triggers: None };
+    let cx = RunContext { registry: &rig.registry, blobs: None, outbox: Some(&outbox), triggers: None, ui: None };
     assert!(matches!(app.run(&cx, &State::default(), &none(), &inv("save", json!({"text": "x"}), NOW, 5)), RunResult::Committed { .. }));
     // The person revokes the mail grant before the outbox runs.
     let mut revoked = app.grants.clone();
@@ -243,7 +243,7 @@ fn a_cross_app_call_commits_or_rolls_back_both_sides() {
     let decls = eengine::ports::decl::PortDecl::of_body(&shop_body);
     let shop = ExpressApp::load("shop", &shop_body, &rig.registry, &installed, consent_grants(&decls, &json!({"notes": true}))).unwrap_or_else(|e| panic!("{e:?}"));
     let outbox = EffectOutbox::new(Arc::new(MemoryEffectStore::default()));
-    let cx = RunContext { registry: &rig.registry, blobs: None, outbox: Some(&outbox), triggers: None };
+    let cx = RunContext { registry: &rig.registry, blobs: None, outbox: Some(&outbox), triggers: None, ui: None };
     let notes_state = State::default();
     let mut imports = std::collections::BTreeMap::new();
     imports.insert("notes".to_string(), (&notes, &notes_state));
@@ -272,4 +272,54 @@ fn a_cross_app_call_commits_or_rolls_back_both_sides() {
     // Without the import the core still answers crossAppUnavailable.
     let got = shop.run(&cx, &State::default(), &none(), &inv("order", json!({"ref": "#1003"}), NOW, 8));
     assert!(matches!(got, RunResult::RolledBack { ref code, .. } if code == "crossAppUnavailable"), "{got:?}");
+}
+
+struct Surface(Mutex<Vec<(String, String, Value)>>);
+
+impl eengine::express::UiHost for Surface {
+    fn apply(&self, app: &str, effect: &eengine::express::UiEffect) {
+        self.0.lock().unwrap().push((app.into(), effect.op.clone(), effect.args.clone()));
+    }
+}
+
+#[test]
+fn ui_effects_go_to_the_surface_after_commit_never_the_outbox() {
+    let rig = rig();
+    let body = json!({
+        "records": {"Note": {"fields": {"text": {"type": "Text"}}}},
+        "ports": {"ui": {"kind": "ui", "ops": ["setSurface", "toast"], "scope": {}}},
+        "actions": {
+            "refresh": {
+                "params": [],
+                "uses": ["ui"],
+                "on": [{"event": "screen.open"}],
+                "steps": [
+                    {"op": "port", "port": "ui", "call": "setSurface", "args": {"path": "\"/count\"", "value": "1"}},
+                    {"op": "port", "port": "ui", "call": "toast", "args": {"message": "\"Refreshed\""}}
+                ]
+            }
+        }
+    });
+    let decls = eengine::ports::decl::PortDecl::of_body(&body);
+    // `ui` is the engine's: granted without a consent line.
+    let grants = consent_grants(&decls, &json!({}));
+    assert!(grants.contains_key("ui"));
+    let app = ExpressApp::load("notes", &body, &rig.registry, &Vec::<InstalledApp>::new(), grants).unwrap_or_else(|e| panic!("{e:?}"));
+    let outbox = EffectOutbox::new(Arc::new(MemoryEffectStore::default()));
+    let surface = Surface(Mutex::new(vec![]));
+    let cx = RunContext { registry: &rig.registry, blobs: None, outbox: Some(&outbox), triggers: None, ui: Some(&surface) };
+    // A gesture: both apply, in step order.
+    let RunResult::Committed { outbox: keys, .. } = app.run(&cx, &State::default(), &none(), &inv("refresh", json!({}), NOW, 9)) else { panic!("commits") };
+    assert!(keys.is_empty() && outbox.entries("notes").is_empty());
+    let seen: Vec<String> = surface.0.lock().unwrap().iter().map(|(_, op, _)| op.clone()).collect();
+    assert_eq!(seen, ["setSurface", "toast"]);
+    assert_eq!(surface.0.lock().unwrap()[0].2, json!({"path": "/count", "value": 1}));
+    // A trigger: the surface fills, no toast pops.
+    surface.0.lock().unwrap().clear();
+    let mut trig = inv("refresh", json!({}), NOW, 10);
+    trig.origin = Origin::Trigger;
+    let RunResult::Committed { ui, .. } = app.run(&cx, &State::default(), &none(), &trig) else { panic!("commits") };
+    assert_eq!(ui.len(), 1);
+    let seen: Vec<String> = surface.0.lock().unwrap().iter().map(|(_, op, _)| op.clone()).collect();
+    assert_eq!(seen, ["setSurface"]);
 }
