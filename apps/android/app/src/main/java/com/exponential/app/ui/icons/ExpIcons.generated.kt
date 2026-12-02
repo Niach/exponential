@@ -9715,6 +9715,7 @@ public object ExpIcons {
         "settings-local-repos" -> `hard-drive`
         "settings-mcp" -> `plug`
         "settings-members" -> `users`
+        "settings-models" -> `brain`
         "settings-notifications" -> `bell`
         "settings-rate" -> `star`
         "settings-repositories" -> `github`
@@ -10214,6 +10215,8 @@ public object ExpIcons {
     public val settingsMcp: ImageVector get() = `plug`
     /** Concept `settings-members`. */
     public val settingsMembers: ImageVector get() = `users`
+    /** Concept `settings-models`. */
+    public val settingsModels: ImageVector get() = `brain`
     /** Concept `settings-notifications`. */
     public val settingsNotifications: ImageVector get() = `bell`
     /** Concept `settings-rate`. */

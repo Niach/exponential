@@ -931,6 +931,8 @@ describe(`team-stable trash-aware child shapes (REV2-5)`, () => {
     expect(columns).toContain(`agent_accounts`)
     expect(columns).toContain(`agent_usage`)
     expect(columns).toContain(`agent_usage_at`)
+    // #EXP-2248: the local models report.
+    expect(columns).toContain(`models`)
     expect(columns).toContain(`unauthed_agents`)
     // EXP-749: the ACP-ready subset rides the same shape.
     expect(columns).toContain(`acp_agents`)

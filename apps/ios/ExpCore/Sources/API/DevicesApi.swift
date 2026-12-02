@@ -15,6 +15,13 @@ private struct DeviceIdInput: Encodable {
     let deviceId: String
 }
 
+/// #EXP-2248: `devices.modelCommand` (device-models.json `commands`).
+private struct ModelCommandInput: Encodable {
+    let deviceId: String
+    let action: String
+    let modelId: String
+}
+
 private struct RenameDeviceInput: Encodable {
     let deviceId: String
     let label: String
@@ -396,6 +403,17 @@ public final class DevicesApi: Sendable {
             accountId: accountId,
             path: "devices.setDefault",
             input: SetDefaultInput(deviceId: deviceId, isDefault: isDefault)
+        )
+    }
+
+    /// #EXP-2248: queue a model action (`download | retry | remove |
+    /// activate`) on one of the caller's own devices; the device runs it and
+    /// re-reports `models` through the devices shape.
+    public func modelCommand(accountId: String, deviceId: String, action: String, modelId: String) async throws {
+        try await trpc.mutationVoid(
+            accountId: accountId,
+            path: "devices.modelCommand",
+            input: ModelCommandInput(deviceId: deviceId, action: action, modelId: modelId)
         )
     }
 

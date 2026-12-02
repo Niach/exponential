@@ -519,7 +519,8 @@ describe(`icon call sites`, () => {
     // Agents).
     // NEW-67: + Voice (Personal), on both clients.
     // #EXP-1660: + Skills (Agents), on both clients.
-    expect(desktopNav.size).toBe(23)
+    // #EXP-2248: + Models (desktop-only, the This device group).
+    expect(desktopNav.size).toBe(24)
 
     // The sections both clients render, web label → desktop variant.
     const shared: [string, string][] = [

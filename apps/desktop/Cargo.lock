@@ -13988,6 +13988,7 @@ dependencies = [
  "engine",
  "epilot-screen",
  "etalk",
+ "etalk-engine",
  "etalk-gpui",
  "eui-core",
  "eui-gpui",

@@ -13,6 +13,7 @@
 // EXP-432 bends the per-user rule exactly once: a server device may be SHARED
 // with teams (`shared_team_ids`, owner-toggled via `setShared`; FEED-33 made
 // it a set) so their members can remote-start on it.
+import { DEVICE_MODEL_COMMANDS, DEVICE_MODELS_CAP } from "@exp/domain-contract/device-models"
 import {
   cleanLiveSessionIds,
   clearLiveStuckInTx,
@@ -60,6 +61,7 @@ import {
   deviceCodes,
   deviceCommands,
   deviceDoctorSchema,
+  deviceModelsSchema,
   deviceKeys,
   deviceFirstSeen,
   deviceRemovals,
@@ -995,6 +997,9 @@ export const devicesRouter = router({
         // EXP-1196: the device's readiness report (devices.doctor), sent on
         // every register; it overwrites the stored one.
         doctor: deviceDoctorSchema,
+        // #EXP-2248: the device's local models (devices.models,
+        // device-models.json); absent = an older build: the column stays.
+        models: deviceModelsSchema.nullish(),
         // EXP-1417: the first register of a fresh LAUNCH of the build (not
         // a heartbeat-miss recovery, a re-dial or an advertisement refresh).
         // Only a launch brings back a machine its owner removed.
@@ -1030,6 +1035,7 @@ export const devicesRouter = router({
             acpAgents: input.acpAgents ? clampAgentIds(input.acpAgents) : null,
             ...(accounts ? { agentAccounts: accounts } : {}),
             doctor: clampDoctor(input.doctor),
+            ...(input.models ? { models: input.models } : {}),
             version: input.version ?? null,
             updateRequestedAt: null,
             lastSeenAt: now,
@@ -1095,6 +1101,7 @@ export const devicesRouter = router({
           agentAccounts: shared?.agentAccounts ?? accounts,
           version: input.version ?? null,
           doctor: clampDoctor(input.doctor),
+          ...(input.models ? { models: input.models } : {}),
           publicKey,
           lastSeenAt: now,
         })
@@ -1120,6 +1127,7 @@ export const devicesRouter = router({
             ...(accounts ? { agentAccounts: shared?.agentAccounts ?? accounts } : {}),
             ...(shared?.agentUsage ? { agentUsage: shared.agentUsage } : {}),
             doctor: clampDoctor(input.doctor),
+            ...(input.models ? { models: input.models } : {}),
             version: input.version ?? null,
             // FEED-154: the key THIS register proved; no proof = NULL, so a
             // stale proof never outlives the build that made it.
@@ -1210,6 +1218,9 @@ export const devicesRouter = router({
         // EXP-1196: the readiness report, sent when it changed; absent =
         // unchanged.
         doctor: deviceDoctorSchema.nullish(),
+        // #EXP-2248: the models report, sent when it changed; absent =
+        // unchanged.
+        models: deviceModelsSchema.nullish(),
         // NEW-5: the session ids this host process runs right now. Present =
         // a busy session on this device missing from it has a dead process
         // (flagged `stuck`), a listed one is alive (FEED-145: never `stuck`
@@ -1277,6 +1288,7 @@ export const devicesRouter = router({
           // "When the device last reported": moved by its own report alone.
           ...(usage ? { agentUsageAt: now } : {}),
           ...(input.doctor ? { doctor: clampDoctor(input.doctor) } : {}),
+          ...(input.models ? { models: input.models } : {}),
         })
         .where(
           and(
@@ -1364,6 +1376,45 @@ export const devicesRouter = router({
   // idle ones after 2h); `endSessions: true` additionally queues an
   // `update_now` command, which ends EVERY live session there and restarts
   // on the new version.
+  // #EXP-2248: an owner's Models action on another client (device-models.json):
+  // download / retry / remove / activate one model the device reported. The
+  // device runs it, re-reports `models` and completes the row (failed + its
+  // sentence on refusal). The device itself acts in-process, never here.
+  modelCommand: authedProcedure
+    .input(
+      z.object({
+        deviceId: deviceIdInput,
+        action: z.enum([`download`, `retry`, `remove`, `activate`]),
+        modelId: z.string().min(1).max(64),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      assertNotSpace(input.deviceId)
+      const [row] = await ctx.db
+        .select({ id: devices.id, caps: devices.caps, models: devices.models })
+        .from(devices)
+        .where(and(eq(devices.userId, ctx.session.user.id), eq(devices.deviceId, input.deviceId)))
+        .limit(1)
+      if (!row) {
+        throw new TRPCError({ code: `NOT_FOUND`, message: `Device not found` })
+      }
+      if (!(row.caps ?? []).includes(DEVICE_MODELS_CAP)) {
+        throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `Update the device to manage its models` })
+      }
+      if (!row.models?.items.some((item) => item.id === input.modelId)) {
+        throw new TRPCError({ code: `NOT_FOUND`, message: `The device has no such model` })
+      }
+      const command = await queueDeviceCommand(ctx.db, {
+        deviceRowId: row.id,
+        userId: ctx.session.user.id,
+        deviceId: input.deviceId,
+        kind: DEVICE_MODEL_COMMANDS[input.action],
+        payload: { modelId: input.modelId },
+        onDuplicate: `reuse`,
+      })
+      return { commandId: command.id }
+    }),
+
   requestUpdate: authedProcedure
     .input(
       z.object({

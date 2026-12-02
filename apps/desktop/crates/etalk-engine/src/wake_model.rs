@@ -19,11 +19,11 @@ use etalk_wakeword::{Classifier, Detector, FrontEnd, Trigger};
 
 use crate::retry_after;
 
-fn dir(data_dir: &Path) -> PathBuf {
+pub(crate) fn dir(data_dir: &Path) -> PathBuf {
     data_dir.join("talk").join(etalk_crispasr::models::MODELS_DIR).join("wakeword")
 }
 
-fn artifact(pin: Pin) -> Artifact {
+pub(crate) fn artifact(pin: Pin) -> Artifact {
     // Once per pinned file (below): the manifest code wants a static list.
     let keep: &'static [(&'static str, &'static str)] = Box::leak(Box::new([("", pin.file)]));
     Artifact { id: pin.id, url: pin.url, sha256: pin.sha256, size: pin.size, pack: Pack::File, keep }
@@ -58,7 +58,7 @@ impl WakeModels {
         let dir = dir(data_dir);
         let files = artifacts(model);
         if !files.iter().all(|file| artifact::is_ready(&dir, file)) {
-            if self.retry_at.is_none_or(|at| Instant::now() >= at) {
+            if self.retry_at.is_none_or(|at| crate::backoff_now() >= at) {
                 self.start(dir, files);
             }
             return None;
@@ -129,6 +129,6 @@ impl WakeModels {
 
     fn failed(&mut self) {
         self.failures += 1;
-        self.retry_at = Some(Instant::now() + retry_after(self.failures));
+        self.retry_at = Some(crate::backoff_now() + retry_after(self.failures));
     }
 }

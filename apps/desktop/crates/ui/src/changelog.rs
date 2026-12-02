@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-01-device-models",
+    date: "2026-12-01",
+    title: "See and manage your device's local models",
+    summary: "Settings on the desktop app gain This device › Models: every model the machine holds, its size, state and download progress, also from your phone and the web.",
+    body: r#"- **This device › Models**: voice models (speech to text, voice activity, speech, wake word) and the speech runtime, each with its version, size and hardware need, plus how much disk they take.
+- **Progress and errors**: a download shows its progress; a failed one shows why and can be retried right away.
+- **From anywhere**: a desktop's settings on the web, iPhone and Android show the same list, and Retry reaches the machine."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_412: ChangelogEntry = ChangelogEntry {
     id: "2026-12-01-card-links-open-chats",
     date: "2026-12-01",
     title: "Links in agent cards open where they point",
