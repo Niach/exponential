@@ -237,6 +237,8 @@ impl BlobStore for FsBlobStore {
     }
 
     fn get(&self, app: &str, id: &str) -> Result<Option<Vec<u8>>, Failure> {
+        // A format 7 File's hash may come as `blake3:<hex>` (the core's JSON form).
+        let id = id.strip_prefix("blake3:").unwrap_or(id);
         if !blob_id_ok(id) {
             return Ok(None);
         }
@@ -248,6 +250,8 @@ impl BlobStore for FsBlobStore {
     }
 
     fn delete(&self, app: &str, id: &str) -> Result<(), Failure> {
+        // A format 7 File's hash may come as `blake3:<hex>` (the core's JSON form).
+        let id = id.strip_prefix("blake3:").unwrap_or(id);
         if !blob_id_ok(id) {
             return Ok(());
         }

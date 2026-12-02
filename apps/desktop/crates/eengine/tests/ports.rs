@@ -364,6 +364,7 @@ fn files_port_stays_in_its_folder() {
     assert_eq!(read["hash"], eengine::providers::content_id(b"a;b"));
     assert_eq!(read["hash"].as_str().unwrap().len(), 64);
     assert_eq!(blobs.get("a", read["hash"].as_str().unwrap()).unwrap().unwrap(), b"a;b");
+    assert_eq!(blobs.get("a", &format!("blake3:{}", read["hash"].as_str().unwrap())).unwrap().unwrap(), b"a;b");
     // A content id written back out resolves too (with or without the `blake3:` prefix).
     files.call(&cx, "write", &json!({"path": "copy.csv", "file": {"hash": format!("blake3:{}", read["hash"].as_str().unwrap()), "name": "c", "mime": "text/csv", "size": 3}})).unwrap();
     assert_eq!(std::fs::read_to_string(picked.join("copy.csv")).unwrap(), "a;b");
