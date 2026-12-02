@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 
 use crate::contract::{strings, PORTS};
 use crate::providers::BlobStore;
@@ -38,33 +38,83 @@ pub enum OpClass {
     Effect,
 }
 
-/// One op a port kind offers.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// One op a port kind offers: docs/spec/apps.md A7's op shape (`class`,
+/// named `params` in positional order with optional `default`, `result`
+/// = a type or none, and the optional `maxItems`, `maxItemsArg`, `source`,
+/// `clearance` in `more`) plus the consent copy's `verb`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OpSpec {
     pub name: String,
     pub class: OpClass,
     /// The consent copy's verb (`send mail`).
     pub verb: String,
+    #[serde(default)]
+    pub params: Vec<Value>,
+    #[serde(default)]
+    pub result: Option<String>,
+    #[serde(flatten)]
+    pub more: Map<String, Value>,
 }
 
 impl OpSpec {
     pub fn new(name: &str, class: OpClass, verb: &str) -> Self {
-        OpSpec { name: name.into(), class, verb: verb.into() }
+        OpSpec { name: name.into(), class, verb: verb.into(), params: Vec::new(), result: None, more: Map::new() }
+    }
+
+    /// A positional param (`{name, type}`).
+    pub fn param(mut self, name: &str, ty: &str) -> Self {
+        self.params.push(json!({"name": name, "type": ty}));
+        self
+    }
+
+    pub fn returns(mut self, ty: &str) -> Self {
+        self.result = Some(ty.into());
+        self
     }
 }
 
-/// What a port kind is.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// What a port kind is: what a host registers and the checker reads.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PortSpec {
     pub kind: String,
     /// The consent sheet's name of the kind (`Mail`).
     pub label: String,
     pub ops: Vec<OpSpec>,
+    /// Named shapes the op signatures use (`{Message: {fields: {…}}}`).
+    #[serde(default)]
+    pub types: Map<String, Value>,
+    /// The scope keys a declaration may set: `{key: {type, required}}`.
+    #[serde(default)]
+    pub scope: Map<String, Value>,
 }
 
 impl PortSpec {
     pub fn op(&self, name: &str) -> Option<&OpSpec> {
         self.ops.iter().find(|o| o.name == name)
+    }
+
+    /// The kind as the checker's host profile reads it (express-check.json
+    /// `portKinds`): `{ops: {op: {class, params, result, …}}, types, scope}`.
+    pub fn kind_json(&self) -> Value {
+        let ops: Map<String, Value> = self
+            .ops
+            .iter()
+            .map(|o| {
+                let mut op = Map::new();
+                op.insert("class".into(), serde_json::to_value(o.class).expect("class"));
+                op.insert("params".into(), Value::Array(o.params.clone()));
+                op.insert("result".into(), o.result.clone().map_or(Value::Null, Value::String));
+                op.extend(o.more.clone());
+                (o.name.clone(), Value::Object(op))
+            })
+            .collect();
+        let mut kind = Map::new();
+        kind.insert("ops".into(), Value::Object(ops));
+        if !self.types.is_empty() {
+            kind.insert("types".into(), Value::Object(self.types.clone()));
+        }
+        kind.insert("scope".into(), Value::Object(self.scope.clone()));
+        Value::Object(kind)
     }
 }
 
@@ -265,6 +315,12 @@ impl PortRegistry {
     /// The kinds registered, sorted.
     pub fn kinds(&self) -> Vec<String> {
         self.ports.keys().cloned().collect()
+    }
+
+    /// The registered kinds as the checker reads them (express-check.json
+    /// `portKinds`, without the engine's own `seq` and `app`).
+    pub fn port_kinds(&self) -> Map<String, Value> {
+        self.ports.iter().map(|(k, p)| (k.clone(), p.spec().kind_json())).collect()
     }
 
     /// This host's profile: its registered kinds plus the engine's own (`app`, `seq`).
