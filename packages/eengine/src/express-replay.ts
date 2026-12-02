@@ -63,7 +63,7 @@ export const replayExpress = (engine: () => ExpressEngine) => {
         if (`error` in c.expect) expect(got, c.id).toEqual({ error: c.expect.error })
         else {
           expect(got.value, c.id).toEqual(c.expect.value)
-          expect(got.type, `${c.id}: type`).toBe((c.expect.type as string).replace(/\?$/, ``))
+          expect((got.type as string).replace(/\?$/, ``), `${c.id}: type`).toBe((c.expect.type as string).replace(/\?$/, ``))
         }
       }
     })

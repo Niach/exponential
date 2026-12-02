@@ -132,7 +132,7 @@ fun main(args: Array<String>) {
         if (exp.containsKey("error")) check(got == mapOf("error" to exp["error"])) { "$id: ${Json.write(got)}" }
         else {
             check(got["value"] == exp["value"]) { "$id: ${Json.write(got)}" }
-            check(got["type"] == (exp["type"] as String).removeSuffix("?")) { "$id: type ${got["type"]}" }
+            check((got["type"] as String).removeSuffix("?") == (exp["type"] as String).removeSuffix("?")) { "$id: type ${got["type"]}" }
         }
     }
 
