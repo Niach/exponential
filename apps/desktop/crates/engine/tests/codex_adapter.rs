@@ -284,6 +284,17 @@ impl LineSink for FakeServer {
                                 { "reasoningEffort": "high", "description": "" },
                             ],
                             "additionalSpeedTiers": ["fast"],
+                        }, {
+                            // #EXP-2312: a second model the account offers.
+                            "id": "gpt-6-luna",
+                            "model": "gpt-6-luna",
+                            "displayName": "GPT-6-Luna",
+                            "isDefault": false,
+                            "defaultReasoningEffort": "low",
+                            "supportedReasoningEfforts": [
+                                { "reasoningEffort": "low", "description": "" },
+                                { "reasoningEffort": "max", "description": "" },
+                            ],
                         }],
                         "nextCursor": Value::Null,
                     }),
@@ -1623,5 +1634,59 @@ async fn compact_instructions_are_injected_before_the_compaction() {
         } else {
             assert!(injections.is_empty(), "{injections:?}");
         }
+    }
+}
+
+/// #EXP-2312: the model and effort picked at launch reach codex on the first
+/// turn (and the model chip), instead of CODEX_HOME's default. A pick this
+/// codex/account does not offer (`model/list`) keeps the thread's model (a
+/// ChatGPT account refuses an unlisted one on every turn); an effort the
+/// model does not support becomes the model's default; blank keeps the
+/// thread's own.
+#[tokio::test]
+async fn the_launch_model_and_effort_reach_the_first_turn() {
+    for (model, effort, want_model, want_effort) in [
+        ("gpt-6-luna", "max", "gpt-6-luna", "max"),
+        ("gpt-6-luna", "", "gpt-6-luna", "low"),
+        ("gpt-5.6-sol", "low", "gpt-5.4-codex", "low"),
+        ("gpt-5.4-codex", "minimal", "gpt-5.4-codex", "medium"),
+        ("", "", "gpt-5.4-codex", "medium"),
+    ] {
+        let _session = one_session_at_a_time();
+        let (fake, connection) = FakeServer::new(vec![frames("turn.jsonl")], Vec::new(), Vec::new());
+        let mut launch = spec();
+        launch.options.model = model.to_string();
+        launch.options.effort = effort.to_string();
+        let agent = CodexAgent::with_connection(launch, connection);
+        let chip: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let seen = chip.clone();
+
+        Client
+            .v1()
+            .connect_with(agent, async move |cx: ConnectionTo<agent_client_protocol::Agent>| {
+                cx.send_request(
+                    InitializeRequest::new(ProtocolVersion::V1)
+                        .client_capabilities(ClientCapabilities::new()),
+                )
+                .block_task()
+                .await?;
+                let session = cx
+                    .send_request(NewSessionRequest::new(PathBuf::from("/work/tree")))
+                    .block_task()
+                    .await?;
+                *seen.lock().unwrap() = session.config_options.as_deref().and_then(model_value);
+                cx.send_request(PromptRequest::new(session.session_id.clone(), vec![text("go")]))
+                    .block_task()
+                    .await?;
+                Ok(())
+            })
+            .await
+            .expect("the session runs");
+
+        let turns = fake.params_of("turn/start");
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0]["model"], want_model, "{turns:?}");
+        assert_eq!(turns[0]["effort"], want_effort, "{turns:?}");
+        assert_eq!(chip.lock().unwrap().as_deref(), Some(want_model));
     }
 }

@@ -107,8 +107,11 @@ jobs:
           done
           { echo "MACOS_BINARIES<<EOF"; printf '%s' "$bins"; echo "EOF"; } >> "$GITHUB_ENV"
 
-      # #LOGS-2: the debug files of this build → GlitchTip (tag builds; no
-      # GLITCHTIP_AUTH_TOKEN = skipped, a failed upload only warns).
+      # #LOGS-2: the debug files of this build → GlitchTip (production tag
+      # builds only: a staging build, e.g. a `channels: both` dispatch on a
+      # tag, reports to staging and would add another ~2.4 GB of build-ids
+      # nobody symbolicates; no GLITCHTIP_AUTH_TOKEN = skipped, a failed
+      # upload only warns).
       - name: Collect debug files
         id: dif
         shell: bash
@@ -120,7 +123,7 @@ jobs:
           esac
           { echo "paths<<EOF"; echo "${paths:-}"; echo "EOF"; } >> "$GITHUB_OUTPUT"
       - name: Upload debug files to GlitchTip
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') && matrix.channel == 'production'
         uses: ./.github/actions/glitchtip-debug-files
         with:
           paths: ${{ steps.dif.outputs.paths }}

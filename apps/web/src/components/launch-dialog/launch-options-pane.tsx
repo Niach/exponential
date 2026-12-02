@@ -46,7 +46,7 @@ export const CLI_DEFAULT_EFFORT = `cli-default`
 // Android sheets), so a new contract value can never render unlabeled; the
 // multi-word slugs get explicit labels.
 const MODEL_LABELS: Record<string, string> = {
-  "gpt-5.6-sol": `GPT-5.6 Sol`,
+  "gpt-6-luna": `GPT-6 Luna`,
   "gpt-5.6-terra": `GPT-5.6 Terra`,
   "gpt-5.6-luna": `GPT-5.6 Luna`,
   "grok-4.5": `Grok 4.5`,

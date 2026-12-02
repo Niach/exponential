@@ -1455,12 +1455,12 @@ describe(`devices.setLaunchDefaults`, () => {
       launchDefaults: {
         agents: {
           claude: { model: `opus`, subagentModel: `haiku`, threadModel: `haiku` },
-          codex: { model: `gpt-5.6-sol`, threadModel: `gpt-5.6-luna` },
+          codex: { model: `gpt-6-luna`, threadModel: `gpt-5.6-luna` },
         },
       } as never,
     })
     expect(result.launchDefaults).toEqual({
-      agents: { claude: { model: `opus` }, codex: { model: `gpt-5.6-sol` } },
+      agents: { claude: { model: `opus` }, codex: { model: `gpt-6-luna` } },
     })
   })
 

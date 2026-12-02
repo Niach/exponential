@@ -1,11 +1,12 @@
 {
-  "$comment": "VAPP-311 (epic VAPP-310, docs/spec/apps.md Part I A5.3, A7, A8, decisions 2, 3, 9, 10): THE CHECKER, ON THE IR (never the source). `load(envelope, hostProfile, grants)` type-checks an `app` body after express-package.json's envelope checks and answers `{ok: true, warnings?, disabled?}` or `{errors: [{code, path}]}` (the package is invalid: refused for every install) or `{refused: [{code, path}]}` (valid, but not loadable under THESE grants or installs). `path` is a JSON pointer into the BODY (no `/body` prefix). The checker reports the FIRST error per step or declaration in document order and keeps going; the cases list the complete expected set; `warnings` are listed only on `ok` results. A bare name where an enum is expected that is no symbol of it = `enumValue` (not `unknownName`). A port named in `uses` but not declared = `portNotDeclared` at the `uses` entry; a step's port missing from `uses` = `portNotInUses` at the step (once, not both). A CASE: `body` merges into `base` (records, fns, ports, actions: by name, a case's entry replaces base's; invariants: appended after base's two, so case invariants start at index 2; an empty `invariants: []` replaces them) and `uses` (envelope) defaults to []. `grants` (absent = everything declared granted with the declared scope), `installed` (other installed packages by id, for `app` ports). The host profile's port kinds are `portKinds` (the shape the port SDK registers, VAPP-313: ops with `class` read | reserve | effect, named `params` in positional order with optional `default`, `result` (null = no result), `maxItems` + `maxItemsArg` for list results, `source`/`clearance` labels; `types` for shapes; `scope` keys); `seq`, `app` and `ui` (VAPP-315) are engine 1 built-ins, the `test.*` kinds exist only in fixtures (Exponential's host kinds and erechner's are registered by their hosts, never here). TYPING (`typeCases`): every name resolves; CEL has one type; conditions are Bool; values match fields and params; `insert` gives every field that has no default and is not optional (`missingField`); `id` and computed fields are read-only; a `Ref<K>` is accepted where `K` is expected; `T?` where `T` is (null fails at run time); lets are immutable, block scoped and never shadow (`duplicateName`); `set`/`update`/`delete` targets are `Ref` variables (`notARecord`); `by` fields are `unique` (`upsertKey`); `singleton(K)` needs `singleton: true` and every field defaulted or optional (`singletonKind`); query `where` sees the record's fields bare (and `self`); an `effect` op's result is never bound (`effectResultUsed`). TOTALITY (`totalityCases`): fns and actions (incl. `call` through `app` ports) form DAGs (`recursion`, path = the first member of the cycle in document order); every list has a static bound: a field's or param's `max`, a query's `limit`, a port result's `maxItemsArg` given as an Int LITERAL <= `maxItems` (`boundArg`), nested shape fields' `max`, list literals, `map`/`filter`/`distinct`/`sortBy` keep it, `+` adds; `for` nests <= 4 (`forTooDeep`, at the fifth); the static COST (each step 1 + its CEL node count; `for` and comprehensions multiply their body by the bound; a fn call costs its body; a query costs its limit; a `call` costs the callee) must be <= 10 000 000 (`costBound`, path = the action); a CEL source <= 4000 characters (`exprTooLong`). PORTS (`portCases`, decision 2): used ops ⊆ the port's declared `ops` (`opNotDeclared`) ⊆ the kind's ops (`opUnknown`); a used port is in the action's `uses` (`portNotInUses`) and `uses` ⊆ declared ports (`portNotDeclared`); port names are static (a variable is never a port); scope keys follow the kind (`scopeInvalid`); an unused declared port is a WARNING (`unusedPort`). Under grants: a granted op or scope beyond the declaration = `grantExceedsDeclared`; a required port without a grant = `portNotGranted` (refused); an `optional` port without a grant, or a grant without an op an action uses, disables those actions (`disabled`, sorted). `app` ports: the target must be an envelope `uses` entry with the same id, major and hash (`appTargetMissing`), the installed package must have that hash (`appHash`, refused) and export every import (`importUnknown`). LABELS (`labelCases`, decision 3): tag syntax `^[a-z][a-z0-9_.-]*(:[A-Za-z0-9_.-]+)?$` (`labelSyntax`); `declassify` only in actions reachable ONLY from screen events: an action with `on`, `expose`, or any caller (`call`) refuses it (`declassifyNeedsGesture`, path = the step); engine 1 computes flows from `source` labels and field labels to port `clearance` but reports them as WARNINGS (`labelFlow`); refusal arrives with a later engine without a format change. SYNC (`syncCases`, decision 9): `sync` defaults to `local`; a `mergeable` kind has no `unique` field, no transition invariant and invariants that read only its own fields (no Ref dereference) (`syncClass`); `coordinated` allows everything (the host coordinates: number ranges per device, express-actions.json `seqCases`).",
+  "$comment": "VAPP-311 (epic VAPP-310, docs/spec/apps.md Part I A5.3, A7, A8, decisions 2, 3, 9, 10): THE CHECKER, ON THE IR (never the source). `load(envelope, hostProfile, grants)` type-checks an `app` body after express-package.json's envelope checks and answers `{ok: true, warnings?, disabled?}` or `{errors: [{code, path}]}` (the package is invalid: refused for every install) or `{refused: [{code, path}]}` (valid, but not loadable under THESE grants or installs). `path` is a JSON pointer into the BODY (no `/body` prefix). The checker reports the FIRST error per step or declaration in document order and keeps going; the cases list the complete expected set; `warnings` are listed only on `ok` results. A bare name where an enum is expected that is no symbol of it = `enumValue` (not `unknownName`). A port named in `uses` but not declared = `portNotDeclared` at the `uses` entry; a step's port missing from `uses` = `portNotInUses` at the step (once, not both). A CASE: `body` merges into `base` (records, fns, ports, actions: by name, a case's entry replaces base's; invariants: appended after base's two, so case invariants start at index 2; an empty `invariants: []` replaces them) and `uses` (envelope) defaults to []. `grants` (absent = everything declared granted with the declared scope), `installed` (other installed packages by id, for `app` ports). The host profile's port kinds are `portKinds` (the shape the port SDK registers, VAPP-313: ops with `class` read | reserve | effect, named `params` in positional order with optional `default`, `result` (null = no result), `maxItems` + `maxItemsArg` for list results, `source`/`clearance` labels; `types` for shapes; `scope` keys); `seq`, `app` and `ui` (VAPP-315) are engine 1 built-ins, the `test.*` kinds exist only in fixtures (Exponential's host kinds and erechner's are registered by their hosts, never here). TYPING (`typeCases`): every name resolves; CEL has one type; conditions are Bool; values match fields and params; `insert` gives every field that has no default and is not optional (`missingField`); `id` and computed fields are read-only; COMPUTED FIELDS (#VAPP-324) are typed over their kind's fields (bare names, `self`, `id`) and read like stored ones, but only off a STORED record (the engine evaluates them on read, A4): through a `Ref`, or bare / `self.f` in the kind's own scope (query `where`, invariants, other computed fields); a read off a record VALUE (an embedded record, a fn param of a kind type) = `computedNeedsRef`; a computed field is never `unique` (`uniqueType`) nor a transition's field (`transitionField`); a `Ref<K>` is accepted where `K` is expected; `T?` where `T` is (null fails at run time); lets are immutable, block scoped and never shadow (`duplicateName`); `set`/`update`/`delete` targets are `Ref` variables (`notARecord`); `by` fields are `unique` (`upsertKey`); `singleton(K)` needs `singleton: true` and every field defaulted or optional (`singletonKind`); query `where` sees the record's fields bare (and `self`); an `effect` op's result is never bound (`effectResultUsed`). TOTALITY (`totalityCases`): fns and actions (incl. `call` through `app` ports) form DAGs (`recursion`, path = the first member of the cycle in document order); fns and computed fields form ONE DAG over fn calls and computed reads, through `Ref`s too, so no read can loop over the data (`recursion` at the first member: computed fields `/records/<K>/fields/<f>/computed` in (kind, field) order, then fns); every list has a static bound: a field's or param's `max`, a query's `limit`, a port result's `maxItemsArg` given as an Int LITERAL <= `maxItems` (`boundArg`), nested shape fields' `max`, list literals, `map`/`filter`/`distinct`/`sortBy` keep it, `+` adds; `for` nests <= 4 (`forTooDeep`, at the fifth); the static COST (each step 1 + its CEL node count; `for` and comprehensions multiply their body by the bound; a fn call costs its body; a computed read costs its expression; a query costs its limit (plus limit × the `where`, and limit × each computed `orderBy` key); a `call` costs the callee) must be <= 10 000 000 (`costBound`, path = the action); a CEL source <= 4000 characters (`exprTooLong`). PORTS (`portCases`, decision 2): used ops ⊆ the port's declared `ops` (`opNotDeclared`) ⊆ the kind's ops (`opUnknown`); a used port is in the action's `uses` (`portNotInUses`) and `uses` ⊆ declared ports (`portNotDeclared`); port names are static (a variable is never a port); scope keys follow the kind (`scopeInvalid`); an unused declared port is a WARNING (`unusedPort`). Under grants: a granted op or scope beyond the declaration = `grantExceedsDeclared`; a required port without a grant = `portNotGranted` (refused); an `optional` port without a grant, or a grant without an op an action uses, disables those actions (`disabled`, sorted). `app` ports: the target must be an envelope `uses` entry with the same id, major and hash (`appTargetMissing`), the installed package must have that hash (`appHash`, refused) and export every import (`importUnknown`). LABELS (`labelCases`, decision 3): tag syntax `^[a-z][a-z0-9_.-]*(:[A-Za-z0-9_.-]+)?$` (`labelSyntax`); `declassify` only in actions reachable ONLY from screen events: an action with `on`, `expose`, or any caller (`call`) refuses it (`declassifyNeedsGesture`, path = the step); engine 1 computes flows from `source` labels and field labels to port `clearance` but reports them as WARNINGS (`labelFlow`); refusal arrives with a later engine without a format change. SYNC (`syncCases`, decision 9): `sync` defaults to `local`; a `mergeable` kind has no `unique` field, no transition invariant and invariants that read only its own fields (no Ref dereference, a computed field's expression included) (`syncClass`); `coordinated` allows everything (the host coordinates: number ranges per device, express-actions.json `seqCases`).",
   "engine": 1,
   "codes": [
     "appHash",
     "appTargetMissing",
     "arity",
     "boundArg",
+    "computedNeedsRef",
     "costBound",
     "declassifyNeedsGesture",
     "defaultType",
@@ -1379,6 +1380,222 @@
       "expect": {
         "ok": true
       }
+    },
+    {
+      "id": "computed-read-only",
+      "body": {
+        "records": {
+          "Entry": {
+            "fields": {
+              "hours": {
+                "type": "Dec"
+              },
+              "minutes": {
+                "type": "Dec",
+                "computed": "round(hours * 60, 0)"
+              }
+            }
+          }
+        },
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "e",
+                "field": "minutes",
+                "expr": "1"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "readOnlyField",
+            "path": "/actions/a/steps/0/field"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-needs-a-stored-record",
+      "body": {
+        "records": {
+          "Entry": {
+            "fields": {
+              "hours": {
+                "type": "Dec"
+              },
+              "minutes": {
+                "type": "Dec",
+                "computed": "round(hours * 60, 0)"
+              }
+            }
+          }
+        },
+        "fns": {
+          "byRef": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              }
+            ],
+            "result": "Dec",
+            "expr": "e.minutes"
+          },
+          "byValue": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Entry"
+              }
+            ],
+            "result": "Dec",
+            "expr": "e.minutes"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "computedNeedsRef",
+            "path": "/fns/byValue/expr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-chain-is-a-dag",
+      "body": {
+        "records": {
+          "Entry": {
+            "fields": {
+              "hours": {
+                "type": "Dec"
+              },
+              "minutes": {
+                "type": "Dec",
+                "computed": "round(hours * 60, 0)"
+              },
+              "pay": {
+                "type": "Dec",
+                "computed": "minutes * 2"
+              }
+            }
+          },
+          "Sheet": {
+            "fields": {
+              "entry": {
+                "type": "Ref<Entry>"
+              },
+              "total": {
+                "type": "Dec",
+                "computed": "entry.pay + entry.minutes"
+              },
+              "label": {
+                "type": "Text",
+                "computed": "text(total) + \" for \" + id"
+              }
+            }
+          }
+        },
+        "invariants": [
+          {
+            "name": "Sheet.positive",
+            "kind": "Sheet",
+            "expr": "self.total >= 0 && total >= 0"
+          }
+        ]
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "computed-not-unique",
+      "body": {
+        "records": {
+          "Entry": {
+            "fields": {
+              "hours": {
+                "type": "Dec"
+              },
+              "minutes": {
+                "type": "Dec",
+                "computed": "round(hours * 60, 0)"
+              },
+              "key": {
+                "type": "Text",
+                "computed": "text(hours)",
+                "unique": "all"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "uniqueType",
+            "path": "/records/Entry/fields/key/unique"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-no-transition",
+      "body": {
+        "records": {
+          "Entry": {
+            "fields": {
+              "hours": {
+                "type": "Dec"
+              },
+              "minutes": {
+                "type": "Dec",
+                "computed": "round(hours * 60, 0)"
+              },
+              "phase": {
+                "type": "enum(short,long)",
+                "computed": "hours > 8 ? long : short"
+              }
+            }
+          }
+        },
+        "invariants": [
+          {
+            "name": "Entry.phase",
+            "kind": "Entry",
+            "transition": {
+              "field": "phase",
+              "edges": [
+                [
+                  "short",
+                  "long"
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "transitionField",
+            "path": "/invariants/2/transition/field"
+          }
+        ]
+      }
     }
   ],
   "totalityCases": [
@@ -1896,6 +2113,241 @@
           {
             "code": "exprTooLong",
             "path": "/actions/a/steps/0/expr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-cycle",
+      "body": {
+        "records": {
+          "T": {
+            "fields": {
+              "a": {
+                "type": "Int",
+                "computed": "b + 1"
+              },
+              "b": {
+                "type": "Int",
+                "computed": "a + 1"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "recursion",
+            "path": "/records/T/fields/a/computed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-cycle-through-ref",
+      "body": {
+        "records": {
+          "T": {
+            "fields": {
+              "parent": {
+                "type": "Ref<T>?"
+              },
+              "depth": {
+                "type": "Int",
+                "computed": "parent == null ? 0 : parent.depth + 1"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "recursion",
+            "path": "/records/T/fields/depth/computed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-cycle-through-fn",
+      "body": {
+        "records": {
+          "T": {
+            "fields": {
+              "next": {
+                "type": "Ref<T>?"
+              },
+              "c": {
+                "type": "Int",
+                "computed": "next == null ? 0 : f(next)"
+              }
+            }
+          }
+        },
+        "fns": {
+          "f": {
+            "params": [
+              {
+                "name": "t",
+                "type": "Ref<T>"
+              }
+            ],
+            "result": "Int",
+            "expr": "t.c + 1"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "recursion",
+            "path": "/records/T/fields/c/computed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-cost-counts-in-where",
+      "body": {
+        "records": {
+          "T": {
+            "fields": {
+              "xs": {
+                "type": "List<Int>",
+                "max": 100000
+              },
+              "n": {
+                "type": "Int",
+                "computed": "size(xs.filter(x, x > 0))"
+              }
+            }
+          }
+        },
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "r",
+                "query": {
+                  "kind": "T",
+                  "where": "n > 0",
+                  "limit": 1000
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "costBound",
+            "path": "/actions/a"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-cost-counts-as-sort-key",
+      "body": {
+        "records": {
+          "T": {
+            "fields": {
+              "xs": {
+                "type": "List<Int>",
+                "max": 100000
+              },
+              "n": {
+                "type": "Int",
+                "computed": "size(xs.filter(x, x > 0))"
+              }
+            }
+          }
+        },
+        "actions": {
+          "a": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "r",
+                "query": {
+                  "kind": "T",
+                  "orderBy": [
+                    {
+                      "field": "n"
+                    }
+                  ],
+                  "limit": 1000
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "costBound",
+            "path": "/actions/a"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-cost-counts-through-ref",
+      "body": {
+        "records": {
+          "T": {
+            "fields": {
+              "xs": {
+                "type": "List<Int>",
+                "max": 100000
+              },
+              "n": {
+                "type": "Int",
+                "computed": "size(xs.filter(x, x > 0))"
+              }
+            }
+          }
+        },
+        "actions": {
+          "a": {
+            "params": [
+              {
+                "name": "ts",
+                "type": "List<Ref<T>>",
+                "max": 1000
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "for",
+                "var": "t",
+                "in": "ts",
+                "steps": [
+                  {
+                    "op": "require",
+                    "expr": "t.n >= 0"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "costBound",
+            "path": "/actions/a"
           }
         ]
       }
@@ -2895,6 +3347,40 @@
       },
       "expect": {
         "ok": true
+      }
+    },
+    {
+      "id": "computed-deref-in-mergeable-invariant",
+      "body": {
+        "records": {
+          "Note": {
+            "sync": "mergeable",
+            "fields": {
+              "author": {
+                "type": "Ref<Contact>?"
+              },
+              "listed": {
+                "type": "Bool",
+                "computed": "author != null && author.isPublic"
+              }
+            }
+          }
+        },
+        "invariants": [
+          {
+            "name": "Note.shown",
+            "kind": "Note",
+            "expr": "listed || !listed"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "syncClass",
+            "path": "/invariants/2/expr"
+          }
+        ]
       }
     }
   ]
