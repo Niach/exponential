@@ -62,7 +62,6 @@ import {
   agentSeed,
   agentSupportsAccountRotation,
   type AgentLaunchDefaults,
-  agentSupportsUltracode,
 } from "@/lib/coding-launch-prefs"
 import {
   deviceRowIsOnline,
@@ -109,7 +108,6 @@ const DEFAULTS_DEBOUNCE_MS = 1_000
 interface AgentDraft {
   model: string
   effort: string
-  ultracode: boolean
   /** EXP-1005: claude only; absent on the row = ON (the device default). */
   autoRotateAccounts: boolean
 }
@@ -539,7 +537,6 @@ export function DeviceSettingsBody({
       {
         model?: string
         effort?: string
-        ultracode?: boolean
         autoRotateAccounts?: boolean
       }
     > = {}
@@ -547,7 +544,6 @@ export function DeviceSettingsBody({
       agents[agent] = {
         model: value.model,
         effort: value.effort,
-        ...(agentSupportsUltracode(agent) ? { ultracode: value.ultracode } : {}),
         // S-3: no per-device plan default (a save drops a stored one).
         // EXP-1005: claude only.
         ...(agentSupportsAccountRotation(agent)
@@ -857,8 +853,8 @@ export function DeviceSettingsBody({
               />
             </GlassGroup>
 
-            {/* ── Sharing (server devices only, EXP-432/FEED-33) ───────── */}
-            {kind === `server` && (
+            {/* ── Sharing (EXP-432/FEED-33; #EXP-2305: desktop apps too) ── */}
+            {kind && (
               <>
                 <GlassSectionHeader label="Sharing" />
                 {teams.length > 0 ? (
@@ -1009,8 +1005,6 @@ export function DeviceSettingsBody({
                   effort: value === CLI_DEFAULT_EFFORT ? `` : value,
                 })
               }
-              ultracode={draft.ultracode}
-              onUltracodeChange={(value) => patchDraft({ ultracode: value })}
               autoRotateAccounts={draft.autoRotateAccounts}
               onAutoRotateAccountsChange={(value) =>
                 patchDraft({ autoRotateAccounts: value })

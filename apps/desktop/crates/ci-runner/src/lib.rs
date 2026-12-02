@@ -20,6 +20,7 @@
 //! and handed back (`ci.release`), and the server queues it again once.
 
 pub mod busy;
+pub mod ecode_jobs;
 pub mod sandbox;
 
 use std::collections::{BTreeMap, HashSet};
@@ -32,6 +33,7 @@ use api::TrpcClient;
 use ecode::{GitRemote, JobSpec, LogSink, MapSecrets, StepState};
 use serde_json::Value;
 
+pub use ecode_jobs::{job_main as ecode_job_main, ECODE_JOBS_CAP, ECODE_JOB_COMMAND};
 pub use sandbox::{sandbox_main, Containment, JobSandbox, SANDBOX_ARG};
 
 /// The device cap that makes the server dispatch `ci_job` here.
@@ -57,12 +59,25 @@ pub struct Runner {
     /// Refuse every job when the hidden paths cannot be hidden here (the
     /// desktop app: a job must never read its signed-in accounts).
     pub require_hidden: bool,
+    /// #EXP-2304: the bare caches of eCode's git jobs ([`ecode_jobs`]),
+    /// `<work_root>/ecode` unless the host keeps them elsewhere.
+    pub ecode_cache: PathBuf,
+    /// The executable an eCode job's child runs as (`None` = this one; a
+    /// test names its helper binary).
+    pub ecode_exe: Option<PathBuf>,
     ready: OnceLock<Result<(), String>>,
 }
 
 impl Runner {
     pub fn new(work_root: PathBuf, containment: Containment, require_hidden: bool) -> Self {
-        Self { work_root, containment, require_hidden, ready: OnceLock::new() }
+        let ecode_cache = work_root.join("ecode");
+        Self { work_root, containment, require_hidden, ecode_cache, ecode_exe: None, ready: OnceLock::new() }
+    }
+
+    /// Where the eCode job caches live (the daemon keeps its existing ones).
+    pub fn with_ecode_cache(mut self, dir: PathBuf) -> Self {
+        self.ecode_cache = dir;
+        self
     }
 
     /// #EXP-2181: the desktop app's runner. Jobs live under the user's cache
@@ -144,16 +159,17 @@ impl JobCommand {
     }
 }
 
-struct Live {
-    deadline: Instant,
-    abort: Arc<AtomicBool>,
+/// A running job (a CI job, or an eCode job keyed `ecode:<command>`).
+pub(crate) struct Live {
+    pub(crate) deadline: Instant,
+    pub(crate) abort: Arc<AtomicBool>,
 }
 
 static JOBS: LazyLock<Mutex<BTreeMap<String, Live>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
-static COMMANDS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+pub(crate) static COMMANDS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 static DRAINING: AtomicBool = AtomicBool::new(false);
 
-fn jobs() -> std::sync::MutexGuard<'static, BTreeMap<String, Live>> {
+pub(crate) fn jobs() -> std::sync::MutexGuard<'static, BTreeMap<String, Live>> {
     JOBS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -219,7 +235,7 @@ pub fn handle(runner: &Arc<Runner>, trpc: &Arc<TrpcClient>, device_id: &str, com
     }
 }
 
-fn complete(trpc: &TrpcClient, command_id: &str, ok: bool, message: &str) {
+pub(crate) fn complete(trpc: &TrpcClient, command_id: &str, ok: bool, message: &str) {
     if let Err(err) = api::devices::complete_command(trpc, command_id, ok, Some(message)) {
         log::debug!("completeCommand {command_id} failed: {err}");
     }
@@ -478,12 +494,12 @@ impl LogSink for ServerSink {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 
     /// The decline tests share the process-wide drain flag.
-    static SERIAL: Mutex<()> = Mutex::new(());
+    pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
 
     #[test]
     fn the_command_payload_carries_the_runner_settings() {

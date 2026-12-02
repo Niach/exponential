@@ -491,6 +491,18 @@
     {
       "name": "in",
       "sig": "T in List<T> -> Bool"
+    },
+    {
+      "name": "orElse",
+      "sig": "(T?, T) -> T",
+      "new": true,
+      "note": "format 6 carry-over (VAPP-315): `value ?? default`"
+    },
+    {
+      "name": "coalesce",
+      "sig": "(List<T?>) -> T?",
+      "new": true,
+      "note": "format 6 carry-over (VAPP-315): the first non-null item, else null"
     }
   ],
   "removed": [
@@ -908,6 +920,38 @@
       "env": {},
       "expect": {
         "error": "unknownName"
+      }
+    },
+    {
+      "id": "or-else",
+      "expr": "orElse(a, 7)",
+      "env": {
+        "a": {
+          "type": "Int?",
+          "value": null
+        }
+      },
+      "expect": {
+        "type": "Int",
+        "value": 7
+      }
+    },
+    {
+      "id": "coalesce-first-non-null",
+      "expr": "coalesce([a, b, \"z\"])",
+      "env": {
+        "a": {
+          "type": "Text?",
+          "value": null
+        },
+        "b": {
+          "type": "Text?",
+          "value": "y"
+        }
+      },
+      "expect": {
+        "type": "Text?",
+        "value": "y"
       }
     }
   ]

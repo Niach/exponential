@@ -82,7 +82,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import com.exponential.app.domain.mcpPickValue
 import com.exponential.app.domain.skillsMenuValue
 import com.exponential.app.ui.components.CLI_DEFAULT_EFFORT
-import com.exponential.app.ui.components.DEFAULT_AGENT
 import com.exponential.app.ui.components.effortLabel
 import com.exponential.app.ui.components.effortValuesFor
 import com.exponential.app.ui.components.picker.McpServerPicker
@@ -800,7 +799,6 @@ fun AgentScreen(
     }
 
     if (plusMenuOpen) {
-        val claude = launch.agent == DEFAULT_AGENT
         // S-3: Temporary session = today's launch (runner + work rows); an
         // agent picked runs on its definition (add-file and Issue only).
         val temporary = recipientAgent == null
@@ -822,7 +820,6 @@ fun AgentScreen(
                     account = temporary,
                     model = temporary,
                     repositories = teamRepos.size > 1 || (multiRepo && teamRepos.isNotEmpty()),
-                    ultracode = claude,
                     // EXP-1291: actions no longer carry their own MCP list, so
                     // no subject owns it — the team's servers alone decide.
                     mcp = mcpServers.isNotEmpty(),
@@ -835,8 +832,6 @@ fun AgentScreen(
             ),
             codex = launch.agent == "codex",
             effortValue = effortLabel(launch.effort),
-            effortEnabled = !(claude && launch.ultracode),
-            ultracode = launch.ultracode,
             mcpValue = mcpPickValue(mcpServerIds.size),
             computerUse = computerUse,
             canAttach = images.count { it.isImage } < MAX_STEER_IMAGES ||
@@ -852,7 +847,6 @@ fun AgentScreen(
                     else -> Unit
                 }
             },
-            onUltracodeChange = viewModel::setUltracode,
             onComputerUseChange = viewModel::setComputerUse,
             onDismiss = { plusMenuOpen = false },
             issuePage = { close ->

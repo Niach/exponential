@@ -28,6 +28,31 @@ export class Catalogs {
         return v1;
     }
     /**
+     * Compiles a patch against a screen: `{messages, screen}`.
+     * @param {string} screen
+     * @param {string} patch
+     * @param {any | null} [options]
+     * @returns {any}
+     */
+    compilePatch(screen, patch, options) {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(screen, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(patch, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.catalogs_compilePatch(this.__wbg_ptr, ptr0, len0, ptr1, len1, isLikeNone(options) ? 0 : addToExternrefTable0(options));
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
+    /**
      * Compiles one Express block.
      * @param {string} source
      * @param {any | null} [options]
@@ -261,6 +286,33 @@ export function compile(catalogs, source, options) {
 }
 
 /**
+ * Compiles a patch against a screen: `{messages, screen}`.
+ * @param {any} catalogs
+ * @param {string} screen
+ * @param {string} patch
+ * @param {any | null} [options]
+ * @returns {any}
+ */
+export function compilePatch(catalogs, screen, patch, options) {
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passStringToWasm0(screen, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passStringToWasm0(patch, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.compilePatch(catalogs, ptr0, len0, ptr1, len1, isLikeNone(options) ? 0 : addToExternrefTable0(options));
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Writes A2UI messages back as one Express block (without tags).
  * @param {any} catalogs
  * @param {any} messages
@@ -284,6 +336,19 @@ export function decompile(catalogs, messages, options) {
     } finally {
         wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
     }
+}
+
+/**
+ * Expands `theme(...)` arguments into an eUI theme.
+ * @param {any} seeds
+ * @returns {any}
+ */
+export function expandTheme(seeds) {
+    const ret = wasm.expandTheme(seeds);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
 }
 
 /**
@@ -341,6 +406,15 @@ export function parseResponse(catalogs, text, options) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * The style shorthand table.
+ * @returns {any}
+ */
+export function styleTable() {
+    const ret = wasm.styleTable();
+    return ret;
 }
 
 /**

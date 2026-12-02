@@ -141,6 +141,21 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect((await pickJobDevice(f.teamId))?.rowId).toBe(other!.id)
   })
 
+  // #EXP-2304: a job carries its runner's limits (memory cap, pause when
+  // busy) like a CI job; an older row's missing fields read as the defaults.
+  it(`a repository job carries the runner's limits`, async () => {
+    const { pickJobDevice, queueJob } = await import(`@/lib/ecode/jobs`)
+    const f = await fixture()
+    await db
+      .update(devices)
+      .set({ caps: [runs.CI_RUNNER_CAP, `ecode-jobs`], lastSeenAt: new Date(), runner: { enabled: true, labels: [], slots: 1, timeoutMin: 60, memoryMaxMb: 4096, pauseWhenBusy: true } })
+      .where(eq(devices.id, f.deviceRowId))
+    const device = (await pickJobDevice(f.teamId))!
+    const id = await queueJob({ id: f.repositoryId, teamId: f.teamId }, device, { op: `repack` })
+    const [row] = await db.select({ payload: deviceCommands.payload }).from(deviceCommands).where(eq(deviceCommands.id, id))
+    expect(row!.payload).toMatchObject({ repositoryId: f.repositoryId, op: `repack`, memoryMaxMb: 4096, pauseWhenBusy: true })
+  })
+
   it(`a push to a PR cancels the older head's unfinished run`, async () => {
     const f = await fixture()
     const [pr] = await db

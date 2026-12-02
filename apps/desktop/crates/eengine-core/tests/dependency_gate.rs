@@ -19,6 +19,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("eval.rs", include_str!("../src/eval.rs")),
     ("ir.rs", include_str!("../src/ir.rs")),
     ("log.rs", include_str!("../src/log.rs")),
+    ("packtest.rs", include_str!("../src/packtest.rs")),
     ("proofs.rs", include_str!("../src/proofs.rs")),
     ("root.rs", include_str!("../src/root.rs")),
     ("run.rs", include_str!("../src/run.rs")),

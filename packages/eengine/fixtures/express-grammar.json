@@ -56,7 +56,11 @@
     "`upsert K by f { ... }` -> `{op: insert, kind: K, by: [f], fields}`; `let c = insert ...` sets `let`.",
     "`set r.f = e` -> `{op: set, target: r, field: f, expr: e}`; `update r with {f: e}` -> `{op: update, target: r, fields: {f: e}}`.",
     "`if c { ... } else if d { ... }` -> nested `if` in `else`.",
-    "Every CEL expression is copied verbatim (whitespace trimmed); the compiler does not rewrite CEL."
+    "Every CEL expression is copied verbatim (whitespace trimmed); the compiler does not rewrite CEL.",
+    "`record K @sync(c) @singleton @labels(\"l\")` -> `sync: c`, `singleton: true`, `labels: [l]`; a field's `@labels(...)` -> its `labels`. `uses` absent -> `uses: []`.",
+    "`on schedule(\"cron\")` -> `{schedule}`; `on event(\"e\", debounce: \"5m\")` -> `{event, debounce}`; `on record(K, insert)` -> `{record: {kind: K, change: insert}}`; `on hook` -> `{webhook: hook}`; every `on` clause appends one trigger. `expose \"d\"` -> `expose: {description: d}`, a bare `expose` -> `expose: {}`.",
+    "`test \"n\" { ... }` -> `{name: n, given?, run, expect}`: `given K {f: v}` appends the JSON object to `given.K` (values are JSON literals; a bare name is a string); `run act(args)` -> `run: {action, args}` (JSON values, positional args named by the action's params); `port p.op -> JSON` appends `{port, op, result}` to `run.inputs` (call order); `expect rollback \"code\"` -> `expect: {outcome: rolledBack, code}`, else `outcome: committed`; each `expect CEL` appends to `expect.checks`.",
+    "Positional args whose callee's params are unknown (an undeclared port, a host profile without that kind) = compile error `portArgs`; an `uses-app` the compiler cannot resolve to a hash = `unresolvedApp`."
   ],
   "cases": [
     {
@@ -66,7 +70,7 @@
     },
     {
       "id": "records-shared-data",
-      "source": "record Contact { name: Text, vatId: Text?, email: Text?, leitwegId: Text?, isPublic: Bool = false, datevAccount: Int?, country: Text = \"DE\" }\nrecord Line { text: Text, qty: Dec, unit: Text = \"C62\", price: Money, vat: Dec }\nrecord Invoice {\n  number: Text @unique?, issued: Date?, due: Date, buyer: Ref<Contact>, lines: List<Line> @max(500),\n  status: enum(draft, issued, sent, paid) = draft, currency: Text = \"EUR\"\n}",
+      "source": "record Contact { name: Text, vatId: Text?, email: Text?, leitwegId: Text?, isPublic: Bool = false, datevAccount: Int?, country: Text = \"DE\" }\nrecord Line { text: Text, qty: Dec, unit: Text = \"C62\", price: Money, vat: Dec }\nrecord Invoice {\n  number: Text? @unique?, issued: Date?, due: Date, buyer: Ref<Contact>, lines: List<Line> @max(500),\n  status: enum(draft, issued, sent, paid) = draft, currency: Text = \"EUR\"\n}",
       "ir": {
         "body": {
           "records": {
@@ -99,9 +103,10 @@
     },
     {
       "id": "invariants",
-      "source": "invariant Invoice.flow: transition(draft -> issued, issued -> sent, sent -> paid, issued -> paid)\ninvariant Invoice.numbered: status == draft || number != null",
+      "source": "record Invoice { number: Text?, status: enum(draft, issued, sent, paid) = draft }\ninvariant Invoice.flow: transition(draft -> issued, issued -> sent, sent -> paid, issued -> paid)\ninvariant Invoice.numbered: status == draft || number != null",
       "ir": {
         "body": {
+          "records": { "Invoice": { "fields": { "number": { "type": "Text?" }, "status": { "type": "enum(draft,issued,sent,paid)", "default": "draft" } } } },
           "invariants": [
             { "name": "Invoice.flow", "kind": "Invoice", "transition": { "field": "status", "edges": [["draft", "issued"], ["issued", "sent"], ["sent", "paid"], ["issued", "paid"]] } },
             { "name": "Invoice.numbered", "kind": "Invoice", "expr": "status == draft || number != null" }
@@ -123,9 +128,10 @@
     },
     {
       "id": "action-issue",
-      "source": "action issue(inv: Ref<Invoice>, today: Date)\n  requires inv.status == draft\n  uses [seq]\n{\n  let no = seq.next(\"invoice\", prefix: fill(\"RE-{y}-\", {y: year(today)}))\n  set inv.number = no\n  set inv.issued = today\n  set inv.status = issued\n  require size(inv.lines) > 0 else \"Keine Positionen\"\n}\nensures inv.number != null",
+      "source": "port seq: seq(next)\naction issue(inv: Ref<Invoice>, today: Date)\n  requires inv.status == draft\n  uses [seq]\n{\n  let no = seq.next(\"invoice\", prefix: fill(\"RE-{y}-\", {y: year(today)}))\n  set inv.number = no\n  set inv.issued = today\n  set inv.status = issued\n  require size(inv.lines) > 0 else \"Keine Positionen\"\n}\nensures inv.number != null",
       "ir": {
         "body": {
+          "ports": { "seq": { "kind": "seq", "ops": ["next"], "scope": {} } },
           "actions": {
             "issue": {
               "params": [{ "name": "inv", "type": "Ref<Invoice>" }, { "name": "today", "type": "Date" }],
@@ -146,9 +152,10 @@
     },
     {
       "id": "for-over-port-hoists",
-      "source": "action poll() on schedule(\"*/10 * * * *\") uses [inbox] {\n  for m in inbox.fetch(folder: \"INBOX\", limit: 50) where m.unseen {\n    inbox.move(m.id, to: \"Done\")\n  }\n}",
+      "source": "port inbox: test.mail(fetch, move, account: \"Posteingang\")\naction poll() on schedule(\"*/10 * * * *\") uses [inbox] {\n  for m in inbox.fetch(folder: \"INBOX\", limit: 50) where m.unseen {\n    inbox.move(m.id, to: \"Done\")\n  }\n}",
       "ir": {
         "body": {
+          "ports": { "inbox": { "kind": "test.mail", "ops": ["fetch", "move"], "scope": { "account": "Posteingang" } } },
           "actions": {
             "poll": {
               "params": [],
@@ -204,6 +211,29 @@
               "steps": [{ "op": "call", "port": "rechnungen", "action": "issue", "args": { "inv": "i", "today": "today" } }]
             }
           }
+        }
+      }
+    },
+    {
+      "id": "tests",
+      "source": "record Counter { n: Int }\naction add(n: Int) uses [] {\n  require n > 0 else \"positive\"\n  insert Counter { n: n }\n}\ntest \"adds one\" {\n  given Counter { n: 1 }\n  run add(2)\n  expect n == 2\n}\ntest \"refuses zero\" {\n  run add(n: 0)\n  expect rollback \"require\"\n}",
+      "ir": {
+        "body": {
+          "records": { "Counter": { "fields": { "n": { "type": "Int" } } } },
+          "actions": {
+            "add": {
+              "params": [{ "name": "n", "type": "Int" }],
+              "uses": [],
+              "steps": [
+                { "op": "require", "expr": "n > 0", "else": "\"positive\"" },
+                { "op": "insert", "kind": "Counter", "fields": { "n": "n" } }
+              ]
+            }
+          },
+          "tests": [
+            { "name": "adds one", "given": { "Counter": [{ "n": 1 }] }, "run": { "action": "add", "args": { "n": 2 } }, "expect": { "outcome": "committed", "checks": ["n == 2"] } },
+            { "name": "refuses zero", "run": { "action": "add", "args": { "n": 0 } }, "expect": { "outcome": "rolledBack", "code": "require" } }
+          ]
         }
       }
     }

@@ -1248,6 +1248,20 @@ fn run_device_command(
             }
         }
     }
+    // #EXP-2304: one eCode git job, like the daemon's: its own thread runs
+    // it in a child inside the CI sandbox and completes it with the answer.
+    if command.kind == ci_runner::ECODE_JOB_COMMAND {
+        match crate::ci_runner_host::runner() {
+            Some(runner) => {
+                ci_runner::ecode_jobs::handle(&runner, &snapshot.trpc, &command.id, &command.payload);
+                return CommandDisposition::Spawned;
+            }
+            None => {
+                complete(snapshot, &command.id, false, crate::ci_runner_host::UNAVAILABLE);
+                return CommandDisposition::Completed;
+            }
+        }
+    }
     // EXP-765: the code claude's browser page handed the requester — typed
     // into the login tab on the foreground, the only place the PTY handle
     // lives. Same claim set: it completes at once, but the completion is a
@@ -1936,7 +1950,6 @@ mod tests {
             codex_originator: None,
             model: String::new(),
             effort: String::new(),
-            ultracode: false,
             transport: None,
             acp_session_id: None,
             agent_native_session_id: None,

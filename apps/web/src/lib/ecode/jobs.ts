@@ -13,15 +13,21 @@
 // without the opt-in a member's daemon set up for something else (another
 // team's machine, a lab box) got the team's code and a job token. The
 // payload carries a short-lived JOB token (`repo-token.ts`, scope `job`) for
-// `/api/ecode/git/*`: the device needs no other credential.
+// `/api/ecode/git/*`: the device needs no other credential. #EXP-2304: the
+// daemon and the desktop app run jobs through the same runner crate
+// (`ci-runner` `ecode_jobs.rs`), in a child capped like a CI step, so the
+// payload also carries the runner's limits (`memoryMaxMb`, `pauseWhenBusy`:
+// the heavy jobs wait while a game runs).
 import { and, arrayContains, desc, eq, gt, isNull, sql } from "drizzle-orm"
 import type { ForgeReason } from "@exp/ecode"
+import { RUNNER_DEFAULTS } from "@exp/domain-contract/ci-run"
 import { db } from "@/db/connection"
-import { deviceCommands, devices, teamMembers } from "@/db/schema"
+import { deviceCommands, devices } from "@/db/schema"
 import { ForgeError, type ForgeRepo } from "@/lib/ecode/forge"
 import type { EcodeJob, EcodeJobOutcome } from "@/lib/ecode/forge-ecode"
 import { mintRepoToken } from "@/lib/ecode/repo-token"
 import { redactUrlQueries } from "@/lib/ecode/redact-urls"
+import { servesTeam } from "@/lib/ci/serves-team"
 
 export const ECODE_JOB_KIND = `ecode_job`
 export const ECODE_JOBS_CAP = `ecode-jobs`
@@ -58,16 +64,18 @@ export interface JobDevice {
   rowId: string
   deviceId: string
   ownerId: string
+  /** The runner settings (its limits ride the payload); absent = defaults. */
+  runner?: { memoryMaxMb?: number; pauseWhenBusy?: boolean } | null
 }
 
 /** The device that runs the team's jobs now, null = none online. */
 export async function pickJobDevice(teamId: string, now = new Date()): Promise<JobDevice | null> {
   const [row] = await db
-    .select({ rowId: devices.id, deviceId: devices.deviceId, ownerId: devices.userId })
+    .select({ rowId: devices.id, deviceId: devices.deviceId, ownerId: devices.userId, runner: devices.runner })
     .from(devices)
-    .innerJoin(teamMembers, and(eq(teamMembers.userId, devices.userId), eq(teamMembers.teamId, teamId)))
     .where(
       and(
+        servesTeam(teamId),
         isNull(devices.spaceHostId),
         gt(devices.lastSeenAt, new Date(now.getTime() - ONLINE_MS)),
         sql`${devices.caps} @> ${JSON.stringify([ECODE_JOBS_CAP])}::jsonb`,
@@ -77,6 +85,14 @@ export async function pickJobDevice(teamId: string, now = new Date()): Promise<J
     .orderBy(desc(sql`coalesce(${arrayContains(devices.sharedTeamIds, [teamId])}, false)`), desc(devices.lastSeenAt))
     .limit(1)
   return row ?? null
+}
+
+/** #EXP-2304: the runner limits an `ecode_job` carries (as a `ci_job`'s). */
+export function jobLimits(runner: JobDevice[`runner`]): { memoryMaxMb: number; pauseWhenBusy: boolean } {
+  return {
+    memoryMaxMb: runner?.memoryMaxMb ?? RUNNER_DEFAULTS.memoryMaxMb,
+    pauseWhenBusy: runner?.pauseWhenBusy ?? RUNNER_DEFAULTS.pauseWhenBusy,
+  }
 }
 
 /** Queues one job on `device` (+ the nudge); returns the command id. */
@@ -93,7 +109,7 @@ export async function queueJob(
       deviceRowId: device.rowId,
       userId: device.ownerId,
       kind: ECODE_JOB_KIND,
-      payload: { repositoryId: repo.id, op: job.op, args: JSON.stringify(job), token },
+      payload: { repositoryId: repo.id, op: job.op, args: JSON.stringify(job), token, ...jobLimits(device.runner) },
     })
     .returning({ id: deviceCommands.id })
   const { nudgeDevice } = await import(`@/lib/trpc/devices`)

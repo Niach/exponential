@@ -91,9 +91,10 @@ fn values() {
             Some(e) => assert_eq!(got, json!({ "error": e }), "{id}"),
             None => {
                 assert_eq!(got["value"], exp["value"], "{id}");
-                // A `T?` expectation is met by a `T` value's type.
-                let want = exp["type"].as_str().unwrap();
-                assert_eq!(got["type"].as_str().unwrap(), want.strip_suffix('?').unwrap_or(want), "{id}: type");
+                // Types compare without a trailing `?` on either side (a `T?`
+                // expectation is met by a `T`; `coalesce` answers a `T?`).
+                let (want, have) = (exp["type"].as_str().unwrap(), got["type"].as_str().unwrap());
+                assert_eq!(have.strip_suffix('?').unwrap_or(have), want.strip_suffix('?').unwrap_or(want), "{id}: type");
             }
         }
     }

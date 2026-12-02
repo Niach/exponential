@@ -10,7 +10,7 @@ import { TooltipProvider } from "./tooltip"
 describe(`PlanPage`, () => {
   afterEach(() => resetDecisionDrafts())
 
-  it(`#EXP-2293 wide: the outline lists every step (the pages, then Review), the Stepper over the page, Next in the footer`, () => {
+  it(`#EXP-2293 wide: the outline lists every step (the pages, then Review), no Stepper (#EXP-2301), Next in the footer`, () => {
     render(
       <TooltipProvider>
         <PlanPageSpecimen />
@@ -20,7 +20,7 @@ describe(`PlanPage`, () => {
     const rows = within(outline).getAllByRole(`button`)
     expect(rows.at(-1)!.textContent).toBe(`Review`)
     expect(rows[0]!.getAttribute(`aria-current`)).toBe(`step`)
-    expect(document.querySelector(`[data-slot=decision-stepper]`)!.tagName).toBe(`OL`)
+    expect(document.querySelector(`[data-slot=decision-stepper]`)).toBeNull()
     expect(document.querySelector(`[data-slot=plan-questions-rail]`)).toBeNull()
     fireEvent.click(screen.getByTestId(`decision-card-next`))
     expect(within(outline).getAllByRole(`button`)[1]!.getAttribute(`aria-current`)).toBe(`step`)

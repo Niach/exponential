@@ -23,7 +23,7 @@ export function findPageDevice(
   const row = rows.find((device) => device.id === param) ?? rows.find((device) => device.deviceId === param)
   if (!row) return null
   if (row.userId === viewer.userId) return row
-  const shared = row.kind === `server` && (row.sharedTeamIds ?? []).some((id) => viewer.teamIds.includes(id))
+  const shared = (row.sharedTeamIds ?? []).some((id) => viewer.teamIds.includes(id))
   return shared ? row : null
 }
 

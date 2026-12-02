@@ -18,37 +18,68 @@ use chrono::{DateTime, Datelike, Duration, NaiveDateTime, Timelike};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// One `on …` clause.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
+/// One `on …` clause. The IR's form (express-package.json `trigger`, one
+/// key of): `{schedule: "<cron>"}`, `{event: "<name>", debounce?}`,
+/// `{record: {kind, change}, debounce?}`, `{webhook: "<webhook port>"}`.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Trigger {
-    Schedule {
-        cron: String,
-    },
-    Event {
-        name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        debounce: Option<String>,
-    },
-    Record {
-        record: String,
-        /// `insert`, `update`, `delete`; empty = all three.
-        #[serde(default)]
-        ops: Vec<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        debounce: Option<String>,
-    },
-    Webhook {
-        /// The binding name of the package's `webhook` port.
-        port: String,
-    },
+    Schedule { cron: String },
+    Event { name: String, debounce: Option<String> },
+    Record { kind: String, change: String, debounce: Option<String> },
+    Webhook { port: String },
+}
+
+impl Trigger {
+    /// The IR's trigger object → a trigger (`None` = malformed: `badTrigger`).
+    pub fn from_ir(on: &Value) -> Option<Trigger> {
+        let o = on.as_object()?;
+        let text = |k: &str| o.get(k).and_then(Value::as_str).map(str::to_string);
+        let debounce = match o.get("debounce") {
+            None => None,
+            Some(Value::String(d)) => Some(d.clone()),
+            Some(_) => return None,
+        };
+        let keys = ["schedule", "event", "record", "webhook"].iter().filter(|k| o.contains_key(**k)).count();
+        if keys != 1 || o.keys().any(|k| !["schedule", "event", "record", "webhook", "debounce"].contains(&k.as_str())) {
+            return None;
+        }
+        if let Some(cron) = text("schedule") {
+            return debounce.is_none().then_some(Trigger::Schedule { cron });
+        }
+        if let Some(name) = text("event") {
+            return Some(Trigger::Event { name, debounce });
+        }
+        if let Some(port) = text("webhook") {
+            return debounce.is_none().then_some(Trigger::Webhook { port });
+        }
+        let record = o.get("record")?.as_object()?;
+        let kind = record.get("kind")?.as_str()?.to_string();
+        let change = record.get("change")?.as_str().filter(|c| ["insert", "update", "delete"].contains(c))?.to_string();
+        Some(Trigger::Record { kind, change, debounce })
+    }
 }
 
 /// An action and one of its triggers.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDecl {
     pub action: String,
     pub on: Trigger,
+}
+
+/// Every action's `on` in the IR body: actions in name order, each one's
+/// triggers in order. `Err` = the first malformed one (`badTrigger`).
+pub fn triggers_of_body(body: &Value) -> Result<Vec<TriggerDecl>, String> {
+    let mut out = Vec::new();
+    let Some(actions) = body.get("actions").and_then(Value::as_object) else { return Ok(out) };
+    let mut names: Vec<&String> = actions.keys().collect();
+    names.sort();
+    for name in names {
+        for on in actions[name].get("on").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
+            let on = Trigger::from_ir(on).ok_or_else(|| "badTrigger".to_string())?;
+            out.push(TriggerDecl { action: name.clone(), on });
+        }
+    }
+    Ok(out)
 }
 
 /// One firing: run `action` of `app` with `payload`; `at_ms` = when it fires
@@ -63,15 +94,19 @@ pub struct Fire {
     pub payload: Value,
 }
 
-/// `30s`, `10m`, `2h`, `1d` → milliseconds; `None` for anything else.
+/// A debounce (`^[0-9]+(s|m|h)$`, express-package.json): `30s`, `10m`,
+/// `2h` → milliseconds (`0s` = none); `None` for anything else.
 pub fn parse_duration_ms(text: &str) -> Option<i64> {
     let unit = text.chars().last()?;
-    let n: i64 = text[..text.len() - 1].parse().ok().filter(|n| *n > 0)?;
+    let digits = &text[..text.len() - 1];
+    if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let n: i64 = digits.parse().ok()?;
     let ms = match unit {
         's' => 1_000,
         'm' => 60_000,
         'h' => 3_600_000,
-        'd' => 86_400_000,
         _ => return None,
     };
     n.checked_mul(ms)
@@ -227,7 +262,7 @@ impl TriggerRunner {
         for decl in decls {
             let (cron, debounce) = match &decl.on {
                 Trigger::Schedule { cron } => (Some(Cron::parse(cron).ok_or("badCron")?), None),
-                Trigger::Event { debounce, .. } | Trigger::Record { debounce, .. } => (None, debounce.as_deref().map(|d| parse_duration_ms(d).ok_or("badDebounce")).transpose()?),
+                Trigger::Event { debounce, .. } | Trigger::Record { debounce, .. } => (None, debounce.as_deref().map(|d| parse_duration_ms(d).ok_or("badDebounce")).transpose()?.filter(|d| *d > 0)),
                 Trigger::Webhook { .. } => (None, None),
             };
             let due_ms = cron.as_ref().and_then(|c| self.next_schedule(c, now_ms));
@@ -236,6 +271,12 @@ impl TriggerRunner {
         self.remove(app);
         self.armed.extend(armed);
         Ok(())
+    }
+
+    /// Arm the triggers of a package body (its actions' `on`).
+    pub fn install_body(&mut self, app: &str, body: &Value, now_ms: i64) -> Result<(), String> {
+        let decls = triggers_of_body(body)?;
+        self.install(app, &decls, now_ms)
     }
 
     pub fn remove(&mut self, app: &str) {
@@ -264,7 +305,7 @@ impl TriggerRunner {
     /// A committed change to one of the app's records.
     pub fn record(&mut self, app: &str, record: &str, op: &str, payload: &Value, now_ms: i64) -> Vec<Fire> {
         self.hit(now_ms, payload, |a| {
-            a.app == app && matches!(&a.decl.on, Trigger::Record { record: r, ops, .. } if r == record && (ops.is_empty() || ops.iter().any(|o| o == op)))
+            a.app == app && matches!(&a.decl.on, Trigger::Record { kind, change, .. } if kind == record && change == op)
         })
     }
 
