@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-team-scope-picker",
+    date: "2026-12-03",
+    title: "Pick several teams without the picker closing",
+    summary: "The composer's team pill now stays open while you check teams, has All teams and Only this team shortcuts, and is the one place the pick shows.",
+    body: r#"- **Stays open**: check and uncheck as many teams as you like; Escape, a click outside or Done on phones closes it.
+- **Shortcuts**: All teams and Only this team sit above the list; on a computer Space toggles the highlighted team and Enter closes.
+- **One pill**: the row of team chips above the composer is gone; hover the pill (or ask VoiceOver/TalkBack) for every picked team."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_SCOPE_PICKER: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-apps-format-7",
     date: "2026-12-03",
     title: "Apps run on App Express (format 7)",
