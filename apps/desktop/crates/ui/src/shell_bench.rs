@@ -803,6 +803,72 @@ fn a_chats_row_drops_only_into_its_team_list() {
     std::mem::forget(cx);
 }
 
+/// #EXP-2325: a team row's hover `…` opens its menu with a real pointer
+/// (over the row, down + up on the button) and the menu STAYS open: on the
+/// frames after, and while the pointer travels into it to pick Settings.
+#[test]
+fn the_team_more_menu_stays_open_after_its_click() {
+    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+    if !gpu_or_skip("the_team_more_menu_stays_open_after_its_click") {
+        return;
+    }
+    let mut cx = headless();
+    cx.update(seeded);
+    let handle = open(&mut cx, size(px(SIDEBAR.0), px(SIDEBAR.1)));
+    let window: gpui::AnyWindowHandle = handle.into();
+    let region = cx.update(|cx| handle.entity(cx).expect("the rail").read(cx).region());
+    let surface = cx.update(|cx| region.read(cx).surface());
+    cx.update(|cx| surface.update(cx, |v, _| v.record_bounds(true)));
+    let settle = |cx: &mut HeadlessAppContext| {
+        for _ in 0..3 {
+            draw(window, cx);
+            cx.run_until_parked();
+        }
+    };
+    cx.update(|cx| region.update(cx, |region, cx| region.show(demo(Vec::new(), None), None, cx)));
+    settle(&mut cx);
+    let input = |cx: &mut HeadlessAppContext, event: PlatformInput| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(event, cx);
+        })
+        .expect("the window");
+        settle(cx);
+    };
+    let find = |cx: &mut HeadlessAppContext, prefix: &str| cx.update(|cx| surface.read(cx).placed_nodes().iter().find(|n| n.id.starts_with(prefix) && n.id.ends_with("t1")).map(|n| n.id.clone()));
+    let bounds = |cx: &mut HeadlessAppContext, id: &str| cx.update(|cx| surface.read(cx).painted_bounds(id)).unwrap_or_else(|| panic!("{id} painted"));
+    let open_menu = |cx: &mut HeadlessAppContext| cx.update(|cx| surface.read(cx).layers().iter().any(|l| l.owner.starts_with("ide_team_more")));
+    let row = find(&mut cx, "ide_team_row").expect("the team row");
+    let at = bounds(&mut cx, &row).center();
+    input(&mut cx, PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }));
+    let button = find(&mut cx, "ide_team_more_button").expect("the hover `…`");
+    let at = bounds(&mut cx, &button).center();
+    input(&mut cx, PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }));
+    input(&mut cx, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }));
+    input(&mut cx, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }));
+    assert!(open_menu(&mut cx), "the click opens the team menu");
+    settle(&mut cx);
+    assert!(open_menu(&mut cx), "the menu stays open after its click");
+    // The pointer leaves the row for the menu: the menu stays.
+    let owner = cx.update(|cx| surface.read(cx).layers().iter().find(|l| l.owner.starts_with("ide_team_more")).map(|l| l.owner.clone())).unwrap();
+    let settings = bounds(&mut cx, &format!("{owner}.item.2")).center();
+    input(&mut cx, PlatformInput::MouseMove(MouseMoveEvent { position: settings, pressed_button: None, modifiers: Modifiers::default() }));
+    assert!(open_menu(&mut cx), "the menu stays open while the pointer moves into it");
+    if let Some(dir) = std::env::var_os("EXP_SHELL_SHOTS") {
+        // Past the menu's enter animation.
+        for _ in 0..8 {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            cx.advance_clock(std::time::Duration::from_millis(60));
+            settle(&mut cx);
+        }
+        cx.capture_screenshot(window).expect("the frame").save(PathBuf::from(dir).join("desktop-sidebar-team-more-open.png")).expect("the PNG");
+    }
+    // Settings is the team's settings: the pick reaches the region.
+    input(&mut cx, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: settings, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }));
+    input(&mut cx, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: settings, modifiers: Modifiers::default(), click_count: 1 }));
+    assert!(!open_menu(&mut cx), "a pick closes the menu");
+    std::mem::forget(cx);
+}
+
 /// The seeded demo's rows (seed-screenshots.ts) as ONE team list.
 fn demo(closed: Vec<String>, editing: Option<&str>) -> IdeSidebarInput {
     IdeSidebarInput {

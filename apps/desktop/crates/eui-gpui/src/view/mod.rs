@@ -412,6 +412,9 @@ pub struct SurfaceView {
     open_layers: Vec<String>,
     layer_return: HashMap<String, String>,
     just_dismissed: Option<String>,
+    /// #EXP-2325: the surface's hover changes heard while a pressed-open
+    /// popup is up (each id's latest), replayed once it closes.
+    frozen_hover: Vec<(String, bool)>,
     /// VAPP-281: the hosted popup layers the host last heard of.
     hosted_popups: Vec<Layer>,
     /// #EXP-2045: how much of each hosted layer its host last painted, and
@@ -697,6 +700,7 @@ impl SurfaceView {
             open_layers: Vec::new(),
             layer_return: HashMap::new(),
             just_dismissed: None,
+            frozen_hover: Vec::new(),
             hosted_popups: Vec::new(),
             hosted_shown: HashMap::new(),
             hosted_key_windows: HashMap::new(),
@@ -1483,6 +1487,7 @@ impl SurfaceView {
             cx.notify();
         }
         self.layers = layers;
+        self.thaw_hover(cx);
         {
             let frames = &self.frames;
             let open: Vec<(String, f32)> = self.layers.iter().filter(|l| l.modal && l.position == "centered").map(|l| (l.owner.clone(), frames.get(l.root as usize).map_or(0.0, |f| f.h))).collect();
