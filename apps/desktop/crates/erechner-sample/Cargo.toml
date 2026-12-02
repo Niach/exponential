@@ -9,6 +9,10 @@ publish = false
 [dependencies]
 eengine = { path = "../eengine" }
 eengine-core = { path = "../eengine-core" }
+# The format 7 envelope: content address, verification (#VAPP-315).
+eui-core = { path = "../eui-core", default-features = false }
+# Ed25519 for signing the sample envelopes (the curve is the host's).
+ring = "0.17"
 # The App Express compiler (#VAPP-314), the version eui-core pins.
 a2ui-express = "0.4"
 serde_json = { workspace = true }
@@ -17,4 +21,3 @@ base64 = "0.22"
 
 [dev-dependencies]
 tempfile = "3"
-ring = "0.17"

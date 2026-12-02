@@ -120,32 +120,42 @@ pub fn final_test_shape(ir: &mut Value) {
     }
 }
 
-/// The package's content address (docs/spec/apps.md A3): `blake3:` + hex
-/// of blake3("exp.package.v1" ‖ JCS(envelope without hash, signature)).
-/// serde_json's compact form with sorted keys is JCS for these packages
-/// (integers only, no floats).
-// TODO(#3834): eui_core::host::package7::envelope_hash once it is on master.
+/// The package's content address (docs/spec/apps.md A3), `blake3:<hex>`.
 pub fn package_hash(env: &Value) -> String {
+    eui_core::host::package7::envelope_hash(env)
+}
+
+/// Sign an envelope (Ed25519 over the 32 hash bytes, A3) with a 32-byte seed:
+/// sets `hash` and `signature`.
+pub fn sign(env: &Value, seed: &[u8; 32]) -> Value {
+    use eui_core::host::package7::{base64url_encode, envelope_digest};
+    use ring::signature::KeyPair;
     let mut e = env.clone();
     if let Some(o) = e.as_object_mut() {
         o.remove("hash");
         o.remove("signature");
     }
-    let mut h = blake3::Hasher::new();
-    h.update(b"exp.package.v1");
-    h.update(serde_json::to_string(&sorted(&e)).expect("json").as_bytes());
-    format!("blake3:{}", h.finalize().to_hex())
+    let digest = envelope_digest(&e);
+    let pair = ring::signature::Ed25519KeyPair::from_seed_unchecked(seed).expect("a 32-byte seed");
+    let sig = pair.sign(&digest);
+    let o = e.as_object_mut().expect("an envelope object");
+    o.insert("hash".into(), Value::String(package_hash(env)));
+    o.insert("signature".into(), serde_json::json!({"alg": "ed25519", "key": base64url_encode(pair.public_key().as_ref()), "sig": base64url_encode(sig.as_ref())}));
+    e
 }
 
-fn sorted(v: &Value) -> Value {
-    match v {
-        Value::Object(m) => {
-            let b: std::collections::BTreeMap<&String, Value> = m.iter().map(|(k, v)| (k, sorted(v))).collect();
-            Value::Object(b.into_iter().map(|(k, v)| (k.clone(), v)).collect())
-        }
-        Value::Array(a) => Value::Array(a.iter().map(sorted).collect()),
-        v => v.clone(),
-    }
+/// Verify a signed envelope (hash, signature; no assets) with ring's Ed25519.
+pub fn verify(env: &Value) -> eui_core::host::package7::Verification {
+    let ed = |key: &[u8], msg: &[u8], sig: &[u8]| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key).verify(msg, sig).is_ok();
+    eui_core::host::package7::verify_envelope(env, None, false, &ed)
+}
+
+/// Both packages compiled for this host: `[rechnungen, shopify-rechnungen]`
+/// (the second pinned to the first's hash).
+pub fn packages(registry: &PortRegistry) -> Result<[Value; 2], AppError> {
+    let base = compile(RECHNUNGEN, registry, None)?;
+    let shop = compile(SHOPIFY, registry, Some(&resolved_of(&base)))?;
+    Ok([base, shop])
 }
 
 /// What a dependant's compile needs to know of an installed package
@@ -160,4 +170,15 @@ pub fn resolved_of(env: &Value) -> Value {
         .map(|(name, a)| (name.clone(), Value::Array(a["params"].as_array().into_iter().flatten().map(|p| p["name"].clone()).collect())))
         .collect();
     serde_json::json!({ id: {"major": major, "hash": package_hash(env), "actionParams": params} })
+}
+
+/// samples/apps/v7: where the signed format 7 samples live.
+pub fn v7_dir() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../samples/apps/v7")
+}
+
+/// The samples' pinned signer key (packages/domain-contract/fixtures/app-templates.json), base64url.
+pub fn pinned_signer() -> String {
+    let fixture: Value = serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/app-templates.json")).expect("app-templates.json");
+    fixture["signer"]["key"].as_str().unwrap_or_default().trim_start_matches("ed25519:").to_string()
 }

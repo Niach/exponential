@@ -1,0 +1,2179 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "id": "rechnungen",
+  "packageVersion": "1.0.0",
+  "engine": 1,
+  "name": "Rechnungen",
+  "requires": [
+    "seq",
+    "invoice",
+    "pdf",
+    "archive",
+    "mail",
+    "storage",
+    "files"
+  ],
+  "body": {
+    "records": {
+      "Contact": {
+        "fields": {
+          "name": {
+            "type": "Text"
+          },
+          "vatId": {
+            "type": "Text?"
+          },
+          "email": {
+            "type": "Text?",
+            "unique": "nonNull"
+          },
+          "leitwegId": {
+            "type": "Text?"
+          },
+          "isPublic": {
+            "type": "Bool",
+            "default": false
+          },
+          "datevAccount": {
+            "type": "Int?"
+          },
+          "country": {
+            "type": "Text",
+            "default": "DE"
+          }
+        }
+      },
+      "Line": {
+        "fields": {
+          "text": {
+            "type": "Text"
+          },
+          "qty": {
+            "type": "Dec"
+          },
+          "unit": {
+            "type": "Text",
+            "default": "C62"
+          },
+          "price": {
+            "type": "Money"
+          },
+          "vat": {
+            "type": "Dec"
+          }
+        }
+      },
+      "Invoice": {
+        "fields": {
+          "number": {
+            "type": "Text?",
+            "unique": "nonNull"
+          },
+          "issued": {
+            "type": "Date?"
+          },
+          "due": {
+            "type": "Date"
+          },
+          "buyer": {
+            "type": "Ref<Contact>"
+          },
+          "lines": {
+            "type": "List<Line>",
+            "max": 500
+          },
+          "format": {
+            "type": "enum(xrechnung_cii,xrechnung_ubl,zugferd_en16931,ebinterface_61,peppol_bis3)"
+          },
+          "status": {
+            "type": "enum(draft,issued,sent,paid)",
+            "default": "draft"
+          },
+          "archived": {
+            "type": "File?"
+          },
+          "currency": {
+            "type": "Text",
+            "default": "EUR"
+          },
+          "total": {
+            "type": "Money?"
+          }
+        }
+      },
+      "Incoming": {
+        "fields": {
+          "supplier": {
+            "type": "Text"
+          },
+          "number": {
+            "type": "Text"
+          },
+          "issued": {
+            "type": "Date"
+          },
+          "gross": {
+            "type": "Money"
+          },
+          "format": {
+            "type": "Text"
+          },
+          "file": {
+            "type": "File"
+          },
+          "findings": {
+            "type": "List<Text>",
+            "max": 2000
+          },
+          "status": {
+            "type": "enum(checked,invalid,paid)"
+          }
+        }
+      },
+      "BackupState": {
+        "fields": {
+          "cursor": {
+            "type": "Text?"
+          },
+          "lastRun": {
+            "type": "DateTime?"
+          }
+        },
+        "singleton": true
+      }
+    },
+    "fns": {
+      "lineNet": {
+        "params": [
+          {
+            "name": "l",
+            "type": "Line"
+          }
+        ],
+        "result": "Money",
+        "expr": "round(l.qty * l.price, 2)"
+      },
+      "net": {
+        "params": [
+          {
+            "name": "i",
+            "type": "Invoice"
+          }
+        ],
+        "result": "Money",
+        "expr": "sum(i.lines.map(l, lineNet(l)))"
+      },
+      "vatOf": {
+        "params": [
+          {
+            "name": "i",
+            "type": "Invoice"
+          },
+          {
+            "name": "rate",
+            "type": "Dec"
+          }
+        ],
+        "result": "Money",
+        "expr": "round(sum(i.lines.filter(l, l.vat == rate).map(l, lineNet(l))) * rate / 100, 2)"
+      },
+      "vat": {
+        "params": [
+          {
+            "name": "i",
+            "type": "Invoice"
+          }
+        ],
+        "result": "Money",
+        "expr": "sum(distinct(i.lines.map(l, l.vat)).map(r, vatOf(i, r)))"
+      },
+      "gross": {
+        "params": [
+          {
+            "name": "i",
+            "type": "Invoice"
+          }
+        ],
+        "result": "Money",
+        "expr": "net(i) + vat(i)"
+      },
+      "de": {
+        "params": [
+          {
+            "name": "d",
+            "type": "Dec"
+          }
+        ],
+        "result": "Text",
+        "expr": "replace(text(round(d, 2)), \".\", \",\")"
+      },
+      "extfRow": {
+        "params": [
+          {
+            "name": "i",
+            "type": "Invoice"
+          }
+        ],
+        "result": "Text",
+        "expr": "join([de(i.total ?? 0), \"S\", \"EUR\", \"\", \"\", \"\", text(i.buyer.datevAccount ?? 10000), \"8400\", \"\",\n    formatDate(i.issued ?? i.due, \"ddMM\"), i.number ?? \"\", \"\", \"\", i.buyer.name], \";\")"
+      },
+      "row": {
+        "params": [
+          {
+            "name": "i",
+            "type": "Invoice"
+          }
+        ],
+        "result": "Text",
+        "expr": "fill(\"{n} · {b}\", {n: i.number ?? \"Entwurf\", b: i.buyer.name})"
+      }
+    },
+    "invariants": [
+      {
+        "name": "Invoice.flow",
+        "kind": "Invoice",
+        "transition": {
+          "field": "status",
+          "edges": [
+            [
+              "draft",
+              "issued"
+            ],
+            [
+              "issued",
+              "sent"
+            ],
+            [
+              "sent",
+              "paid"
+            ],
+            [
+              "issued",
+              "paid"
+            ]
+          ]
+        }
+      },
+      {
+        "name": "Invoice.numbered",
+        "kind": "Invoice",
+        "expr": "status == draft || number != null"
+      },
+      {
+        "name": "Invoice.leitweg",
+        "kind": "Invoice",
+        "expr": "status == draft || !(buyer.isPublic) || buyer.leitwegId != null || format == ebinterface_61"
+      },
+      {
+        "name": "Invoice.lines",
+        "kind": "Invoice",
+        "expr": "status == draft || size(lines) > 0"
+      },
+      {
+        "name": "Invoice.total",
+        "kind": "Invoice",
+        "expr": "status == draft || total != null"
+      }
+    ],
+    "ports": {
+      "seq": {
+        "kind": "seq",
+        "ops": [
+          "next"
+        ],
+        "scope": {}
+      },
+      "codec": {
+        "kind": "invoice",
+        "ops": [
+          "encode",
+          "validate",
+          "detect",
+          "decode"
+        ],
+        "scope": {}
+      },
+      "pdf": {
+        "kind": "pdf",
+        "ops": [
+          "render",
+          "extract"
+        ],
+        "scope": {}
+      },
+      "archive": {
+        "kind": "archive",
+        "ops": [
+          "put",
+          "since"
+        ],
+        "scope": {}
+      },
+      "out": {
+        "kind": "files",
+        "ops": [
+          "write"
+        ],
+        "scope": {
+          "scope": "picked-folder"
+        }
+      },
+      "inbox": {
+        "kind": "mail",
+        "ops": [
+          "imap.fetch",
+          "imap.move"
+        ],
+        "scope": {
+          "account": "Rechnungseingang"
+        }
+      },
+      "outbox": {
+        "kind": "mail",
+        "ops": [
+          "smtp.send"
+        ],
+        "scope": {
+          "account": "Versand"
+        }
+      },
+      "nas": {
+        "kind": "storage",
+        "ops": [
+          "put"
+        ],
+        "scope": {
+          "target": "webdav"
+        }
+      },
+      "ui": {
+        "kind": "ui",
+        "ops": [
+          "setSurface"
+        ],
+        "scope": {}
+      }
+    },
+    "actions": {
+      "issue": {
+        "params": [
+          {
+            "name": "inv",
+            "type": "Ref<Invoice>"
+          }
+        ],
+        "requires": "inv.status == draft",
+        "uses": [
+          "codec",
+          "pdf",
+          "archive",
+          "seq"
+        ],
+        "steps": [
+          {
+            "op": "let",
+            "name": "today",
+            "expr": "date(now, 60)"
+          },
+          {
+            "op": "port",
+            "port": "seq",
+            "call": "next",
+            "args": {
+              "name": "\"invoice\"",
+              "prefix": "fill(\"RE-{y}-\", {y: year(today)})"
+            },
+            "let": "no"
+          },
+          {
+            "op": "set",
+            "target": "inv",
+            "field": "number",
+            "expr": "no"
+          },
+          {
+            "op": "set",
+            "target": "inv",
+            "field": "issued",
+            "expr": "today"
+          },
+          {
+            "op": "set",
+            "target": "inv",
+            "field": "status",
+            "expr": "issued"
+          },
+          {
+            "op": "set",
+            "target": "inv",
+            "field": "total",
+            "expr": "gross(inv)"
+          },
+          {
+            "op": "let",
+            "name": "data",
+            "expr": "{number: no, issued: today, due: inv.due, currency: inv.currency,\n              buyer: {name: inv.buyer.name, email: inv.buyer.email ?? \"\", leitwegId: inv.buyer.leitwegId ?? \"\", isPublic: inv.buyer.isPublic},\n              lines: inv.lines, net: net(inv), vat: vat(inv), gross: gross(inv)}"
+          },
+          {
+            "op": "port",
+            "port": "codec",
+            "call": "encode",
+            "args": {
+              "invoice": "data",
+              "format": "text(inv.format)"
+            },
+            "let": "xml"
+          },
+          {
+            "op": "port",
+            "port": "codec",
+            "call": "validate",
+            "args": {
+              "file": "xml"
+            },
+            "let": "rep"
+          },
+          {
+            "op": "require",
+            "expr": "size(rep.errors) == 0",
+            "else": "rep.errors[0].message"
+          },
+          {
+            "op": "let",
+            "name": "file",
+            "if": {
+              "cond": "inv.format == zugferd_en16931",
+              "then": {
+                "steps": [
+                  {
+                    "op": "port",
+                    "port": "pdf",
+                    "call": "render",
+                    "args": {
+                      "template": "\"invoice.typ\"",
+                      "data": "data",
+                      "embed": "xml"
+                    },
+                    "let": "_0"
+                  }
+                ],
+                "value": "_0"
+              },
+              "else": {
+                "steps": [],
+                "value": "xml"
+              }
+            }
+          },
+          {
+            "op": "port",
+            "port": "archive",
+            "call": "put",
+            "args": {
+              "file": "file",
+              "kind": "\"outgoing\"",
+              "retainYears": "8"
+            },
+            "let": "ref"
+          },
+          {
+            "op": "set",
+            "target": "inv",
+            "field": "archived",
+            "expr": "ref"
+          }
+        ],
+        "ensures": "inv.archived != null"
+      },
+      "importFile": {
+        "params": [
+          {
+            "name": "f",
+            "type": "File"
+          }
+        ],
+        "uses": [
+          "pdf",
+          "codec",
+          "archive"
+        ],
+        "steps": [
+          {
+            "op": "let",
+            "name": "xml",
+            "if": {
+              "cond": "f.mime == \"application/pdf\"",
+              "then": {
+                "steps": [
+                  {
+                    "op": "port",
+                    "port": "pdf",
+                    "call": "extract",
+                    "args": {
+                      "file": "f",
+                      "names": "[\"factur-x.xml\", \"zugferd-invoice.xml\", \"xrechnung.xml\"]"
+                    },
+                    "let": "_0"
+                  }
+                ],
+                "value": "_0"
+              },
+              "else": {
+                "steps": [],
+                "value": "f"
+              }
+            }
+          },
+          {
+            "op": "require",
+            "expr": "xml != null",
+            "else": "\"PDF ohne eingebettete E-Rechnung\""
+          },
+          {
+            "op": "port",
+            "port": "codec",
+            "call": "detect",
+            "args": {
+              "file": "xml"
+            },
+            "let": "fmt"
+          },
+          {
+            "op": "port",
+            "port": "codec",
+            "call": "decode",
+            "args": {
+              "file": "xml",
+              "format": "fmt"
+            },
+            "let": "doc"
+          },
+          {
+            "op": "port",
+            "port": "codec",
+            "call": "validate",
+            "args": {
+              "file": "xml"
+            },
+            "let": "rep"
+          },
+          {
+            "op": "port",
+            "port": "archive",
+            "call": "put",
+            "args": {
+              "file": "f",
+              "kind": "\"incoming\"",
+              "retainYears": "8"
+            },
+            "let": "ref"
+          },
+          {
+            "op": "insert",
+            "kind": "Incoming",
+            "fields": {
+              "supplier": "doc.seller.name",
+              "number": "doc.number",
+              "issued": "doc.issued",
+              "gross": "doc.totals.gross",
+              "format": "fmt",
+              "file": "ref",
+              "findings": "rep.errors.map(e, e.message) + rep.warnings.map(w, w.message)",
+              "status": "size(rep.errors) == 0 ? checked : invalid"
+            }
+          }
+        ]
+      },
+      "datevExport": {
+        "params": [
+          {
+            "name": "from",
+            "type": "Date"
+          },
+          {
+            "name": "to",
+            "type": "Date"
+          }
+        ],
+        "uses": [
+          "out"
+        ],
+        "steps": [
+          {
+            "op": "let",
+            "name": "rows",
+            "query": {
+              "kind": "Invoice",
+              "where": "status != draft && issued != null && issued >= from && issued <= to",
+              "orderBy": [
+                {
+                  "field": "number"
+                }
+              ],
+              "limit": 10000
+            }
+          },
+          {
+            "op": "let",
+            "name": "head",
+            "expr": "join([\"\\\"EXTF\\\"\", \"700\", \"21\", \"\\\"Buchungsstapel\\\"\", \"12\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\",\n                   formatDate(from, \"yyyyMMdd\"), formatDate(to, \"yyyyMMdd\")], \";\")"
+          },
+          {
+            "op": "let",
+            "name": "cols",
+            "expr": "\"Umsatz (ohne Soll/Haben-Kz);Soll/Haben-Kennzeichen;WKZ Umsatz;Kurs;Basis-Umsatz;WKZ Basis-Umsatz;Konto;Gegenkonto (ohne BU-Schlüssel);BU-Schlüssel;Belegdatum;Belegfeld 1;Belegfeld 2;Skonto;Buchungstext\""
+          },
+          {
+            "op": "let",
+            "name": "csv",
+            "expr": "join([head, cols] + rows.map(i, extfRow(i)), \"\\r\\n\")"
+          },
+          {
+            "op": "port",
+            "port": "out",
+            "call": "write",
+            "args": {
+              "path": "fill(\"EXTF_Buchungsstapel_{a}_{b}.csv\", {a: formatDate(from, \"yyyyMMdd\"), b: formatDate(to, \"yyyyMMdd\")})",
+              "file": "encode(csv, \"windows-1252\")"
+            }
+          }
+        ]
+      },
+      "pollInbox": {
+        "params": [],
+        "uses": [
+          "inbox"
+        ],
+        "on": [
+          {
+            "schedule": "*/10 * * * *"
+          }
+        ],
+        "steps": [
+          {
+            "op": "port",
+            "port": "inbox",
+            "call": "imap.fetch",
+            "args": {
+              "folder": "\"INBOX\"",
+              "unseen": "true",
+              "limit": "50"
+            },
+            "let": "_0"
+          },
+          {
+            "op": "for",
+            "var": "m",
+            "in": "_0",
+            "steps": [
+              {
+                "op": "for",
+                "var": "a",
+                "in": "m.attachments",
+                "where": "a.mime == \"application/pdf\" || a.mime == \"application/xml\" || endsWith(a.name, \".xml\")",
+                "steps": [
+                  {
+                    "op": "call",
+                    "action": "importFile",
+                    "args": {
+                      "f": "a.file"
+                    }
+                  }
+                ]
+              },
+              {
+                "op": "port",
+                "port": "inbox",
+                "call": "imap.move",
+                "args": {
+                  "id": "m.id",
+                  "to": "\"Verarbeitet\""
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "sendInvoice": {
+        "params": [
+          {
+            "name": "inv",
+            "type": "Ref<Invoice>"
+          }
+        ],
+        "requires": "inv.status == issued && inv.buyer.email != null && inv.archived != null",
+        "uses": [
+          "outbox"
+        ],
+        "steps": [
+          {
+            "op": "set",
+            "target": "inv",
+            "field": "status",
+            "expr": "sent"
+          },
+          {
+            "op": "port",
+            "port": "outbox",
+            "call": "smtp.send",
+            "args": {
+              "to": "inv.buyer.email ?? \"\"",
+              "subject": "fill(\"Rechnung {n}\", {n: inv.number ?? \"\"})",
+              "body": "fill(\"Guten Tag {name},\\n\\nanbei Rechnung {n} über {g} EUR.\\n\", {name: inv.buyer.name, n: inv.number ?? \"\", g: de(inv.total ?? 0)})",
+              "attachments": "[inv.archived]"
+            }
+          }
+        ]
+      },
+      "backup": {
+        "params": [],
+        "uses": [
+          "nas",
+          "archive"
+        ],
+        "on": [
+          {
+            "schedule": "0 18 * * *"
+          },
+          {
+            "event": "archive.put",
+            "debounce": "10m"
+          }
+        ],
+        "steps": [
+          {
+            "op": "let",
+            "name": "st",
+            "singleton": "BackupState"
+          },
+          {
+            "op": "port",
+            "port": "archive",
+            "call": "since",
+            "args": {
+              "cursor": "st.cursor",
+              "limit": "1000"
+            },
+            "let": "batch"
+          },
+          {
+            "op": "for",
+            "var": "o",
+            "in": "batch.items",
+            "steps": [
+              {
+                "op": "port",
+                "port": "nas",
+                "call": "put",
+                "args": {
+                  "path": "o.path",
+                  "file": "o.file"
+                }
+              }
+            ]
+          },
+          {
+            "op": "set",
+            "target": "st",
+            "field": "cursor",
+            "expr": "batch.next ?? st.cursor"
+          },
+          {
+            "op": "set",
+            "target": "st",
+            "field": "lastRun",
+            "expr": "now"
+          }
+        ]
+      },
+      "addContact": {
+        "params": [
+          {
+            "name": "name",
+            "type": "Text"
+          },
+          {
+            "name": "email",
+            "type": "Text"
+          },
+          {
+            "name": "isPublic",
+            "type": "Bool"
+          },
+          {
+            "name": "leitwegId",
+            "type": "Text"
+          }
+        ],
+        "uses": [],
+        "steps": [
+          {
+            "op": "require",
+            "expr": "size(trim(name)) > 0",
+            "else": "\"Name fehlt\""
+          },
+          {
+            "op": "insert",
+            "kind": "Contact",
+            "fields": {
+              "name": "trim(name)",
+              "email": "size(trim(email)) > 0 ? trim(email) : null",
+              "isPublic": "isPublic",
+              "leitwegId": "size(trim(leitwegId)) > 0 ? trim(leitwegId) : null"
+            }
+          }
+        ]
+      },
+      "draft": {
+        "params": [
+          {
+            "name": "buyer",
+            "type": "Ref<Contact>"
+          },
+          {
+            "name": "lines",
+            "type": "List<Line>",
+            "max": 500
+          },
+          {
+            "name": "due",
+            "type": "Date"
+          }
+        ],
+        "uses": [],
+        "steps": [
+          {
+            "op": "insert",
+            "kind": "Invoice",
+            "fields": {
+              "buyer": "buyer",
+              "lines": "lines",
+              "due": "due",
+              "format": "xrechnung_cii"
+            }
+          }
+        ]
+      },
+      "invoiceOrder": {
+        "params": [
+          {
+            "name": "name",
+            "type": "Text"
+          },
+          {
+            "name": "email",
+            "type": "Text"
+          },
+          {
+            "name": "lines",
+            "type": "List<Line>",
+            "max": 500
+          },
+          {
+            "name": "due",
+            "type": "Date"
+          }
+        ],
+        "uses": [
+          "codec",
+          "pdf",
+          "archive",
+          "seq",
+          "outbox"
+        ],
+        "steps": [
+          {
+            "op": "insert",
+            "kind": "Contact",
+            "by": [
+              "email"
+            ],
+            "fields": {
+              "name": "name",
+              "email": "email"
+            },
+            "let": "c"
+          },
+          {
+            "op": "insert",
+            "kind": "Invoice",
+            "fields": {
+              "buyer": "c",
+              "due": "due",
+              "lines": "lines",
+              "format": "zugferd_en16931"
+            },
+            "let": "i"
+          },
+          {
+            "op": "call",
+            "action": "issue",
+            "args": {
+              "inv": "i"
+            }
+          },
+          {
+            "op": "call",
+            "action": "sendInvoice",
+            "args": {
+              "inv": "i"
+            }
+          }
+        ]
+      },
+      "markPaid": {
+        "params": [
+          {
+            "name": "inv",
+            "type": "Ref<Invoice>"
+          }
+        ],
+        "requires": "inv.status == issued || inv.status == sent",
+        "uses": [],
+        "steps": [
+          {
+            "op": "set",
+            "target": "inv",
+            "field": "status",
+            "expr": "paid"
+          }
+        ]
+      },
+      "refresh": {
+        "params": [],
+        "uses": [
+          "ui"
+        ],
+        "on": [
+          {
+            "event": "screen.open"
+          },
+          {
+            "record": {
+              "kind": "Invoice",
+              "change": "insert"
+            }
+          },
+          {
+            "record": {
+              "kind": "Invoice",
+              "change": "update"
+            }
+          },
+          {
+            "record": {
+              "kind": "Incoming",
+              "change": "insert"
+            }
+          },
+          {
+            "record": {
+              "kind": "Contact",
+              "change": "insert"
+            }
+          }
+        ],
+        "steps": [
+          {
+            "op": "let",
+            "name": "invs",
+            "query": {
+              "kind": "Invoice",
+              "orderBy": [
+                {
+                  "field": "due",
+                  "desc": true
+                }
+              ],
+              "limit": 200
+            }
+          },
+          {
+            "op": "let",
+            "name": "incs",
+            "query": {
+              "kind": "Incoming",
+              "orderBy": [
+                {
+                  "field": "issued",
+                  "desc": true
+                }
+              ],
+              "limit": 200
+            }
+          },
+          {
+            "op": "let",
+            "name": "cs",
+            "query": {
+              "kind": "Contact",
+              "orderBy": [
+                {
+                  "field": "name"
+                }
+              ],
+              "limit": 500
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/invoices\"",
+              "value": "invs.map(i, {id: i.id, title: row(i), due: fill(\"fällig {d}\", {d: formatDate(i.due, \"dd.MM.yyyy\")}),\n    total: i.total == null ? \"–\" : fill(\"{g} EUR\", {g: de(i.total ?? 0)}), status: text(i.status),\n    canIssue: i.status == draft, canSend: i.status == issued && i.buyer.email != null, canPay: i.status == issued || i.status == sent})"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/incoming\"",
+              "value": "incs.map(x, {title: fill(\"{s} · {n}\", {s: x.supplier, n: x.number}), gross: fill(\"{g} EUR\", {g: de(x.gross)}),\n    status: text(x.status), findings: join(x.findings, \" · \")})"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/contacts\"",
+              "value": "cs.map(c, {label: c.name, value: c.id})"
+            }
+          }
+        ]
+      },
+      "draftOne": {
+        "params": [
+          {
+            "name": "buyer",
+            "type": "Ref<Contact>"
+          },
+          {
+            "name": "line",
+            "type": "Line"
+          },
+          {
+            "name": "due",
+            "type": "Date"
+          }
+        ],
+        "uses": [],
+        "steps": [
+          {
+            "op": "require",
+            "expr": "size(trim(line.text)) > 0",
+            "else": "\"Position fehlt\""
+          },
+          {
+            "op": "insert",
+            "kind": "Invoice",
+            "fields": {
+              "buyer": "buyer",
+              "lines": "[line]",
+              "due": "due",
+              "format": "zugferd_en16931"
+            }
+          }
+        ]
+      }
+    },
+    "screens": [
+      {
+        "template": "main",
+        "title": "Rechnungen"
+      }
+    ],
+    "templates": {
+      "main": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Page",
+            "title": "Rechnungen",
+            "children": [
+              "root_children_0",
+              "root_children_1",
+              "root_children_2",
+              "root_children_3",
+              "root_children_4"
+            ]
+          },
+          {
+            "id": "invoiceRow",
+            "component": "Row",
+            "title": {
+              "@path": "title"
+            },
+            "subtitle": {
+              "@path": "due"
+            },
+            "meta": {
+              "@path": "total"
+            },
+            "slots": {
+              "trailing": "_inline_28"
+            }
+          },
+          {
+            "id": "incomingRow",
+            "component": "Row",
+            "title": {
+              "@path": "title"
+            },
+            "subtitle": {
+              "@path": "findings"
+            },
+            "meta": {
+              "@path": "gross"
+            },
+            "slots": {
+              "trailing": "_inline_33"
+            }
+          },
+          {
+            "id": "root_children_0",
+            "component": "Toolbar",
+            "children": [
+              "root_children_0_children_0",
+              "root_children_0_children_1",
+              "root_children_0_children_2",
+              "root_children_0_children_3"
+            ]
+          },
+          {
+            "id": "root_children_0_children_0",
+            "component": "Button",
+            "label": "Posteingang abrufen",
+            "variant": "outline",
+            "icon": "mail",
+            "on": {
+              "press": {
+                "event": {
+                  "name": "pollInbox"
+                }
+              }
+            }
+          },
+          {
+            "id": "root_children_0_children_1",
+            "component": "Button",
+            "label": "E-Rechnung importieren",
+            "variant": "outline",
+            "icon": "upload",
+            "on": {
+              "press": {
+                "event": {
+                  "name": "importFile"
+                }
+              }
+            }
+          },
+          {
+            "id": "root_children_0_children_2",
+            "component": "Button",
+            "label": "DATEV-Export",
+            "variant": "outline",
+            "icon": "download",
+            "on": {
+              "press": {
+                "event": {
+                  "name": "datevExport",
+                  "context": {
+                    "from": {
+                      "@path": "/period/from"
+                    },
+                    "to": {
+                      "@path": "/period/to"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "root_children_0_children_3",
+            "component": "Button",
+            "label": "Sicherung",
+            "variant": "outline",
+            "icon": "hard-drive",
+            "on": {
+              "press": {
+                "event": {
+                  "name": "backup"
+                }
+              }
+            }
+          },
+          {
+            "id": "root_children_1",
+            "component": "Card",
+            "title": "Ausgang",
+            "children": [
+              "root_children_1_children_0"
+            ]
+          },
+          {
+            "id": "root_children_1_children_0",
+            "component": "List",
+            "divided": true,
+            "children": {
+              "path": "/invoices",
+              "componentId": "invoiceRow"
+            }
+          },
+          {
+            "id": "root_children_2",
+            "component": "Card",
+            "title": "Eingang",
+            "children": [
+              "root_children_2_children_0"
+            ]
+          },
+          {
+            "id": "root_children_2_children_0",
+            "component": "List",
+            "divided": true,
+            "children": {
+              "path": "/incoming",
+              "componentId": "incomingRow"
+            }
+          },
+          {
+            "id": "root_children_3",
+            "component": "Card",
+            "title": "Neue Rechnung",
+            "children": [
+              "root_children_3_children_0"
+            ]
+          },
+          {
+            "id": "root_children_3_children_0",
+            "component": "Form",
+            "name": "draft",
+            "children": [
+              "root_children_3_children_0_children_0",
+              "root_children_3_children_0_children_1",
+              "root_children_3_children_0_children_2",
+              "root_children_3_children_0_children_3"
+            ],
+            "on": {
+              "submit": {
+                "event": {
+                  "name": "draftOne",
+                  "context": {
+                    "buyer": {
+                      "@path": "/draft/buyer"
+                    },
+                    "line": {
+                      "text": {
+                        "@path": "/draft/text"
+                      },
+                      "qty": {
+                        "@path": "/draft/qty"
+                      },
+                      "price": {
+                        "@path": "/draft/price"
+                      },
+                      "vat": {
+                        "@path": "/draft/vat"
+                      }
+                    },
+                    "due": {
+                      "@path": "/draft/due"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "root_children_3_children_0_children_0",
+            "component": "Select",
+            "label": "Kunde",
+            "name": "buyer",
+            "options": {
+              "@path": "/contacts"
+            },
+            "value": {
+              "@path": "/draft/buyer"
+            }
+          },
+          {
+            "id": "root_children_3_children_0_children_1",
+            "component": "FieldGroup",
+            "columns": 2,
+            "children": [
+              "root_children_3_children_0_children_1_children_0",
+              "root_children_3_children_0_children_1_children_1",
+              "root_children_3_children_0_children_1_children_2",
+              "root_children_3_children_0_children_1_children_3"
+            ]
+          },
+          {
+            "id": "root_children_3_children_0_children_1_children_0",
+            "component": "Input",
+            "label": "Position",
+            "name": "text",
+            "value": {
+              "@path": "/draft/text"
+            }
+          },
+          {
+            "id": "root_children_3_children_0_children_1_children_1",
+            "component": "Input",
+            "label": "Menge",
+            "name": "qty",
+            "value": {
+              "@path": "/draft/qty"
+            }
+          },
+          {
+            "id": "root_children_3_children_0_children_1_children_2",
+            "component": "Input",
+            "label": "Preis netto",
+            "name": "price",
+            "value": {
+              "@path": "/draft/price"
+            }
+          },
+          {
+            "id": "root_children_3_children_0_children_1_children_3",
+            "component": "Input",
+            "label": "USt %",
+            "name": "vat",
+            "value": {
+              "@path": "/draft/vat"
+            }
+          },
+          {
+            "id": "root_children_3_children_0_children_2",
+            "component": "DatePicker",
+            "label": "Fällig",
+            "name": "due",
+            "value": {
+              "@path": "/draft/due"
+            }
+          },
+          {
+            "id": "root_children_3_children_0_children_3",
+            "component": "FormActions",
+            "submit": "Entwurf anlegen",
+            "on": {
+              "cancel": {
+                "event": {
+                  "name": "refresh"
+                }
+              }
+            }
+          },
+          {
+            "id": "root_children_4",
+            "component": "Card",
+            "title": "Neuer Kunde",
+            "children": [
+              "root_children_4_children_0"
+            ]
+          },
+          {
+            "id": "root_children_4_children_0",
+            "component": "Form",
+            "name": "contact",
+            "children": [
+              "root_children_4_children_0_children_0",
+              "root_children_4_children_0_children_1",
+              "root_children_4_children_0_children_2",
+              "root_children_4_children_0_children_3"
+            ],
+            "on": {
+              "submit": {
+                "event": {
+                  "name": "addContact",
+                  "context": {
+                    "name": {
+                      "@path": "/contact/name"
+                    },
+                    "email": {
+                      "@path": "/contact/email"
+                    },
+                    "isPublic": {
+                      "@path": "/contact/isPublic"
+                    },
+                    "leitwegId": {
+                      "@path": "/contact/leitwegId"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "root_children_4_children_0_children_0",
+            "component": "FieldGroup",
+            "columns": 2,
+            "children": [
+              "root_children_4_children_0_children_0_children_0",
+              "root_children_4_children_0_children_0_children_1"
+            ]
+          },
+          {
+            "id": "root_children_4_children_0_children_0_children_0",
+            "component": "Input",
+            "label": "Name",
+            "name": "name",
+            "value": {
+              "@path": "/contact/name"
+            }
+          },
+          {
+            "id": "root_children_4_children_0_children_0_children_1",
+            "component": "Input",
+            "label": "E-Mail",
+            "name": "email",
+            "type": "email",
+            "value": {
+              "@path": "/contact/email"
+            }
+          },
+          {
+            "id": "root_children_4_children_0_children_1",
+            "component": "Switch",
+            "label": "Öffentlicher Auftraggeber",
+            "name": "isPublic",
+            "checked": {
+              "@path": "/contact/isPublic"
+            }
+          },
+          {
+            "id": "root_children_4_children_0_children_2",
+            "component": "Input",
+            "label": "Leitweg-ID",
+            "name": "leitwegId",
+            "value": {
+              "@path": "/contact/leitwegId"
+            }
+          },
+          {
+            "id": "root_children_4_children_0_children_3",
+            "component": "FormActions",
+            "submit": "Kunde anlegen"
+          },
+          {
+            "id": "_inline_28",
+            "component": "Stack",
+            "direction": "horizontal",
+            "gap": "xs",
+            "children": [
+              "_inline_28_children_0",
+              "_inline_28_children_1",
+              "_inline_28_children_2",
+              "_inline_28_children_3"
+            ]
+          },
+          {
+            "id": "_inline_28_children_0",
+            "component": "Badge",
+            "text": {
+              "@path": "status"
+            },
+            "variant": "secondary"
+          },
+          {
+            "id": "_inline_28_children_1",
+            "component": "Button",
+            "label": "Ausstellen",
+            "size": "sm",
+            "variant": "outline",
+            "visible": {
+              "@path": "canIssue"
+            },
+            "on": {
+              "press": {
+                "event": {
+                  "name": "issue",
+                  "context": {
+                    "inv": {
+                      "@path": "id"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "_inline_28_children_2",
+            "component": "Button",
+            "label": "Senden",
+            "size": "sm",
+            "variant": "outline",
+            "visible": {
+              "@path": "canSend"
+            },
+            "on": {
+              "press": {
+                "event": {
+                  "name": "sendInvoice",
+                  "context": {
+                    "inv": {
+                      "@path": "id"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "_inline_28_children_3",
+            "component": "Button",
+            "label": "Bezahlt",
+            "size": "sm",
+            "variant": "ghost",
+            "visible": {
+              "@path": "canPay"
+            },
+            "on": {
+              "press": {
+                "event": {
+                  "name": "markPaid",
+                  "context": {
+                    "inv": {
+                      "@path": "id"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "_inline_33",
+            "component": "Badge",
+            "text": {
+              "@path": "status"
+            },
+            "variant": "outline"
+          }
+        ],
+        "data": {
+          "invoices": [],
+          "incoming": [],
+          "contacts": [],
+          "period": {
+            "from": "2026-12-01",
+            "to": "2026-12-31"
+          },
+          "draft": {
+            "buyer": "",
+            "text": "",
+            "qty": "1",
+            "price": "",
+            "vat": "19",
+            "due": "2026-12-16"
+          },
+          "contact": {
+            "name": "",
+            "email": "",
+            "isPublic": false,
+            "leitwegId": ""
+          }
+        }
+      }
+    },
+    "tests": [
+      {
+        "name": "issue numbers, validates, renders and archives",
+        "given": {
+          "state": {
+            "Contact": [
+              {
+                "name": "Ada GmbH",
+                "email": "ada@example.org",
+                "id": "00000000000000000000000000000001"
+              }
+            ],
+            "Invoice": [
+              {
+                "buyer": "00000000000000000000000000000001",
+                "due": "2026-12-16",
+                "format": "zugferd_en16931",
+                "lines": [
+                  {
+                    "text": "Beratung",
+                    "qty": "2",
+                    "price": "100.00",
+                    "vat": "19",
+                    "unit": "C62"
+                  }
+                ],
+                "id": "00000000000000000000000000000002"
+              }
+            ]
+          }
+        },
+        "run": {
+          "action": "issue",
+          "args": {
+            "inv": "00000000000000000000000000000002"
+          },
+          "inputs": [
+            {
+              "port": "codec",
+              "op": "encode",
+              "result": {
+                "hash": "1111111111111111111111111111111111111111111111111111111111111111",
+                "name": "invoice.xml",
+                "mime": "application/xml",
+                "size": 4096
+              }
+            },
+            {
+              "port": "codec",
+              "op": "validate",
+              "result": {
+                "errors": [],
+                "warnings": []
+              }
+            },
+            {
+              "port": "pdf",
+              "op": "render",
+              "result": {
+                "hash": "2222222222222222222222222222222222222222222222222222222222222222",
+                "name": "RE-2026-1.pdf",
+                "mime": "application/pdf",
+                "size": 52000
+              }
+            },
+            {
+              "port": "archive",
+              "op": "put",
+              "result": {
+                "hash": "2222222222222222222222222222222222222222222222222222222222222222",
+                "name": "RE-2026-1.pdf",
+                "mime": "application/pdf",
+                "size": 52000
+              }
+            }
+          ]
+        },
+        "expect": {
+          "outcome": "committed",
+          "checks": [
+            "inv.number == fill(\"RE-{y}-1\", {y: year(date(now, 60))})",
+            "inv.status == issued",
+            "gross(inv) == 238.00"
+          ]
+        }
+      },
+      {
+        "name": "a failed validation rolls back",
+        "given": {
+          "state": {
+            "Contact": [
+              {
+                "name": "Ada GmbH",
+                "email": "ada@example.org",
+                "id": "00000000000000000000000000000001"
+              }
+            ],
+            "Invoice": [
+              {
+                "buyer": "00000000000000000000000000000001",
+                "due": "2026-12-16",
+                "format": "xrechnung_cii",
+                "lines": [
+                  {
+                    "text": "Beratung",
+                    "qty": "2",
+                    "price": "100.00",
+                    "vat": "19",
+                    "unit": "C62"
+                  }
+                ],
+                "id": "00000000000000000000000000000002"
+              }
+            ]
+          }
+        },
+        "run": {
+          "action": "issue",
+          "args": {
+            "inv": "00000000000000000000000000000002"
+          },
+          "inputs": [
+            {
+              "port": "codec",
+              "op": "encode",
+              "result": {
+                "hash": "1111111111111111111111111111111111111111111111111111111111111111",
+                "name": "invoice.xml",
+                "mime": "application/xml",
+                "size": 4096
+              }
+            },
+            {
+              "port": "codec",
+              "op": "validate",
+              "result": {
+                "errors": [
+                  {
+                    "code": "BR-DE-15",
+                    "message": "Leitweg-ID fehlt"
+                  }
+                ],
+                "warnings": []
+              }
+            }
+          ]
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "require"
+        }
+      },
+      {
+        "name": "a public buyer without Leitweg-ID breaks the invariant",
+        "given": {
+          "state": {
+            "Contact": [
+              {
+                "name": "Stadt Linz",
+                "email": "einkauf@linz.example",
+                "isPublic": true,
+                "id": "00000000000000000000000000000001"
+              }
+            ],
+            "Invoice": [
+              {
+                "buyer": "00000000000000000000000000000001",
+                "due": "2026-12-16",
+                "format": "xrechnung_cii",
+                "lines": [
+                  {
+                    "text": "Beratung",
+                    "qty": "1",
+                    "price": "50.00",
+                    "vat": "19",
+                    "unit": "C62"
+                  }
+                ],
+                "id": "00000000000000000000000000000002"
+              }
+            ]
+          }
+        },
+        "run": {
+          "action": "issue",
+          "args": {
+            "inv": "00000000000000000000000000000002"
+          },
+          "inputs": [
+            {
+              "port": "codec",
+              "op": "encode",
+              "result": {
+                "hash": "1111111111111111111111111111111111111111111111111111111111111111",
+                "name": "invoice.xml",
+                "mime": "application/xml",
+                "size": 4096
+              }
+            },
+            {
+              "port": "codec",
+              "op": "validate",
+              "result": {
+                "errors": [],
+                "warnings": []
+              }
+            },
+            {
+              "port": "archive",
+              "op": "put",
+              "result": {
+                "hash": "1111111111111111111111111111111111111111111111111111111111111111",
+                "name": "invoice.xml",
+                "mime": "application/xml",
+                "size": 4096
+              }
+            }
+          ]
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "invariant"
+        }
+      },
+      {
+        "name": "importFile reads an XRechnung",
+        "run": {
+          "action": "importFile",
+          "args": {
+            "f": {
+              "hash": "3333333333333333333333333333333333333333333333333333333333333333",
+              "name": "lieferant.xml",
+              "mime": "application/xml",
+              "size": 3000
+            }
+          },
+          "inputs": [
+            {
+              "port": "codec",
+              "op": "detect",
+              "result": "xrechnung_cii"
+            },
+            {
+              "port": "codec",
+              "op": "decode",
+              "result": {
+                "seller": {
+                  "name": "Lieferant AG"
+                },
+                "number": "L-77",
+                "issued": "2026-11-30",
+                "totals": {
+                  "gross": "119.00"
+                }
+              }
+            },
+            {
+              "port": "codec",
+              "op": "validate",
+              "result": {
+                "errors": [],
+                "warnings": [
+                  {
+                    "code": "W1",
+                    "message": "Skonto ohne Frist"
+                  }
+                ]
+              }
+            },
+            {
+              "port": "archive",
+              "op": "put",
+              "result": {
+                "hash": "3333333333333333333333333333333333333333333333333333333333333333",
+                "name": "lieferant.xml",
+                "mime": "application/xml",
+                "size": 3000
+              }
+            }
+          ]
+        },
+        "expect": {
+          "outcome": "committed",
+          "checks": [
+            "size(Incoming) == 1 && Incoming[0].supplier == \"Lieferant AG\" && Incoming[0].status == checked"
+          ]
+        }
+      },
+      {
+        "name": "importFile refuses a PDF without an e-invoice",
+        "run": {
+          "action": "importFile",
+          "args": {
+            "f": {
+              "hash": "4444444444444444444444444444444444444444444444444444444444444444",
+              "name": "scan.pdf",
+              "mime": "application/pdf",
+              "size": 90000
+            }
+          },
+          "inputs": [
+            {
+              "port": "pdf",
+              "op": "extract",
+              "result": null
+            }
+          ]
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "require"
+        }
+      },
+      {
+        "name": "datevExport writes one file after commit",
+        "given": {
+          "state": {
+            "Contact": [
+              {
+                "name": "Ada GmbH",
+                "email": "ada@example.org",
+                "datevAccount": 10001,
+                "id": "00000000000000000000000000000001"
+              }
+            ],
+            "Invoice": [
+              {
+                "buyer": "00000000000000000000000000000001",
+                "due": "2026-12-16",
+                "format": "xrechnung_cii",
+                "status": "issued",
+                "total": "238.00",
+                "number": "RE-2026-1",
+                "issued": "2026-12-02",
+                "lines": [
+                  {
+                    "text": "Beratung",
+                    "qty": "2",
+                    "price": "100.00",
+                    "vat": "19",
+                    "unit": "C62"
+                  }
+                ],
+                "id": "00000000000000000000000000000002"
+              }
+            ]
+          }
+        },
+        "run": {
+          "action": "datevExport",
+          "args": {
+            "from": "2026-12-01",
+            "to": "2026-12-31"
+          }
+        },
+        "expect": {
+          "outcome": "committed",
+          "checks": [
+            "Invoice[0].status == issued"
+          ]
+        }
+      },
+      {
+        "name": "sendInvoice queues the mail",
+        "given": {
+          "state": {
+            "Contact": [
+              {
+                "name": "Ada GmbH",
+                "email": "ada@example.org",
+                "id": "00000000000000000000000000000001"
+              }
+            ],
+            "Invoice": [
+              {
+                "buyer": "00000000000000000000000000000001",
+                "due": "2026-12-16",
+                "format": "xrechnung_cii",
+                "status": "issued",
+                "number": "RE-2026-1",
+                "total": "238.00",
+                "issued": "2026-12-02",
+                "archived": {
+                  "hash": "1111111111111111111111111111111111111111111111111111111111111111",
+                  "name": "RE-2026-1.xml",
+                  "mime": "application/xml",
+                  "size": 4096
+                },
+                "lines": [
+                  {
+                    "text": "Beratung",
+                    "qty": "2",
+                    "price": "100.00",
+                    "vat": "19",
+                    "unit": "C62"
+                  }
+                ],
+                "id": "00000000000000000000000000000002"
+              }
+            ]
+          }
+        },
+        "run": {
+          "action": "sendInvoice",
+          "args": {
+            "inv": "00000000000000000000000000000002"
+          }
+        },
+        "expect": {
+          "outcome": "committed",
+          "checks": [
+            "inv.status == sent"
+          ]
+        }
+      },
+      {
+        "name": "pollInbox imports the attachments",
+        "run": {
+          "action": "pollInbox",
+          "args": {},
+          "inputs": [
+            {
+              "port": "inbox",
+              "op": "imap.fetch",
+              "result": [
+                {
+                  "id": "7",
+                  "from": "rechnung@lieferant.example",
+                  "subject": "Rechnung L-77",
+                  "unseen": true,
+                  "attachments": [
+                    {
+                      "name": "L-77.xml",
+                      "mime": "application/xml",
+                      "file": {
+                        "hash": "3333333333333333333333333333333333333333333333333333333333333333",
+                        "name": "L-77.xml",
+                        "mime": "application/xml",
+                        "size": 3000
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "port": "codec",
+              "op": "detect",
+              "result": "xrechnung_cii"
+            },
+            {
+              "port": "codec",
+              "op": "decode",
+              "result": {
+                "seller": {
+                  "name": "Lieferant AG"
+                },
+                "number": "L-77",
+                "issued": "2026-11-30",
+                "totals": {
+                  "gross": "119.00"
+                }
+              }
+            },
+            {
+              "port": "codec",
+              "op": "validate",
+              "result": {
+                "errors": [],
+                "warnings": []
+              }
+            },
+            {
+              "port": "archive",
+              "op": "put",
+              "result": {
+                "hash": "3333333333333333333333333333333333333333333333333333333333333333",
+                "name": "L-77.xml",
+                "mime": "application/xml",
+                "size": 3000
+              }
+            }
+          ]
+        },
+        "expect": {
+          "outcome": "committed",
+          "checks": [
+            "size(Incoming) == 1"
+          ]
+        }
+      },
+      {
+        "name": "backup copies a batch and moves the cursor",
+        "run": {
+          "action": "backup",
+          "args": {},
+          "inputs": [
+            {
+              "port": "archive",
+              "op": "since",
+              "result": {
+                "items": [
+                  {
+                    "path": "outgoing/RE-2026-1.pdf",
+                    "file": {
+                      "hash": "2222222222222222222222222222222222222222222222222222222222222222",
+                      "name": "RE-2026-1.pdf",
+                      "mime": "application/pdf",
+                      "size": 52000
+                    }
+                  }
+                ],
+                "next": "c1"
+              }
+            }
+          ]
+        },
+        "expect": {
+          "outcome": "committed",
+          "checks": [
+            "BackupState[0].cursor == \"c1\""
+          ]
+        }
+      },
+      {
+        "name": "addContact refuses an empty name",
+        "run": {
+          "action": "addContact",
+          "args": {
+            "name": " ",
+            "email": "",
+            "isPublic": false,
+            "leitwegId": ""
+          }
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "require"
+        }
+      },
+      {
+        "name": "markPaid closes an issued invoice",
+        "given": {
+          "state": {
+            "Contact": [
+              {
+                "name": "Ada GmbH",
+                "email": "ada@example.org",
+                "id": "00000000000000000000000000000001"
+              }
+            ],
+            "Invoice": [
+              {
+                "buyer": "00000000000000000000000000000001",
+                "due": "2026-12-16",
+                "format": "xrechnung_cii",
+                "status": "issued",
+                "number": "RE-2026-1",
+                "total": "238.00",
+                "issued": "2026-12-02",
+                "lines": [
+                  {
+                    "text": "Beratung",
+                    "qty": "2",
+                    "price": "100.00",
+                    "vat": "19",
+                    "unit": "C62"
+                  }
+                ],
+                "id": "00000000000000000000000000000002"
+              }
+            ]
+          }
+        },
+        "run": {
+          "action": "markPaid",
+          "args": {
+            "inv": "00000000000000000000000000000002"
+          }
+        },
+        "expect": {
+          "outcome": "committed",
+          "checks": [
+            "inv.status == paid"
+          ]
+        }
+      }
+    ]
+  },
+  "hash": "blake3:8644fb4045a2eb49ad0248d4f72d6ea4bcdca3cb7924a57951c17961b95a8006",
+  "signature": {
+    "alg": "ed25519",
+    "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
+    "sig": "5y2dIQOGyqMgIRAA1FDZCvCgOdOAspr1f0hAynW19bhmROC3Pmy8GJDOL11r8S1e7oHYuP_4DnwBYcToRbgADA"
+  }
+}
