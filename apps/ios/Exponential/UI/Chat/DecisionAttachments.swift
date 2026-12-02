@@ -22,8 +22,8 @@ import UIKit
 final class DecisionAttachments: ComposerAttachmentStaging {
     typealias Attachment = PendingCommentAttachment
 
-    static let notesKey = "notes"
-    static func customKey(_ questionId: String) -> String { "custom:\(questionId)" }
+    nonisolated static let notesKey = "notes"
+    nonisolated static func customKey(_ questionId: String) -> String { "custom:\(questionId)" }
 
     var pendingImages: [PendingSteerImage] = []
     var pendingFiles: [PendingSteerFile] = []
@@ -197,6 +197,7 @@ struct DecisionAnswerField: View {
                 maxHeight: 120,
                 returnKeyType: .done
             )
+            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(identifier)
             GhostIconButton(
