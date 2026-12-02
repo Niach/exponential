@@ -11,12 +11,16 @@
 #   1. Docker build cache above DISK_KEEPER_BUILD_CACHE (5GB)
 #   2. dangling images
 # At DISK_KEEPER_EMERGENCY_PCT (90) used, first aid, before the box fills:
-#   3. GlitchTip's unreferenced upload chunks now (the hourly Coolify task's job)
+#   3. GlitchTip's debug-file retention now (the daily Coolify task's job:
+#      the last releases + the floor release per platform), then its
+#      unreferenced upload chunks (the hourly task's job). 2026-12-02: the
+#      debug files filled the disk and first aid never touched them.
 #   4. every image no container uses that is older than a day (Coolify's
 #      rollback images included: losing a rollback beats a full prod disk)
 #   5. journald down to 100 MB
-# The ALERT is Coolify's (server disk-usage notification at 80%, checked every
-# 10 minutes, mailed to the team); this logs a warning to the journal at 80%
+# The ALERTS are the web server's memory watch (80% used, mailed to the
+# instance admins + MEMORY_ALERT_EMAIL) and Coolify's server disk-usage
+# notification; this logs a warning to the journal at 80%
 # (`journalctl -t exp-disk-keeper`).
 set -uo pipefail
 
@@ -36,6 +40,8 @@ run docker builder prune -f --keep-storage "$BUILD_CACHE"
 run docker image prune -f
 if [ "$before" -ge "$EMERGENCY_PCT" ]; then
   log "disk ${before}% used (>= ${EMERGENCY_PCT}%): first aid" warning
+  # retention refuses (deleting nothing) without floors; the chunks go regardless.
+  run docker exec -e GLITCHTIP_DIF_KEEP=3 "$GLITCHTIP_WORKER" python /ops/glitchtip_maintenance.py retention --apply
   run docker exec "$GLITCHTIP_WORKER" python /ops/glitchtip_maintenance.py chunks
   run docker image prune -af --filter until=24h
   run journalctl --vacuum-size=100M

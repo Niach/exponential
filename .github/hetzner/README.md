@@ -8,9 +8,9 @@ on one disk. On 2026-11-12 GlitchTip's debug-file uploads filled it to 100%
 | --- | --- | --- |
 | Upload only what symbolication reads: an ELF with DWARF goes up as its zlib-compressed debug sections (`objcopy --only-keep-debug --compress-debug-sections=zlib`, same build-id, identical lookups in GlitchTip's `symbolic`) | `.github/scripts/glitchtip-debug-files.sh` | every upload |
 | Delete upload chunks an hour after the upload (GlitchTip waits 24 h) | Coolify service `glitchtip` → scheduled task `glitchtip-chunks`: `python /ops/glitchtip_maintenance.py chunks` in `worker` | hourly, :07 |
-| Keep desktop, CLI, iOS and Android debug files of versions at or above `CLIENT_MIN_VERSION_*` (`/api/version`) and of the last 2 releases; eDE the newest 3 per family. Unknown files stay; a missing floor refuses the run (#EXP-2147, the rules are the script's docstring) | scheduled task `glitchtip-dif-retention`: `GLITCHTIP_DIF_KEEP=3 python /ops/glitchtip_maintenance.py retention --apply` | daily, 03:40 UTC |
-| Alert at 80% used | Coolify → server `hetzner-1`: disk-usage notification threshold 80, checked `*/10 * * * *`, mailed to the team's members | every 10 min, at most one mail a day |
-| Build cache ≤ 5 GB, dangling images; first aid at 90% (chunks now, unused images > 1 day, journal to 100 MB) | `disk-keeper.sh`, root systemd timer `exp-disk-keeper` (`install-disk-keeper.sh`) | every 15 min |
+| Keep, per platform (desktop, CLI, iOS, Android, eDE, each on its own), the debug files of the last 3 releases + the floor release (the oldest release at or above `CLIENT_MIN_VERSION_*` from `/api/version`; eDE: the oldest `ede-v*` whose desktop component meets the desktop floor). Unknown files stay; a missing floor refuses the run, and a refused or failed run mails GlitchTip's superusers (#EXP-2147, the rules are the script's docstring) | scheduled task `glitchtip-dif-retention`: `GLITCHTIP_DIF_KEEP=3 python /ops/glitchtip_maintenance.py retention --apply`; also `scripts/release/advert.sh` after every client advert (`glitchtip-retention.sh`) and disk-keeper's first aid | daily, 03:40 UTC; each advert; at 90% |
+| Alert at 80% used, to a person | prod web's memory watch (`MEMORY_WATCH=on`): `host-disk` at `MEMORY_WATCH_DISK_USED_PERCENT` (80) used, mailed to every instance admin (verified email) + `MEMORY_ALERT_EMAIL`, and to GlitchTip; Coolify → server `hetzner-1`: disk-usage notification threshold 80, mailed to the Coolify team's email notification recipients | every minute (3 in a row), at most one mail a day |
+| Build cache ≤ 5 GB, dangling images; first aid at 90% (debug-file retention + chunks now, unused images > 1 day, journal to 100 MB) | `disk-keeper.sh`, root systemd timer `exp-disk-keeper` (`install-disk-keeper.sh`) | every 15 min |
 | Journal ≤ 200 MB | `/etc/systemd/journald.conf.d/exp-size.conf` (`install-disk-keeper.sh`) | always |
 | Container logs 3 × 10 MB | `/etc/docker/daemon.json` | always |
 | Unused images | Coolify → server `hetzner-1` → Docker cleanup (forced) | daily, 00:00 |
@@ -21,38 +21,59 @@ as a bind in the service compose). To change it: edit it here, update the
 storage's content in Coolify (Service → worker → Storages, or `coolify service
 storage update`), restart the service. Coolify's storages API answered 200 but
 kept the old `content` on 2026-11-25: check the host file's sha256 after every
-GlitchTip redeploy. Without `--apply` it only prints what
-it would delete:
+GlitchTip redeploy. Without `--apply` it only prints what it would delete (per
+file, then kept/dropped GiB per platform), from a release machine:
 
 ```
-ssh root@<hetzner-1> docker exec worker-<glitchtip> python /ops/glitchtip_maintenance.py retention
+scripts/release/glitchtip-retention.sh            # dry run on the host
+scripts/release/glitchtip-retention.sh --apply    # what advert.sh runs
+DRY_RUN=1 scripts/release/glitchtip-retention.sh  # prints the host command only
 ```
 
-`GLITCHTIP_DIF_KEEP` (script default 5) and `GLITCHTIP_DIF_MIN_AGE_DAYS`
-(default 2) tune eDE's retention. The worker has NO such env vars: they are set
-inline in the scheduled task's command (since 2026-11-13, #ERR-21), so change
-them there. A build below the floor gets HTTP 426, so its crashes lose only
-their symbols. Raising a floor is what frees the disk: with the floor at the
-newest desktop release, two releases ≈ 5 GB stay. Tests:
+or on the host: `docker exec worker-<glitchtip> python /ops/glitchtip_maintenance.py retention`.
+
+`GLITCHTIP_DIF_KEEP` (default 3) is how many releases stay besides the floor
+release. The worker has NO such env var: it is set inline in the scheduled
+task's command (#ERR-21), so change it there. Release dates come from
+GitHub's release list and the iOS tags' commits, cached for good in
+GlitchTip's Django cache (Valkey): a run asks GitHub ~3 times, not ~24. On
+2026-12-02 every run was refused by GitHub's 403 rate limit (60 unauthenticated
+calls an hour per host IP), so nothing aged out and the disk filled. GitHub
+failing now means the cached tags alone (which only keeps more); no cache
+either refuses. An optional read-only `GITHUB_TOKEN` in the task's command
+lifts the limit. `GLITCHTIP_VERSION_URL` overrides `/api/version`. A refused
+or failed run exits 1 (the Coolify task shows failed) and mails GlitchTip's
+active superusers through GlitchTip's own mail settings (`EMAIL_URL`).
+
+A build below the floor gets HTTP 426, so its crashes lose only their
+symbols; a build between the floor release and the last 3 loses them too.
+Steady state per platform: 4 releases' debug files. Tests:
 `python3 .github/hetzner/test_glitchtip_maintenance.py`.
 
-The memory watch (`MEMORY_WATCH=on` on prod web) also mails below 15 GB free.
+The memory watch (`MEMORY_WATCH=on` on prod web) mails the disk alert at 80%
+used to the instance admins. #ERR-40 (13.3 GB free on 2026-11-28) reached
+GlitchTip only: the watch mailed `MEMORY_ALERT_EMAIL` alone (unset or
+undelivered: nobody got it), and nobody read GlitchTip. Coolify's 80% mail
+goes to its team's email notification recipients: keep the owner's address
+there and the server's disk-usage notification on.
 
-Budget (2026-11-13, #ERR-21): a tag uploads only the binary it builds, so
-nothing is uploaded twice. `build-desktop.yml` (`desktop-v*`, `-p app`)
-uploads `exp-desktop` alone: the macOS dSYMs of both slices (arm64 +
-x86_64, 2 × 0.77 GB), the Windows PDB (0.6 GB) and the Linux debug sections
-(0.24 GB) ≈ 2.4 GB. `build-cli.yml` (`cli-v*`, `-p exp-cli`) uploads
-`exponential` alone: its own macOS dSYM (~0.3 GB) and the two Linux debug
-sections (2 × 0.1 GB) ≈ 0.5 GB; it has no Windows leg and builds no app, so
-no app dSYM and no PDB. The macOS dSYMs and the PDB stay whole: GlitchTip
-reads no compressed Mach-O or PDB, Breakpad loses inline frames, and the PDB
-is already built from line tables only (a stripped PDB drops the line info). An eDE release uploads
-0.27 GB, Android 0.2 GB. On 2026-11-13 the uploads volume held 39 GB, 33.6 GB
-of it desktop debug files (69 files); at ~5 desktop/CLI releases a day the
-two-day minimum age alone keeps ~10 releases ≈ 29 GB, next to ~33 GB of
-everything else. The levers left: a shorter minimum age, or dropping the
-x86_64 macOS dSYM (Intel Macs' crashes would lose symbols).
+Budget (2026-12-02, from the build logs of desktop/CLI 0.14.193, eDE 0.2.42,
+Android 0.14.165, iOS 0.14.150): a tag uploads only the binary it builds,
+each debug id once (sentry-cli skips build-ids GlitchTip has; desktop, CLI
+and eDE build distinct binaries, so nothing overlaps), production builds
+only. `build-desktop.yml` (`desktop-v*`, `-p app`) uploads `exp-desktop`
+alone: the macOS dSYMs of both slices (arm64 + x86_64, 2 × 0.77 GB), the
+Windows PDB (0.6 GB) and the Linux debug sections (1.39 GB → 0.29 GB
+compressed) ≈ 2.4 GB. `build-cli.yml` (`cli-v*`) uploads `exponential`
+alone: its macOS dSYM (~0.3 GB) and the two Linux debug sections (0.76 GB →
+0.16 GB each) ≈ 0.6 GB. An eDE release uploads 11 debug files, 2.66 GB →
+0.63 GB compressed (`exponential-app` 0.28 GB of it); Android 3 native
+libraries + the R8 mapping, iOS 7 dSYMs (< 0.2 GB each). The macOS dSYMs and
+the PDB stay whole: GlitchTip reads no compressed Mach-O or PDB, Breakpad
+loses inline frames, and the PDB is already built from line tables only (a
+stripped PDB drops the line info); a universal dSYM would hold the same two
+slices. The lever left: dropping the x86_64 macOS dSYM (0.77 GB a desktop
+release; Intel Macs' crashes would lose symbols).
 
 Logs: `journalctl -t exp-disk-keeper`; the scheduled tasks' runs are under the
 service's Scheduled Tasks in Coolify (a failure notifies like the disk alert).
