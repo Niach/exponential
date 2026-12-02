@@ -422,17 +422,18 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
 
     // ── the header ──
     let counts = decision_counts_line(&pages);
-    let mut line = h_flex().gap_1p5().items_center().text_sm().text_color(muted);
+    // One muted caption line, as web: the dot, then `Needs you · counts`.
+    let mut line = h_flex().gap_1p5().items_center().text_xs().text_color(muted);
     if !decided {
-        line = line
-            .child(div().flex_shrink_0().size(px(DECISION_CARD.layout.status_dot)).rounded_full().bg(theme::tokens::YELLOW.to_hsla()))
-            .child(SharedString::from(copy.needs_you.clone()));
-        if !counts.is_empty() {
-            line = line.child(SharedString::from(DECISION_CARD.copy.separator.trim().to_string()));
-        }
+        line = line.child(div().flex_shrink_0().size(px(DECISION_CARD.layout.status_dot)).rounded_full().bg(theme::tokens::YELLOW.to_hsla()));
     }
-    if !counts.is_empty() {
-        line = line.child(SharedString::from(counts.clone()));
+    let caption = [(!decided).then(|| copy.needs_you.clone()), (!counts.is_empty()).then(|| counts.clone())]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(DECISION_CARD.copy.separator.as_str());
+    if !caption.is_empty() {
+        line = line.child(SharedString::from(caption));
     }
     let header = v_flex()
         .w_full()
