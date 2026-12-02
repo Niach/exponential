@@ -39,6 +39,29 @@ pub struct ScopePickerSpec {
     pub storage: ScopeStorage,
     pub shortcut: ScopeShortcut,
     pub flash: ScopeFlash,
+    pub multi_pick: ScopeMultiPick,
+}
+
+/// #EXP-2321 `multiPick`: the multi arm's copy + test ids.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ScopeMultiPick {
+    pub copy: ScopeMultiCopy,
+    #[serde(rename = "testIds")]
+    pub test_ids: ScopeMultiTestIds,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ScopeMultiCopy {
+    pub all: String,
+    pub only: String,
+    pub done: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ScopeMultiTestIds {
+    pub all: String,
+    pub only: String,
+    pub done: String,
 }
 
 /// The chord that opens the focused surface's picker (gpui keystroke syntax).
@@ -636,4 +659,92 @@ pub fn scope_follow(opened: &ScopeDefault, held: &ScopeDefault, fresh: &ScopeDef
         return (fresh.clone(), fresh.team_id != held.team_id || fresh.board_id != held.board_id);
     }
     (if opened.team_id.is_none() { held } else { opened }.clone(), false)
+}
+
+// ── The multi arm (#EXP-2321, `multiPick`) ──────────────────────────────────
+
+/// The checked teams, sidebar order; None (or none left) = every team.
+fn checked_teams<'a>(teams: &'a [ScopeTeam], team_ids: Option<&[String]>) -> Vec<&'a ScopeTeam> {
+    let kept: Vec<&ScopeTeam> = teams.iter().filter(|t| team_ids.is_some_and(|ids| ids.contains(&t.id))).collect();
+    if team_ids.is_none() || kept.is_empty() {
+        teams.iter().collect()
+    } else {
+        kept
+    }
+}
+
+/// A row press: the new checked set (None = every team). `locked` = a team
+/// that never unchecks (a plain chat's own).
+pub fn scope_multi_toggle(teams: &[ScopeTeam], team_ids: Option<&[String]>, toggle: &str, locked: Option<&str>) -> Option<Vec<String>> {
+    let mut checked: HashSet<&str> = checked_teams(teams, team_ids).iter().map(|t| t.id.as_str()).collect();
+    if checked.contains(toggle) {
+        if checked.len() > 1 && locked != Some(toggle) {
+            checked.remove(toggle);
+        }
+    } else if let Some(team) = teams.iter().find(|t| t.id == toggle) {
+        checked.insert(team.id.as_str());
+    }
+    let next: Vec<String> = teams.iter().filter(|t| checked.contains(t.id.as_str())).map(|t| t.id.clone()).collect();
+    (next.len() != teams.len()).then_some(next)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScopeMultiShortcutId {
+    All,
+    Only,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScopeMultiShortcut {
+    pub id: ScopeMultiShortcutId,
+    pub label: String,
+    pub enabled: bool,
+    pub active: bool,
+    /// What a press sets (None = every team; a disabled one sets nothing).
+    pub team_ids: Option<Vec<String>>,
+}
+
+/// The two chips over the rows: All teams, Only this team. `current` = the
+/// surface's team (a plain chat's own, the Assistant's = the selected team).
+pub fn scope_multi_shortcuts(teams: &[ScopeTeam], team_ids: Option<&[String]>, current: Option<&str>) -> Vec<ScopeMultiShortcut> {
+    let copy = &SCOPE_PICKER.multi_pick.copy;
+    let checked = checked_teams(teams, team_ids);
+    let every = checked.len() == teams.len();
+    let current = teams.iter().find(|t| Some(t.id.as_str()) == current);
+    vec![
+        ScopeMultiShortcut { id: ScopeMultiShortcutId::All, label: copy.all.clone(), enabled: true, active: every, team_ids: None },
+        ScopeMultiShortcut {
+            id: ScopeMultiShortcutId::Only,
+            label: copy.only.clone(),
+            enabled: current.is_some(),
+            active: current.is_some_and(|c| !every && checked.len() == 1 && checked[0].id == c.id),
+            team_ids: current.map(|c| vec![c.id.clone()]),
+        },
+    ]
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScopeMultiKeyAction {
+    Toggle,
+    ToggleClear,
+    Close,
+}
+
+/// A key in the open multi picker's search field (`" "`, `"Enter"`, `"Escape"`, ...).
+pub fn scope_multi_key(key: &str, query: &str) -> Option<ScopeMultiKeyAction> {
+    let typed = !query.is_empty();
+    match key {
+        " " => (!typed).then_some(ScopeMultiKeyAction::Toggle),
+        "Enter" => Some(if typed { ScopeMultiKeyAction::ToggleClear } else { ScopeMultiKeyAction::Close }),
+        "Escape" => Some(ScopeMultiKeyAction::Close),
+        _ => None,
+    }
+}
+
+/// The checked teams' names, sidebar order (the pill's tooltip).
+pub fn scope_multi_names(teams: &[ScopeTeam], team_ids: Option<&[String]>) -> Vec<String> {
+    checked_teams(teams, team_ids).iter().map(|t| t.name.clone()).collect()
 }

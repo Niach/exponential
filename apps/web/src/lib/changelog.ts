@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-team-scope-picker`,
+    date: `2026-12-03`,
+    title: `Pick several teams without the picker closing`,
+    summary: `The composer's team pill now stays open while you check teams, has All teams and Only this team shortcuts, and is the one place the pick shows.`,
+    body: `- **Stays open**: check and uncheck as many teams as you like; Escape, a click outside or Done on phones closes it.
+- **Shortcuts**: All teams and Only this team sit above the list; on a computer Space toggles the highlighted team and Enter closes.
+- **One pill**: the row of team chips above the composer is gone; hover the pill (or ask VoiceOver/TalkBack) for every picked team.`,
+  },
+  {
     id: `2026-12-03-decision-card-full-question`,
     date: `2026-12-03`,
     title: `Read a long question in full`,

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
+import { useState } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScopePicker } from "@/components/scope-picker"
 
@@ -70,6 +71,87 @@ describe(`ScopePicker`, () => {
     fireEvent.click(screen.getByTestId(`scope-option-t1`).querySelector(`span`)!)
     expect(onToggle).toHaveBeenCalledExactlyOnceWith([`t2`])
     expect(ids()).toHaveLength(2)
+  })
+
+  // #EXP-2321 (scope-picker.json `multiPick`): a stateful host, as the
+  // composer holds the pick.
+  function MultiHost({ onToggle, current = `t2`, locked }: { onToggle?: (next: string[] | null) => void; current?: string | null; locked?: string }) {
+    const [teamIds, setTeamIds] = useState<string[] | null>(null)
+    return (
+      <ScopePicker
+        mode="team"
+        multi
+        teams={three}
+        value={{ teamId: null, boardId: null, teamIds }}
+        current={current}
+        locked={locked}
+        onToggle={(next) => {
+          onToggle?.(next)
+          setTeamIds(next)
+        }}
+      />
+    )
+  }
+  const three = [...teams, { id: `t3`, name: `Initech`, iconUrl: null }]
+  const row = (id: string) => screen.getByTestId(`scope-option-${id}`).closest(`[cmdk-item]`)!
+
+  it(`multi stays open across toggles; the pill sums up and names the pick`, () => {
+    render(<MultiHost />)
+    fireEvent.click(screen.getByTestId(`scope-pill`))
+    fireEvent.click(screen.getByTestId(`scope-option-t1`).querySelector(`span`)!)
+    fireEvent.click(screen.getByTestId(`scope-option-t3`).querySelector(`span`)!)
+    expect(ids()).toHaveLength(3)
+    expect(row(`t2`).getAttribute(`data-picked`)).toBe(`true`)
+    expect(row(`t1`).getAttribute(`data-picked`)).not.toBe(`true`)
+    const pill = screen.getByTestId(`scope-pill`)
+    expect(pill.textContent).toBe(`Globex`)
+    fireEvent.click(screen.getByTestId(`scope-option-t1`).querySelector(`span`)!)
+    expect(pill.textContent).toBe(`Acme +1`)
+    expect(pill.getAttribute(`title`)).toBe(`Acme, Globex`)
+    expect(ids()).toHaveLength(3)
+  })
+
+  it(`All teams and Only this team chips`, () => {
+    const onToggle = vi.fn()
+    render(<MultiHost onToggle={onToggle} />)
+    fireEvent.click(screen.getByTestId(`scope-pill`))
+    expect(screen.getByTestId(`scope-shortcut-all`).getAttribute(`data-selected`)).toBe(`true`)
+    fireEvent.click(screen.getByTestId(`scope-shortcut-only`))
+    expect(onToggle).toHaveBeenLastCalledWith([`t2`])
+    expect(screen.getByTestId(`scope-shortcut-only`).getAttribute(`data-selected`)).toBe(`true`)
+    fireEvent.click(screen.getByTestId(`scope-shortcut-all`))
+    expect(onToggle).toHaveBeenLastCalledWith(null)
+    expect(ids()).toHaveLength(3)
+  })
+
+  it(`no current team: Only this team is disabled`, () => {
+    render(<MultiHost current={null} />)
+    fireEvent.click(screen.getByTestId(`scope-pill`))
+    expect((screen.getByTestId(`scope-shortcut-only`) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it(`a locked team never unchecks`, () => {
+    const onToggle = vi.fn()
+    render(<MultiHost onToggle={onToggle} locked="t1" />)
+    fireEvent.click(screen.getByTestId(`scope-pill`))
+    fireEvent.click(screen.getByTestId(`scope-option-t1`).querySelector(`span`)!)
+    expect(onToggle).toHaveBeenLastCalledWith(null)
+  })
+
+  it(`Space toggles the highlighted row, Enter on a search toggles and clears, Enter closes`, () => {
+    const onToggle = vi.fn()
+    render(<MultiHost onToggle={onToggle} />)
+    fireEvent.click(screen.getByTestId(`scope-pill`))
+    const search = screen.getByPlaceholderText(`Search…`)
+    fireEvent.keyDown(search, { key: ` ` })
+    expect(onToggle).toHaveBeenLastCalledWith([`t2`, `t3`])
+    fireEvent.change(search, { target: { value: `acm` } })
+    fireEvent.keyDown(search, { key: `Enter` })
+    expect(onToggle).toHaveBeenLastCalledWith(null)
+    expect((search as HTMLInputElement).value).toBe(``)
+    expect(ids()).toHaveLength(3)
+    fireEvent.keyDown(search, { key: `Enter` })
+    expect(screen.queryAllByTestId(/^scope-option-/)).toEqual([])
   })
 
   // #EXP-2273 (scope-picker.json LIVE CUES, `shortcut`).
