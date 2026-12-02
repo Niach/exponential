@@ -21,12 +21,19 @@ import UIKit
 /// applies at once, `ScopePicker.multiToggle`), the All teams / Only this
 /// team chips sit under the search, a checked row wears the highlight plus
 /// the trailing check, and Done pinned at the bottom closes. The pill's
-/// accessibility label = the checked teams' names.
+/// accessibility label = the checked teams' names. #EXP-2305 (`devicePick`,
+/// `device: true`): the multi arm over an EXPLICIT set that may be empty (a
+/// device's teams): rows toggle through `ScopePicker.deviceToggle`, the chips
+/// are All teams / None, the pill reads `ScopePicker.deviceLabel`.
 public struct ScopePickerControl: View {
     public let world: ScopePicker.World
     public let mode: ScopePicker.Mode
     /// The Assistant's (and an existing plain chat's) checkboxes.
     public let multi: Bool
+    /// #EXP-2305: the device arm (implies `multi`; `teamIds` explicit).
+    public let device: Bool
+    /// The pill's test id (nil = the scope pill's).
+    public let testId: String?
     public let value: ScopePicker.Value
     /// The surface's recents (Suggested).
     public let recents: [ScopePicker.Entry]
@@ -63,6 +70,8 @@ public struct ScopePickerControl: View {
         world: ScopePicker.World,
         mode: ScopePicker.Mode,
         multi: Bool = false,
+        device: Bool = false,
+        testId: String? = nil,
         value: ScopePicker.Value,
         recents: [ScopePicker.Entry] = [],
         resolved: ScopePicker.Default? = nil,
@@ -81,7 +90,9 @@ public struct ScopePickerControl: View {
     ) {
         self.world = world
         self.mode = mode
-        self.multi = multi
+        self.multi = multi || device
+        self.device = device
+        self.testId = testId
         self.value = value
         self.recents = recents
         self.resolved = resolved
@@ -114,6 +125,7 @@ public struct ScopePickerControl: View {
     /// The picked option ids: the board (teamBoard), the team, or every
     /// checked team (multi; nil = every team).
     private var pickedIds: Set<String> {
+        if device { return Set(value.teamIds ?? []) }
         if multi { return Set(value.teamIds ?? world.teams.map(\.id)) }
         if mode == .teamBoard { return Set([value.boardId].compactMap { $0 }) }
         return Set([value.teamId].compactMap { $0 })
@@ -142,11 +154,20 @@ public struct ScopePickerControl: View {
         return Set(items.filter { picked.contains(Self.optionId($0.value)) }.map(\.value))
     }
 
-    public var label: String { ScopePicker.pillLabel(world: world, mode: mode, value: value, multi: multi) }
+    public var label: String {
+        device
+            ? ScopePicker.deviceLabel(teams: world.teams, teamIds: value.teamIds ?? [])
+            : ScopePicker.pillLabel(world: world, mode: mode, value: value, multi: multi)
+    }
 
     /// The pill's accessibility label: multi = the checked teams' names.
     private var spokenLabel: String {
-        multi ? ScopePicker.multiNames(teams: world.teams, teamIds: value.teamIds).joined(separator: ", ") : label
+        if device {
+            let picked = Set(value.teamIds ?? [])
+            let names = world.teams.filter { picked.contains($0.id) }.map(\.name)
+            return names.isEmpty ? label : names.joined(separator: ", ")
+        }
+        return multi ? ScopePicker.multiNames(teams: world.teams, teamIds: value.teamIds).joined(separator: ", ") : label
     }
 
     public var body: some View {
@@ -184,7 +205,7 @@ public struct ScopePickerControl: View {
         // Multi = the row's highlight (+ the body's trailing check).
         .pickerCheckMarks(!multi)
         // The fixture's test id on the trigger (over the picker's own).
-        .accessibilityIdentifier(ScopePicker.TestIds.pill)
+        .accessibilityIdentifier(testId ?? ScopePicker.TestIds.pill)
         .task(id: flash) {
             // A pill mounting on a count flashes only for what is left of a
             // flash its host started; else only a change does.
@@ -222,6 +243,13 @@ public struct ScopePickerControl: View {
         let before = pickedIds
         let picked = Set(next.map(Self.optionId))
         guard let tapped = before.symmetricDifference(picked).first else { return }
+        if device {
+            // #EXP-2305 (`devicePick`): explicit, the last team unchecks too.
+            let current = value.teamIds ?? []
+            let after = ScopePicker.deviceToggle(teams: world.teams, teamIds: current, toggle: tapped)
+            if after != current { onPick(ScopePicker.Value(teamIds: after)) }
+            return
+        }
         let after = ScopePicker.multiToggle(
             teams: world.teams, teamIds: value.teamIds, toggle: tapped, locked: lockedTeamId
         )
@@ -229,7 +257,35 @@ public struct ScopePickerControl: View {
     }
 
     /// #EXP-2321: the two shortcut chips under the search (THE select pill).
+    @ViewBuilder
     private var shortcuts: some View {
+        if device {
+            deviceShortcuts
+        } else {
+            multiShortcuts
+        }
+    }
+
+    /// #EXP-2305 (`devicePick`): All teams, None.
+    private var deviceShortcuts: some View {
+        HStack(spacing: 8) {
+            ForEach(ScopePicker.deviceShortcuts(teams: world.teams, teamIds: value.teamIds ?? []), id: \.id) { shortcut in
+                GlassPill(
+                    shortcut.label,
+                    mode: .select(isSelected: shortcut.active) {
+                        guard !shortcut.active else { return }
+                        onPick(ScopePicker.Value(teamIds: shortcut.teamIds))
+                    }
+                )
+                .accessibilityIdentifier(shortcut.id == "all" ? ScopePicker.MultiTestIds.all : ScopePicker.DeviceTestIds.none)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, GlassPickerTokens.searchHPadding)
+        .padding(.bottom, GlassPickerTokens.searchVPadding)
+    }
+
+    private var multiShortcuts: some View {
         HStack(spacing: 8) {
             ForEach(
                 ScopePicker.multiShortcuts(teams: world.teams, teamIds: value.teamIds, current: currentTeamId),

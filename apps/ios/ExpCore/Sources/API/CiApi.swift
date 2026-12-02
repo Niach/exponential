@@ -55,6 +55,11 @@ private struct CiSetRunnerInput: Encodable {
     let pauseWhenBusy: Bool
 }
 
+private struct CiSetRunnerTeamsInput: Encodable {
+    let deviceId: String
+    let teamIds: [String]
+}
+
 /// #EXP-1617 (repo-ci.json): a repository's `ci_config`; absent keys = off / none.
 public struct RepoCiConfig: Decodable, Sendable, Equatable {
     public var requiredChecks: [String]
@@ -173,6 +178,17 @@ public final class CiApi: Sendable {
                 slots: settings.slots, timeoutMin: settings.timeoutMin,
                 memoryMaxMb: settings.memoryMaxMb, pauseWhenBusy: settings.pauseWhenBusy
             )
+        )
+    }
+
+    /// #EXP-2305 (device-sharing.json `ci`): `ci.setRunnerTeams{deviceId,
+    /// teamIds}`, the WHOLE set of teams whose CI runs on the owner's device
+    /// (empty = none; the server refuses a non-empty set on an unsupported
+    /// platform).
+    public func setRunnerTeams(accountId: String, deviceId: String, teamIds: [String]) async throws {
+        try await trpc.mutationVoid(
+            accountId: accountId, path: "ci.setRunnerTeams",
+            input: CiSetRunnerTeamsInput(deviceId: deviceId, teamIds: teamIds)
         )
     }
 

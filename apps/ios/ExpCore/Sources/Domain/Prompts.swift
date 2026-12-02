@@ -348,6 +348,22 @@ public enum Prompts {
         }
     }
 
+    /// #EXP-2305 (device-sharing.json): a device's owner turns teams off
+    /// its Sessions picker ({team} = `ScopePicker.deviceLabel` of them).
+    public enum UnshareDevice {
+        public static let entry = destructive(
+            "unshare-device",
+            texts: [
+                "title": "Stop sharing with \"{team}\"?",
+                "body": "Sessions their members started on this device end.",
+            ],
+            params: ["team"], answer: "unshare", label: "Stop sharing"
+        )
+        public static func copy(team: String) -> PromptCopy {
+            entry.copy(["team": team])
+        }
+    }
+
     public enum DeleteTeam {
         public static let entry = destructive(
             "delete-team",
@@ -626,7 +642,7 @@ public enum Prompts {
     public static let all: [PromptEntry] = [
         DeleteIssue.entry, DeleteIssues.entry, PurgeIssue.entry, DeleteFile.entry, MoveIssue.entry,
         MergeIssuePr.entry, MergeRunPr.entry, MergeNowPr.entry, StopRun.entry, ResumeRun.entry,
-        DeleteTrigger.entry, DeleteAction.entry, RemoveDevice.entry, RemoveDeviceShare.entry,
+        DeleteTrigger.entry, DeleteAction.entry, RemoveDevice.entry, RemoveDeviceShare.entry, UnshareDevice.entry,
         DeleteTeam.entry, TrashBoard.entry,
         DeleteLabel.entry, RemoveMember.entry, LeaveTeam.entry, MakeOwner.entry,
         MakeMember.entry, RemoveRepository.entry, UnlinkSignInMethod.entry,

@@ -3193,6 +3193,10 @@ public struct DeviceEntity: FetchableRecord, PersistableRecord, Identifiable, Eq
     /// #EXP-2161 (member-space.json): the teams whose members may run their
     /// Assistant here (`uuid[]`, like `sharedTeamIds`).
     public let assistantTeamIds: [String]
+    /// #EXP-2305 (device-sharing.json): the teams whose CI and hosted
+    /// repositories' jobs run here (`uuid[]`, like `sharedTeamIds`); not
+    /// empty = the runner is on.
+    public let runnerTeamIds: [String]
     /// #EXP-2161: set = a member space (the HOST's devices row id): never
     /// listed as a device (`listed`); `spaceTeamId` = the team it was picked
     /// through.
@@ -3236,6 +3240,7 @@ public struct DeviceEntity: FetchableRecord, PersistableRecord, Identifiable, Eq
         lastSeenAt: String? = nil,
         sharedTeamIds: [String] = [],
         assistantTeamIds: [String] = [],
+        runnerTeamIds: [String] = [],
         spaceHostId: String? = nil,
         spaceTeamId: String? = nil,
         sandbox: Bool = false,
@@ -3269,6 +3274,7 @@ public struct DeviceEntity: FetchableRecord, PersistableRecord, Identifiable, Eq
         self.lastSeenAt = lastSeenAt
         self.sharedTeamIds = sharedTeamIds
         self.assistantTeamIds = assistantTeamIds
+        self.runnerTeamIds = runnerTeamIds
         self.spaceHostId = spaceHostId
         self.spaceTeamId = spaceTeamId
         self.sandbox = sandbox
@@ -3294,6 +3300,7 @@ public struct DeviceEntity: FetchableRecord, PersistableRecord, Identifiable, Eq
         case lastSeenAt = "last_seen_at"
         case sharedTeamIds = "shared_team_ids"
         case assistantTeamIds = "assistant_team_ids"
+        case runnerTeamIds = "runner_team_ids"
         case spaceHostId = "space_host_id"
         case spaceTeamId = "space_team_id"
         case sandbox
@@ -3353,6 +3360,8 @@ extension DeviceEntity: Codable {
         sharedTeamIds = c.decodeWireStringList(forKey: .sharedTeamIds)
         // #EXP-2161: absent on an older server = none / not a space.
         assistantTeamIds = c.decodeWireStringList(forKey: .assistantTeamIds)
+        // #EXP-2305: absent on an older server = no runner teams.
+        runnerTeamIds = c.decodeWireStringList(forKey: .runnerTeamIds)
         spaceHostId = try c.decodeIfPresent(String.self, forKey: .spaceHostId)
         spaceTeamId = try c.decodeIfPresent(String.self, forKey: .spaceTeamId)
         // #EXP-2231: absent on an older server = off, no hosts.

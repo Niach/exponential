@@ -4045,33 +4045,6 @@
       }
      },
      {
-      "id": "runner-enabled-row",
-      "component": "SettingsRow",
-      "props": {
-       "label": "Run CI jobs",
-       "description": "Runs your team's pipelines on this device."
-      },
-      "children": [
-       {
-        "id": "runner-enabled",
-        "component": "Switch",
-        "props": {
-         "label": "",
-         "name": "runner-enabled",
-         "checked": true,
-         "disabled": false
-        },
-        "on": {
-         "change": {
-          "event": {
-           "name": "runner-enabled"
-          }
-         }
-        }
-       }
-      ]
-     },
-     {
       "id": "runner-labels",
       "component": "ChipInput",
       "props": {
@@ -4380,33 +4353,6 @@
      "title": "CI runner"
     },
     "children": [
-     {
-      "id": "runner-enabled-row",
-      "component": "SettingsRow",
-      "props": {
-       "label": "Run CI jobs",
-       "description": "Runs your team's pipelines on this device."
-      },
-      "children": [
-       {
-        "id": "runner-enabled",
-        "component": "Switch",
-        "props": {
-         "label": "",
-         "name": "runner-enabled",
-         "checked": true,
-         "disabled": true
-        },
-        "on": {
-         "change": {
-          "event": {
-           "name": "runner-enabled"
-          }
-         }
-        }
-       }
-      ]
-     },
      {
       "id": "runner-labels",
       "component": "ChipInput",
@@ -4733,33 +4679,6 @@
       }
      },
      {
-      "id": "runner-enabled-row",
-      "component": "SettingsRow",
-      "props": {
-       "label": "Run CI jobs",
-       "description": "Runs your team's pipelines on this device."
-      },
-      "children": [
-       {
-        "id": "runner-enabled",
-        "component": "Switch",
-        "props": {
-         "label": "",
-         "name": "runner-enabled",
-         "checked": false,
-         "disabled": false
-        },
-        "on": {
-         "change": {
-          "event": {
-           "name": "runner-enabled"
-          }
-         }
-        }
-       }
-      ]
-     },
-     {
       "id": "runner-recent-heading",
       "component": "Heading",
       "props": {
@@ -4812,33 +4731,6 @@
        "title": "Not on this computer yet",
        "message": "A job could read this app's data on macOS and Windows. Run CI on Linux or a server."
       }
-     },
-     {
-      "id": "runner-enabled-row",
-      "component": "SettingsRow",
-      "props": {
-       "label": "Run CI jobs",
-       "description": "Runs your team's pipelines on this device."
-      },
-      "children": [
-       {
-        "id": "runner-enabled",
-        "component": "Switch",
-        "props": {
-         "label": "",
-         "name": "runner-enabled",
-         "checked": false,
-         "disabled": true
-        },
-        "on": {
-         "change": {
-          "event": {
-           "name": "runner-enabled"
-          }
-         }
-        }
-       }
-      ]
      },
      {
       "id": "runner-recent-heading",

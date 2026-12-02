@@ -3639,6 +3639,25 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v122 (#EXP-2305, device-sharing.json): `devices.runner_team_ids`
+        // (uuid[] as JSON text, like `shared_team_ids`); the devices cursor
+        // resets only when the column was added, so synced rows re-arrive
+        // carrying it.
+        migrator.registerMigration("v122_device_runner_teams") { db in
+            guard try db.tableExists("devices") else { return }
+            guard try db.columns(in: "devices").contains(where: { $0.name == "runner_team_ids" }) == false else { return }
+            try db.alter(table: "devices") { t in
+                t.add(column: "runner_team_ids", .text)
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'devices'
+                    """)
+            }
+        }
+
         return migrator
     }
 

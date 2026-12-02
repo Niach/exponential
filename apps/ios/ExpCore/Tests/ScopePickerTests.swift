@@ -304,4 +304,56 @@ final class ScopePickerTests: XCTestCase {
             XCTAssertEqual(got, try XCTUnwrap(testCase["expected"] as? [String]), testCase["name"] as? String ?? "")
         }
     }
+
+    // #EXP-2305: the device arm (`devicePick`); a case's input is merged over `world`.
+
+    private func devicePick() throws -> (json: [String: Any], device: [String: Any]) {
+        let json = try fixture()
+        return (json, try XCTUnwrap(json["devicePick"] as? [String: Any]))
+    }
+
+    func testDeviceConstantsMatchTheFixture() throws {
+        let device = try devicePick().device
+        XCTAssertEqual(
+            try XCTUnwrap(device["copy"] as? [String: String]),
+            ["empty": ScopePicker.DeviceCopy.empty, "none": ScopePicker.DeviceCopy.none]
+        )
+        XCTAssertEqual(try XCTUnwrap(device["testIds"] as? [String: String]), ["none": ScopePicker.DeviceTestIds.none])
+    }
+
+    func testReplaysEveryDeviceToggleCase() throws {
+        let (json, device) = try devicePick()
+        for testCase in try cases(device, "toggleCases") {
+            let input = try merged(json, testCase)
+            let got = ScopePicker.deviceToggle(
+                teams: try world(input).teams,
+                teamIds: try XCTUnwrap(teamIds(input["teamIds"])),
+                toggle: try XCTUnwrap(str(input, "toggle"))
+            )
+            XCTAssertEqual(got, try XCTUnwrap(teamIds(testCase["expected"])), testCase["name"] as? String ?? "")
+        }
+    }
+
+    func testReplaysEveryDeviceShortcutCase() throws {
+        let (json, device) = try devicePick()
+        for testCase in try cases(device, "shortcutCases") {
+            let input = try merged(json, testCase)
+            let got = ScopePicker.deviceShortcuts(
+                teams: try world(input).teams, teamIds: try XCTUnwrap(teamIds(input["teamIds"]))
+            ).map {
+                NSDictionary(dictionary: ["id": $0.id, "label": $0.label, "active": $0.active, "teamIds": $0.teamIds])
+            }
+            let expected = try XCTUnwrap(testCase["expected"] as? [[String: Any]]).map { NSDictionary(dictionary: $0) }
+            XCTAssertEqual(got, expected, testCase["name"] as? String ?? "")
+        }
+    }
+
+    func testReplaysEveryDeviceLabelCase() throws {
+        let (json, device) = try devicePick()
+        for testCase in try cases(device, "labelCases") {
+            let input = try merged(json, testCase)
+            let got = ScopePicker.deviceLabel(teams: try world(input).teams, teamIds: try XCTUnwrap(teamIds(input["teamIds"])))
+            XCTAssertEqual(got, testCase["expected"] as? String, testCase["name"] as? String ?? "")
+        }
+    }
 }

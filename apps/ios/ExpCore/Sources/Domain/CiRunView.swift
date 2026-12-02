@@ -403,7 +403,6 @@ public enum CiRunView {
         let copy = RunnerSettings.Copy.self
         let ids = RunnerSettings.TestIds.self
         let disabled = CardJSON.bool(!owner)
-        let switchDisabled = CardJSON.bool(!owner || (RunnerSettings.unsupported(kind: kind, platform: platform) && !settings.enabled))
         let os = RunnerSettings.osLabel(platform)
         var children: [CardJSON] = []
         if let key = RunnerSettings.notice(client: client, caps: caps, kind: kind, platform: platform), let n = RunnerSettings.notices[key] {
@@ -411,15 +410,8 @@ public enum CiRunView {
                 "type": .string(n.type), "title": .string(n.title), "message": .string(n.message),
             ]))
         }
-        children.append(node(
-            "runner-enabled-row", "SettingsRow",
-            props: ["label": .string(copy.enabledLabel), "description": .string(copy.enabledDescription)],
-            children: [
-                node(ids.toggle, "Switch", props: [
-                    "label": .string(""), "name": .string(ids.toggle), "checked": .bool(settings.enabled), "disabled": switchDisabled,
-                ], extra: on("change", RunnerEvents.enabled)),
-            ]
-        ))
+        // #EXP-2305 (device-sharing.json): no switch: the device's Teams › CI
+        // picker turns the runner on; this section holds its settings.
         if settings.enabled {
             children.append(node(ids.labels, "ChipInput", props: [
                 "label": .string(copy.labelsLabel),

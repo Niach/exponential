@@ -385,6 +385,9 @@ public struct SteerDevice: Sendable, Identifiable {
     /// #EXP-2161 (member-space.json): the teams whose members may run their
     /// Assistant here (a subset of `sharedTeamIds`; empty = none).
     public let assistantTeamIds: [String]
+    /// #EXP-2305 (device-sharing.json): the teams whose CI runs here (not
+    /// empty = the runner is on).
+    public let runnerTeamIds: [String]
     /// #EXP-2231 (device-sandbox.json): teammates' sessions run sandboxed
     /// here, and the owner's LAN allowlist.
     public let sandbox: Bool
@@ -447,6 +450,7 @@ public struct SteerDevice: Sendable, Identifiable {
         updateBlocked: Bool? = nil,
         sharedTeamIds: [String] = [],
         assistantTeamIds: [String] = [],
+        runnerTeamIds: [String] = [],
         sandbox: Bool = false,
         sandboxHosts: [String] = [],
         owner: DeviceOwner? = nil,
@@ -477,6 +481,7 @@ public struct SteerDevice: Sendable, Identifiable {
         self.updateBlocked = updateBlocked
         self.sharedTeamIds = sharedTeamIds
         self.assistantTeamIds = assistantTeamIds
+        self.runnerTeamIds = runnerTeamIds
         self.sandbox = sandbox
         self.sandboxHosts = sandboxHosts
         self.owner = owner

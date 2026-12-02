@@ -493,6 +493,68 @@ extension ScopePicker {
     }
 }
 
+// ── The device arm (#EXP-2305, `devicePick`) ─────────────────────────────────
+
+extension ScopePicker {
+    /// Fixture `devicePick.copy`.
+    public enum DeviceCopy {
+        public static let empty = "No teams"
+        public static let none = "None"
+    }
+
+    /// Fixture `devicePick.testIds`.
+    public enum DeviceTestIds {
+        public static let none = "scope-shortcut-none"
+    }
+
+    private static func deviceChecked(_ teams: [Team], _ teamIds: [String]) -> [Team] {
+        let picked = Set(teamIds)
+        return teams.filter { picked.contains($0.id) }
+    }
+
+    /// A row press (`toggleCases`): the new checked set over `teams` (their
+    /// order), explicit and possibly empty; ids not listed drop.
+    public static func deviceToggle(teams: [Team], teamIds: [String], toggle: String) -> [String] {
+        var checked = Set(deviceChecked(teams, teamIds).map(\.id))
+        if checked.contains(toggle) {
+            checked.remove(toggle)
+        } else if teams.contains(where: { $0.id == toggle }) {
+            checked.insert(toggle)
+        }
+        return teams.filter { checked.contains($0.id) }.map(\.id)
+    }
+
+    public struct DeviceShortcut: Equatable, Sendable {
+        /// `all` | `none`.
+        public let id: String
+        public let label: String
+        public let active: Bool
+        public let teamIds: [String]
+    }
+
+    /// The two chips over the rows (`shortcutCases`): All teams, None.
+    public static func deviceShortcuts(teams: [Team], teamIds: [String]) -> [DeviceShortcut] {
+        let checked = deviceChecked(teams, teamIds)
+        return [
+            DeviceShortcut(
+                id: "all", label: MultiCopy.all,
+                active: !teams.isEmpty && checked.count == teams.count, teamIds: teams.map(\.id)
+            ),
+            DeviceShortcut(id: "none", label: DeviceCopy.none, active: checked.isEmpty, teamIds: []),
+        ]
+    }
+
+    /// The pill (`labelCases`): No teams, a name, `{name} +{n}`, All teams.
+    public static func deviceLabel(teams: [Team], teamIds: [String]) -> String {
+        let checked = deviceChecked(teams, teamIds)
+        if checked.isEmpty { return DeviceCopy.empty }
+        if checked.count == teams.count && checked.count > 1 { return Copy.all }
+        if checked.count == 1 { return checked[0].name }
+        return Copy.more.replacingOccurrences(of: "{name}", with: checked[0].name)
+            .replacingOccurrences(of: "{n}", with: "\(checked.count - 1)")
+    }
+}
+
 // ── Live cues (#EXP-2273, iOS #EXP-2275) ─────────────────────────────────────
 
 extension ScopePicker {

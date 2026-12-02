@@ -32,6 +32,8 @@ struct DeviceSetup: View {
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.openURL) private var openURL
+    /// Absent on a host mounted before the team state exists.
+    @Environment(TeamState.self) private var teamState: TeamState?
 
     @State private var viewModel: AgentsViewModel?
     @State private var settingsTarget: DeviceSettingsTarget?
@@ -125,10 +127,10 @@ struct DeviceSetup: View {
         }
         .sheet(item: $settingsTarget) { target in
             if let viewModel {
-                // No team list: sharing a machine with a team is a later
-                // decision, made from the Devices tab's own rows.
+                // #EXP-2305: the real teams, so the Teams section's pickers
+                // work here too (none synced yet = its `noTeams` line).
                 DeviceSettingsSheet(
-                    viewModel: viewModel, deviceId: target.id, teams: []
+                    viewModel: viewModel, deviceId: target.id, teams: teamState?.teams ?? []
                 )
             }
         }

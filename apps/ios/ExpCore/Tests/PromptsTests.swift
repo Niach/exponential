@@ -99,6 +99,8 @@ final class PromptsTests: XCTestCase {
             Prompts.RemoveDeviceShare.copy(name: "Acme build server").title,
             "Remove \"Acme build server\" from this team?"
         )
+        // #EXP-2305: the device owner drops teams off a device's Sessions.
+        XCTAssertEqual(Prompts.UnshareDevice.copy(team: "Exponential +1").title, "Stop sharing with \"Exponential +1\"?")
         XCTAssertNil(Prompts.StopRun.copy().body)
         XCTAssertEqual(
             Prompts.RemoveRepository.copy(fullName: "a/b").body,

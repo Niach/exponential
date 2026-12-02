@@ -58,17 +58,8 @@ final class SessionDeviceMoveTests: XCTestCase {
         }
         XCTAssertTrue(AgentSettings.ownDevices(sessionTeamSynced: false, starterIsViewer: true))
         XCTAssertEqual(list(nil), ["personal", "shared"], "my own machines, no teammate's server")
-        XCTAssertEqual(list("p-me"), ["personal"], "the personal team's rule drops my shared machine")
+        XCTAssertEqual(list("p-me"), ["personal", "shared"], "#EXP-2305: the owner is never restricted on their own machines")
         XCTAssertEqual(list("t-a"), ["personal", "shared", "server"], "a synced team keeps its rule")
-    }
-
-    /// #EXP-1440: personal → usable, shared with the team → usable, shared
-    /// only with another team → not usable.
-    func testDeviceUsableInTeamUnlessAnotherTeamOwnsIt() {
-        XCTAssertTrue(SessionDeviceMove.deviceUsableInTeam(device("a"), teamId: "team-1"))
-        XCTAssertTrue(SessionDeviceMove.deviceUsableInTeam(device("b", shared: ["team-1"]), teamId: "team-1"))
-        XCTAssertFalse(SessionDeviceMove.deviceUsableInTeam(device("c", shared: ["team-2"]), teamId: "team-1"))
-        XCTAssertEqual(SessionDeviceMove.deviceOtherTeamMessage, "This device belongs to another team")
     }
 
     func testPinHiddenForAgents() {
