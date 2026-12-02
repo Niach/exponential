@@ -508,8 +508,8 @@ function callStep(ctx: Ctx, name: string, args: unknown, at: string, slot: Slot,
   const port = (portName: string, call: string, mapped: Record<string, string>) => ({ op: `port`, port: portName, call, args: mapped, ...(result ? { let: result } : {}) })
   if (own(UI_CALLS, name)) {
     const a = isObject(args) ? args : {}
-    if (UI_CALLS[name] === `toast`) return uiStep(ctx, `toast`, celMap({ message: a.message }, `${at}/args`, slot))
-    const mapped = celMap({ screen: a.screen }, `${at}/args`, slot)
+    if (UI_CALLS[name] === `toast`) return uiStep(ctx, `toast`, celMap(a.message === undefined ? {} : { message: a.message }, `${at}/args`, slot))
+    const mapped = celMap(a.screen === undefined ? {} : { screen: a.screen }, `${at}/args`, slot)
     if (isObject(a.params)) {
       const entries = celMap(a.params, `${at}/args/params`, slot)
       mapped.params = `{${Object.entries(entries).map(([k, e]) => `${celString(k)}: ${e}`).join(`, `)}}`

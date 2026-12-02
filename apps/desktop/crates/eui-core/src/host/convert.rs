@@ -48,10 +48,44 @@ pub const CAPABILITY_SCOPE_TOOLS: &[(&str, &[&str])] = &[
 ];
 /// express-values.json `stdlib` names (+ CEL's `has` macro, handled apart).
 pub const STDLIB_FUNCTIONS: &[&str] = &[
-    "abs", "all", "ceil", "contains", "date", "dateAdd", "dateDiff", "day", "dec", "distinct", "encode", "endsWith", "exists", "exists_one", "fill", "filter", "floor", "fold", "formatDate", "groupBy", "int", "isoWeek", "join", "lower", "map", "max", "min", "money", "month", "replace", "round", "size", "sortBy", "split",
+    "abs", "all", "ceil", "coalesce", "contains", "date", "dateAdd", "dateDiff", "day", "dec", "distinct", "encode", "endsWith", "exists", "exists_one", "fill", "filter", "floor", "fold", "formatDate", "groupBy", "int", "isoWeek", "join", "lower", "map", "max", "min", "money", "month", "orElse", "replace", "round", "size", "sortBy", "split",
     "startsWith", "sum", "text", "trim", "upper", "weekday", "year",
 ];
 const NET_OPS: &[&str] = &["https.get", "https.post"];
+/// express-convert.json `listMax`: the bound a format 6 list without `maxLength` gets.
+pub const CONVERT_LIST_MAX: u64 = 1000;
+const QUERY_LIMIT_DEFAULT: u64 = 100;
+const QUERY_LIMIT_MAX: u64 = 500;
+/// The action inputs format 6 ambient names become, with their types.
+pub const ACTION_INPUTS: &[(&str, &str)] = &[("now", "DateTime"), ("today", "Date"), ("me", "Text")];
+const RENAMED_FUNCTIONS: &[(&str, &str)] = &[("string", "text")];
+/// The engine's own port kinds (never in `requires`).
+const ENGINE_PORT_KINDS: &[&str] = &["seq", "app", "ui"];
+const UI_CALLS: &[(&str, &str)] = &[("harness_toast", "toast"), ("app_toast", "toast"), ("harness_navigate", "navigate"), ("app_navigate", "navigate")];
+const FORMAT_DURATION_EXPR: &str = r#"(hours < 0 && int(round(abs(hours) * 60, 0)) > 0 ? "-" : "") + (format == "hh:mm" && int(round(abs(hours) * 60, 0)) / 60 < 10 ? "0" : "") + text(int(floor(int(round(abs(hours) * 60, 0)) / 60))) + ":" + (int(round(abs(hours) * 60, 0)) % 60 < 10 ? "0" : "") + text(int(round(abs(hours) * 60, 0)) % 60)"#;
+
+/// Format 6 functions engine 1 dropped, added to the body's `fns` when called.
+pub fn added_fn(name: &str) -> Option<Value> {
+    (name == "formatDuration").then(|| json!({ "params": [{ "name": "hours", "type": "Dec" }, { "name": "format", "type": "Text" }], "result": "Text", "expr": FORMAT_DURATION_EXPR }))
+}
+
+fn push(list: &mut Vec<String>, v: &str) {
+    if !list.iter().any(|x| x == v) {
+        list.push(v.into());
+    }
+}
+
+/// A JSON literal as CEL source.
+fn json_cel(v: &Value) -> String {
+    match v {
+        Value::String(s) => cel_string(s),
+        Value::Number(_) => number_text(v),
+        Value::Bool(b) => b.to_string(),
+        Value::Null => "null".into(),
+        Value::Array(a) => format!("[{}]", a.iter().map(json_cel).collect::<Vec<_>>().join(", ")),
+        Value::Object(o) => format!("{{{}}}", o.iter().map(|(k, x)| format!("{}: {}", cel_string(k), json_cel(x))).collect::<Vec<_>>().join(", ")),
+    }
+}
 
 fn lookup<'a>(table: &'a [(&str, &'a str)], key: &str) -> Option<&'a str> {
     table.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
@@ -149,18 +183,21 @@ fn cel_string(s: &str) -> String {
 }
 
 /// The rewrite of one format 6 action expression.
+#[derive(Default)]
 pub struct Rewrite {
     pub expr: String,
     pub vars: Vec<String>,
     pub fns: Vec<String>,
+    pub renamed: Vec<String>,
+    pub surface: Vec<String>,
+    pub inputs: Vec<String>,
 }
 
 /// Format 6 action CEL → format 7 (see convert6to7.ts `rewriteCel`).
-pub fn rewrite_cel(src: &str) -> Rewrite {
+pub fn rewrite_cel(src: &str, surface: &[String], input_names: &[(String, String)]) -> Rewrite {
     let s: Vec<char> = src.chars().collect();
     let mut out = String::new();
-    let mut vars: Vec<String> = Vec::new();
-    let mut fns: Vec<String> = Vec::new();
+    let mut r = Rewrite::default();
     let mut last = '\0';
     let mut i = 0;
     let read_ident = |at: usize| -> String { s[at.min(s.len())..].iter().take_while(|c| is_part(**c)).collect() };
@@ -168,6 +205,7 @@ pub fn rewrite_cel(src: &str) -> Rewrite {
         let p: Vec<char> = pat.chars().collect();
         at + p.len() <= s.len() && s[at..at + p.len()] == p[..]
     };
+    let input_name = |n: &str| -> String { input_names.iter().find(|(k, _)| k == n).map_or(n.to_string(), |(_, v)| v.clone()) };
     while i < s.len() {
         let c = s[i];
         if c == '"' || c == '\'' {
@@ -210,13 +248,45 @@ pub fn rewrite_cel(src: &str) -> Rewrite {
                     last = 'a';
                     continue;
                 }
+                if (name == "now" || name == "today") && starts_with(next, "()") {
+                    out.push_str(&input_name(&name));
+                    push(&mut r.inputs, &name);
+                    i = next + 2;
+                    last = ')';
+                    continue;
+                }
+                if name == "data" && s.get(next) == Some(&'.') && s.get(next + 1).is_some_and(|c| is_start(*c)) {
+                    let p = read_ident(next + 1);
+                    let after = next + 1 + p.chars().count();
+                    if surface.contains(&p) && starts_with(after, ".rows") && !s.get(after + 5).is_some_and(|c| is_part(*c)) {
+                        out.push_str(&format!("_d_{p}"));
+                        push(&mut r.surface, &p);
+                        i = after + 5;
+                        last = 'a';
+                        continue;
+                    }
+                }
                 let call = s.get(next) == Some(&'(');
-                if (name == "data" || name == "me" || ((name == "now" || name == "today") && call)) && !vars.contains(&name) {
-                    vars.push(name.clone());
+                if name == "me" && !call {
+                    push(&mut r.inputs, "me");
+                    out.push_str(&input_name("me"));
+                    i = next;
+                    last = 'a';
+                    continue;
+                }
+                if name == "data" || ((name == "now" || name == "today") && call) {
+                    push(&mut r.vars, &name);
+                }
+                if let Some(to) = lookup(RENAMED_FUNCTIONS, &name).filter(|_| call) {
+                    out.push_str(to);
+                    push(&mut r.renamed, &name);
+                    i = next;
+                    last = 'a';
+                    continue;
                 }
             }
-            if s.get(next) == Some(&'(') && name != "has" && name != "now" && name != "today" && !STDLIB_FUNCTIONS.contains(&name.as_str()) && !fns.contains(&name) {
-                fns.push(name.clone());
+            if s.get(next) == Some(&'(') && name != "has" && name != "now" && name != "today" && !STDLIB_FUNCTIONS.contains(&name.as_str()) {
+                push(&mut r.fns, &name);
             }
             out.push_str(&name);
             i = next;
@@ -229,13 +299,17 @@ pub fn rewrite_cel(src: &str) -> Rewrite {
         }
         i += 1;
     }
-    Rewrite { expr: out, vars, fns }
+    r.expr = out;
+    r
 }
 
+#[derive(Default)]
 struct FieldOut {
     ty: Option<String>,
     max: Option<Value>,
     issue: Option<&'static str>,
+    warn: Option<&'static str>,
+    values: Option<Vec<String>>,
 }
 
 fn base_type(s: &Map<String, Value>) -> FieldOut {
@@ -245,7 +319,7 @@ fn base_type(s: &Map<String, Value>) -> FieldOut {
         None => vec![&Value::Null],
     };
     let ty = if types.len() == 1 { types[0].as_str() } else { None };
-    let simple = |t: &str| FieldOut { ty: Some(t.into()), max: None, issue: None };
+    let simple = |t: &str| FieldOut { ty: Some(t.into()), ..Default::default() };
     match ty {
         Some("integer") => simple("Int"),
         Some("number") => simple("Dec"),
@@ -256,29 +330,32 @@ fn base_type(s: &Map<String, Value>) -> FieldOut {
                     let names: Vec<&str> = e.iter().filter_map(Value::as_str).collect();
                     return simple(&format!("enum({})", names.join(", ")));
                 }
-                return FieldOut { ty: Some("Text".into()), max: None, issue: Some("enumValue") };
+                if !e.is_empty() && e.iter().all(Value::is_string) {
+                    return FieldOut { ty: Some("Text".into()), warn: Some("enumValue"), values: Some(e.iter().filter_map(Value::as_str).map(String::from).collect()), ..Default::default() };
+                }
+                return FieldOut { ty: Some("Text".into()), issue: Some("enumValue"), ..Default::default() };
             }
             match s.get("format").and_then(Value::as_str) {
                 Some("date") => simple("Date"),
                 Some("date-time") => simple("DateTime"),
-                Some("attachment") => FieldOut { ty: Some("Text".into()), max: None, issue: Some("attachment") },
+                Some("attachment") => FieldOut { ty: Some("Text".into()), issue: Some("attachment"), ..Default::default() },
                 _ => simple("Text"),
             }
         }
         Some("array") => {
             let item = match s.get("items").and_then(Value::as_object) {
                 Some(i) => base_type(i),
-                None => FieldOut { ty: None, max: None, issue: Some("fieldType") },
+                None => FieldOut { issue: Some("fieldType"), ..Default::default() },
             };
             match item.ty {
                 Some(t) if !t.starts_with("List<") => match s.get("maxLength").filter(|v| v.is_number()) {
-                    None => FieldOut { ty: Some(format!("List<{t}>")), max: None, issue: Some("listBound") },
-                    Some(m) => FieldOut { ty: Some(format!("List<{t}>")), max: Some(m.clone()), issue: item.issue },
+                    None => FieldOut { ty: Some(format!("List<{t}>")), max: Some(json!(CONVERT_LIST_MAX)), warn: Some("listBound"), issue: item.issue, ..Default::default() },
+                    Some(m) => FieldOut { ty: Some(format!("List<{t}>")), max: Some(m.clone()), issue: item.issue, ..Default::default() },
                 },
-                _ => FieldOut { ty: None, max: None, issue: Some(item.issue.unwrap_or("fieldType")) },
+                _ => FieldOut { issue: Some(item.issue.unwrap_or("fieldType")), ..Default::default() },
             }
         }
-        _ => FieldOut { ty: None, max: None, issue: Some("fieldType") },
+        _ => FieldOut { issue: Some("fieldType"), ..Default::default() },
     }
 }
 
@@ -316,11 +393,44 @@ struct Port {
     why: Option<String>,
 }
 
+/// A surface binding an action may read as a query.
+#[derive(Clone)]
+struct SurfaceQuery {
+    kind: String,
+    sort: String,
+    desc: bool,
+    limit: u64,
+}
+
+/// What one action being converted collects.
+struct Scope {
+    surface: Vec<String>,
+    inputs: Vec<String>,
+    names: Vec<(String, String)>,
+}
+
 #[derive(Default)]
 struct Ctx {
     issues: Vec<Value>,
+    warnings: Vec<Value>,
     kinds: Map<String, Value>,
+    fields: Vec<(String, Vec<String>)>,
     ports: Vec<(String, Port)>,
+    surface: Vec<(String, SurfaceQuery)>,
+    scope: Option<Scope>,
+    last_surface: Vec<String>,
+    counter: usize,
+    added_fns: Vec<String>,
+}
+
+fn coded(path: &str, code: &str, detail: Option<&str>) -> Value {
+    let mut m = Map::new();
+    m.insert("path".into(), Value::String(path.into()));
+    m.insert("code".into(), Value::String(code.into()));
+    if let Some(d) = detail {
+        m.insert("detail".into(), Value::String(d.into()));
+    }
+    Value::Object(m)
 }
 
 #[derive(Clone)]
@@ -331,13 +441,13 @@ struct Param {
 
 impl Ctx {
     fn issue(&mut self, path: &str, code: &str, detail: Option<&str>) {
-        let mut m = Map::new();
-        m.insert("path".into(), Value::String(path.into()));
-        m.insert("code".into(), Value::String(code.into()));
-        if let Some(d) = detail {
-            m.insert("detail".into(), Value::String(d.into()));
-        }
-        self.issues.push(Value::Object(m));
+        self.issues.push(coded(path, code, detail));
+    }
+    fn warn(&mut self, path: &str, code: &str, detail: Option<&str>) {
+        self.warnings.push(coded(path, code, detail));
+    }
+    fn surface_of(&self, p: &str) -> Option<&SurfaceQuery> {
+        self.surface.iter().find(|(k, _)| k == p).map(|(_, q)| q)
     }
     fn kind7(&self, kind: &str) -> Option<String> {
         self.kinds.get(kind).and_then(Value::as_str).map(String::from)
@@ -371,6 +481,14 @@ impl Ctx {
             if let Some(i) = f.issue {
                 self.issue(&p, i, None);
             }
+            if let Some(w) = f.warn {
+                let detail = match (&f.values, &f.max) {
+                    (Some(v), _) => v.join(", "),
+                    (None, Some(m)) => number_text(m),
+                    _ => "undefined".into(),
+                };
+                self.warn(&p, w, Some(&detail));
+            }
             let Some(base) = f.ty else { continue };
             let optional = !required.contains(&name.as_str());
             let ty = if optional { format!("{base}?") } else { base.clone() };
@@ -383,6 +501,12 @@ impl Ctx {
                 field.insert("default".into(), json_form(&ty, d));
             }
             out.insert(name.clone(), Value::Object(field));
+            if let (Some(k7), Some(values)) = (kind7, &f.values) {
+                let list: Vec<String> = values.iter().map(|v| cel_string(v)).collect();
+                let cond = format!("{name} in [{}]", list.join(", "));
+                let expr = if optional { format!("{name} == null || {cond}") } else { cond };
+                invariants.push(json!({ "name": format!("{k7}.{name}_enum"), "kind": k7, "expr": expr }));
+            }
             if let Some(k7) = kind7.filter(|_| base == "Int" || base == "Dec") {
                 for (key, op, suffix) in [("minimum", ">=", "min"), ("maximum", "<=", "max")] {
                     if let Some(n) = s.get(key).filter(|v| v.is_number()) {
@@ -404,20 +528,39 @@ impl Ctx {
 
     /// A format 6 literal or CEL slot → format 7 CEL.
     fn cel_slot(&mut self, v: &Value, at: &str) -> Option<String> {
+        self.last_surface = vec![];
         match v {
-            Value::String(s) => {
-                let r = rewrite_cel(s);
+            Value::String(src) => {
+                let surface: Vec<String> = if self.scope.is_some() { self.surface.iter().map(|(k, _)| k.clone()).collect() } else { vec![] };
+                let names = self.scope.as_ref().map(|sc| sc.names.clone()).unwrap_or_default();
+                let r = rewrite_cel(src, &surface, &names);
                 for name in &r.vars {
-                    let code = match name.as_str() {
-                        "now" | "today" => "clock",
-                        "me" => "actorVar",
-                        _ => "surfaceVar",
-                    };
-                    self.issue(at, code, Some(name));
+                    self.issue(at, if name == "data" { "surfaceVar" } else { "clock" }, Some(name));
                 }
                 for name in &r.fns {
-                    self.issue(at, "celFunction", Some(name));
+                    if added_fn(name).is_some() {
+                        push(&mut self.added_fns, name);
+                    } else {
+                        self.issue(at, "celFunction", Some(name));
+                    }
                 }
+                for name in &r.renamed {
+                    let d = format!("{name} → {}", lookup(RENAMED_FUNCTIONS, name).unwrap_or(""));
+                    self.warn(at, "celRenamed", Some(&d));
+                }
+                if let Some(sc) = self.scope.as_mut() {
+                    for p in &r.surface {
+                        push(&mut sc.surface, p);
+                    }
+                    for n in &r.inputs {
+                        push(&mut sc.inputs, n);
+                    }
+                } else {
+                    for n in &r.inputs {
+                        self.issue(at, if n == "me" { "actorVar" } else { "clock" }, Some(n));
+                    }
+                }
+                self.last_surface = r.surface.clone();
                 Some(r.expr)
             }
             Value::Number(_) => Some(number_text(v)),
@@ -449,6 +592,12 @@ impl Ctx {
             let path_ok = |t: &str| t.split('.').all(is_ident_any);
             let path = match (roots.iter().find(|(r, _)| *r == root), tail) {
                 (Some((_, prefix)), Some(t)) if !t.is_empty() && path_ok(t) => Some(format!("{prefix}{t}")),
+                _ if raw == "firedAt" && self.scope.is_some() => {
+                    let sc = self.scope.as_mut().unwrap();
+                    push(&mut sc.inputs, "now");
+                    let now = sc.names.iter().find(|(k, _)| k == "now").map_or("now".to_string(), |(_, v)| v.clone());
+                    Some(format!("text({now})"))
+                }
                 _ => {
                     self.issue(at, "templateVar", Some(&raw));
                     bad = true;
@@ -515,6 +664,37 @@ impl Ctx {
             Value::Object(m)
         };
         let args_at = format!("{at}/args");
+        if let Some(op) = lookup(UI_CALLS, name) {
+            let empty = Map::new();
+            let a = args.and_then(Value::as_object).unwrap_or(&empty);
+            if op == "toast" {
+                let mut one = Map::new();
+                if let Some(m) = a.get("message") {
+                    one.insert("message".into(), m.clone());
+                }
+                let mapped = self.cel_map(Some(&Value::Object(one)), &args_at, slot);
+                return Some(self.ui_step("toast", mapped));
+            }
+            let mut one = Map::new();
+            if let Some(m) = a.get("screen") {
+                one.insert("screen".into(), m.clone());
+            }
+            let mut mapped = self.cel_map(Some(&Value::Object(one)), &args_at, slot);
+            match a.get("params") {
+                Some(Value::Object(_)) => {
+                    let entries = self.cel_map(a.get("params"), &format!("{at}/args/params"), slot);
+                    let text: Vec<String> = entries.iter().map(|(k, e)| format!("{}: {}", cel_string(k), e.as_str().unwrap_or(""))).collect();
+                    mapped.insert("params".into(), Value::String(format!("{{{}}}", text.join(", "))));
+                }
+                Some(other) => {
+                    if let Some(e) = self.slot(slot, other, &format!("{at}/args/params")) {
+                        mapped.insert("params".into(), Value::String(e));
+                    }
+                }
+                None => {}
+            }
+            return Some(self.ui_step("navigate", mapped));
+        }
         if name.starts_with("harness_") || name.starts_with("app_") || matches!(name, "set" | "openUrl" | "bind") {
             self.issue(at, "uiStep", Some(name));
             return None;
@@ -585,8 +765,23 @@ impl Ctx {
         None
     }
 
-    /// A records write → an insert or update step.
-    fn write_step(&mut self, up: &Map<String, Value>, at: &str, params: &mut [Param], slot: &Slot, template: bool) -> Option<Value> {
+    /// A `ui` port step.
+    fn ui_step(&mut self, op: &str, args: Map<String, Value>) -> Value {
+        self.add_port("ui", "ui", &[op], Some(json!({})), None);
+        json!({ "op": "port", "port": "ui", "call": op, "args": args })
+    }
+
+    /// The query of the one record whose id is `expr`: (let name, loop var, step).
+    fn by_id_query(&mut self, kind7: &str, expr: &str) -> (String, String, Value) {
+        let n = self.counter;
+        self.counter += 1;
+        let name = format!("_u{n}");
+        let step = json!({ "op": "let", "name": name, "query": { "kind": kind7, "where": format!("id == ({expr})"), "limit": 1 } });
+        (name, format!("_r{n}"), step)
+    }
+
+    /// A records write → its steps.
+    fn write_steps(&mut self, up: &Map<String, Value>, at: &str, params: &mut [Param], slot: &Slot, template: bool) -> Option<Vec<Value>> {
         let kind = up.get("kind").and_then(Value::as_str).unwrap_or("");
         let Some(kind7) = self.kind7(kind) else {
             self.issue(&format!("{at}/kind"), "unknownKind", Some(kind));
@@ -594,18 +789,45 @@ impl Ctx {
         };
         let fields = self.cel_map(up.get("data"), &format!("{at}/data"), slot);
         let Some(id) = up.get("id") else {
-            return Some(json!({ "op": "insert", "kind": kind7, "fields": fields }));
+            return Some(vec![json!({ "op": "insert", "kind": kind7, "fields": fields })]);
         };
-        match param_ref(id, template) {
-            Some(target) if ref_param(params, &target, &kind7) => Some(json!({ "op": "update", "target": target, "fields": fields })),
-            _ => {
-                self.issue(&format!("{at}/id"), "upsertId", None);
-                None
+        if let Some(target) = param_ref(id, template) {
+            if ref_param(params, &target, &kind7) {
+                return Some(vec![json!({ "op": "update", "target": target, "fields": fields })]);
             }
+        }
+        let expr = self.slot(slot, id, &format!("{at}/id"))?;
+        let (name, each, step) = self.by_id_query(&kind7, &expr);
+        self.warn(&format!("{at}/id"), "upsertQuery", None);
+        Some(vec![
+            step,
+            json!({ "op": "if", "cond": format!("size({name}) > 0"), "then": [{ "op": "for", "var": each, "in": name, "steps": [{ "op": "update", "target": each, "fields": fields }] }], "else": [{ "op": "insert", "kind": kind7, "fields": fields }] }),
+        ])
+    }
+
+    /// The kind a delete names when the format 6 step does not.
+    fn delete_kind(&self, param: Option<&str>, surface: &[String]) -> Option<String> {
+        if let Some(k) = param.and_then(|p| self.kind7(p)) {
+            return Some(k);
+        }
+        let mut kinds: Vec<String> = vec![];
+        for p in surface {
+            if let Some(q) = self.surface_of(p) {
+                push(&mut kinds, &q.kind);
+            }
+        }
+        if kinds.len() == 1 {
+            return self.kind7(&kinds[0]);
+        }
+        let all: Vec<&Value> = self.kinds.values().collect();
+        if all.len() == 1 {
+            all[0].as_str().map(String::from)
+        } else {
+            None
         }
     }
 
-    fn convert_steps(&mut self, steps: Option<&Value>, at: &str, params: &mut [Param]) -> Vec<Value> {
+    fn convert_steps(&mut self, steps: Option<&Value>, at: &str, params: &mut Vec<Param>) -> Vec<Value> {
         let mut out: Vec<Value> = vec![];
         let Some(steps) = steps.and_then(Value::as_array) else { return out };
         let mut deletes: Vec<(usize, String, String)> = vec![];
@@ -625,20 +847,46 @@ impl Ctx {
                 }
                 out.push(Value::Object(m));
             } else if let Some(up) = st.get("records_upsert").and_then(Value::as_object) {
-                if let Some(s) = self.write_step(up, &format!("{p}/records_upsert"), params, &Slot::Cel, false) {
-                    out.push(s);
+                if let Some(s) = self.write_steps(up, &format!("{p}/records_upsert"), params, &Slot::Cel, false) {
+                    out.extend(s);
                 }
             } else if let Some(del) = st.get("records_delete").and_then(Value::as_object) {
-                let at_id = format!("{p}/records_delete/id");
-                match del.get("id").and_then(|v| param_ref(v, false)) {
-                    None => self.issue(&at_id, "deleteKind", None),
-                    Some(target) => {
-                        deletes.push((out.len(), at_id, target.clone()));
-                        out.push(json!({ "op": "delete", "target": target }));
-                    }
+                let id_at = format!("{p}/records_delete/id");
+                let Some(id) = del.get("id").cloned() else {
+                    self.issue(&id_at, "literal", None);
+                    continue;
+                };
+                if let Some(target) = param_ref(&id, false) {
+                    deletes.push((out.len(), id_at, target.clone()));
+                    out.push(json!({ "op": "delete", "target": target }));
+                    continue;
                 }
-            } else if st.get("set").is_some_and(Value::is_object) {
-                self.issue(&p, "uiStep", Some("set"));
+                let Some(expr) = self.cel_slot(&id, &id_at) else { continue };
+                let surface = self.last_surface.clone();
+                let Some(kind7) = self.delete_kind(None, &surface) else {
+                    self.issue(&id_at, "deleteKind", None);
+                    continue;
+                };
+                let (name, each, step) = self.by_id_query(&kind7, &expr);
+                self.warn(&id_at, "deleteQuery", Some(&kind7));
+                out.push(step);
+                out.push(json!({ "op": "for", "var": each, "in": name, "steps": [{ "op": "delete", "target": each }] }));
+            } else if let Some(set) = st.get("set").and_then(Value::as_object) {
+                let Some(path) = set.get("path").and_then(Value::as_str) else {
+                    self.issue(&p, "step", None);
+                    continue;
+                };
+                let value = match set.get("value") {
+                    Some(Value::String(_)) => self.cel_slot(&set["value"], &format!("{p}/set/value")),
+                    Some(v) => Some(json_cel(v)),
+                    None => Some("null".into()),
+                };
+                let Some(value) = value else { continue };
+                let mut args = Map::new();
+                args.insert("path".into(), json!(cel_string(path)));
+                args.insert("value".into(), json!(value));
+                let s = self.ui_step("setSurface", args);
+                out.push(s);
             } else if let Some(call) = st.get("call").and_then(Value::as_str) {
                 let empty = json!({});
                 let args = st.get("args").filter(|a| !a.is_null()).unwrap_or(&empty);
@@ -649,55 +897,147 @@ impl Ctx {
                 self.issue(&p, "step", None);
             }
         }
-        for (i, at_id, target) in deletes.into_iter().rev() {
-            if !params.iter().find(|x| x.name == target).is_some_and(|x| x.ty.starts_with("Ref<")) {
-                self.issue(&at_id, "deleteKind", None);
-                out.remove(i);
+        for (i, id_at, target) in deletes.into_iter().rev() {
+            if params.iter().find(|x| x.name == target).is_some_and(|x| x.ty.starts_with("Ref<")) {
+                continue;
+            }
+            let kind7 = if params.iter().any(|x| x.name == target) { self.delete_kind(Some(&target), &[]) } else { None };
+            match kind7 {
+                Some(k) => {
+                    ref_param(params, &target, &k);
+                    self.warn(&id_at, "deleteKind", Some(&k));
+                }
+                None => {
+                    self.issue(&id_at, "deleteKind", None);
+                    out.remove(i);
+                }
             }
         }
         out
     }
 
-    /// A binding run → the steps of its action.
-    fn run_steps(&mut self, run: Option<&Value>, at: &str, params: &mut [Param], roots: Vec<(String, String)>) -> Option<Vec<Value>> {
+    /// Run `convert` as one action: surface queries first, inputs as params.
+    fn in_action(&mut self, at: &str, params: &mut Vec<Param>, convert: impl FnOnce(&mut Ctx, &mut Vec<Param>) -> Option<Vec<Value>>) -> Option<Vec<Value>> {
+        let names: Vec<(String, String)> = ACTION_INPUTS.iter().map(|(n, _)| ((*n).to_string(), if params.iter().any(|x| x.name == *n) { format!("_{n}") } else { (*n).to_string() })).collect();
+        self.scope = Some(Scope { surface: vec![], inputs: vec![], names: names.clone() });
+        let steps = convert(self, params);
+        let scope = self.scope.take().unwrap();
+        let steps = steps?;
+        let mut lets: Vec<Value> = vec![];
+        for p in &scope.surface {
+            let q = self.surface_of(p).cloned().unwrap();
+            let sorted = self.fields.iter().find(|(k, _)| *k == q.kind).is_some_and(|(_, f)| f.contains(&q.sort));
+            if !sorted {
+                self.warn(at, "surfaceOrder", Some(p));
+            }
+            let mut query = Map::new();
+            query.insert("kind".into(), json!(self.kind7(&q.kind)));
+            if sorted {
+                query.insert("orderBy".into(), json!([{ "field": q.sort, "desc": q.desc }]));
+            }
+            query.insert("limit".into(), json!(q.limit));
+            lets.push(json!({ "op": "let", "name": format!("_d_{p}"), "query": query }));
+            self.warn(at, "surfaceQuery", Some(p));
+        }
+        for n in &scope.inputs {
+            let name = names.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()).unwrap();
+            params.push(Param { name: name.clone(), ty: lookup(ACTION_INPUTS, n).unwrap_or("").into() });
+            self.warn(at, "inputParam", Some(&name));
+        }
+        lets.extend(steps);
+        Some(lets)
+    }
+
+    /// A binding run → the steps of its action (`Err(())` = a records read of an expose).
+    fn run_steps(&mut self, run: Option<&Value>, at: &str, params: &mut [Param], roots: Vec<(String, String)>) -> Result<Option<Vec<Value>>, ()> {
+        let expose = roots.iter().any(|(r, _)| r == "input");
         let slot = Slot::Template(roots);
         let Some(run) = run.and_then(Value::as_object) else {
             self.issue(at, "run", None);
-            return None;
+            return Ok(None);
         };
         if let Some(r) = run.get("records").and_then(Value::as_object) {
             if r.get("op").and_then(Value::as_str) != Some("upsert") {
+                if expose && matches!(r.get("op").and_then(Value::as_str), Some("list" | "get")) {
+                    return Err(());
+                }
                 let op = match r.get("op") {
                     Some(Value::String(s)) => s.clone(),
                     Some(v) => crate::json::to_js_string(v),
                     None => "undefined".into(),
                 };
                 self.issue(&format!("{at}/records"), "exposeRead", Some(&op));
-                return None;
+                return Ok(None);
             }
-            return self.write_step(r, &format!("{at}/records"), params, &slot, true).map(|s| vec![s]);
+            return Ok(self.write_steps(r, &format!("{at}/records"), params, &slot, true));
         }
         if let Some(action) = run.get("action").and_then(Value::as_str) {
             let empty = json!({});
             let args = run.get("args").filter(|a| !a.is_null()).unwrap_or(&empty);
-            return self.call_step(action, Some(args), &format!("{at}/action"), &slot, None).map(|s| vec![s]);
+            return Ok(self.call_step(action, Some(args), &format!("{at}/action"), &slot, None).map(|s| vec![s]));
         }
         if let (Some(up), Some(tool)) = (run.get("upstream").and_then(Value::as_str), run.get("tool").and_then(Value::as_str)) {
             let name = ident(up);
             if !is_op(tool) {
                 self.issue(&format!("{at}/tool"), "opName", Some(tool));
-                return None;
+                return Ok(None);
             }
             self.add_port(&name, "mcp", &[tool], Some(json!({ "server": up })), None);
             let args = self.cel_map(run.get("args"), &format!("{at}/args"), &slot);
-            return Some(vec![json!({ "op": "port", "port": name, "call": tool, "args": args })]);
+            return Ok(Some(vec![json!({ "op": "port", "port": name, "call": tool, "args": args })]));
         }
         if let Some(agent) = run.get("agent").and_then(Value::as_str) {
             self.issue(&format!("{at}/agent"), "agentHandoff", Some(agent));
-            return None;
+            return Ok(None);
         }
         self.issue(at, "run", None);
-        None
+        Ok(None)
+    }
+
+    /// The surface bindings an action may read as a query (see convert6to7.ts `surfaceQueries`).
+    fn surface_queries(&self, templates: Option<&Value>) -> Vec<(String, SurfaceQuery)> {
+        let mut seen: Vec<(String, Option<String>)> = vec![];
+        if let Some(t) = templates.and_then(Value::as_object) {
+            for tpl in t.values() {
+                for b in tpl.get("bindings").and_then(Value::as_array).into_iter().flatten() {
+                    let (Some(path), Some(source)) = (b.get("path").and_then(Value::as_str), b.get("source").and_then(Value::as_str)) else { continue };
+                    let Some(p) = path.strip_prefix('/').filter(|p| is_ident_any(p)) else { continue };
+                    match seen.iter_mut().find(|(k, _)| k == p) {
+                        Some((_, v)) => {
+                            if v.as_deref() != Some(source) {
+                                *v = None;
+                            }
+                        }
+                        None => seen.push((p.into(), Some(source.into()))),
+                    }
+                }
+            }
+        }
+        let mut out = vec![];
+        for (p, source) in seen {
+            let Some(rest) = source.as_deref().and_then(|s| s.strip_prefix("records:")) else { continue };
+            let (kind, query) = match rest.find('?') {
+                Some(q) => (&rest[..q], &rest[q + 1..]),
+                None => (rest, ""),
+            };
+            if !kind.starts_with(|c: char| c.is_ascii_lowercase()) || !kind.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') || self.kind7(kind).is_none() {
+                continue;
+            }
+            let params = form_params(query);
+            if params.iter().any(|(k, _)| k != "sort" && k != "order" && k != "limit") {
+                continue;
+            }
+            let get = |k: &str| params.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone());
+            let limit = match get("limit") {
+                None => QUERY_LIMIT_DEFAULT,
+                Some(l) => match js_number(&l) {
+                    Some(n) if n.fract() == 0.0 && n >= 1.0 => (n as u64).min(QUERY_LIMIT_MAX),
+                    _ => QUERY_LIMIT_DEFAULT,
+                },
+            };
+            out.push((p, SurfaceQuery { kind: kind.into(), sort: get("sort").unwrap_or("createdAt".into()), desc: get("order").as_deref().unwrap_or("desc") != "asc", limit }));
+        }
+        out
     }
 
     fn rewrite_ui(&self, v: &Value) -> Value {
@@ -768,13 +1108,59 @@ fn ref_param(params: &mut [Param], name: &str, kind7: &str) -> bool {
 }
 
 fn uses_of(steps: &[Value]) -> Vec<Value> {
-    let mut out: Vec<Value> = vec![];
-    for s in steps {
-        if s["op"] == "port" && !out.contains(&s["port"]) {
-            out.push(s["port"].clone());
+    fn walk(steps: &[Value], out: &mut Vec<Value>) {
+        for s in steps {
+            if s["op"] == "port" && !out.contains(&s["port"]) {
+                out.push(s["port"].clone());
+            }
+            for key in ["steps", "then", "else"] {
+                if let Some(a) = s.get(key).and_then(Value::as_array) {
+                    walk(a, out);
+                }
+            }
         }
     }
+    let mut out = vec![];
+    walk(steps, &mut out);
     out
+}
+
+/// `application/x-www-form-urlencoded` pairs, as `URLSearchParams` reads them.
+fn form_params(query: &str) -> Vec<(String, String)> {
+    let decode = |s: &str| -> String {
+        let b = s.replace('+', " ").into_bytes();
+        let mut out = Vec::with_capacity(b.len());
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'%' && i + 2 < b.len() {
+                if let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
+            }
+            out.push(b[i]);
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    query
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .map(|p| match p.find('=') {
+            Some(e) => (decode(&p[..e]), decode(&p[e + 1..])),
+            None => (decode(p), String::new()),
+        })
+        .collect()
+}
+
+/// JavaScript's `Number(text)` for plain decimal text (else None).
+fn js_number(text: &str) -> Option<f64> {
+    let t = crate::host::js_trim(text);
+    if t.is_empty() {
+        return Some(0.0);
+    }
+    t.parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
 fn params_json(params: &[Param]) -> Value {
@@ -861,6 +1247,7 @@ pub fn convert_package6(input: &Value) -> Value {
                 }
             }
         }
+        ctx.fields.push((kind.clone(), fields.keys().cloned().collect()));
         let mut rec = Map::new();
         rec.insert("fields".into(), Value::Object(fields));
         for key in ["title", "description", "policy"] {
@@ -873,6 +1260,7 @@ pub fn convert_package6(input: &Value) -> Value {
         }
         records.insert(kind7, Value::Object(rec));
     }
+    ctx.surface = ctx.surface_queries(pkg.get("templates"));
 
     // Ports from the capability manifest.
     if let Some(caps) = pkg.get("capabilities").and_then(Value::as_array) {
@@ -934,7 +1322,8 @@ pub fn convert_package6(input: &Value) -> Value {
         for (name, raw) in acts {
             let at = format!("/actions/{}", escape(name));
             let mut params = ctx.params7(raw.get("params"), &format!("{at}/params"));
-            let steps = ctx.convert_steps(raw.get("steps"), &format!("{at}/steps"), &mut params);
+            let steps_at = format!("{at}/steps");
+            let steps = ctx.in_action(&at, &mut params, |c, ps| Some(c.convert_steps(raw.get("steps"), &steps_at, ps))).unwrap_or_default();
             actions.push((name.clone(), action_json(&params, &steps, None, None)));
         }
     }
@@ -946,11 +1335,36 @@ pub fn convert_package6(input: &Value) -> Value {
         }
         actions.push((name, action));
     };
+    let mut read_exposes: Vec<Value> = vec![];
     if let Some(exposes) = pkg.get("exposes").and_then(Value::as_array) {
         for (i, raw) in exposes.iter().enumerate() {
             let at = format!("/exposes/{i}");
             let mut params = ctx.params7(raw.get("input"), &format!("{at}/input"));
-            let Some(steps) = ctx.run_steps(raw.get("run"), &format!("{at}/run"), &mut params, vec![("input".into(), String::new())]) else { continue };
+            let mut read = false;
+            let run_at = format!("{at}/run");
+            let steps = ctx.in_action(&at, &mut params, |c, ps| match c.run_steps(raw.get("run"), &run_at, ps, vec![("input".into(), String::new())]) {
+                Err(()) => {
+                    read = true;
+                    None
+                }
+                Ok(s) => s,
+            });
+            if read {
+                let mut e = raw.clone();
+                let r = &mut e["run"]["records"];
+                if let Some(k7) = r.get("kind").and_then(Value::as_str).and_then(|k| ctx.kind7(k)) {
+                    r["kind"] = Value::String(k7);
+                }
+                let op = match r.get("op") {
+                    Some(Value::String(s)) => s.clone(),
+                    Some(v) => crate::json::to_js_string(v),
+                    None => "undefined".into(),
+                };
+                read_exposes.push(e);
+                ctx.warn(&format!("{at}/run/records"), "exposeRecords", Some(&op));
+                continue;
+            }
+            let Some(steps) = steps else { continue };
             let mut expose = Map::new();
             if let Some(d) = raw.get("description").and_then(Value::as_str) {
                 expose.insert("description".into(), json!(d));
@@ -967,7 +1381,7 @@ pub fn convert_package6(input: &Value) -> Value {
         for (i, t) in triggers.iter().enumerate() {
             let at = format!("/triggers/{i}");
             if t.get("run").is_none_or(Value::is_null) {
-                ctx.issue(&at, "agentWake", None);
+                ctx.warn(&at, "agentTrigger", None);
                 continue;
             }
             let mut params: Vec<Param> = vec![];
@@ -1006,7 +1420,8 @@ pub fn convert_package6(input: &Value) -> Value {
                 ctx.issue(&at, "trigger", None);
                 continue;
             };
-            let Some(steps) = ctx.run_steps(t.get("run"), &format!("{at}/run"), &mut params, roots) else { continue };
+            let run_at = format!("{at}/run");
+            let Some(steps) = ctx.in_action(&at, &mut params, |c, ps| c.run_steps(t.get("run"), &run_at, ps, roots).unwrap_or(None)) else { continue };
             let base = match (t.get("name").and_then(Value::as_str), kind) {
                 (Some(n), k) if k != Some("event") && k != Some("webhook") => n.to_string(),
                 _ => format!("on_{i}"),
@@ -1037,6 +1452,14 @@ pub fn convert_package6(input: &Value) -> Value {
     let mut body = Map::new();
     if !records.is_empty() {
         body.insert("records".into(), Value::Object(records.clone()));
+    }
+    if !ctx.added_fns.is_empty() {
+        let mut fns = Map::new();
+        for name in ctx.added_fns.clone() {
+            fns.insert(name.clone(), added_fn(&name).unwrap());
+            ctx.warn(&format!("/fns/{name}"), "fnAdded", Some(&name));
+        }
+        body.insert("fns".into(), Value::Object(fns));
     }
     if !invariants.is_empty() {
         body.insert("invariants".into(), Value::Array(invariants));
@@ -1099,6 +1522,9 @@ pub fn convert_package6(input: &Value) -> Value {
             .collect();
         body.insert("share".into(), Value::Array(out));
     }
+    if !read_exposes.is_empty() {
+        body.insert("exposes".into(), Value::Array(read_exposes));
+    }
 
     // Seed records → `seed.json`.
     let mut assets = Map::new();
@@ -1131,9 +1557,17 @@ pub fn convert_package6(input: &Value) -> Value {
 
     // The envelope.
     let id6 = pkg.get("id").and_then(Value::as_str).unwrap_or("");
-    let version = pkg.get("version").and_then(Value::as_str).unwrap_or("");
-    if !is_semver(version) {
-        ctx.issue("/version", "packageVersion", Some(version));
+    let mut version = pkg.get("version").and_then(Value::as_str).unwrap_or("").to_string();
+    if !is_semver(&version) {
+        let parts: Vec<&str> = version.split('.').collect();
+        let num = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) && (p == "0" || !p.starts_with('0'));
+        if parts.len() <= 2 && parts.iter().all(|p| num(p)) {
+            let coerced = format!("{}.{}.0", parts[0], parts.get(1).copied().unwrap_or("0"));
+            ctx.warn("/version", "packageVersion", Some(&format!("{version} → {coerced}")));
+            version = coerced;
+        } else {
+            ctx.issue("/version", "packageVersion", Some(&version));
+        }
     }
     let mut env = Map::new();
     env.insert("format".into(), json!("exponential-app"));
@@ -1159,7 +1593,7 @@ pub fn convert_package6(input: &Value) -> Value {
     }
     let mut requires: Vec<String> = vec![];
     for (_, p) in &ctx.ports {
-        if p.kind != "app" && p.kind != "seq" && !requires.contains(&p.kind) {
+        if !ENGINE_PORT_KINDS.contains(&p.kind.as_str()) && !requires.contains(&p.kind) {
             requires.push(p.kind.clone());
         }
     }
@@ -1171,7 +1605,7 @@ pub fn convert_package6(input: &Value) -> Value {
         env.insert("assets".into(), Value::Array(asset_entries));
     }
     env.insert("body".into(), Value::Object(body));
-    json!({ "envelope": env, "assets": assets, "issues": ctx.issues })
+    json!({ "envelope": env, "assets": assets, "issues": ctx.issues, "warnings": ctx.warnings })
 }
 
 fn action_json(params: &[Param], steps: &[Value], on: Option<Value>, expose: Option<Value>) -> Value {
