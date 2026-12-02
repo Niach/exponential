@@ -2,7 +2,9 @@
 //! `$defs.test.$comment`, VAPP-315 + VAPP-314): `given` {state?, inputs?},
 //! `run` {action, args, inputs?, origin?, now?, rand?, device?, fuel?},
 //! `expect` {outcome: committed | rolledBack | refused, code?, message?,
-//! state?, outbox?, records?, effects?, checks?}. Run at install and in the dataset gates.
+//! state?, outbox?, records?, effects?, checks?}. `checks` see the run's args,
+//! `now` and every record kind's name as the list of its committed rows.
+//! Run at install and in the dataset gates.
 
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -217,6 +219,13 @@ fn one(package: &str, body: &Body, kinds: &BTreeMap<String, PortKind>, t: &Json)
         let action = body.actions.get(&inv.action).ok_or("run.action")?;
         let mut vars = bind_args(body, kinds, action, &inv.args).map_err(|f| format!("run.args ({})", f.code))?;
         vars.push(("now".into(), Value::DateTime(inv.now)));
+        // every record kind is a name for its rows after the commit (refs
+        // in id order): `size(Incoming) == 1`, `BackupState[0].cursor == "c"`,
+        // `Invoice.exists(i, i.number == "RE-1")`
+        for kind in body.records.keys() {
+            let refs = c.state.kinds.get(kind).map(|m| m.keys().map(|id| Value::Ref(kind.clone(), id.clone())).collect()).unwrap_or_default();
+            vars.push((kind.clone(), Value::List(refs)));
+        }
         for (i, chk) in checks.iter().enumerate() {
             let src = chk.as_str().ok_or_else(|| format!("checks/{i}"))?;
             let ast = crate::cel::parse(src).map_err(|e| format!("checks/{i}: {}", e.code))?;

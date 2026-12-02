@@ -278,6 +278,9 @@ impl eengine_core::value::Shapes for Shp<'_> {
     fn fields(&self, name: &str) -> Option<Vec<(String, Ty)>> {
         eengine_core::typeck::shape_fields(self.0, self.1, name)
     }
+    fn default(&self, name: &str, field: &str) -> Option<serde_json::Value> {
+        self.0.records.get(name)?.fields.get(field)?.default.clone()
+    }
 }
 
 fn load_state(j: &Json, body: &Body, kinds: &BTreeMap<String, PortKind>) -> State {
@@ -566,7 +569,7 @@ fn package_tests_run() {
               "Contact": [{ "id": "cccccccccccccccccccccccccccccccc", "name": "Ada" }],
               "Invoice": [{ "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "buyer": "cccccccccccccccccccccccccccccccc", "lines": [] }] } },
           "run": { "action": "issue", "args": { "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
-          "expect": { "outcome": "committed", "records": { "Invoice": [{ "number": "RE-1", "status": "issued" }] }, "checks": ["inv.number == \"RE-1\"", "inv.status == issued"] } },
+          "expect": { "outcome": "committed", "records": { "Invoice": [{ "number": "RE-1", "status": "issued" }] }, "checks": ["inv.number == \"RE-1\"", "inv.status == issued", "size(Invoice) == 1", "Invoice[0].number == \"RE-1\"", "Contact.exists(c, c.name == \"Ada\")"] } },
         { "name": "a wrong expectation fails",
           "given": { "state": {
               "Contact": [{ "id": "cccccccccccccccccccccccccccccccc", "name": "Ada", "email": null, "isPublic": false, "leitwegId": null }],
@@ -578,4 +581,18 @@ fn package_tests_run() {
     let results = eengine_core::packtest::run_tests("fixture", &b, &body, &kinds);
     assert_eq!(results[0].failure, None, "{results:?}");
     assert_eq!(results[1].failure.as_deref(), Some("records.Invoice differ"));
+}
+
+/// A missing field of an embedded record value takes its declared default.
+#[test]
+fn embedded_record_defaults() {
+    let body = parse_body(&json!({ "records": {
+        "Line": { "fields": { "text": { "type": "Text" }, "unit": { "type": "Text", "default": "C62" } } },
+        "Doc": { "fields": { "lines": { "type": "List<Line>", "max": 5 } } }
+    } })).unwrap();
+    let kinds = builtin_kinds();
+    let st = eengine_core::packtest::state_from_json(&json!({ "Doc": [{ "id": "d", "lines": [{ "text": "a" }] }] }), &body, &kinds).unwrap();
+    let Value::List(lines) = &st.kinds["Doc"]["d"]["lines"] else { panic!() };
+    let Value::Record(line) = &lines[0] else { panic!() };
+    assert_eq!(line["unit"], Value::Text("C62".into()));
 }
