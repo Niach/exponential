@@ -2632,9 +2632,12 @@ fn handle_command(
                     }
                     idle
                 };
-            // A fresh-context prompt goes as it is (its plan's pictures
-            // stay links): the reset rides the request's `_meta`.
-            let prompt = if fresh {
+            // The reset rides the request's `_meta`. #EXP-2324: a fresh
+            // approval's embeds (the answer's pictures and files, the plan's
+            // own) localize like a message's, so the new context reads them.
+            let prompt = if fresh && wants_localizing(ctx, &text) {
+                TurnPrompt::LocalizeFresh(text.clone())
+            } else if fresh {
                 TurnPrompt::Ready(LocalizedPrompt { fresh: true, ..LocalizedPrompt::plain(text.clone()) })
             } else if wants_localizing(ctx, &text) {
                 TurnPrompt::Localize(text.clone())
@@ -3308,6 +3311,19 @@ fn wants_localizing(ctx: &SessionCtx, text: &str) -> bool {
 pub(crate) enum TurnPrompt {
     Ready(LocalizedPrompt),
     Localize(String),
+    /// #EXP-2324: [`TurnPrompt::Localize`] in a FRESH context (a fresh
+    /// approval whose answer carries pictures or files).
+    LocalizeFresh(String),
+}
+
+/// EXP-1280: a fresh-context prompt asks for the reset in its `_meta`.
+fn fresh_request(request: PromptRequest, fresh: bool) -> PromptRequest {
+    if !fresh {
+        return request;
+    }
+    let mut meta = serde_json::Map::new();
+    meta.insert(FRESH_CONTEXT_META_KEY.to_string(), serde_json::Value::Bool(true));
+    request.meta(meta)
 }
 
 /// Send one `session/prompt` as a TURN: spawned (never inline) so a `Cancel`
@@ -3344,6 +3360,7 @@ fn start_turn(
     let (announce, ready_blocks, localize, fresh) = match prompt {
         TurnPrompt::Ready(localized) => (localized.announce, Some(localized.blocks), None, localized.fresh),
         TurnPrompt::Localize(text) => (text.clone(), None, Some(text), false),
+        TurnPrompt::LocalizeFresh(text) => (text.clone(), None, Some(text), true),
     };
     // #EXP-2069: the last turn's note leads what the AGENT gets; the
     // announced row (the feed's `user_message`) stays the input alone.
@@ -3397,16 +3414,7 @@ fn start_turn(
     let mut turn_out = MapOut::default();
     ctx.with_mapper(|mapper| mapper.set_turn(wire::TurnState::Started, false, &mut turn_out));
     ctx.dispatch(turn_out);
-    let request = ready_blocks.map(|blocks| {
-        let request = PromptRequest::new(session_id.clone(), blocks);
-        if fresh {
-            let mut meta = serde_json::Map::new();
-            meta.insert(FRESH_CONTEXT_META_KEY.to_string(), serde_json::Value::Bool(true));
-            request.meta(meta)
-        } else {
-            request
-        }
-    });
+    let request = ready_blocks.map(|blocks| fresh_request(PromptRequest::new(session_id.clone(), blocks), fresh));
     // FEED-62: a message sent MID-TURN to an agent that replays what it takes
     // in (claude) holds a bar line (`pending`) and takes NO turn slot. Claude
     // answers such a prompt only when the running turn's `result` lands, so
@@ -3470,7 +3478,7 @@ fn start_turn(
                                 mapper.also_echo(&announce, &blocks_text(&localized.blocks))
                             });
                         }
-                        PromptRequest::new(session_id, localized.blocks)
+                        fresh_request(PromptRequest::new(session_id, localized.blocks), fresh)
                     }
                     (None, None) => unreachable!("a turn prompt is ready or localizable"),
                 };

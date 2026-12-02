@@ -42,6 +42,8 @@ pub struct DecisionCopy {
     pub fold: String,
     pub open_full: String,
     pub counts: DecisionCounts,
+    /// #EXP-2324 ATTACH: the answer fields' attach button.
+    pub attach: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -52,6 +54,8 @@ pub struct DecisionIcons {
     pub answered: String,
     pub unanswered: String,
     pub approve_menu: String,
+    /// #EXP-2324 ATTACH (`ui-attach`).
+    pub attach: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -92,6 +96,9 @@ pub struct DecisionTestIds {
     pub notes: String,
     pub review_row: String,
     pub option: String,
+    /// #EXP-2324 ATTACH: the attach button, the card's strip.
+    pub attach: String,
+    pub attachments: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
