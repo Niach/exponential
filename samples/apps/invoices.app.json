@@ -1,11 +1,4 @@
 {
-  "format": "exponential-app/1",
-  "app": {
-    "name": "Invoices",
-    "icon": "file-text",
-    "color": "#0d5c58",
-    "description": "A sample of a package-shipped catalog: an invoice drawn as paper and a booking map, built from core components, in its own theme."
-  },
   "package": {
     "formatVersion": 6,
     "id": "example.invoices",
@@ -14,7 +7,8 @@
     "catalogId": "https://ui.exponential.at/catalogs/core/v1",
     "description": "A sample of a package-shipped catalog: an invoice drawn as paper and a booking map, built from core components, in its own theme.",
     "icon": {
-      "glyph": "file-text"
+      "glyph": "file-text",
+      "color": "#0d5c58"
     },
     "sources": [],
     "functions": [],
@@ -723,5 +717,13 @@
         }
       }
     }
+  },
+  "author": {
+    "name": "Exponential",
+    "key": "ed25519:gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "value": "Xx6LBDPuIsRMNYGAcfyYccsJVuLpfpjyyEQK1Sp9L3XlB5bymsipoyYRJgkrbaFYMv_na55LsrsrUWnYMnH6CQ"
   }
 }

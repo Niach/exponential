@@ -116,8 +116,7 @@ async function installApp(
   userId: string,
   row: { id?: string; slug: string; name: string; icon: string | null; color: string | null; description: string },
   input: Record<string, unknown>,
-  records: readonly { kind: string; data: Record<string, unknown> }[],
-  express?: Record<string, unknown>
+  records: readonly { kind: string; data: Record<string, unknown> }[]
 ): Promise<Record<string, string>> {
   // #EXP-1829: a package's automations are its agent's triggers.
   const { automations = [], ...pkg } = input as Record<string, unknown> & { automations?: Automation[] }
@@ -135,9 +134,7 @@ async function installApp(
     if (triggers.length > 0) await tx.update(agents).set({ triggers }).where(eq(agents.id, agentId))
     // #VAPP-324: stored as format 7 (converted), its format 6 source kept for
     // old clients; a demo package's converter issues are not refused here.
-    // #VAPP-316: a sample with its own format 7 envelope (bundled catalogs
-    // do not convert from format 6) installs that one.
-    const env = express ?? convertPackage6({ package: pkg, triggers }).envelope
+    const env = convertPackage6({ package: pkg, triggers }).envelope
     const { number } = await writeVersionInTx(tx, app!, { ...env, hash: envelopeHash(env) }, { note: `Imported`, sessionId: null, createdBy: userId, byOwner: false, package6: pkg })
     await publishVersionInTx(tx, app!, { number, byOwner: false, userId })
     await importRecords(tx, { ...app!, package: pkg as never }, userId, `owner`, records)
@@ -149,8 +146,9 @@ export async function seedSampleApps(teamId: string, userId: string): Promise<vo
   const samples = resolve(import.meta.dirname, `../../../../samples/apps`)
   for (const [slug, file] of [[`crm`, `crm`], [`leave-planner`, `leave-planner`], [`invoices`, `invoices`]] as const) {
     const parsed = JSON.parse(readFileSync(`${samples}/${file}.app.json`, `utf8`))
-    const express = slug === `invoices` ? (JSON.parse(readFileSync(`${samples}/v7/invoices/package.json`, `utf8`)) as Record<string, unknown>) : undefined
-    await installApp(teamId, userId, { slug, name: parsed.app.name, icon: parsed.app.icon, color: parsed.app.color, description: parsed.app.description }, parsed.package, [...thisMonth(parsed.records ?? []), ...(slug === `crm` ? crmContacts : [])], express)
+    // A bare signed package file (Invoices) carries its name, icon and colour in the package.
+    const app = parsed.app ?? { name: parsed.package.name, icon: parsed.package.icon?.glyph ?? null, color: parsed.package.icon?.color ?? null, description: parsed.package.description ?? `` }
+    await installApp(teamId, userId, { slug, name: app.name, icon: app.icon, color: app.color, description: app.description }, parsed.package, [...thisMonth(parsed.records ?? []), ...(slug === `crm` ? crmContacts : [])])
   }
 
   const ops = await installApp(

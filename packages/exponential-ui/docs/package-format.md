@@ -1076,9 +1076,12 @@ renderers the screens' package above: the used catalogs as `catalogs` (id
 `https://ui.exponential.at/catalogs/packages/<id>/v<major>`, what a template's
 `@catalogId` names), their pins in `extensions`, and the first used catalog's
 `theme` when the app's body has none. The engine never sees `catalogs`
-(`engineBody`). A format 6 write with `catalogs` is refused (the converter has
-no form for it); `samples/apps/v7/invoices/package.json` is the worked
-example.
+(`engineBody`). The 6 → 7 converter turns a format 6 package's `catalogs`
+into those envelopes (a catalog id that is not
+`https://ui.exponential.at/catalogs/packages/<id>/v<major>` is the issue
+`catalogId`) and its `extensions` pins on them into `uses`;
+`samples/apps/v7/invoices/package.json` is `samples/apps/invoices.app.json`
+converted.
 
 A catalog is pure, so install refuses (pointers under `/catalogs/<i>`):
 

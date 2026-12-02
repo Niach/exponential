@@ -8,8 +8,17 @@
   "name": "Invoices",
   "description": "A sample of a package-shipped catalog: an invoice drawn as paper and a booking map, built from core components, in its own theme.",
   "icon": {
-    "glyph": "file-text"
+    "glyph": "file-text",
+    "color": "#0d5c58"
   },
+  "uses": [
+    {
+      "kind": "catalog",
+      "id": "invoice",
+      "major": 1,
+      "hash": "blake3:4bc5d7caad2dca6ae4b00aa233991d1f99a99accedf7c11d9eca04a52f80daee"
+    }
+  ],
   "body": {
     "templates": {
       "invoice": {
@@ -108,6 +117,62 @@
       }
     },
     "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+    "theme": {
+      "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
+      "id": "paper",
+      "name": "Paper",
+      "extends": "neutral",
+      "modes": {
+        "light": {
+          "color": {
+            "background": "#f5f4ef",
+            "foreground": "#1b2129",
+            "card": "#ffffff",
+            "cardForeground": "#1b2129",
+            "primary": "#0d5c58",
+            "primaryForeground": "#ffffff",
+            "accent": "#e2efed",
+            "accentForeground": "#0d5c58",
+            "muted": "#ecebe4",
+            "mutedForeground": "#5d636b",
+            "border": "#e1ded6",
+            "input": "#e1ded6",
+            "ring": "#0d5c58",
+            "warning": "#a8650a",
+            "destructive": "#b42318",
+            "success": "#1e7a4c"
+          }
+        },
+        "dark": {
+          "color": {
+            "background": "#14181d",
+            "foreground": "#ecebe4",
+            "card": "#1c2229",
+            "cardForeground": "#ecebe4",
+            "primary": "#3fa79f",
+            "primaryForeground": "#0b1514",
+            "accent": "#1f3533",
+            "accentForeground": "#9ad5cf",
+            "muted": "#232a32",
+            "mutedForeground": "#9aa1a9",
+            "border": "#2e363f",
+            "input": "#2e363f",
+            "ring": "#3fa79f",
+            "warning": "#e0a040",
+            "destructive": "#f0645a",
+            "success": "#4cbf86"
+          }
+        }
+      },
+      "tokens": {
+        "radius": {
+          "sm": 4,
+          "md": 6,
+          "lg": 8,
+          "xl": 10
+        }
+      }
+    },
     "sources": [],
     "catalogs": [
       {
@@ -118,15 +183,7 @@
         "packageVersion": "1.0.0",
         "engine": 1,
         "name": "Invoice",
-        "description": "Paper documents built from core components: an invoice page and a field to account mapping table, in a paper theme.",
         "body": {
-          "instructions": "Paper documents built from core components: InvoicePaper shows one invoice as a printed page, MappingTable a field to account mapping.",
-          "enums": {
-            "paperDensity": [
-              "page",
-              "card"
-            ]
-          },
           "components": {
             "InvoicePaper": {
               "kind": "macro",
@@ -652,74 +709,22 @@
               }
             }
           },
-          "theme": {
-            "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
-            "id": "paper",
-            "name": "Paper",
-            "extends": "neutral",
-            "modes": {
-              "light": {
-                "color": {
-                  "background": "#f5f4ef",
-                  "foreground": "#1b2129",
-                  "card": "#ffffff",
-                  "cardForeground": "#1b2129",
-                  "primary": "#0d5c58",
-                  "primaryForeground": "#ffffff",
-                  "accent": "#e2efed",
-                  "accentForeground": "#0d5c58",
-                  "muted": "#ecebe4",
-                  "mutedForeground": "#5d636b",
-                  "border": "#e1ded6",
-                  "input": "#e1ded6",
-                  "ring": "#0d5c58",
-                  "warning": "#a8650a",
-                  "destructive": "#b42318",
-                  "success": "#1e7a4c"
-                }
-              },
-              "dark": {
-                "color": {
-                  "background": "#14181d",
-                  "foreground": "#ecebe4",
-                  "card": "#1c2229",
-                  "cardForeground": "#ecebe4",
-                  "primary": "#3fa79f",
-                  "primaryForeground": "#0b1514",
-                  "accent": "#1f3533",
-                  "accentForeground": "#9ad5cf",
-                  "muted": "#232a32",
-                  "mutedForeground": "#9aa1a9",
-                  "border": "#2e363f",
-                  "input": "#2e363f",
-                  "ring": "#3fa79f",
-                  "warning": "#e0a040",
-                  "destructive": "#f0645a",
-                  "success": "#4cbf86"
-                }
-              }
-            },
-            "tokens": {
-              "radius": {
-                "sm": 4,
-                "md": 6,
-                "lg": 8,
-                "xl": 10
-              }
-            }
-          }
+          "enums": {
+            "paperDensity": [
+              "page",
+              "card"
+            ]
+          },
+          "instructions": "Paper documents built from core components: InvoicePaper shows one invoice as a printed page, MappingTable a field to account mapping."
         },
-        "hash": "blake3:b86f3a6dea4b4d565eb4f6dd10ea68e2ca59dee9821c2c75411b79b23f131a3d"
+        "hash": "blake3:4bc5d7caad2dca6ae4b00aa233991d1f99a99accedf7c11d9eca04a52f80daee"
       }
     ]
   },
-  "uses": [
-    {
-      "kind": "catalog",
-      "id": "invoice",
-      "major": 1,
-      "hash": "blake3:b86f3a6dea4b4d565eb4f6dd10ea68e2ca59dee9821c2c75411b79b23f131a3d"
-    }
-  ],
-  "hash": "blake3:6f17399efae0d38424d8b9fadb380cdfdce6cb207cdcf15ecadbb25a104a43c6"
+  "hash": "blake3:682752248b4aed8ccd08efd8b20a69718924b0336a111e5335819c46ce516f56",
+  "signature": {
+    "alg": "ed25519",
+    "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
+    "sig": "fl-LcGgWtKlNRwR3dbs2RuMHF3h60yZdmVzCBYMmFNZZPnkoRLaHGkGgEHu4EQyjBr5aWykVUA13f8pHexn2CQ"
+  }
 }
