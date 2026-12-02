@@ -642,3 +642,21 @@ val MIGRATION_139_140: Migration = object : Migration(139, 140) {
         )
     }
 }
+
+/**
+ * v141 (#VAPP-324, format 7 flag day): `apps.express`, `express_draft`
+ * (jsonb, kept as their JSON text) and `express_hash`: the run view and the
+ * editor read only these. Only the apps shape refetches, so synced rows
+ * re-arrive carrying them.
+ */
+val MIGRATION_140_141: Migration = object : Migration(140, 141) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `apps` ADD COLUMN `express` TEXT")
+        db.execSQL("ALTER TABLE `apps` ADD COLUMN `express_draft` TEXT")
+        db.execSQL("ALTER TABLE `apps` ADD COLUMN `express_hash` TEXT")
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'apps'",
+        )
+    }
+}

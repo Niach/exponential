@@ -459,10 +459,11 @@ fun AppEditorScreen(
                         val shown = Apps.shownVersion(entry.versions, editing, viewing?.number)
                         AppPreviewPane(
                             appIcon = entry.icon?.let { ExpIcons.byName(it) } ?: ExpIcons.navApps,
-                            packageJson = when (shown) {
+                            // #VAPP-324: format 7 envelopes only (`express_draft ?: express`).
+                            envelopeJson = when (shown) {
                                 0 -> null
-                                entry.headVersion -> entry.headPackageJson
-                                entry.publishedVersion -> entry.packageJson
+                                entry.headVersion -> entry.headExpressJson
+                                entry.publishedVersion -> entry.expressJson
                                 else -> viewing?.packageJson
                             },
                             viewing = viewing?.number,
@@ -482,7 +483,7 @@ fun AppEditorScreen(
                             me = me,
                             readOnly = access == "read",
                             // eApps R8 (apps.json `migrationCases`): a draft preview reads migrated copies.
-                            migrateFrom = if (entry.publishedVersion > 0 && shown != entry.publishedVersion) entry.packageJson?.let { runCatching { JsonValue.parse(it)["version"]?.string }.getOrNull() } else null,
+                            migrateFrom = if (entry.publishedVersion > 0 && shown != entry.publishedVersion) entry.expressJson?.let { runCatching { JsonValue.parse(it)["packageVersion"]?.string }.getOrNull() } else null,
                             screen = screenRequest,
                             onScreen = viewModel::requestScreen,
                             modifier = Modifier.padding(padding),
@@ -671,7 +672,7 @@ private fun AppEditorMenu(
 @Composable
 private fun AppPreviewPane(
     appIcon: ImageVector,
-    packageJson: String?,
+    envelopeJson: String?,
     viewing: Int?,
     grants: Boolean,
     canPublish: Boolean,
@@ -726,7 +727,7 @@ private fun AppPreviewPane(
                 .border(GlassTokens.Hairline, GlassTokens.StrokeCard, shape)
                 .testTag(Apps.TestIds.PREVIEW),
         ) {
-            val pkg = packageJson
+            val pkg = envelopeJson
             if (pkg != null) {
                 // A new package = a new host (the key): every synced upsert
                 // repaints; the screen request outlives it (VAPP-218).
@@ -745,6 +746,48 @@ private fun AppPreviewPane(
     }
 }
 
+/** #VAPP-324: one format 7 ENVELOPE on the app host: projected
+ *  ([AppExpress.project]) to its marked view, painted by [AppPackageView];
+ *  a refused envelope (not format 7) = the page-size `copy.needsUpdate`. */
+@Composable
+internal fun AppPackageSurface(
+    envelopeJson: String,
+    appIcon: ImageVector,
+    onOpenTeamSettings: (teamId: String, section: String) -> Unit,
+    appId: String,
+    teamId: String?,
+    me: String?,
+    grants: Boolean,
+    readOnly: Boolean,
+    migrateFrom: String? = null,
+    screen: AppEditorViewModel.ScreenRequest,
+    onScreen: (screen: String, params: Map<String, String>) -> Unit,
+) {
+    val projection = remember(envelopeJson) { AppExpress.project(envelopeJson) }
+    val projected = projection.getOrNull()
+    if (projected == null) {
+        LaunchedEffect(envelopeJson) {
+            Log.w("AppHost", "app $appId: the format 7 envelope was refused: ${projection.exceptionOrNull()?.message}")
+        }
+        AppNeedsUpdate(appIcon)
+        return
+    }
+    AppPackageView(projected.viewJson, appIcon, onOpenTeamSettings, appId, teamId, me, grants, readOnly, migrateFrom, screen, onScreen, express = projected)
+}
+
+/** The page-size `copy.needsUpdate` (#VAPP-251). */
+@Composable
+private fun AppNeedsUpdate(appIcon: ImageVector) {
+    Box(Modifier.fillMaxSize()) {
+        EmptyState(
+            title = Apps.Copy.NEEDS_UPDATE,
+            icon = appIcon,
+            size = EmptyStateSize.Page,
+            modifier = Modifier.align(Alignment.Center),
+        )
+    }
+}
+
 /** One package on the app host (`applyTemplate`): its default template
  *  (`Apps.previewTemplate`), or with `screens` (VAPP-218) the resolved
  *  screen's template with `{params}`, the phone tab bar under it (phones
@@ -752,7 +795,7 @@ private fun AppPreviewPane(
  *  refuses (applied, no surface) = the page-size `copy.needsUpdate` alone;
  *  the validator's issues go to the log. */
 @Composable
-internal fun AppPackageSurface(
+private fun AppPackageView(
     packageJson: String,
     appIcon: ImageVector,
     onOpenTeamSettings: (teamId: String, section: String) -> Unit,
@@ -764,6 +807,7 @@ internal fun AppPackageSurface(
     migrateFrom: String? = null,
     screen: AppEditorViewModel.ScreenRequest,
     onScreen: (screen: String, params: Map<String, String>) -> Unit,
+    express: AppExpress.Projected? = null,
 ) {
     val parsed = remember(packageJson) { runCatching { JsonValue.parse(packageJson) }.getOrNull() }
     val packageId = parsed?.get("id")?.string
@@ -795,6 +839,7 @@ internal fun AppPackageSurface(
         migrateFrom = migrateFrom,
         // VAPP-218: `app_navigate` replaces the request (screen + params).
         navigate = if (screens.isEmpty()) null else navigateToScreen,
+        express = express,
     )
     // #FEED-201: the bar's screens page like every phone tab strip (THE
     // pager, `TabPager`): each page opens its own surface on the host; a
@@ -819,14 +864,7 @@ internal fun AppPackageSurface(
             val issues = runCatching { host.installPackage(packageJson) }.getOrNull()
             Log.w("AppHost", "app $appId: the package paints nothing: $issues")
         }
-        Box(Modifier.fillMaxSize()) {
-            EmptyState(
-                title = Apps.Copy.NEEDS_UPDATE,
-                icon = appIcon,
-                size = EmptyStateSize.Page,
-                modifier = Modifier.align(Alignment.Center),
-            )
-        }
+        AppNeedsUpdate(appIcon)
         return
     }
     val banner: @Composable () -> Unit = {

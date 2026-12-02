@@ -139,7 +139,9 @@ import androidx.room.TypeConverters
     //      [MIGRATION_138_139]; the devices and sessions shapes refetch.
     // v140 (#EXP-2248): devices.models (the local models report), explicit
     //      [MIGRATION_139_140]; only the devices shape refetches.
-    version = 140,
+    // v141 (#VAPP-324): apps.express, express_draft, express_hash (format 7
+    //      envelopes), explicit [MIGRATION_140_141]; only the apps shape refetches.
+    version = 141,
     exportSchema = false,
 )
 @TypeConverters(StringListConverters::class)

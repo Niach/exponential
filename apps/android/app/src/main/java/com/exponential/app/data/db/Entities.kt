@@ -964,6 +964,15 @@ data class AppEntity(
     // #EXP-1730 phase A ([MIGRATION_120_121]): the app's agent (its editor =
     // the agent's root session); NULL = a standalone app.
     @ColumnInfo(name = "agent_id") @SerialName("agent_id") @JsonNames("agentId") val agentId: String? = null,
+    // #VAPP-324 ([MIGRATION_140_141]): the format 7 envelopes, the ONLY
+    // packages the app reads: `express` = the published one, `express_draft`
+    // = the head while it is ahead (so `expressDraft ?: express` is the
+    // head), `express_hash` = the published one's `blake3:` address.
+    @ColumnInfo(name = "express") @SerialName("express")
+    @Serializable(with = JsonAsStringSerializer::class) val express: String? = null,
+    @ColumnInfo(name = "express_draft") @SerialName("express_draft") @JsonNames("expressDraft")
+    @Serializable(with = JsonAsStringSerializer::class) val expressDraft: String? = null,
+    @ColumnInfo(name = "express_hash") @SerialName("express_hash") @JsonNames("expressHash") val expressHash: String? = null,
     @ColumnInfo(name = "deleted_at") @SerialName("deleted_at") @JsonNames("deletedAt") val deletedAt: String? = null,
     @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String = "",
     @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String = "",
