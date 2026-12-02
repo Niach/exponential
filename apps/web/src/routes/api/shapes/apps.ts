@@ -25,6 +25,11 @@ export const APP_COLUMNS = [
   `granted_tools`,
   // #EXP-1730 phase A: the app's agent (NULL = standalone).
   `agent_id`,
+  // #VAPP-324: the format 7 envelopes (published, head while ahead) and the
+  // published one's content address: what format 7 hosts read.
+  `express`,
+  `express_draft`,
+  `express_hash`,
   `deleted_at`,
   `created_at`,
   `updated_at`,

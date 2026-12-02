@@ -1,0 +1,245 @@
+// #VAPP-324: the format 7 flag day's HOST BOUNDARY (fixtures/express-host.json).
+// A synced app's records live in `app_records` in their format 6 JSON forms
+// (lowercase `kind`, uuid ids, Dec as JSON numbers) until the cutover
+// (docs/spec/apps-flag-day.md); a host that reads format 7 maps them here:
+//
+// - `hostView(envelope)`: the screens' package (the format 6 shape every
+//   renderer already paints: templates, sources, queries, catalogId, theme,
+//   share, record schemas) projected from a format 7 `app` body. It carries
+//   no actions: an `Event("name")` runs the body's action `name` through the
+//   engine (`@exp/eengine/express`, eengine-ffi, `eengine::express`).
+// - `hostState({body, rows})`: stored rows → the engine's state.
+// - `hostChanges({app, body, rows, post})`: a committed run's state → the
+//   record writes (`apps.records.commit`, stored forms).
+//
+// Pure and deterministic; the Rust twin in crate eengine-express replays the
+// same fixture for desktop, iOS and Android.
+
+import { blake3, kindName7, toHex } from "@exponential_app/eui/host/package7"
+
+export { kindName7 }
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)
+const own = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k)
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const HEX32 = /^[0-9a-f]{32}$/
+
+/** A stored id (uuid) → an engine `Ref` (32 lowercase hex); anything else unchanged. */
+export const refOf = (id: string): string => (UUID.test(id) ? id.replace(/-/g, ``).toLowerCase() : id)
+/** An engine `Ref` → the stored id (uuid); anything else unchanged. */
+export const uuidOf = (ref: string): string =>
+  HEX32.test(ref) ? `${ref.slice(0, 8)}-${ref.slice(8, 12)}-${ref.slice(12, 16)}-${ref.slice(16, 20)}-${ref.slice(20)}` : ref
+
+/** The stored id of a `singleton` kind's record created by a run: stable per app and kind. */
+export const singletonId = (app: string, kind: string): string =>
+  uuidOf(toHex(blake3(new TextEncoder().encode(`exp.singleton.v1\u0000${app}\u0000${kind}`))).slice(0, 32))
+
+/** A JSON number as Dec text: plain digits, no exponent (`1e-7` → `0.0000001`). */
+export function decText(n: number): string {
+  if (!Number.isFinite(n)) throw new Error(`not a finite number: ${n}`)
+  const s = String(n)
+  if (!/e/i.test(s)) return s
+  const [mant, expPart] = s.toLowerCase().split(`e`) as [string, string]
+  const neg = mant.startsWith(`-`)
+  const [int, frac = ``] = (neg ? mant.slice(1) : mant).split(`.`) as [string, string?]
+  const digits = int + frac
+  const point = int.length + Number(expPart)
+  let out: string
+  if (point <= 0) out = `0.${`0`.repeat(-point)}${digits}`
+  else if (point >= digits.length) out = digits + `0`.repeat(point - digits.length)
+  else out = `${digits.slice(0, point)}.${digits.slice(point)}`
+  out = out.replace(/^0+(?=\d)/, ``)
+  if (out.includes(`.`)) out = out.replace(/0+$/, ``).replace(/\.$/, ``)
+  return neg && out !== `0` ? `-${out}` : out
+}
+
+/** A field type without its `?`. */
+const bare = (type: string) => type.replace(/\?$/, ``)
+
+/** Stored JSON → the engine's JSON form of `type` (express-values.json `jsonForms`). */
+function toEngine(type: string, v: unknown): unknown {
+  if (v === null || v === undefined) return null
+  const t = bare(type)
+  if (t === `Dec` || t === `Money`) return typeof v === `number` ? decText(v) : v
+  if (t === `DateTime` && typeof v === `string`) {
+    const ms = Date.parse(v)
+    return Number.isNaN(ms) ? v : new Date(ms).toISOString()
+  }
+  if (t.startsWith(`Ref<`) && typeof v === `string`) return refOf(v)
+  if (t.startsWith(`List<`) && Array.isArray(v)) {
+    const item = t.slice(5, -1)
+    return v.map((x) => toEngine(item, x))
+  }
+  return v
+}
+
+/** The engine's JSON form → the stored format 6 JSON (Dec as a number, Ref as a uuid). */
+function toStored(type: string, v: unknown): unknown {
+  if (v === null || v === undefined) return null
+  const t = bare(type)
+  if ((t === `Dec` || t === `Money`) && typeof v === `string`) return Number(v)
+  if (t.startsWith(`Ref<`) && typeof v === `string`) return uuidOf(v)
+  if (t.startsWith(`List<`) && Array.isArray(v)) {
+    const item = t.slice(5, -1)
+    return v.map((x) => toStored(item, x))
+  }
+  return v
+}
+
+/** A format 7 field type → its format 6 record schema field. */
+function schemaField(type: string): Record<string, unknown> {
+  const t = bare(type)
+  if (t === `Int`) return { type: `integer` }
+  if (t === `Dec` || t === `Money`) return { type: `number` }
+  if (t === `Bool`) return { type: `boolean` }
+  if (t === `Date`) return { type: `string`, format: `date` }
+  if (t === `DateTime`) return { type: `string`, format: `date-time` }
+  const en = /^enum\((.*)\)$/.exec(t)
+  if (en) return { type: `string`, enum: en[1]!.split(`,`).map((s) => s.trim()) }
+  if (t.startsWith(`List<`)) return { type: `array`, items: schemaField(t.slice(5, -1)) }
+  if (t === `File`) return { type: `object` }
+  return { type: `string` }
+}
+
+type Fields = Record<string, { type: string; computed?: string; max?: number; default?: unknown }>
+type Kinds = Record<string, { fields?: Fields; singleton?: boolean; title?: string; description?: string; policy?: unknown }>
+
+const kindsOf = (body: unknown): Kinds => (isObject(body) && isObject(body.records) ? (body.records as Kinds) : {})
+const storedFields = (k: Kinds[string]): [string, { type: string }][] =>
+  Object.entries(k.fields ?? {}).filter(([, f]) => isObject(f) && typeof f.type === `string` && f.computed === undefined)
+
+/** A format 7 kind → its format 6 record kind (schema, computed, title, description, policy). */
+function recordKind6(k: Kinds[string]): Record<string, unknown> {
+  const properties: Record<string, unknown> = {}
+  const required: string[] = []
+  const computed: Record<string, string> = {}
+  for (const [name, f] of Object.entries(k.fields ?? {})) {
+    if (!isObject(f) || typeof f.type !== `string`) continue
+    if (typeof f.computed === `string`) {
+      computed[name] = f.computed
+      continue
+    }
+    const field = schemaField(f.type)
+    if (f.max !== undefined && field.type === `array`) field.maxLength = f.max
+    if (f.default !== undefined) field.default = toStored(f.type, f.default)
+    properties[name] = field
+    if (!f.type.endsWith(`?`) && f.default === undefined) required.push(name)
+  }
+  const out: Record<string, unknown> = { schema: { type: `object`, properties, ...(required.length ? { required } : {}) } }
+  if (Object.keys(computed).length) out.computed = computed
+  for (const key of [`title`, `description`, `policy`] as const) if (k[key] !== undefined) out[key] = k[key]
+  return out
+}
+
+/** The body keys the screens read, copied unchanged into the view. */
+export const VIEW_KEYS = [`catalogId`, `templates`, `screens`, `sources`, `queries`, `theme`, `share`, `exposes`, `upstreams`, `extensions`] as const
+
+export type HostView = { ok: true; id: string; hash: string | null; actions: string[]; view: Record<string, unknown> } | { refused: string }
+
+/** The screens' package of a format 7 `app` envelope (refused: anything but `{format: "exponential-app", version: 7, kind: "app"}` with a body). */
+export function hostView(envelope: unknown): HostView {
+  if (!isObject(envelope) || envelope.format !== `exponential-app`) return { refused: `format` }
+  if (envelope.version !== 7) return { refused: `version` }
+  if (envelope.kind !== `app`) return { refused: `kind` }
+  if (!isObject(envelope.body) || typeof envelope.id !== `string`) return { refused: `body` }
+  const body = envelope.body
+  const view: Record<string, unknown> = {
+    formatVersion: 6,
+    id: envelope.id,
+    name: typeof envelope.name === `string` ? envelope.name : envelope.id,
+    version: typeof envelope.packageVersion === `string` ? envelope.packageVersion : `0.0.0`,
+  }
+  for (const key of [`description`, `icon`] as const) if (envelope[key] !== undefined) view[key] = envelope[key]
+  for (const key of VIEW_KEYS) if (body[key] !== undefined) view[key] = body[key]
+  if (view.templates === undefined) view.templates = {}
+  if (view.sources === undefined) view.sources = []
+  view.functions = []
+  view.records = Object.fromEntries(Object.entries(kindsOf(body)).map(([kind, k]) => [kind, recordKind6(k)]))
+  const actions = isObject(body.actions) ? Object.keys(body.actions).sort() : []
+  return { ok: true, id: envelope.id, hash: typeof envelope.hash === `string` ? envelope.hash : null, actions, view }
+}
+
+/** One stored record (an `app_records` row: `kind` as stored, lowercase or PascalCase). */
+export type StoredRow = { id: string; kind: string; data: Record<string, unknown> }
+/** The engine's state: `{Kind: [{id, ...fields}]}`, ids ascending. */
+export type EngineState = Record<string, Record<string, unknown>[]>
+
+/** Stored rows → the engine state of `body`: kinds normalised (`kindName7`),
+ *  only declared kinds and stored (non-computed) fields, values in their
+ *  engine JSON forms, a `singleton` kind's first row as id `singleton`. */
+export function hostState(request: { body: unknown; rows: readonly StoredRow[] }): EngineState {
+  const kinds = kindsOf(request.body)
+  const state: EngineState = {}
+  for (const row of request.rows) {
+    const kind = kindName7(row.kind)
+    const k = kinds[kind]
+    if (!k) continue
+    const list = (state[kind] ??= [])
+    const id = k.singleton ? (list.length ? null : `singleton`) : refOf(row.id)
+    if (id === null) continue
+    const rec: Record<string, unknown> = { id }
+    for (const [name, f] of storedFields(k)) rec[name] = toEngine(f.type, own(row.data, name) ? row.data[name] : null)
+    list.push(rec)
+  }
+  for (const list of Object.values(state)) list.sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0))
+  return state
+}
+
+/** One record write in stored forms (`kind` PascalCase: the server stores it
+ *  under the app's stored spelling). `insert` carries every stored field,
+ *  `update` only the changed ones (null clears). */
+export type HostChange =
+  | { op: `insert`; kind: string; id: string; data: Record<string, unknown> }
+  | { op: `update`; kind: string; id: string; data: Record<string, unknown> }
+  | { op: `delete`; kind: string; id: string }
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+/** A committed run's post state against the stored rows it ran on → the
+ *  writes, by kind (sorted), then id (sorted): deletes, updates, inserts. */
+export function hostChanges(request: { app: string; body: unknown; rows: readonly StoredRow[]; post: EngineState }): { changes: HostChange[] } {
+  const kinds = kindsOf(request.body)
+  const pre = hostState(request)
+  // A singleton's stored id: its existing row, else a stable new one.
+  const storedSingleton: Record<string, string> = {}
+  for (const row of request.rows) {
+    const kind = kindName7(row.kind)
+    if (kinds[kind]?.singleton && !storedSingleton[kind]) storedSingleton[kind] = row.id
+  }
+  const storedId = (kind: string, id: string) => (id === `singleton` ? (storedSingleton[kind] ?? singletonId(request.app, kind)) : uuidOf(id))
+  const changes: HostChange[] = []
+  for (const kind of [...new Set([...Object.keys(pre), ...Object.keys(request.post ?? {})])].sort()) {
+    const k = kinds[kind]
+    if (!k) continue
+    const fields = storedFields(k)
+    const before = new Map((pre[kind] ?? []).map((r) => [String(r.id), r]))
+    const after = new Map((request.post[kind] ?? []).map((r) => [String(r.id), r]))
+    const ids = [...new Set([...before.keys(), ...after.keys()])].sort()
+    const deletes: HostChange[] = []
+    const updates: HostChange[] = []
+    const inserts: HostChange[] = []
+    for (const id of ids) {
+      const a = before.get(id)
+      const b = after.get(id)
+      if (a && !b) deletes.push({ op: `delete`, kind, id: storedId(kind, id) })
+      else if (!a && b) {
+        const data: Record<string, unknown> = {}
+        for (const [name, f] of fields) if (b[name] !== null && b[name] !== undefined) data[name] = toStored(f.type, b[name])
+        inserts.push({ op: `insert`, kind, id: storedId(kind, id), data })
+      } else if (a && b) {
+        const data: Record<string, unknown> = {}
+        for (const [name, f] of fields) if (!same(a[name] ?? null, b[name] ?? null)) data[name] = toStored(f.type, b[name] ?? null)
+        if (Object.keys(data).length) updates.push({ op: `update`, kind, id: storedId(kind, id), data })
+      }
+    }
+    changes.push(...deletes, ...updates, ...inserts)
+  }
+  return { changes }
+}
+
+/** The stored spelling of a format 7 kind: a stored (format 6) kind whose
+ *  `kindName7` is `kind` (the first in `stored` order), else `kind` itself. */
+export function storedKind(kind: string, stored: readonly string[]): string {
+  return stored.find((s) => kindName7(s) === kind) ?? kind
+}
