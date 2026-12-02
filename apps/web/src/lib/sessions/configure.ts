@@ -10,7 +10,7 @@ import { mergedAgentPick } from "@/lib/agents/team-picks"
 import { assertCanSteer, loadSessionForUser, sessionDeviceOwner } from "@/lib/sessions/access"
 import { gatedComputerUse } from "@/lib/sessions/computer-use"
 import { assertSandboxComputerUse } from "@/lib/sessions/sandbox"
-import { assertRunnerVocabulary, effectiveCli, liftWallInTx, runnerPicks } from "@/lib/sessions/send"
+import { assertAgentStays, assertRunnerVocabulary, effectiveCli, liftWallInTx, runnerPicks } from "@/lib/sessions/send"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 
 // EXP-1334 — `sessions.configure`: a live session's launch options change
@@ -34,9 +34,10 @@ export async function configureSession(
     })
   }
   const effort = input.effort === undefined ? undefined : input.effort?.trim() || null
-  // The agent the session runs: its own `cli`, else its device's default
-  // (unknowable = validated as claude, the device masks what it cannot do).
-  const cli = (await effectiveCli(target)) ?? undefined
+  // The agent the session runs (#FEED-342: never re-read off the device's
+  // default); a pick of another agent's model refuses, saying so.
+  const cli = await effectiveCli(target)
+  assertAgentStays(cli, { model: input.model })
   assertRunnerVocabulary({
     cli,
     model: input.model,

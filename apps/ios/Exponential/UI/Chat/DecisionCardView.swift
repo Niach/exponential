@@ -54,17 +54,16 @@ struct DecisionModel {
             plan = card
             question = nil
         case let .question(card):
-            let prompt = AskDock.title(card.question)
+            // #EXP-2326: the title IS the whole prompt (the open headline
+            // wraps it as markdown); the body holds only the options.
+            let prompt = PlanCard.renderableMarkdown(card.question).trimmingCharacters(in: .whitespacesAndNewlines)
             let asked = ChatPlanQuestion(
                 id: "", prompt: prompt, multi: card.multi, custom: card.custom, options: card.options
             )
             id = card.id
             kind = .question
             title = prompt.isEmpty ? DecisionCard.Copy.question : prompt
-            pages = DecisionCard.questionPage(
-                text: Self.dropLeadingLine(PlanCard.renderableMarkdown(card.question), title: prompt),
-                question: asked
-            )
+            pages = DecisionCard.questionPage(text: "", question: asked)
             questions = [asked]
             plan = nil
             question = card
@@ -78,26 +77,16 @@ struct DecisionModel {
 
     /// The band's row for this ask painted as THE folded decision card
     /// (decision-card.json FOLD): `Needs you · Plan` (+ the session), the
-    /// card's title, the counts line as meta.
+    /// folded headline (one line), the counts line as meta.
     func dockRow(_ row: Dock.Row, sessionName: String?) -> Dock.Row {
         let meta = countsLine
         return Dock.Row(
             id: row.id, kind: row.kind, tint: row.tint, icon: row.icon,
             label: DecisionCard.Copy.caption(kind, sessionName: sessionName),
-            caption: nil, meta: meta.isEmpty ? nil : meta, title: title,
+            caption: nil, meta: meta.isEmpty ? nil : meta,
+            title: DecisionCard.headline(kind: kind, title: title, folded: true).text,
             expandable: true, action: nil
         )
-    }
-
-    /// A question's body without its first plain line when that line IS the
-    /// card's title (it reads in the header).
-    private static func dropLeadingLine(_ text: String, title: String) -> String {
-        var lines = text.components(separatedBy: "\n")
-        guard let index = lines.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
-              AskDock.title(lines[index]) == title
-        else { return text }
-        lines.remove(at: index)
-        return lines.joined(separator: "\n")
     }
 }
 
@@ -436,8 +425,14 @@ struct DecisionCardView: View {
         DecisionCardFrame(
             header: DecisionCardHeader(
                 caption: DecisionCard.Copy.caption(model.kind, sessionName: sessionName),
-                title: model.title,
+                headline: DecisionCard.headline(kind: model.kind, title: model.title, folded: false),
                 counter: DecisionCard.counter(step: step, steps: count),
+                markdown: { text in
+                    AnyView(
+                        AgentMarkdownText(text: text, context: markdownContext, style: .document.autolinked)
+                            .fixedSize(horizontal: false, vertical: true)
+                    )
+                },
                 onOpenFull: model.kind == .plan ? onOpenFull : nil,
                 onFold: onFold
             ),

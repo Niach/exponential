@@ -1,7 +1,22 @@
 import { useRef, useState, type TouchEvent } from "react"
-import { mosaicTiles, PLAN_PAGE_MOSAIC, PLAN_PAGE_TEST_IDS } from "@exp/domain-contract/plan-page"
+import { mosaicTiles, PLAN_PAGE_COPY, PLAN_PAGE_MOSAIC, PLAN_PAGE_TEST_IDS } from "@exp/domain-contract/plan-page"
 import { cn } from "./cn"
 import { imageMenuProps } from "@exponential_app/eui/web"
+import { conceptIcon } from "./icons.generated"
+
+const PendingPictureIcon = conceptIcon(`editor-image`)
+const PENDING = `upload:`
+
+/** #EXP-2322 (plan-page.json): a picture whose upload never landed = THE
+ *  placeholder tile (glyph + `copy.picturePending: <label>`), never fetched. */
+function PendingPicture({ src }: { src: string }) {
+  return (
+    <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted px-3 text-center text-xs text-muted-foreground">
+      <PendingPictureIcon aria-hidden="true" className="size-5 opacity-60" />
+      <span>{`${PLAN_PAGE_COPY.picturePending}: ${src.slice(PENDING.length)}`}</span>
+    </span>
+  )
+}
 
 // #EXP-1493: a group of pictures. WIDE = THE Mosaic (eUI `Mosaic`,
 // plan-page.json `mosaicTiles` + `mosaic`): two = halves, three or more = the
@@ -44,7 +59,11 @@ export function Mosaic({
         className="relative min-h-0 min-w-0 overflow-hidden border border-glass-stroke bg-muted outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         style={{ borderRadius: radius }}
       >
-        <img src={picture.src} alt={picture.alt} draggable={false} className="size-full object-cover" />
+        {picture.src.startsWith(PENDING) ? (
+          <PendingPicture src={picture.src} />
+        ) : (
+          <img src={picture.src} alt={picture.alt} draggable={false} className="size-full object-cover" />
+        )}
         {entry.more > 0 && (
           <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-lg font-semibold text-white">
             +{entry.more}
@@ -149,14 +168,18 @@ export function PictureCarousel({
                 : undefined,
           }}
         >
-          <img
-            src={picture.src}
-            alt={picture.alt}
-            {...imageMenuProps(picture.src)}
-            draggable={false}
-            className={cn(`size-full`, fit === `cover` ? `object-cover` : `object-contain`)}
-            style={{ borderRadius: fit === `cover` ? PLAN_PAGE_MOSAIC.radius : undefined }}
-          />
+          {picture.src.startsWith(PENDING) ? (
+            <PendingPicture src={picture.src} />
+          ) : (
+            <img
+              src={picture.src}
+              alt={picture.alt}
+              {...imageMenuProps(picture.src)}
+              draggable={false}
+              className={cn(`size-full`, fit === `cover` ? `object-cover` : `object-contain`)}
+              style={{ borderRadius: fit === `cover` ? PLAN_PAGE_MOSAIC.radius : undefined }}
+            />
+          )}
         </button>
         {count > 1 && (
           <span

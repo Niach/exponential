@@ -32,6 +32,8 @@ import {
   prompts,
   pullRequests,
   skills,
+  designSystems,
+  designSystemVersions,
   sessions,
   teamInvites,
   teamMembers,
@@ -158,6 +160,16 @@ async function world() {
     .insert(skills)
     .values({ teamId: teamB, name: `teamb-secret-skill`, description: `${MARK} skill`, body: `${MARK} skill body` })
     .returning({ id: skills.id })
+  const [designSystemB] = await db
+    .insert(designSystems)
+    .values({ teamId: teamB, name: `${MARK} design system`, revision: 2, publishedVersion: 1, draft: { format: 1, theme: { extends: `exponential` }, guidance: `${MARK} draft` } })
+    .returning({ id: designSystems.id })
+  await db.insert(designSystemVersions).values({
+    designSystemId: designSystemB!.id,
+    teamId: teamB,
+    number: 1,
+    document: { format: 1, theme: { extends: `exponential` }, guidance: `${MARK} guidance` },
+  })
   const [agentB] = await db.insert(agents).values({ teamId: teamB, name: `${MARK} agent`, deviceId: bBox, ownerId: u.id }).returning({ id: agents.id })
   const [eventB] = await db
     .insert(events)
@@ -244,6 +256,7 @@ async function world() {
     statusId: statusB!.id,
     promptId: promptB!.id,
     skillId: skillB!.id,
+    designSystemId: designSystemB!.id,
     agentId: agentB!.id,
     eventId: eventB!.id,
     sessionId: chatB.sessionId,
@@ -323,7 +336,7 @@ async function snapshotB(w: World): Promise<Record<string, string>> {
 }
 
 /** B's ids, the strings a read must never carry. */
-const secretIds = (w: World) => [w.b.ciRunId, w.b.ciJobId, w.b.teamId, w.b.boardId, w.b.repositoryId, w.b.issueId, w.b.identifier, w.b.issue2Id, w.b.commentId, w.b.labelId, w.b.statusId, w.b.promptId, w.b.skillId, w.b.agentId, w.b.eventId, w.b.sessionId, w.b.messageId, w.b.appId, w.b.appSlug, w.b.recordId, w.b.attachmentId, w.b.mcpServerId, w.b.pullRequestId, w.b.inviteId, w.b.notificationId, w.b.mateId, w.b.deviceId]
+const secretIds = (w: World) => [w.b.ciRunId, w.b.ciJobId, w.b.teamId, w.b.boardId, w.b.repositoryId, w.b.issueId, w.b.identifier, w.b.issue2Id, w.b.commentId, w.b.labelId, w.b.statusId, w.b.promptId, w.b.skillId, w.b.designSystemId, w.b.agentId, w.b.eventId, w.b.sessionId, w.b.messageId, w.b.appId, w.b.appSlug, w.b.recordId, w.b.attachmentId, w.b.mcpServerId, w.b.pullRequestId, w.b.inviteId, w.b.notificationId, w.b.mateId, w.b.deviceId]
 
 type Kind = `read` | `write`
 interface Case {
@@ -417,6 +430,15 @@ const CASES: Record<string, Case> = {
   [`skills.list teamId`]: r(`skills.list`, (w) => ({ op: `list`, teamId: w.b.teamId })),
   [`skills.list unfiltered`]: r(`skills.list`, () => ({ op: `list` })),
   [`skills.get`]: r(`skills.get`, (w) => ({ op: `get`, id: w.b.skillId })),
+  // #EXP-2328
+  [`design_systems.list teamId`]: r(`design_systems.list`, (w) => ({ op: `list`, teamId: w.b.teamId })),
+  [`design_systems.list unfiltered`]: r(`design_systems.list`, () => ({ op: `list` })),
+  [`design_systems.get`]: r(`design_systems.get`, (w) => ({ op: `get`, id: w.b.designSystemId, version: 1 })),
+  [`design_systems.render_draft`]: r(`design_systems.render_draft`, (w) => ({ op: `render_draft`, id: w.b.designSystemId, surface: { root: { id: `s`, component: `Stack` } } })),
+  [`design_systems.create`]: wr(`design_systems.create`, (w) => ({ op: `create`, teamId: w.b.teamId, name: `leak` })),
+  [`design_systems.update`]: wr(`design_systems.update`, (w) => ({ op: `update`, id: w.b.designSystemId, expectedRevision: 2, patch: { guidance: `hijacked` } })),
+  [`design_systems.publish`]: wr(`design_systems.publish`, (w) => ({ op: `publish`, id: w.b.designSystemId, expectedRevision: 2 })),
+  [`design_systems.set_default`]: wr(`design_systems.set_default`, (w) => ({ op: `set_default`, teamId: w.b.teamId, designSystemId: w.b.designSystemId })),
   [`skills.get by name`]: r(`skills.get`, () => ({ op: `get`, name: `teamb-secret-skill` })),
   [`skills.create`]: wr(`skills.create`, (w) => ({ op: `create`, teamId: w.b.teamId, name: `leak`, description: `leak`, body: `leak` })),
   [`skills.update`]: wr(`skills.update`, (w) => ({ op: `update`, id: w.b.skillId, body: `hijacked` })),

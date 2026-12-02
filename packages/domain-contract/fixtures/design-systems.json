@@ -1,0 +1,400 @@
+{
+  "$comment": "#EXP-2328 (phase 1 of #EXP-2323, plan approved by Danny 2026-12-02; permissions corrected by Danny the same day): TEAM DESIGN SYSTEMS, the genUI theme as a team object. A design system belongs to ONE team, like boards, apps, prompts and skills, under the SAME rights (`permissions`: every member reads, creates, edits, publishes and sets the team or repository default; access = `resolveTeamAccess`, writes `mutate_resources`; no owner-only rule). DATA: `design_systems` (team, `name` ≤ `limits.nameMax`, `description` ≤ `limits.descriptionMax`, `draft` = THE one editable draft document or null, `revision` = the optimistic counter, `publishedVersion` = the newest published number, 0 = never published) and `design_system_versions` (published snapshots, numbered from 1 per system, IMMUTABLE: no op edits one and a database trigger refuses an UPDATE); `design_system_defaults` holds the team default (repository null) and each repository override. SYNC: three member-only shapes: `design_systems` (draft included, so the phase-2 editor's live preview follows every edit), `design_system_versions` WITHOUT `document` (tRPC `designSystems.get` and MCP `get` are the document reads), `design_system_defaults`. THE DOCUMENT (`document`, at most `limits.documentMaxBytes` UTF-8 bytes of JSON) = `format` (1) + `theme` + `density` + `icons` + `guidance` + `extensions` + `sources`. `theme` IS an eUI theme file (packages/exponential-ui `ThemeSource`, theme.schema.json) without `$schema`, `id`, `name` (the server stamps them: id `ds-<first 8 of the system id>-v<n>`, `draft` for the draft) and without `recipes` (v1): `extends` (REQUIRED, one of `builtinThemes`; the base every unset token comes from, so phase 2 feeds it to every renderer unchanged through `themeOrDefault`), `modes.light|dark.color` (colour LIGHT/DARK, lowercase `#rrggbb[aa]`, eUI colour names: `colorNames`), `modes.*.shadow`, `contrast`, `tokens` (TYPE = `type.family|size|lineHeight|weight`, RADIUS = `radius`, SPACING = `spacing`, DENSITY multipliers = `density`, MOTION = `motion` (ms) + `ease`, plus eUI's other groups) and `fonts`; the server ALSO runs eUI `validateTheme` on the stamped theme and reports each issue as code `theme` at `theme.<issue path>`. `density` = the default surface density (`densities`), `icons` = ICON STYLE (`iconSets`, `iconStyles`, `stroke` between `limits.iconStrokeMin` and `limits.iconStrokeMax`), `guidance` = component and usage guidance (markdown, at most `limits.guidanceMaxBytes`). `extensions` = CATALOGUE EXTENSIONS (#VAPP-316 macro catalogs): `name` (`limits.extensionNamePattern`), `version` (semver), `requires` (the eUI core catalog range it is written for, `^MAJOR` or `^MAJOR.MINOR`; compatible when its major is `catalogMajor`), optional `hash` (`sha256:<64 hex>`, the package catalog's), `platforms` (subset of `platforms`; absent = every platform; a missing one = a render warning), `components` (the component names it adds), `source` (a source ref, below); unique names, at most `limits.extensionsMax`. `sources` = PROVENANCE: `kind` (`sourceKinds`: manual | app | css | tailwind | screenshot | erechner | app-express-package), `ref` (what it came from: an app slug, a file name, a package `name@version`, ≤ `limits.refMax`), `linked` (true = a maintained upstream, App Express package themes and erechner's theme), optional `upstreamHash`, `importedAt`, `warnings` [{path, message}] (an import's uncertain or unmapped values, at most `limits.warningsMax` per source); at most `limits.sourcesMax`. LINKED SOURCES ARE NEVER SILENTLY OVERWRITTEN (`linkedCases`): Exponential never writes to the upstream (the package, erechner's repository), a refresh from it lands as a DRAFT only, and an update that drops a linked source is refused (`linkedSourceDropped`) unless its `ref` is in the update's `unlink`. VALIDATION (`validationCases`, `validateDocument`): errors [{code, path}] in document order, [] = valid; codes = `errors`. LIFECYCLE (`lifecycleCases`, `applyOp`): create → draft = the given document or `emptyDocument`, revision 1, publishedVersion 0; update {expectedRevision, document? | patch?, name?, description?, unlink?} → expectedRevision ≠ revision = `revisionConflict` (nothing written, the reply carries `currentRevision`); `document` replaces the draft, `patch` (RFC 7386 JSON merge patch: null deletes, arrays replace) merges into the draft or, with no draft, into the newest published document; a name/description-only update leaves the draft alone; revision + 1 on every update; publish {expectedRevision} → no draft = `nothingToPublish`, an invalid draft = `invalidDocument`, else version publishedVersion + 1 = the draft, draft cleared, revision + 1; published versions never change. DEFAULTS (`resolutionCases`, `resolveDesignSystem`): a repository override first: `pinned` (a published version of a team system, `version` required) or `none` (explicit: no design system, the team default ignored); `inherit` or no row → the TEAM DEFAULT = the NEWEST PUBLISHED version of the default system; a default never published, no default, or a pin whose system is gone = none with a `reason`. set_default checks (`defaultCases`, `checkDefault`): the system in the team, a pin's version between 1 and publishedVersion. AGENT PICKUP (`pickup`, `promptCases`, `designSystemPromptBlock`): a session resolves its design system ONCE, at its first brief (repository = the session's), a child takes its parent's pin, every later launch or resume reuses the pin (version-pinned, a later publish never changes a running session); the brief appends `promptBlock` (colours sorted by name, at most `limits.promptColorsMax`, `-` for a mode without the colour; fonts and radius sorted by key; extensions in order; guidance cut at `limits.promptGuidanceMax` characters + `promptBlock.ellipsis`; a line with nothing to list is left out) to the team prompt layer the device stacks under its runbook (no block when none). render_draft (MCP, `render`): a surface + a design system id (default: the session's pin) + `version` (a number or `draft`) + `mode` + data → the stamped theme (a renderer's `themeOrDefault` input), the surface, the data and `diagnostics` [{severity, code, path, message}]: `theme` issues (error), `unknownComponent` (error; core catalog + extension components), `extensionIncompatible` and `extensionPlatforms` (warning), each source warning as `sourceWarning` (info). `renderCases` replays `renderDiagnostics`.",
+  "title": "Design systems",
+  "permissions": {
+    "member": { "read": true, "create": true, "edit": true, "publish": true, "setDefault": true },
+    "capability": { "read": "read", "write": "mutate_resources" }
+  },
+  "limits": {
+    "nameMax": 64,
+    "descriptionMax": 1024,
+    "documentMaxBytes": 65536,
+    "guidanceMaxBytes": 8192,
+    "extensionsMax": 32,
+    "sourcesMax": 16,
+    "warningsMax": 50,
+    "refMax": 512,
+    "extensionNamePattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+    "versionPattern": "^\\d+\\.\\d+\\.\\d+$",
+    "requiresPattern": "^\\^\\d+(\\.\\d+)?$",
+    "hashPattern": "^sha256:[0-9a-f]{64}$",
+    "colorPattern": "^#[0-9a-f]{6}([0-9a-f]{2})?$",
+    "iconStrokeMin": 1,
+    "iconStrokeMax": 3,
+    "promptGuidanceMax": 1500,
+    "promptColorsMax": 8
+  },
+  "format": 1,
+  "catalogMajor": 1,
+  "builtinThemes": ["neutral", "exponential", "playful", "orange"],
+  "defaultTheme": "exponential",
+  "themeKeys": ["extends", "modes", "contrast", "tokens", "fonts"],
+  "modes": ["light", "dark"],
+  "densities": ["compact", "default", "comfortable"],
+  "iconSets": ["lucide"],
+  "iconStyles": ["outline", "filled"],
+  "platforms": ["web", "desktop", "ios", "android"],
+  "sourceKinds": ["manual", "app", "css", "tailwind", "screenshot", "erechner", "app-express-package"],
+  "colorNames": ["background", "foreground", "card", "cardForeground", "popover", "popoverForeground", "primary", "primaryForeground", "secondary", "secondaryForeground", "muted", "mutedForeground", "accent", "accentForeground", "destructive", "destructiveForeground", "success", "successForeground", "warning", "warningForeground", "info", "infoForeground", "border", "input", "ring", "chart1", "chart2", "chart3", "chart4", "chart5", "chart6", "chart7", "chart8"],
+  "emptyDocument": {
+    "format": 1,
+    "theme": { "extends": "exponential" },
+    "density": "default",
+    "icons": { "set": "lucide", "style": "outline", "stroke": 2 },
+    "guidance": "",
+    "extensions": [],
+    "sources": [{ "kind": "manual", "ref": "manual", "linked": false, "warnings": [] }]
+  },
+  "errors": {
+    "documentTooLarge": "The design system is larger than 64 KB",
+    "format": "Unknown document format",
+    "unknownKey": "Unknown field",
+    "themeRequired": "A theme is required",
+    "themeKey": "Not a design system theme field",
+    "extendsUnknown": "Extends an unknown theme",
+    "modeUnknown": "Unknown mode",
+    "colorInvalid": "Expected a lowercase #rrggbb or #rrggbbaa colour",
+    "densityInvalid": "Unknown density",
+    "iconsInvalid": "Unknown icon style",
+    "guidanceTooLong": "Guidance is longer than 8 KB",
+    "extensionsTooMany": "Too many extensions",
+    "extensionInvalid": "Invalid extension",
+    "extensionDuplicate": "Extension listed twice",
+    "sourcesTooMany": "Too many sources",
+    "sourceInvalid": "Invalid source",
+    "warningsTooMany": "Too many warnings on one source",
+    "linkedSourceDropped": "A linked source can only be removed by unlinking it",
+    "revisionConflict": "Someone else changed this design system; reload and try again",
+    "nothingToPublish": "There is no draft to publish",
+    "invalidDocument": "The draft has errors",
+    "versionUnknown": "No such published version",
+    "systemNotInTeam": "That design system is not in this team",
+    "theme": "Theme issue"
+  },
+  "pickup": {
+    "when": "firstBrief",
+    "children": "inheritParentPin",
+    "layer": "teamPrompt",
+    "precedence": ["repository", "team", "none"]
+  },
+  "promptBlock": {
+    "heading": "## Design system",
+    "lead": "This session's design system is **{name}** v{version} (id {id}, the {source} default). Use it for genUI drafts, plan pictures and UI work. exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.",
+    "sourceLabels": { "repository": "repository", "team": "team" },
+    "tokens": "Theme: extends {extends}, density {density}, icons {iconSet} {iconStyle} {iconStroke}.",
+    "colors": "Colours (light/dark): {list}.",
+    "fonts": "Fonts: {list}.",
+    "radius": "Radius: {list}.",
+    "extensions": "Extensions: {list}.",
+    "guidance": "Guidance:",
+    "ellipsis": "…"
+  },
+  "validationCases": [
+    { "name": "the empty document is valid", "document": "$emptyDocument", "expected": [] },
+    {
+      "name": "a full document is valid",
+      "document": {
+        "format": 1,
+        "theme": {
+          "extends": "neutral",
+          "modes": { "light": { "color": { "primary": "#ea580c" } }, "dark": { "color": { "primary": "#fb923c", "ring": "#fb923c80" } } },
+          "tokens": { "radius": { "md": 10 }, "type": { "family": { "sans": "Inter" } }, "motion": { "fast": 120 }, "spacing": { "md": 12 } }
+        },
+        "density": "compact",
+        "icons": { "set": "lucide", "style": "filled", "stroke": 1.5 },
+        "guidance": "Prefer Rows over Cards for lists.",
+        "extensions": [{ "name": "invoice-paper", "version": "1.2.0", "requires": "^1", "platforms": ["web", "desktop", "ios", "android"], "components": ["InvoicePaper"], "source": "invoice-kit@1.2.0" }],
+        "sources": [{ "kind": "app-express-package", "ref": "invoice-kit@1.2.0", "linked": true, "upstreamHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "warnings": [] }]
+      },
+      "expected": []
+    },
+    { "name": "an unknown format", "document": { "format": 2, "theme": { "extends": "exponential" } }, "expected": [{ "code": "format", "path": "format" }] },
+    { "name": "no theme", "document": { "format": 1 }, "expected": [{ "code": "themeRequired", "path": "theme" }] },
+    { "name": "an unknown top-level key", "document": { "format": 1, "theme": { "extends": "exponential" }, "logo": "x" }, "expected": [{ "code": "unknownKey", "path": "logo" }] },
+    {
+      "name": "a theme with an id and recipes",
+      "document": { "format": 1, "theme": { "extends": "exponential", "id": "mine", "recipes": {} } },
+      "expected": [{ "code": "themeKey", "path": "theme.id" }, { "code": "themeKey", "path": "theme.recipes" }]
+    },
+    { "name": "extends an unknown theme", "document": { "format": 1, "theme": { "extends": "material" } }, "expected": [{ "code": "extendsUnknown", "path": "theme.extends" }] },
+    { "name": "extends missing", "document": { "format": 1, "theme": {} }, "expected": [{ "code": "extendsUnknown", "path": "theme.extends" }] },
+    {
+      "name": "a bad colour and an unknown mode",
+      "document": { "format": 1, "theme": { "extends": "exponential", "modes": { "light": { "color": { "primary": "#EA580C", "ring": "orange" } }, "sepia": {} } } },
+      "expected": [
+        { "code": "colorInvalid", "path": "theme.modes.light.color.primary" },
+        { "code": "colorInvalid", "path": "theme.modes.light.color.ring" },
+        { "code": "modeUnknown", "path": "theme.modes.sepia" }
+      ]
+    },
+    { "name": "contrast colours are checked too", "document": { "format": 1, "theme": { "extends": "exponential", "contrast": { "dark": { "color": { "border": "#fff" } } } } }, "expected": [{ "code": "colorInvalid", "path": "theme.contrast.dark.color.border" }] },
+    {
+      "name": "density and icons",
+      "document": { "format": 1, "theme": { "extends": "exponential" }, "density": "airy", "icons": { "set": "material", "style": "outline", "stroke": 4 } },
+      "expected": [{ "code": "densityInvalid", "path": "density" }, { "code": "iconsInvalid", "path": "icons.set" }, { "code": "iconsInvalid", "path": "icons.stroke" }]
+    },
+    { "name": "guidance over 8 KB", "document": { "format": 1, "theme": { "extends": "exponential" }, "guidance": { "repeat": "a", "times": 8193 } }, "expected": [{ "code": "guidanceTooLong", "path": "guidance" }] },
+    { "name": "guidance at exactly 8 KB", "document": { "format": 1, "theme": { "extends": "exponential" }, "guidance": { "repeat": "a", "times": 8192 } }, "expected": [] },
+    {
+      "name": "bad extensions",
+      "document": {
+        "format": 1,
+        "theme": { "extends": "exponential" },
+        "extensions": [
+          { "name": "Invoice", "version": "1.0.0", "requires": "^1" },
+          { "name": "maps", "version": "1.0", "requires": "1" },
+          { "name": "maps", "version": "1.0.0", "requires": "^1", "platforms": ["watch"], "hash": "md5:x" },
+          { "name": "maps", "version": "1.0.0", "requires": "^1" }
+        ]
+      },
+      "expected": [
+        { "code": "extensionInvalid", "path": "extensions[0].name" },
+        { "code": "extensionInvalid", "path": "extensions[1].version" },
+        { "code": "extensionInvalid", "path": "extensions[1].requires" },
+        { "code": "extensionInvalid", "path": "extensions[2].platforms" },
+        { "code": "extensionInvalid", "path": "extensions[2].hash" },
+        { "code": "extensionDuplicate", "path": "extensions[2].name" },
+        { "code": "extensionDuplicate", "path": "extensions[3].name" }
+      ]
+    },
+    {
+      "name": "bad sources",
+      "document": {
+        "format": 1,
+        "theme": { "extends": "exponential" },
+        "sources": [
+          { "kind": "figma", "ref": "x", "linked": false, "warnings": [] },
+          { "kind": "css", "ref": "", "linked": false, "warnings": [] },
+          { "kind": "screenshot", "ref": "home.png", "linked": "yes", "warnings": [{ "path": "theme.modes.dark" }] }
+        ]
+      },
+      "expected": [
+        { "code": "sourceInvalid", "path": "sources[0].kind" },
+        { "code": "sourceInvalid", "path": "sources[1].ref" },
+        { "code": "sourceInvalid", "path": "sources[2].linked" },
+        { "code": "sourceInvalid", "path": "sources[2].warnings[0]" }
+      ]
+    },
+    {
+      "name": "too many sources",
+      "document": { "format": 1, "theme": { "extends": "exponential" }, "sources": { "repeatItem": { "kind": "manual", "ref": "m", "linked": false, "warnings": [] }, "times": 17 } },
+      "expected": [{ "code": "sourcesTooMany", "path": "sources" }]
+    },
+    {
+      "name": "too many warnings on one source",
+      "document": { "format": 1, "theme": { "extends": "exponential" }, "sources": [{ "kind": "screenshot", "ref": "a.png", "linked": false, "warnings": { "repeatItem": { "path": "theme", "message": "guessed" }, "times": 51 } }] },
+      "expected": [{ "code": "warningsTooMany", "path": "sources[0].warnings" }]
+    },
+    { "name": "a document over 64 KB", "document": { "format": 1, "theme": { "extends": "exponential" }, "guidance": "", "padding": { "repeat": "a", "times": 65536 } }, "expected": [{ "code": "documentTooLarge", "path": "" }] }
+  ],
+  "linkedCases": [
+    {
+      "name": "keeping a linked source",
+      "before": [{ "kind": "erechner", "ref": "erechner/theme", "linked": true, "warnings": [] }],
+      "after": [{ "kind": "erechner", "ref": "erechner/theme", "linked": true, "warnings": [] }, { "kind": "manual", "ref": "manual", "linked": false, "warnings": [] }],
+      "unlink": [],
+      "expected": []
+    },
+    {
+      "name": "dropping a linked source silently is refused",
+      "before": [{ "kind": "manual", "ref": "manual", "linked": false, "warnings": [] }, { "kind": "app-express-package", "ref": "invoice-kit@1.2.0", "linked": true, "warnings": [] }],
+      "after": [{ "kind": "manual", "ref": "manual", "linked": false, "warnings": [] }],
+      "unlink": [],
+      "expected": [{ "code": "linkedSourceDropped", "path": "sources[1]" }]
+    },
+    {
+      "name": "unlinking it explicitly",
+      "before": [{ "kind": "app-express-package", "ref": "invoice-kit@1.2.0", "linked": true, "warnings": [] }],
+      "after": [],
+      "unlink": ["invoice-kit@1.2.0"],
+      "expected": []
+    },
+    {
+      "name": "turning linked off counts as dropping it",
+      "before": [{ "kind": "erechner", "ref": "erechner/theme", "linked": true, "warnings": [] }],
+      "after": [{ "kind": "erechner", "ref": "erechner/theme", "linked": false, "warnings": [] }],
+      "unlink": [],
+      "expected": [{ "code": "linkedSourceDropped", "path": "sources[0]" }]
+    },
+    {
+      "name": "dropping an unlinked source is fine",
+      "before": [{ "kind": "css", "ref": "theme.css", "linked": false, "warnings": [] }],
+      "after": [],
+      "unlink": [],
+      "expected": []
+    }
+  ],
+  "lifecycleCases": [
+    {
+      "name": "create, edit, publish, edit again",
+      "steps": [
+        { "op": "create", "document": null, "expect": { "revision": 1, "publishedVersion": 0, "draft": "$emptyDocument", "versions": [] } },
+        { "op": "update", "expectedRevision": 1, "document": { "guidance": "v1" }, "expect": { "revision": 2, "publishedVersion": 0, "draft": { "guidance": "v1" }, "versions": [] } },
+        { "op": "publish", "expectedRevision": 2, "expect": { "revision": 3, "publishedVersion": 1, "draft": null, "versions": [{ "number": 1, "document": { "guidance": "v1" } }] } },
+        { "op": "update", "expectedRevision": 3, "name": "Brand", "expect": { "revision": 4, "publishedVersion": 1, "draft": null, "name": "Brand", "versions": [{ "number": 1, "document": { "guidance": "v1" } }] } },
+        { "op": "update", "expectedRevision": 4, "document": { "guidance": "v2" }, "expect": { "revision": 5, "draft": { "guidance": "v2" }, "versions": [{ "number": 1, "document": { "guidance": "v1" } }] } },
+        { "op": "publish", "expectedRevision": 5, "expect": { "revision": 6, "publishedVersion": 2, "draft": null, "versions": [{ "number": 1, "document": { "guidance": "v1" } }, { "number": 2, "document": { "guidance": "v2" } }] } }
+      ]
+    },
+    {
+      "name": "a stale revision conflicts and writes nothing",
+      "steps": [
+        { "op": "create", "document": { "guidance": "a" }, "expect": { "revision": 1 } },
+        { "op": "update", "expectedRevision": 1, "document": { "guidance": "b" }, "expect": { "revision": 2 } },
+        { "op": "update", "expectedRevision": 1, "document": { "guidance": "c" }, "expect": { "error": "revisionConflict", "currentRevision": 2, "revision": 2, "draft": { "guidance": "b" } } },
+        { "op": "publish", "expectedRevision": 1, "expect": { "error": "revisionConflict", "currentRevision": 2, "publishedVersion": 0 } }
+      ]
+    },
+    {
+      "name": "a patch merges into the newest published document",
+      "steps": [
+        { "op": "create", "document": { "guidance": "a", "density": "compact", "icons": { "set": "lucide", "style": "outline", "stroke": 2 } }, "expect": { "revision": 1 } },
+        { "op": "publish", "expectedRevision": 1, "expect": { "revision": 2, "publishedVersion": 1, "draft": null } },
+        { "op": "update", "expectedRevision": 2, "patch": { "guidance": "b", "icons": { "stroke": 1.5 }, "density": null }, "expect": { "revision": 3, "draft": { "guidance": "b", "icons": { "set": "lucide", "style": "outline", "stroke": 1.5 } } } },
+        { "op": "update", "expectedRevision": 3, "patch": { "guidance": "c" }, "expect": { "revision": 4, "draft": { "guidance": "c", "icons": { "set": "lucide", "style": "outline", "stroke": 1.5 } } } }
+      ]
+    },
+    {
+      "name": "publishing with no draft",
+      "steps": [
+        { "op": "create", "document": { "guidance": "a" }, "expect": { "revision": 1 } },
+        { "op": "publish", "expectedRevision": 1, "expect": { "revision": 2, "publishedVersion": 1 } },
+        { "op": "publish", "expectedRevision": 2, "expect": { "error": "nothingToPublish", "revision": 2, "publishedVersion": 1 } }
+      ]
+    },
+    {
+      "name": "an invalid draft never publishes",
+      "steps": [
+        { "op": "create", "document": { "guidance": "a", "invalid": true }, "expect": { "revision": 1 } },
+        { "op": "publish", "expectedRevision": 1, "expect": { "error": "invalidDocument", "revision": 1, "publishedVersion": 0 } }
+      ]
+    }
+  ],
+  "resolutionCases": [
+    {
+      "name": "the repository pin wins",
+      "repository": { "state": "pinned", "designSystemId": "ds-b", "version": 2 },
+      "teamDefault": "ds-a",
+      "systems": { "ds-a": 4, "ds-b": 3 },
+      "expected": { "source": "repository", "designSystemId": "ds-b", "version": 2 }
+    },
+    {
+      "name": "an explicit repository none beats the team default",
+      "repository": { "state": "none" },
+      "teamDefault": "ds-a",
+      "systems": { "ds-a": 4 },
+      "expected": { "source": "none", "reason": "repository" }
+    },
+    {
+      "name": "inherit = the team default's newest published version",
+      "repository": { "state": "inherit" },
+      "teamDefault": "ds-a",
+      "systems": { "ds-a": 4 },
+      "expected": { "source": "team", "designSystemId": "ds-a", "version": 4 }
+    },
+    {
+      "name": "no repository row inherits",
+      "repository": null,
+      "teamDefault": "ds-a",
+      "systems": { "ds-a": 1 },
+      "expected": { "source": "team", "designSystemId": "ds-a", "version": 1 }
+    },
+    {
+      "name": "a team default never published = none",
+      "repository": null,
+      "teamDefault": "ds-a",
+      "systems": { "ds-a": 0 },
+      "expected": { "source": "none", "reason": "unpublished" }
+    },
+    {
+      "name": "no default anywhere",
+      "repository": null,
+      "teamDefault": null,
+      "systems": { "ds-a": 2 },
+      "expected": { "source": "none", "reason": "unset" }
+    },
+    {
+      "name": "a pin whose system is gone",
+      "repository": { "state": "pinned", "designSystemId": "ds-gone", "version": 1 },
+      "teamDefault": "ds-a",
+      "systems": { "ds-a": 2 },
+      "expected": { "source": "none", "reason": "missing" }
+    }
+  ],
+  "defaultCases": [
+    { "name": "team default: a system of the team", "target": { "scope": "team", "designSystemId": "ds-a" }, "systems": { "ds-a": 0 }, "expected": null },
+    { "name": "team default: clear it", "target": { "scope": "team", "designSystemId": null }, "systems": {}, "expected": null },
+    { "name": "team default: another team's system", "target": { "scope": "team", "designSystemId": "ds-x" }, "systems": { "ds-a": 1 }, "expected": "systemNotInTeam" },
+    { "name": "repository pin: a published version", "target": { "scope": "repository", "state": "pinned", "designSystemId": "ds-a", "version": 3 }, "systems": { "ds-a": 3 }, "expected": null },
+    { "name": "repository pin: a version not published yet", "target": { "scope": "repository", "state": "pinned", "designSystemId": "ds-a", "version": 4 }, "systems": { "ds-a": 3 }, "expected": "versionUnknown" },
+    { "name": "repository pin: no version", "target": { "scope": "repository", "state": "pinned", "designSystemId": "ds-a", "version": null }, "systems": { "ds-a": 3 }, "expected": "versionUnknown" },
+    { "name": "repository none", "target": { "scope": "repository", "state": "none" }, "systems": {}, "expected": null },
+    { "name": "repository inherit", "target": { "scope": "repository", "state": "inherit" }, "systems": {}, "expected": null }
+  ],
+  "promptCases": [
+    { "name": "none = no block", "resolved": null, "expected": null },
+    {
+      "name": "the empty document",
+      "resolved": { "id": "11111111-1111-4111-8111-111111111111", "name": "Exponential", "version": 1, "source": "team", "document": "$emptyDocument" },
+      "expected": "## Design system\nThis session's design system is **Exponential** v1 (id 11111111-1111-4111-8111-111111111111, the team default). Use it for genUI drafts, plan pictures and UI work. exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.\nTheme: extends exponential, density default, icons lucide outline 2."
+    },
+    {
+      "name": "colours, fonts, radius, extensions and guidance",
+      "resolved": {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "name": "Invoice",
+        "version": 3,
+        "source": "repository",
+        "document": {
+          "format": 1,
+          "theme": {
+            "extends": "neutral",
+            "modes": { "light": { "color": { "primary": "#ea580c", "accent": "#fff7ed" } }, "dark": { "color": { "primary": "#fb923c" } } },
+            "tokens": { "radius": { "md": 10, "lg": 14 }, "type": { "family": { "sans": "Inter", "mono": "JetBrains Mono" } } }
+          },
+          "density": "compact",
+          "icons": { "set": "lucide", "style": "outline", "stroke": 1.5 },
+          "guidance": "Prefer Rows over Cards.\nTotals right-aligned.",
+          "extensions": [{ "name": "invoice-paper", "version": "1.2.0", "requires": "^1", "components": ["InvoicePaper"] }],
+          "sources": []
+        }
+      },
+      "expected": "## Design system\nThis session's design system is **Invoice** v3 (id 22222222-2222-4222-8222-222222222222, the repository default). Use it for genUI drafts, plan pictures and UI work. exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.\nTheme: extends neutral, density compact, icons lucide outline 1.5.\nColours (light/dark): accent #fff7ed/-, primary #ea580c/#fb923c.\nFonts: mono JetBrains Mono, sans Inter.\nRadius: lg 14, md 10.\nExtensions: invoice-paper@1.2.0 (InvoicePaper).\nGuidance:\nPrefer Rows over Cards.\nTotals right-aligned."
+    },
+    {
+      "name": "long guidance is cut with an ellipsis",
+      "resolved": { "id": "33333333-3333-4333-8333-333333333333", "name": "Long", "version": 2, "source": "team", "document": { "format": 1, "theme": { "extends": "exponential" }, "density": "default", "icons": { "set": "lucide", "style": "filled", "stroke": 2 }, "guidance": { "repeat": "b", "times": 1600 }, "extensions": [], "sources": [] } },
+      "expectedGuidanceChars": 1500,
+      "expectedEndsWith": "…"
+    }
+  ],
+  "renderCases": [
+    {
+      "name": "a clean surface",
+      "surface": { "id": "s", "component": "Stack", "children": [{ "id": "r", "component": "Row", "props": { "title": "Hi" }, "slots": { "trailing": { "id": "b", "component": "Badge" } } }] },
+      "document": "$emptyDocument",
+      "known": ["Stack", "Row", "Badge"],
+      "expected": []
+    },
+    {
+      "name": "an unknown component, an extension's component, an old extension, a missing platform, a source warning",
+      "surface": { "id": "s", "component": "Stack", "children": [{ "id": "p", "component": "InvoicePaper" }, { "id": "x", "component": "Hologram" }] },
+      "document": {
+        "format": 1,
+        "theme": { "extends": "exponential" },
+        "extensions": [
+          { "name": "invoice-paper", "version": "1.2.0", "requires": "^1", "platforms": ["web", "desktop"], "components": ["InvoicePaper"] },
+          { "name": "legacy-map", "version": "0.3.0", "requires": "^0", "components": ["OldMap"] }
+        ],
+        "sources": [{ "kind": "screenshot", "ref": "home.png", "linked": false, "warnings": [{ "path": "theme.modes.dark.color.primary", "message": "guessed from a light screenshot" }] }]
+      },
+      "known": ["Stack"],
+      "expected": [
+        { "severity": "error", "code": "unknownComponent", "path": "root.children[1]", "message": "Hologram" },
+        { "severity": "warning", "code": "extensionPlatforms", "path": "extensions[0]", "message": "invoice-paper does not support ios, android" },
+        { "severity": "warning", "code": "extensionIncompatible", "path": "extensions[1]", "message": "legacy-map requires ^0, the catalogue is 1" },
+        { "severity": "info", "code": "sourceWarning", "path": "theme.modes.dark.color.primary", "message": "home.png: guessed from a light screenshot" }
+      ]
+    }
+  ]
+}

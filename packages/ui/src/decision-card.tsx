@@ -7,6 +7,7 @@ import {
   decisionCounter,
   decisionCountsLine,
   decisionFooter,
+  decisionHeadline,
   decisionSteps,
   planTitle,
   reviewRows,
@@ -55,8 +56,8 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
     return [
       {
         title: null,
-        // A question longer than its first line keeps the rest as the page.
-        text: row.question.trim().includes(`\n`) ? stripPendingUploads(row.question) : null,
+        // #EXP-2326: the whole question is the card's headline, never repeated here.
+        text: null,
         question: { id: `question`, prompt: row.question, multi: row.multi, custom: row.custom, options: row.options },
       },
     ]
@@ -64,9 +65,9 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
   const byId = new Map(row.questions.map((question) => [question.id, question]))
   const raw: { title: string | null; text: string | null; questionId: string | null }[] = row.pages
     ? row.pages.map((page) => {
-        const pictures = page.pictures
-          .filter((picture) => picture.attachmentId)
-          .map((picture) => `![${picture.label}](/api/attachments/${picture.attachmentId})`)
+        const pictures = page.pictures.map(
+          (picture) => `![${picture.label}](${picture.attachmentId ? `/api/attachments/${picture.attachmentId}` : `upload:${picture.label}`})`
+        )
         const text = [page.text, ...pictures].filter(Boolean).join(`\n\n`)
         return { title: page.title, text: text === `` ? null : text, questionId: page.questionId }
       })
@@ -93,9 +94,15 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
   return pages.filter((page) => page.title || page.text || page.question)
 }
 
-/** The card's title: the plan's title, or the question. */
+/** The card's title: the plan's title, or the question's first line. */
 export function decisionTitle(row: DecisionRow, pages: readonly DecisionCardPage[]): string {
-  if (row.type === `question`) return askDockTitle(row.question) || row.question
+  return decisionHeadline(row.type, decisionFullTitle(row, pages), true).text
+}
+
+/** #EXP-2326: the headline's whole title: the plan's title, or the WHOLE
+ *  question (the open card wraps it, `decisionHeadline`). */
+export function decisionFullTitle(row: DecisionRow, pages: readonly DecisionCardPage[]): string {
+  if (row.type === `question`) return stripPendingUploads(row.question)
   // The card's own title, else the plan's h1, else the first page's title.
   return row.title?.trim() || askDockTitle(row.plan) || planTitle(pages, row.plan)
 }
@@ -612,6 +619,7 @@ export function DecisionCard({
   })
   const decision = useDecision(row, busy, { onDecide, onAnswer, onDismiss })
   const title = decisionTitle(row, decision.pages)
+  const headline = decisionHeadline(row.type, decisionFullTitle(row, decision.pages), false)
   const counter = decisionCounter(decision.step, decision.steps.length)
   const keys = useStepKeys(true, decision)
   const swipe = useSwipe(decision)
@@ -627,7 +635,8 @@ export function DecisionCard({
       aria-label={title}
       tabIndex={-1}
       onKeyDown={keys}
-      className={cn(`pointer-events-auto flex min-w-0 flex-col border border-border bg-card text-card-foreground outline-none`, className)}
+      /* #EXP-2326: THE one gray of the band (dock.json): the DockCards' and the desktop card's surface. */
+      className={cn(`pointer-events-auto flex min-w-0 flex-col border border-glass-stroke-card bg-glass-card-opaque text-card-foreground outline-none`, className)}
       style={{ borderRadius: radius, padding, gap }}
     >
       <header className="flex flex-col" style={{ gap: 2 }}>
@@ -650,7 +659,15 @@ export function DecisionCard({
             </Button>
           )}
         </div>
-        <div className="truncate text-sm font-semibold">{title}</div>
+        {/* #EXP-2326: the whole title, wrapped (a question as markdown),
+            scrolling inside its cap so the options below stay in view. */}
+        <div
+          data-slot="decision-card-headline"
+          className={cn(`min-h-0 overflow-y-auto overscroll-contain text-sm break-words [overflow-wrap:anywhere]`, !headline.markdown && `font-semibold`)}
+          style={{ maxHeight: headline.maxHeight ?? undefined }}
+        >
+          {headline.markdown ? renderText(headline.text) : headline.text}
+        </div>
       </header>
       <div className="min-h-0 overflow-y-auto overscroll-contain" style={{ maxHeight: `${maxBodyFraction * 100}vh` }} {...swipe}>
         <DecisionStepBody decision={decision} row={row} renderText={renderText} attachmentSrc={attachmentSrc} hideTitle={title} />

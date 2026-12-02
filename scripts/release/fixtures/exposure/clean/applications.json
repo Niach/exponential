@@ -1,0 +1,8 @@
+[
+  {"uuid": "webprod", "name": "exponential-web", "fqdn": "https://app.exponential.at", "ports_exposes": "3000", "ports_mappings": null},
+  {"uuid": "webnext", "name": "exponential-next-web", "fqdn": "https://next.exponential.at", "ports_exposes": "3000", "ports_mappings": null},
+  {"uuid": "electric", "name": "exponential-electric", "fqdn": null, "ports_exposes": "3000", "ports_mappings": null},
+  {"uuid": "electricnext", "name": "exponential-next-electric", "fqdn": "", "ports_exposes": "3000", "ports_mappings": ""},
+  {"uuid": "embedder", "name": "exp-embedder", "fqdn": null, "ports_exposes": "3000", "ports_mappings": null},
+  {"uuid": "site", "name": "straehhuber-com", "fqdn": "https://straehhuber.com,https://www.straehhuber.com", "ports_exposes": "80", "ports_mappings": null}
+]

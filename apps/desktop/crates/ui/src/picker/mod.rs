@@ -274,6 +274,13 @@ pub(crate) struct Picker<T: Clone> {
     pub inline: bool,
     /// ⌘1–9 picks the nth visible row (search surface).
     pub shortcuts: bool,
+    /// #EXP-2321: a row of the caller's under the filter field, shown while
+    /// searching too (the ScopePicker's All teams / Only this team chips).
+    pub header: Option<PickerFooter>,
+    /// #EXP-2321 (scope-picker.json `multiPick.keyCases`, MULTI only): Space
+    /// on an empty search toggles the cursor row, Enter on a typed search
+    /// toggles it and clears the search, Enter on an empty one closes.
+    pub toggle_keys: bool,
 }
 
 /// EXP-1249: what a caller-opened picker runs when its surface closes.
@@ -325,6 +332,8 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             placeholder: None,
             inline: false,
             shortcuts: false,
+            header: None,
+            toggle_keys: false,
         }
     }
 
@@ -358,6 +367,8 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             placeholder: None,
             inline: false,
             shortcuts: false,
+            header: None,
+            toggle_keys: false,
         }
     }
 
@@ -433,6 +444,21 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
     /// ⌘1–9 (Ctrl on Linux) picks the nth visible row.
     pub(crate) fn shortcuts(mut self) -> Self {
         self.shortcuts = true;
+        self
+    }
+
+    /// #EXP-2321: a row under the filter field ([`Picker::header`]).
+    pub(crate) fn header(
+        mut self,
+        header: impl Fn(&str, &mut App) -> Option<AnyElement> + 'static,
+    ) -> Self {
+        self.header = Some(Rc::new(header));
+        self
+    }
+
+    /// #EXP-2321: the multiPick keys ([`Picker::toggle_keys`]).
+    pub(crate) fn toggle_keys(mut self) -> Self {
+        self.toggle_keys = self.mode == PickerMode::Multi;
         self
     }
 
@@ -640,6 +666,8 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             opened,
             placeholder,
             shortcuts,
+            header,
+            toggle_keys,
             ..
         } = self;
         let multi = mode == PickerMode::Multi;
@@ -699,6 +727,8 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             rows_id,
             caller_open,
             shortcuts,
+            header,
+            toggle_keys,
         });
         popover
             .trigger(PickerTrigger::new(key("trigger"), trigger))
@@ -751,6 +781,8 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             opened,
             placeholder,
             shortcuts,
+            header,
+            toggle_keys,
             ..
         } = self;
         let multi = mode == PickerMode::Multi;
@@ -797,6 +829,8 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             rows_id: key("rows"),
             caller_open,
             shortcuts,
+            header,
+            toggle_keys,
         });
         let dismiss: PickerDismiss = {
             let disclosed = disclosed.clone();
@@ -1101,6 +1135,8 @@ struct SurfaceParts<T: Clone> {
     rows_id: ElementId,
     caller_open: bool,
     shortcuts: bool,
+    header: Option<PickerFooter>,
+    toggle_keys: bool,
 }
 
 /// The search surface's body: the filter field (when `search`), the
@@ -1175,6 +1211,9 @@ fn surface_body<T: Clone + PartialEq + 'static>(
                         .child(search_list::input_row(&query, Some(visible.len()), cx).px_2())
                         .child(search_list::hairline(cx).mb_1());
                 }
+                if let Some(header) = parts.header.as_ref().and_then(|header| header(&filter, cx)) {
+                    column = column.child(header);
+                }
                 if visible.is_empty() {
                     // ONE copy for "nothing here" and "nothing matched" —
                     // the web primitive's `emptyText` is the same string on
@@ -1242,6 +1281,31 @@ fn surface_body<T: Clone + PartialEq + 'static>(
                     });
                 }
 
+                // #EXP-2321: Space on an empty search toggles the cursor row
+                // (a typed search takes the space as text).
+                let toggle_keys = multi && parts.toggle_keys;
+                if toggle_keys {
+                    let on_change = on_change.clone();
+                    let value = value.clone();
+                    let target = target.clone();
+                    let query = query.clone();
+                    column = column.capture_key_down(move |event, window, cx: &mut App| {
+                        let keys = &event.keystroke;
+                        if keys.key != "space" || keys.modifiers.modified() {
+                            return;
+                        }
+                        let typed = query.read(cx).value().to_string();
+                        if domain::scope_picker::scope_multi_key(" ", &typed) != Some(domain::scope_picker::ScopeMultiKeyAction::Toggle) {
+                            return;
+                        }
+                        cx.stop_propagation();
+                        if let Some(target) = target.clone() {
+                            pick(&on_change, multi, &value, target, window, cx);
+                        }
+                        cx.notify(parent_view_id);
+                    });
+                }
+
                 let visible_count = visible.len();
                 column = column
                     .capture_action(cursor_move_listener::<gpui_component::input::MoveUp>(
@@ -1264,10 +1328,30 @@ fn surface_body<T: Clone + PartialEq + 'static>(
                         let on_change = on_change.clone();
                         let dismiss = dismiss.clone();
                         let value = value.clone();
+                        let query = query.clone();
                         move |action: &gpui_component::input::Enter, window, cx: &mut App| {
                             // Plain Enter picks; shift/cmd+Enter belong to
                             // whoever is underneath (a composer's send).
                             if action.shift || action.secondary {
+                                return;
+                            }
+                            // #EXP-2321: Enter on an empty search closes, on
+                            // a typed one toggles and clears it.
+                            if toggle_keys {
+                                use domain::scope_picker::{scope_multi_key, ScopeMultiKeyAction};
+                                let typed = query.read(cx).value().to_string();
+                                if scope_multi_key("Enter", &typed) == Some(ScopeMultiKeyAction::Close) {
+                                    dismiss(window, cx);
+                                    cx.notify(parent_view_id);
+                                    cx.stop_propagation();
+                                    return;
+                                }
+                                if let Some(target) = target.clone() {
+                                    pick(&on_change, multi, &value, target, window, cx);
+                                }
+                                query.update(cx, |input, cx| input.set_value("", window, cx));
+                                cx.notify(parent_view_id);
+                                cx.stop_propagation();
                                 return;
                             }
                             let Some(target) = target.clone() else {

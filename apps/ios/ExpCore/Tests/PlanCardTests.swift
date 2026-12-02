@@ -263,11 +263,12 @@ final class PlanCardTests: XCTestCase {
         XCTAssertEqual(PlanCard.labelMax, 500)
     }
 
-    func testUnresolvedUploadsRenderNothing() {
+    func testUnresolvedUploadsShowPlaceholder() {
         XCTAssertEqual(
             PlanCard.renderableMarkdown("Before\n\n![b](/api/attachments/a1)\n\n![a](upload:after)"),
-            "Before\n\n![b](/api/attachments/a1)"
+            "Before\n\n![b](/api/attachments/a1)\n\n**Picture upload pending: a**"
         )
+        XCTAssertEqual(PlanCard.renderableMarkdown("![](upload:x)"), "**Picture upload pending: unnamed**")
         XCTAssertEqual(PlanCard.renderableMarkdown("no pictures"), "no pictures")
     }
 
