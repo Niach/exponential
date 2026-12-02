@@ -41,6 +41,8 @@ pub struct SampleHost {
     pub outbox: EffectOutbox,
     pub triggers: Mutex<TriggerRunner>,
     pub apps: BTreeMap<String, Installed>,
+    /// The screens' surface (`ui` effects).
+    pub ui: crate::ui::UiSurface,
     rand: u64,
 }
 
@@ -62,6 +64,7 @@ impl SampleHost {
             outbox: EffectOutbox::new(Arc::new(MemoryEffectStore::default())),
             triggers: Mutex::new(TriggerRunner::new(60)),
             apps: BTreeMap::new(),
+            ui: Default::default(),
             rand: 0,
         })
     }
@@ -116,7 +119,7 @@ impl SampleHost {
                 imports.insert(d.name.clone(), (&t.app, &t.state));
             }
         }
-        let cx = RunContext { registry: &self.ports.registry, blobs: Some(&self.blobs), outbox: Some(&self.outbox), triggers: Some(&self.triggers) };
+        let cx = RunContext { registry: &self.ports.registry, blobs: Some(&self.blobs), outbox: Some(&self.outbox), triggers: Some(&self.triggers), ui: Some(&self.ui) };
         let result = me.app.run(&cx, &me.state, &imports, &inv);
         if let RunResult::Committed { state, imported, .. } = &result {
             let targets: BTreeMap<String, String> = me.app.decls.iter().filter_map(|d| d.target.as_ref().map(|t| (d.name.clone(), t.id.clone()))).collect();

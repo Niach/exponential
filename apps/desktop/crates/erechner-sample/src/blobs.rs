@@ -31,7 +31,7 @@ pub fn hash_hex(bytes: &[u8]) -> String {
 
 /// Store `bytes` and answer the `File` value for them.
 pub fn put_file(blobs: &dyn BlobStore, app: &str, name: &str, mime: &str, bytes: &[u8]) -> Result<Value, Failure> {
-    let id = blobs.put(app, name, mime, bytes)?;
+    let id = blobs.put_content(app, name, mime, bytes)?;
     Ok(json!({"hash": id, "name": name, "mime": mime, "size": bytes.len()}))
 }
 
@@ -42,6 +42,10 @@ impl BlobStore for HashBlobStore {
         std::fs::create_dir_all(path.parent().expect("app dir")).map_err(|e| Failure::new("IO", e.to_string()))?;
         std::fs::write(&path, bytes).map_err(|e| Failure::new("IO", e.to_string()))?;
         Ok(id)
+    }
+
+    fn put_content(&self, app: &str, name: &str, mime: &str, bytes: &[u8]) -> Result<String, Failure> {
+        self.put(app, name, mime, bytes)
     }
 
     fn get(&self, app: &str, id: &str) -> Result<Option<Vec<u8>>, Failure> {

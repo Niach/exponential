@@ -170,6 +170,10 @@ fn poll_inbox_runs_from_its_schedule_and_files_the_mail_after_commit() {
     let fired: Vec<(&str, &str)> = ran.iter().map(|(f, _)| (f.action.as_str(), f.kind.as_str())).collect();
     assert_eq!(fired, [("pollInbox", "schedule"), ("refresh", "record")]);
     ran.iter().for_each(|(_, r)| committed(r));
+    // `refresh` filled the screen's data through the engine's `ui` kind (no outbox).
+    let screen = h.ui.data("rechnungen");
+    assert_eq!(screen["incoming"][0]["title"], "Lieferant AG · L-77");
+    assert_eq!(screen["incoming"][0]["gross"], "119,00 EUR");
     let inc = h.rows("rechnungen", "Incoming");
     assert_eq!(inc.len(), 1, "the XML is imported, the .txt is not");
     assert_eq!((inc[0]["supplier"].as_str(), inc[0]["number"].as_str(), inc[0]["gross"].as_str(), inc[0]["status"].as_str()), (Some("Lieferant AG"), Some("L-77"), Some("119.00"), Some("checked")));

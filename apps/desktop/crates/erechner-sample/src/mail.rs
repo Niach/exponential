@@ -190,7 +190,7 @@ impl MailPort {
         conn.set_read_timeout(Some(Duration::from_secs(10))).map_err(io)?;
         let mut w = conn.try_clone().map_err(io)?;
         let mut r = BufReader::new(conn);
-        let mut expect = |r: &mut BufReader<TcpStream>, code: &str| -> Result<(), PortError> {
+        let expect = |r: &mut BufReader<TcpStream>, code: &str| -> Result<(), PortError> {
             let mut l = String::new();
             r.read_line(&mut l).map_err(io)?;
             if l.starts_with(code) {
