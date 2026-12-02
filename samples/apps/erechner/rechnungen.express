@@ -150,6 +150,8 @@ action markPaid(inv: Ref<Invoice>) requires inv.status == issued || inv.status =
 // screen opens and after every commit that touches the kinds it shows.
 port ui: ui(setSurface)
 
+fn statusText(i: Invoice): Text = i.status == draft ? "Entwurf" : (i.status == issued ? "Ausgestellt" : (i.status == sent ? "Versendet" : "Bezahlt"))
+fn checkText(x: Incoming): Text = x.status == checked ? "Geprüft" : (x.status == invalid ? "Fehlerhaft" : "Bezahlt")
 fn row(i: Invoice): Text = fill("{n} · {b}", {n: i.number ?? "Entwurf", b: i.buyer.name})
 
 action refresh()
@@ -161,16 +163,17 @@ action refresh()
   let incs = query(Incoming, orderBy: issued desc, limit: 200)
   let cs = query(Contact, orderBy: name, limit: 500)
   ui.setSurface(path: "/invoices", value: invs.map(i, {id: i.id, title: row(i), due: fill("fällig {d}", {d: formatDate(i.due, "dd.MM.yyyy")}),
-    total: i.total == null ? "–" : fill("{g} EUR", {g: de(i.total ?? 0)}), status: text(i.status),
+    total: i.total == null ? "–" : fill("{g} EUR", {g: de(i.total ?? 0)}), status: statusText(i),
     canIssue: i.status == draft, canSend: i.status == issued && i.buyer.email != null, canPay: i.status == issued || i.status == sent}))
   ui.setSurface(path: "/incoming", value: incs.map(x, {title: fill("{s} · {n}", {s: x.supplier, n: x.number}), gross: fill("{g} EUR", {g: de(x.gross)}),
-    status: text(x.status), findings: join(x.findings, " · ")}))
+    status: checkText(x), findings: join(x.findings, " · ")}))
   ui.setSurface(path: "/contacts", value: cs.map(c, {label: c.name, value: c.id}))
 }
 
 action draftOne(buyer: Ref<Contact>, line: Line, due: Date) uses [] {
   require size(trim(line.text)) > 0 else "Position fehlt"
-  insert Invoice { buyer: buyer, lines: [line], due: due, format: zugferd_en16931 }
+  // public buyers take XRechnung (B2G), everyone else ZUGFeRD
+  insert Invoice { buyer: buyer, lines: [line], due: due, format: buyer.isPublic ? xrechnung_cii : zugferd_en16931 }
 }
 
 root = Page(title="Rechnungen", children=[

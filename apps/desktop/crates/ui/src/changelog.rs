@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-local-app-install",
+    date: "2026-12-02",
+    title: "Install signed App Express apps from a file",
+    summary: "Desktop: New, App, Install from file installs a signed format 7 app on this device, after a consent sheet for its ports.",
+    body: r#"- **Install from file**: New, App, Install from file… checks the package's signature and content address, then shows what its ports may do; you allow each one.
+- **Runs on this device**: actions run as one transaction each; a failed check changes nothing and its message shows as a toast. Mail and file writes leave only after a commit.
+- **Local for now**: these apps stay on the device that installed them."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_ULTRACODE: ChangelogEntry = ChangelogEntry {
     id: "2026-12-02-ultracode-removed",
     date: "2026-12-02",
     title: "Ultracode is gone",

@@ -219,6 +219,26 @@
         "result": "Text",
         "expr": "join([de(i.total ?? 0), \"S\", \"EUR\", \"\", \"\", \"\", text(i.buyer.datevAccount ?? 10000), \"8400\", \"\",\n    formatDate(i.issued ?? i.due, \"ddMM\"), i.number ?? \"\", \"\", \"\", i.buyer.name], \";\")"
       },
+      "statusText": {
+        "params": [
+          {
+            "name": "i",
+            "type": "Invoice"
+          }
+        ],
+        "result": "Text",
+        "expr": "i.status == draft ? \"Entwurf\" : (i.status == issued ? \"Ausgestellt\" : (i.status == sent ? \"Versendet\" : \"Bezahlt\"))"
+      },
+      "checkText": {
+        "params": [
+          {
+            "name": "x",
+            "type": "Incoming"
+          }
+        ],
+        "result": "Text",
+        "expr": "x.status == checked ? \"Geprüft\" : (x.status == invalid ? \"Fehlerhaft\" : \"Bezahlt\")"
+      },
       "row": {
         "params": [
           {
@@ -1030,7 +1050,7 @@
             "call": "setSurface",
             "args": {
               "path": "\"/invoices\"",
-              "value": "invs.map(i, {id: i.id, title: row(i), due: fill(\"fällig {d}\", {d: formatDate(i.due, \"dd.MM.yyyy\")}),\n    total: i.total == null ? \"–\" : fill(\"{g} EUR\", {g: de(i.total ?? 0)}), status: text(i.status),\n    canIssue: i.status == draft, canSend: i.status == issued && i.buyer.email != null, canPay: i.status == issued || i.status == sent})"
+              "value": "invs.map(i, {id: i.id, title: row(i), due: fill(\"fällig {d}\", {d: formatDate(i.due, \"dd.MM.yyyy\")}),\n    total: i.total == null ? \"–\" : fill(\"{g} EUR\", {g: de(i.total ?? 0)}), status: statusText(i),\n    canIssue: i.status == draft, canSend: i.status == issued && i.buyer.email != null, canPay: i.status == issued || i.status == sent})"
             }
           },
           {
@@ -1039,7 +1059,7 @@
             "call": "setSurface",
             "args": {
               "path": "\"/incoming\"",
-              "value": "incs.map(x, {title: fill(\"{s} · {n}\", {s: x.supplier, n: x.number}), gross: fill(\"{g} EUR\", {g: de(x.gross)}),\n    status: text(x.status), findings: join(x.findings, \" · \")})"
+              "value": "incs.map(x, {title: fill(\"{s} · {n}\", {s: x.supplier, n: x.number}), gross: fill(\"{g} EUR\", {g: de(x.gross)}),\n    status: checkText(x), findings: join(x.findings, \" · \")})"
             }
           },
           {
@@ -1082,7 +1102,7 @@
               "buyer": "buyer",
               "lines": "[line]",
               "due": "due",
-              "format": "zugferd_en16931"
+              "format": "buyer.isPublic ? xrechnung_cii : zugferd_en16931"
             }
           }
         ]
@@ -2177,10 +2197,10 @@
       }
     ]
   },
-  "hash": "blake3:a3db62128e97000a7d739d9ddda50627dd2a9561a057410f814eb1f414289ddf",
+  "hash": "blake3:a0215b700b5cdcd23bec5b5d132653c0a649c7ac343148512bea40c1a6337600",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "h7IoMvR1cZJjHOkbYbWt9lntoboL9ZsanJCedRUtNiHvE55hWP3PYkXtBgN-NPqVJeWMJGNuYkGycDcrOlaMDQ"
+    "sig": "ligLj3ywwkj0ALh-oDqcAUFZULG9lp-OVW0OC2c-oeaQXXgfc7a7CMyyKt_ESr1c0Cb8o_WkOwY6RyFfaZFuCA"
   }
 }
