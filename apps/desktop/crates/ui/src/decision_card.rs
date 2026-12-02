@@ -818,7 +818,7 @@ pub(crate) fn decision_card(
                     text,
                     images,
                 );
-                crate::steer_viewer::ask_body_text(cx).text_color(foreground).font_weight(FontWeight::SEMIBOLD).child(view).into_any_element()
+                crate::steer_viewer::ask_body_text(cx).text_color(foreground).child(view).into_any_element()
             } else {
                 div().w_full().min_w_0().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(headline.text)).into_any_element()
             };

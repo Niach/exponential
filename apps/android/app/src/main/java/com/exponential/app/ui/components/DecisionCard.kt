@@ -315,8 +315,8 @@ private fun DecisionHeader(
 /** The open headline's test tag (Android-only; not a contract id). */
 internal const val DECISION_HEADLINE_TAG = "decision-card-headline"
 
-/** THE open headline: wrapped, semibold body size, foreground; scrolls inside
- *  past its `maxHeight`. */
+/** THE open headline: wrapped, foreground (a plan's title semibold, a
+ *  question's markdown regular); scrolls inside past its `maxHeight`. */
 @Composable
 private fun DecisionHeadline(headline: DecisionCard.Headline) {
     val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -329,10 +329,7 @@ private fun DecisionHeadline(headline: DecisionCard.Headline) {
     ) {
         if (headline.markdown) {
             CompositionLocalProvider(
-                LocalMarkdownBodyStyle provides TranscriptBodyStyle.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                ),
+                LocalMarkdownBodyStyle provides TranscriptBodyStyle.copy(color = MaterialTheme.colorScheme.onSurface),
                 LocalInlineCodeStyle provides MdStyle.Chat,
             ) {
                 MarkdownView(PlanCard.withoutPendingUploads(headline.text))

@@ -663,7 +663,7 @@ export function DecisionCard({
             scrolling inside its cap so the options below stay in view. */}
         <div
           data-slot="decision-card-headline"
-          className="min-h-0 overflow-y-auto overscroll-contain text-sm font-semibold break-words [overflow-wrap:anywhere]"
+          className={cn(`min-h-0 overflow-y-auto overscroll-contain text-sm break-words [overflow-wrap:anywhere]`, !headline.markdown && `font-semibold`)}
           style={{ maxHeight: headline.maxHeight ?? undefined }}
         >
           {headline.markdown ? renderText(headline.text) : headline.text}
