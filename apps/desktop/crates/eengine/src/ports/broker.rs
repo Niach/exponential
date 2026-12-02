@@ -1,35 +1,56 @@
-//! The port broker: the check at LOAD (the package's declarations against
-//! this host's registry and the installed apps) and at CALL (declared,
-//! granted, inside the scope), the grants, and the consent sheet generated
-//! from the ports. Pure; locked by ports.json `loadCases`, `decideCases`,
-//! `consentCases` and `updateCases`.
+//! The host side of the port broker (docs/spec/apps.md A7): what the host
+//! checks before a package loads, the grants consent produces, and the
+//! check of every port call. The type-level load check (`uses`, declared ⊆
+//! the kind's ops, scope keys, grants, `disabled` actions) is the core's,
+//! on the IR (express-check.json `portCases`, #VAPP-312); this module adds
+//! what only the host knows: its registered kinds and their value checks,
+//! the installed apps behind `app` ports, and the scope of each call.
+//! Pure; locked by ports.json `hostCheckCases`, `decideCases`,
+//! `consentCases`, `withinCases` and `updateCases`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use crate::broker::{GrantValue, VerdictKind};
-use crate::contract::PORTS;
-use crate::ports::decl::{AppImport, PortDecl, PortUse};
-use crate::ports::port::{name_valid, PortRegistry};
+use crate::broker::VerdictKind;
+use crate::contract::{strings, PORTS};
+use crate::ports::decl::PortDecl;
+use crate::ports::port::PortRegistry;
 
-/// Grants per binding name (absent = undecided).
-pub type PortGrants = BTreeMap<String, GrantValue>;
+/// One port's grant (express-check.json `grants`): the ops and the scope
+/// the person allowed, never more than declared (attenuation only).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortGrant {
+    pub ops: Vec<String>,
+    #[serde(default)]
+    pub scope: Map<String, Value>,
+}
 
-/// An installed package as the broker sees it for `app` imports.
+/// Grants per binding name (absent = not granted).
+pub type PortGrants = BTreeMap<String, PortGrant>;
+
+/// The engine's own kinds (`app`, `seq`): never registered by a host.
+pub fn engine_kind(kind: &str) -> bool {
+    strings(&PORTS, "/engineKinds").iter().any(|k| k == kind)
+}
+
+/// Kinds granted without asking: they reach nothing outside the package (`seq`).
+fn silent_kind(kind: &str) -> bool {
+    strings(&PORTS, "/silentKinds").iter().any(|k| k == kind)
+}
+
+/// An installed package as the host sees it for `app` ports.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstalledApp {
     pub id: String,
     pub hash: String,
-    /// The key its signature verified with (the loader verified it).
-    pub signer: String,
-    /// The records and actions it exposes to importers.
+    /// The records and actions it exports to importers.
     #[serde(default)]
     pub records: Vec<String>,
     #[serde(default)]
     pub actions: Vec<String>,
-    /// The app ids it imports itself (for the cycle check).
+    /// The app ids its own `app` ports target (for the cycle check).
     #[serde(default)]
     pub imports: Vec<String>,
 }
@@ -45,34 +66,20 @@ impl Installed for Vec<InstalledApp> {
     }
 }
 
-/// One reason a package does not load.
+/// One reason a package cannot load on this host (`path` = a JSON pointer into the body).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoadIssue {
     pub code: String,
-    pub port: String,
+    pub path: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub detail: String,
 }
 
-fn issue(code: &str, port: &str, detail: impl Into<String>) -> LoadIssue {
-    LoadIssue { code: code.into(), port: port.into(), detail: detail.into() }
+fn issue(code: &str, path: String, detail: impl Into<String>) -> LoadIssue {
+    LoadIssue { code: code.into(), path, detail: detail.into() }
 }
 
-/// The load check's answer: `issues` refuse the package; `unused` are
-/// declared ports or ops no action uses (minimality, a gate warning).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LoadReport {
-    pub issues: Vec<LoadIssue>,
-    pub unused: Vec<String>,
-}
-
-impl LoadReport {
-    pub fn ok(&self) -> bool {
-        self.issues.is_empty()
-    }
-}
-
-/// Is `to` reachable from `from` over installed imports?
+/// Is `to` reachable from `from` over installed `app` ports?
 fn reaches(installed: &dyn Installed, from: &str, to: &str, seen: &mut BTreeSet<String>) -> bool {
     if from == to {
         return true;
@@ -83,102 +90,97 @@ fn reaches(installed: &dyn Installed, from: &str, to: &str, seen: &mut BTreeSet<
     installed.app(from).is_some_and(|a| a.imports.iter().any(|next| reaches(installed, next, to, seen)))
 }
 
-/// THE LOAD CHECK. `app` = the loading package's id; `uses` = every port
-/// call the checker found in its actions. Order of issues: declarations in
-/// order, then imports in order, then uses in order.
-pub fn load_check(app: &str, decls: &[PortDecl], imports: &[AppImport], registry: &PortRegistry, installed: &dyn Installed, uses: &[PortUse]) -> LoadReport {
-    let mut report = LoadReport::default();
-    let mut names: BTreeSet<String> = BTreeSet::new();
-    let mut name_ok = |name: &str, report: &mut LoadReport| {
-        if !name_valid(name) {
-            report.issues.push(issue("badName", name, ""));
-            false
-        } else if !names.insert(name.to_string()) {
-            report.issues.push(issue("duplicateName", name, ""));
-            false
-        } else {
-            true
-        }
-    };
+/// THE HOST CHECK before install and load (`app` = the package's id),
+/// ports in name order: a non-engine kind is registered here
+/// (`portKindUnknown`), each op exists (`opUnknown`), the port accepts the
+/// scope's values (`scopeInvalid`, detail = its message); an `app` port's
+/// target is another app (`selfImport`), installed (`appNotInstalled`) with
+/// the pinned hash (`appHash`), exporting every import (`importUnknown`),
+/// and closes no cycle over installed `app` ports (`importCycle`).
+pub fn host_check(app: &str, decls: &[PortDecl], registry: &PortRegistry, installed: &dyn Installed) -> Vec<LoadIssue> {
+    let mut issues = Vec::new();
     for d in decls {
-        name_ok(&d.name, &mut report);
+        let at = |rest: &str| format!("/ports/{}{rest}", d.name);
+        if d.is_app() {
+            let Some(target) = &d.target else {
+                issues.push(issue("appNotInstalled", at("/target"), ""));
+                continue;
+            };
+            if target.id == app {
+                issues.push(issue("selfImport", at("/target/id"), ""));
+                continue;
+            }
+            let Some(found) = installed.app(&target.id) else {
+                issues.push(issue("appNotInstalled", at("/target/id"), target.id.clone()));
+                continue;
+            };
+            if found.hash != target.hash {
+                issues.push(issue("appHash", at("/target/hash"), found.hash.clone()));
+                continue;
+            }
+            let imports = d.imports.clone().unwrap_or_default();
+            for (i, r) in imports.records.iter().enumerate() {
+                if !found.records.contains(r) {
+                    issues.push(issue("importUnknown", at(&format!("/imports/records/{i}")), r.clone()));
+                }
+            }
+            for (i, a) in imports.actions.iter().enumerate() {
+                if !found.actions.contains(a) {
+                    issues.push(issue("importUnknown", at(&format!("/imports/actions/{i}")), a.clone()));
+                }
+            }
+            if reaches(installed, &target.id, app, &mut BTreeSet::new()) {
+                issues.push(issue("importCycle", at("/target/id"), target.id.clone()));
+            }
+            continue;
+        }
+        if engine_kind(&d.kind) {
+            continue;
+        }
         let Some(port) = registry.get(&d.kind) else {
-            report.issues.push(issue("unknownKind", &d.name, d.kind.clone()));
+            issues.push(issue("portKindUnknown", at("/kind"), d.kind.clone()));
             continue;
         };
         let spec = port.spec();
-        if d.ops.is_empty() {
-            report.issues.push(issue("noOps", &d.name, ""));
-        }
-        for op in &d.ops {
+        for (i, op) in d.ops.iter().enumerate() {
             if spec.op(op).is_none() {
-                report.issues.push(issue("unknownOp", &d.name, op.clone()));
+                issues.push(issue("opUnknown", at(&format!("/ops/{i}")), op.clone()));
             }
         }
-        if let Err(e) = port.check_scope(&d.scope) {
-            report.issues.push(issue("badScope", &d.name, e.message));
+        if let Err(e) = port.check_scope(&Value::Object(d.scope.clone())) {
+            issues.push(issue("scopeInvalid", at("/scope"), e.message));
         }
     }
-    for i in imports {
-        name_ok(&i.name, &mut report);
-        if i.app == app {
-            report.issues.push(issue("selfImport", &i.name, ""));
-            continue;
-        }
-        let Some(target) = installed.app(&i.app) else {
-            report.issues.push(issue("notInstalled", &i.name, i.app.clone()));
-            continue;
-        };
-        if target.hash != i.hash {
-            report.issues.push(issue("hashMismatch", &i.name, target.hash.clone()));
-            continue;
-        }
-        if target.signer != i.signer {
-            report.issues.push(issue("signerMismatch", &i.name, ""));
-            continue;
-        }
-        for r in &i.records {
-            if !target.records.contains(r) {
-                report.issues.push(issue("notExposed", &i.name, r.clone()));
-            }
-        }
-        for a in &i.actions {
-            if !target.actions.contains(a) {
-                report.issues.push(issue("notExposed", &i.name, a.clone()));
-            }
-        }
-        if reaches(installed, &i.app, app, &mut BTreeSet::new()) {
-            report.issues.push(issue("importCycle", &i.name, i.app.clone()));
-        }
+    issues
+}
+
+/// Is `granted` within `declared`? Every granted key is declared, and its
+/// value is the declared one or, for lists, a subset of it.
+pub fn scope_within(granted: &Map<String, Value>, declared: &Map<String, Value>) -> bool {
+    granted.iter().all(|(k, g)| match (declared.get(k), g) {
+        (Some(Value::Array(d)), Value::Array(g)) => g.iter().all(|v| d.contains(v)),
+        (Some(d), g) => d == g,
+        (None, _) => false,
+    })
+}
+
+/// Is a grant attenuation-only (`grantExceedsDeclared` otherwise)?
+pub fn grant_within(decl: &PortDecl, grant: &PortGrant) -> bool {
+    grant.ops.iter().all(|o| decl.ops.contains(o)) && scope_within(&grant.scope, &decl.scope)
+}
+
+/// The scope a call runs under: the declaration's, narrowed by the grant's keys.
+pub fn effective_scope(decl: &PortDecl, grant: &PortGrant) -> Value {
+    let mut scope = decl.scope.clone();
+    for (k, v) in &grant.scope {
+        scope.insert(k.clone(), v.clone());
     }
-    let mut used: BTreeSet<(String, String)> = BTreeSet::new();
-    for u in uses {
-        let declared = match (decls.iter().find(|d| d.name == u.port), imports.iter().find(|i| i.name == u.port)) {
-            (Some(d), _) => d.ops.contains(&u.op),
-            (None, Some(i)) => i.actions.contains(&u.op),
-            (None, None) => false,
-        };
-        if declared {
-            used.insert((u.port.clone(), u.op.clone()));
-        } else {
-            report.issues.push(issue("undeclaredUse", &u.port, u.op.clone()));
-        }
-    }
-    for d in decls {
-        for op in &d.ops {
-            if !used.contains(&(d.name.clone(), op.clone())) {
-                report.unused.push(format!("{}.{op}", d.name));
-            }
-        }
-    }
-    for i in imports {
-        for a in &i.actions {
-            if !used.contains(&(i.name.clone(), a.clone())) {
-                report.unused.push(format!("{}.{a}", i.name));
-            }
-        }
-    }
-    report
+    Value::Object(scope)
+}
+
+/// The full grant of a declaration (what Allow on the sheet gives).
+pub fn full_grant(decl: &PortDecl) -> PortGrant {
+    PortGrant { ops: decl.ops.clone(), scope: decl.scope.clone() }
 }
 
 /// The broker's answer to one port call.
@@ -192,64 +194,76 @@ fn verdict(kind: VerdictKind, reason: Option<&str>) -> PortVerdict {
     PortVerdict { verdict: kind, reason: reason.map(str::to_string) }
 }
 
-/// THE CALL CHECK: `port.op(args)` from the package. `foreground` = a
-/// sheet may show (an undecided grant asks instead of refusing).
-pub fn port_decide(decls: &[PortDecl], imports: &[AppImport], grants: &PortGrants, registry: &PortRegistry, foreground: bool, port: &str, op: &str, args: &Value) -> PortVerdict {
-    if let Some(d) = decls.iter().find(|d| d.name == port) {
-        if !d.ops.iter().any(|o| o == op) {
-            return verdict(VerdictKind::Denied, Some("undeclaredOp"));
-        }
-        let Some(native) = registry.get(&d.kind) else { return verdict(VerdictKind::Unavailable, Some("unavailable")) };
-        if let Err(e) = native.admits(&d.scope, op, args) {
-            return PortVerdict { verdict: VerdictKind::Denied, reason: Some(format!("outOfScope: {}", e.message)) };
-        }
-    } else if let Some(i) = imports.iter().find(|i| i.name == port) {
-        if !i.actions.iter().any(|a| a == op) {
-            return verdict(VerdictKind::Denied, Some("undeclaredOp"));
-        }
-    } else {
-        return verdict(VerdictKind::Unknown, Some("undeclaredPort"));
+/// THE CALL CHECK, at every `port.op(args)` and again when the outbox
+/// runs an effect: an undeclared binding = unknown `undeclaredPort`; an op
+/// it does not declare (an `app` port: does not import) = denied
+/// `undeclaredOp`; no grant = denied `portNotGranted`; an op outside the
+/// grant = denied `opNotGranted` (an `app` port's grant covers its
+/// imports); a kind this host lacks = unavailable; the call outside the
+/// effective scope = denied `outOfScope: <message>`; else call.
+pub fn port_decide(decls: &[PortDecl], grants: &PortGrants, registry: &PortRegistry, port: &str, op: &str, args: &Value) -> PortVerdict {
+    let Some(d) = decls.iter().find(|d| d.name == port) else { return verdict(VerdictKind::Unknown, Some("undeclaredPort")) };
+    if !d.callable().iter().any(|o| o == op) {
+        return verdict(VerdictKind::Denied, Some("undeclaredOp"));
     }
-    match grants.get(port) {
-        Some(GrantValue::Granted) => verdict(VerdictKind::Call, None),
-        Some(GrantValue::Denied) => verdict(VerdictKind::Denied, Some("consentDenied")),
-        None if foreground => verdict(VerdictKind::Ask, None),
-        None => verdict(VerdictKind::Denied, Some("consentNeeded")),
+    let Some(grant) = grants.get(port) else { return verdict(VerdictKind::Denied, Some("portNotGranted")) };
+    if d.is_app() {
+        return verdict(VerdictKind::Call, None);
     }
+    if !grant.ops.iter().any(|o| o == op) {
+        return verdict(VerdictKind::Denied, Some("opNotGranted"));
+    }
+    if engine_kind(&d.kind) {
+        return verdict(VerdictKind::Call, None);
+    }
+    let Some(native) = registry.get(&d.kind) else { return verdict(VerdictKind::Unavailable, Some("unavailable")) };
+    if let Err(e) = native.admits(&effective_scope(d, grant), op, args) {
+        return PortVerdict { verdict: VerdictKind::Denied, reason: Some(format!("outOfScope: {}", e.message)) };
+    }
+    verdict(VerdictKind::Call, None)
 }
 
 fn copy(key: &str) -> String {
     PORTS["copy"][key].as_str().unwrap_or_default().to_string()
 }
 
-/// One consent line per binding: `(name, label, description)`.
-fn consent_lines(decls: &[PortDecl], imports: &[AppImport], registry: &PortRegistry) -> Vec<(String, String, String)> {
+/// One consent line per binding the person decides: `(name, label, why)`.
+fn consent_lines(decls: &[PortDecl], registry: &PortRegistry) -> Vec<(String, String, String)> {
     let mut lines = Vec::new();
-    for d in decls {
-        let (label, verbs, scope) = match registry.get(&d.kind) {
-            Some(p) => {
-                let spec = p.spec();
-                let verbs: Vec<String> = d.ops.iter().map(|o| spec.op(o).map_or(o.clone(), |s| s.verb.clone())).collect();
-                (spec.label, verbs.join(", "), p.describe(&d.scope))
+    for d in decls.iter().filter(|d| !silent_kind(&d.kind)) {
+        let label = if d.is_app() {
+            let imports = d.imports.clone().unwrap_or_default();
+            let target = d.target.as_ref().map_or(d.name.clone(), |t| t.id.clone());
+            copy("appLine").replace("{app}", &target).replace("{actions}", &imports.actions.join(", "))
+        } else {
+            let (label, verbs, scope) = match registry.get(&d.kind) {
+                Some(p) => {
+                    let spec = p.spec();
+                    let verbs: Vec<String> = d.ops.iter().map(|o| spec.op(o).map_or(o.clone(), |s| s.verb.clone())).collect();
+                    (spec.label, verbs.join(", "), p.describe(&Value::Object(d.scope.clone())))
+                }
+                None => (d.kind.clone(), d.ops.join(", "), String::new()),
+            };
+            match (verbs.is_empty(), scope.is_empty()) {
+                (true, true) => label,
+                (true, false) => format!("{label} ({scope})"),
+                (false, true) => format!("{label}: {verbs}"),
+                (false, false) => format!("{label}: {verbs} ({scope})"),
             }
-            None => (d.kind.clone(), d.ops.join(", "), String::new()),
         };
-        let label = if scope.is_empty() { format!("{label}: {verbs}") } else { format!("{label}: {verbs} ({scope})") };
-        lines.push((d.name.clone(), label, d.why.clone()));
-    }
-    for i in imports {
-        let label = copy("appLine").replace("{app}", &i.name).replace("{actions}", &i.actions.join(", "));
-        lines.push((i.name.clone(), label, i.why.clone()));
+        let why = if d.optional { format!("{} {}", d.why, copy("optional")).trim().to_string() } else { d.why.clone() };
+        lines.push((d.name.clone(), label, why));
     }
     lines
 }
 
-/// THE CONSENT SHEET, generated from the ports: one Switch per binding
-/// (its kind's label, the ops' verbs, the scope, the package's why), all on
-/// by default; the footer's Button answers `ports.consent {grants}`.
-/// Answer it with [`consent_grants`]. Only existing genUI components.
-pub fn consent_sheet(app_name: &str, decls: &[PortDecl], imports: &[AppImport], registry: &PortRegistry) -> (Vec<Value>, Value) {
-    let lines = consent_lines(decls, imports, registry);
+/// THE CONSENT SHEET at install, generated from the ports: one Switch per
+/// port the person decides (name order; `silentKinds` such as `seq` reach
+/// nothing outside and are granted without a line), all on; the footer
+/// Button answers `ports.consent {grants}`, dismissing answers
+/// `ports.consent {dismissed: true}`. Only existing genUI components.
+pub fn consent_sheet(app_name: &str, decls: &[PortDecl], registry: &PortRegistry) -> (Vec<Value>, Value) {
+    let lines = consent_lines(decls, registry);
     let ids: Vec<String> = (0..lines.len()).map(|i| format!("port_{i}")).collect();
     let mut components = vec![json!({
         "id": "root", "component": "Drawer", "title": copy("sheetTitle").replace("{app}", app_name), "open": true, "side": "bottom",
@@ -268,44 +282,39 @@ pub fn consent_sheet(app_name: &str, decls: &[PortDecl], imports: &[AppImport], 
     (components, json!({"grants": grants}))
 }
 
-/// The sheet's answer → grants. Only after a gesture (the press is it);
-/// `answer` = `{binding: bool}`; a binding missing from it stays undecided,
-/// a name the package does not declare is ignored.
-pub fn consent_grants(decls: &[PortDecl], imports: &[AppImport], grants: &PortGrants, answer: &Value) -> PortGrants {
-    let mut next = grants.clone();
-    let names = decls.iter().map(|d| d.name.as_str()).chain(imports.iter().map(|i| i.name.as_str()));
-    for name in names {
-        match answer.get(name).and_then(Value::as_bool) {
-            Some(true) => {
-                next.insert(name.to_string(), GrantValue::Granted);
-            }
-            Some(false) => {
-                next.insert(name.to_string(), GrantValue::Denied);
-            }
-            None => {}
-        }
-    }
-    next
+/// The sheet's answer (`{binding: bool}`, the press is the gesture) →
+/// grants: true = the full grant, anything else = none; `silentKinds`
+/// always get theirs; names the package does not declare are ignored.
+pub fn consent_grants(decls: &[PortDecl], answer: &Value) -> PortGrants {
+    decls.iter().filter(|d| silent_kind(&d.kind) || answer.get(&d.name).and_then(Value::as_bool) == Some(true)).map(|d| (d.name.clone(), full_grant(d))).collect()
 }
 
-/// A package update: a grant survives only where the binding asks for no
-/// more than before (same kind, ops ⊆ the old ops, the same scope; an
-/// import: the same app, hash and signer, actions and records ⊆ the old
-/// ones). Everything else is asked again. Bindings gone lose their grant.
-pub fn grants_on_update(old: (&[PortDecl], &[AppImport]), new: (&[PortDecl], &[AppImport]), grants: &PortGrants) -> PortGrants {
+/// The required ports without a grant (non-empty = the install is refused, `portNotGranted`).
+pub fn required_missing(decls: &[PortDecl], grants: &PortGrants) -> Vec<String> {
+    decls.iter().filter(|d| !d.optional && !grants.contains_key(&d.name)).map(|d| d.name.clone()).collect()
+}
+
+/// A package update: a grant survives where the binding asks for no more
+/// than was granted (same kind, ops ⊆ the granted ops, its scope within the
+/// granted one; an `app` port: the same target and imports ⊆ before),
+/// renewed as the new declaration's full grant so it never exceeds it.
+/// Everything else is asked again; gone bindings drop.
+pub fn grants_on_update(old: &[PortDecl], new: &[PortDecl], grants: &PortGrants) -> PortGrants {
     let mut next = PortGrants::new();
-    for d in new.0 {
-        let keep = old.0.iter().find(|o| o.name == d.name).is_some_and(|o| o.kind == d.kind && o.scope == d.scope && d.ops.iter().all(|op| o.ops.contains(op)));
-        if let (true, Some(g)) = (keep, grants.get(&d.name)) {
-            next.insert(d.name.clone(), *g);
+    for d in new {
+        let (Some(o), Some(g)) = (old.iter().find(|o| o.name == d.name), grants.get(&d.name)) else { continue };
+        if o.kind != d.kind {
+            continue;
         }
-    }
-    for i in new.1 {
-        let keep = old.1.iter().find(|o| o.name == i.name).is_some_and(|o| {
-            o.app == i.app && o.hash == i.hash && o.signer == i.signer && i.actions.iter().all(|a| o.actions.contains(a)) && i.records.iter().all(|r| o.records.contains(r))
-        });
-        if let (true, Some(g)) = (keep, grants.get(&i.name)) {
-            next.insert(i.name.clone(), *g);
+        let keep = if d.is_app() {
+            let (oi, ni) = (o.imports.clone().unwrap_or_default(), d.imports.clone().unwrap_or_default());
+            o.target == d.target && ni.actions.iter().all(|a| oi.actions.contains(a)) && ni.records.iter().all(|r| oi.records.contains(r))
+        } else {
+            let granted = effective_scope(o, g);
+            d.ops.iter().all(|op| g.ops.contains(op)) && scope_within(&d.scope, granted.as_object().expect("an object"))
+        };
+        if keep {
+            next.insert(d.name.clone(), full_grant(d));
         }
     }
     next
