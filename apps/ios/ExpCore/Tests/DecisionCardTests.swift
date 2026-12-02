@@ -150,8 +150,8 @@ final class DecisionCardTests: XCTestCase {
         XCTAssertEqual(DecisionCard.title(row, pages: pages), "Plan")
     }
 
-    /// A paged card reads its stored pages: pictures resolved through the
-    /// card's `pictures` (the pending one dropped), the question by id, the
+    /// A paged card reads its stored pages: resolved and pending pictures
+    /// from the card's `pictures`, the question by id, the
     /// stored title over the legacy plan's.
     func testPagedCardReadsItsStoredPages() throws {
         let card = TreeMessageCard(object: [
@@ -173,8 +173,8 @@ final class DecisionCardTests: XCTestCase {
         guard case let .plan(row) = try XCTUnwrap(SessionChatRow.askCard(message)) else { return XCTFail("not a plan") }
         let pages = DecisionCard.pages(row)
         XCTAssertEqual(pages.map(\.title), ["Where we are", nil])
-        XCTAssertEqual(pages.first?.text, "740 ms.\n\n![shot](/api/attachments/att-1)")
-        XCTAssertEqual(pages.first?.pictures, ["shot"])
+        XCTAssertEqual(pages.first?.text, "740 ms.\n\n![shot](/api/attachments/att-1)\n\n![late](upload:late)")
+        XCTAssertEqual(pages.first?.pictures, ["shot", "late"])
         XCTAssertEqual(pages.last?.question?.id, "q1")
         XCTAssertEqual(DecisionCard.title(row, pages: pages), "Cold start")
         XCTAssertEqual(DecisionCard.countsLine(pages), "2 pages · 1 question")

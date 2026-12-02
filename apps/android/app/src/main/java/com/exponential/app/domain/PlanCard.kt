@@ -256,6 +256,9 @@ object PlanCard {
         return SessionTree.planQuestions(wrapped).firstOrNull()
     }
 
+    private fun pictureMarkdown(label: String, attachmentId: String?): String =
+        if (attachmentId != null) "![$label](/api/attachments/$attachmentId)" else "![$label](upload:$label)"
+
     /** The card as pages (web `planPages`): stored `pages`, else the legacy
      *  `plan` split at its `## ` headings then one page per question; a
      *  question card = one page with its text, pictures and the question. */
@@ -269,16 +272,24 @@ object PlanCard {
                 custom = (card["custom"] as? JsonPrimitive)?.takeIf { !it.isString }?.content != "false",
                 options = SessionTree.questionOptions(card),
             )
-            return listOf(Page(text = card["text"].trimmedOrNull(), pictures = card["textPictures"].labels(), question = question))
+            val pictures = cardPictures(card["pictures"])
+            val labels = card["textPictures"].labels()
+            val images = labels.map { label -> pictureMarkdown(label, pictureFor(pictures, label)) }
+            val text = (listOfNotNull(card["text"].trimmedOrNull()) + images).joinToString("\n\n").ifBlank { null }
+            return listOf(Page(text = text, pictures = labels, question = question))
         }
         val stored = card["pages"] as? JsonArray
         if (stored != null && stored.isNotEmpty()) {
             return stored.mapNotNull { raw ->
                 val page = raw as? JsonObject ?: return@mapNotNull null
+                val labels = page["pictures"].labels()
+                val pictures = cardPictures(card["pictures"])
+                val images = labels.map { label -> pictureMarkdown(label, pictureFor(pictures, label)) }
+                val text = (listOfNotNull(page["text"].trimmedOrNull()) + images).joinToString("\n\n").ifBlank { null }
                 Page(
                     title = page["title"].trimmedOrNull(),
-                    text = page["text"].trimmedOrNull(),
-                    pictures = page["pictures"].labels(),
+                    text = text,
+                    pictures = labels,
                     question = pageQuestion(page["question"], card["pictures"]),
                 ).takeIf { it.title != null || it.text != null || it.pictures.isNotEmpty() || it.question != null }
             }

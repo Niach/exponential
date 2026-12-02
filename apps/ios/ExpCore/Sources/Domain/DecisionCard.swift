@@ -145,13 +145,17 @@ public enum DecisionCard {
         var pages: [Page]
         if let stored = row.pages {
             pages = stored.map { page in
-                let resolved = page.pictures.filter { $0.attachmentId != nil }
-                let images = resolved.map { "![\($0.label)](/api/attachments/\($0.attachmentId ?? ""))" }
+                let images = page.pictures.map { picture in
+                    if let attachmentId = picture.attachmentId {
+                        return "![\(picture.label)](/api/attachments/\(attachmentId))"
+                    }
+                    return "![\(picture.label)](upload:\(picture.label))"
+                }
                 let text = ([page.text].compactMap { $0 } + images).filter { !$0.isEmpty }.joined(separator: "\n\n")
                 return Page(
                     title: page.title,
                     text: text.isEmpty ? nil : text,
-                    pictures: resolved.map(\.label),
+                    pictures: page.pictures.map(\.label),
                     question: page.questionId.flatMap { byId[$0] }
                 )
             }
