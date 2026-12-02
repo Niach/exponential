@@ -6714,8 +6714,8 @@
         "file": "shots/plan-page/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 61244,
-        "sha256": "0c473b076f607b6c63c1b905d3eb25064c53087d28766a1b41b11b600cf02b8a"
+        "bytes": 45954,
+        "sha256": "2bf8b63e14b062971280b2a5ce26b7d74f4c99345ca9d76f72bbc71201b6c394"
       },
       "ios": {
         "file": "shots/plan-page/ios.webp",
@@ -6728,15 +6728,15 @@
         "file": "shots/plan-page/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 71892,
-        "sha256": "588324928f365f8cfe010d3afa7846f65aab5cd1839e88e70ecabad7331b2caa"
+        "bytes": 52028,
+        "sha256": "5abe96b6f7fc0d459d82249d57507b4719538a2cac73c7abd4612456d46ecef1"
       },
       "web-mobile": {
         "file": "shots/plan-page/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 51724,
-        "sha256": "6aca1effc3cdffeaf56880c6786aef6b97646cb6280fa936689e10e331fc2a37"
+        "bytes": 22866,
+        "sha256": "44ee637c193e18c3c7cf6aaa9207cf7d696d7d7c7e064657231260d3ae2d0d31"
       }
     },
     "pr-checks": {
