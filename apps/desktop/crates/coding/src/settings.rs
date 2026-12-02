@@ -76,7 +76,7 @@ pub const DEFAULT_CLAUDE_EFFORT: &str = "";
 /// Foreign top-level keys other subsystems own (`launchDefaultsSync`,
 /// `actionAutomations`) ride the merge-save untouched and must never enter
 /// this list.
-const DEAD_KEYS: [&str; 32] = [
+const DEAD_KEYS: [&str; 33] = [
     "usageWindow",
     "subagentModel",
     "subagentEffort",
@@ -118,6 +118,8 @@ const DEAD_KEYS: [&str; 32] = [
     "claudeSubagentModel",
     "claudeThreadModel",
     "codexThreadModel",
+    // #EXP-2306: the ultracode default (the mode is gone).
+    "claudeUltracode",
 ];
 
 /// [`Settings::computer_use_display_id_pushed`] on disk.
@@ -160,14 +162,6 @@ pub struct Settings {
     /// Codex reasoning effort (`-c model_reasoning_effort=<v>`); one of
     /// [`CODEX_EFFORTS`] or blank (= omit).
     pub codex_effort: String,
-    /// Claude "dynamic workflows" (`--effort ultracode`) default — OFF by
-    /// default. EXP-206: ONE default for issue and batch runs alike (the old
-    /// per-run-mode pairs are dead keys); the Start-coding dialog prefills
-    /// from it and every launch can still override. A MISSING key fills from
-    /// this struct's manual [`Default`] impl (the container-level
-    /// `#[serde(default)]` uses `Settings::default()`, not `bool::default()`)
-    /// — locked by a test below.
-    pub claude_ultracode: bool,
     /// EXP-1005: let the host move an unattended run
     /// to another signed-in profile when its usage window is spent — ON by
     /// default, a missing key reads TRUE (the manual [`Default`], locked by a
@@ -296,7 +290,6 @@ impl Default for Settings {
             claude_effort: DEFAULT_CLAUDE_EFFORT.to_string(),
             codex_model: DEFAULT_CODEX_MODEL.to_string(),
             codex_effort: String::new(),
-            claude_ultracode: false,
             auto_rotate_accounts: true,
             computer_use: false,
             computer_use_model: DEFAULT_COMPUTER_USE_MODEL.to_string(),
@@ -718,10 +711,8 @@ mod tests {
         // Codex: the contract model, the CLI's own effort (blank = omit).
         assert_eq!(settings.codex_model, "gpt-5.6-sol");
         assert_eq!(settings.codex_effort, "");
-        // Per-agent run defaults (EXP-206 — no issue/batch split):
-        // ultracode OFF (S-3: no plan-mode default). EXP-690:
-        // skip-permissions is no longer a setting — every run bypasses.
-        assert!(!settings.claude_ultracode);
+        // S-3: no plan-mode default. EXP-690: skip-permissions is no longer
+        // a setting — every run bypasses.
         // EXP-288: no shell override by default (auto-detect).
         assert_eq!(settings.terminal_shell, None);
         // EXP-367: a fresh install has not seen the tools onboarding step.
@@ -886,7 +877,6 @@ mod tests {
         let path = dir.0.join("settings.json");
         fs::write(&path, r#"{"claudeModel":"sonnet"}"#).unwrap();
         let settings = Settings::load(&path);
-        assert!(!settings.claude_ultracode, "missing key must default FALSE");
         assert!(settings.auto_rotate_accounts, "missing key must default TRUE");
         assert!(!settings.computer_use, "missing key must default FALSE");
 
@@ -895,8 +885,9 @@ mod tests {
             r#"{"claudeUltracode":true,"claudePlanMode":false,"piPath":"pi","piModel":"grok-4.5","piThinking":"high","piPlanMode":false,"claudeSkipPermissions":true,"codexSkipPermissions":true,"subagentModel":"opus","releaseUltracode":false,"issueUltracode":true,"batchPlanMode":true,"issueSkipPermissions":true}"#,
         )
         .unwrap();
+        // #EXP-2306: an old file still carrying `claudeUltracode` loads.
         let settings = Settings::load(&path);
-        assert!(settings.claude_ultracode);
+        assert_eq!(settings.claude_model, DEFAULT_CLAUDE_MODEL);
 
         // Saving scrubs the retired keys the merge-save would otherwise
         // carry forever.
@@ -919,10 +910,10 @@ mod tests {
             "batchSkipPermissions",
             "claudeSkipPermissions",
             "codexSkipPermissions",
+            "claudeUltracode",
         ] {
             assert!(root.get(dead).is_none(), "{dead} must be scrubbed");
         }
-        assert_eq!(root["claudeUltracode"], true);
     }
 
     #[test]
@@ -939,7 +930,6 @@ mod tests {
             claude_effort: "xhigh".to_string(),
             codex_model: "gpt-5.6-terra".to_string(),
             codex_effort: "high".to_string(),
-            claude_ultracode: true,
             auto_rotate_accounts: false,
             computer_use: true,
             computer_use_model: "sonnet".to_string(),
@@ -959,7 +949,6 @@ mod tests {
         assert!(raw.contains("\"terminalShell\""), "camelCase keys: {raw}");
         assert!(raw.contains("\"claudeModel\""), "camelCase keys: {raw}");
         assert!(raw.contains("\"claudeEffort\""), "camelCase keys: {raw}");
-        assert!(raw.contains("\"claudeUltracode\""), "camelCase keys: {raw}");
         assert!(raw.contains("\"changelogSeenId\""), "camelCase keys: {raw}");
         assert_eq!(Settings::load(&path), settings);
     }

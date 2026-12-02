@@ -563,7 +563,6 @@ pub fn session_row_from_remote(remote: &RemoteSession, input: &SessionsSendInput
         effort: input.effort.clone(),
         plan_mode: input.plan_mode.unwrap_or(false),
         computer_use: input.computer_use.unwrap_or(false),
-        ultracode: input.ultracode.unwrap_or(false),
         repository_id: remote.repository_id.clone(),
         branch: remote.branch.clone(),
         status: Some(if remote.status.is_empty() {

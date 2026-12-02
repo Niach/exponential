@@ -7,14 +7,12 @@
 //!
 //! | Card   | Contents                                                     |
 //! |--------|--------------------------------------------------------------|
-//! | Agents | One TAB per agent: CLI path + model +                        |
-//! |        | effort, the agent's own toggles — Claude: ultracode, plan    |
-//! |        | mode; Codex: none (EXP-690: every run bypasses permissions,  |
-//! |        | no toggle). EXP-862: accounts and usage live on the Devices  |
-//! |        | page, never here                                             |
+//! | Agents | One TAB per agent: CLI path + model + effort (EXP-690:      |
+//! |        | every run bypasses permissions, no toggle). EXP-862:         |
+//! |        | accounts and usage live on the Devices page, never here      |
 //!
 //! Model/effort are [`crate::coding_selects`] choice selects (never free
-//! text — the closed alias sets the CLI accepts). The per-agent toggles are
+//! text — the closed alias sets the CLI accepts). The per-agent picks are
 //! what the shared Start-coding dialog prefills from — ONE set of defaults
 //! for single- and multi-issue sessions alike (EXP-206).
 //!
@@ -40,7 +38,7 @@
 //!
 //! #EXP-1629: the pane is a document on eUI's native host binding: the
 //! agent tabs (the embedded glass tab strip), the CLI path as a `row`
-//! Input, Model and Effort as `row` Selects, Ultracode a Switch row; the
+//! Input, Model and Effort as `row` Selects; the
 //! hub logic (baseline, autosave, debounce, failure toast) is unchanged.
 //!
 //! The personal API key is provisioned and rotated **fully automatically**
@@ -70,9 +68,6 @@ const PATH_SAVE_DEBOUNCE: Duration = Duration::from_millis(800);
 /// The data-model path the pane's projection is written at.
 const PATH: &str = "/pane";
 
-/// The "ultracode sets effort" hint under a locked Effort row.
-const ULTRACODE_HINT: &str = "ultracode sets effort";
-
 /// A state the pictures show (`settings_bench`).
 #[cfg(test)]
 pub(crate) struct AgentsShot {
@@ -83,7 +78,6 @@ pub(crate) struct AgentsShot {
     pub claude_effort: &'static str,
     pub codex_model: &'static str,
     pub codex_effort: &'static str,
-    pub ultracode: bool,
     /// Typed into the CLI path field after the sync.
     pub typed: Option<&'static str>,
 }
@@ -96,7 +90,6 @@ struct Controls {
     claude_effort: String,
     codex_model: String,
     codex_effort: String,
-    claude_ultracode: bool,
 }
 
 impl Controls {
@@ -107,7 +100,6 @@ impl Controls {
             claude_effort: settings.claude_effort.clone(),
             codex_model: settings.codex_model.clone(),
             codex_effort: settings.codex_effort.clone(),
-            claude_ultracode: settings.claude_ultracode,
         }
     }
 }
@@ -150,7 +142,7 @@ impl AgentsPane {
         let binding = cx.new(|_| {
             let mut binding = Binding::new(PATH, Value::Null, |state: &Value, _| state.clone());
             binding.set_toasts(Rc::new(IdeToasts));
-            for name in ["tab", "pick", "ultracode"] {
+            for name in ["tab", "pick"] {
                 let pane = pane.clone();
                 binding.on_action(name, move |_, event, cx| {
                     let field = event.context.get("field").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -199,7 +191,6 @@ impl AgentsPane {
             hub.settings.claude_effort = shot.claude_effort.to_string();
             hub.settings.codex_model = shot.codex_model.to_string();
             hub.settings.codex_effort = shot.codex_effort.to_string();
-            hub.settings.claude_ultracode = shot.ultracode;
             cx.notify();
         });
         self.synced = None;
@@ -269,7 +260,6 @@ impl AgentsPane {
             claude_effort: self.controls.claude_effort.clone(),
             codex_model: self.controls.codex_model.clone(),
             codex_effort: self.controls.codex_effort.clone(),
-            claude_ultracode: self.controls.claude_ultracode,
             ..defaults
         };
         Self::overlay_owned(&mut drafted, &owned);
@@ -350,7 +340,7 @@ impl AgentsPane {
         }
     }
 
-    /// A document action: a tab, a picked model/effort, the Ultracode switch.
+    /// A document action: a tab, a picked model/effort.
     fn action(&mut self, name: &str, field: &str, payload: &Value, cx: &mut gpui::Context<Self>) {
         // #FEED-247: a popup opening or closing fires `change` with no value.
         let picked = super::doc::picked_value(payload).is_some();
@@ -370,10 +360,6 @@ impl AgentsPane {
                     _ => return,
                 };
                 *slot = value;
-                self.save(cx);
-            }
-            "ultracode" => {
-                self.controls.claude_ultracode = payload.get("checked").and_then(Value::as_bool).unwrap_or(!self.controls.claude_ultracode);
                 self.save(cx);
             }
             _ => {}
@@ -406,7 +392,6 @@ impl AgentsPane {
             "claudeEffort": self.controls.claude_effort,
             "codexModel": self.controls.codex_model,
             "codexEffort": self.controls.codex_effort,
-            "ultracode": self.controls.claude_ultracode,
             "claudeModels": options(model_choices_for(CodingAgent::Claude)),
             "claudeEfforts": options(effort_choices_for(CodingAgent::Claude)),
             "codexModels": options(model_choices_for(CodingAgent::Codex)),
@@ -498,30 +483,19 @@ fn select(id: &str, label: &str, field: &str, options: &str, extra: Value) -> Va
 }
 
 /// The pane's tree: ONE glass group — the agent tabs as its first row, then
-/// the active agent's rows (Claude: CLI path, Model, Effort, Ultracode;
+/// the active agent's rows (Claude: CLI path, Model, Effort;
 /// Codex: Model, Reasoning).
 fn document(ink: &Ink, chrome: &Chrome) -> Value {
     let claude = path("/pane/claude");
     let codex = path("/pane/codex");
-    let ultracode = path("/pane/ultracode");
     let tabs: Vec<Value> = [tab(ink, chrome, "claude", "brand-claude", CodingAgent::Claude.label(), claude.clone()), tab(ink, chrome, "codex", "brand-codex", CodingAgent::Codex.label(), codex.clone())].into_iter().flatten().collect();
     let tabs = json!({"id": "tabs", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "width": "100%", "padding": ink.r(0.5)}, "children": tabs});
     let path_row = json!({"id": "cli_path", "component": "Input", "props": {"variant": "row", "label": "CLI path", "name": "cliPath", "value": path("/pane/path"), "placeholder": path("/pane/pathPlaceholder")}});
-    let mut effort_live = select("claude_effort", CodingAgent::Claude.effort_label(), "claudeEffort", "claudeEfforts", json!({}));
-    effort_live["visible"] = not(ultracode.clone());
-    let mut effort_locked = select("claude_effort_locked", CodingAgent::Claude.effort_label(), "claudeEffort", "claudeEfforts", json!({"description": ULTRACODE_HINT, "disabled": true}));
-    effort_locked["visible"] = ultracode.clone();
-    let switch = json!({"id": "ultracode_switch", "component": "Switch", "props": {"label": "", "name": "ultracode", "checked": ultracode}, "on": {"change": {"event": {"name": "ultracode"}}}});
-    let mut switch_label = ink.text("ultracode_label", json!("Ultracode"), SM, &ink.foreground);
-    switch_label["style"]["flexGrow"] = json!(1);
-    switch_label["style"]["minWidth"] = json!(0);
-    let ultracode_row = ink.shell("ultracode", false, json!(true), vec![switch_label, switch]);
     let claude_rows = json!({"id": "claude_rows", "component": "Box", "visible": claude, "style": {"display": "flex", "flexDirection": "column", "width": "100%"},
         "children": [
             ink.divider("path_divider", json!(true)), path_row,
             ink.divider("claude_model_divider", json!(true)), select("claude_model", "Model", "claudeModel", "claudeModels", json!({})),
-            ink.divider("claude_effort_divider", json!(true)), effort_live, effort_locked,
-            ink.divider("ultracode_divider", json!(true)), ultracode_row,
+            ink.divider("claude_effort_divider", json!(true)), select("claude_effort", CodingAgent::Claude.effort_label(), "claudeEffort", "claudeEfforts", json!({})),
         ]});
     let codex_rows = json!({"id": "codex_rows", "component": "Box", "visible": codex, "style": {"display": "flex", "flexDirection": "column", "width": "100%"},
         "children": [

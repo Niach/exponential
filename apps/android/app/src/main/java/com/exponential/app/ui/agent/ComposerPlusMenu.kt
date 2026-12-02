@@ -46,7 +46,7 @@ import com.exponential.app.ui.theme.TextEmphasis
  * EXP-1249: the composer's ONE "+" menu on a phone (web `composer-plus-menu.tsx`
  * as its sheet arm): the rows of [ComposerMenu.composerMenuLayout] in a
  * bottom sheet — S-3: Photo or file, Issue › | Device ›, Account ›,
- * Model ›, Repository › | Effort ›, Ultracode | MCP servers ›,
+ * Model ›, Repository › | Effort › | MCP servers ›,
  * Skills › (#EXP-1661), Computer use, each only on its surface and while its condition holds.
  * #EXP-1434: Prompts › (after Issue, while the team has a prompt) pushes
  * [ComposerPromptsPage] as a page of [pages]. SLOP-28 (EXP-1259 D5): Implement issue
@@ -61,20 +61,16 @@ internal fun ComposerPlusMenuSheet(
     /** The picked agent is codex: Effort reads `Reasoning`. */
     codex: Boolean,
     effortValue: String?,
-    /** Ultracode owns the effort (it IS `--effort ultracode`). */
-    effortEnabled: Boolean,
-    ultracode: Boolean,
     mcpValue: String?,
     computerUse: Boolean,
     canAttach: Boolean,
-    /** EXP-1334: an ended session's option rows (Effort, Ultracode, MCP
+    /** EXP-1334: an ended session's option rows (Effort, MCP
      *  servers, Computer use) read, never change (web `rowsDisabled`). */
     rowsReadOnly: Boolean = false,
     /** #EXP-1729: rows shown but refused (an app editor's live root's
      *  Account ›): drawn disabled, a tap floats the reason (EXP-1051). */
     refusedRows: Map<ComposerMenuRowId, String> = emptyMap(),
     onRow: (ComposerMenuRowId) -> Unit,
-    onUltracodeChange: (Boolean) -> Unit,
     onComputerUseChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     /** The Implement issue › page (the search list); its arg closes the menu. */
@@ -120,14 +116,8 @@ internal fun ComposerPlusMenuSheet(
                         val tag = ComposerMenu.rowTestId(entry.id)
                         when (entry.kind) {
                             ComposerMenuRowKind.Toggle -> {
-                                val checked = when (entry.id) {
-                                    ComposerMenuRowId.Ultracode -> ultracode
-                                    else -> computerUse
-                                }
-                                val onChange: (Boolean) -> Unit = when (entry.id) {
-                                    ComposerMenuRowId.Ultracode -> onUltracodeChange
-                                    else -> onComputerUseChange
-                                }
+                                val checked = computerUse
+                                val onChange: (Boolean) -> Unit = onComputerUseChange
                                 Box(
                                     modifier = Modifier.testTag(tag).semantics {
                                         role = Role.Switch
@@ -152,8 +142,7 @@ internal fun ComposerPlusMenuSheet(
                                     else -> values[entry.id]
                                 }
                                 val enabled = when (entry.id) {
-                                    ComposerMenuRowId.Effort -> effortEnabled && !rowsReadOnly
-                                    ComposerMenuRowId.McpServers, ComposerMenuRowId.Skills -> !rowsReadOnly
+                                    ComposerMenuRowId.Effort, ComposerMenuRowId.McpServers, ComposerMenuRowId.Skills -> !rowsReadOnly
                                     ComposerMenuRowId.AddFile -> canAttach
                                     else -> true
                                 }
@@ -202,7 +191,6 @@ internal fun composerMenuGlyph(id: ComposerMenuRowId): ImageVector = when (id) {
     ComposerMenuRowId.Model -> ExpIcons.codingAssistant
     ComposerMenuRowId.Repository -> ExpIcons.settingsRepositories
     ComposerMenuRowId.Effort -> ExpIcons.uiEstimate
-    ComposerMenuRowId.Ultracode -> ExpIcons.actionDefault
     ComposerMenuRowId.McpServers -> ExpIcons.uiMcp
     ComposerMenuRowId.Skills -> ExpIcons.uiDocs
     ComposerMenuRowId.ComputerUse -> ExpIcons.navComputer

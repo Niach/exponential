@@ -4009,7 +4009,7 @@ public final class DatabaseManager: @unchecked Sendable {
             t.column("effort", .text)
             t.column("plan_mode", .boolean).notNull().defaults(to: false)
             t.column("computer_use", .boolean).notNull().defaults(to: false)
-            t.column("ultracode", .boolean).notNull().defaults(to: false)
+            t.column("ultracode", .boolean).notNull().defaults(to: false) // kept until #EXP-2307, never read
             t.column("repository_id", .text)
             t.column("branch", .text)
             // queued | running | idle | ended (contract sessionStatus).

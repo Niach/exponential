@@ -5648,7 +5648,6 @@ const MCP_RETRY_AFTER: Duration = Duration::from_secs(5);
 struct OptionPicks {
     /// `Some(None)` = the default effort was picked.
     effort: Option<Option<String>>,
-    ultracode: Option<bool>,
     computer_use: Option<bool>,
 }
 
@@ -5657,9 +5656,6 @@ impl OptionPicks {
     fn apply(&mut self, input: &api::sessions::ConfigureInput) {
         if let Some(effort) = input.effort.as_ref() {
             self.effort = Some(effort.clone());
-        }
-        if let Some(on) = input.ultracode {
-            self.ultracode = Some(on);
         }
         if let Some(on) = input.computer_use {
             self.computer_use = Some(on);
@@ -5672,9 +5668,6 @@ impl OptionPicks {
         if made.effort.is_some() && self.effort == made.effort {
             self.effort = None;
         }
-        if made.ultracode.is_some() && self.ultracode == made.ultracode {
-            self.ultracode = None;
-        }
         if made.computer_use.is_some() && self.computer_use == made.computer_use {
             self.computer_use = None;
         }
@@ -5684,9 +5677,6 @@ impl OptionPicks {
     fn drop_matching(&mut self, row: &domain::rows::SessionRow) {
         if self.effort.as_ref() == Some(&row.effort) {
             self.effort = None;
-        }
-        if self.ultracode == Some(row.ultracode) {
-            self.ultracode = None;
         }
         if self.computer_use == Some(row.computer_use) {
             self.computer_use = None;

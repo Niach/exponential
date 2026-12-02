@@ -115,12 +115,8 @@ pub struct LaunchOptions {
     /// explicitly; a blank is a caller bug the argv degrades to the agent's
     /// [`CodingAgent::default_model`].
     pub model: String,
-    /// Effort/reasoning/thinking level; blank = omit the flag. Ignored while
-    /// ultracode is on (ultracode IS the effort level — `--effort ultracode`).
+    /// Effort/reasoning/thinking level; blank = omit the flag.
     pub effort: String,
-    /// Dynamic workflows (`--effort ultracode`, CLI ≥2.1.203 —
-    /// model-independent, no opus pin). Claude-only; wins over `effort`.
-    pub ultracode: bool,
     /// EXP-1280: start in Exponential's plan mode (the engine's flag + the
     /// row's `plan_mode`; the CLI never sees it). Any agent.
     pub plan_mode: bool,
@@ -176,7 +172,6 @@ impl LaunchOptions {
             agent,
             model: settings.model_for(agent).to_string(),
             effort: settings.effort_for(agent).to_string(),
-            ultracode: settings.claude_ultracode && agent.supports_ultracode(),
             // S-3: no plan-mode default (the toggle is gone).
             plan_mode: false,
             // #EXP-1734: blank = the run's own model.
@@ -201,12 +196,10 @@ impl LaunchOptions {
     ///   launch).
     /// - `effort: Some("")` is an explicit "CLI default" and beats a
     ///   non-blank settings effort; same for a blank codex model.
-    /// - An absent ultracode falls to the settings default; plan mode
-    ///   defaults OFF when absent (F7 — an option-less start must never park
+    /// - Plan mode defaults OFF when absent (F7 — an option-less start must never park
     ///   an unattended desktop at the plan-approval TUI); a remote client
     ///   sending `plan_mode: true` opted in knowingly.
-    /// - Capabilities mask everything: a non-claude agent can never carry
-    ///   ultracode (EXP-1280: plan mode is every agent's).
+    /// - EXP-1280: plan mode is every agent's.
     /// - EXP-849: `account` is the composer's account pick (a device-local
     ///   profile id), normalized by [`Self::with_account`]; absent/blank =
     ///   the last used one.
@@ -215,7 +208,6 @@ impl LaunchOptions {
         agent: Option<&str>,
         model: Option<&str>,
         effort: Option<&str>,
-        ultracode: Option<bool>,
         plan_mode: Option<bool>,
         account: Option<&str>,
     ) -> Self {
@@ -239,8 +231,6 @@ impl LaunchOptions {
             agent,
             model,
             effort,
-            ultracode: ultracode.unwrap_or(settings.claude_ultracode)
-                && agent.supports_ultracode(),
             plan_mode: plan_mode.unwrap_or(false),
             // #EXP-1734: blank = the run's own model.
             subagent_model: String::new(),
@@ -305,7 +295,7 @@ impl LaunchOptions {
 /// menu launch. The one interactive TUI spawn left in this crate: coding
 /// runs are the ACP engine, whose adapters compose their own argv.
 ///
-/// - claude: `--model <m> [--effort ultracode|<e>] <mcp_config_args>
+/// - claude: `--model <m> [--effort <e>] <mcp_config_args>
 ///   <permission_args> --append-system-prompt-file <playbook file>`
 /// - codex: `-c check_for_update_on_startup=false [-m <m>]
 ///   [-c model_reasoning_effort=<e>] <mcp -c overrides>
@@ -347,14 +337,9 @@ pub fn shell_args(
                 claude_model_arg(trimmed_model)
                     .unwrap_or_else(|| crate::settings::DEFAULT_CLAUDE_MODEL.to_string()),
             );
-            let effort = if opts.ultracode {
-                Some("ultracode".to_string())
-            } else {
-                (!trimmed_effort.is_empty()).then(|| trimmed_effort.to_string())
-            };
-            if let Some(effort) = effort {
+            if !trimmed_effort.is_empty() {
                 args.push("--effort".into());
-                args.push(effort);
+                args.push(trimmed_effort.to_string());
             }
             args.extend(mcp_config_args());
             args.extend(permission_args());
@@ -450,7 +435,6 @@ mod tests {
             agent: CodingAgent::Claude,
             model: "fable".to_string(),
             effort: "".to_string(),
-            ultracode: false,
             plan_mode: false,
             subagent_model: String::new(),
             mcp_server_ids: Vec::new(),
@@ -695,7 +679,6 @@ mod tests {
     fn defaults_for_follow_the_picked_agent() {
         let mut settings = Settings::default();
         settings.default_agent = CodingAgent::Claude;
-        settings.claude_ultracode = true; // claude-only — must mask on codex
         settings.codex_model = "gpt-5.6-terra".to_string();
         settings.codex_effort = "xhigh".to_string();
 
@@ -703,7 +686,6 @@ mod tests {
         assert_eq!(opts.agent, CodingAgent::Codex);
         assert_eq!(opts.model, "gpt-5.6-terra");
         assert_eq!(opts.effort, "xhigh");
-        assert!(!opts.ultracode);
         assert!(!opts.plan_mode);
 
         // `defaults` stays the default-agent shorthand.
@@ -732,15 +714,13 @@ mod tests {
         assert_eq!(opts.model, "sonnet");
         assert_eq!(opts.effort, "high");
         assert!(!opts.plan_mode);
-        assert!(!opts.ultracode);
 
         // The stock defaults (EXP-206 — ONE set, no issue/batch split):
-        // S-3 plan mode OFF (no default), ultracode OFF.
+        // S-3 plan mode OFF (no default).
         let opts = LaunchOptions::defaults(&Settings::default());
         assert_eq!(opts.model, "opus");
         assert_eq!(opts.effort, "");
         assert!(!opts.plan_mode);
-        assert!(!opts.ultracode);
     }
 
     /// EXP-201: a non-claude default agent seeds ITS model/effort pair and
@@ -751,29 +731,25 @@ mod tests {
         settings.default_agent = CodingAgent::Codex;
         settings.codex_model = "gpt-5.6-terra".to_string();
         settings.codex_effort = "xhigh".to_string();
-        settings.claude_ultracode = true; // claude-only — must mask
         let opts = LaunchOptions::defaults(&settings);
         assert_eq!(opts.agent, CodingAgent::Codex);
         assert_eq!(opts.model, "gpt-5.6-terra");
         assert_eq!(opts.effort, "xhigh");
-        assert!(!opts.ultracode);
         assert!(!opts.plan_mode);
 
     }
 
     #[test]
     fn remote_all_absent_matches_pre_options_relay_behavior() {
-        // The F7 baseline: settings model/effort/ultracode, plan mode OFF —
+        // The F7 baseline: settings model/effort, plan mode OFF —
         // exactly what an option-less relay start ran before EXP-149.
         let mut settings = Settings::default();
         settings.claude_model = "opus".to_string();
         settings.claude_effort = "high".to_string();
-        settings.claude_ultracode = true;
-        let opts = LaunchOptions::remote(&settings, None, None, None, None, None, None);
+        let opts = LaunchOptions::remote(&settings, None, None, None, None, None);
         assert_eq!(opts.agent, CodingAgent::Claude);
         assert_eq!(opts.model, "opus");
         assert_eq!(opts.effort, "high");
-        assert!(opts.ultracode);
         assert!(!opts.plan_mode);
         assert_eq!(opts.account, None);
         assert!(opts.mcp_server_ids.is_empty());
@@ -789,28 +765,26 @@ mod tests {
             Some("Claude"),
             Some("Sonnet"),
             Some("max"),
-            Some(false),
             Some(true),
             Some(" 0a1b2c3d "),
         );
         assert_eq!(opts.agent, CodingAgent::Claude);
         assert_eq!(opts.model, "sonnet", "case-normalized");
         assert_eq!(opts.effort, "max");
-        assert!(!opts.ultracode);
         assert!(opts.plan_mode, "explicit remote opt-in");
         // EXP-849: the frame's account pick rides through, trimmed.
         assert_eq!(opts.account.as_deref(), Some("0a1b2c3d"));
 
         // Bogus model falls back to the settings model, never to a crash or
         // a raw pass-through to the CLI argv.
-        let opts = LaunchOptions::remote(&settings, None, Some("gpt-6"), None, None, None, None);
+        let opts = LaunchOptions::remote(&settings, None, Some("gpt-6"), None, None, None);
         assert_eq!(opts.model, "opus");
 
         // Explicit blank effort = "CLI default" and beats the settings value.
-        let opts = LaunchOptions::remote(&settings, None, None, Some(""), None, None, None);
+        let opts = LaunchOptions::remote(&settings, None, None, Some(""), None, None);
         assert_eq!(opts.effort, "");
         // Bogus effort also degrades to blank (omit --effort).
-        let opts = LaunchOptions::remote(&settings, None, None, Some("extreme"), None, None, None);
+        let opts = LaunchOptions::remote(&settings, None, None, Some("extreme"), None, None);
         assert_eq!(opts.effort, "");
     }
 
@@ -819,27 +793,24 @@ mod tests {
     /// claude (legacy behavior, never the local default agent).
     #[test]
     fn remote_normalizes_per_agent_and_masks_capabilities() {
-        let mut settings = Settings::default();
-        settings.claude_ultracode = true; // must not leak onto codex
+        let settings = Settings::default();
 
         let opts = LaunchOptions::remote(
             &settings,
             Some("codex"),
             Some("gpt-5.6-luna"),
             Some("minimal"),
-            Some(true), // ultracode — claude-only, must mask
             Some(true), // plan — EXP-1280: every agent's
             Some("system"),
         );
         assert_eq!(opts.agent, CodingAgent::Codex);
         assert_eq!(opts.model, "gpt-5.6-luna");
         assert_eq!(opts.effort, "minimal");
-        assert!(!opts.ultracode);
         assert!(opts.plan_mode);
         // A legacy `system` rides through (the launcher reads it as
         // unpinned); blank is unnamed.
         assert_eq!(opts.account.as_deref(), Some("system"));
-        assert_eq!(LaunchOptions::remote(&settings, None, None, None, None, None, Some(" ")).account, None);
+        assert_eq!(LaunchOptions::remote(&settings, None, None, None, None, Some(" ")).account, None);
 
         // A claude model on a codex start is bogus → this machine's codex
         // model (every model is explicit).
@@ -850,13 +821,12 @@ mod tests {
             None,
             None,
             None,
-            None,
         );
         assert_eq!(opts.model, "gpt-5.6-sol");
 
         // F7: an option-less claude start must never park an unattended
         // desktop at the plan gate.
-        let opts = LaunchOptions::remote(&settings, Some("claude"), None, None, None, None, None);
+        let opts = LaunchOptions::remote(&settings, Some("claude"), None, None, None, None);
         assert!(!opts.plan_mode, "absent plan defaults OFF");
 
         // Unknown agent string → claude with claude normalization.
@@ -864,7 +834,6 @@ mod tests {
             &settings,
             Some("cursor"),
             Some("sonnet"),
-            None,
             None,
             None,
             None,
@@ -880,7 +849,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.claude_model = "opus".to_string();
         settings.claude_effort = "high".to_string();
-        let opts = LaunchOptions::remote(&settings, Some("codex"), None, None, None, None, None);
+        let opts = LaunchOptions::remote(&settings, Some("codex"), None, None, None, None);
         assert_eq!(opts.agent, CodingAgent::Codex);
         assert_eq!(opts.model, "gpt-5.6-sol", "claude's opus must not leak onto codex");
         assert_eq!(opts.effort, "");
@@ -889,7 +858,7 @@ mod tests {
         settings.default_agent = CodingAgent::Codex;
         settings.codex_model = "gpt-5.6-sol".to_string();
         settings.codex_effort = "high".to_string();
-        let opts = LaunchOptions::remote(&settings, Some("codex"), None, None, None, None, None);
+        let opts = LaunchOptions::remote(&settings, Some("codex"), None, None, None, None);
         assert_eq!(opts.model, "gpt-5.6-sol");
         assert_eq!(opts.effort, "high");
     }

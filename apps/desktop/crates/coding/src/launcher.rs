@@ -351,8 +351,8 @@ fn brief_request(brief: &str) -> Option<&str> {
 /// defaults (`base`): the row's `cli` picks the agent (a different agent than
 /// the defaults' starts from that agent's own settings defaults), then its
 /// model/effort (normalized against the agent's closed sets; blank keeps the
-/// default), plan mode, ultracode, computer use and account. Capabilities
-/// mask everything (codex never plans, only claude runs ultracode).
+/// default), plan mode, computer use and account. Capabilities mask
+/// everything.
 ///
 /// Every launch leaves here with an explicit model.
 pub fn session_launch_options(row: &SessionRow, base: &LaunchOptions, settings: &Settings) -> LaunchOptions {
@@ -417,7 +417,6 @@ fn runner_options(row: &SessionRow, base: &LaunchOptions, settings: &Settings) -
         }
     }
     options.plan_mode = row.plan_mode;
-    options.ultracode = row.ultracode && agent.supports_ultracode();
     options.computer_use = Some(row.computer_use);
     if let Some(account) = picked(&row.account) {
         options.account = Some(account);
@@ -431,7 +430,7 @@ fn runner_options(row: &SessionRow, base: &LaunchOptions, settings: &Settings) -
 #[derive(Clone, Debug)]
 pub struct SessionLaunchRequest {
     /// The claimed row (runner pickers: cli, account, model, effort,
-    /// plan_mode, computer_use, ultracode, repository_id, branch, kind).
+    /// plan_mode, computer_use, repository_id, branch, kind).
     pub session: SessionRow,
     /// Seed prompt = `brief.brief`; system append layers = runbook +
     /// `team_prompt` + `agent_instructions`; a child's worktree bases on
@@ -466,7 +465,7 @@ pub struct ResumeRun {
     /// EXP-1334: `Some` = a RECONFIGURE (a person's `sessions.configure`
     /// moved the row's options past the run's): the row's pickers are
     /// authoritative — its effort (blank = this machine's default, never the
-    /// record's), ultracode and computer use — and the run re-enters the plan
+    /// record's) and computer use — and the run re-enters the plan
     /// mode it was in. `None` = an ordinary wake (never enters plan mode).
     pub reconfigure: Option<ResumeReconfigure>,
     /// EXP-1280: `true` = the waking message is a plan approved "in a fresh
@@ -2554,7 +2553,6 @@ fn prepare_session(
             codex_originator: codex_originator.clone(),
             model: options.model.clone(),
             effort: options.effort.clone(),
-            ultracode: options.ultracode,
             // EXP-773: the engine is the ONE transport; the string stays on
             // the record so an older reader still parses it. The ACP ids land
             // later: the engine upserts this record once `session/new` answers.
@@ -2906,10 +2904,6 @@ fn prepare_resume(
         effort: match reconfigure {
             Some(_) => picked(&row.effort).unwrap_or_else(default_effort),
             None => picked(&row.effort).unwrap_or_else(|| record.effort.clone()),
-        },
-        ultracode: match reconfigure {
-            Some(_) => row.ultracode && agent.supports_ultracode(),
-            None => record.ultracode,
         },
         // EXP-1280: plan mode is the engine's flag, so a resume re-enters it
         // as the row says (still planning = not approved yet) — a
@@ -3420,8 +3414,6 @@ fn prepare_resume(
         codex_originator: codex_originator.clone(),
         model: options.model.clone(),
         effort: options.effort.clone(),
-        // EXP-1334: a reconfigure may have moved it.
-        ultracode: options.ultracode,
         transport: Some(ACP_TRANSPORT.to_string()),
         acp_child_pid: None,
         host_pid: None,
@@ -4098,7 +4090,6 @@ mod tests {
             agent: CodingAgent::Claude,
             model: "fable".to_string(),
             effort: String::new(),
-            ultracode: false,
             plan_mode: false,
             subagent_model: String::new(),
             mcp_server_ids: Vec::new(),
@@ -4670,12 +4661,10 @@ mod tests {
         let mut root = row("d-1", None);
         root.model = Some("opus".to_string());
         root.effort = Some("max".to_string());
-        root.ultracode = true;
         let host = base_options();
         let plain = session_launch_options(&root, &host, &deps.settings);
         assert_eq!(plain.model, "opus");
         assert_eq!(plain.effort, "max");
-        assert!(plain.ultracode);
         // #EXP-1734: subagents run on the session's model unless the row
         // names its own subagent model.
         assert_eq!(plain.subagent_model, "opus");
@@ -4994,14 +4983,13 @@ mod tests {
         let deps = make_deps("http://127.0.0.1:1", &dir.0, fake_worktrees(&dir.0.join("wt")));
         let mut picked = row("s-1", None);
         picked.effort = Some("HIGH".to_string());
-        picked.ultracode = true;
         picked.computer_use = true;
         picked.account = Some(" 0a1b2c3d ".to_string());
         let options = session_launch_options(&picked, &base_options(), &deps.settings);
         assert_eq!(options.agent, CodingAgent::Claude);
         assert_eq!(options.model, "fable");
         assert_eq!(options.effort, "high");
-        assert!(options.plan_mode && options.ultracode);
+        assert!(options.plan_mode);
         assert_eq!(options.computer_use, Some(true));
         assert_eq!(options.account.as_deref(), Some("0a1b2c3d"));
 
@@ -5020,16 +5008,14 @@ mod tests {
         assert_eq!(options.computer_use, Some(false));
         assert_eq!(options.account.as_deref(), Some("host-profile"));
 
-        // Another agent starts from ITS defaults; codex never carries
-        // ultracode (EXP-1280: plan mode is every agent's, the row's pick).
+        // Another agent starts from ITS defaults (EXP-1280: plan mode is
+        // every agent's, the row's pick).
         let mut codex = row("s-3", None);
         codex.cli = Some("codex".to_string());
         codex.model = Some("gpt-5.6-sol".to_string());
-        codex.ultracode = true;
         let options = session_launch_options(&codex, &base_options(), &deps.settings);
         assert_eq!(options.agent, CodingAgent::Codex);
         assert_eq!(options.model, "gpt-5.6-sol");
-        assert!(!options.ultracode);
         assert_eq!(options.plan_mode, codex.plan_mode);
     }
 
@@ -6153,7 +6139,6 @@ Not shared: Max (not connected). Until a member shares their connection (Setting
                 agent: CodingAgent::Claude,
                 model: "fable".to_string(),
                 effort: String::new(),
-                ultracode: false,
                 plan_mode: false,
                 subagent_model: String::new(),
                 mcp_server_ids: Vec::new(),
@@ -6311,7 +6296,6 @@ Not shared: Max (not connected). Until a member shares their connection (Setting
             codex_originator: None,
             model: "fable".to_string(),
             effort: String::new(),
-            ultracode: false,
             recorded_at: crate::run_registry::now_secs(),
             extra: std::collections::BTreeMap::new(),
             transport: None,

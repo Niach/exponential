@@ -872,8 +872,6 @@ pub struct SessionRow {
     pub plan_mode: bool,
     #[serde(default, deserialize_with = "tolerant_bool_or_false")]
     pub computer_use: bool,
-    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
-    pub ultracode: bool,
     #[serde(default)]
     pub repository_id: Option<String>,
     #[serde(default)]
@@ -2901,6 +2899,8 @@ mod tests {
             "plan_mode": null,
             "blocked": "{\"window\":\"weekly\"}",
             "guide": "[{\"topic\":\"Summary\",\"text\":\"Done.\"}]",
+            // #EXP-2306: the synced column outlives the mode (#EXP-2307).
+            "ultracode": "t",
             "some_future_column": "x"
         }))
         .unwrap();

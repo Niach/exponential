@@ -13,7 +13,6 @@ mod actions_runner;
 mod agent_login_host;
 mod commands;
 mod context;
-mod ecode_jobs;
 mod launch;
 mod members;
 mod prefs;
@@ -194,6 +193,11 @@ fn main() -> ExitCode {
     // #EXP-2181: a CI step's namespace sandbox (`__ci-sandbox`): it unshares
     // namespaces, so before any thread, and it never returns.
     if let Some(code) = ci_runner::sandbox_main() {
+        std::process::exit(code);
+    }
+    // #EXP-2304: an eCode git job's child (`__ecode-job`, this binary
+    // re-entered by the runner): it reads the job on stdin and never returns.
+    if let Some(code) = ci_runner::ecode_job_main() {
         std::process::exit(code);
     }
     // #EXP-2161: the launcher of a member's space (it forks, so before any

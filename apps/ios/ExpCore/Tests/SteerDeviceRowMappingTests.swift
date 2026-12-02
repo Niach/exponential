@@ -232,7 +232,6 @@ final class SteerDeviceRowMappingTests: XCTestCase {
         XCTAssertEqual(claude.model, "fable")
         XCTAssertEqual(claude.effort, "")  // blank = CLI default, NOT absent
         XCTAssertEqual(claude.planMode, true)
-        XCTAssertNil(claude.ultracode)     // absent boolean = false
 
         let codex = try XCTUnwrap(device.agentDefaults(for: "codex"))
         XCTAssertEqual(codex.model, "")
@@ -302,9 +301,9 @@ final class SteerDeviceRowMappingTests: XCTestCase {
         """)
         XCTAssertNil(device.defaultLaunchAgent)
         let claude = try XCTUnwrap(device.agentDefaults(for: "claude"))
-        XCTAssertEqual(claude.ultracode, true)
-        // EXP-690 removed the skip-permissions option; a stored row may still
-        // carry the key and the defaults must decode straight past it.
+        // EXP-690 removed the skip-permissions option and #EXP-2306 the
+        // ultracode one; a stored row may still carry either key and the
+        // defaults must decode straight past it.
         XCTAssertEqual(claude.model, "opus")
     }
 

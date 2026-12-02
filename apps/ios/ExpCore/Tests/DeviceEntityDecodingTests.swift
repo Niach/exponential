@@ -24,7 +24,7 @@ final class DeviceEntityDecodingTests: XCTestCase {
         "kind":"server","icon":"os-linux","platform":"linux","version":"0.9.0",
         "agents":["claude","codex"],"caps":["actions","resume","worktrees"],
         "unauthed_agents":["codex"],
-        "launch_defaults":{"defaultAgent":"codex","agents":{"claude":{"model":"fable","ultracode":true}}},
+        "launch_defaults":{"defaultAgent":"codex","agents":{"claude":{"model":"fable","planMode":true}}},
         "launch_defaults_updated_at":"2026-08-10T10:00:00.000Z",
         "active_sessions":"2","last_seen_at":"2026-08-11T10:00:00.000Z",
         "shared_team_ids":"{team-1,team-2}","update_requested_at":null,
@@ -44,7 +44,7 @@ final class DeviceEntityDecodingTests: XCTestCase {
         )
         XCTAssertEqual(defaults.defaultAgent, "codex")
         XCTAssertEqual(defaults.agents?["claude"]?.model, "fable")
-        XCTAssertEqual(defaults.agents?["claude"]?.ultracode, true)
+        XCTAssertEqual(defaults.agents?["claude"]?.planMode, true)
         let agents = try JSONDecoder().decode(
             [String].self, from: Data(XCTUnwrap(device.agents).utf8)
         )

@@ -4,8 +4,7 @@
 //!
 //! - Launch: the Agent page composer (EXP-825) and, before it, the start-coding
 //!   dialog: the doctor-filtered agent pill strip, the per-agent Model /
-//!   Effort selects and the capability-gated toggle (ultracode; S-3: no
-//!   plan toggle anywhere). This is [`LaunchOptionsSection`], which OWNS that
+//!   Effort selects (S-3: no plan toggle anywhere). This is [`LaunchOptionsSection`], which OWNS that
 //!   state and hands out a [`LaunchOptions`] snapshot.
 //! - Trigger: [`crate::trigger_editor`]'s launch PINS:
 //!   the exact same strip (seeded to the bound device's default agent — no
@@ -269,15 +268,6 @@ pub(crate) fn pickable_agents(report: Option<&coding::DoctorReport>) -> Vec<Codi
         .collect()
 }
 
-/// The ultracode settings default for `agent`, capability-masked (EXP-201:
-/// ultracode is Claude-only). EXP-206: ONE set of defaults — a single-issue
-/// session and a multi-issue session seed identically. EXP-690 retired the
-/// skip-permissions toggle (every run bypasses); S-3 the plan toggle and its
-/// per-device default (a launch never enters plan mode from a UI default).
-pub(crate) fn agent_defaults(settings: &coding::Settings, agent: CodingAgent) -> bool {
-    settings.claude_ultracode && agent.supports_ultracode()
-}
-
 /// EXP-749: can `agent` NOT run a session on a machine advertising
 /// `acp_agents`? Every machine says which of its agents speak ACP, so an
 /// agent missing from the list cannot start a run there.
@@ -536,7 +526,6 @@ pub(crate) struct AgentDefaultsGroup<V: Render> {
     on_select: Box<dyn Fn(&mut V, usize, &mut Window, &mut Context<V>) + 'static>,
     model: ChoiceSelect,
     effort: ChoiceSelect,
-    effort_disabled: bool,
     toggles: Vec<DefaultsToggle<V>>,
     leading: Vec<Div>,
 }
@@ -559,17 +548,9 @@ impl<V: Render> AgentDefaultsGroup<V> {
             on_select: Box::new(on_select),
             model,
             effort,
-            effort_disabled: false,
             toggles: Vec::new(),
             leading: Vec::new(),
         }
-    }
-
-    /// Ultracode owns the effort level while it is on (EXP-206) — the row
-    /// dims and says so instead of offering a pick the argv ignores.
-    pub(crate) fn effort_disabled(mut self, disabled: bool) -> Self {
-        self.effort_disabled = disabled;
-        self
     }
 
     pub(crate) fn toggle(mut self, toggle: DefaultsToggle<V>) -> Self {
@@ -591,7 +572,6 @@ impl<V: Render> AgentDefaultsGroup<V> {
             on_select,
             model,
             effort,
-            effort_disabled,
             toggles,
             leading,
         } = self;
@@ -605,15 +585,8 @@ impl<V: Render> AgentDefaultsGroup<V> {
         ));
         rows.push(surface::glass_picker_row(
             agent.effort_label(),
-            // The hint the two-column layout carried under the Effort select
-            // (EXP-206) becomes the row's own second line.
-            effort_disabled.then(|| SharedString::from("ultracode sets effort")),
-            surface::glass_picker_select(Select::new(&effort), cx)
-                .disabled(effort_disabled)
-                // `appearance(false)` drops the component's own disabled
-                // dimming with the rest of the field chrome — put it back.
-                .when(effort_disabled, |select| select.opacity(0.5))
-                .into_any_element(),
+            None,
+            surface::glass_picker_select(Select::new(&effort), cx).into_any_element(),
             cx,
         ));
         for toggle in toggles {
@@ -678,8 +651,6 @@ pub(crate) struct LaunchOptionsSection {
     pub(crate) agent: CodingAgent,
     model: ChoiceSelect,
     effort: ChoiceSelect,
-    /// Dynamic workflows (`--effort ultracode`) — Claude-only, any model.
-    pub(crate) ultracode: bool,
     /// EXP-696: `Some` while the run targets another machine — its agents
     /// and its published defaults replace the local doctor + hub everywhere.
     remote: Option<RemoteDefaults>,
@@ -721,7 +692,6 @@ impl LaunchOptionsSection {
     pub(crate) fn new(window: &mut Window, cx: &mut App) -> Self {
         let settings = crate::coding_flow::CodingHub::global(cx).read(cx).settings.clone();
         let agent = settings.default_agent;
-        let ultracode = agent_defaults(&settings, agent);
         let mut this = Self {
             agent,
             model: choice_select(model_choices_for(agent), settings.model_for(agent), window, cx),
@@ -731,7 +701,6 @@ impl LaunchOptionsSection {
                 window,
                 cx,
             ),
-            ultracode,
             remote: None,
             mcp_servers: Vec::new(),
             mcp_selected: Vec::new(),
@@ -951,7 +920,6 @@ impl LaunchOptionsSection {
             window,
             cx,
         );
-        self.ultracode = agent_defaults(settings, agent);
     }
 
     /// Switch the agent tab (EXP-201): rebuild the model/effort selects from
@@ -1012,12 +980,8 @@ impl LaunchOptionsSection {
         LaunchOptions {
             agent: self.agent,
             model: selected(&self.model, cx),
-            // Ignored by the argv while ultracode is on (ultracode IS the
-            // effort level); blank = omit the flag.
+            // Blank = omit the flag.
             effort: selected(&self.effort, cx),
-            // Capability-clamped so a stale toggle can never leak onto an
-            // agent that doesn't support it.
-            ultracode: self.ultracode && self.agent.supports_ultracode(),
             // S-3: no plan toggle; a launch never enters plan mode.
             plan_mode: false,
             // #EXP-1734: no subagent pick; subagents run on the model.
@@ -1100,14 +1064,11 @@ impl LaunchOptionsSection {
     /// section in ONE pass — the menu builder runs in the MENU's context, so
     /// it cannot reach back into the host view for a second look.
     pub(crate) fn composer_menu(&self, cx: &App) -> ComposerMenu {
-        let ultracode_on = self.ultracode && self.agent.supports_ultracode();
         let (mcp_servers, mcp_selected) = self.mcp_menu();
         ComposerMenu {
             effort_label: self.agent.effort_label(),
             effort_choices: effort_choices_for(self.agent),
             effort_picked: selected(&self.effort, cx),
-            effort_locked: ultracode_on,
-            ultracode: self.agent.supports_ultracode().then_some(self.ultracode),
             mcp_servers,
             mcp_selected,
             skills_count: self.skills.len(),
@@ -1128,11 +1089,6 @@ pub(crate) struct ComposerMenu {
     pub(crate) effort_label: &'static str,
     pub(crate) effort_choices: &'static [(&'static str, &'static str)],
     pub(crate) effort_picked: String,
-    /// Ultracode IS the effort level while it is on, so the row says so and
-    /// takes no submenu.
-    pub(crate) effort_locked: bool,
-    /// `None` for an agent without dynamic workflows.
-    pub(crate) ultracode: Option<bool>,
     /// Empty hides the MCP servers row.
     pub(crate) mcp_servers: Vec<McpServerOption>,
     pub(crate) mcp_selected: Vec<String>,
@@ -1147,14 +1103,10 @@ pub(crate) struct ComposerMenu {
 impl ComposerMenu {
     /// The Effort row's trailing value.
     pub(crate) fn effort_value(&self) -> String {
-        if self.effort_locked {
-            "Ultracode".to_string()
-        } else {
-            pin_label(
-                self.effort_choices,
-                Some(self.effort_picked.as_str()).filter(|value| !value.is_empty()),
-            )
-        }
+        pin_label(
+            self.effort_choices,
+            Some(self.effort_picked.as_str()).filter(|value| !value.is_empty()),
+        )
     }
 
     /// The MCP servers row's trailing value: how many are picked, `None` at
@@ -1360,8 +1312,6 @@ mod tests {
             effort_label: "Effort",
             effort_choices: &[("Low", "low"), ("High", "high")],
             effort_picked: "high".into(),
-            effort_locked: false,
-            ultracode: Some(false),
             mcp_servers: vec![server("a", "Linear", true), server("b", "Sentry", false)],
             mcp_selected: vec!["a".into()],
             skills_count: 2,
@@ -1370,8 +1320,6 @@ mod tests {
         };
         assert_eq!(menu.effort_value(), "High");
         assert_eq!(menu.mcp_value().as_deref(), Some("1"));
-        let locked = ComposerMenu { effort_locked: true, ..menu.clone() };
-        assert_eq!(locked.effort_value(), "Ultracode");
         let none_picked = ComposerMenu { mcp_selected: Vec::new(), ..menu.clone() };
         assert_eq!(none_picked.mcp_value(), None, "no value at zero");
     }

@@ -1107,7 +1107,6 @@ export const liveActivityFollows = pgTable(
 export interface DeviceAgentLaunchDefaults {
   model?: string
   effort?: string
-  ultracode?: boolean
   /** EXP-1082 §6: rotate to another logged-in account of this agent when
    * the active one hits its usage wall (claude only in practice; the
    * schema just allows the key). Absent = off. Seam only: no UI yet. */
@@ -1167,9 +1166,8 @@ export const deviceLaunchDefaultsSchema = z.object({
         model: z.string().max(64).nullish(),
         effort: z.string().max(64).nullish(),
         // #EXP-1734: old devices may still send subagentModel/threadModel
-        // (and pre-S-3 ones planMode); z.object strips them (the settings
-        // are gone, every model = opus).
-        ultracode: z.boolean().nullish(),
+        // (and pre-S-3 ones planMode, #EXP-2306 ultracode); z.object
+        // strips them (the settings are gone, every model = opus).
         // EXP-1082 §6: see DeviceAgentLaunchDefaults.autoRotateAccounts.
         autoRotateAccounts: z.boolean().nullish(),
       })
@@ -2404,6 +2402,7 @@ export const sessions = pgTable(
     // (`CLAUDE_CODE_SUBAGENT_MODEL`); NULL = the device's own default.
     subagentModel: varchar(`subagent_model`, { length: 64 }),
     computerUse: boolean(`computer_use`).notNull().default(false),
+    // #EXP-2306: never set, kept for old clients until #EXP-2307.
     ultracode: boolean().notNull().default(false),
     // SERVER-ONLY (EXP-1140): the team MCP servers this session picked —
     // the only ids `mcpServers.resolveForLaunch` hands credentials for.

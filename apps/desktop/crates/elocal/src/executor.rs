@@ -1066,7 +1066,7 @@ impl LocalExecutor {
     fn sessions_configure(&self, input: Row) -> Out {
         let id = need(&input, "sessionId")?;
         let mut patch = Row::new();
-        for (key, column) in [("model", "model"), ("account", "account"), ("effort", "effort"), ("computerUse", "computer_use"), ("ultracode", "ultracode"), ("cli", "cli")] {
+        for (key, column) in [("model", "model"), ("account", "account"), ("effort", "effort"), ("computerUse", "computer_use"), ("cli", "cli")] {
             if let Some(v) = input.get(key) {
                 patch.insert(column.into(), v.clone());
             }

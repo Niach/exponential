@@ -22,10 +22,7 @@ import {
 } from "@exp/ui"
 import type { LaunchComposerModel } from "@/hooks/use-launch-composer"
 import type { McpServerList } from "@/lib/mcp-servers"
-import {
-  agentEffortValues,
-  agentSupportsUltracode,
-} from "@/lib/coding-launch-prefs"
+import { agentEffortValues } from "@/lib/coding-launch-prefs"
 import { ComposerIssuePicker } from "@/components/launch-dialog/issue-picker"
 import { IssuePickerBody } from "@/components/issue-picker-host"
 import { useIssueRefs, type ResolvedIssueRef } from "@/components/issue-ref-provider"
@@ -63,7 +60,7 @@ import { DeviceSandboxBadge } from "@/components/devices/device-sandbox"
 // RUNNER submenus
 // over THE existing pickers' rows (Device ›, Account ›, Model ›, Repository ›;
 // each a search list, value = the picked label) and, on a Temporary-session
-// launch, the work picks (Effort ›, Ultracode, MCP servers ›, Computer use),
+// launch, the work picks (Effort ›, MCP servers ›, Computer use),
 // as ONE `Menu`: a dropdown at the "+" from md up, the bottom sheet of the
 // same rows on a phone (submenus as pushed pages). Which rows show, their
 // order, glyphs and copy are `composer-menu.ts` (fixture-locked ×4); this
@@ -87,8 +84,6 @@ export interface ComposerOptionsBinding {
   agent: string
   effortValue: string
   setEffortValue: (value: string) => void
-  ultracode: boolean
-  setUltracode: (value: boolean) => void
   computerUse: boolean
   setComputerUse: (value: boolean) => void
   computerUseAvailable: boolean
@@ -192,7 +187,7 @@ export function ComposerOptionsMenu({
   highlighted,
 }: {
   surface: ComposerMenuSurface
-  /** The agent CLI the picks are for (`codexLabel`, ultracode). */
+  /** The agent CLI the picks are for (`codexLabel`). */
   agent: string
   /** Launch: the agent row picks Temporary session (the work rows show). */
   temporary?: boolean
@@ -215,7 +210,6 @@ export function ComposerOptionsMenu({
 }) {
   const [open, setOpen] = useState(false)
   const isPhone = useIsMobile()
-  const ultracodeOn = options !== undefined && options.ultracode && agentSupportsUltracode(agent)
   const checkedCount = issues?.kind === `implement` ? issues.checkedCount : 0
   const work = surface === `launch` && temporary && options !== undefined
   // #EXP-1793: the MCP servers pick, a temporary launch's or an agent chat's.
@@ -249,7 +243,6 @@ export function ComposerOptionsMenu({
     account: runner.account !== undefined,
     model: runner.model !== undefined,
     repositories: (runner.repository?.repositories.length ?? 0) > 1,
-    ultracode: work && agentSupportsUltracode(agent),
     mcp: (mcpBinding?.servers.length ?? 0) > 0,
     mcpPick: surface === `launch` ? temporary : surface === `agent`,
     skills: work && options.skills.length > 0,
@@ -423,8 +416,7 @@ export function ComposerOptionsMenu({
           ...base,
           kind: `submenu`,
           value: labelOf(effortOptions, effortValue),
-          // Ultracode runs at the agent's top effort: nothing to pick.
-          disabled: ultracodeOn || rowsDisabled,
+          disabled: rowsDisabled,
           body: (
             <PickerMenuRows
               mode="single"
@@ -433,15 +425,6 @@ export function ComposerOptionsMenu({
               onChange={options.setEffortValue}
             />
           ),
-        }
-      case `ultracode`:
-        if (!options) return null
-        return {
-          ...base,
-          kind: `toggle`,
-          checked: options.ultracode,
-          disabled: rowsDisabled,
-          onChange: options.setUltracode,
         }
       case `mcp-servers`:
         if (!mcpBinding) return null
@@ -748,8 +731,6 @@ export function ComposerPlusMenu({
         agent: launch.agent,
         effortValue: launch.effortValue,
         setEffortValue: launch.setEffortValue,
-        ultracode: launch.ultracode,
-        setUltracode: launch.setUltracode,
         computerUse: launch.computerUse,
         setComputerUse: launch.setComputerUse,
         computerUseAvailable: launch.computerUseAvailable,

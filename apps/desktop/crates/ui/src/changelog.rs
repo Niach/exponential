@@ -46,6 +46,52 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-ultracode-removed",
+    date: "2026-12-02",
+    title: "Ultracode is gone",
+    summary: "The Ultracode switch is removed from the composer, device settings and agent settings on every platform.",
+    body: r#"- **One less switch**: the + menu, launch options and device settings no longer offer Ultracode; pick an effort instead.
+- **Older apps keep working**: a session started from an older app runs at its picked effort."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_415_SHARING: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-desktop-cli-0-14-192",
+    date: "2026-12-02",
+    title: "Desktop and CLI 0.14.192: your desktop app runs your team's git jobs",
+    summary: "Desktop and CLI 0.14.192: share the desktop app with a team, and its CI runner runs eCode's git jobs like the server daemon.",
+    body: r##"- **Share your desktop app with a team**: like a server; agents can share or unshare a device and switch its CI runner. See "Share your desktop app with a team" below.
+- **The desktop runner runs eCode's git jobs**: pushes and merge-train landings on repositories hosted by Exponential run on a team's desktop app, not only on a server daemon."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_415: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-desktop-sharing",
+    date: "2026-12-02",
+    title: "Share your desktop app with a team",
+    summary: "The desktop app can now be shared with your teams like a server, and the agent can share or unshare a device and switch its CI runner for you.",
+    body: r#"- **Desktop sharing**: turn a team on under Sharing in a desktop device's settings; teammates' sessions on it run in the sandbox.
+- **CI for shared teams**: a device's CI runner also serves the teams it is shared with.
+- **Agents**: exponential_devices can share and unshare a device and switch its CI runner, with the owner's rights."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_414_ECODE: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-02-desktop-runner-ecode-jobs",
+    date: "2026-12-02",
+    title: "Your desktop runner now also runs hosted repositories' git jobs",
+    summary: "A Linux computer running CI in its Exponential app now also plans, composes and lands CI for repositories hosted on Exponential, so they no longer need a separate daemon.",
+    body: r#"- **Hosted repositories work again**: the app's runner reads a push's pipeline, composes the merge train and squashes or rebases the pull requests it lands.
+- **Same limits as jobs**: these git jobs run apart from the app's data, with your runner's memory cap.
+- **Out of your way**: the heavy ones wait while a game or a full-screen app runs; quick reads always answer."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_413_PLANS: ChangelogEntry = ChangelogEntry {
     id: "2026-12-02-plans-stay-open",
     date: "2026-12-02",
     title: "A new plan no longer closes a waiting one",

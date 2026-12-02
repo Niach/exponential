@@ -79,7 +79,6 @@ fn options() -> coding::LaunchOptions {
         agent: coding::CodingAgent::Claude,
         model: "opus".to_string(),
         effort: String::new(),
-        ultracode: false,
         plan_mode: false,
         subagent_model: String::new(),
         mcp_server_ids: Vec::new(),

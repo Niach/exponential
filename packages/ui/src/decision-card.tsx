@@ -681,50 +681,14 @@ export function planCountsLine(row: PlanRow): string {
   return decisionCountsLine(decisionPagesOf(row))
 }
 
-/** THE Stepper's exponential look (genUI `Stepper`, its recipes): a row of
- *  20 px markers over regular labels; `compact` = `Step n of m · label`. */
-export function DecisionStepper({
-  steps,
-  step,
-  compact,
-  onStep,
-}: {
-  steps: readonly DecisionStep[]
-  step: number
-  compact: boolean
-  onStep?: (step: number) => void
-}) {
-  if (compact) {
-    const current = steps[step]
-    return (
-      <div className="text-xs text-muted-foreground" data-slot="decision-stepper">
-        {DECISION_CARD_COPY.stepCompact.replace(`{n}`, String(step + 1)).replace(`{m}`, String(steps.length)).replace(`{label}`, () => current?.label ?? ``)}
-      </div>
-    )
-  }
+/** THE Stepper collapsed (genUI `Stepper`, `collapse: always`): `Step n of
+ *  m · label`, narrow and phones only (#EXP-2301: wide reads the outline). */
+export function DecisionStepper({ steps, step }: { steps: readonly DecisionStep[]; step: number }) {
+  const current = steps[step]
   return (
-    <ol className="flex w-full items-start" data-slot="decision-stepper">
-      {steps.map((s, i) => {
-        const status = i < step ? `done` : i === step ? `current` : `upcoming`
-        return (
-          <li key={i} className="flex min-w-0 flex-1 basis-0">
-            <button type="button" onClick={() => onStep?.(i)} className="flex min-w-0 flex-1 flex-col items-center gap-1 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-current={status === `current` ? `step` : undefined}>
-              <span
-                className={cn(
-                  `flex size-5 items-center justify-center rounded-full border text-[11px] font-medium`,
-                  status === `current` && `border-foreground bg-foreground text-background`,
-                  status === `done` && `border-muted bg-muted text-foreground`,
-                  status === `upcoming` && `border-muted-foreground/40 bg-background text-muted-foreground`
-                )}
-              >
-                {status === `done` ? <AnsweredIcon className="size-3" /> : i + 1}
-              </span>
-              <span className={cn(`max-w-full truncate px-1 text-sm`, status === `upcoming` && `text-muted-foreground`)}>{s.label}</span>
-            </button>
-          </li>
-        )
-      })}
-    </ol>
+    <div className="text-xs text-muted-foreground" data-slot="decision-stepper">
+      {DECISION_CARD_COPY.stepCompact.replace(`{n}`, String(step + 1)).replace(`{m}`, String(steps.length)).replace(`{label}`, () => current?.label ?? ``)}
+    </div>
   )
 }
 
