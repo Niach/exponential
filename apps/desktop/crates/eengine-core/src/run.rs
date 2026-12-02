@@ -59,12 +59,14 @@ pub struct Invocation {
 /// The host side of `read` and `reserve` ops (`prepare`). The answer is the
 /// op's result in the JSON form, or the host's error text.
 pub trait PortHost {
-    fn call(&mut self, port: &str, op: &str, args: &Json) -> Result<Json, String>;
+    fn call(&mut self, package: &str, port: &str, op: &str, args: &Json) -> Result<Json, String>;
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OutboxEntry {
     pub key: String,
+    /// The package whose port this is (an import's, for a cross-app call).
+    pub package: String,
     pub port: String,
     pub op: String,
     pub args: Json,
@@ -73,6 +75,7 @@ pub struct OutboxEntry {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct InputRecord {
+    pub package: String,
     pub port: String,
     pub op: String,
     pub hash: [u8; 32],
@@ -89,6 +92,8 @@ pub struct Committed {
     pub post_root: [u8; 32],
     pub args_hash: [u8; 32],
     pub declassify: Vec<(String, Vec<String>)>,
+    /// Each import's side, by binding (the log carries every package's roots).
+    pub imported: BTreeMap<String, ImportedCommit>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,18 +144,27 @@ impl Shapes for Shp<'_> {
     }
 }
 
-struct Tx<'a> {
+/// One package's side of a transaction: the caller's, or an import's.
+struct Pkg<'a> {
     package: &'a str,
     body: &'a Body,
     kinds: &'a BTreeMap<String, PortKind>,
     pre: State,
     state: State,
+    touched: BTreeSet<(String, String)>,
+}
+
+struct Tx<'a> {
+    pkgs: Vec<Pkg<'a>>,
+    /// The package whose steps run now (0 = the invoked one).
+    cur: usize,
+    /// The invoked package's `app` port bindings -> their index in `pkgs`.
+    bindings: BTreeMap<String, usize>,
     fuel: u64,
     inv: &'a Invocation,
     host: &'a mut dyn PortHost,
     inserts: u32,
-    touched: BTreeSet<(String, String)>,
-    outbox: Vec<(String, String, Value)>,
+    outbox: Vec<(usize, String, String, Value)>,
     inputs: Vec<InputRecord>,
     blobs: BTreeMap<[u8; 32], Vec<u8>>,
     declassify: Vec<(String, Vec<String>)>,
@@ -158,10 +172,10 @@ struct Tx<'a> {
 
 type Vars = Vec<(String, Value)>;
 
-impl Tx<'_> {
+impl<'a> Tx<'a> {
     fn eval(&mut self, cel: &Cel, vars: &[(String, Value)], this: Option<&Record>) -> Result<Value, Failure> {
         let ast = cel.ast.as_ref().map_err(|_| at(err("syntax"), &cel.path))?;
-        let mut ctx = Ctx { body: self.body, state: &self.state, fuel: &mut self.fuel, blobs: &mut self.blobs };
+        let mut ctx = Ctx { body: self.pkgs[self.cur].body, state: &self.pkgs[self.cur].state, fuel: &mut self.fuel, blobs: &mut self.blobs };
         ctx.eval(ast, &Env { vars, this }).map_err(|e| at(e, &cel.path))
     }
 
@@ -182,7 +196,7 @@ impl Tx<'_> {
     }
 
     fn field_ty(&self, kind: &str, field: &str) -> Option<Ty> {
-        self.body.records.get(kind)?.fields.get(field)?.ty.clone()
+        self.pkgs[self.cur].body.records.get(kind)?.fields.get(field)?.ty.clone()
     }
 
     /// Store a value into a field, checking list bounds and text size.
@@ -201,16 +215,16 @@ impl Tx<'_> {
             (Some(t), Value::Int(i)) if matches!(t.strip_opt(), Ty::Dec) => Value::Dec(crate::dec::Dec::from_int(i)),
             (_, v) => v,
         };
-        let rec = self.state.kinds.get_mut(kind).and_then(|k| k.get_mut(id)).ok_or_else(|| at(err("dangling"), path))?;
+        let rec = self.pkgs[self.cur].state.kinds.get_mut(kind).and_then(|k| k.get_mut(id)).ok_or_else(|| at(err("dangling"), path))?;
         rec.insert(field.to_string(), v);
-        self.touched.insert((kind.to_string(), id.to_string()));
+        self.pkgs[self.cur].touched.insert((kind.to_string(), id.to_string()));
         Ok(())
     }
 
     fn defaults(&self, kind: &str) -> Result<Record, Failure> {
-        let shp = Shp(self.body, self.kinds);
+        let shp = Shp(self.pkgs[self.cur].body, self.pkgs[self.cur].kinds);
         let mut rec = Record::new();
-        for (name, f) in &self.body.records.get(kind).ok_or_else(|| fail("unknownKind"))?.fields {
+        for (name, f) in &self.pkgs[self.cur].body.records.get(kind).ok_or_else(|| fail("unknownKind"))?.fields {
             if f.computed.is_some() {
                 continue;
             }
@@ -248,7 +262,7 @@ impl Tx<'_> {
                 let v = match source {
                     LetSource::Expr(c) => self.eval(c, vars, None)?,
                     LetSource::Query(q) => {
-                        let ids: Vec<(String, Record)> = self.state.kinds.get(&q.kind).map(|m| m.iter().map(|(i, r)| (i.clone(), r.clone())).collect()).unwrap_or_default();
+                        let ids: Vec<(String, Record)> = self.pkgs[self.cur].state.kinds.get(&q.kind).map(|m| m.iter().map(|(i, r)| (i.clone(), r.clone())).collect()).unwrap_or_default();
                         let mut hits: Vec<(String, Record)> = Vec::new();
                         for (id, rec) in ids {
                             self.spend(p)?;
@@ -283,10 +297,10 @@ impl Tx<'_> {
                         Value::List(hits.into_iter().map(|(id, _)| Value::Ref(q.kind.clone(), id)).collect())
                     }
                     LetSource::Singleton(kind) => {
-                        if self.state.get(kind, "singleton").is_none() {
+                        if self.pkgs[self.cur].state.get(kind, "singleton").is_none() {
                             let rec = self.defaults(kind).map_err(|f| Failure { path: Some(p.to_string()), ..f })?;
-                            self.state.kinds.entry(kind.clone()).or_default().insert("singleton".into(), rec);
-                            self.touched.insert((kind.clone(), "singleton".into()));
+                            self.pkgs[self.cur].state.kinds.entry(kind.clone()).or_default().insert("singleton".into(), rec);
+                            self.pkgs[self.cur].touched.insert((kind.clone(), "singleton".into()));
                         }
                         Value::Ref(kind.clone(), "singleton".into())
                     }
@@ -329,11 +343,11 @@ impl Tx<'_> {
             }
             StepKind::Delete { target } => {
                 let (k, id) = self.target(vars, target, p)?;
-                let gone = self.state.kinds.get_mut(&k).and_then(|m| m.remove(&id));
+                let gone = self.pkgs[self.cur].state.kinds.get_mut(&k).and_then(|m| m.remove(&id));
                 if gone.is_none() {
                     return Err(at(err("dangling"), p));
                 }
-                self.touched.remove(&(k, id));
+                self.pkgs[self.cur].touched.remove(&(k, id));
             }
             StepKind::Insert { kind, fields, by, let_ } => {
                 let mut vals = Vec::new();
@@ -343,7 +357,7 @@ impl Tx<'_> {
                 let found = if by.is_empty() {
                     None
                 } else {
-                    self.state.kinds.get(kind).and_then(|m| {
+                    self.pkgs[self.cur].state.kinds.get(kind).and_then(|m| {
                         m.iter().find(|(_, r)| by.iter().all(|b| vals.iter().find(|(f, _, _)| f == b).is_some_and(|(_, v, _)| !v.is_null() && r.get(b).is_some_and(|x| x.equals(v))))).map(|(id, _)| id.clone())
                     })
                 };
@@ -353,11 +367,11 @@ impl Tx<'_> {
                         let id = record_id(&self.inv.rand, self.inserts);
                         self.inserts += 1;
                         let rec = self.defaults(kind).map_err(|f| Failure { path: Some(p.to_string()), ..f })?;
-                        self.state.kinds.entry(kind.clone()).or_default().insert(id.clone(), rec);
+                        self.pkgs[self.cur].state.kinds.entry(kind.clone()).or_default().insert(id.clone(), rec);
                         id
                     }
                 };
-                self.touched.insert((kind.clone(), id.clone()));
+                self.pkgs[self.cur].touched.insert((kind.clone(), id.clone()));
                 for (f, v, path) in vals {
                     self.write(kind, &id, &f, v, &path)?;
                 }
@@ -366,10 +380,10 @@ impl Tx<'_> {
                 }
             }
             StepKind::Port { port, call, args, let_ } => {
-                let decl = self.body.ports.get(port).ok_or_else(|| at(err("portNotDeclared"), p))?;
-                let kind = self.kinds.get(&decl.kind).ok_or_else(|| at(err("portKindUnknown"), p))?;
+                let decl = self.pkgs[self.cur].body.ports.get(port).ok_or_else(|| at(err("portNotDeclared"), p))?;
+                let kind = self.pkgs[self.cur].kinds.get(&decl.kind).ok_or_else(|| at(err("portKindUnknown"), p))?;
                 let sig = kind.ops.get(call).ok_or_else(|| at(err("opUnknown"), p))?.clone();
-                let shp = Shp(self.body, self.kinds);
+                let shp = Shp(self.pkgs[self.cur].body, self.pkgs[self.cur].kinds);
                 // every param of the op, defaults filled
                 let mut given = BTreeMap::new();
                 for (name, c) in args {
@@ -400,10 +414,10 @@ impl Tx<'_> {
                 }
                 match sig.class {
                     OpClass::Effect => {
-                        self.outbox.push((port.clone(), call.clone(), args_value));
+                        self.outbox.push((self.cur, port.clone(), call.clone(), args_value));
                     }
                     OpClass::Read | OpClass::Reserve => {
-                        let answer = self.host.call(port, call, &Json::Object(json_given));
+                        let answer = self.host.call(self.pkgs[self.cur].package, port, call, &Json::Object(json_given));
                         let result = match answer {
                             Ok(j) => j,
                             Err(msg) => return Err(Failure { code: "portFailed".into(), message: Some(msg), path: Some(p.into()), invariant: None, field: None }),
@@ -425,7 +439,7 @@ impl Tx<'_> {
                                 return Err(at(err("listBound"), p));
                             }
                         }
-                        self.inputs.push(InputRecord { port: port.clone(), op: call.clone(), hash: value_hash(&v), class: sig.class });
+                        self.inputs.push(InputRecord { package: self.pkgs[self.cur].package.to_string(), port: port.clone(), op: call.clone(), hash: value_hash(&v), class: sig.class });
                         if let Some(l) = let_ {
                             vars.push((l.clone(), v));
                         }
@@ -433,30 +447,36 @@ impl Tx<'_> {
                 }
             }
             StepKind::Call { action: callee, port, args } => {
-                if port.is_some() {
-                    // cross-app calls run through the host's composed install (VAPP-313)
-                    return Err(at(err("crossAppUnavailable"), p));
-                }
-                let target = self.body.actions.get(callee).ok_or_else(|| at(err("unknownName"), p))?;
+                // `port: Some(b)`: the callee lives in the import bound to `b`
+                // (an `app` port of the invoked package); its steps run against
+                // that package's state inside this transaction.
+                let callee_pkg = match port {
+                    None => self.cur,
+                    Some(b) => {
+                        let decl = self.pkgs[self.cur].body.ports.get(b).ok_or_else(|| at(err("portNotDeclared"), p))?;
+                        if !decl.import_actions.contains(callee) {
+                            return Err(at(err("importUnknown"), p));
+                        }
+                        if self.cur != 0 {
+                            // an import's own imports are not wired in engine 1
+                            return Err(at(err("crossAppUnavailable"), p));
+                        }
+                        *self.bindings.get(b).ok_or_else(|| at(err("crossAppUnavailable"), p))?
+                    }
+                };
+                let callee_body: &'a Body = self.pkgs[callee_pkg].body;
+                let target = callee_body.actions.get(callee).ok_or_else(|| at(err("unknownName"), p))?;
                 let mut cvars: Vars = Vec::new();
                 for prm in &target.params {
                     let c = args.iter().find(|(n, _)| n == &prm.name).map(|(_, c)| c).ok_or_else(|| at(err("args"), p))?;
                     let v = self.eval(c, vars, None)?;
                     cvars.push((prm.name.clone(), v));
                 }
-                cvars.push(("now".into(), Value::DateTime(self.inv.now)));
-                if let Some(r) = &target.requires {
-                    let ok = self.truth(r, &cvars, None).map_err(|f| Failure { path: Some(p.into()), ..f })?;
-                    if !ok {
-                        return Err(Failure { code: "requires".into(), message: None, path: Some(p.into()), invariant: None, field: None });
-                    }
-                }
-                self.steps(callee, &target.steps, &mut cvars)?;
-                if let Some(e) = &target.ensures {
-                    if !self.truth(e, &cvars, None)? {
-                        return Err(Failure { code: "ensures".into(), message: None, path: Some(e.path.clone()), invariant: None, field: None });
-                    }
-                }
+                let caller = self.cur;
+                self.cur = callee_pkg;
+                let r = self.run_call(callee, target, &mut cvars, p);
+                self.cur = caller;
+                r?;
             }
             StepKind::For { var, in_, where_, steps } => {
                 let items = match self.eval(in_, vars, None)? {
@@ -495,6 +515,35 @@ impl Tx<'_> {
         Ok(())
     }
 
+
+    fn run_call(&mut self, callee: &str, target: &Action, cvars: &mut Vars, p: &str) -> Result<(), Failure> {
+        cvars.push(("now".into(), Value::DateTime(self.inv.now)));
+        if let Some(r) = &target.requires {
+            let ok = self.truth(r, cvars, None).map_err(|f| Failure { path: Some(p.into()), ..f })?;
+            if !ok {
+                return Err(Failure { code: "requires".into(), message: None, path: Some(p.into()), invariant: None, field: None });
+            }
+        }
+        self.steps(callee, &target.steps, cvars)?;
+        if let Some(e) = &target.ensures {
+            if !self.truth(e, cvars, None)? {
+                return Err(Failure { code: "ensures".into(), message: None, path: Some(e.path.clone()), invariant: None, field: None });
+            }
+        }
+        Ok(())
+    }
+
+    /// Every package's invariants, the invoked one first, then the imports.
+    fn all_invariants(&mut self) -> Result<(), Failure> {
+        for i in 0..self.pkgs.len() {
+            self.cur = i;
+            let r = self.invariants();
+            self.cur = 0;
+            r?;
+        }
+        Ok(())
+    }
+
     fn seq_next(&mut self, args: &Value, p: &str) -> Result<Value, Failure> {
         let Value::Record(a) = args else { return Err(at(err("args"), p)) };
         let name = text_of(a.get("name").unwrap_or(&Value::Null));
@@ -504,8 +553,8 @@ impl Tx<'_> {
             _ => 1,
         };
         let id = seq_id(&name, &prefix, &self.inv.device);
-        if self.state.get(SEQ, &id).is_none() {
-            if self.body.records.values().any(|k| k.sync == "coordinated") {
+        if self.pkgs[self.cur].state.get(SEQ, &id).is_none() {
+            if self.pkgs[self.cur].body.records.values().any(|k| k.sync == "coordinated") {
                 return Err(at(err("seqExhausted"), p));
             }
             let mut rec = Record::new();
@@ -514,9 +563,9 @@ impl Tx<'_> {
             rec.insert("device".into(), Value::Text(self.inv.device.clone()));
             rec.insert("next".into(), Value::Int(1));
             rec.insert("end".into(), Value::Int(SEQ_END));
-            self.state.kinds.entry(SEQ.into()).or_default().insert(id.clone(), rec);
+            self.pkgs[self.cur].state.kinds.entry(SEQ.into()).or_default().insert(id.clone(), rec);
         }
-        let rec = self.state.kinds.get_mut(SEQ).and_then(|m| m.get_mut(&id)).ok_or_else(|| at(err("seqExhausted"), p))?;
+        let rec = self.pkgs[self.cur].state.kinds.get_mut(SEQ).and_then(|m| m.get_mut(&id)).ok_or_else(|| at(err("seqExhausted"), p))?;
         let (next, end) = match (rec.get("next"), rec.get("end")) {
             (Some(Value::Int(n)), Some(Value::Int(e))) => (*n, *e),
             _ => return Err(at(err("seqExhausted"), p)),
@@ -534,14 +583,14 @@ impl Tx<'_> {
 
     /// Transitions, invariants, unique, per touched record in (kind, id) order.
     fn invariants(&mut self) -> Result<(), Failure> {
-        let touched: Vec<(String, String)> = self.touched.iter().cloned().collect();
+        let touched: Vec<(String, String)> = self.pkgs[self.cur].touched.iter().cloned().collect();
         for (kind, id) in touched {
             if kind == SEQ {
                 continue;
             }
-            let Some(rec) = self.state.get(&kind, &id).cloned() else { continue };
-            let pre = self.pre.get(&kind, &id).cloned();
-            let invs: Vec<_> = self.body.invariants.iter().filter(|i| i.kind == kind).cloned().collect();
+            let Some(rec) = self.pkgs[self.cur].state.get(&kind, &id).cloned() else { continue };
+            let pre = self.pkgs[self.cur].pre.get(&kind, &id).cloned();
+            let invs: Vec<_> = self.pkgs[self.cur].body.invariants.iter().filter(|i| i.kind == kind).cloned().collect();
             for inv in &invs {
                 if let InvariantRule::Transition { field, edges } = &inv.rule {
                     let new = rec.get(field).cloned().unwrap_or(Value::Null);
@@ -568,14 +617,14 @@ impl Tx<'_> {
                     }
                 }
             }
-            if let Some(k) = self.body.records.get(&kind) {
+            if let Some(k) = self.pkgs[self.cur].body.records.get(&kind) {
                 for (fname, f) in &k.fields {
                     let Some(mode) = &f.unique else { continue };
                     let v = rec.get(fname).cloned().unwrap_or(Value::Null);
                     if v.is_null() && mode == "nonNull" {
                         continue;
                     }
-                    let clash = self.state.kinds.get(&kind).is_some_and(|m| m.iter().any(|(other, r)| other != &id && r.get(fname).unwrap_or(&Value::Null).equals(&v)));
+                    let clash = self.pkgs[self.cur].state.kinds.get(&kind).is_some_and(|m| m.iter().any(|(other, r)| other != &id && r.get(fname).unwrap_or(&Value::Null).equals(&v)));
                     if clash {
                         return Err(Failure { code: "unique".into(), message: None, path: None, invariant: None, field: Some(format!("{kind}.{fname}")) });
                     }
@@ -606,7 +655,34 @@ pub fn bind_args(body: &Body, kinds: &BTreeMap<String, PortKind>, action: &Actio
 }
 
 /// Run one top-level action as a transaction over `state`.
-pub fn run(package: &str, body: &Body, kinds: &BTreeMap<String, PortKind>, state: &State, inv: &Invocation, host: &mut dyn PortHost) -> Outcome {
+/// An installed dependency an `app` port of the invoked package binds:
+/// its package id (the state root's leaves), body, port kinds and state.
+pub struct Imported<'a> {
+    pub package: &'a str,
+    pub body: &'a Body,
+    pub kinds: &'a BTreeMap<String, PortKind>,
+    pub state: &'a State,
+}
+
+/// An import's side of a committed transaction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportedCommit {
+    pub package: String,
+    pub state: State,
+    pub pre_root: [u8; 32],
+    pub post_root: [u8; 32],
+    /// The import's effects; keys from ITS pre root and its own index.
+    pub outbox: Vec<OutboxEntry>,
+    /// The import's read/reserve results, in call order.
+    pub inputs: Vec<InputRecord>,
+}
+
+/// Run one top-level action as a transaction over `state` and the states of
+/// its `imports` (keyed by the invoked package's `app` port binding). A
+/// cross-app `call` runs the callee's steps against its own package's state;
+/// a rollback drops every side; each package's invariants are checked at
+/// the end.
+pub fn run(package: &str, body: &Body, kinds: &BTreeMap<String, PortKind>, state: &State, imports: &BTreeMap<String, Imported>, inv: &Invocation, host: &mut dyn PortHost) -> Outcome {
     let Some(action) = body.actions.get(&inv.action) else { return Outcome::Refused(fail("unknownAction")) };
     let allowed = match inv.origin {
         Origin::Gesture => true,
@@ -623,17 +699,20 @@ pub fn run(package: &str, body: &Body, kinds: &BTreeMap<String, PortKind>, state
     };
     let args_hash = value_hash(&Value::Record(vars.iter().cloned().collect()));
     vars.push(("now".into(), Value::DateTime(inv.now)));
+    let mut pkgs = alloc::vec![Pkg { package, body, kinds, pre: state.clone(), state: state.clone(), touched: BTreeSet::new() }];
+    let mut bindings = BTreeMap::new();
+    for (binding, im) in imports {
+        bindings.insert(binding.clone(), pkgs.len());
+        pkgs.push(Pkg { package: im.package, body: im.body, kinds: im.kinds, pre: im.state.clone(), state: im.state.clone(), touched: BTreeSet::new() });
+    }
     let mut tx = Tx {
-        package,
-        body,
-        kinds,
-        pre: state.clone(),
-        state: state.clone(),
+        pkgs,
+        cur: 0,
+        bindings,
         fuel: inv.fuel.unwrap_or(FUEL),
         inv,
         host,
         inserts: 0,
-        touched: BTreeSet::new(),
         outbox: Vec::new(),
         inputs: Vec::new(),
         blobs: BTreeMap::new(),
@@ -646,7 +725,7 @@ pub fn run(package: &str, body: &Body, kinds: &BTreeMap<String, PortKind>, state
             Err(f) => return Outcome::Refused(Failure { path: None, ..f }),
         }
     }
-    let result = tx.steps(&inv.action, &action.steps, &mut vars).and_then(|_| tx.invariants()).and_then(|_| match &action.ensures {
+    let result = tx.steps(&inv.action, &action.steps, &mut vars).and_then(|_| tx.all_invariants()).and_then(|_| match &action.ensures {
         Some(e) => {
             if tx.truth(e, &vars, None)? {
                 Ok(())
@@ -660,13 +739,39 @@ pub fn run(package: &str, body: &Body, kinds: &BTreeMap<String, PortKind>, state
         let prepared = tx.inputs.iter().filter(|i| i.class == OpClass::Reserve).cloned().collect();
         return Outcome::RolledBack { failure, prepared };
     }
-    let pre_root = state_root(tx.package, &tx.pre, body, kinds);
-    let post_root = state_root(tx.package, &tx.state, body, kinds);
-    let outbox = tx
-        .outbox
-        .iter()
-        .enumerate()
-        .map(|(i, (port, op, v))| OutboxEntry { key: outbox_key(&pre_root, &args_hash, i as u32), port: port.clone(), op: op.clone(), args: to_json(v), args_value: v.clone() })
-        .collect();
-    Outcome::Committed(Committed { state: tx.state, outbox, inputs: tx.inputs, blobs: tx.blobs, pre_root, post_root, args_hash, declassify: tx.declassify })
+    let roots: Vec<([u8; 32], [u8; 32])> = tx.pkgs.iter().map(|p| (state_root(p.package, &p.pre, p.body, p.kinds), state_root(p.package, &p.state, p.body, p.kinds))).collect();
+    let (pre_root, post_root) = roots[0];
+    // per package: its outbox (keys from its own pre root) and its inputs
+    let mut outboxes: Vec<Vec<OutboxEntry>> = tx.pkgs.iter().map(|_| Vec::new()).collect();
+    for (pk, port, op, v) in &tx.outbox {
+        let index = outboxes[*pk].len() as u32;
+        outboxes[*pk].push(OutboxEntry {
+            key: outbox_key(&roots[*pk].0, &args_hash, index),
+            package: tx.pkgs[*pk].package.to_string(),
+            port: port.clone(),
+            op: op.clone(),
+            args: to_json(v),
+            args_value: v.clone(),
+        });
+    }
+    let mut inputs: Vec<Vec<InputRecord>> = tx.pkgs.iter().map(|_| Vec::new()).collect();
+    for i in tx.inputs {
+        let pk = tx.pkgs.iter().position(|p| p.package == i.package).unwrap_or(0);
+        inputs[pk].push(i);
+    }
+    let mut outboxes = outboxes.into_iter();
+    let mut inputs = inputs.into_iter();
+    let outbox = outboxes.next().unwrap_or_default();
+    let main_inputs = inputs.next().unwrap_or_default();
+    let mut pkgs = tx.pkgs.into_iter();
+    let main = pkgs.next().map(|p| p.state).unwrap_or_default();
+    let mut imported = BTreeMap::new();
+    for ((binding, idx), p) in tx.bindings.iter().zip(pkgs) {
+        let (pre, post) = roots[*idx];
+        imported.insert(
+            binding.clone(),
+            ImportedCommit { package: p.package.to_string(), state: p.state, pre_root: pre, post_root: post, outbox: outboxes.next().unwrap_or_default(), inputs: inputs.next().unwrap_or_default() },
+        );
+    }
+    Outcome::Committed(Committed { state: main, outbox, inputs: main_inputs, blobs: tx.blobs, pre_root, post_root, args_hash, declassify: tx.declassify, imported })
 }

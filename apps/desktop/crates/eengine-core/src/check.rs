@@ -80,7 +80,8 @@ fn resolve_type(src: &str, ty: &Option<Ty>, body: &Body, kinds: &BTreeMap<String
     let t = ty.clone().ok_or("typeSyntax")?;
     fn known(t: &Ty, body: &Body, kinds: &BTreeMap<String, PortKind>) -> bool {
         match t {
-            Ty::Ref(k) => body.records.contains_key(k),
+            // an `app` port's imported kinds are refs the caller may hold and pass on
+            Ty::Ref(k) => body.records.contains_key(k) || body.ports.values().any(|p| p.import_records.contains(k)),
             Ty::Named(n) => body.records.contains_key(n) || kinds.values().any(|k| k.types.contains_key(n)),
             Ty::List(i, _) | Ty::Opt(i) => known(i, body, kinds),
             _ => true,
@@ -654,6 +655,8 @@ impl Checker<'_> {
                 if let Some(port) = port {
                     if !a.uses.contains(port) {
                         self.errors.push(d("portNotInUses", format!("{p}/port")));
+                    } else if !self.body.ports.get(port).is_some_and(|d| d.kind == "app" && d.import_actions.contains(callee)) {
+                        self.errors.push(d("importUnknown", format!("{p}/action")));
                     }
                     self.used_ports.insert(port.clone());
                     let mut c = 1u64;
