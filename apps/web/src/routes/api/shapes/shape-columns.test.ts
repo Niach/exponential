@@ -16,6 +16,9 @@ import {
   sidebarLayout,
   prompts,
   skills,
+  designSystems,
+  designSystemVersions,
+  designSystemDefaults,
   pullRequestChecks,
   ciRuns,
   ciJobs,
@@ -47,6 +50,9 @@ import { AGENT_COLUMNS } from "./agents"
 import { EVENT_COLUMNS } from "./events"
 import { PROMPT_COLUMNS } from "./prompts"
 import { SKILL_COLUMNS } from "./skills"
+import { DESIGN_SYSTEM_COLUMNS } from "./design-systems"
+import { DESIGN_SYSTEM_VERSION_COLUMNS } from "./design-system-versions"
+import { DESIGN_SYSTEM_DEFAULT_COLUMNS } from "./design-system-defaults"
 import { CONVERSATION_COLUMNS } from "./conversations"
 import { APP_COLUMNS } from "./apps"
 import { APP_VERSION_COLUMNS } from "./app-versions"
@@ -88,6 +94,10 @@ const lists = {
   prompts: [PROMPT_COLUMNS, prompts],
   // #EXP-1656
   skills: [SKILL_COLUMNS, skills],
+  // #EXP-2328
+  design_systems: [DESIGN_SYSTEM_COLUMNS, designSystems],
+  design_system_versions: [DESIGN_SYSTEM_VERSION_COLUMNS, designSystemVersions],
+  design_system_defaults: [DESIGN_SYSTEM_DEFAULT_COLUMNS, designSystemDefaults],
   // NEW-3
   conversations: [CONVERSATION_COLUMNS, conversations],
   // VAPP-110
@@ -159,6 +169,13 @@ describe(`sessions allowlist`, () => {
     expect(AGENT_COLUMNS).not.toContain(`trigger_state`)
     expect(PROMPT_COLUMNS).not.toContain(`body`)
   })
+  it(`#EXP-2328: a published design system's document stays behind the versions shape`, () => {
+    expect(DESIGN_SYSTEM_VERSION_COLUMNS).not.toContain(`document`)
+    expect(DESIGN_SYSTEM_COLUMNS).toContain(`draft`)
+    expect(SESSION_COLUMNS).not.toContain(`design_system_version_id`)
+    expect(SESSION_COLUMNS).not.toContain(`design_system_pinned_at`)
+  })
+
   it(`#EXP-1656: a skill's body stays server-only, an agent's pick syncs`, () => {
     expect(SKILL_COLUMNS).not.toContain(`body`)
     expect(SKILL_COLUMNS).toContain(`description`)

@@ -407,6 +407,92 @@ public enum ScopePicker {
     }
 }
 
+// ── The multi arm (#EXP-2321, `multiPick`) ───────────────────────────────────
+
+extension ScopePicker {
+    /// Fixture `multiPick.copy`.
+    public enum MultiCopy {
+        public static let all = "All teams"
+        public static let only = "Only this team"
+        public static let done = "Done"
+    }
+
+    /// Fixture `multiPick.testIds`.
+    public enum MultiTestIds {
+        public static let all = "scope-shortcut-all"
+        public static let only = "scope-shortcut-only"
+        public static let done = "scope-done"
+    }
+
+    /// The checked teams, sidebar order; nil (or none left) = every team.
+    private static func checkedTeams(_ teams: [Team], _ teamIds: [String]?) -> [Team] {
+        let kept = teams.filter { teamIds?.contains($0.id) == true }
+        return teamIds == nil || kept.isEmpty ? teams : kept
+    }
+
+    /// A row press (`toggleCases`): the new checked set (nil = every team);
+    /// the last checked team and a `locked` one (a plain chat's own) never
+    /// uncheck.
+    public static func multiToggle(teams: [Team], teamIds: [String]?, toggle: String, locked: String? = nil) -> [String]? {
+        var checked = Set(checkedTeams(teams, teamIds).map(\.id))
+        if checked.contains(toggle) {
+            if checked.count > 1, toggle != locked { checked.remove(toggle) }
+        } else if teams.contains(where: { $0.id == toggle }) {
+            checked.insert(toggle)
+        }
+        let next = teams.filter { checked.contains($0.id) }.map(\.id)
+        return next.count == teams.count ? nil : next
+    }
+
+    public struct MultiShortcut: Equatable, Sendable {
+        /// `all` | `only`.
+        public let id: String
+        public let label: String
+        public let enabled: Bool
+        public let active: Bool
+        /// What a press sets (nil = every team; a disabled one sets nothing).
+        public let teamIds: [String]?
+    }
+
+    /// The two chips over the rows (`shortcutCases`): All teams, Only this
+    /// team (`current` = the surface's team; nil = none).
+    public static func multiShortcuts(teams: [Team], teamIds: [String]?, current: String?) -> [MultiShortcut] {
+        let checked = checkedTeams(teams, teamIds)
+        let every = checked.count == teams.count
+        let team = teams.first { $0.id == current }
+        return [
+            MultiShortcut(id: "all", label: MultiCopy.all, enabled: true, active: every, teamIds: nil),
+            MultiShortcut(
+                id: "only",
+                label: MultiCopy.only,
+                enabled: team != nil,
+                active: team != nil && !every && checked.count == 1 && checked[0].id == team?.id,
+                teamIds: team.map { [$0.id] }
+            ),
+        ]
+    }
+
+    public enum MultiKeyAction: String, Sendable { case toggle, toggleClear, close }
+
+    /// A key in the open multi picker's search field (`keyCases`; a hardware
+    /// keyboard).
+    public static func multiKey(key: String, query: String) -> MultiKeyAction? {
+        let typed = !query.isEmpty
+        switch key {
+        case " ": return typed ? nil : .toggle
+        case "Enter": return typed ? .toggleClear : .close
+        case "Escape": return .close
+        default: return nil
+        }
+    }
+
+    /// The checked teams' names, sidebar order (`namesCases`): the pill's
+    /// accessibility label, joined by ", ".
+    public static func multiNames(teams: [Team], teamIds: [String]?) -> [String] {
+        checkedTeams(teams, teamIds).map(\.name)
+    }
+}
+
 // ── Live cues (#EXP-2273, iOS #EXP-2275) ─────────────────────────────────────
 
 extension ScopePicker {

@@ -327,6 +327,14 @@ impl SurfaceView {
     }
 
     pub(crate) fn hover(&mut self, id: &str, hovered: bool, cx: &mut Context<Self>) {
+        // #EXP-2325: under a pressed-open popup the surface keeps its hover
+        // (the web's modal menu: nothing under it hovers): a row's hover `…`
+        // stays while the pointer travels into the menu it opened.
+        if self.hover_frozen(id) {
+            self.frozen_hover.retain(|(held, _)| held != id);
+            self.frozen_hover.push((id.to_string(), hovered));
+            return;
+        }
         // #EXP-1629: a Select option's `hover` is the cursor: the pointer
         // moves it (one highlight), leaving keeps it.
         if self.is_select_item(id) {
@@ -352,6 +360,42 @@ impl SurfaceView {
             }
             self.host.on_hover(id, hovered, cx);
             cx.notify();
+        }
+    }
+
+    /// #EXP-2325: is node `id` under an open popup a press opened (a Menu,
+    /// a Popover, a Select; never a Tooltip, a hover card or a menu item's
+    /// preview), outside every layer? Its hover then waits for the close.
+    pub(crate) fn hover_frozen(&self, id: &str) -> bool {
+        let pressed_open = |l: &Layer| l.class == LayerClass::Overlay && l.kind != "Tooltip" && !self.opens_on_hover(&l.owner) && !self.passive_layer(l);
+        if !self.layers.iter().any(pressed_open) {
+            return false;
+        }
+        let Some(mut cur) = self.cache.index_of(id) else { return false };
+        loop {
+            if self.layers.iter().any(|l| l.root == cur) {
+                return false;
+            }
+            match self.cache.node(cur).and_then(|n| n.parent) {
+                Some(p) => cur = p,
+                None => return true,
+            }
+        }
+    }
+
+    /// #EXP-2325: the popup closed: the hover changes it held land, the
+    /// latest per node (the row the pointer left unhovers now).
+    pub(crate) fn thaw_hover(&mut self, cx: &mut Context<Self>) {
+        if self.frozen_hover.is_empty() {
+            return;
+        }
+        let held = std::mem::take(&mut self.frozen_hover);
+        let (thawed, still): (Vec<_>, Vec<_>) = held.into_iter().partition(|(id, _)| !self.hover_frozen(id));
+        self.frozen_hover = still;
+        for (id, hovered) in thawed {
+            if self.cache.index_of(&id).is_some() {
+                self.hover(&id, hovered, cx);
+            }
         }
     }
 

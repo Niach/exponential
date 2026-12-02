@@ -43,6 +43,24 @@ public enum DecisionCard {
         public let primary: Primary
     }
 
+    /// The card's headline (#EXP-2326, `decisionHeadline`): what the title
+    /// row draws, open (wrapped, capped) or folded (one line).
+    public struct Headline: Equatable, Sendable {
+        public let text: String
+        /// nil = wraps over as many lines as it takes.
+        public let lines: Int?
+        public let markdown: Bool
+        /// The scroll region's cap, nil = none (folded).
+        public let maxHeight: Double?
+
+        public init(text: String, lines: Int?, markdown: Bool, maxHeight: Double?) {
+            self.text = text
+            self.lines = lines
+            self.markdown = markdown
+            self.maxHeight = maxHeight
+        }
+    }
+
     public struct ReviewRow: Equatable, Sendable {
         public let questionId: String
         /// The step (page index) holding the question.
@@ -111,6 +129,8 @@ public enum DecisionCard {
         public static let pageDotCurrent: Double = 14
         public static let pageDotGap: Double = 4
         public static let maxBodyFraction: Double = 0.5
+        /// The open headline's scroll cap (#EXP-2326).
+        public static let maxTitleHeight: Double = 160
     }
 
     public enum TestIds {
@@ -145,13 +165,17 @@ public enum DecisionCard {
         var pages: [Page]
         if let stored = row.pages {
             pages = stored.map { page in
-                let resolved = page.pictures.filter { $0.attachmentId != nil }
-                let images = resolved.map { "![\($0.label)](/api/attachments/\($0.attachmentId ?? ""))" }
+                let images = page.pictures.map { picture in
+                    if let attachmentId = picture.attachmentId {
+                        return "![\(picture.label)](/api/attachments/\(attachmentId))"
+                    }
+                    return "![\(picture.label)](upload:\(picture.label))"
+                }
                 let text = ([page.text].compactMap { $0 } + images).filter { !$0.isEmpty }.joined(separator: "\n\n")
                 return Page(
                     title: page.title,
                     text: text.isEmpty ? nil : text,
-                    pictures: resolved.map(\.label),
+                    pictures: page.pictures.map(\.label),
                     question: page.questionId.flatMap { byId[$0] }
                 )
             }
@@ -273,5 +297,17 @@ public enum DecisionCard {
     /// The card's title: the first page's title, else the plan's first plain line.
     public static func planTitle(_ pages: [Page], plan: String) -> String {
         trimmed(pages.first?.title) ?? AskDock.title(plan)
+    }
+
+    /// THE headline (#EXP-2326): open = the trimmed title wrapped, a
+    /// question's prompt as markdown, capped at `maxTitleHeight`; folded =
+    /// its first plain line (`AskDock.title`), one line, plain.
+    public static func headline(kind: Kind, title: String, folded: Bool) -> Headline {
+        let whole = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if folded {
+            let first = AskDock.title(title)
+            return Headline(text: first.isEmpty ? whole : first, lines: 1, markdown: false, maxHeight: nil)
+        }
+        return Headline(text: whole, lines: nil, markdown: kind == .question, maxHeight: Layout.maxTitleHeight)
     }
 }

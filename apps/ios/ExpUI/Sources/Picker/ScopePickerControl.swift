@@ -16,7 +16,12 @@ import UIKit
 /// hint (`ScopePicker.reasonHints`) is the sheet's caption. #EXP-2275: each
 /// bump of `flash` (a live cue moved the pick) paints the pill `primary` for
 /// `ScopePicker.flashMs` (no tooltip on a phone: the reason stays the
-/// sheet's caption) and announces the reason to VoiceOver.
+/// sheet's caption) and announces the reason to VoiceOver. #EXP-2321
+/// (`multiPick`): the multi sheet STAYS OPEN while rows toggle (each toggle
+/// applies at once, `ScopePicker.multiToggle`), the All teams / Only this
+/// team chips sit under the search, a checked row wears the highlight plus
+/// the trailing check, and Done pinned at the bottom closes. The pill's
+/// accessibility label = the checked teams' names.
 public struct ScopePickerControl: View {
     public let world: ScopePicker.World
     public let mode: ScopePicker.Mode
@@ -35,6 +40,8 @@ public struct ScopePickerControl: View {
     public let boardColors: [String: String]
     /// Multi: the team that always stays checked (a plain root's own).
     public let lockedTeamId: String?
+    /// Multi: the `Only this team` shortcut's team; nil = disabled.
+    public let currentTeamId: String?
     public let disabled: Bool
     /// Counts the cues that moved the pick: each makes the pill flash.
     public let flash: Int
@@ -63,6 +70,7 @@ public struct ScopePickerControl: View {
         teamIcons: [String: String] = [:],
         boardColors: [String: String] = [:],
         lockedTeamId: String? = nil,
+        currentTeamId: String? = nil,
         disabled: Bool = false,
         flash: Int = 0,
         flashUntil: Date? = nil,
@@ -81,6 +89,7 @@ public struct ScopePickerControl: View {
         self.teamIcons = teamIcons
         self.boardColors = boardColors
         self.lockedTeamId = lockedTeamId
+        self.currentTeamId = currentTeamId
         self.disabled = disabled
         self.flash = flash
         self.flashUntil = flashUntil
@@ -135,6 +144,11 @@ public struct ScopePickerControl: View {
 
     public var label: String { ScopePicker.pillLabel(world: world, mode: mode, value: value, multi: multi) }
 
+    /// The pill's accessibility label: multi = the checked teams' names.
+    private var spokenLabel: String {
+        multi ? ScopePicker.multiNames(teams: world.teams, teamIds: value.teamIds).joined(separator: ", ") : label
+    }
+
     public var body: some View {
         GlassPicker(
             items: items,
@@ -153,16 +167,22 @@ public struct ScopePickerControl: View {
                 query = ""
                 onDismiss?()
             },
+            header: multi ? { AnyView(shortcuts) } : nil,
+            doneLabel: multi ? ScopePicker.MultiCopy.done : nil,
+            doneIdentifier: ScopePicker.MultiTestIds.done,
             renderMark: { item in
                 guard mode == .team else { return nil }
                 let id = Self.optionId(item.value)
                 return AnyView(TeamAvatar(iconUrl: teamIcons[id], size: 20).foregroundStyle(.white))
             },
-            renderItem: { item in AnyView(ScopePickerRowBody(item: item)) },
+            renderItem: { item in
+                AnyView(ScopePickerRowBody(item: item, checked: multi && selection.contains(item.value)))
+            },
             sheetIdentifier: "scope-picker",
             trigger: { pill }
         )
-        .pickerCheckMarks()
+        // Multi = the row's highlight (+ the body's trailing check).
+        .pickerCheckMarks(!multi)
         // The fixture's test id on the trigger (over the picker's own).
         .accessibilityIdentifier(ScopePicker.TestIds.pill)
         .task(id: flash) {
@@ -196,21 +216,39 @@ public struct ScopePickerControl: View {
             }
             return
         }
-        // Multi (composer-menu.json `teamsPick`): the tapped team toggles;
-        // the last checked team (and a locked one) stays checked; every team
-        // checked = nil.
+        // Multi (#EXP-2321 `multiPick`): the pressed row toggles at once and
+        // the sheet stays open; the last checked team (and a locked one)
+        // stays checked; every team checked = nil.
         let before = pickedIds
         let picked = Set(next.map(Self.optionId))
         guard let tapped = before.symmetricDifference(picked).first else { return }
-        var after = before
-        if after.contains(tapped) {
-            guard tapped != lockedTeamId, after.count > 1 else { return }
-            after.remove(tapped)
-        } else {
-            after.insert(tapped)
+        let after = ScopePicker.multiToggle(
+            teams: world.teams, teamIds: value.teamIds, toggle: tapped, locked: lockedTeamId
+        )
+        if after != value.teamIds { onPick(ScopePicker.Value(teamIds: after)) }
+    }
+
+    /// #EXP-2321: the two shortcut chips under the search (THE select pill).
+    private var shortcuts: some View {
+        HStack(spacing: 8) {
+            ForEach(
+                ScopePicker.multiShortcuts(teams: world.teams, teamIds: value.teamIds, current: currentTeamId),
+                id: \.id
+            ) { shortcut in
+                GlassPill(
+                    shortcut.label,
+                    mode: .select(isSelected: shortcut.active) {
+                        guard shortcut.enabled, shortcut.teamIds != value.teamIds else { return }
+                        onPick(ScopePicker.Value(teamIds: shortcut.teamIds))
+                    },
+                    enabled: shortcut.enabled
+                )
+                .accessibilityIdentifier(shortcut.id == "all" ? ScopePicker.MultiTestIds.all : ScopePicker.MultiTestIds.only)
+            }
+            Spacer(minLength: 0)
         }
-        let ordered = world.teams.map(\.id).filter { after.contains($0) }
-        onPick(ScopePicker.Value(teamIds: ordered.count == world.teams.count ? nil : ordered))
+        .padding(.horizontal, GlassPickerTokens.searchHPadding)
+        .padding(.bottom, GlassPickerTokens.searchVPadding)
     }
 
     private var pill: some View {
@@ -228,7 +266,7 @@ public struct ScopePickerControl: View {
         // A readonly pill takes no hits: the trigger's tap lands on this.
         .background { Color.clear.contentShape(Capsule()) }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(hint.map { "\(label), \($0)" } ?? label)
+        .accessibilityLabel(hint.map { "\(spokenLabel), \($0)" } ?? spokenLabel)
     }
 
     private var markColor: Color { flashing ? DesignTokens.Palette.primaryForeground : .white }
@@ -253,6 +291,9 @@ public struct ScopePickerControl: View {
 /// prefix muted trailing (THE picker row's type).
 private struct ScopePickerRowBody: View {
     let item: PickerItem<String>
+    /// #EXP-2321: a checked multi row wears the highlight (the primitive's)
+    /// PLUS the trailing check, the single arm's glyph.
+    var checked = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -275,6 +316,11 @@ private struct ScopePickerRowBody: View {
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                     .lineLimit(1)
                     .fixedSize()
+            }
+            if checked {
+                AppIcon(AppIcons.uiCheck, size: GlassPickerTokens.checkSize)
+                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .accessibilityLabel("Selected")
             }
         }
         .accessibilityElement(children: .combine)

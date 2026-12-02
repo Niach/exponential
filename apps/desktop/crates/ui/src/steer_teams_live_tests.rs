@@ -1,7 +1,8 @@
 //! #EXP-2122 (composer-menu.json `teams`, `teamsPick.plainCases`): the live
-//! session composer of a PLAIN own root (no agent, no app) shows the team
-//! chips and the Teams row, a toggle rides the next send, an untouched send
-//! leaves `scopeTeamIds` out.
+//! session composer of a PLAIN own root (no agent, no app) shows the scope
+//! pill, a toggle rides the next send, an untouched send leaves
+//! `scopeTeamIds` out. #EXP-2321: no team chips; the shortcuts set a whole
+//! pick, its own team is locked.
 
 use gpui::{Entity, VisualTestContext};
 use serde_json::json;
@@ -66,10 +67,18 @@ fn harness(row: serde_json::Value, cx: &mut gpui::TestAppContext) -> Harness<'_>
 }
 
 impl Harness<'_> {
-    /// The composer strip's chips.
+    /// The composer strip's chips (#EXP-2321: never a team's).
     fn chips(&mut self) -> Vec<String> {
         let files = self.steer.update(self.cx, |steer, cx| steer.composer_frame(cx).files);
         files["items"].as_array().unwrap().iter().map(|item| item["key"].as_str().unwrap().to_string()).collect()
+    }
+
+    /// A shortcut chip pressed (`None` = All teams).
+    fn shortcut(&mut self, team_ids: Option<Vec<String>>) {
+        let pill = self.steer.update(self.cx, |steer, cx| steer.scope_pill(cx)).expect("the pill");
+        let pick = pill.multi_pick.expect("the multi arm");
+        self.cx.update(|window, cx| (pick.on_set)(team_ids, window, cx));
+        self.cx.run_until_parked();
     }
 
     /// The scope pill's checked teams (`None` = no pill).
@@ -107,39 +116,47 @@ impl Harness<'_> {
 #[gpui::test]
 fn a_plain_roots_composer_carries_its_teams_pick(cx: &mut gpui::TestAppContext) {
     let mut h = harness(json!({}), cx);
-    // Untouched: the pill names its own team (no chip for one), and no key on a send.
+    // Untouched: the pill names its own team, and no key on a send.
     assert_eq!(h.chips(), Vec::<String>::new());
     assert_eq!(h.label().as_deref(), Some("One"));
     assert_eq!(h.row(), Some(vec!["t1".to_string()]));
     assert_eq!(h.send("untouched"), None);
 
-    // A toggle: both chips, and the next send names the OTHER team.
+    // A toggle: the pill names both (no chips), and the next send names the OTHER team.
     h.toggle("t2");
     assert_eq!(h.label().as_deref(), Some("One +1"));
-    let mut chips = h.chips();
-    chips.sort();
-    assert_eq!(chips, ["team:t1", "team:t2"]);
+    assert_eq!(h.chips(), Vec::<String>::new(), "#EXP-2321: no team chips");
     assert_eq!(h.send("toggled"), Some(json!(["t2"])));
 
     // Toggled back: what is stored again, so the key goes out no more.
-    h.event(ComposerEvent::Unattach("team:t2".into()));
-    assert_eq!(h.chips(), Vec::<String>::new());
+    h.toggle("t2");
+    assert_eq!(h.row(), Some(vec!["t1".to_string()]));
     assert_eq!(h.send("back"), None);
 
-    // Its own team stays, whatever is taken off.
+    // Its own team is locked, whatever is taken off.
+    h.toggle("t3");
     h.toggle("t1");
     assert!(h.row().unwrap().contains(&"t1".to_string()));
+
+    // The shortcuts: All teams, then Only this team (its own).
+    h.shortcut(None);
+    assert_eq!(h.label().as_deref(), Some("All teams"));
+    h.shortcut(Some(vec!["t1".to_string()]));
+    assert_eq!(h.row(), Some(vec!["t1".to_string()]));
+    let pill = h.steer.update(h.cx, |steer, cx| steer.scope_pill(cx)).expect("the pill");
+    let pick = pill.multi_pick.expect("the multi arm");
+    assert_eq!((pick.current.as_deref(), pick.locked.as_deref()), (Some("t1"), Some("t1")));
 }
 
 #[gpui::test]
 fn a_plain_roots_stored_pick_shows_and_clears(cx: &mut gpui::TestAppContext) {
     let mut h = harness(json!({"scope_team_ids": ["t2"]}), cx);
-    let mut chips = h.chips();
-    chips.sort();
-    assert_eq!(chips, ["team:t1", "team:t2"]);
+    let mut row = h.row().unwrap();
+    row.sort();
+    assert_eq!(row, ["t1", "t2"]);
     assert_eq!(h.send("stored"), None, "the stored pick is never sent again");
-    h.event(ComposerEvent::Unattach("team:t2".into()));
-    assert_eq!(h.chips(), Vec::<String>::new());
+    h.toggle("t2");
+    assert_eq!(h.row(), Some(vec!["t1".to_string()]));
     assert_eq!(h.send("cleared"), Some(serde_json::Value::Null), "its own team only");
 }
 

@@ -1440,7 +1440,7 @@ impl ChatScreenView {
                     });
                 }
             });
-            let pill = crate::teams_pick::multi_pill("chat", self.teams_picked.clone(), self.sending, on_change, cx)?;
+            let pill = crate::teams_pick::multi_pill("chat", self.teams_picked.clone(), None, None, self.sending, on_change, cx)?;
             let pill = crate::scope_pill::ScopePill { host: Some(self.focus_handle.clone()), ..pill };
             return Some(pill.render(cx));
         }
@@ -1460,6 +1460,7 @@ impl ChatScreenView {
             disabled: self.sending,
             flash: self.scope_flash,
             host: Some(self.focus_handle.clone()),
+            multi_pick: None,
             on_pick: Rc::new(move |team, window, cx| {
                 if let Some(view) = view.upgrade() {
                     view.update(cx, |this, cx| this.pick_scope(team, window, cx));
@@ -1467,25 +1468,6 @@ impl ChatScreenView {
             }),
         };
         Some(pill.render(cx))
-    }
-
-    /// #EXP-1715: the Assistant's picked teams as the strip's chips (several
-    /// of them: the pill names a single one).
-    fn render_team_chips(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
-        if !self.to_assistant(cx) {
-            return None;
-        }
-        let teams = crate::teams_pick::pick_teams(cx);
-        let view = cx.entity().downgrade();
-        let on_change: crate::teams_pick::OnTeamsPick = Rc::new(move |next, _window, cx| {
-            if let Some(view) = view.upgrade() {
-                view.update(cx, |this, cx| {
-                    this.teams_picked = next;
-                    cx.notify();
-                });
-            }
-        });
-        crate::teams_pick::chips_row("chat-chip", &teams, self.teams_picked.as_deref(), crate::teams_pick::PickOwner::Assistant, self.sending, on_change, cx)
     }
 
     /// A tap on the agent row (tapping the selected circle keeps it).
@@ -2941,13 +2923,6 @@ impl ChatScreenView {
             self.images
                 .render_strip("chat-pending-remove", self.sending, Self::remove_image, cx)
         });
-        // #EXP-1715: the Assistant's picked teams lead the strip.
-        let strip = match (self.render_team_chips(cx), strip) {
-            (None, strip) => strip,
-            (Some(chips), strip) => {
-                Some(v_flex().w_full().min_w_0().gap_1p5().child(chips).children(strip).into_any_element())
-            }
-        };
         // N-6: in the DIALOG the "+" menu's MCP servers picker opens INLINE
         // in the card, above the tools (the host rule: a dialog's pickers
         // open in its flow and the window follows its content, EXP-1155),

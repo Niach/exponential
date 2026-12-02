@@ -1,0 +1,4 @@
+traefik.http.routers.https-0-webprod.rule=Host(`app.exponential.at`)
+traefik.http.routers.https-0-webnext.rule=Host(`next.exponential.at`)
+traefik.http.routers.https-1-site.rule=Host(`www.straehhuber.com`) && PathPrefix(`/`)
+rule: PathPrefix(`/`)

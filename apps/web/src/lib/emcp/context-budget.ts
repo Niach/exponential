@@ -28,8 +28,9 @@ import type { McpUser } from "@/lib/emcp/server"
  *  verbs). It is DEFERRED like every tool outside ALWAYS_LOAD_TOOLS: a
  *  session pays only its name until tool search loads it, so the
  *  always-loaded 11k budget is unchanged; a device-to-device transfer is
- *  its own thing, not a device op, and earned its own tool. */
-export const MCP_WIRE_TOOLS = 43
+ *  its own thing, not a device op, and earned its own tool. #EXP-2328:
+ *  45 with the deferred `design_systems` noun (24 nouns and verbs). */
+export const MCP_WIRE_TOOLS = 45
 
 type ToolDef = {
   description?: string

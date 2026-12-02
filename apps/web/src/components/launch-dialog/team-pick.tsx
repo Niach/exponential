@@ -1,31 +1,16 @@
 // #EXP-1715 (composer-menu.json `teamsPick`): the Assistant's Teams pick,
 // which teams a turn may touch; #EXP-2249 (`teamsPick.scopePill`): picked in
 // THE scope pill of the composer's controls row (`TeamScopePill`). Nothing
-// picked = every team (null). While the pick is several teams but not all,
-// they ride as the composer's removable pill chips too.
+// picked = every team (null). #EXP-2321 (scope-picker.json `multiPick`): the
+// pill is the ONE place the pick shows (no chip row); its picker stays open
+// while toggling.
 import type { ScopeDefault, ScopeEntry, ScopeReason } from "@exp/domain-contract/scope-picker"
-import { ChipRemoveButton, cn, Pill, TeamAvatar } from "@exp/ui"
 import { ScopePicker } from "@/components/scope-picker"
 
 export interface PickTeam {
   id: string
   name: string
   iconUrl: string | null
-}
-
-/** A changed set back to the stored pick: every team = null; never none. */
-export function nextTeamsPick(next: readonly string[], teams: readonly PickTeam[]): string[] | null {
-  const kept = teams.filter((team) => next.includes(team.id)).map((team) => team.id)
-  if (kept.length === 0 || kept.length === teams.length) return null
-  return kept
-}
-
-/** Whether the pick rides as chips: a subset of the teams, and more than the
- *  one team the pill already names. */
-export function teamPickShowsChips(picked: readonly string[] | null, teams: readonly PickTeam[]): boolean {
-  if (picked === null) return false
-  const chosen = teams.filter((team) => picked.includes(team.id)).length
-  return chosen > 1 && chosen < teams.length
 }
 
 /** #EXP-2122 (`plainCases`): a plain root's pick: its own team always, the
@@ -51,14 +36,6 @@ export function plainTeamsPick(input: {
  *  team), or Home's plain chat. */
 export type TeamPickOwner = { kind: `assistant` } | { kind: `root`; own: string } | { kind: `home` }
 
-/** `removableCases`: the chips with an ×: never one that could only widen a
- *  plain chat's pick. */
-export function removableTeamChips(owner: TeamPickOwner, chips: readonly string[]): string[] {
-  if (owner.kind === `root`) return chips.filter((id) => id !== owner.own)
-  if (owner.kind === `home` && chips.length === 1) return []
-  return [...chips]
-}
-
 /** The Teams pick of a composer (the viewer's Assistant, a plain chat). */
 export interface ComposerTeamsBinding {
   teams: readonly PickTeam[]
@@ -66,6 +43,9 @@ export interface ComposerTeamsBinding {
   picked: readonly string[] | null
   onChange: (next: string[] | null) => void
   owner: TeamPickOwner
+  /** The team Only this team targets: the route's (the Assistant); a plain
+   *  root's own team. Unset = none. */
+  current?: string | null
   /** Home's new chat: ONE team, what it defaulted to and why. */
   single?: {
     resolved: ScopeDefault | null
@@ -79,7 +59,7 @@ export interface ComposerTeamsBinding {
 /** THE scope pill, right of the "+": one team in Home's new chat, checkboxes
  *  in an existing plain chat (its own team stays checked) and the Assistant's. */
 export function TeamScopePill({ pick, disabled }: { pick: ComposerTeamsBinding; disabled?: boolean }) {
-  const { teams, picked, onChange, single } = pick
+  const { teams, picked, onChange, single, owner } = pick
   if (teams.length < 2) return null
   const shared = { mode: `team` as const, teams, disabled, className: `max-w-28 md:max-w-56` }
   if (single) {
@@ -100,59 +80,10 @@ export function TeamScopePill({ pick, disabled }: { pick: ComposerTeamsBinding; 
       {...shared}
       multi
       value={{ teamId: null, boardId: null, teamIds: picked === null ? null : [...picked] }}
-      // The last checked team stays: a turn always touches one.
-      onToggle={(next) => next.length > 0 && onChange(nextTeamsPick(next, teams))}
+      // The last checked team (and a plain root's own) stays: scopeMultiToggle.
+      onToggle={onChange}
+      current={owner.kind === `root` ? owner.own : (pick.current ?? null)}
+      locked={owner.kind === `root` ? owner.own : null}
     />
-  )
-}
-
-/** The picked teams as the composer's chips (a subset only). */
-export function TeamPickChips({
-  teams,
-  picked,
-  onChange,
-  owner,
-  disabled,
-}: {
-  teams: readonly PickTeam[]
-  picked: readonly string[] | null
-  onChange: (next: string[] | null) => void
-  owner: TeamPickOwner
-  disabled?: boolean
-}) {
-  if (picked === null || !teamPickShowsChips(picked, teams)) return null
-  const chosen = teams.filter((team) => picked.includes(team.id))
-  const removable = removableTeamChips(
-    owner,
-    chosen.map((team) => team.id)
-  )
-  return (
-    <>
-      {chosen.map((team) => (
-        <Pill
-          key={team.id}
-          size="sm"
-          mode="readonly"
-          className={cn(`max-w-[16rem]`, removable.includes(team.id) && `pr-1`)}
-          data-testid={`agent-composer-chip-team-${team.id}`}
-          title={team.name}
-        >
-          <TeamAvatar iconUrl={team.iconUrl} size={12} />
-          <span className="min-w-0 truncate">{team.name}</span>
-          {removable.includes(team.id) && (
-            <ChipRemoveButton
-              label={`Remove ${team.name}`}
-              testId={`agent-composer-chip-team-${team.id}-remove`}
-              disabled={disabled}
-              onRemove={() =>
-                onChange(
-                  chosen.length === 1 ? null : nextTeamsPick(chosen.filter((row) => row.id !== team.id).map((row) => row.id), teams)
-                )
-              }
-            />
-          )}
-        </Pill>
-      ))}
-    </>
   )
 }

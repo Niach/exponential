@@ -3,6 +3,7 @@
 # Sets prod's client adverts, then redeploys prod's CURRENT image (pinned while it
 # redeploys) and settles the tag: a pinned prod stays pinned, `latest` stays latest.
 . "$(dirname "$0")/env.sh"; . "$REL/tagkeep.sh"; . "$REL/verify.sh"; [ -z "$DRY_RUN" ] && need EXP_SSH EXP_APP_PROD
+"$REL/exposure.sh" || { echo "EXPOSURE CHECK FAILED (exposure.sh): prod untouched"; exit 1; }
 U=${EXP_APP_PROD:-prod-app}; cd /tmp
 prev=$(tag_of $U)
 S=$( [ -n "$DRY_RUN" ] && echo "${FAKE_RUNNING:-sha-0000000}" || on_host "docker inspect -f '{{.Config.Image}}' \$(docker ps --format '{{.Names}}' | grep ^${U:0:8} | head -1)" | sed 's/.*://')

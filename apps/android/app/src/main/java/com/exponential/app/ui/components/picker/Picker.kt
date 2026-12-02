@@ -443,6 +443,11 @@ fun <T : Any> Picker(
      */
     caption: (@Composable () -> Unit)? = null,
     /**
+     * #EXP-2321: pinned UNDER the search field and above the rows, shown
+     * while searching too: the multi ScopePicker's shortcut chips.
+     */
+    header: (@Composable () -> Unit)? = null,
+    /**
      * Replaces the row BODY, never its [PickerMark] or its click — so a custom
      * row can not invent a second "this is picked" idiom. The one caller is
      * the assignee picker's avatar (a picker glyph is an icon, never a photo).
@@ -551,6 +556,7 @@ fun <T : Any> Picker(
                 count = rows.size,
             )
         }
+        header?.invoke()
         val listState = rememberLazyListState()
         Box(
             modifier = Modifier

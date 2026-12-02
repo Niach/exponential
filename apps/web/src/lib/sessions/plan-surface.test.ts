@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { isPrPictureCard } from "@exp/domain-contract/results-tab"
-import { planPages, type AskCardLike } from "@exp/domain-contract/plan-card"
-import { buildPlanCard, buildQuestionCard, buildSurfaceCard } from "@/lib/sessions/plan"
+import { PLAN_CARD_COPY, planPages, type AskCardLike } from "@exp/domain-contract/plan-card"
+import { buildPlanCard, buildQuestionCard, buildSurfaceCard, nextWithUploads } from "@/lib/sessions/plan"
 
 // A surface card may carry screenshots and a result flag.
 const surface = { version: `1.0`, root: { id: `t`, component: `Text`, props: { text: `Green` } } }
@@ -114,5 +114,20 @@ describe(`buildPlanCard (pages)`, () => {
     expect(card.text).toBe(`Two drafts.`)
     expect(card.textPictures).toEqual([`web-a`])
     expect(() => buildQuestionCard({ question: `Q`, options: [], textPictures: [`nope`] })).toThrow(`"nope"`)
+  })
+})
+
+// #EXP-2322: pending pictures put their curls BEFORE "end your turn".
+describe(`nextWithUploads`, () => {
+  const upload = (label: string) => ({ label, uploadUrl: `https://x.test/${label}`, curl: `curl ${label}` })
+  it(`no uploads = the plain next step`, () => {
+    expect(nextWithUploads([], PLAN_CARD_COPY.proposeNext)).toBe(PLAN_CARD_COPY.proposeNext)
+    expect(nextWithUploads([])).toBeUndefined()
+  })
+  it(`pending uploads lead, naming every label, then the next step`, () => {
+    const next = nextWithUploads([upload(`web-a`), upload(`ios-b`)], PLAN_CARD_COPY.proposeNext)!
+    expect(next.startsWith(`Posted, but 2 picture(s) are NOT uploaded yet (web-a, ios-b)`)).toBe(true)
+    expect(next.endsWith(`Then: End your turn now: the answer arrives as your next message.`)).toBe(true)
+    expect(nextWithUploads([upload(`web-a`)])).toContain(`(web-a)`)
   })
 })

@@ -1,0 +1,143 @@
+name: Build Electric image
+
+# Publishes Exponential's Electric image, the stock electricsql/electric
+# release with its Debian packages upgraded (infra/electric/Dockerfile),
+# multi-arch (amd64 + arm64), to
+#
+#   ghcr.io/niach/exponential-electric:<version>-p<patch>        (the pin)
+#   ghcr.io/niach/exponential-electric:<version>-p<patch>-<yyyymmdd>
+#   ghcr.io/niach/exponential-electric:sha-<short>
+#
+# Never a floating `latest`: Electric stays pinned (workflows/README.md). A
+# published `-p<n>` tag is never overwritten: a rerun (workflow_dispatch)
+# pushes only the dated + sha tags, and shipping newer Debian fixes under the
+# pin means bumping PATCH in the Dockerfile.
+#
+# Release trust (#EXP-2151): the cloud runs this image, so it builds like a
+# release: GitHub-hosted, no build cache, pushed from master or by hand only;
+# a pull request touching the image builds, smokes and scans it, no push. The ghcr
+# package must stay PUBLIC: the compose files pull it anonymously.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - infra/electric/**
+      - .github/workflows/build-electric.yml
+  pull_request:
+    paths:
+      - infra/electric/**
+      - .github/workflows/build-electric.yml
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/niach/exponential-electric
+  # Scanner only (never shipped); its vulnerability DB is fetched fresh.
+  TRIVY: aquasec/trivy:0.58.1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read the pinned version
+        id: v
+        run: |
+          version=$(sed -n 's/^ARG ELECTRIC_VERSION=//p' infra/electric/Dockerfile | head -1)
+          patch=$(sed -n 's/^ARG PATCH=//p' infra/electric/Dockerfile | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "pin=$version-p$patch" >> "$GITHUB_OUTPUT"
+          echo "dated=$version-p$patch-$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          echo "sha=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # The image is smoked BEFORE anything is pushed: it boots against a
+      # throwaway Postgres, /v1/health says active, a shape serves its row
+      # and lands in /app/persistent.
+      - name: Build for the smoke
+        uses: docker/build-push-action@v6
+        with:
+          context: infra/electric
+          platforms: linux/amd64
+          load: true
+          tags: exponential-electric:smoke
+
+      - name: Smoke the image
+        run: infra/electric/smoke.sh exponential-electric:smoke
+
+      # Informational: critical/high counts of upstream vs this image, in the
+      # run summary. Never blocks (new CVEs land daily); OS = Debian packages,
+      # the rest is mostly the bundled Erlang/Elixir release.
+      - name: Scan upstream vs patched
+        continue-on-error: true
+        run: |
+          scan() {
+            docker save -o "$RUNNER_TEMP/$2.tar" "$1"
+            docker run --rm -v "$RUNNER_TEMP:/scan" "$TRIVY" image --cache-dir /scan/trivy \
+              --quiet --scanners vuln --severity CRITICAL,HIGH --format json --input "/scan/$2.tar" > "$RUNNER_TEMP/$2.json"
+            jq -r --arg name "$1" '
+              [.Results[]? | .Class as $c | .Vulnerabilities[]? | {c: $c, s: .Severity}] as $v
+              | def n(f; s): [$v[] | select(f and .s == s)] | length;
+              "| `\($name)` | \(n(.c == "os-pkgs"; "CRITICAL")) / \(n(.c == "os-pkgs"; "HIGH")) | \(n(.c != "os-pkgs"; "CRITICAL")) / \(n(.c != "os-pkgs"; "HIGH")) |"' \
+              "$RUNNER_TEMP/$2.json"
+          }
+          docker pull -q --platform linux/amd64 "electricsql/electric:${{ steps.v.outputs.version }}"
+          {
+            echo "### Trivy, linux/amd64: critical / high"
+            echo "| image | Debian packages | runtime (Erlang/Elixir, binaries) |"
+            echo "|---|---|---|"
+            scan "electricsql/electric:${{ steps.v.outputs.version }}" upstream
+            scan exponential-electric:smoke patched
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tags to push
+        if: github.event_name != 'pull_request'
+        id: tags
+        run: |
+          tags="${IMAGE}:${{ steps.v.outputs.dated }},${IMAGE}:${{ steps.v.outputs.sha }}"
+          if docker buildx imagetools inspect "${IMAGE}:${{ steps.v.outputs.pin }}" >/dev/null 2>&1; then
+            echo "::notice::${IMAGE}:${{ steps.v.outputs.pin }} exists and stays put; bump PATCH to move the pin"
+          else
+            tags="${IMAGE}:${{ steps.v.outputs.pin }},$tags"
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        if: github.event_name != 'pull_request'
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: infra/electric
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          # ghcr reads the package-page description from the index annotation.
+          annotations: |
+            index:org.opencontainers.image.description=Exponential's Electric: electricsql/electric ${{ steps.v.outputs.version }} with its Debian packages upgraded.
+            index:org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+      - name: The digest to pin
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "### \`${IMAGE}:${{ steps.v.outputs.pin }}@${{ steps.push.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "tags: ${{ steps.tags.outputs.tags }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "${IMAGE}:${{ steps.v.outputs.pin }}@${{ steps.push.outputs.digest }}"

@@ -18,6 +18,8 @@ public enum PlanPage {
         public static let questions = "Questions"
         public static let needsYou = "Needs you"
         public static let rowPrefix = "Plan: "
+        /// #EXP-2322: a picture whose upload never landed.
+        public static let picturePending = "Picture upload pending"
         /// singular, plural.
         public static let sections = ["section", "sections"]
         public static let pictures = ["picture", "pictures"]
@@ -225,6 +227,18 @@ public enum PlanPage {
     /// picture-only lines (blank lines between allowed) = ONE `pictures`
     /// block; a lone picture stays in the prose; a pending `upload:` picture
     /// is dropped. Prose blocks are trimmed of blank edge lines; empty = dropped.
+    /// #EXP-2322: a pending picture left in prose (inline, or a lone line) =
+    /// the bold `copy.picturePending: <alt>` marker, never silently nothing.
+    private static func markPending(_ line: String) -> String {
+        line.replacing(pictureAny) { match in
+            guard match.1.hasPrefix(pending) else { return String(match.0) }
+            let alt = (String(match.0).components(separatedBy: "]").first ?? "")
+                .replacingOccurrences(of: "![", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            return "**\(Copy.picturePending): \(alt.isEmpty ? "unnamed" : alt)**"
+        }
+    }
+
     public static func blocks(_ markdown: String) -> [Block] {
         var blocks: [Block] = []
         var seen: [String: Int] = [:]
@@ -250,7 +264,7 @@ public enum PlanPage {
                 flushProse()
                 blocks.append(.pictures(run))
             } else {
-                prose.append(contentsOf: runLines)
+                prose.append(contentsOf: runLines.map(markPending))
             }
             run = []
             runLines = []
@@ -269,7 +283,6 @@ public enum PlanPage {
             }
             if let picture = line.wholeMatch(of: pictureLine) {
                 let src = String(picture.2)
-                if src.hasPrefix(pending) { continue }
                 run.append(Picture(alt: String(picture.1), src: src))
                 runLines.append(line)
                 continue
@@ -288,9 +301,7 @@ public enum PlanPage {
                 blocks.append(.section(id: n == 1 ? base : "\(base)-\(n)", title: title))
                 continue
             }
-            prose.append(line.replacing(pictureAny) { match in
-                match.1.hasPrefix(pending) ? "" : String(match.0)
-            })
+            prose.append(markPending(line))
         }
         flushRun()
         flushProse()
@@ -309,7 +320,7 @@ public enum PlanPage {
                 if isFence(line) {
                     fenced.toggle()
                 } else if !fenced {
-                    count += line.matches(of: pictureAny).filter { !$0.1.hasPrefix(pending) }.count
+                    count += line.matches(of: pictureAny).count
                 }
             }
             return count

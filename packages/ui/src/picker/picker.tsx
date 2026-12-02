@@ -1,3 +1,4 @@
+import type * as React from "react"
 import type { ReactNode } from "react"
 
 import { DialogPresentationContext } from "@exponential_app/eui-react/primitives/dialog"
@@ -136,6 +137,12 @@ interface PickerPropsBase<T extends string> extends PickerSurfaceProps {
   error?: ReactNode
   /** Rendered under the rows — a "Create label" action row. */
   footer?: ReactNode
+  /** #EXP-2321: rendered between the search field and the rows (shortcut
+   *  chips that stay while a search filters). */
+  header?: ReactNode
+  /** #EXP-2321: a key in the surface ahead of the rows' own keys, with the
+   *  highlighted row's value; `preventDefault` stops the default. */
+  onListKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>, active: T | null) => void
   /** REPLACES the search field and the rows with an inline body (the icon
    *  picker's swatch grid). The surface, its sheet and its trigger stay the
    *  primitive's. */
@@ -210,6 +217,8 @@ export function Picker<T extends string = string>(props: PickerProps<T>) {
     loading,
     error,
     footer,
+    header,
+    onListKeyDown,
     panel,
     renderItem,
   } = props
@@ -275,6 +284,12 @@ export function Picker<T extends string = string>(props: PickerProps<T>) {
         loading={loading}
         error={error}
         footer={footer}
+        header={header}
+        onListKeyDown={
+          onListKeyDown
+            ? (event, active) => onListKeyDown(event, active as T | null)
+            : undefined
+        }
         panel={panel}
         open={open}
         onOpenChange={onOpenChange}

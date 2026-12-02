@@ -21,23 +21,31 @@ public struct DecisionStatusDot: View {
     }
 }
 
-/// The card's two header rows: the dot + the muted `Needs you · Plan`
-/// caption, trailing the counter, the open-full glyph (a plan) and the fold
-/// glyph; then the title, one line.
+/// The card's header: the dot + the muted `Needs you · Plan` caption,
+/// trailing the counter, the open-full glyph (a plan) and the fold glyph;
+/// then THE headline (#EXP-2326, `DecisionCard.headline`): the whole title
+/// wrapped (a question's prompt as markdown through `markdown`), in its own
+/// scroll region capped at `maxTitleHeight` so the body's options stay put.
 public struct DecisionCardHeader: View {
     let caption: String
-    let title: String
+    let headline: DecisionCard.Headline
     let counter: String?
+    /// The host's markdown renderer (the card body's), for `headline.markdown`.
+    let markdown: ((String) -> AnyView)?
     let onOpenFull: (() -> Void)?
     let onFold: (() -> Void)?
 
+    @State private var titleHeight: CGFloat = 0
+
     public init(
-        caption: String, title: String, counter: String?,
+        caption: String, headline: DecisionCard.Headline, counter: String?,
+        markdown: ((String) -> AnyView)? = nil,
         onOpenFull: (() -> Void)? = nil, onFold: (() -> Void)? = nil
     ) {
         self.caption = caption
-        self.title = title
+        self.headline = headline
         self.counter = counter
+        self.markdown = markdown
         self.onOpenFull = onOpenFull
         self.onFold = onFold
     }
@@ -76,10 +84,31 @@ public struct DecisionCardHeader: View {
                 }
             }
             .frame(minHeight: 24)
-            Text(title)
+            if let maxHeight = headline.maxHeight {
+                ScrollView {
+                    title
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { titleHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicators(.hidden)
+                .frame(height: min(max(titleHeight, 1), CGFloat(maxHeight)))
+            } else {
+                title
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var title: some View {
+        if headline.markdown, let markdown {
+            markdown(headline.text)
+        } else {
+            Text(headline.text)
                 .font(.expSubheadline.weight(.semibold))
                 .foregroundStyle(DesignTokens.Palette.foreground)
-                .lineLimit(1)
+                .lineLimit(headline.lines)
                 .truncationMode(.tail)
         }
     }
