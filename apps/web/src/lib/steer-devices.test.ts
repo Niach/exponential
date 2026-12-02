@@ -423,7 +423,7 @@ describe(`composeDeviceList`, () => {
     ])
   })
 
-  it(`drops other teams' shares, desktop shares, and everything shared without a teamId`, () => {
+  it(`drops other teams' shares and everything shared without a teamId; keeps a desktop share (#EXP-2305)`, () => {
     const rows = [
       deviceRow({
         id: `r-other`,
@@ -439,7 +439,7 @@ describe(`composeDeviceList`, () => {
         sharedTeamIds: [`team-1`],
       }),
     ]
-    expect(composeDeviceList(rows, users, NOW, `me`, `team-1`)).toEqual([])
+    expect(composeDeviceList(rows, users, NOW, `me`, `team-1`).map((d) => d.rowId)).toEqual([`r-desktop`])
     expect(
       composeDeviceList(
         [

@@ -1377,6 +1377,39 @@
         "result": "none"
       },
       {
+        "name": "devices_share",
+        "title": "Share device",
+        "blurb": "Shares one of your machines with a team.",
+        "progressive": "Sharing machine",
+        "done": "Shared machine",
+        "progressiveMany": "Sharing {n} machines",
+        "doneMany": "Shared {n} machines",
+        "subjectKey": "deviceId",
+        "result": "none"
+      },
+      {
+        "name": "devices_unshare",
+        "title": "Unshare device",
+        "blurb": "Stops sharing one of your machines with a team.",
+        "progressive": "Unsharing machine",
+        "done": "Unshared machine",
+        "progressiveMany": "Unsharing {n} machines",
+        "doneMany": "Unshared {n} machines",
+        "subjectKey": "deviceId",
+        "result": "none"
+      },
+      {
+        "name": "devices_runner",
+        "title": "Switch CI runner",
+        "blurb": "Turns a machine's CI runner on or off.",
+        "progressive": "Switching CI runner",
+        "done": "Switched CI runner",
+        "progressiveMany": "Switching {n} CI runners",
+        "doneMany": "Switched {n} CI runners",
+        "subjectKey": "deviceId",
+        "result": "none"
+      },
+      {
         "name": "transfers_send",
         "title": "Transfer files",
         "blurb": "Copies a file or folder between two of your own machines over P2P.",
@@ -2318,6 +2351,9 @@
       { "name": "repositories_restore", "refs": "" },
       { "name": "devices_list", "refs": "list:device@" },
       { "name": "devices_account_login", "refs": "" },
+      { "name": "devices_share", "refs": "" },
+      { "name": "devices_unshare", "refs": "" },
+      { "name": "devices_runner", "refs": "" },
       { "name": "transfers_send", "refs": "" },
       { "name": "transfers_list", "refs": "" },
       { "name": "transfers_status", "refs": "" },

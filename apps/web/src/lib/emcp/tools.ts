@@ -12,6 +12,7 @@ import { z } from "zod"
 import { boardIconSchema } from "@exp/db-schema/domain"
 import { TRPCError } from "@trpc/server"
 import { contract } from "@exp/domain-contract"
+import { RUNNER_DEFAULTS } from "@exp/domain-contract/ci-run"
 import { CARD_CLEAR_FIELDS } from "@exp/domain-contract/sealed-content"
 import { validSealedCard } from "@/lib/sessions/sealed"
 import {
@@ -94,6 +95,7 @@ import {
   boards,
   ciJobs,
   ciRuns,
+  devices,
   repositories,
   sessions,
   users,
@@ -3594,7 +3596,7 @@ export function registerExponentialTools(
     `exponential_devices_list`,
     {
       annotations: READ_ONLY,
-      description: `List the machines teamId (default: your session's team) may use: your own personal ones or those shared with it, plus servers teammates shared with it; a machine shared only with other teams is never listed. Pick an online device whose agents includes the agent you want. agentUsage.<agent> = its last used login: windows[] (percent + resetsAt), fetchedAt = when those numbers were read, stale: true = not current (over 1 h old, past a resetsAt or the refresh failed): never read it as a full account; agentUsageAt = when the device last reported. Each account's own row: agentAccounts.<agent>.profiles[].usage; one email reads its newest fetch on every device. A live session refreshes only the account it runs on, per turn; else it is polled, at least every 30 min. doctor = its readiness report: items[] {key, state ok|action|missing|off|error, detail, action} (null = not reported yet). Its computer_use item ok or action = the Computer use switch is on: exponential_sessions_send {computerUse: true} starts a session with it on your person's own device.`,
+      description: `List the machines teamId (default: your session's team) may use: all your own, plus machines teammates shared with it. sharedTeamIds = the teams a device is shared with (yours: all; a teammate's: this team); runnerEnabled = your device runs CI jobs. Pick an online device whose agents includes the agent you want. agentUsage.<agent> = its last used login: windows[] (percent + resetsAt), fetchedAt = when those numbers were read, stale: true = not current (over 1 h old, past a resetsAt or the refresh failed): never read it as a full account; agentUsageAt = when the device last reported. Each account's own row: agentAccounts.<agent>.profiles[].usage; one email reads its newest fetch on every device. A live session refreshes only the account it runs on, per turn; else it is polled, at least every 30 min. doctor = its readiness report: items[] {key, state ok|action|missing|off|error, detail, action} (null = not reported yet). Its computer_use item ok or action = the Computer use switch is on: exponential_sessions_send {computerUse: true} starts a session with it on your person's own device.`,
       // EXP-1183: the MCP Apps devices view (lib/emcp/apps.ts).
       _meta: appMeta(`devices`),
       inputSchema: strictInput({
@@ -3647,6 +3649,7 @@ export function registerExponentialTools(
           teamId
         )
 
+        const runnerOf = new Map(rows.map((row) => [row.id, row.runner]))
         return ok(
           page(list, limit, offset).map((device) => ({
             deviceId: device.deviceId,
@@ -3659,10 +3662,14 @@ export function registerExponentialTools(
             unauthedAgents: device.unauthedAgents,
             caps: device.caps,
             version: device.version,
-            // #EXP-1440: other teams' ids never leave their team.
-            sharedTeamIds: teamId
+            // #EXP-1440: other teams' ids never leave their team. #EXP-2305:
+            // your OWN device lists every team you shared it with (that this
+            // connection may see), so share/unshare can be decided here.
+            sharedTeamIds: device.owner
               ? (device.sharedTeamIds ?? []).filter((id) => id === teamId)
-              : device.sharedTeamIds,
+              : (device.sharedTeamIds ?? []).filter((id) => access.full || isTeamFullyGranted(access, id)),
+            // #EXP-2305: the CI runner switch (null = never set up).
+            runnerEnabled: device.owner ? null : (runnerOf.get(device.rowId ?? ``)?.enabled ?? false),
             isDefault: device.isDefault,
             // EXP-484: per-agent sign-in status and usage windows as the
             // machine last probed them (absent on builds without the
@@ -3707,6 +3714,78 @@ export function registerExponentialTools(
             getCommand: (commandId) => trpc.devices.getCommand({ commandId }),
           })
         )
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  // #EXP-2305 / #FEED-339 (device-sharing.json `tools`): the device
+  // settings' Teams switches and its CI runner switch, for the agent: the
+  // same procedures (devices.setShared, ci.setRunner), so the same rights:
+  // the device's OWNER only, a share into a team they belong to.
+  // A confined connection (an agent of one team) changes only a device whose
+  // every shared team it is granted: never a machine of another team.
+  const ownDeviceInGrant = async (deviceId: string) => {
+    const [row] = await db
+      .select({ sharedTeamIds: devices.sharedTeamIds, runner: devices.runner })
+      .from(devices)
+      .where(and(eq(devices.userId, user.id), eq(devices.deviceId, deviceId), isNull(devices.spaceHostId)))
+      .limit(1)
+    if (!row) throw new Error(`Device not found: only your own devices`)
+    for (const id of row.sharedTeamIds ?? []) assertTeamFullyGranted(access, id)
+    return row
+  }
+  const shareDevice = (shared: boolean) => async ({ deviceId, teamId }: { deviceId: string; teamId: string }) => {
+    try {
+      assertTeamFullyGranted(access, teamId)
+      await ownDeviceInGrant(deviceId)
+      await caller(user, request).devices.setShared({ deviceId, teamId, shared })
+      const [row] = await db
+        .select({ sharedTeamIds: devices.sharedTeamIds, sandbox: devices.sandbox })
+        .from(devices)
+        .where(and(eq(devices.userId, user.id), eq(devices.deviceId, deviceId), isNull(devices.spaceHostId)))
+        .limit(1)
+      return ok({
+        deviceId,
+        teamId,
+        shared,
+        sharedTeamIds: (row?.sharedTeamIds ?? []).filter((id) => access.full || isTeamFullyGranted(access, id)),
+        sandbox: row?.sandbox ?? false,
+      })
+    } catch (e) {
+      return err(e)
+    }
+  }
+  const shareInput = strictInput({ deviceId: z.string().min(1).max(128), teamId: uuidString })
+  server.registerTool(
+    `exponential_devices_share`,
+    {
+      description: `Share one of YOUR devices (desktop app or server) with a team you belong to (the device settings' Teams switch): its members may start sessions on it. The first share turns the sandbox on.`,
+      inputSchema: shareInput,
+    },
+    shareDevice(true)
+  )
+  server.registerTool(
+    `exponential_devices_unshare`,
+    {
+      description: `Stop sharing one of YOUR devices with a team: teammates' sessions on it end.`,
+      inputSchema: shareInput,
+    },
+    shareDevice(false)
+  )
+  server.registerTool(
+    `exponential_devices_runner`,
+    {
+      description: `Switch one of YOUR devices' CI runner on or off (Run CI jobs): it runs the pipelines of every team you belong to; its other runner settings stay.`,
+      inputSchema: strictInput({ deviceId: z.string().min(1).max(128), enabled: z.boolean() }),
+    },
+    async ({ deviceId, enabled }) => {
+      try {
+        const row = await ownDeviceInGrant(deviceId)
+        const settings = { ...RUNNER_DEFAULTS, ...(row.runner ?? {}), enabled }
+        const { runner } = await caller(user, request).ci.setRunner({ deviceId, ...settings })
+        return ok({ deviceId, runner })
       } catch (e) {
         return err(e)
       }

@@ -53,7 +53,7 @@ impl Containment {
 
 /// How `systemd-run` may wrap a step here (probed once per process).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ScopeMode {
+pub(crate) enum ScopeMode {
     /// `--slice-inherit` (systemd ≥ 252): the scope stays in the caller's
     /// slice, so a slice's own caps (mint's `expbg.slice`) still hold.
     Inherit,
@@ -62,7 +62,7 @@ enum ScopeMode {
     None,
 }
 
-fn scope_args(mode: ScopeMode, memory_max_mb: Option<u64>) -> Vec<OsString> {
+pub(crate) fn scope_args(mode: ScopeMode, memory_max_mb: Option<u64>) -> Vec<OsString> {
     if mode == ScopeMode::None {
         return vec![];
     }
@@ -81,7 +81,7 @@ fn scope_args(mode: ScopeMode, memory_max_mb: Option<u64>) -> Vec<OsString> {
     args
 }
 
-fn scope_mode() -> ScopeMode {
+pub(crate) fn scope_mode() -> ScopeMode {
     static MODE: OnceLock<ScopeMode> = OnceLock::new();
     *MODE.get_or_init(|| {
         if !cfg!(target_os = "linux") {
@@ -107,7 +107,7 @@ fn scope_mode() -> ScopeMode {
     })
 }
 
-fn helper_argv(containment: &Containment) -> Vec<OsString> {
+pub(crate) fn helper_argv(containment: &Containment) -> Vec<OsString> {
     let Some(helper) = &containment.helper else { return vec![] };
     let mut argv = vec![helper.clone().into_os_string(), SANDBOX_ARG.into()];
     for dir in &containment.hide_dirs {

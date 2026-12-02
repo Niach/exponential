@@ -1,8 +1,209 @@
-# Apps: spec
+# Apps: spec (format 7: App Express)
 
 > Status: **approved 2026-11-01** (Danny; decisions in §18). **General availability: §20 (Milestone G, released 2026-11-03).** Batch-1 readiness: §20.1. Sources: the code at `e59ef9f4909`, epic #VAPP-110 (slice 1, done), #VAPP-175 (editor-first + MCP Proxy), `packages/emcp`, genUI 0.3.0, the time-tracker check (session 2db0b7d0), ExponentialOS plan v5 (session 196b5162), Spezl #YO-32.
 > **The Engine** (Danny, 2026-11-05, #VAPP-259): §13.1 replaces S2 to S4; hosts in §16.
 > Legend: ✅ exists · 🟡 partial · ❌ missing · 🆕 proposed here (no issue yet). The mocks are drawn with genUI (React harness, exponential theme, dark).
+
+> **Format 7 / App Express (#VAPP-310, #VAPP-311, 2026-12-02): Part I below is the spec of the one app engine. Where Part I and Part II disagree, Part I wins; Part II (from §0) describes the format 6 platform and stays valid for everything Part I does not replace (records service, policies, MCP, sync, hosts).** The fixtures `packages/eengine/fixtures/express-*.json` ARE the spec; this part is their index and rationale.
+
+---
+
+# Part I: App Express and format 7
+
+## A1. In one paragraph
+
+An app is **one `.express` source**: genUI Express screens (`root = Page(…)`) plus six declaration forms (`app`, `record`, `fn`, `invariant`, `port`, `action`) and `test` blocks. The compiler (a2ui-express, #VAPP-314) lowers it to the **format 7 IR**, a JSON document inside a signed, content-addressed **package envelope** (#VAPP-315). One pure Rust interpreter, **`eengine-core`** (#VAPP-312: `no_std`, no I/O, no floats, no threads), type-checks the IR at load and runs actions on every host: desktop natively, phones through `eengine-ffi`, the web through wasm (#VAPP-317). Expressions are CEL with **Decimal** instead of doubles; actions are a **small total step language**; **ports** are the only authority; every action is **one transaction** over a snapshot with invariant checks, full rollback and an **outbox** for effects; every commit appends a **transition-log entry** carrying BLAKE3 state roots, so any peer holding the package and the recorded inputs can replay it. Nothing app-specific lives upstream: erechner's invoice, pdf and archive ports are registered by erechner through the host port SDK (#VAPP-313).
+
+```
+ .express ──(a2ui-express, outside the TCB)──▶ format 7 IR ──▶ envelope (kind, uses, assets, hash, Ed25519)
+                                                     │
+               load: parse IR ▸ check (types, totality, ports, labels, sync) ▸ refuse | ready
+                                                     │
+ invocation {action, args, origin, now, rand, device} ─▶ eengine-core ◀─▶ PortHost (read · prepare · abort)
+                                                     │
+                          committed {post root, outbox, log entry} | rolledBack {code}
+```
+
+## A2. The ten decisions (all in engine 1)
+
+| # | Decision | Where it is locked |
+|---|---|---|
+| 1 | **Determinism contract**: no ambient time, random, floats, locale or iteration order; `now`, `rand` and every port result are logged inputs; Decimal only; records iterate in id order; the package pins `engine: 1` | A9, `express-log.json` `determinism` |
+| 2 | **Capabilities only**: ports are declared statically, attenuable, never named dynamically; cross-app calls are `app` ports pinned by hash; bindings per install | A7, `express-check.json` `portCases` |
+| 3 | **IFC label hook**: `labels` on kinds and fields, `source`/`clearance` on port ops, `declassify` only in gesture-triggered actions; default label `pkg:<id>`; reserved now, flow enforcement later | A8, `express-check.json` `labelCases` |
+| 4 | **Transition-log entry + state root** (BLAKE3 Merkle over records sorted by package, kind, id) | A10, `express-log.json` |
+| 5 | **Pure `no_std` interpreter core** (`eengine-core`) | A11 |
+| 6 | **Effects only through the outbox**, with idempotency keys; reads are recorded | A6, `express-actions.json` |
+| 7 | **Package kinds in one envelope**: `app`, `catalog`, `component` (reserved, refused in v1) | A3, `express-package.json` |
+| 8 | **Catalogue extensions are macros only** (kind `catalog`, #VAPP-316) | A3 |
+| 9 | **Sync class per record kind**: `local` · `mergeable` · `coordinated` (default `local`) | A5, `express-check.json` `syncCases` |
+| 10 | **The checker runs on the IR**, never on the source: generated and hand-written JSON get the same guarantees | A4 |
+
+Danny's calls (2026-12-02): all ten in v1; unsafe components first-party and reviewed only (the `component` kind is reserved and not loadable in v1); Rerusted merges into this stack; number ranges per device (A6.4); nothing erechner-specific goes upstream (no country packs, no `pack` kind, no invoice/transport ports).
+
+## A3. The package envelope (`express-package.json`)
+
+```jsonc
+{
+  "format": "exponential-app", "version": 7,       // a host reads exactly 7 after the flag day (#VAPP-315)
+  "kind": "app",                                    // app | catalog | component (reserved: refused `kindNotLoadable`)
+  "id": "rechnungen", "packageVersion": "1.0.0",   // id ^[a-z][a-z0-9-]{0,63}$, SemVer
+  "engine": 1,                                      // the stdlib + semantics version this package was checked against
+  "name": "Rechnungen",
+  "requires": ["seq", "invoice"],                   // port kinds the host profile must offer, else `missingPortKind`
+  "uses": [{ "kind": "app", "id": "rechnungen", "major": 1, "hash": "blake3:…" }],
+  "assets": [{ "path": "invoice.typ", "mime": "text/plain", "size": 1834, "hash": "blake3:…" }],
+  "body": { … },                                    // by kind: app = A4; catalog = {components, theme?} (#VAPP-316)
+  "hash": "blake3:<hex>",                           // over JCS(envelope without hash + signature), domain "exp.package.v1"
+  "signature": { "alg": "ed25519", "key": "<base64url>", "sig": "<base64url over the 32 hash bytes>" }
+}
+```
+
+- **Content addressed:** `hash` = `blake3("exp.package.v1" ‖ JCS(envelope minus hash, signature))`; assets are covered by their own `hash` entries (the bytes ship beside the IR). `uses` pins a dependency by `hash`; a different hash is a different package.
+- **Kinds:** `app` (records, fns, invariants, ports, actions, screens, tests), `catalog` (macro-only components over core and other installed catalogues + an optional theme; #VAPP-316), `component` (signed native/WASM, reserved; every v1 host refuses it). No `pack` kind: country packs are erechner's own ports.
+- #VAPP-315 owns the byte-level signing cases and the format 6 → 7 converter; this part owns the shape and the refusals in `envelopeCases`.
+
+## A4. The IR of an app (`express-package.json` `schema`, `express-grammar.json`)
+
+`body` of an `app`:
+
+| key | shape |
+|---|---|
+| `records` | `{Kind: {fields: {name: Field}, sync?, labels?, singleton?}}`; `Field = {type, default?, unique?: "all"\|"nonNull", max?, computed?, labels?}` |
+| `fns` | `{name: {params: [{name, type}], result: Type, expr: CEL}}`; the call graph is a DAG |
+| `invariants` | `[{name: "Kind.rule", kind, expr: CEL}]` or `[{name, kind, transition: {field, edges: [[from, to]]}}]` |
+| `ports` | `{name: {kind, ops: [op], scope: {}, optional?, why?, clearance?, target?, imports?}}` |
+| `actions` | `{name: {params, requires?, uses: [port], on?: [Trigger], expose?, steps: [Step], ensures?}}` |
+| `screens` | format 6 A2UI 1.0 screens, unchanged; `Event("name")` runs action `name` with origin `gesture` |
+| `tests` | `[{name, given, run, expect}]`, the same shape as `express-actions.json` cases |
+
+**Types** are strings in one small grammar: `Int`, `Dec`, `Money`, `Text`, `Bool`, `Date`, `DateTime`, `File`, `enum(a, b, …)`, `Ref<Kind>`, `List<T>`, `T?`, a record kind name (an embedded value), and in port signatures a port-kind shape name. `Money` is `Dec` with a display hint (typing treats them as one type).
+
+**Expressions** stay CEL source strings in the IR (format 6 expressions keep their meaning except numbers, A5.2); **steps** are JSON objects with an `op`:
+
+| op | fields | meaning |
+|---|---|---|
+| `let` | `name` + exactly one of `expr` · `query {kind, where?, orderBy?, limit}` · `singleton: Kind` · `if {cond, then: {steps, value}, else: {steps, value}}` | bind an immutable name (block scope, no shadowing) |
+| `require` | `expr`, `else?` (CEL Text) | false = roll back with that message |
+| `set` | `target` (a `Ref` variable), `field`, `expr` | write one field |
+| `insert` | `kind`, `fields: {name: CEL}`, `by?: [field]`, `let?` | new record (id from `rand`); `by` = upsert on `@unique` fields |
+| `update` | `target`, `fields` | write several fields |
+| `delete` | `target` | remove the record |
+| `port` | `port`, `call`, `args: {name: CEL}`, `let?` | a port op (A6.2 decides when it runs) |
+| `call` | `action`, `port?` (an `app` port), `args` | run another action inside this transaction |
+| `for` | `var`, `in` (CEL list), `where?`, `steps` | bounded iteration |
+| `if` | `cond`, `then`, `else?` | branch |
+| `declassify` | `name`, `expr`, `drop: [label]` | bind a copy with labels removed (gesture only, logged) |
+
+Names starting with `_` are the compiler's temporaries (`for m in inbox.fetch(…)` lowers to a `port` step binding `_0`, then `for`). The `.express` grammar (EBNF) and source → IR pairs are `express-grammar.json`; the decompiler (#VAPP-314) is their inverse.
+
+## A5. Values, typing, totality (`express-values.json`, `express-check.json`)
+
+### A5.1 Values
+
+| type | runtime | JSON form | notes |
+|---|---|---|---|
+| `Int` | i64 | number | overflow = `overflow` |
+| `Dec`, `Money` | mantissa i128 + scale 0..18, \|m\| < 10^38 | string `"12.50"` | exact or HALF_UP, A5.2 |
+| `Text` | UTF-8, ≤ 1 MiB | string | `size` counts code points |
+| `Bool` | bool | boolean | |
+| `Date` | days since 1970-01-01, years 1..9999 | `"2026-12-02"` | |
+| `DateTime` | ms since the epoch, UTC | `"2026-12-02T10:00:00.000Z"` | no zones; local dates take an explicit offset |
+| `enum(…)` | symbol | string | bare names resolve against the expected enum |
+| `Ref<K>` | record id (32 lowercase hex) | string | reading a field dereferences it in the transaction's state; gone = `dangling` |
+| `List<T>` | ≤ its bound | array | every list has a static bound (A5.3) |
+| `T?` | T or null | value or null | a null reaching a `T` position = `null` at run time |
+| `File` | `{hash, name, mime, size}` | object | a handle; bytes never enter the interpreter except `encode` blobs (A6.5) |
+| record value | fields | object | `List<Line>` embeds values without ids |
+
+### A5.2 Numbers (the one change for format 6 CEL)
+
+No doubles anywhere. `1` is an Int, `1.5` a Dec. `+ - *` on Int stay Int (checked); any Dec operand makes a Dec. Dec `+ -` keep the larger scale; `*` adds scales, rounding HALF_UP to 18 past it; `/` always yields a Dec: the quotient rounded HALF_UP at scale 18, then trailing zeros stripped down to `max(scale a, scale b)` (`7 / 2` = `3.5`, `10.00 / 4` = `2.50`, `1 / 3` = `0.333333333333333333`). `round(x, n)` is HALF_UP (ties away from zero) to exactly scale `n`. Equality and order are numeric across Int and Dec; `text(dec)` writes exactly `scale` decimals, no exponent. Division by zero = `divisionByZero`; a result outside the range = `overflow`. Every case is in `express-values.json` `decimalCases`.
+
+### A5.3 Typing and totality (the checker, on the IR)
+
+- **Typing:** every name resolves (records, fields, fns, ports, ops, params, lets); every CEL expression has one type; `require`, `if`, `where`, invariants and `ensures` are Bool; `set`/`insert`/`update` values match the field; `insert` gives every field without a default that is not optional; `id` and computed fields are read-only; a `Ref<K>` is accepted where `K` is expected (deref) and `T?` where `T` is (null fails at run time); an effect op's result cannot be used.
+- **Totality:** no recursion (fns, actions and `app` ports form DAGs); `for` only over lists with a static bound (a field's `max`, a query's `limit` ≤ 100 000, a port op's `maxItemsArg` given as an Int literal ≤ its `maxItems` (`boundArg`), a literal, `map`/`filter` keep the bound, `+` adds bounds); `for` nests at most 4 deep; the static worst-case cost of an action is ≤ the fuel cap (10 000 000); the runtime still counts fuel as a backstop (`fuel`).
+- Error codes and the cases are `express-check.json` (`typeCases`, `totalityCases`); every refusal names the code and the IR path (`/actions/issue/steps/3/expr`).
+
+### A5.4 The CEL stdlib, engine 1
+
+The format 6 subset (`packages/exponential-ui/src/cel.ts`) without `now()`/`today()` (time is an input) and with doubles replaced by Int/Dec, plus: `dec`, `int`, `money`, `sum`, `distinct`, `l.fold(x, acc, init, body)`, `l.groupBy(x, key)` (groups in first-occurrence order), `l.sortBy(x, key)` (stable, then id), `join`, `replace`, `fill`, `formatDate` (tokens `yyyy yy MM dd HH mm ss SSS`, no locale names), `encode(text, charset)` (`utf-8`, `windows-1252`, `iso-8859-1`; returns a `File` blob), `startsWith`, `endsWith`, `contains`, `lower`/`upper` (ASCII only: Unicode tables vary by version), `year`/`month`/`day`, `dateAdd`, `dateDiff`, `date(dt, offsetMinutes)`, `??`. Signatures and cases: `express-values.json` `stdlib`, `celCases`.
+
+## A6. Actions: one transaction (`express-actions.json`)
+
+### A6.1 The run
+
+1. Snapshot the store (pre root). Bind the params (checked against their types), `now`, `rand`, the `origin` (`gesture` · `trigger` · `agent` · `call`) and the device.
+2. `requires` false = **refused** (no transaction, no log entry).
+3. Run the steps on a working copy. Any failure (`require`, `overflow`, `divisionByZero`, `dangling`, `null`, `unique`, `listBound`, `fuel`, `portFailed`, `seqExhausted`, `portNotGranted`) = **rolled back**: the working copy, the outbox entries and the blobs are dropped and every `reserve` op is aborted.
+4. After the steps, for every touched stored record (inserted or updated, not deleted) in (kind, id) order: transitions (an update's old → new must be an edge or unchanged; an insert must hold the field's default), the kind's expression invariants in declaration order, then `@unique` over the kind; last the action's `ensures`. The first failure = **rolled back** (`transition` or `invariant` naming it, `unique`, `ensures`).
+5. **Commit:** the post root, the outbox entries (A6.3), the blobs, the reservations to commit and the log entry (A10). A nested `call` runs inside the same transaction: its `requires` is checked at the call, its `ensures` at its end, invariants once at the outer end.
+
+### A6.2 Port op classes (declared by the port kind)
+
+| class | runs | result |
+|---|---|---|
+| `read` | now, through the host; must not change anything outside | a logged input (`inputs`), replayed from the log |
+| `reserve` | now as `prepare`; committed or aborted with the transaction (`seq.next`, an archive put) | a logged input |
+| `effect` | after commit, from the outbox, retried by the host (#VAPP-313) | none (using it = `effectResultUsed`) |
+
+### A6.3 The outbox
+
+Every `effect` call appends `{key, port, op, args}` in step order (nested calls included). `key` = the first 16 bytes, hex, of `blake3("exp.outbox.v1" ‖ pre root ‖ args hash ‖ u32 index)`: stable across replays, so the host's retries are idempotent. The host's runner owns retries, backoff and the UI status (#VAPP-313); the core only produces entries.
+
+### A6.4 Number ranges and singletons
+
+`seq` is engine 1's one built-in port kind (still declared, `port seq: seq(next)`): `seq.next(name, prefix = "", width = 1)` returns `prefix + zero-padded counter` from the device's range for `(name, prefix)`; the counter lives in the store as kind `$seq` and moves with the transaction, so a rollback consumes nothing (gap-free per range, GoBD). Ranges are **per device**: an app without a `coordinated` kind gets `[1, 2^63 − 1)` on first use; in an app with one, the host installs each device's ranges (state) and an exhausted or missing one = `seqExhausted`. `singleton(Kind)` reads the kind's one record (id `"singleton"`), inserting it with the defaults on first use.
+
+### A6.5 Blobs
+
+`encode(text, charset)` makes a `File` whose bytes the transaction carries (≤ 16 MiB per action, `blobBound`); they are handed to the host at commit with the outbox. Every other `File` is a handle the host resolves.
+
+## A7. Ports (`express-check.json` `portCases`)
+
+- **Kinds** come from the host profile (the port SDK, #VAPP-313): `{kind, ops: {op: {class, params, result, maxItems?, source?, clearance?}}, types, scope}`. Engine 1 builds in `seq` and `app` only; `files`, `net`, `mail`, `storage`, `webhook` are Exponential host ports; erechner registers `invoice`, `pdf`, `archive` itself.
+- **Declared ⊆ granted:** an action uses only ports in its `uses`, `uses` ⊆ the package's `ports`, and a port's ops ⊆ its declared `ops`. At install, consent grants each port (ops ⊆ declared, scope narrower or equal: attenuation only). A required port without a grant refuses the load (`portNotGranted`); an `optional` one disables the actions that use it. An unused declared port is a warning (`unusedPort`; the dataset gate rejects it).
+- **`app` ports** (`uses-app "rechnungen" (Invoice, Contact, issue, sendInvoice)`): `{kind: "app", target: {id, major, hash}, imports: {records, actions}}`. Imported kinds can be read, inserted and updated (their own package's invariants apply); imported actions run in the caller's transaction. Pinned by hash, so the wiring is acyclic.
+
+## A8. Labels (the hook, `labelCases`)
+
+`labels` on kinds and fields (tags like `finance`, `pii`, `secret:<vault-id>`, `ml:untrusted`); port ops carry `source` (labels their results get) and `clearance` (labels their args may carry). Default label: `pkg:<id>`. `declassify` binds a copy without the named labels; the checker refuses it outside actions reachable only from screen events (`declassifyNeedsGesture`) and the run refuses it unless `origin` is `gesture`; every declassify is listed in the log entry. Engine 1 validates and records labels; flow enforcement (a pc label on `if`/`for`) arrives without a format change.
+
+## A9. Determinism
+
+Same package + same pre state + same invocation (`args`, `now`, `rand`, `origin`, device) + same port results ⇒ the same outcome, post root, outbox and log entry hash. Ids are `hex(blake3("exp.id.v1" ‖ rand ‖ u32 n))[..32]` for the n-th insert. Records iterate in id order, maps in key order (bytewise), `distinct`/`groupBy` keep first occurrence. Text functions are code-point based, ASCII case only. `express-log.json` `determinism` lists the inputs and what may never be read.
+
+## A10. The transition log and the state root (`express-log.json`)
+
+- **Canonical value encoding (CVE):** a tag byte + payload (`null 00 · bool 01 · int 02 i64 BE · dec 03 scale u8 + i128 BE · text 04 u32 len + UTF-8 · date 05 i32 · datetime 06 i64 · enum 07 · ref 08 · list 09 u32 count + items · record 0A u32 count + (name, value) sorted by name, nulls omitted · file 0B hash32 + name + mime + u64 size`).
+- **Leaf** = `blake3("exp.leaf.v1" ‖ text(package) ‖ text(kind) ‖ text(id) ‖ CVE(record))`; leaves sorted by (package, kind, id) bytewise; **node** = `blake3("exp.node.v1" ‖ left ‖ right)`, an odd last node is promoted; the empty store's root = `blake3("exp.empty.v1")`.
+- **Entry** (one per committed top-level action):
+  `{v: 1, seq, prev, author, package: "id@blake3:…", action, origin, args, inputs: [{port, op, hash}], now, rand, pre, post, effects: [{key, port, op, args}], declassify: [], hash, sig}`; `args` and hashes are `blake3(CVE(value))` hex; `hash` = `blake3("exp.entry.v1" ‖ JCS(entry minus hash, sig))`; `sig` = Ed25519 over the 32 hash bytes by the device key (eNet install key / Rerusted device cert), signed by the host, never by the core.
+- Replay (any peer with the package, the entries and the input values) re-derives `post` and `hash`; a mismatch is a signed contradiction (§4.2 of the stack plan).
+
+## A11. `eengine-core` (#VAPP-312)
+
+A new crate `apps/desktop/crates/eengine-core`: `#![no_std]` + `alloc`, no floats (a test greps for `f32`/`f64`), no I/O, no threads, no clock. Its surface: `load(ir) -> Result<Package, Refusals>`, `run(&Package, &dyn Store, Invocation, &mut dyn PortHost) -> Outcome`, `state_root`, `entry_hash`. It replays every `express-*.json` case; Kani proves the Decimal and Int arithmetic and the CVE encoder free of panics and overflow. The `eengine` crate wraps it with the stores, the broker and the port SDK (#VAPP-313); `eengine-ffi` and the wasm build expose it (#VAPP-317).
+
+## A12. Limits (engine 1)
+
+| | cap | code |
+|---|---|---|
+| package IR | 4 MiB | `packageTooLarge` |
+| kinds / fields per kind | 64 / 128 | `tooManyKinds`, `tooManyFields` |
+| CEL source | 4000 characters | `exprTooLong` |
+| steps per action body | 1000 | `tooManySteps` |
+| `for` depth | 4 | `forTooDeep` |
+| list bound, query `limit` | 100 000 | `unboundedList`, `missingLimit` |
+| Text value | 1 MiB | `textBound` |
+| fuel per action | 10 000 000 | `fuel`, `costBound` |
+| blobs per action | 16 MiB | `blobBound` |
+
+---
+
+# Part II: the platform (format 6)
+
 
 ## 0. In one paragraph
 

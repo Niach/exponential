@@ -8007,7 +8007,7 @@
       "id": "plan-page",
       "group": "coding",
       "title": "Plan page",
-      "blurb": "THE plan page ×4 (#EXP-2293, plan-page.json; #EXP-2295: a pushed page with Back at every width, never a pane): the plan's pages one step at a time. Wide: the outline of the steps beside the page, the quiet Stepper over it, the footer (Back · dots · Next / Request changes · Approve). Phones: the collapsed Stepper, swipe between steps.",
+      "blurb": "THE plan page ×4 (#EXP-2293, plan-page.json; #EXP-2295: a pushed page with Back at every width, never a pane): the plan's pages one step at a time. Wide: the outline of the steps beside the page (no Stepper, #EXP-2301), the footer (Back · dots · Next / Request changes · Approve). Phones: the collapsed Stepper, swipe between steps.",
       "order": 6,
       "web": {
         "route": "/home?dev=plan-page",

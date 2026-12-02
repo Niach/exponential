@@ -1,0 +1,434 @@
+{
+  "$comment": "VAPP-311 (epic VAPP-310, docs/spec/apps.md Part I A3 + A4): THE FORMAT 7 PACKAGE: one envelope for every kind, the IR of an `app` body as a JSON Schema (`schema`, draft 2020-12), and the load refusals of the envelope (`envelopeCases`). THE ENVELOPE: `format` is exactly \"exponential-app\" and `version` exactly 7 (any other = `format` / `version`; a host reads exactly 7 after the flag day, VAPP-315). `kind` is `app` | `catalog` | `component`; `component` is RESERVED: signed native/WASM components exist only once reviewed natives do, so every engine 1 host refuses it (`kindNotLoadable`). There is no `pack` kind (country packs are erechner's own ports). `id` matches `idPattern`, `packageVersion` is SemVer, `engine` is the stdlib/semantics version the package was checked against (a host refuses an `engine` above its own: `engine`). `requires` names port kinds the host profile must offer (a missing one = `missingPortKind`, detail = the kind). `uses` pins dependencies by content hash: `{kind: app|catalog, id, major, hash}`; an `app` use must be wired by an `app` port of the same id (express-check.json `portCases`). `assets` are signed files the package ships (templates like `invoice.typ`, `mail.txt`): `{path, mime, size, hash}`, paths unique, relative, no `..` (`assetPath`). CONTENT ADDRESS: `hash` = \"blake3:\" + hex(blake3(\"exp.package.v1\" || JCS(envelope without `hash` and `signature`))) (RFC 8785); `signature` = Ed25519 over the 32 hash bytes, `{alg: \"ed25519\", key, sig}` base64url; the byte-level signing vectors and the format 6 -> 7 converter are VAPP-315's fixture. Unsigned packages load only where the host allows unsigned (dev builds). THE ORDER OF REFUSALS (the first wins): format, version, kind (unknown = `kind`), kindNotLoadable, engine, id, packageVersion, assetPath, missingPortKind, then the body (`schema` violations = `ir` with the JSON pointer; then express-check.json). A `catalog` body is `{components, theme?}` and belongs to VAPP-316; engine 1 only checks it is an object.",
+  "engine": 1,
+  "idPattern": "^[a-z][a-z0-9-]{0,63}$",
+  "hashPattern": "^blake3:[0-9a-f]{64}$",
+  "kinds": {
+    "app": { "loadable": true },
+    "catalog": { "loadable": true },
+    "component": { "loadable": false, "refusal": "kindNotLoadable" }
+  },
+  "builtinPortKinds": ["seq", "app"],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://exponential.at/schemas/app-format-7.json",
+    "type": "object",
+    "required": ["format", "version", "kind", "id", "packageVersion", "engine", "name", "body"],
+    "additionalProperties": false,
+    "properties": {
+      "format": { "const": "exponential-app" },
+      "version": { "const": 7 },
+      "kind": { "enum": ["app", "catalog", "component"] },
+      "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$" },
+      "packageVersion": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$" },
+      "engine": { "type": "integer", "minimum": 1 },
+      "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+      "description": { "type": "string", "maxLength": 500 },
+      "icon": { "type": "object" },
+      "requires": { "type": "array", "items": { "$ref": "#/$defs/ident" }, "uniqueItems": true },
+      "uses": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["kind", "id", "major", "hash"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "enum": ["app", "catalog"] },
+            "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$" },
+            "major": { "type": "integer", "minimum": 0 },
+            "hash": { "$ref": "#/$defs/hash" }
+          }
+        }
+      },
+      "assets": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["path", "mime", "size", "hash"],
+          "additionalProperties": false,
+          "properties": {
+            "path": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "mime": { "type": "string" },
+            "size": { "type": "integer", "minimum": 0 },
+            "hash": { "$ref": "#/$defs/hash" }
+          }
+        }
+      },
+      "body": { "type": "object" },
+      "hash": { "$ref": "#/$defs/hash" },
+      "signature": {
+        "type": "object",
+        "required": ["alg", "key", "sig"],
+        "additionalProperties": false,
+        "properties": { "alg": { "const": "ed25519" }, "key": { "type": "string" }, "sig": { "type": "string" } }
+      }
+    },
+    "if": { "properties": { "kind": { "const": "app" } } },
+    "then": { "properties": { "body": { "$ref": "#/$defs/appBody" } } },
+    "$defs": {
+      "ident": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$", "$comment": "a leading `_` is the compiler's temporaries (express-grammar.json `lowering`)" },
+      "kindName": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9_]{0,63}$" },
+      "hash": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" },
+      "type": { "type": "string", "minLength": 1, "maxLength": 200, "$comment": "the type grammar: express-grammar.json `typeGrammar`" },
+      "cel": { "type": "string", "minLength": 1, "maxLength": 4000 },
+      "labels": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]*(:[A-Za-z0-9_.-]+)?$" }, "uniqueItems": true },
+      "appBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "records": { "type": "object", "propertyNames": { "$ref": "#/$defs/kindName" }, "additionalProperties": { "$ref": "#/$defs/record" } },
+          "fns": { "type": "object", "propertyNames": { "$ref": "#/$defs/ident" }, "additionalProperties": { "$ref": "#/$defs/fn" } },
+          "invariants": { "type": "array", "items": { "$ref": "#/$defs/invariant" } },
+          "ports": { "type": "object", "propertyNames": { "$ref": "#/$defs/ident" }, "additionalProperties": { "$ref": "#/$defs/port" } },
+          "actions": { "type": "object", "propertyNames": { "$ref": "#/$defs/ident" }, "additionalProperties": { "$ref": "#/$defs/action" } },
+          "screens": { "type": "array" },
+          "templates": { "type": "object" },
+          "tests": { "type": "array", "items": { "$ref": "#/$defs/test" } }
+        }
+      },
+      "record": {
+        "type": "object",
+        "required": ["fields"],
+        "additionalProperties": false,
+        "properties": {
+          "fields": { "type": "object", "propertyNames": { "$ref": "#/$defs/ident" }, "additionalProperties": { "$ref": "#/$defs/field" } },
+          "sync": { "enum": ["local", "mergeable", "coordinated"], "default": "local" },
+          "singleton": { "type": "boolean", "default": false },
+          "labels": { "$ref": "#/$defs/labels" }
+        }
+      },
+      "field": {
+        "type": "object",
+        "required": ["type"],
+        "additionalProperties": false,
+        "properties": {
+          "type": { "$ref": "#/$defs/type" },
+          "default": { "$comment": "a literal in the field's JSON form (express-values.json `jsonForms`), never CEL" },
+          "unique": { "enum": ["all", "nonNull"] },
+          "max": { "type": "integer", "minimum": 1, "maximum": 100000 },
+          "computed": { "$ref": "#/$defs/cel" },
+          "labels": { "$ref": "#/$defs/labels" }
+        }
+      },
+      "fn": {
+        "type": "object",
+        "required": ["params", "result", "expr"],
+        "additionalProperties": false,
+        "properties": {
+          "params": { "$ref": "#/$defs/params" },
+          "result": { "$ref": "#/$defs/type" },
+          "expr": { "$ref": "#/$defs/cel" }
+        }
+      },
+      "params": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["name", "type"],
+          "additionalProperties": false,
+          "properties": { "name": { "$ref": "#/$defs/ident" }, "type": { "$ref": "#/$defs/type" }, "max": { "type": "integer", "minimum": 1, "maximum": 100000 } }
+        }
+      },
+      "invariant": {
+        "type": "object",
+        "required": ["name", "kind"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9_]*\\.[A-Za-z][A-Za-z0-9_]*$" },
+          "kind": { "$ref": "#/$defs/kindName" },
+          "expr": { "$ref": "#/$defs/cel" },
+          "transition": {
+            "type": "object",
+            "required": ["field", "edges"],
+            "additionalProperties": false,
+            "properties": {
+              "field": { "$ref": "#/$defs/ident" },
+              "edges": { "type": "array", "minItems": 1, "items": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 } }
+            }
+          }
+        },
+        "oneOf": [{ "required": ["expr"] }, { "required": ["transition"] }]
+      },
+      "port": {
+        "type": "object",
+        "required": ["kind", "ops"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "type": "string", "pattern": "^[a-z][a-z0-9_.]*$" },
+          "ops": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9_.]*$" }, "uniqueItems": true },
+          "scope": { "type": "object" },
+          "optional": { "type": "boolean", "default": false },
+          "why": { "type": "string", "maxLength": 200 },
+          "clearance": { "$ref": "#/$defs/labels" },
+          "target": {
+            "type": "object",
+            "required": ["id", "major", "hash"],
+            "additionalProperties": false,
+            "properties": { "id": { "type": "string" }, "major": { "type": "integer", "minimum": 0 }, "hash": { "$ref": "#/$defs/hash" } }
+          },
+          "imports": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "records": { "type": "array", "items": { "$ref": "#/$defs/kindName" } },
+              "actions": { "type": "array", "items": { "$ref": "#/$defs/ident" } }
+            }
+          }
+        }
+      },
+      "trigger": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schedule": { "type": "string" },
+          "event": { "type": "string" },
+          "webhook": { "$ref": "#/$defs/ident" },
+          "record": {
+            "type": "object",
+            "required": ["kind", "change"],
+            "additionalProperties": false,
+            "properties": { "kind": { "$ref": "#/$defs/kindName" }, "change": { "enum": ["insert", "update", "delete"] } }
+          },
+          "debounce": { "type": "string", "pattern": "^[0-9]+(s|m|h)$" }
+        },
+        "oneOf": [{ "required": ["schedule"] }, { "required": ["event"] }, { "required": ["webhook"] }, { "required": ["record"] }]
+      },
+      "action": {
+        "type": "object",
+        "required": ["params", "uses", "steps"],
+        "additionalProperties": false,
+        "properties": {
+          "params": { "$ref": "#/$defs/params" },
+          "requires": { "$ref": "#/$defs/cel" },
+          "uses": { "type": "array", "items": { "$ref": "#/$defs/ident" }, "uniqueItems": true },
+          "on": { "type": "array", "items": { "$ref": "#/$defs/trigger" } },
+          "expose": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": { "description": { "type": "string", "maxLength": 500 }, "access": { "enum": ["read", "write"] } }
+          },
+          "steps": { "$ref": "#/$defs/steps" },
+          "ensures": { "$ref": "#/$defs/cel" }
+        }
+      },
+      "steps": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/step" } },
+      "branch": {
+        "type": "object",
+        "required": ["steps", "value"],
+        "additionalProperties": false,
+        "properties": { "steps": { "$ref": "#/$defs/steps" }, "value": { "$ref": "#/$defs/cel" } }
+      },
+      "celMap": { "type": "object", "propertyNames": { "$ref": "#/$defs/ident" }, "additionalProperties": { "$ref": "#/$defs/cel" } },
+      "step": {
+        "type": "object",
+        "required": ["op"],
+        "oneOf": [
+          {
+            "properties": {
+              "op": { "const": "let" },
+              "name": { "$ref": "#/$defs/ident" },
+              "type": { "$ref": "#/$defs/type" },
+              "expr": { "$ref": "#/$defs/cel" },
+              "query": {
+                "type": "object",
+                "required": ["kind", "limit"],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": { "$ref": "#/$defs/kindName" },
+                  "where": { "$ref": "#/$defs/cel" },
+                  "orderBy": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["field"],
+                      "additionalProperties": false,
+                      "properties": { "field": { "$ref": "#/$defs/ident" }, "desc": { "type": "boolean", "default": false } }
+                    }
+                  },
+                  "limit": { "type": "integer", "minimum": 1, "maximum": 100000 }
+                }
+              },
+              "singleton": { "$ref": "#/$defs/kindName" },
+              "if": {
+                "type": "object",
+                "required": ["cond", "then", "else"],
+                "additionalProperties": false,
+                "properties": { "cond": { "$ref": "#/$defs/cel" }, "then": { "$ref": "#/$defs/branch" }, "else": { "$ref": "#/$defs/branch" } }
+              }
+            },
+            "required": ["op", "name"],
+            "additionalProperties": false,
+            "oneOf": [{ "required": ["expr"] }, { "required": ["query"] }, { "required": ["singleton"] }, { "required": ["if"] }]
+          },
+          {
+            "properties": { "op": { "const": "require" }, "expr": { "$ref": "#/$defs/cel" }, "else": { "$ref": "#/$defs/cel" } },
+            "required": ["op", "expr"],
+            "additionalProperties": false
+          },
+          {
+            "properties": { "op": { "const": "set" }, "target": { "$ref": "#/$defs/ident" }, "field": { "$ref": "#/$defs/ident" }, "expr": { "$ref": "#/$defs/cel" } },
+            "required": ["op", "target", "field", "expr"],
+            "additionalProperties": false
+          },
+          {
+            "properties": {
+              "op": { "const": "insert" },
+              "kind": { "$ref": "#/$defs/kindName" },
+              "fields": { "$ref": "#/$defs/celMap" },
+              "by": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ident" } },
+              "let": { "$ref": "#/$defs/ident" }
+            },
+            "required": ["op", "kind", "fields"],
+            "additionalProperties": false
+          },
+          {
+            "properties": { "op": { "const": "update" }, "target": { "$ref": "#/$defs/ident" }, "fields": { "$ref": "#/$defs/celMap" } },
+            "required": ["op", "target", "fields"],
+            "additionalProperties": false
+          },
+          {
+            "properties": { "op": { "const": "delete" }, "target": { "$ref": "#/$defs/ident" } },
+            "required": ["op", "target"],
+            "additionalProperties": false
+          },
+          {
+            "properties": {
+              "op": { "const": "port" },
+              "port": { "$ref": "#/$defs/ident" },
+              "call": { "type": "string", "pattern": "^[a-z][A-Za-z0-9_.]*$" },
+              "args": { "$ref": "#/$defs/celMap" },
+              "let": { "$ref": "#/$defs/ident" }
+            },
+            "required": ["op", "port", "call", "args"],
+            "additionalProperties": false
+          },
+          {
+            "properties": { "op": { "const": "call" }, "action": { "$ref": "#/$defs/ident" }, "port": { "$ref": "#/$defs/ident" }, "args": { "$ref": "#/$defs/celMap" } },
+            "required": ["op", "action", "args"],
+            "additionalProperties": false
+          },
+          {
+            "properties": {
+              "op": { "const": "for" },
+              "var": { "$ref": "#/$defs/ident" },
+              "in": { "$ref": "#/$defs/cel" },
+              "where": { "$ref": "#/$defs/cel" },
+              "steps": { "$ref": "#/$defs/steps" }
+            },
+            "required": ["op", "var", "in", "steps"],
+            "additionalProperties": false
+          },
+          {
+            "properties": { "op": { "const": "if" }, "cond": { "$ref": "#/$defs/cel" }, "then": { "$ref": "#/$defs/steps" }, "else": { "$ref": "#/$defs/steps" } },
+            "required": ["op", "cond", "then"],
+            "additionalProperties": false
+          },
+          {
+            "properties": { "op": { "const": "declassify" }, "name": { "$ref": "#/$defs/ident" }, "expr": { "$ref": "#/$defs/cel" }, "drop": { "$ref": "#/$defs/labels" } },
+            "required": ["op", "name", "expr", "drop"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "test": {
+        "type": "object",
+        "required": ["name", "run", "expect"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "given": { "type": "object" },
+          "run": { "type": "object" },
+          "expect": { "type": "object" }
+        }
+      }
+    }
+  },
+  "envelopeCases": [
+    {
+      "id": "minimal-app",
+      "package": { "format": "exponential-app", "version": 7, "kind": "app", "id": "notes", "packageVersion": "1.0.0", "engine": 1, "name": "Notes", "body": {} },
+      "expect": { "ok": true }
+    },
+    {
+      "id": "catalog-loads",
+      "package": { "format": "exponential-app", "version": 7, "kind": "catalog", "id": "erechner-ui", "packageVersion": "1.2.0", "engine": 1, "name": "erechner UI", "body": { "components": {} } },
+      "expect": { "ok": true }
+    },
+    {
+      "id": "component-reserved",
+      "package": { "format": "exponential-app", "version": 7, "kind": "component", "id": "native-view", "packageVersion": "1.0.0", "engine": 1, "name": "Native", "body": {} },
+      "expect": { "refused": "kindNotLoadable" }
+    },
+    {
+      "id": "no-pack-kind",
+      "package": { "format": "exponential-app", "version": 7, "kind": "pack", "id": "de", "packageVersion": "1.0.0", "engine": 1, "name": "DE", "body": {} },
+      "expect": { "refused": "kind" }
+    },
+    {
+      "id": "format-6-refused",
+      "package": { "format": "exponential-app", "version": 6, "kind": "app", "id": "notes", "packageVersion": "1.0.0", "engine": 1, "name": "Notes", "body": {} },
+      "expect": { "refused": "version" }
+    },
+    {
+      "id": "wrong-format",
+      "package": { "format": "a2ui", "version": 7, "kind": "app", "id": "notes", "packageVersion": "1.0.0", "engine": 1, "name": "Notes", "body": {} },
+      "expect": { "refused": "format" }
+    },
+    {
+      "id": "future-engine",
+      "package": { "format": "exponential-app", "version": 7, "kind": "app", "id": "notes", "packageVersion": "1.0.0", "engine": 2, "name": "Notes", "body": {} },
+      "expect": { "refused": "engine" }
+    },
+    {
+      "id": "bad-id",
+      "package": { "format": "exponential-app", "version": 7, "kind": "app", "id": "Notes App", "packageVersion": "1.0.0", "engine": 1, "name": "Notes", "body": {} },
+      "expect": { "refused": "id" }
+    },
+    {
+      "id": "bad-semver",
+      "package": { "format": "exponential-app", "version": 7, "kind": "app", "id": "notes", "packageVersion": "1.0", "engine": 1, "name": "Notes", "body": {} },
+      "expect": { "refused": "packageVersion" }
+    },
+    {
+      "id": "asset-escapes",
+      "package": {
+        "format": "exponential-app", "version": 7, "kind": "app", "id": "notes", "packageVersion": "1.0.0", "engine": 1, "name": "Notes", "body": {},
+        "assets": [{ "path": "../secret.txt", "mime": "text/plain", "size": 3, "hash": "blake3:0000000000000000000000000000000000000000000000000000000000000000" }]
+      },
+      "expect": { "refused": "assetPath" }
+    },
+    {
+      "id": "asset-duplicate",
+      "package": {
+        "format": "exponential-app", "version": 7, "kind": "app", "id": "notes", "packageVersion": "1.0.0", "engine": 1, "name": "Notes", "body": {},
+        "assets": [
+          { "path": "mail.txt", "mime": "text/plain", "size": 3, "hash": "blake3:0000000000000000000000000000000000000000000000000000000000000000" },
+          { "path": "mail.txt", "mime": "text/plain", "size": 3, "hash": "blake3:0000000000000000000000000000000000000000000000000000000000000000" }
+        ]
+      },
+      "expect": { "refused": "assetPath" }
+    },
+    {
+      "id": "missing-port-kind",
+      "hostPortKinds": ["seq", "app", "files"],
+      "package": { "format": "exponential-app", "version": 7, "kind": "app", "id": "rechnungen", "packageVersion": "1.0.0", "engine": 1, "name": "Rechnungen", "requires": ["seq", "invoice"], "body": {} },
+      "expect": { "refused": "missingPortKind", "detail": "invoice" }
+    },
+    {
+      "id": "body-schema",
+      "package": {
+        "format": "exponential-app", "version": 7, "kind": "app", "id": "notes", "packageVersion": "1.0.0", "engine": 1, "name": "Notes",
+        "body": { "records": { "note": { "fields": {} } } }
+      },
+      "expect": { "refused": "ir", "detail": "/body/records/note" }
+    },
+    {
+      "id": "unknown-step-op",
+      "package": {
+        "format": "exponential-app", "version": 7, "kind": "app", "id": "notes", "packageVersion": "1.0.0", "engine": 1, "name": "Notes",
+        "body": { "actions": { "go": { "params": [], "uses": [], "steps": [{ "op": "while", "cond": "true", "steps": [] }] } } }
+      },
+      "expect": { "refused": "ir", "detail": "/body/actions/go/steps/0" }
+    }
+  ]
+}
