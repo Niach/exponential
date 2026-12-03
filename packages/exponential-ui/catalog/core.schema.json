@@ -4036,8 +4036,12 @@
           "description": "What is playing."
         },
         "durationMs": {
-          "type": "number",
+          "$ref": "common_types.json#/$defs/DynamicNumber",
           "description": "Known length for the scrubber."
+        },
+        "startMs": {
+          "$ref": "common_types.json#/$defs/DynamicNumber",
+          "description": "Where the first play starts."
         },
         "peaks": {
           "oneOf": [
@@ -4055,6 +4059,14 @@
             }
           ],
           "description": "Waveform, 0 to 1."
+        },
+        "size": {
+          "enum": [
+            "default",
+            "compact"
+          ],
+          "description": "compact = play + clock, for a Row's trailing slot.",
+          "default": "default"
         },
         "style": {
           "$ref": "#/$defs/Style"

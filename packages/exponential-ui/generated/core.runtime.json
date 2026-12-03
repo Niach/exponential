@@ -2414,7 +2414,12 @@
           "type": "string"
         },
         "durationMs": {
-          "type": "number"
+          "type": "number",
+          "bindable": true
+        },
+        "startMs": {
+          "type": "number",
+          "bindable": true
         },
         "peaks": {
           "type": "array",
@@ -2422,6 +2427,11 @@
             "type": "number"
           },
           "bindable": true
+        },
+        "size": {
+          "type": "enum",
+          "enum": "switchSize",
+          "default": "default"
         }
       }
     },
