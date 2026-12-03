@@ -25,6 +25,14 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-needs-you-no-freeze`,
+    date: `2026-12-03`,
+    title: `No more freezes from the sidebar's Needs you count`,
+    summary: `The desktop app no longer stalls while it saves which devices may read your chats, on a full or busy disk.`,
+    body: `- **Needs you stays live**: the sidebar and the app icon count Needs you without waiting for this device's trust file to reach the disk.
+- **Full disks**: a disk that is full or slow no longer freezes the window for seconds.`,
+  },
+  {
     id: `2026-12-03-team-setup`,
     date: `2026-12-03`,
     title: `Setting up a team, step by step`,

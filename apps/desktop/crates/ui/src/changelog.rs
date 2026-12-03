@@ -46,6 +46,17 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-needs-you-no-freeze",
+    date: "2026-12-03",
+    title: "No more freezes from the sidebar's Needs you count",
+    summary: "The desktop app no longer stalls while it saves which devices may read your chats, on a full or busy disk.",
+    body: r#"- **Needs you stays live**: the sidebar and the app icon count Needs you without waiting for this device's trust file to reach the disk.
+- **Full disks**: a disk that is full or slow no longer freezes the window for seconds."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_NEEDS_YOU_NO_FREEZE: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-team-setup",
     date: "2026-12-03",
     title: "Setting up a team, step by step",
