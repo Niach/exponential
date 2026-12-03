@@ -2,7 +2,7 @@
 //! history-index.json`, whose `$comment` is the spec).
 //!
 //! Every agent transcript on this device (the claude CLI store, codex
-//! rollouts, the engine journals) projected into SQLite with FTS5 trigram,
+//! rollouts, the engine journals) projected into SQLite with FTS5 (trigram over prose, porter over tool output),
 //! masked, with a byte-range pointer back to the raw line. Devices only:
 //! nothing here ever reaches the server.
 //!
@@ -21,7 +21,7 @@ pub mod tailer;
 
 pub use mask::Masker;
 pub use project::{Agent, Meta, Pointer, Projector, Row, Stats};
-pub use store::{Counts, Hit, HistoryIndex, Ingest};
+pub use store::{Counts, Hit, HistoryIndex, Ingest, Scope, TextMatch};
 pub use tailer::{index_path, spawn, Tailer};
 /// THE switch (`settings.json` `historyIndex`, on only when it is JSON
 /// `true`), shared with every PR of #EXP-2336.

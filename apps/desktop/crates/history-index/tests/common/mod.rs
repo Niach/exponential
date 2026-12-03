@@ -69,6 +69,28 @@ pub fn planted() -> Vec<Planted> {
         p("yaml password", "password: hunter2hunter2xyz", "hunter2hunter2xyz"),
         p("exp key", concat!("exp", "u_", "Ex9PuFak3K3yV4lu3s0123"), "Ex9PuFak3K3yV4lu3s"),
         p("email", "jane.doe@example-corp.com", "jane.doe@example-corp"),
+        // The real-store scan's gaps (#EXP-2340), all from tool output.
+        p(
+            "s3 secret key listing",
+            concat!("Secret key:   ", "9c1e7a4f02b8d6e3", "5a7c9e1b3d5f7a9c", "0e2d4b6f8a1c3e5d", "7b9f1a3c5e7d9b2f"),
+            "9c1e7a4f02b8d6e35a7c9e1b3d5f7a9c",
+        ),
+        p("s3 access key listing", concat!("Access key: ", "GK7d2e9a4c", "1b8f3e6a0d5c9b72"), "GK7d2e9a4c1b8f3e6a0d"),
+        p(
+            "0x hex to a _KEY name",
+            concat!("DEPLOYER_PRIVATE_KEY = '0x", "4f8a2c6e1b9d3f7a", "5c0e8b2d6f4a1c9e", "3b7d5f9a2e6c0b8d", "1f4a7c2e9b5d3f6a'"),
+            "4f8a2c6e1b9d3f7a5c0e8b2d6f4a1c9e",
+        ),
+        p("token flag", concat!("gh auth login --token ", "Fl4gT0kenV4lue", "8842"), "Fl4gT0kenV4lue8842"),
+        p("api-key flag", concat!("tool --api-key ", "ak_Fl4gApiK3y", "_5519"), "ak_Fl4gApiK3y_5519"),
+        p("password flag =", concat!("mysqldump --password=", "Fl4gPassw0rd", "77"), "Fl4gPassw0rd77"),
+        p("query key", concat!("https://maps.example.com/api/js?key=", "Qk7MapsF4keKey", "0193&callback=init"), "Qk7MapsF4keKey0193"),
+        p("fragment key", concat!("https://app.example.com/join#key=", "Fr4gm3ntF4ke", "Key2024xyz"), "Fr4gm3ntF4keKey2024"),
+        p("curl --user", concat!("curl --user admin:", "Cu7lUserPass", "word https://h/x"), "Cu7lUserPassword"),
+        p("curl -u", concat!("curl -sS -u deploy:", "Cu7lDashUP", "ass9 https://h/y"), "Cu7lDashUPass9"),
+        p("||= default", concat!("process.env.BETTER_AUTH_SECRET ||= '", "d3vDefault", "SecretValue'"), "d3vDefaultSecretValue"),
+        p("??= default", concat!("API_TOKEN ??= \"", "n0llishDefault", "Token1\""), "n0llishDefaultToken1"),
+        p("|| default", concat!("const s = process.env.SIGNING_SECRET || `", "f4llbackSigning", "Key`"), "f4llbackSigningKey"),
     ]
 }
 

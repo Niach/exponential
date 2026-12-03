@@ -1,5 +1,6 @@
 //! The SQLite adapter (`history-index.json` INDEX): `sources`, `turns`,
-//! `tool_calls` and their FTS5 trigram tables, filled incrementally from
+//! `tool_calls` and their FTS5 tables (`turns_fts` trigram, `tool_calls_fts`
+//! porter), filled incrementally from
 //! the raw files by [`HistoryIndex::ingest_file`].
 
 use std::fs::File;
@@ -12,7 +13,12 @@ use serde::Serialize;
 use crate::mask::Masker;
 use crate::project::{Agent, Meta, Pointer, Projector, Row, Stats};
 
-const SCHEMA_VERSION: i64 = 1;
+/// 2 = `tool_calls_fts` on `porter unicode61`, FTS5 secure-delete, the
+/// masker of the real-store scan. An older index is migrated on open.
+pub const SCHEMA_VERSION: i64 = 2;
+
+/// Rows a scoped substring / regex scan reads at most.
+pub const SCAN_ROWS: usize = 200_000;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -73,10 +79,17 @@ CREATE TABLE IF NOT EXISTS tool_calls(
 );
 CREATE INDEX IF NOT EXISTS tool_calls_source ON tool_calls(source_id, call_id);
 CREATE INDEX IF NOT EXISTS tool_calls_at ON tool_calls(at);
+"#;
+
+/// Trigram over prose (any substring); porter over tool output, the bulk of
+/// the text: words, stems and phrases at about half the size.
+const FTS: &str = r#"
 CREATE VIRTUAL TABLE IF NOT EXISTS turns_fts USING fts5(
   text, content='turns', content_rowid='id', tokenize='trigram');
 CREATE VIRTUAL TABLE IF NOT EXISTS tool_calls_fts USING fts5(
-  name, input, result, content='tool_calls', content_rowid='id', tokenize='trigram');
+  name, input, result, content='tool_calls', content_rowid='id', tokenize='porter unicode61', detail='full');
+INSERT INTO turns_fts(turns_fts, rank) VALUES('secure-delete', 1);
+INSERT INTO tool_calls_fts(tool_calls_fts, rank) VALUES('secure-delete', 1);
 "#;
 
 /// What one [`HistoryIndex::ingest_file`] call did.
@@ -106,6 +119,22 @@ pub struct Counts {
     pub truncated: u64,
     pub repaired_lines: u64,
     pub skipped_lines: u64,
+}
+
+/// Which tool calls [`HistoryIndex::scan_tool_calls`] reads.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Scope<'a> {
+    pub session_id: Option<&'a str>,
+    /// `at` >= this (ms).
+    pub after: Option<i64>,
+    /// `at` < this (ms).
+    pub before: Option<i64>,
+}
+
+/// What [`HistoryIndex::scan_tool_calls`] looks for.
+pub enum TextMatch<'a> {
+    Substring(&'a str),
+    Regex(&'a regex::Regex),
 }
 
 /// One search hit.
@@ -155,18 +184,39 @@ impl HistoryIndex {
         Self::init(Connection::open_in_memory()?, false)
     }
 
-    fn init(conn: Connection, wal: bool) -> rusqlite::Result<Self> {
+    fn init(mut conn: Connection, wal: bool) -> rusqlite::Result<Self> {
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
+        // Freed cells and pages are zeroed: a replaced or deleted row leaves
+        // none of its bytes in the file.
+        conn.pragma_update(None, "secure_delete", "ON")?;
         if wal {
             conn.pragma_update(None, "journal_mode", "WAL")?;
             conn.pragma_update(None, "synchronous", "NORMAL")?;
+            // The WAL is truncated when it resets: no stale frames linger.
+            conn.pragma_update(None, "journal_size_limit", 0)?;
         }
         conn.execute_batch(SCHEMA)?;
-        conn.execute(
-            "INSERT OR IGNORE INTO meta(key, value) VALUES('schema', ?1)",
-            params![SCHEMA_VERSION.to_string()],
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version: Option<i64> = tx
+            .query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'schema'", [], |r| r.get(0))
+            .optional()?;
+        match version {
+            None => tx.execute_batch(FTS)?,
+            Some(v) if v < SCHEMA_VERSION => migrate(&tx)?,
+            Some(_) => {}
+        }
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES('schema', ?1)
+               ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE CAST(value AS INTEGER) < ?2",
+            params![SCHEMA_VERSION.to_string(), SCHEMA_VERSION],
         )?;
+        tx.commit()?;
         Ok(Self { conn })
+    }
+
+    /// The index schema version stored in the file.
+    pub fn schema_version(&self) -> rusqlite::Result<i64> {
+        self.conn.query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'schema'", [], |r| r.get(0))
     }
 
     /// A consistent copy (`VACUUM INTO`), owner-only like the index. The
@@ -381,16 +431,20 @@ impl HistoryIndex {
     }
 
     /// A literal, case-insensitive search over turns and tool calls, newest
-    /// first. FTS5 trigram narrows; a query under 3 chars falls back to LIKE.
+    /// first. Turns: FTS5 trigram (any substring). Tool calls: the porter
+    /// phrase of the query's words narrows, the literal query (`LIKE`) over
+    /// name, input or result decides; a substring inside a word is
+    /// [`Self::scan_tool_calls`]'s job. A query under 3 chars, or one with
+    /// no word in it, is a `LIKE` scan.
     pub fn search(&self, query: &str, limit: usize) -> rusqlite::Result<Vec<Hit>> {
         let query = query.trim();
         if query.is_empty() {
             return Ok(Vec::new());
         }
         let limit = limit.clamp(1, 200) as i64;
-        let fts = query.chars().count() >= 3;
+        let fts = query.chars().count() >= 3 && query.chars().any(char::is_alphanumeric);
         let phrase = format!("\"{}\"", query.replace('"', "\"\""));
-        let like = format!("%{}%", query.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let like = like_pattern(query);
         let mut hits = Vec::new();
         let turn_sql = if fts {
             "SELECT t.id, s.path, s.agent, s.session_id, s.native_id, t.at, t.role || '/' || t.kind,
@@ -407,17 +461,24 @@ impl HistoryIndex {
             "SELECT c.id, s.path, s.agent, s.session_id, s.native_id, c.at, COALESCE(c.name, ''),
                     snippet(tool_calls_fts, -1, '[', ']', '…', 24), c.line, c.byte_start, c.byte_len
                FROM tool_calls_fts JOIN tool_calls c ON c.id = tool_calls_fts.rowid JOIN sources s ON s.id = c.source_id
-              WHERE tool_calls_fts MATCH ?1 ORDER BY c.at DESC LIMIT ?2"
+              WHERE tool_calls_fts MATCH ?1
+                AND (c.name LIKE ?3 ESCAPE '\\' OR c.input LIKE ?3 ESCAPE '\\' OR c.result LIKE ?3 ESCAPE '\\')
+              ORDER BY c.at DESC LIMIT ?2"
         } else {
             "SELECT c.id, s.path, s.agent, s.session_id, s.native_id, c.at, COALESCE(c.name, ''),
                     substr(COALESCE(c.input, '') || ' ' || COALESCE(c.result, ''), 1, 160), c.line, c.byte_start, c.byte_len
                FROM tool_calls c JOIN sources s ON s.id = c.source_id
-              WHERE c.input LIKE ?1 ESCAPE '\\' OR c.result LIKE ?1 ESCAPE '\\' ORDER BY c.at DESC LIMIT ?2"
+              WHERE (c.input LIKE ?1 ESCAPE '\\' OR c.result LIKE ?1 ESCAPE '\\') ORDER BY c.at DESC LIMIT ?2"
         };
-        let arg = if fts { &phrase } else { &like };
-        for (table, sql_text) in [("turn", turn_sql), ("tool_call", call_sql)] {
+        type Args<'a> = &'a [&'a dyn rusqlite::ToSql];
+        let (turn_args, call_args): (Args, Args) = if fts {
+            (params![phrase, limit], params![phrase, limit, like])
+        } else {
+            (params![like, limit], params![like, limit])
+        };
+        for (table, sql_text, args) in [("turn", turn_sql, turn_args), ("tool_call", call_sql, call_args)] {
             let mut stmt = self.conn.prepare(sql_text)?;
-            let rows = stmt.query_map(params![arg, limit], |r| {
+            let rows = stmt.query_map(args, |r| {
                 Ok(Hit {
                     table,
                     id: r.get(0)?,
@@ -442,6 +503,80 @@ impl HistoryIndex {
         Ok(hits)
     }
 
+    /// A substring or regex INSIDE tool output (part of a word,
+    /// punctuation: what the porter index cannot answer), as a SCOPED scan:
+    /// the newest [`SCAN_ROWS`] tool calls of `scope` at most, newest first.
+    /// A substring is case-insensitive (`instr` over the lowered name, input
+    /// and result); a regex runs over them as written. `.1` = the scope held
+    /// more rows than were scanned.
+    pub fn scan_tool_calls(&self, scope: &Scope<'_>, text: &TextMatch<'_>, limit: usize) -> rusqlite::Result<(Vec<Hit>, bool)> {
+        use rusqlite::types::Value as V;
+        let limit = limit.clamp(1, 200);
+        let mut filters = vec!["1 = 1".to_string()];
+        let mut args: Vec<V> = Vec::new();
+        if let Some(session) = scope.session_id {
+            filters.push("s.session_id = ?".into());
+            args.push(V::Text(session.to_string()));
+        }
+        if let Some(after) = scope.after {
+            filters.push("c.at >= ?".into());
+            args.push(V::Integer(after));
+        }
+        if let Some(before) = scope.before {
+            filters.push("c.at < ?".into());
+            args.push(V::Integer(before));
+        }
+        let body = "COALESCE(c.name, '') || char(10) || COALESCE(c.input, '') || char(10) || COALESCE(c.result, '')";
+        let sql_text = format!(
+            "SELECT c.id, s.path, s.agent, s.session_id, s.native_id, c.at, COALESCE(c.name, ''), {body},
+                    c.line, c.byte_start, c.byte_len
+               FROM tool_calls c JOIN sources s ON s.id = c.source_id
+              WHERE {} ORDER BY c.at DESC, c.id DESC LIMIT {}",
+            filters.join(" AND "),
+            SCAN_ROWS + 1
+        );
+        let mut stmt = self.conn.prepare(&sql_text)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(args))?;
+        let needle = match text {
+            TextMatch::Substring(s) => Some(s.to_lowercase()),
+            TextMatch::Regex(_) => None,
+        };
+        let (mut hits, mut scanned) = (Vec::new(), 0usize);
+        while let Some(r) = rows.next()? {
+            scanned += 1;
+            if scanned > SCAN_ROWS {
+                return Ok((hits, true));
+            }
+            let body: String = r.get(7)?;
+            let found = match (text, &needle) {
+                (TextMatch::Substring(_), Some(needle)) => {
+                    body.to_lowercase().find(needle.as_str()).map(|at| (at, needle.len()))
+                }
+                (TextMatch::Regex(re), _) => re.find(&body).map(|m| (m.start(), m.len())),
+                _ => None,
+            };
+            let Some((at, len)) = found else { continue };
+            hits.push(Hit {
+                table: "tool_call",
+                id: r.get(0)?,
+                path: r.get(1)?,
+                agent: r.get(2)?,
+                session_id: r.get(3)?,
+                native_id: r.get(4)?,
+                at: r.get(5)?,
+                label: r.get(6)?,
+                snippet: if needle.is_some() { window(&body.to_lowercase(), &body, at, len) } else { window(&body, &body, at, len) },
+                line: r.get(8)?,
+                start: r.get(9)?,
+                len: r.get(10)?,
+            });
+            if hits.len() >= limit {
+                break;
+            }
+        }
+        Ok((hits, false))
+    }
+
     pub fn counts(&self) -> rusqlite::Result<Counts> {
         let one = |sql_text: &str| -> rusqlite::Result<u64> {
             self.conn.query_row(sql_text, [], |r| r.get::<_, i64>(0)).map(|n| n as u64)
@@ -463,6 +598,74 @@ impl HistoryIndex {
             skipped_lines: one("SELECT COALESCE(SUM(skipped), 0) FROM sources")?,
         })
     }
+}
+
+/// About 60 chars either side of a match, the match in `[` `]`. `lowered`
+/// is where `at` points when the match was found case-insensitively; a
+/// window that would not land on char boundaries of `body` is cut from
+/// `lowered` instead (lowercasing changed a byte length).
+fn window(lowered: &str, body: &str, at: usize, len: usize) -> String {
+    let text = if lowered.len() == body.len() { body } else { lowered };
+    let floor = |mut i: usize| {
+        while i > 0 && !text.is_char_boundary(i) {
+            i -= 1;
+        }
+        i
+    };
+    let (start, end) = (floor(at.saturating_sub(60)), floor((at + len + 60).min(text.len())));
+    let (at, stop) = (floor(at), floor((at + len).min(text.len())));
+    format!(
+        "{}{}[{}]{}{}",
+        if start > 0 { "…" } else { "" },
+        &text[start..at],
+        &text[at..stop],
+        &text[stop..end],
+        if end < text.len() { "…" } else { "" }
+    )
+}
+
+/// `%query%` for `LIKE … ESCAPE '\\'`.
+fn like_pattern(query: &str) -> String {
+    format!("%{}%", query.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"))
+}
+
+/// An older index, migrated in place (never dropped: the rows of raw files
+/// the cap already deleted must stay): every stored text masked again with
+/// the current masker, both FTS tables recreated and rebuilt.
+fn migrate(tx: &Connection) -> rusqlite::Result<()> {
+    let masker = Masker::default();
+    tx.execute_batch("DROP TABLE IF EXISTS turns_fts; DROP TABLE IF EXISTS tool_calls_fts;")?;
+    {
+        let mut read = tx.prepare("SELECT id, text FROM turns")?;
+        let mut write = tx.prepare("UPDATE turns SET text = ?2 WHERE id = ?1")?;
+        let mut rows = read.query([])?;
+        while let Some(r) = rows.next()? {
+            let (id, text): (i64, String) = (r.get(0)?, r.get(1)?);
+            let masked = masker.mask(&text);
+            if masked != text {
+                write.execute(params![id, masked])?;
+            }
+        }
+    }
+    {
+        let mut read = tx.prepare("SELECT id, name, input, result FROM tool_calls")?;
+        let mut write = tx.prepare("UPDATE tool_calls SET name = ?2, input = ?3, result = ?4 WHERE id = ?1")?;
+        let mut rows = read.query([])?;
+        while let Some(r) = rows.next()? {
+            let id: i64 = r.get(0)?;
+            let old: [Option<String>; 3] = [r.get(1)?, r.get(2)?, r.get(3)?];
+            let new: [Option<String>; 3] = old.clone().map(|t| t.map(|t| masker.mask(&t)));
+            if new != old {
+                write.execute(params![id, new[0], new[1], new[2]])?;
+            }
+        }
+    }
+    tx.execute_batch(FTS)?;
+    tx.execute_batch(
+        "INSERT INTO turns_fts(turns_fts) VALUES('rebuild');
+         INSERT INTO tool_calls_fts(tool_calls_fts) VALUES('rebuild');",
+    )?;
+    Ok(())
 }
 
 fn sql(err: rusqlite::Error) -> io::Error {

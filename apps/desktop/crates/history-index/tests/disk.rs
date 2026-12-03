@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use common::{planted, temp_dir, transcripts};
-use history_index::{index_path, Tailer};
+use history_index::{index_path, Scope, Tailer, TextMatch};
 
 fn layout(dir: &Path) -> Vec<PathBuf> {
     let secrets = planted();
@@ -115,9 +115,15 @@ fn no_planted_secret_reaches_any_index_file() {
             }
         }
     }
-    // The FTS index itself answers no needle (trigram matches any substring).
+    // No search answers a needle: the FTS indexes (trigram over turns: any
+    // substring) nor the scoped scan over tool output (part of a word).
     for s in &secrets {
         assert!(tailer.index.search(s.needle, 10).unwrap().is_empty(), "`{}` is searchable", s.name);
+        let (hits, _) = tailer
+            .index
+            .scan_tool_calls(&Scope::default(), &TextMatch::Substring(s.needle), 10)
+            .unwrap();
+        assert!(hits.is_empty(), "`{}` is in a tool call", s.name);
     }
 
     // 3. Owner-only: the dir 0700, the db, its -wal / -shm and the backup 0600.
