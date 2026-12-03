@@ -243,7 +243,7 @@ internal fun WeeklyLimitAlert(
                             size = PillSize.Sm,
                             mode = PillMode.Action,
                             primary = index == 0,
-                            icon = if (action.id == WeeklyUsage.ACTION_OWN_ACCOUNT) ExpIcons.uiSwap else null,
+                            icon = null,
                             modifier = Modifier.testTag("weekly-limit-${action.id}"),
                         )
                     }
