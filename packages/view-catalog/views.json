@@ -1500,6 +1500,28 @@
       }
     },
     {
+      "id": "cloud-device-page",
+      "group": "coding",
+      "title": "Cloud device · page",
+      "blurb": "#EXP-2369: the phones' second cloud-device frame: the device card of a running cloud device (tier and state badges, Usage meters, the menu) and of one whose active hours are used up (the Alert with its actions).",
+      "order": 110,
+      "ios": {
+        "shot": "sg_cloud-device-page",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_cloud-device-page",
+        "lane": "styleguide"
+      },
+      "notes": {
+        "web": "Part of `cloud-device` (`?dev=cloud-device` draws the page beside the cards).",
+        "web-mobile": "Part of `cloud-device`.",
+        "desktop": "Part of `cloud-device` (`specimen:cloud-device`).",
+        "ios": "The page half of the specimen: a phone frame holds the three cards OR the two device cards, so `sg_cloud-device` + `sg_cloud-device-page`.",
+        "android": "See ios: CloudDeviceSpecimenScreen(part = \"page\")."
+      }
+    },
+    {
       "id": "add-server",
       "group": "coding",
       "title": "Add a device",

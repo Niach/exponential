@@ -43,8 +43,12 @@ const val CloudDeviceSpecimenTestId = "cloud-device-specimen"
 
 private const val SPECIMEN_VERSION = "0.14.22"
 
+/** [part]: `cards` = sg_cloud-device (create, progress, queued), `page` =
+ *  sg_cloud-device-page (the page top + the limit), null = both (the JVM shot). */
 @Composable
-fun CloudDeviceSpecimenScreen() {
+fun CloudDeviceSpecimenScreen(part: String? = null) {
+    val cards = part == null || part == "cards"
+    val page = part == null || part == "page"
     val s = CloudDevice.Specimen
     val source = remember {
         SpecimenCloudDeviceSource(s.create, mapOf("page" to s.page, "limit" to s.limit))
@@ -63,12 +67,15 @@ fun CloudDeviceSpecimenScreen() {
                     .testTag(CloudDeviceSpecimenTestId),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (cards) {
                 Caption("create")
                 CloudCreateCard(source.mine(), Modifier.padding(horizontal = 16.dp))
                 Caption("progress")
                 CloudCreateCard(s.progress, Modifier.padding(horizontal = 16.dp))
                 Caption("queued")
                 CloudCreateCard(s.queued, Modifier.padding(horizontal = 16.dp))
+                }
+                if (page) {
                 Caption("page")
                 Title()
                 CloudDeviceSections(s.page, SPECIMEN_VERSION)
@@ -94,6 +101,7 @@ fun CloudDeviceSpecimenScreen() {
                 Caption("limit")
                 Title()
                 CloudDeviceSections(s.limit, SPECIMEN_VERSION)
+                }
             }
         }
     }
