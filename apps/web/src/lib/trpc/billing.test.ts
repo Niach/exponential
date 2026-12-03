@@ -66,7 +66,9 @@ describe(`billing.teamPlan — limits and usage`, () => {
     expect(mocks.access).not.toHaveBeenCalled()
   })
 
-  it(`sells nothing: only teamPlan is left`, () => {
-    expect(Object.keys(billingRouter._def.procedures)).toEqual([`teamPlan`])
+  it(`sells nothing: only the reads teamPlan and weeklyUsage are left`, () => {
+    // #EXP-2370: weeklyUsage reads the weekly-limit feed (a stub until the
+    // gateway, #EXP-2287); nothing here sells or writes.
+    expect(Object.keys(billingRouter._def.procedures)).toEqual([`teamPlan`, `weeklyUsage`])
   })
 })
