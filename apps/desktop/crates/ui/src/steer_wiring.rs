@@ -182,7 +182,8 @@ pub fn start_control_channel(account: &api::Account, cx: &mut App) {
             .detach();
     }
     // #EXP-2340: the device history index (`history-index.json`), the
-    // same tailer the headless daemon runs, once per process.
+    // same tailer the headless daemon runs, once per process. OFF unless
+    // settings.json `historyIndex: true`: then nothing starts.
     {
         static STARTED: std::sync::Once = std::sync::Once::new();
         let index_dir = history_dir.clone();

@@ -6,6 +6,29 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// `settings.json` key that turns the whole feature on: the tailer, the
+/// index file, the profile pin and the raw cap. Only JSON `true` is on;
+/// absent (the default) or anything else is OFF.
+pub const ENABLED_KEY: &str = "historyIndex";
+
+/// Is the history index on, from the shared `settings.json` root?
+pub fn enabled(settings: &Value) -> bool {
+    settings.get(ENABLED_KEY) == Some(&Value::Bool(true))
+}
+
+/// The shared `{data_dir}/settings.json` root (`Null` when missing or bad).
+pub fn settings_root(data_dir: &std::path::Path) -> Value {
+    std::fs::read_to_string(data_dir.join("settings.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .unwrap_or(Value::Null)
+}
+
+/// [`enabled`] for a data dir.
+pub fn enabled_in(data_dir: &std::path::Path) -> bool {
+    enabled(&settings_root(data_dir))
+}
+
 /// `settings.json` key: the raw cap in GB.
 pub const CAP_SETTINGS_KEY: &str = "historyRawCapGb";
 pub const DEFAULT_CAP_GB: u64 = 20;

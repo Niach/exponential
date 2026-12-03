@@ -1,9 +1,10 @@
 {
-  "$comment": "EXP-2340 (part of EXP-2336, plan approved 2026-12-03; eval EXP-2339 passed: search over this projection scored 100/93 % exact recall against 35 % for summaries, plain rg over raw JSONL left Haiku at the 30-turn cap). THE DEVICE HISTORY INDEX: every agent transcript on this device, projected, masked and full-text indexed, so an agent can search what it and its tree did (the MCP `history` op, EXP-2341, reads it; cross-device later, EXP-2343). DEVICES ONLY: transcripts and this index NEVER touch the server (chat-store.json's rule; sealed stays sealed). Rust crate `apps/desktop/crates/history-index` (a pure core: masking, line repair, projection, the retention plan, the settings and pin rules; plus a SQLite adapter and a tailer), replayed here case by case; BOTH hosts run it: the desktop app and the headless CLI daemon (which keeps no chat store), on the shared data dir, either one at a time per source file (each file's batch is one IMMEDIATE transaction that re-reads the file's offset, so two hosts never double a row). Phones and the web do not build it. WHERE: one SQLite file per device, `{data_dir}/history/index.sqlite` (dir 0700, file 0600, WAL), beside the raw stores it reads. It holds no more than the raw files already on the device (a masked subset of them), so it is per device, not per account; the op filters by scope (own sessions + shared trees, treeReachOfRoot, EXP-2341). SOURCES (an incremental tailer, every minute, a bounded number of bytes per pass): (1) the claude CLI JSONL in the device's one conversation store `{data_dir}/agents/claude/store/projects/<project>/<nativeId>.jsonl` and its subagents `<project>/<nativeId>/subagents/<agent>.jsonl`; (2) codex rollouts `{data_dir}/agents/codex/<profile>/sessions/**/rollout-*.jsonl`; (3) the engine journals `{data_dir}/journal/<sessionId>.jsonl` (the wire events, already scrubbed by the emitter). A source remembers the byte offset after its last COMPLETE line ('\\n'-terminated; a trailing partial line waits for its newline); a file that shrank or was replaced is projected again from 0 (its rows replaced). The session a source belongs to: a journal's file name; a CLI transcript's native id through `runs.json` (`agentNativeSessionId` → `sessionId`), else unresolved until a later pass finds it; cwd and branch from the transcript itself. RAW JSONL IS THE SOURCE OF TRUTH and stays untouched (owner-only, never masked in place); every row carries a POINTER to it: `line` (0-based), `start` (byte offset of the line in the file) and `len` (its bytes without the newline), so a reader can open the verbatim original while the raw file exists. PROJECTION (`project.cases`, one case = one file's lines in order, output = the rows in order): REPAIR first: NUL bytes and a trailing CR are stripped, invalid UTF-8 is replaced; a line that does not parse as one JSON value is read as a stream of values (two records glued together) and, after an unparsable stretch, from the next `{\"` on: every value parsed that way counts the line as `repaired`; a line that yields nothing (a record cut by a crash) is `skipped`; blank lines count as neither. CLAUDE: only `type` `user` / `assistant` lines are read: API-request lines (`api-request`, `api-request-blob`, `api-request-shape`), attachments, queue operations and every other bookkeeping line are dropped as envelope duplicates, so is a user line's `toolUseResult` (the tool result's second copy) and every `isMeta` line (injected caveats); thinking blocks are never indexed. A string content or a `text` block = a `turn` (`kind` `prose`, `role` = the line's type); a line with `isCompactSummary` = one `turn` of kind `summary` (its text blocks joined by '\\n'); `tool_use` = a `call` (`callId` = its id, `name`, `input` = the input as compact JSON); `tool_result` = a `result` for `tool_use_id` (a string content as is, a block list joined by '\\n' with `text` blocks as their text and any other block as `[image]`). `at` = the line's `timestamp` (RFC 3339) in ms, null when absent. `meta`: `nativeId` = the first `sessionId`, `cwd`, `branch` = the first `gitBranch`. CODEX: only `response_item` lines are read (`event_msg` repeats them, `turn_context`, `token_usage_record`, `world_state` are dropped); `session_meta` gives `meta` (`nativeId` = payload.id, `cwd`); a `message` of role `user` or `assistant` = a `turn` per `input_text` / `output_text` block, except injected context (a user text that, trimmed, starts with '<' and ends with '>'); `developer` / `system` messages and `reasoning` are dropped; `function_call` / `custom_tool_call` = a `call` (`input` = `arguments` or `input` as written); `function_call_output` / `custom_tool_call_output` = a `result` (`output` as a string; an object's string `output` (else `content`) field; else compact JSON). JOURNAL: `user_message` = a user `turn`, `narration` = an assistant `turn`, `tool` = a `call` (`input` = `detail`, else empty; a repeated `tool` id in the same file is dropped: the first wins), `tool_update` = a `result` (`output`, else `diff`); every other kind is dropped. TEXT HEAD: every stored text (a turn's text, a call's input, a result) is MASKED and cut to a head of at most `headBytes` UTF-8 bytes on a char boundary: the first `headBytes + maskSlackBytes` bytes (backed up to the last whitespace or one of `\",;<>()` past half the head, so no secret or email is cut in half) are masked, then cut, and the head masked once more (masking can shrink the slice); `truncated` = the original was longer than that slice or the masked slice longer than the head; the full text stays reachable through the pointer. DEDUPE: a result's `hash` = the first `hashHexChars` hex of SHA-256 over the FULL unmasked result text; a result whose hash an EARLIER result of another call in the same source already has keeps no text (`text` null, `dupOf` = that first call's id, never indexed); a result repeating its own call's hash is dropped; a later result of the same call replaces the earlier one in the store. A result whose call was never seen is stored on its own (name null). MASKING (`mask.cases`, applied to every stored text, never to the raw files): (1) eagent's `Redactor` (the gitleaks-style patterns every published string already passes: PEM blocks, GitHub tokens, `sk-` keys, AWS ids, bearer tokens, `expu_` / `expw_` keys) = `[redacted]`; (2) more patterns: `sk-ant-` keys, Slack `xox?-`, Google `AIza`, GitLab `glpat-`, npm `npm_`, JWTs, an open-ended PEM header = `[redacted]`; URL credentials keep `scheme://user:` and `@host` around `[redacted]`; `key = value` secrets (password, passwd, pwd, secret, token, api key, client secret, private key, access key, seed, passphrase; `:` or `=`, optional quotes) keep the key and quotes and mask a value of 6+ chars unless it starts with `$`, `<` or `[redacted` or is all digits; (3) every email = `[redacted email]` except `keepEmails` (case-insensitive); (4) ENTROPY: a run of 32+ chars of `[A-Za-z0-9+/_=-]` that has a lowercase letter, an uppercase letter and a digit and a Shannon entropy of at least 4.2 bits per char = `[redacted]` (`[redacted blob]` past 200 chars), except all-hex-and-dash runs (hashes, uuids) and path-like runs (3+ '/', under 5.0 bits). INDEX: tables `sources` (one per raw file: path, agent `claude|codex|journal`, nativeId, sessionId, subagent, cwd, branch, offset, size, mtime, first/last at, repaired / skipped counts, `rawDroppedAt`), `turns` (source, pointer, at, role, kind, text, truncated) and `tool_calls` (source, callId, name, the call's pointer + at + input, the result's pointer + at + text + hash + dupOf); FTS5 `trigram` tables over `turns.text` and `tool_calls` name + input + result (a query under 3 chars falls back to LIKE). RETENTION (`retention.cases`, `settings.cases`): raw logs are kept FOREVER under a disk cap: `settings.json` `historyRawCapGb` (a positive integer of GB = 10^9 bytes; absent or anything else = `defaultCapGb`); the raw files the tailer reads (the three sources) count against it; over the cap the OLDEST raw files (by mtime, then path) are deleted first until the total fits, but never a file written within `liveGuardMs` of now and never one not fully indexed yet; a dropped file's source row gets `rawDroppedAt` and ALL ITS INDEX ROWS STAY (the index is never pruned). `sessionRetentionDays` (session_retention.rs) still applies to journals when a person sets it. PIN (`pinCleanup.cases`): claude CLI deletes transcripts older than its `cleanupPeriodDays` (default 30) on start; every claude profile's `settings.json` gets `cleanupPeriodDays` = `cleanupPeriodDays` (100 years) when the key is absent or smaller; other keys stay; a file that is not a JSON object is left alone; written on every host start (the claude store migration) and for a fresh profile. It lives and dies with the raw stores it indexes (a device reset removes both; a sign-out keeps the raw stores, so it keeps the index too); it is never synced, uploaded or backed up by Exponential.",
+  "$comment": "EXP-2340 (part of EXP-2336, plan approved 2026-12-03; eval EXP-2339 passed: search over this projection scored 100/93 % exact recall against 35 % for summaries, plain rg over raw JSONL left Haiku at the 30-turn cap). THE DEVICE HISTORY INDEX: every agent transcript on this device, projected, masked and full-text indexed, so an agent can search what it and its tree did (the MCP `history` op, EXP-2341, reads it; cross-device later, EXP-2343). OFF BY DEFAULT (`enabled.cases`): the whole feature is behind ONE switch in the shared `{data_dir}/settings.json`, `historyIndex` (key `enabledSettingsKey`): only the JSON value `true` turns it on; absent (the default) or anything else is OFF, and OFF means NOTHING happens: no tailer thread, no index file or directory, no claude profile edit (the PIN), no raw-file deletion (the cap). Both hosts read it when they start (turning it on takes effect at the next start of the desktop app or the daemon); a running tailer re-reads it before every pass and stops once it is off (and undoes the pin and deletes the index, UNPIN below). DEVICES ONLY: transcripts and this index NEVER touch the server (chat-store.json's rule; sealed stays sealed). Rust crate `apps/desktop/crates/history-index` (a pure core: masking, line repair, projection, the retention plan, the settings and pin rules; plus a SQLite adapter and a tailer), replayed here case by case; BOTH hosts run it: the desktop app and the headless CLI daemon (which keeps no chat store), on the shared data dir, either one at a time per source file (each file's batch is one IMMEDIATE transaction that re-reads the file's offset, so two hosts never double a row). Phones and the web do not build it. WHERE: one SQLite file per device, `{data_dir}/history/index.sqlite` (dir 0700, file 0600, WAL), beside the raw stores it reads. It holds no more than the raw files already on the device (a masked subset of them), so it is per device, not per account; the op filters by scope (own sessions + shared trees, treeReachOfRoot, EXP-2341). SOURCES (an incremental tailer, every minute, a bounded number of bytes per pass): (1) the claude CLI JSONL in the device's one conversation store `{data_dir}/agents/claude/store/projects/<project>/<nativeId>.jsonl` and its subagents `<project>/<nativeId>/subagents/<agent>.jsonl`; (2) codex rollouts `{data_dir}/agents/codex/<profile>/sessions/**/rollout-*.jsonl`; (3) the engine journals `{data_dir}/journal/<sessionId>.jsonl` (the wire events, already scrubbed by the emitter). A source remembers the byte offset after its last COMPLETE line ('\\n'-terminated; a trailing partial line waits for its newline); a file that shrank or was replaced is projected again from 0 (its rows replaced). The session a source belongs to: a journal's file name; a CLI transcript's native id through `runs.json` (`agentNativeSessionId` → `sessionId`), else unresolved until a later pass finds it; cwd and branch from the transcript itself. RAW JSONL IS THE SOURCE OF TRUTH and stays untouched (owner-only, never masked in place); every row carries a POINTER to it: `line` (0-based), `start` (byte offset of the line in the file) and `len` (its bytes without the newline), so a reader can open the verbatim original while the raw file exists. PROJECTION (`project.cases`, one case = one file's lines in order, output = the rows in order): REPAIR first: NUL bytes and a trailing CR are stripped, invalid UTF-8 is replaced; a line that does not parse as one JSON value is read as a stream of values (two records glued together) and, after an unparsable stretch, from the next `{\"` on: every value parsed that way counts the line as `repaired`; a line that yields nothing (a record cut by a crash) is `skipped`; blank lines count as neither. CLAUDE: only `type` `user` / `assistant` lines are read: API-request lines (`api-request`, `api-request-blob`, `api-request-shape`), attachments, queue operations and every other bookkeeping line are dropped as envelope duplicates, so is a user line's `toolUseResult` (the tool result's second copy) and every `isMeta` line (injected caveats); thinking blocks are never indexed. A string content or a `text` block = a `turn` (`kind` `prose`, `role` = the line's type); a line with `isCompactSummary` = one `turn` of kind `summary` (its text blocks joined by '\\n'); `tool_use` = a `call` (`callId` = its id, `name`, `input` = the input as compact JSON); `tool_result` = a `result` for `tool_use_id` (a string content as is, a block list joined by '\\n' with `text` blocks as their text and any other block as `[image]`). `at` = the line's `timestamp` (RFC 3339) in ms, null when absent. `meta`: `nativeId` = the first `sessionId`, `cwd`, `branch` = the first `gitBranch`. CODEX: only `response_item` lines are read (`event_msg` repeats them, `turn_context`, `token_usage_record`, `world_state` are dropped); `session_meta` gives `meta` (`nativeId` = payload.id, `cwd`); a `message` of role `user` or `assistant` = a `turn` per `input_text` / `output_text` block, except injected context (a user text that, trimmed, starts with '<' and ends with '>'); `developer` / `system` messages and `reasoning` are dropped; `function_call` / `custom_tool_call` = a `call` (`input` = `arguments` or `input` as written); `function_call_output` / `custom_tool_call_output` = a `result` (`output` as a string; an object's string `output` (else `content`) field; else compact JSON). JOURNAL: `user_message` = a user `turn`, `narration` = an assistant `turn`, `tool` = a `call` (`input` = `detail`, else empty; a repeated `tool` id in the same file is dropped: the first wins), `tool_update` = a `result` (`output`, else `diff`); every other kind is dropped. TEXT HEAD: every stored text (a turn's text, a call's input, a result) is MASKED and cut to a head of at most `headBytes` UTF-8 bytes on a char boundary: the first `headBytes + maskSlackBytes` bytes (backed up to the last whitespace or one of `\",;<>()` past half the head, so no secret or email is cut in half) are masked, then cut, and the head masked once more (masking can shrink the slice); `truncated` = the original was longer than that slice or the masked slice longer than the head; the full text stays reachable through the pointer. DEDUPE: a result's `hash` = the first `hashHexChars` hex of SHA-256 over the FULL unmasked result text; a result whose hash an EARLIER result of another call in the same source already has keeps no text (`text` null, `dupOf` = that first call's id, never indexed); a result repeating its own call's hash is dropped; a later result of the same call replaces the earlier one in the store. A result whose call was never seen is stored on its own (name null). MASKING (`mask.cases`, applied to every stored text, never to the raw files): (1) eagent's `Redactor` (the gitleaks-style patterns every published string already passes: PEM blocks, GitHub tokens, `sk-` keys, AWS ids, bearer tokens, `expu_` / `expw_` keys) = `[redacted]`; (2) token shapes masked where they start a word OR right after a JSON escape (`\\n`, `\\t`, `\\r`) or an ANSI colour (`ESC[31m`), which the Redactor's word boundary misses: `sk-ant-` / `sk-` / `sk-proj-` keys, GitHub `ghp_ gho_ ghu_ ghs_ ghr_ github_pat_`, AWS `AKIA` / `ASIA` ids, Slack `xox?-`, Google `AIza`, GitLab `glpat-`, npm `npm_`, Stripe `sk_ rk_ pk_` live/test keys, `expu_` / `expw_`, JWTs = `[redacted]` (an escape or colour before it is kept); an open-ended PEM header (a cut output) = `[redacted]`; URL credentials keep `scheme://user:` and `@host` around `[redacted]`; `key = value` secrets (password, passwd, pwd, secret key, secret, token, api key, client secret, private key, access key, seed, passphrase; a two-word key joined by `_`, `-` or a SPACE (`Secret key:` / `Access key:` in an S3 key listing); `:` or `=`, optional quotes) keep the key and quotes and mask a value of 6+ chars unless it starts with `$`, `<` or `[redacted` or is all digits (a value that itself holds the next key, `\"SECRET\":\"FOO_TOKEN=\\\"v\\\"\"`, is skipped and the inner key's value masked); secret CLI flags (`--token`, `--password`, `--passwd`, `--secret`, `--api-key`, `--access-key`, `--secret-key`, `--client-secret` and any `--…-token` / `--…-password` / `--…-secret`) mask their value of 6+ chars after a space or `=` under the same exceptions plus a value starting with `-`; a bare `key=` right after `?`, `&`, `#` or `;` (a URL or query string) masks a value of 16+ chars up to the next `&`, `#`, quote or space; `curl --user name:password` and `-u name:password` keep `name:` and mask the password unless it is all digits; a quoted literal (`'…'`, `\"…\"`, `` `…` ``, 6+ chars) given to a secret-ish name (one holding secret, token, password, passwd, api key or private key) through `||=`, `??=` or as the default of a `||` / `??` on the same line is masked inside its quotes; HEX AFTER A KEY WORD: a run of 32+ hex digits (an optional `0x` included) that ends a word and follows a key word (secret, key, token, password, passwd, private; plus `_`-joined name parts, so `DEPLOYER_KEY`, `HOOK_SECRET`, `PRIVATE_SIGNER_HEX`) across at most 8 chars that are neither a letter, a digit nor a newline = `[redacted]`, so `Secret key:   <64 hex>` and `*_KEY = '0x<64 hex>'` go while a commit sha or a `tx hash 0x…` stays; (3) every email = `[redacted email]` except `keepEmails` (case-insensitive); (4) ENTROPY: a run of 32+ chars of `[A-Za-z0-9+/_=-]` that has a lowercase letter, an uppercase letter and a digit and a Shannon entropy of at least 4.2 bits per char = `[redacted]` (`[redacted blob]` past 200 chars), except all-hex-and-dash runs (hashes, uuids) and path-like runs (3+ '/', under 5.0 bits). INDEX: tables `sources` (one per raw file: path, agent `claude|codex|journal`, nativeId, sessionId, subagent, cwd, branch, offset, size, mtime, first/last at, repaired / skipped counts, `rawDroppedAt`), `turns` (source, pointer, at, role, kind, text, truncated) and `tool_calls` (source, callId, name, the call's pointer + at + input, the result's pointer + at + text + hash + dupOf); FTS5 over them: `turns_fts` = `trigram` over `turns.text` (any substring), `tool_calls_fts` = `porter unicode61` (detail full: words, stems and phrases) over `tool_calls` name + input + result, about half the size of a trigram index over tool output (the bulk of the text) and built ~4x faster; both external-content; FTS5 `secure-delete` (leaves rewritten, no tombstone) for the deletes that DROP text (a replaced file, a replaced result), off for a call re-indexed with its result (same text; on there, the build was 7x slower); that re-index leaves a tombstone, so a replaced file also merges `tool_calls_fts` (`optimize`) and none of its words survive in an old segment. SEARCH is literal and case-insensitive: turns through trigram; tool calls through the porter phrase of the query's words, kept only where the literal query is in name, input or result (`LIKE`); a query under 3 chars, or one with no word in it, is a `LIKE` scan. A substring or regex INSIDE tool output (part of a word, punctuation) is a SCOPED scan (`LIKE` / a regex over the rows of one session or time window, newest first, a bounded number of rows), never the FTS index. The file opens with `PRAGMA secure_delete = ON` (freed cells and pages are zeroed, so a replaced or deleted row leaves none of its bytes behind) and `journal_size_limit` 0 (the WAL is truncated when it resets). `meta.schema` = the index schema version (2); an index of an older version is MIGRATED when it opens, never dropped (rows of raw files the cap already deleted must stay): every stored text is masked again with the current masker, both FTS tables are recreated and rebuilt, then the version is written. RETENTION (`retention.cases`, `settings.cases`): raw logs are kept FOREVER under a disk cap: `settings.json` `historyRawCapGb` (a positive integer of GB = 10^9 bytes; absent or anything else = `defaultCapGb`); the raw files the tailer reads (the three sources) count against it; over the cap the OLDEST raw files (by mtime, then path) are deleted first until the total fits, but never a file written within `liveGuardMs` of now and never one not fully indexed yet; a dropped file's source row gets `rawDroppedAt` and ALL ITS INDEX ROWS STAY (the index is never pruned). `sessionRetentionDays` (session_retention.rs) still applies to journals when a person sets it. PIN (`pinCleanup.cases`): claude CLI deletes transcripts older than its `cleanupPeriodDays` (default 30) on start; while the switch is on, every claude profile's `settings.json` gets `cleanupPeriodDays` = `cleanupPeriodDays` (100 years) when the key is absent or smaller; other keys stay; a file that is not a JSON object is left alone; written by the tailer only (so only while the switch is on): when it starts and then hourly, for every profile dir under `{data_dir}/agents/claude/` that holds a `projects` entry. Before a profile is first pinned, what it held is RECORDED in `{data_dir}/history/pins.json` (owner-only; saved before the profile is written): the old value, `keyAbsent` or `fileAbsent`; an existing record is kept (a restart never records our own value). UNPIN (`unpin.cases`, a scenario per case: the profile's file `before` the switch went on (null = no file), what a person or claude wrote while it was on (`personEdit`), where the switch is seen off (`offAt`: by the RUNNING tailer, which re-reads the switch every second while it waits, or at the next host START), the number of on/off `cycles` (default 1), and the file `expected` after (null = no file)): SWITCHING OFF UNDOES EVERYTHING: each recorded profile that STILL holds our value gets its old value back, or loses the key (`keyAbsent`), or, for `fileAbsent`, loses the key and is deleted when nothing else is left in it; a profile whose value a person changed since is left alone; then the whole `{data_dir}/history/` dir goes (the db, -wal, -shm, backups, the record). A host that starts with the switch off does the same when it finds a record or an index left over (the switch went off while nothing ran); with nothing left it does nothing. Turning it on again records afresh and pins again. It lives and dies with the raw stores it indexes (a device reset removes both; a sign-out keeps the raw stores, so it keeps the index too); it is never synced, uploaded or backed up by Exponential.",
   "constants": {
     "headBytes": 2048,
     "maskSlackBytes": 256,
     "hashHexChars": 16,
+    "enabledSettingsKey": "historyIndex",
     "capSettingsKey": "historyRawCapGb",
     "defaultCapGb": 20,
     "bytesPerGb": 1000000000,
@@ -58,6 +59,36 @@
         "expected": "git clone https://x-access:[redacted]@github.com/o/r.git"
       },
       {
+        "name": "a short url password too",
+        "input": "DATABASE_URL=postgres://u:pw@h/db",
+        "expected": "DATABASE_URL=postgres://u:[redacted]@h/db"
+      },
+      {
+        "name": "a token right after a JSON escape",
+        "input": "{\"command\":\"echo x\\nghp_abcdefghijklmnopqrstuvwxyz012345\"}",
+        "expected": "{\"command\":\"echo x\\n[redacted]\"}"
+      },
+      {
+        "name": "a token right after an ANSI colour",
+        "input": "\u001b[31msk-ant-api03-abcdefghijk\u001b[0m failed",
+        "expected": "\u001b[31m[redacted]\u001b[0m failed"
+      },
+      {
+        "name": "a token inside a word stays",
+        "input": "nghp_abcdefghijklmnopqrstuvwxyz",
+        "expected": "nghp_abcdefghijklmnopqrstuvwxyz"
+      },
+      {
+        "name": "a key whose value is the next key masks the inner value",
+        "input": "{\"SECRET\":\"FOO_TOKEN=\\\"abcdefghij\\\"\"}",
+        "expected": "{\"SECRET\":\"FOO_TOKEN=\\\"[redacted]\\\"\"}"
+      },
+      {
+        "name": "env secret keys",
+        "input": "STRIPE_SECRET_KEY=abcdef123456 FOO_TOKEN='abcdefghij'",
+        "expected": "STRIPE_SECRET_KEY=[redacted] FOO_TOKEN='[redacted]'"
+      },
+      {
         "name": "key=value secrets keep the key",
         "input": "password=correcthorse api_key: \"s3cr3tvalue\" token=$TOKEN secret=<placeholder> max_token=128000",
         "expected": "password=[redacted] api_key: \"[redacted]\" token=$TOKEN secret=<placeholder> max_token=128000"
@@ -86,6 +117,41 @@
         "name": "hex, uuids, paths and one-class words stay",
         "input": "sha 3f2a9c4e1b7d6058a9e3c2f1b0d4e7a6c5b8f9e0 id 0b5e1c7a-2f3d-4e6a-9b8c-1d2e3f4a5b6c path /home/me/src/Some/project/apps/desktop/crates/x y abcdefghijklmnopqrstuvwxyzabcdefghij",
         "expected": "sha 3f2a9c4e1b7d6058a9e3c2f1b0d4e7a6c5b8f9e0 id 0b5e1c7a-2f3d-4e6a-9b8c-1d2e3f4a5b6c path /home/me/src/Some/project/apps/desktop/crates/x y abcdefghijklmnopqrstuvwxyzabcdefghij"
+      },
+      {
+        "name": "spaced key names (an S3 key listing)",
+        "input": "Key name: dev-bucket\nAccess key: GK0a1b2c3d4e5f60718293a4b5\nSecret key:   0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nCreated: 2026-11-30",
+        "expected": "Key name: dev-bucket\nAccess key: [redacted]\nSecret key:   [redacted]\nCreated: 2026-11-30"
+      },
+      {
+        "name": "hex of 32+ right after a key word; other hex stays",
+        "input": "private key 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef session token→0123456789abcdef0123456789abcdef01234567 commit 0123456789abcdef0123456789abcdef01234567",
+        "expected": "private key [redacted] session token→[redacted] commit 0123456789abcdef0123456789abcdef01234567"
+      },
+      {
+        "name": "0x hex to a *_KEY, *_SECRET or *_PRIVATE* name",
+        "input": "DEPLOYER_KEY = '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'; HOOK_SECRET=0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef PRIVATE_SIGNER_HEX: \"0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\" tx hash 0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "expected": "DEPLOYER_KEY = '[redacted]'; HOOK_SECRET=[redacted] PRIVATE_SIGNER_HEX: \"[redacted]\" tx hash 0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      {
+        "name": "secret CLI flags, after a space or =",
+        "input": "gh auth login --token fakeTok3nValue01 && tool --password=hunter2hunter2 --api-key ak_fake_0123456 --client-secret cs-fake-value --max-tokens 4096 --token $TOKEN --password -",
+        "expected": "gh auth login --token [redacted] && tool --password=[redacted] --api-key [redacted] --client-secret [redacted] --max-tokens 4096 --token $TOKEN --password -"
+      },
+      {
+        "name": "a bare key= of 16+ chars in a URL or query string",
+        "input": "https://maps.example.com/api/js?key=Fak3MapsKeyValue0123&callback=init and https://app.example.com/join#key=fakeFragmentKey0123456789 but ?key=short and sort key=name",
+        "expected": "https://maps.example.com/api/js?key=[redacted]&callback=init and https://app.example.com/join#key=[redacted] but ?key=short and sort key=name"
+      },
+      {
+        "name": "curl basic auth keeps the user",
+        "input": "curl --user admin:hunter2pass https://h/x && curl -sS -u deploy:s3cretPw https://h/y; git push -u origin main; docker run -u 1000:1000 img",
+        "expected": "curl --user admin:[redacted] https://h/x && curl -sS -u deploy:[redacted] https://h/y; git push -u origin main; docker run -u 1000:1000 img"
+      },
+      {
+        "name": "default literals to a secret-ish name",
+        "input": "process.env.BETTER_AUTH_SECRET ||= 'dev-secret-change-me'; API_TOKEN ??= \"local-token-1234\"; const signing = process.env.SIGNING_SECRET || `fallback-signing-key`; const n = process.env.PORT || '3000'",
+        "expected": "process.env.BETTER_AUTH_SECRET ||= '[redacted]'; API_TOKEN ??= \"[redacted]\"; const signing = process.env.SIGNING_SECRET || `[redacted]`; const n = process.env.PORT || '3000'"
       }
     ]
   },
@@ -634,6 +700,48 @@
       }
     ]
   },
+  "enabled": {
+    "cases": [
+      {
+        "name": "absent = off (the default)",
+        "settings": {},
+        "expected": false
+      },
+      {
+        "name": "no settings file at all = off",
+        "settings": null,
+        "expected": false
+      },
+      {
+        "name": "true = on",
+        "settings": {
+          "historyIndex": true
+        },
+        "expected": true
+      },
+      {
+        "name": "false = off",
+        "settings": {
+          "historyIndex": false
+        },
+        "expected": false
+      },
+      {
+        "name": "anything but true = off",
+        "settings": {
+          "historyIndex": "yes"
+        },
+        "expected": false
+      },
+      {
+        "name": "a number = off",
+        "settings": {
+          "historyIndex": 1
+        },
+        "expected": false
+      }
+    ]
+  },
   "settings": {
     "cases": [
       {
@@ -661,6 +769,96 @@
           "historyRawCapGb": 0
         },
         "expectedCapBytes": 20000000000
+      }
+    ]
+  },
+  "unpin": {
+    "cases": [
+      {
+        "name": "an old number comes back",
+        "before": {
+          "cleanupPeriodDays": 30,
+          "theme": "dark"
+        },
+        "personEdit": null,
+        "offAt": "running",
+        "expected": {
+          "cleanupPeriodDays": 30,
+          "theme": "dark"
+        }
+      },
+      {
+        "name": "a key that was absent is removed",
+        "before": {
+          "theme": "dark"
+        },
+        "personEdit": null,
+        "offAt": "running",
+        "expected": {
+          "theme": "dark"
+        }
+      },
+      {
+        "name": "a file the pin created is deleted",
+        "before": null,
+        "personEdit": null,
+        "offAt": "running",
+        "expected": null
+      },
+      {
+        "name": "a file the pin created keeps what claude added since",
+        "before": null,
+        "personEdit": {
+          "cleanupPeriodDays": 36500,
+          "skipDangerousModePermissionPrompt": true
+        },
+        "offAt": "running",
+        "expected": {
+          "skipDangerousModePermissionPrompt": true
+        }
+      },
+      {
+        "name": "a value a person changed since stays",
+        "before": {
+          "cleanupPeriodDays": 30
+        },
+        "personEdit": {
+          "cleanupPeriodDays": 90
+        },
+        "offAt": "running",
+        "expected": {
+          "cleanupPeriodDays": 90
+        }
+      },
+      {
+        "name": "off at startup undoes what a run left",
+        "before": {
+          "cleanupPeriodDays": 7
+        },
+        "personEdit": null,
+        "offAt": "startup",
+        "expected": {
+          "cleanupPeriodDays": 7
+        }
+      },
+      {
+        "name": "off at startup deletes a file the pin created",
+        "before": null,
+        "personEdit": null,
+        "offAt": "startup",
+        "expected": null
+      },
+      {
+        "name": "on again records the old value again (two cycles)",
+        "before": {
+          "cleanupPeriodDays": 14
+        },
+        "personEdit": null,
+        "offAt": "running",
+        "cycles": 2,
+        "expected": {
+          "cleanupPeriodDays": 14
+        }
       }
     ]
   },
