@@ -174,6 +174,21 @@ CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON device_worktrees FO
   WHEN (NEW.shared_team_ids IS NOT DISTINCT FROM OLD.shared_team_ids)
   EXECUTE FUNCTION update_updated_at();
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON device_commands FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+-- #EXP-2363: cloud devices. `cloud_devices` guards like device_worktrees: the
+-- share mirror (#13b) must not stamp the row as changed. Guarded: a schema
+-- from before migration 0323 (the migration suites replay older releases
+-- with today's file) has no such tables.
+DO $$
+BEGIN
+  IF to_regclass('cloud_devices') IS NOT NULL THEN
+    CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON cloud_devices FOR EACH ROW
+      WHEN (NEW.shared_team_ids IS NOT DISTINCT FROM OLD.shared_team_ids)
+      EXECUTE FUNCTION update_updated_at();
+    CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON cloud_hosts FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+    CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON cloud_images FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+    CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON cloud_entitlements FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+  END IF;
+END $$;
 -- creem_subscriptions is written from BOTH sides (REV2-70): the app's own seat/
 -- plan/team-binding updates and the Better Auth Creem plugin's webhook
 -- persistence. The plugin's model declares no updatedAt field, so better-auth's
@@ -1281,6 +1296,64 @@ UPDATE device_worktrees w
   WHERE d.id = w.device_row_id
     AND (w.user_id IS DISTINCT FROM d.user_id
       OR w.shared_team_ids IS DISTINCT FROM d.shared_team_ids);
+
+-- 13b. (#EXP-2363) The cloud_devices shape's share arm, mirrored like the
+--      worktrees (#12/#13): a cloud device's row follows its devices row's
+--      `shared_team_ids` (set when the guest registers: `device_row_id`),
+--      so share/unshare moves it in/out of teammates' shapes incrementally.
+CREATE OR REPLACE FUNCTION populate_cloud_device_share()
+RETURNS TRIGGER AS $$
+BEGIN
+  IF NEW.device_row_id IS NULL THEN
+    NEW.shared_team_ids := '{}'::uuid[];
+  ELSE
+    SELECT d.shared_team_ids INTO NEW.shared_team_ids
+    FROM devices d WHERE d.id = NEW.device_row_id;
+    NEW.shared_team_ids := COALESCE(NEW.shared_team_ids, '{}'::uuid[]);
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Guarded like #EXP-2363's updated_at triggers (a pre-0323 schema).
+DO $$
+BEGIN
+  IF to_regclass('cloud_devices') IS NOT NULL THEN
+    CREATE OR REPLACE TRIGGER populate_cloud_device_share
+      BEFORE INSERT OR UPDATE OF device_row_id ON cloud_devices
+      FOR EACH ROW EXECUTE FUNCTION populate_cloud_device_share();
+  END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION propagate_cloud_device_share()
+RETURNS TRIGGER AS $$
+BEGIN
+  -- A pre-0323 schema has no cloud_devices (the trigger is on devices).
+  IF to_regclass('cloud_devices') IS NULL THEN RETURN NULL; END IF;
+  UPDATE cloud_devices
+    SET shared_team_ids = NEW.shared_team_ids
+    WHERE device_row_id = NEW.id
+      AND shared_team_ids IS DISTINCT FROM NEW.shared_team_ids;
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE TRIGGER propagate_cloud_device_share
+  AFTER UPDATE ON devices
+  FOR EACH ROW
+  WHEN (OLD.shared_team_ids IS DISTINCT FROM NEW.shared_team_ids)
+  EXECUTE FUNCTION propagate_cloud_device_share();
+
+DO $$
+BEGIN
+  IF to_regclass('cloud_devices') IS NOT NULL THEN
+    UPDATE cloud_devices c
+      SET shared_team_ids = COALESCE(d.shared_team_ids, '{}'::uuid[])
+      FROM devices d
+      WHERE d.id = c.device_row_id
+        AND c.shared_team_ids IS DISTINCT FROM d.shared_team_ids;
+  END IF;
+END $$;
 
 -- 14. (REV-37) Mirror each user's sorted team-id set onto users.team_ids so
 --     the users shape's where clause is `id = me OR team_ids && {my teams}` —

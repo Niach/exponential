@@ -380,7 +380,8 @@ export function steerDeviceFromRow(
     rowId: row.id,
     deviceId: row.deviceId,
     deviceLabel: row.label,
-    kind: row.kind === `server` ? `server` : `desktop`,
+    // #EXP-2362: a cloud device is headless like a server (its own badge is #EXP-2369's).
+    kind: row.kind === `desktop` ? `desktop` : `server`,
     icon: row.icon,
     platform: row.platform,
     // EXP-849: contract-filtered HERE, not just in the picker helpers — the
