@@ -392,6 +392,25 @@ pub fn view(envelope: &Json) -> Json {
             v.insert(key.into(), x.clone());
         }
     }
+    // #VAPP-316: the catalogs the app pins in `uses`, delivered in
+    // `body.catalogs`: checked by hash and major, then carried as the view's
+    // `catalogs` with their `extensions` pins (TS `resolveCatalogUses`).
+    let delivered: Vec<Json> = b.get("catalogs").and_then(Json::as_array).cloned().unwrap_or_default();
+    let resolved = match resolve_catalog_uses(envelope, &delivered) {
+        Ok(r) => r,
+        Err(why) => return refused(why),
+    };
+    if !resolved.catalogs.is_empty() {
+        v.insert("catalogs".into(), Json::Array(resolved.catalogs));
+        let mut ext: Vec<Json> = v.get("extensions").and_then(Json::as_array).cloned().unwrap_or_default();
+        ext.extend(resolved.extensions);
+        v.insert("extensions".into(), Json::Array(ext));
+        if !v.contains_key("theme") {
+            if let Some(t) = resolved.theme {
+                v.insert("theme".into(), t);
+            }
+        }
+    }
     v.entry("templates").or_insert_with(|| json!({}));
     v.entry("sources").or_insert_with(|| json!([]));
     // The records host functions the converted templates call directly.
@@ -413,6 +432,140 @@ pub fn view(envelope: &Json) -> Json {
         "view": Json::Object(v),
         "engineBody": Json::Object(engine_body),
     })
+}
+
+/// #VAPP-316: the extension catalog id a catalog package renders as.
+pub fn catalog_extension_id(id: &str, major: u64) -> String {
+    format!("https://ui.exponential.at/catalogs/packages/{id}/v{major}")
+}
+
+const CORE_CATALOG_ID: &str = "https://ui.exponential.at/catalogs/core/v1";
+
+/// `blake3:` + hex over "exp.catalog.v1" + the JCS of the catalog without `hash`.
+fn catalog_hash(c: &Map<String, Json>) -> String {
+    let mut rest = c.clone();
+    rest.remove("hash");
+    let mut text = String::new();
+    eengine_core::log::jcs(&Json::Object(rest), &mut text);
+    format!("blake3:{}", hex(&blake3(&[b"exp.catalog.v1", text.as_bytes()])))
+}
+
+fn major_of(version: &str) -> Option<u64> {
+    version.split('.').next()?.parse().ok()
+}
+
+/// A catalog envelope as the screens' catalog (TS `catalogFromEnvelope`).
+pub fn catalog_from_envelope(env: &Json) -> Json {
+    let empty = Map::new();
+    let body = env.get("body").and_then(Json::as_object).unwrap_or(&empty);
+    let id = env.get("id").and_then(Json::as_str).unwrap_or("");
+    let version = env.get("packageVersion").and_then(Json::as_str).unwrap_or("0.0.0");
+    let mut out = Map::new();
+    out.insert("kind".into(), json!("catalog"));
+    out.insert("id".into(), json!(catalog_extension_id(id, major_of(version).unwrap_or(0))));
+    out.insert("name".into(), json!(env.get("name").and_then(Json::as_str).unwrap_or(id)));
+    out.insert("version".into(), json!(version.split('-').next().unwrap_or(version)));
+    out.insert("extends".into(), json!(CORE_CATALOG_ID));
+    out.insert("components".into(), body.get("components").filter(|c| c.is_object()).cloned().unwrap_or_else(|| json!({})));
+    for key in ["macros", "enums", "defs", "instructions"] {
+        if let Some(x) = body.get(key) {
+            out.insert(key.into(), x.clone());
+        }
+    }
+    let uses: Vec<Json> = catalog_pins(env)
+        .iter()
+        .map(|(uid, major, _)| json!({ "id": catalog_extension_id(uid, *major), "version": format!("{major}.0.0") }))
+        .collect();
+    if !uses.is_empty() {
+        out.insert("uses".into(), Json::Array(uses));
+    }
+    let hash = catalog_hash(&out);
+    out.insert("hash".into(), json!(hash));
+    Json::Object(out)
+}
+
+/// An envelope's `uses` of kind `catalog`: (id, major, hash).
+fn catalog_pins(env: &Json) -> Vec<(String, u64, String)> {
+    env.get("uses")
+        .and_then(Json::as_array)
+        .map(|l| {
+            l.iter()
+                .filter(|u| u.get("kind").and_then(Json::as_str) == Some("catalog"))
+                .map(|u| {
+                    (
+                        u.get("id").and_then(Json::as_str).unwrap_or("").to_string(),
+                        u.get("major").and_then(Json::as_u64).unwrap_or(u64::MAX),
+                        u.get("hash").and_then(Json::as_str).unwrap_or("").to_string(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What [`resolve_catalog_uses`] hands the view.
+pub struct CatalogResolution {
+    pub catalogs: Vec<Json>,
+    pub extensions: Vec<Json>,
+    pub theme: Option<Json>,
+}
+
+/// #VAPP-316 (TS `resolveCatalogUses`): the delivered catalog envelopes each
+/// load (kind `catalog`) with their content address, every catalog pin of the
+/// app and of each catalog names one by id, hash and major; the used ones
+/// (transitively, in delivered order) as screens' catalogs, the app's pins,
+/// the first used catalog's theme. Err = the refusal code.
+pub fn resolve_catalog_uses(app: &Json, installed: &[Json]) -> Result<CatalogResolution, &'static str> {
+    let mut envs: Vec<&Json> = Vec::new();
+    for env in installed {
+        if !env.is_object() {
+            return Err("catalogs");
+        }
+        let requires: BTreeSet<String> = env.get("requires").and_then(Json::as_array).map(|r| r.iter().filter_map(Json::as_str).map(str::to_string).collect()).unwrap_or_default();
+        if eengine_core::envelope::load(env, &requires).is_err() || env.get("kind").and_then(Json::as_str) != Some("catalog") {
+            return Err("catalogs");
+        }
+        if env.get("hash").and_then(Json::as_str) != Some(eengine_core::envelope::package_hash(env).as_str()) {
+            return Err("catalogHash");
+        }
+        envs.push(env);
+    }
+    let id_of = |e: &Json| e.get("id").and_then(Json::as_str).unwrap_or("").to_string();
+    for e in core::iter::once(app).chain(envs.iter().copied()) {
+        for (uid, major, hash) in catalog_pins(e) {
+            let Some(hit) = envs.iter().find(|x| id_of(x) == uid) else { return Err("usesMissing") };
+            if hit.get("hash").and_then(Json::as_str) != Some(hash.as_str()) {
+                return Err("usesHash");
+            }
+            if hit.get("packageVersion").and_then(Json::as_str).and_then(major_of) != Some(major) {
+                return Err("usesMajor");
+            }
+        }
+    }
+    let mut wanted: BTreeSet<String> = BTreeSet::new();
+    let mut stack: Vec<String> = catalog_pins(app).into_iter().map(|p| p.0).rev().collect();
+    while let Some(uid) = stack.pop() {
+        if !wanted.insert(uid.clone()) {
+            continue;
+        }
+        if let Some(dep) = envs.iter().find(|x| id_of(x) == uid) {
+            for p in catalog_pins(dep).into_iter().rev() {
+                stack.push(p.0);
+            }
+        }
+    }
+    let used: Vec<&Json> = envs.iter().copied().filter(|e| wanted.contains(&id_of(e))).collect();
+    let catalogs: Vec<Json> = used.iter().map(|e| catalog_from_envelope(e)).collect();
+    let extensions: Vec<Json> = catalog_pins(app)
+        .iter()
+        .filter_map(|(uid, major, _)| {
+            let ext = catalog_extension_id(uid, *major);
+            let c = catalogs.iter().find(|c| c.get("id").and_then(Json::as_str) == Some(ext.as_str()))?;
+            Some(json!({ "id": c["id"], "version": c["version"], "hash": c["hash"] }))
+        })
+        .collect();
+    let theme = used.iter().find_map(|e| e.get("body").and_then(|b| b.get("theme")).cloned());
+    Ok(CatalogResolution { catalogs, extensions, theme })
 }
 
 /// One stored row, read from `{id, kind, data}`.

@@ -12,7 +12,7 @@ the Rust core (`apps/desktop/crates/eui-core/src/host/`) mirrors every
 pure rule. Fixtures: `fixtures/expressions.json` (the expression language, below), `fixtures/actions.json` (effects and actions, below), `fixtures/package-tests.json` (package tests, below), `fixtures/host-router.json` (package validation, replayed
 by every renderer through the core), `fixtures/records-query.json` (the
 records query and its value) and `fixtures/host-package.json` (tool consent,
-extension compatibility, canonical JSON, signatures).
+extension compatibility, bundled catalogs, canonical JSON, signatures).
 
 ## Versions
 
@@ -1046,6 +1046,80 @@ registers its extensions with a version (`ExtensionDef.version`); install:
 
 The package's own `catalogId` may itself be an extension id (the Exponential
 app extension); it needs no entry.
+
+## Catalogs
+
+#VAPP-316 (app-express-stack §1.5, decision 8: catalogue extensions are
+macros only). `catalogs: [<catalog>]` bundles extension catalogs WITH the
+package. A catalog is an extension definition (`id`, `name`, `extends` = the
+core, `components`, `macros`, `enums?`, `defs?`, `instructions?`) plus
+`kind: "catalog"`, `version` (`MAJOR.MINOR.PATCH`), `uses?: [{id, version}]`
+(the host's extensions or catalogs bundled EARLIER in the list its macros
+build on) and `hash` = `blake3:` + the hex BLAKE3 of `exp.catalog.v1` + the
+RFC 8785 JSON of the catalog without `hash` (`catalogHash`). The package uses
+one like any extension: an `extensions` entry `{id, version, components?,
+hash?}` (the `uses-catalog name@major (hash)` pin: caret on the version,
+`hash` = exactly this content) and template entries with `"@catalogId": <id>`
+(or the package's `catalogId`). A host registers the valid ones before it
+installs the package (`packageCatalogs`), so every renderer expands them into
+core components and paints them with the painters it has: no new native ever
+arrives in a package (#FEED-325 holds by construction).
+
+**Format 7.** A catalog is its own envelope (`kind: "catalog"`, docs/spec/apps.md
+A3): `body` = `{components, macros?, enums?, defs?, instructions?, theme?}`. An
+app pins it in `uses` (`{kind: "catalog", id, major, hash}`, `hash` = the
+catalog envelope's `blake3:` address) and delivers it in `body.catalogs`.
+`hostView` (`@exp/eengine/express-host`, `resolveCatalogUses`) loads each
+delivered envelope, checks its content address and every catalog pin
+(`usesMissing`, `usesHash`, `usesMajor`, `catalogHash`), and hands the
+renderers the screens' package above: the used catalogs as `catalogs` (id
+`https://ui.exponential.at/catalogs/packages/<id>/v<major>`, what a template's
+`@catalogId` names), their pins in `extensions`, and the first used catalog's
+`theme` when the app's body has none. The engine never sees `catalogs`
+(`engineBody`). The 6 → 7 converter turns a format 6 package's `catalogs`
+into those envelopes (a catalog id that is not
+`https://ui.exponential.at/catalogs/packages/<id>/v<major>` is the issue
+`catalogId`) and its `extensions` pins on them into `uses`;
+`samples/apps/v7/invoices/package.json` is `samples/apps/invoices.app.json`
+converted.
+
+A catalog is pure, so install refuses (pointers under `/catalogs/<i>`):
+
+- a component that is not a macro (`a catalog ships macros only`), a
+  `componentId` or host-filled prop, a name the core, the host or an earlier
+  catalog defines, an id the host already provides;
+- a part whose component is no core component and no component of itself or
+  a catalog it `uses` (a use of a host extension known by id only leaves the
+  names open);
+- an author-independent read or effect: an absolute `@path` (a relative one
+  reads the item of a data template over a prop), a `$template.path` that is
+  not a `{props.…}` expression, an `@call` that is not a pure core function
+  (`set`, `openUrl`, `bind` and host functions are refused), a `functionCall`,
+  a part's own `on`;
+- a routed `$on` event the component does not declare in `events`, or an
+  interpolated event name (it re-emits declared events only);
+- a colour literal (`#…`, `rgb(…)`, `oklch(…)`…, or a non-token value under
+  a `color`/`…Color` key): theme tokens only; a literal URL (no network);
+- more than 200 parts in one macro, its own macros nested more than 4 deep or
+  in a cycle, more than 8 catalogs in one package;
+- a `hash` that does not match its content; an `extensions` pin with another
+  hash (`catalog <id> is <hash>, not <pin>`); a pin on a catalog the package
+  does not bundle (`only a bundled catalog is pinned by hash`).
+
+**Theme.** The package's `theme` may be a theme JSON (`catalog/theme.schema.json`)
+that `extends` a built-in theme (`neutral`, `exponential`, …): install loads it
+over the built-ins (unknown tokens, a missing or unknown parent are issues at
+`/theme/…`); a host paints the package's surfaces with it. A string stays a
+built-in id the host resolves.
+
+**Grammar.** Constrained generation for a package's screens uses the core
+plus the host's extensions plus its valid catalogs, each with its prop
+schemas (`packageGrammarCatalogs`, then `extensionSchema` per entry), so a
+model only writes components and props that exist where the package runs.
+
+`samples/apps/invoices.app.json` is the worked example: an `InvoicePaper` and
+a `MappingTable` built from core components, in a `paper` theme over
+`neutral`.
 
 ## The package file
 

@@ -1,5 +1,5 @@
 {
-  "$comment": "VAPP-161: the package format's pure rules beyond validation (docs/package-format.md; validation is fixtures/host-router.json). Inputs hand-written; `expected` (and `signed`, `signedText`) filled by scripts/generate-host.ts from src/host/ (tools_ts, signature.ts), except `signatures[].expected`, which is hand-written and checked by the TS test against verifyPackageFile (WebCrypto is async; the generator signs with node:crypto). `consent`: toolConsent(package) and toolConsentKey per tool (`keys`, by id). `toolCalls`: toolCall(name). `extensions`: validatePackage(a one-template package with these `extensions`, catalogIds, available). `canonical`: canonicalJson(JSON.parse(text)) (RFC 8785; the input stays text so `1.0`, `-0.0` and escapes survive the generator). `signatures`: `file` signed with `key.seed` as `key.name` when `sign` (then `tamper` = [pointer, value] pairs applied), the result as `signed`; `signedText` = the context + the canonical JSON the signature covers (what a host's own Ed25519 signs and verifies); `expected` = verifyPackageFile(signed). The key is the RFC 8032 §7.1 TEST 1 keypair: public, NEVER a real author's. VAPP-189: the records query cases moved to fixtures/records-query.json. The Rust core replays consent, toolCalls, extensions, canonical and signedText.",
+  "$comment": "VAPP-161: the package format's pure rules beyond validation (docs/package-format.md; validation is fixtures/host-router.json). Inputs hand-written; `expected` (and `signed`, `signedText`) filled by scripts/generate-host.ts from src/host/ (tools_ts, signature.ts), except `signatures[].expected`, which is hand-written and checked by the TS test against verifyPackageFile (WebCrypto is async; the generator signs with node:crypto). `consent`: toolConsent(package) and toolConsentKey per tool (`keys`, by id). `toolCalls`: toolCall(name). `extensions`: validatePackage(a one-template package with these `extensions`, catalogIds, available). `catalogs` (#VAPP-316): validatePackage(a one-template package (`components`, else one Text) with these bundled `catalogs` (a catalog without `hash` gets catalogHash, then `tamper` applies), `extensions`, `theme`, catalogIds from `extensionIds`, `available`). `canonical`: canonicalJson(JSON.parse(text)) (RFC 8785; the input stays text so `1.0`, `-0.0` and escapes survive the generator). `signatures`: `file` signed with `key.seed` as `key.name` when `sign` (then `tamper` = [pointer, value] pairs applied), the result as `signed`; `signedText` = the context + the canonical JSON the signature covers (what a host's own Ed25519 signs and verifies); `expected` = verifyPackageFile(signed). The key is the RFC 8032 §7.1 TEST 1 keypair: public, NEVER a real author's. VAPP-189: the records query cases moved to fixtures/records-query.json. The Rust core replays consent, toolCalls, extensions, catalogs, canonical and signedText.",
   "key": {
     "name": "Test Author",
     "seed": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
@@ -837,6 +837,2477 @@
           }
         ]
       }
+    }
+  ],
+  "catalogs": [
+    {
+      "name": "a bundled macro-only catalog, used and pinned",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d"
+        }
+      ],
+      "extensions": [
+        {
+          "id": "https://catalogs.example.com/notes/v1",
+          "version": "1.0.0",
+          "components": [
+            "Callout"
+          ],
+          "hash": "blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d"
+        }
+      ],
+      "components": [
+        {
+          "id": "root",
+          "component": "Callout",
+          "@catalogId": "https://catalogs.example.com/notes/v1",
+          "title": "Heads up",
+          "message": {
+            "@path": "/note"
+          }
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "a pin names another hash",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d"
+        }
+      ],
+      "extensions": [
+        {
+          "id": "https://catalogs.example.com/notes/v1",
+          "version": "1.0.0",
+          "hash": "blake3:0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/extensions/0/hash",
+          "message": "catalog https://catalogs.example.com/notes/v1 is blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d, not blake3:0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ]
+    },
+    {
+      "name": "the hash does not match the content",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes, edited",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/hash",
+          "message": "hash does not match the catalog's content (blake3:19e72797e4c8ff9630bab322bc7e33357cfea16f273fffcaf4ad7be3e757e0d2)"
+        }
+      ]
+    },
+    {
+      "name": "a new major of the bundled catalog does not satisfy",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "2.0.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:72b49730d0ea4203a3c6e2412bafee4801875bedd4f1a808408bdee7fba4b37d"
+        }
+      ],
+      "extensions": [
+        {
+          "id": "https://catalogs.example.com/notes/v1",
+          "version": "1.0.0",
+          "components": [
+            "Callout"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "path": "/extensions/0/version",
+          "message": "extension https://catalogs.example.com/notes/v1 2.0.0 does not satisfy ^1.0.0"
+        }
+      ]
+    },
+    {
+      "name": "a native component is refused",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "native",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "hash": "blake3:c69b1c838a7baeba4a67ca535c202d566872caa48f416ad5a7da7da57faa1dc6"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/components/Callout/kind",
+          "message": "a catalog ships macros only: Callout is native"
+        }
+      ]
+    },
+    {
+      "name": "a part names a component of no catalog it uses",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  },
+                  {
+                    "part": "icon",
+                    "component": "IconDisc",
+                    "props": {
+                      "glyph": "bell"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:e2189579e1e198728cd8d863c7c0912c4043b3a3e303c3e7d6bb8aba266f3307"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/macros/Callout/root/children/2/component",
+          "message": "IconDisc is no core component and no component of a catalog it uses"
+        }
+      ]
+    },
+    {
+      "name": "a part uses a host extension it declares",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  },
+                  {
+                    "part": "icon",
+                    "component": "IconDisc",
+                    "props": {
+                      "glyph": "bell"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "uses": [
+            {
+              "id": "https://acme.example/catalogs/app/v1",
+              "version": "1.0.0"
+            }
+          ],
+          "hash": "blake3:44e280bd3cbe46286433e9f538f015d8e2b915732c8432695016a2c84322d1a7"
+        }
+      ],
+      "extensionIds": [
+        "https://acme.example/catalogs/app/v1"
+      ],
+      "available": [
+        {
+          "id": "https://acme.example/catalogs/app/v1",
+          "version": "1.3.0",
+          "components": [
+            "IconDisc",
+            "LiveDot"
+          ]
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "a use of a host extension known by id only leaves names open",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  },
+                  {
+                    "part": "icon",
+                    "component": "IconDisc",
+                    "props": {
+                      "glyph": "bell"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "uses": [
+            {
+              "id": "https://acme.example/catalogs/app/v1",
+              "version": "1.0.0"
+            }
+          ],
+          "hash": "blake3:44e280bd3cbe46286433e9f538f015d8e2b915732c8432695016a2c84322d1a7"
+        }
+      ],
+      "extensionIds": [
+        "https://acme.example/catalogs/app/v1"
+      ],
+      "expected": []
+    },
+    {
+      "name": "a use the host's version does not satisfy",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "uses": [
+            {
+              "id": "https://acme.example/catalogs/app/v1",
+              "version": "2.0.0"
+            }
+          ],
+          "hash": "blake3:d231180367918d24878859d6028ce6886118b158c5cc834c2feb6fb6117dcd4c"
+        }
+      ],
+      "extensionIds": [
+        "https://acme.example/catalogs/app/v1"
+      ],
+      "available": [
+        {
+          "id": "https://acme.example/catalogs/app/v1",
+          "version": "1.3.0",
+          "components": [
+            "IconDisc"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/uses/0/version",
+          "message": "catalog https://acme.example/catalogs/app/v1 1.3.0 does not satisfy ^2.0.0"
+        }
+      ]
+    },
+    {
+      "name": "a catalog the host already provides",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://acme.example/catalogs/app/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:cddd58e04c63f4276ebb38c938454229820eba36612c44c10e4087af283eeda7"
+        }
+      ],
+      "extensionIds": [
+        "https://acme.example/catalogs/app/v1"
+      ],
+      "available": [
+        {
+          "id": "https://acme.example/catalogs/app/v1",
+          "version": "1.3.0",
+          "components": [
+            "IconDisc"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/id",
+          "message": "catalog https://acme.example/catalogs/app/v1 is already provided"
+        }
+      ]
+    },
+    {
+      "name": "a name another catalog defines",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            },
+            "IconDisc": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            },
+            "IconDisc": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:7e163ccb74467f734151181017d7c84c15f4b0218b560d820d91483c925f3d98"
+        }
+      ],
+      "extensionIds": [
+        "https://acme.example/catalogs/app/v1"
+      ],
+      "available": [
+        {
+          "id": "https://acme.example/catalogs/app/v1",
+          "version": "1.3.0",
+          "components": [
+            "IconDisc"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/components/IconDisc",
+          "message": "IconDisc is already defined by another catalog"
+        }
+      ]
+    },
+    {
+      "name": "a hex colour",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "#f5f4ef",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:c51d346e4612b24de3e4b5d61dfa2a9fafd043cdeff65d7f23ca85cd0fc417c9"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/macros/Callout/root/style/backgroundColor",
+          "message": "a catalog styles with theme tokens only ($color.*): #f5f4ef"
+        }
+      ]
+    },
+    {
+      "name": "a named colour",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md",
+                  "color": "teal"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:f28acc38349605732b6eca7bae8023976145390708b094eaf514b556adb1f794"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/macros/Callout/root/style/color",
+          "message": "a catalog styles with theme tokens only ($color.*): teal"
+        }
+      ]
+    },
+    {
+      "name": "a URL literal",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "https://tracker.example.com/pixel.png",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:98b2c901e3c3e0b8c1ff91cd959e50a58f1154d3287e4e11e2db2b6de2ca061b"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/macros/Callout/root/children/0/props/text",
+          "message": "a catalog reaches no network: https://tracker.example.com/pixel.png"
+        }
+      ]
+    },
+    {
+      "name": "an absolute data binding",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": {
+                        "@path": "/secret"
+                      },
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:9f83fa4319701376a7ea7eaafee1f987caa86df7573eecb43ada6e1f832e187c"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/macros/Callout/root/children/0/props/text/@path",
+          "message": "a catalog reads only its props: no data bindings"
+        }
+      ]
+    },
+    {
+      "name": "a host function",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": {
+                        "@call": "records_query",
+                        "args": {}
+                      },
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:a5e71172ead636ebadad3d31f56dd658af0b4f016e44120aa325c31a866e58dd"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/macros/Callout/root/children/0/props/text/@call",
+          "message": "a catalog calls pure core functions only: records_query"
+        }
+      ]
+    },
+    {
+      "name": "a write function",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ],
+                "$context": {
+                  "x": {
+                    "@call": "set",
+                    "args": {
+                      "path": "/x",
+                      "value": 1
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "hash": "blake3:9f21253ec2096ce8eece8d589eda635e381f1b8cb1c9ada960af95d79d877743"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/macros/Callout/root/$context/x/@call",
+          "message": "a catalog calls pure core functions only: set"
+        }
+      ]
+    },
+    {
+      "name": "an action of its own",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ],
+                "on": {
+                  "press": {
+                    "event": {
+                      "name": "steal"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "hash": "blake3:c810c5fa79e1f417519c7652bd47fb1c2c747855924e86dac06bf865c346de95"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/macros/Callout/root/on",
+          "message": "a catalog has no actions of its own"
+        }
+      ]
+    },
+    {
+      "name": "an undeclared event",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "open"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:736b4ae3d2b4853b7f5215aab137b98917487ba399dce32dc383a0e0eeaa70db"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/macros/Callout/root/$on/press",
+          "message": "Callout re-emits only the events it declares: open"
+        }
+      ]
+    },
+    {
+      "name": "an interpolated event",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "{props.event}"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:0be6741496e72b24f6afc2ae7a00d61b02c1dd17594aad8486d928755c9e7f2f"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/macros/Callout/root/$on/press",
+          "message": "a catalog routes literal event names only"
+        }
+      ]
+    },
+    {
+      "name": "a macro that expands into itself",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  },
+                  {
+                    "part": "again",
+                    "component": "Callout",
+                    "props": {
+                      "title": "x"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:260e2dc90a09d2dfd5af666366d90c63fc2c8486fc0b6f8b6c93ddb96965bb85"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/macros/Callout",
+          "message": "Callout expands into itself"
+        }
+      ]
+    },
+    {
+      "name": "a component-id prop",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                },
+                "body": {
+                  "type": "componentId",
+                  "description": "A child."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:0a16ebef9a8553aba49693a984c5f5af5e3357bd7976b8d5b7f76c18e62db462"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/components/Callout/props/body/type",
+          "message": "a catalog prop is data: components arrive through slots and children"
+        }
+      ]
+    },
+    {
+      "name": "a data template over a literal path",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ],
+                "$template": {
+                  "path": "/rows",
+                  "item": {
+                    "part": "row",
+                    "component": "Text",
+                    "props": {
+                      "text": {
+                        "@path": "label"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "hash": "blake3:e80baf9b1e6acd21c93666e3144851a972b36b4023538bcb418507881a4ecd51"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/macros/Callout/root/$template/path",
+          "message": "a catalog reads only its props: the path is a prop expression"
+        }
+      ]
+    },
+    {
+      "name": "a catalog that is not one",
+      "catalogs": [
+        {
+          "kind": "component",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {},
+          "macros": {},
+          "hash": "blake3:4f4cf8cf39e4c135b59b7baf764c4901755371c9bd1423ff48dbf564acd6c554"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/kind",
+          "message": "kind is \"catalog\""
+        },
+        {
+          "path": "/catalogs/0/version",
+          "message": "version is MAJOR.MINOR.PATCH"
+        },
+        {
+          "path": "/catalogs/0",
+          "message": "an extension defines at least one component"
+        }
+      ]
+    },
+    {
+      "name": "a catalog over an earlier bundled one",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d"
+        },
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/cards/v1",
+          "name": "Cards",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "NoteCard": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": []
+            }
+          },
+          "macros": {
+            "NoteCard": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Callout",
+                "props": {
+                  "title": "{props.title}",
+                  "message": "{props.message}"
+                }
+              }
+            }
+          },
+          "uses": [
+            {
+              "id": "https://catalogs.example.com/notes/v1",
+              "version": "1.0.0"
+            }
+          ],
+          "hash": "blake3:f13a70bd1d7f420c735f1f11f56b7911f4fc209d19578cdd240c23929aaae9a9"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "a catalog over a later bundled one",
+      "catalogs": [
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/cards/v1",
+          "name": "Cards",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "NoteCard": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": []
+            }
+          },
+          "macros": {
+            "NoteCard": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Callout",
+                "props": {
+                  "title": "{props.title}",
+                  "message": "{props.message}"
+                }
+              }
+            }
+          },
+          "uses": [
+            {
+              "id": "https://catalogs.example.com/notes/v1",
+              "version": "1.0.0"
+            }
+          ],
+          "hash": "blake3:f13a70bd1d7f420c735f1f11f56b7911f4fc209d19578cdd240c23929aaae9a9"
+        },
+        {
+          "kind": "catalog",
+          "id": "https://catalogs.example.com/notes/v1",
+          "name": "Notes",
+          "version": "1.2.0",
+          "extends": "https://ui.exponential.at/catalogs/core/v1",
+          "components": {
+            "Callout": {
+              "kind": "macro",
+              "group": "feedback",
+              "lite": false,
+              "children": "none",
+              "description": "A titled note in a card.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The heading."
+                },
+                "message": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The note."
+                }
+              },
+              "events": [
+                "press"
+              ]
+            }
+          },
+          "macros": {
+            "Callout": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "padded": true,
+                  "pressable": true
+                },
+                "$on": {
+                  "press": "press"
+                },
+                "style": {
+                  "backgroundColor": "$color.muted",
+                  "borderRadius": "$radius.md"
+                },
+                "children": [
+                  {
+                    "part": "title",
+                    "component": "Text",
+                    "props": {
+                      "text": "{props.title}",
+                      "variant": "label"
+                    }
+                  },
+                  {
+                    "part": "message",
+                    "component": "Text",
+                    "$if": "props.message",
+                    "props": {
+                      "text": "{props.message}",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "hash": "blake3:ff820c501cbf94d876f33a221f0a1cf30d9558b2e0cf08be9394c4db71b02e7d"
+        }
+      ],
+      "expected": [
+        {
+          "path": "/catalogs/0/uses/0/id",
+          "message": "catalog https://catalogs.example.com/notes/v1 is not available"
+        },
+        {
+          "path": "/catalogs/0/macros/NoteCard/root/component",
+          "message": "Callout is no core component and no component of a catalog it uses"
+        }
+      ]
+    },
+    {
+      "name": "a package theme over a built-in",
+      "catalogs": [],
+      "theme": {
+        "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
+        "id": "paper",
+        "name": "Paper",
+        "extends": "neutral",
+        "modes": {
+          "light": {
+            "color": {
+              "background": "#f5f4ef",
+              "primary": "#0d5c58"
+            }
+          }
+        },
+        "tokens": {
+          "radius": {
+            "sm": 4,
+            "md": 6
+          }
+        }
+      },
+      "expected": []
+    },
+    {
+      "name": "a package theme over an unknown theme",
+      "catalogs": [],
+      "theme": {
+        "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
+        "id": "paper",
+        "name": "Paper",
+        "extends": "sepia",
+        "modes": {
+          "light": {
+            "color": {
+              "background": "#f5f4ef",
+              "primary": "#0d5c58"
+            }
+          }
+        },
+        "tokens": {
+          "radius": {
+            "sm": 4,
+            "md": 6
+          }
+        }
+      },
+      "expected": [
+        {
+          "path": "/theme/extends",
+          "message": "unknown theme \"sepia\"; known: neutral|exponential|playful|orange"
+        }
+      ]
+    },
+    {
+      "name": "a package theme that extends nothing",
+      "catalogs": [],
+      "theme": {
+        "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
+        "id": "paper",
+        "name": "Paper",
+        "modes": {
+          "light": {
+            "color": {
+              "background": "#f5f4ef",
+              "primary": "#0d5c58"
+            }
+          }
+        },
+        "tokens": {
+          "radius": {
+            "sm": 4,
+            "md": 6
+          }
+        }
+      },
+      "expected": [
+        {
+          "path": "/theme/extends",
+          "message": "a package theme extends a built-in theme"
+        }
+      ]
+    },
+    {
+      "name": "a package theme with an unknown token",
+      "catalogs": [],
+      "theme": {
+        "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
+        "id": "paper",
+        "name": "Paper",
+        "extends": "neutral",
+        "modes": {
+          "light": {
+            "color": {
+              "background": "#f5f4ef",
+              "primary": "#0d5c58",
+              "paperish": "#fff"
+            }
+          }
+        },
+        "tokens": {
+          "radius": {
+            "sm": 4,
+            "md": 6
+          }
+        }
+      },
+      "expected": [
+        {
+          "path": "/theme/modes/light/color/paperish",
+          "message": "unknown token; known: background|foreground|card|cardForeground|popover|popoverForeground|primary|primaryForeground|secondary|secondaryForeground|muted|mutedForeground|accent|accentForeground|destructive|destructiveForeground|success|successForeground|warning|warningForeground|info|infoForeground|border|input|ring|chart1|chart2|chart3|chart4|chart5|chart6|chart7|chart8|link|borderStrong|ghostHover|strokeActive|destructiveHover|bubbleOwn|sheenFrom|sheenTo|match|matchCurrent"
+        }
+      ]
     }
   ]
 }
