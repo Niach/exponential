@@ -96,7 +96,7 @@ export function WeeklyLimitAlert({
   const alert = view.alert
   if (!alert) return null
   return (
-    <Alert data-testid={WEEKLY_USAGE_TEST_IDS.alert} className="border-yellow-400/60">
+    <Alert data-testid={WEEKLY_USAGE_TEST_IDS.alert} className="border-yellow-400/60 bg-glass-card-opaque">
       <WarningIcon className="text-yellow-400" />
       <AlertTitle>{alert.title}</AlertTitle>
       <AlertDescription>
@@ -107,7 +107,7 @@ export function WeeklyLimitAlert({
               <Button
                 key={action.id}
                 size="xs"
-                variant={index === 0 ? `secondary` : `outline`}
+                variant={index === 0 ? `default` : `outline`}
                 asChild
               >
                 <a href={WEEKLY_USAGE.upgradeUrl} target="_blank" rel="noreferrer">
@@ -119,7 +119,7 @@ export function WeeklyLimitAlert({
                 key={action.id}
                 session={session}
                 label={action.label}
-                variant={index === 0 ? `secondary` : `outline`}
+                variant={index === 0 ? `default` : `outline`}
               />
             ) : null
           )}

@@ -117,7 +117,7 @@ export function SessionAccountSwitchButton({
   session: SwitchSession
   /** #EXP-2370: the weekly-limit Alert words it `Use own account`. */
   label?: string
-  variant?: `outline` | `secondary`
+  variant?: `outline` | `default`
 }) {
   const { canSteer, blocked, switching, options, value, switchTo } =
     useSessionAccountSwitch(session)

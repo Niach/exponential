@@ -385,14 +385,22 @@ export interface EditorHeldRunner {
  *  them outside the composer card, e.g. over the phones' capsule). */
 export function SessionComposerReplies({ sessionId }: { sessionId: string }) {
   const quick = useComposerReplies(sessionId)
-  if (!quick.replies) return null
+  // #EXP-2370: the weekly-limit Alert rides over the phones' capsule too.
+  const weekly = useWeeklyUsage(sessionId)
+  const { row } = useSessionRow(sessionId)
+  if (!quick.replies && !weekly?.alert) return null
   return (
-    <ComposerReplies
-      replies={quick.replies}
-      pending={quick.pending}
-      onSend={(messageId, itemId) => quick.send(messageId, itemId)}
-      onDismiss={quick.dismiss}
-    />
+    <div className="flex flex-col gap-1.5">
+      {weekly?.alert && <WeeklyLimitAlert view={weekly} session={row} />}
+      {quick.replies && (
+        <ComposerReplies
+          replies={quick.replies}
+          pending={quick.pending}
+          onSend={(messageId, itemId) => quick.send(messageId, itemId)}
+          onDismiss={quick.dismiss}
+        />
+      )}
+    </div>
   )
 }
 
@@ -750,7 +758,8 @@ export function SessionComposer({
       className={cn(`w-full`, className)}
       replies={
         <>
-          {weekly?.alert && <WeeklyLimitAlert view={weekly} session={row} />}
+          {/* The phones' capsule host draws it with the replies. */}
+          {!hideReplies && weekly?.alert && <WeeklyLimitAlert view={weekly} session={row} />}
           {!hideReplies && quick.replies && (
             <ComposerReplies
               replies={quick.replies}

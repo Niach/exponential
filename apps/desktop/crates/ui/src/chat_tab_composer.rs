@@ -314,6 +314,8 @@ struct FooterState {
     window: Option<AnyWindowHandle>,
     /// Staged files: the send stays enabled with an empty field.
     submits_empty: bool,
+    /// #EXP-2370: the weekly limit walls Send (Stop still stops).
+    send_blocked: bool,
 }
 
 /// What the footer showed last (each path set only when it changed).
@@ -467,6 +469,8 @@ pub(crate) struct ComposerFrame {
     pub files: Value,
     pub draft: String,
     pub submits_empty: bool,
+    /// #EXP-2370 (weekly-usage.json `sendDisabled`): Send is walled.
+    pub send_blocked: bool,
     /// What THE scope pill reads (`None` = this composer has none).
     pub scope: Option<String>,
 }
@@ -477,6 +481,10 @@ impl ComposerDoc {
         self.mount(steer, team_id, window, cx);
         let view = self.view.clone()?;
         self.state.borrow_mut().submits_empty = frame.submits_empty;
+        let was_blocked = std::mem::replace(&mut self.state.borrow_mut().send_blocked, frame.send_blocked);
+        if was_blocked != frame.send_blocked {
+            view.update(cx, |_, cx| cx.notify());
+        }
         // #PERF-4: the composer's document only moves when its input does;
         // a frame with the same input (every animation frame) skips the
         // view model and its JSON (the "+" rows carry every open issue).
@@ -608,6 +616,10 @@ impl HostPlugin for FooterHost {
 
     fn composer_submits_empty(&self, component_id: &str, _cx: &App) -> bool {
         component_id == COMPOSER && self.state.borrow().submits_empty
+    }
+
+    fn composer_send_blocked(&self, component_id: &str, _cx: &App) -> bool {
+        component_id == COMPOSER && self.state.borrow().send_blocked
     }
 
     fn on_function_call(&self, event: &FunctionCallEvent, cx: &mut App) {
@@ -765,7 +777,7 @@ impl SteerSessionView {
             ..Default::default()
         };
         let scope = self.scope_pill(cx).map(|pill| pill.label(cx));
-        ComposerFrame { input, scope, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message }
+        ComposerFrame { input, scope, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message, send_blocked: crate::weekly_usage::send_disabled(&self.session_id) }
     }
 
     /// #EXP-2249 (composer-menu.json `scopePill`): the Assistant's and a plain
