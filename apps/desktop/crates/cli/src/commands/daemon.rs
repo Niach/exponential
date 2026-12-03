@@ -493,6 +493,14 @@ fn run_daemon(args: &[String]) -> CommandResult {
             steer::prune_session_history(&data_dir);
         });
     }
+    // #EXP-2340: the device history index (`history-index.json`): every
+    // transcript on this device projected, masked and searchable, raw logs
+    // kept under the disk cap. The daemon keeps no chat store; this index
+    // is device-wide and shared with a desktop app on the same data dir.
+    // OFF unless settings.json `historyIndex: true`: then nothing starts.
+    if let Err(err) = history_index::spawn(ctx.data_dir.clone()) {
+        log::warn!("history index: not started: {err}");
+    }
     // EXP-758: an ACP child outlives a host that died without its quit sweep
     // (a crash, SIGKILL, a hard reboot of the service), and nothing else ever
     // kills it, since the reaper's `claude-hooks` anchor only finds claude. The recorded pids are the anchor here, and a pid whose host is

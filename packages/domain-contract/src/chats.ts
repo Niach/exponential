@@ -245,8 +245,23 @@ export function chatPreview(input: {
   me?: string | null
   members?: Readonly<Record<string, string>> | null
 }): ChatPreview {
+  return rootPreview(input, input.visibleSessionIds ? new Set(input.visibleSessionIds) : null)
+}
+
+/** `chatPreview` with the visible ids already a set (#PERF-29: `chatList`
+ *  builds it once, not per row). */
+function rootPreview(
+  input: {
+    rootId: string
+    messages: readonly TreeMessage[]
+    needsYou: boolean
+    busy: boolean
+    me?: string | null
+    members?: Readonly<Record<string, string>> | null
+  },
+  visible: ReadonlySet<string> | null
+): ChatPreview {
   const copy = fixture.copy.preview
-  const visible = input.visibleSessionIds ? new Set(input.visibleSessionIds) : null
   const own = input.messages
     .filter((m) => m.sessionId === input.rootId && (m.authorKind === `user` || m.authorKind === `agent`))
     .filter((m) => m.locked || (m.card ? PREVIEW_CARDS.has(String(m.card.kind)) : !isBlankText(m.body)))
@@ -355,6 +370,19 @@ export function chatList(input: {
   const archivedIds = new Set(reads.filter((r) => r.archivedAt).map((r) => r.sessionId))
   const isArchived = (row: ChatRow) => !row.needsYou && archivedIds.has(row.sessionId)
   const wantArchived = input.view === `archived`
+  // #PERF-29 (iOS #PERF-25): each row reads only its own root's messages and
+  // read, grouped once (input order kept; a root's FIRST read counts, like
+  // `unreadCount`'s find), and the visible ids become a set once. Scanning
+  // every message (and copying every id) per row was rows × messages.
+  const messagesBySession = new Map<string, TreeMessage[]>()
+  for (const message of input.messages) {
+    const own = messagesBySession.get(message.sessionId)
+    if (own) own.push(message)
+    else messagesBySession.set(message.sessionId, [message])
+  }
+  const readBySession = new Map<string, TreeSessionRead[]>()
+  for (const read of reads) if (!readBySession.has(read.sessionId)) readBySession.set(read.sessionId, [read])
+  const visible = input.visibleSessionIds ? new Set(input.visibleSessionIds) : null
   const rows: ChatRow[] = input.groups
     .flatMap((group) => group.rows.filter((row) => row.depth === 0).map((row) => ({ row, group: group.key })))
     .map(({ row, group }) => {
@@ -369,18 +397,20 @@ export function chatList(input: {
         deviceId: row.deviceId ?? null,
         group,
         lead,
-        preview: chatPreview({
-          rootId: row.sessionId,
-          messages: input.messages,
-          needsYou: row.needsYou,
-          busy: row.busy,
-          visibleSessionIds: input.visibleSessionIds,
-          me: input.me,
-          members: input.members,
-        }),
+        preview: rootPreview(
+          {
+            rootId: row.sessionId,
+            messages: messagesBySession.get(row.sessionId) ?? [],
+            needsYou: row.needsYou,
+            busy: row.busy,
+            me: input.me,
+            members: input.members,
+          },
+          visible
+        ),
         activityAt: row.activityAt,
         time: chatTimeLabel(row.activityAt, input.now, input.utcOffsetMinutes),
-        unreadCount: unreadCount(row.sessionId, input.messages, reads),
+        unreadCount: unreadCount(row.sessionId, messagesBySession.get(row.sessionId) ?? [], readBySession.get(row.sessionId) ?? []),
         needsYou: row.needsYou,
         busy: row.busy,
         word: input.words?.[row.sessionId] ?? null,

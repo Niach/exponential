@@ -995,6 +995,12 @@ pub fn chat_list(input: ChatListInput<'_>) -> ChatList {
         by_session.entry(message.session_id.as_str()).or_default().push(message);
     }
     let none: Vec<&MessageRow> = Vec::new();
+    // #PERF-29: and each root's reads, grouped once (never every read per row).
+    let mut reads_by_session: HashMap<&str, Vec<&SessionReadRow>> = HashMap::new();
+    for read in input.reads {
+        reads_by_session.entry(read.session_id.as_str()).or_default().push(read);
+    }
+    let no_reads: Vec<&SessionReadRow> = Vec::new();
     let archived_ids = archived_ids(input.reads);
     let is_archived = |row: &ChatRow| !row.needs_you && archived_ids.contains(row.session_id.as_str());
     let want_archived = input.view == ChatListView::Archived;
@@ -1028,7 +1034,11 @@ pub fn chat_list(input: ChatListInput<'_>) -> ChatList {
                 preview: chat_preview(&row.session_id, own, row.needs_you, row.busy, input.visible_session_ids, input.me, input.members),
                 activity_at: row.activity_at.clone(),
                 time: chat_time_label(&row.activity_at, input.now, input.utc_offset_minutes),
-                unread_count: unread_count(&row.session_id, own, input.reads),
+                unread_count: unread_count(
+                    &row.session_id,
+                    own,
+                    reads_by_session.get(row.session_id.as_str()).unwrap_or(&no_reads),
+                ),
                 needs_you: row.needs_you,
                 busy: row.busy,
                 word: input.words.get(&row.session_id).copied(),
