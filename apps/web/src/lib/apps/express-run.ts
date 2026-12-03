@@ -7,11 +7,16 @@
 // `apps.records.batch` as ONE transaction (PascalCase kinds: the server maps them), and only then the `ui` port's effects
 // apply (desktop `UiHost`: setSurface, toast, navigate). A rollback or a
 // refusal = the failed-action toast with the package's message. Ports other
-// than `ui` and `seq` answer `portUnavailable` on the web.
+// than `ui` and `seq` answer `portUnavailable` on the web, except (#VAPP-340)
+// `exponential` (express-host.json `portCallCases`/`outboxCases`): each call
+// is an `exponential_<noun>_<op>` function, gated like format 6 gated it (the
+// app's grants, else the consent card) and run as the viewer: a `read` op
+// during the run (the run replays with the answers it has, `replayPorts`), an
+// effect gated before the commit and run after it, before the `ui` effects.
 //
 // Pure apart from the injected deps (engine, rows, commit, ui), so the run
 // path is unit-tested against the time tracker's v7 envelope.
-import { hostArgs, hostChanges, hostState, hostView, type HostChange, type StoredRow } from "@exp/eengine/express-host"
+import { HOST_PORT_KINDS, hostArgs, hostChanges, hostOutbox, hostState, hostView, replayPorts, type HostCall, type HostChange, type StoredRow } from "@exp/eengine/express-host"
 import type { ExpressEngine, Invocation, PortAnswer, RunOutcome } from "@exp/eengine/express"
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)
@@ -67,15 +72,11 @@ export function commitWrites(changes: readonly HostChange[]): CommitWrite[] {
   )
 }
 
-/** The declared port's kind (`body.ports.<port>.kind`). */
-const portKind = (body: Record<string, unknown>, port: string): string | null => {
-  const ports = isObject(body.ports) ? body.ports : {}
-  const p = ports[port]
-  return isObject(p) && typeof p.kind === `string` ? p.kind : null
-}
-
-/** The web answers no host port (no `read`/`reserve` port lives here yet). */
+/** The web answers no host port but `exponential` (no `read`/`reserve` port of another kind lives here). */
 export const webPorts = (): PortAnswer => ({ error: `portUnavailable` })
+
+/** #VAPP-340: past this many `read` answers a run stops (a loop that never settles). */
+export const MAX_PORT_READS = 32
 
 export type UiEffect = { op: string; args: Record<string, unknown> }
 
@@ -90,6 +91,12 @@ export interface ExpressRunDeps {
   /** The failed-action toast (the package's message, else the code). */
   failed: (message: string) => void
   device: string
+  /** #VAPP-340: an `exponential` call's gate (the app's grants, else the
+   *  consent card): null = allowed, else why not. Absent = the port is
+   *  unavailable (nothing reaches Exponential). */
+  gate?: (call: HostCall) => Promise<string | null>
+  /** #VAPP-340: run an allowed call as the viewer (a tools/call); its answer, or a throw. */
+  call?: (call: HostCall) => Promise<unknown>
   /** #VAPP-328: the action inputs at `now` (`hostArgs`): the team's today, the member. */
   inputs?: (now: Date) => { today?: string; me?: string }
   now?: () => Date
@@ -97,7 +104,7 @@ export interface ExpressRunDeps {
   writeId?: () => string
 }
 
-export type ExpressRunResult = { ok: true; writes: CommitWrite[] } | { error: string }
+export type ExpressRunResult = { ok: true; writes: CommitWrite[]; calls: HostCall[] } | { error: string }
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? []) === JSON.stringify(b ?? [])
 
@@ -117,21 +124,42 @@ export async function runExpressAction(app: ExpressApp, appId: string, action: s
     rand: deps.rand?.() ?? randHex(),
     device: deps.device,
   }
+  const serves = !!deps.gate && !!deps.call
+  const answers: PortAnswer[] = []
   let outcome: RunOutcome
-  try {
-    outcome = deps.engine.run({ package: app.packageRef, body: app.engineBody, state, invocation }, webPorts)
-  } catch (error) {
-    return fail(error instanceof Error ? error.message : String(error))
+  for (;;) {
+    const replay = replayPorts(app.body, answers)
+    try {
+      outcome = deps.engine.run({ package: app.packageRef, body: app.engineBody, portKinds: HOST_PORT_KINDS, state, invocation }, serves ? replay.ports : webPorts)
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : String(error))
+    }
+    const pending = replay.pending()
+    if (!pending) break
+    // A `read` of the `exponential` port: gate it, run it, run again with its answer.
+    if (answers.length >= MAX_PORT_READS) return fail(`portFailed`)
+    const refused = await deps.gate!(pending)
+    if (refused !== null) return fail(refused)
+    try {
+      answers.push({ result: (await deps.call!(pending)) ?? null })
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : String(error))
+    }
   }
   if (outcome.outcome !== `committed`) return fail(outcome.message ?? outcome.code)
   // `seq` lives in the engine state (`$seq`), which the web does not store
   // yet: a number drawn here would be drawn again next time.
   if (!sameJson(state[`$seq`], outcome.state[`$seq`])) return fail(`portUnavailable`)
-  const ui: UiEffect[] = []
-  for (const entry of outcome.outbox) {
-    if (portKind(app.body, entry.port) !== `ui`) return fail(`portUnavailable`)
-    ui.push({ op: entry.op, args: isObject(entry.args) ? entry.args : {} })
+  const released = hostOutbox({ body: app.body, outbox: outcome.outbox })
+  if (`error` in released) return fail(released.error)
+  const calls: HostCall[] = released.calls.map(({ function: name, args }) => ({ function: name, args }))
+  if (calls.length > 0 && !serves) return fail(`portUnavailable`)
+  // Every call is allowed BEFORE anything lands, as format 6 gated its calls.
+  for (const c of calls) {
+    const refused = await deps.gate!(c)
+    if (refused !== null) return fail(refused)
   }
+  const ui: UiEffect[] = released.ui
   const writes = commitWrites(hostChanges({ app: appId, body: app.body, rows: deps.rows, post: outcome.state }).changes)
   if (writes.length) {
     try {
@@ -140,6 +168,13 @@ export async function runExpressAction(app: ExpressApp, appId: string, action: s
       return fail(error instanceof Error ? error.message : String(error))
     }
   }
+  for (const c of calls) {
+    try {
+      await deps.call!(c)
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : String(error))
+    }
+  }
   for (const effect of ui) deps.ui(effect)
-  return { ok: true, writes }
+  return { ok: true, writes, calls }
 }

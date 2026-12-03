@@ -2,14 +2,17 @@
 // not prove a working app (the converter child's report on #VAPP-324: Text
 // params into Date fields, `sortBy` with a format 6 order, by-id queries…),
 // so every converted package goes through App Express's engine before it is
-// served: the checker over its `engineBody` with the WEB host's port kinds
-// (ports.json `profiles.web`: what a format 7 host can run today), then each
-// of its `tests` (outcome + rollback code, as eengine-core's packtest
-// compares them). Any finding holds the app.
+// served: #VAPP-340 first every declared port's kind against the kinds EVERY
+// synced format 7 host serves (express-host.json `servedKinds`: `ui` and
+// `exponential`; `portUnserved at /ports/<name>/kind`: the action would roll
+// back on every host), then the checker over its `engineBody` with the port
+// kinds a host passes (the built-ins + `exponential`), then each of its
+// `tests` (outcome + rollback code, as eengine-core's packtest compares
+// them). Any finding holds the app.
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { hostView } from "@exp/eengine/express-host"
+import { HOST_PORT_KINDS, HOST_SERVED_KINDS, hostView } from "@exp/eengine/express-host"
 import { expressEngine, type ExpressEngine, type ExpressWasm } from "@exp/eengine/express"
 import ports from "@exp/eengine/fixtures/ports.json" with { type: "json" }
 import checkFixture from "@exp/eengine/fixtures/express-check.json" with { type: "json" }
@@ -41,12 +44,27 @@ function kindJson(def: PortDef): Json {
 }
 
 /** The port kinds a format 7 web host offers (ports.json `profiles.web`),
- *  plus the engine 1 built-ins (express-check.json `portKinds`). */
+ *  plus the engine 1 built-ins (express-check.json `portKinds`) and (#VAPP-340)
+ *  the `exponential` kind every synced host passes (`HOST_PORT_KINDS`). */
 export const WEB_PORT_KINDS: Json = {
   ...Object.fromEntries(Object.entries(checkFixture.portKinds as Json).filter(([, k]) => isObject(k) && k.builtin === true)),
   ...Object.fromEntries(
     (ports as unknown as { builtins: PortDef[] }).builtins.filter((k) => (ports.profiles.web as string[]).includes(k.kind)).map((k) => [k.kind, kindJson(k)])
   ),
+  ...HOST_PORT_KINDS,
+}
+
+/** #VAPP-340: the declared ports whose kind no synced format 7 host serves
+ *  (`portUnserved at /ports/<name>/kind`, name order). */
+export function unservedPorts(body: Json): string[] {
+  const declared = isObject(body.ports) ? body.ports : {}
+  return Object.keys(declared)
+    .sort()
+    .filter((name) => {
+      const p = declared[name]
+      return !(isObject(p) && typeof p.kind === `string` && HOST_SERVED_KINDS.includes(p.kind))
+    })
+    .map((name) => `portUnserved at /ports/${name}/kind`)
 }
 
 /** What keeps a converted envelope from running: checker findings
@@ -56,6 +74,8 @@ export async function engineFindings(envelope: Json): Promise<string[]> {
   if (!(`ok` in view)) return [`view: ${view.refused}`]
   const e = await serverEngine()
   const body = view.engineBody
+  const unserved = unservedPorts(body)
+  if (unserved.length > 0) return unserved
   const verdict = e.check({ body, portKinds: WEB_PORT_KINDS })
   if (`errors` in verdict) return verdict.errors.map((d) => `${d.code} at ${d.path}`)
   if (`refused` in verdict) return verdict.refused.map((d) => `${d.code} at ${d.path}`)
