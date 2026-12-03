@@ -22,3 +22,6 @@ pub use mask::Masker;
 pub use project::{Agent, Meta, Pointer, Projector, Row, Stats};
 pub use store::{Counts, Hit, HistoryIndex, Ingest};
 pub use tailer::{index_path, spawn, Tailer};
+/// THE switch (`settings.json` `historyIndex`, on only when it is JSON
+/// `true`), shared with every PR of #EXP-2336.
+pub use retention::{enabled, enabled_in, ENABLED_KEY};

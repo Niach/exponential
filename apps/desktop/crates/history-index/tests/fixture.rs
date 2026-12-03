@@ -20,6 +20,7 @@ fn constants_match_the_crate() {
     assert_eq!(c["headBytes"], project::HEAD_BYTES as u64);
     assert_eq!(c["maskSlackBytes"], project::MASK_SLACK_BYTES as u64);
     assert_eq!(c["hashHexChars"], project::HASH_HEX_CHARS as u64);
+    assert_eq!(c["enabledSettingsKey"], retention::ENABLED_KEY);
     assert_eq!(c["capSettingsKey"], retention::CAP_SETTINGS_KEY);
     assert_eq!(c["defaultCapGb"], retention::DEFAULT_CAP_GB);
     assert_eq!(c["bytesPerGb"], retention::BYTES_PER_GB);
@@ -202,6 +203,14 @@ fn retention_cases() {
         let drops = retention::plan_drops(&files, case["capBytes"].as_u64().unwrap(), case["now"].as_i64().unwrap());
         let expected: Vec<String> = serde_json::from_value(case["expected"].clone()).unwrap();
         assert_eq!(drops, expected, "retention case `{name}`");
+    }
+}
+
+#[test]
+fn enabled_cases() {
+    for case in fixture()["enabled"]["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        assert_eq!(retention::enabled(&case["settings"]), case["expected"].as_bool().unwrap(), "enabled case `{name}`");
     }
 }
 

@@ -183,11 +183,7 @@ impl Tailer {
     /// rows stay. Also marks sources whose raw file vanished otherwise.
     /// Returns the paths deleted.
     pub fn enforce_cap(&mut self, now: i64) -> Vec<String> {
-        let settings = std::fs::read_to_string(self.data_dir.join("settings.json"))
-            .ok()
-            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-            .unwrap_or(Value::Null);
-        self.enforce_cap_bytes(cap_bytes(&settings), now)
+        self.enforce_cap_bytes(cap_bytes(&crate::retention::settings_root(&self.data_dir)), now)
     }
 
     /// [`Self::enforce_cap`] with the cap given.
@@ -232,10 +228,17 @@ impl Tailer {
     }
 }
 
-/// Run the tailer for the life of the process on a background thread
-/// (lowest CPU priority on Linux). Both hosts call this at start; two on
-/// one data dir share the work through the index's transactions.
-pub fn spawn(data_dir: PathBuf) -> std::io::Result<std::thread::JoinHandle<()>> {
+/// Run the tailer on a background thread (lowest CPU priority on Linux)
+/// IF the feature is on (`settings.json` `historyIndex: true`); off, the
+/// default, starts nothing: no thread, no index file, no profile edits, no
+/// raw-file deletion (`Ok(None)`). The thread re-reads the switch before
+/// every pass and stops once it is off. Both hosts call this at start; two
+/// on one data dir share the work through the index's transactions.
+pub fn spawn(data_dir: PathBuf) -> std::io::Result<Option<std::thread::JoinHandle<()>>> {
+    if !crate::retention::enabled_in(&data_dir) {
+        log::info!("history index: off (settings.json `{}` is not true)", crate::retention::ENABLED_KEY);
+        return Ok(None);
+    }
     std::thread::Builder::new().name("history-index".into()).spawn(move || {
         lower_priority();
         let mut tailer = match Tailer::open(&data_dir) {
@@ -247,14 +250,19 @@ pub fn spawn(data_dir: PathBuf) -> std::io::Result<std::thread::JoinHandle<()>> 
         };
         let mut last_cap: Option<std::time::Instant> = None;
         loop {
+            if !crate::retention::enabled_in(&data_dir) {
+                log::info!("history index: turned off; the tailer stops");
+                return;
+            }
             let pass = tailer.pass();
             if !pass.pending && last_cap.map_or(true, |at| at.elapsed() >= CAP_EVERY) {
+                crate::retention::pin_profiles(&data_dir);
                 tailer.enforce_cap(now_ms());
                 last_cap = Some(std::time::Instant::now());
             }
             std::thread::sleep(if pass.pending { BACKLOG } else { IDLE });
         }
-    })
+    }).map(Some)
 }
 
 #[cfg(target_os = "linux")]

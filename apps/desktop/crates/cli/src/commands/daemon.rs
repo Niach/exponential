@@ -497,6 +497,7 @@ fn run_daemon(args: &[String]) -> CommandResult {
     // transcript on this device projected, masked and searchable, raw logs
     // kept under the disk cap. The daemon keeps no chat store; this index
     // is device-wide and shared with a desktop app on the same data dir.
+    // OFF unless settings.json `historyIndex: true`: then nothing starts.
     if let Err(err) = history_index::spawn(ctx.data_dir.clone()) {
         log::warn!("history index: not started: {err}");
     }

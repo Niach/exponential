@@ -139,6 +139,13 @@ impl HistoryIndex {
             let _ = std::fs::create_dir_all(dir);
             restrict(dir, 0o700);
         }
+        // Create the file owner-only before SQLite opens it: its -wal and
+        // -shm take the database file's mode.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let _ = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path);
+        }
         let conn = Connection::open(path)?;
         restrict(path, 0o600);
         Self::init(conn, true)
@@ -160,6 +167,25 @@ impl HistoryIndex {
             params![SCHEMA_VERSION.to_string()],
         )?;
         Ok(Self { conn })
+    }
+
+    /// A consistent copy (`VACUUM INTO`), owner-only like the index. The
+    /// only way this crate ever copies the index.
+    pub fn backup_into(&self, path: &Path) -> rusqlite::Result<()> {
+        let _ = std::fs::remove_file(path);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // Create it empty and owner-only first (`VACUUM INTO` fills an
+        // existing empty file), so the copy is never readable by others.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let _ = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path);
+        }
+        self.conn.execute("VACUUM INTO ?1", params![path.to_string_lossy()])?;
+        restrict(path, 0o600);
+        Ok(())
     }
 
     pub fn connection(&self) -> &Connection {
