@@ -285,6 +285,7 @@ export function createTeamStore(teamId: string | null, tables: readonly StoreTab
           sizeBytes: a.sizeBytes,
           width: a.width ?? null,
           height: a.height ?? null,
+          durationMs: a.durationMs ?? null,
           createdAt: iso(a.createdAt),
         }
       : null
