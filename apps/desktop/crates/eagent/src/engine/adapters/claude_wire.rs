@@ -880,6 +880,25 @@ pub fn set_permission_mode(mode: &str) -> Value {
     json!({ "subtype": "set_permission_mode", "mode": mode })
 }
 
+/// #FEED-337: reconnect one MCP server the CLI reports `failed` (a
+/// startup `CONNECT_TIMEOUT` leaves it disconnected for the whole run).
+pub fn mcp_reconnect(server: &str) -> Value {
+    json!({ "subtype": "mcp_reconnect", "serverName": server })
+}
+
+/// #FEED-337: the MCP servers an `init` frame's `mcp_servers` lists as
+/// `failed` (`[{name, status}]`), in its order.
+pub fn failed_mcp_servers(mcp_servers: Option<&Value>) -> Vec<String> {
+    mcp_servers
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|server| server.get("status").and_then(Value::as_str) == Some("failed"))
+        .filter_map(|server| server.get("name").and_then(Value::as_str))
+        .map(str::to_string)
+        .collect()
+}
+
 /// `None` resets the model to the account default.
 pub fn set_model(model: Option<&str>) -> Value {
     json!({ "subtype": "set_model", "model": model })
@@ -1076,8 +1095,17 @@ pub fn extra_env() -> BTreeMap<String, String> {
     // spawns (launcher sessions AND server-free local runs): a typed
     // `/model fable` resolves the CLI's alias through this var.
     env.insert(crate::agent::CLAUDE_FABLE_MODEL_ENV.to_string(), crate::agent::CLAUDE_FABLE_MODEL.to_string());
+    // #FEED-337: an MCP server's startup connect gets 90 s, not the CLI's
+    // 30: a run started in a slice over its `memory.high` or against a slow
+    // upstream timed out once and stayed disconnected (the init-time
+    // reconnect covers the rest).
+    env.insert(MCP_TIMEOUT_ENV.to_string(), MCP_TIMEOUT_MS.to_string());
     env
 }
+
+/// #FEED-337: Claude Code's MCP startup connect timeout (ms).
+pub const MCP_TIMEOUT_ENV: &str = "MCP_TIMEOUT";
+pub const MCP_TIMEOUT_MS: u32 = 90_000;
 
 /// Claude Code's list of MCP tools after which a turn may end without text.
 pub const TERMINAL_MCP_TOOLS_ENV: &str = "CLAUDE_CODE_TERMINAL_MCP_TOOLS";
@@ -2859,5 +2887,19 @@ mod tests {
         assert!(is_usage_command("  /usage "));
         assert!(!is_usage_command("/usage limits"));
         assert!(LOCAL_ONLY_COMMANDS.contains(&"/context"));
+    }
+
+    /// #FEED-337: only the `failed` servers of an `init` are reconnected.
+    #[test]
+    fn only_failed_mcp_servers_are_named() {
+        let servers = serde_json::json!([
+            { "name": "exponential", "status": "failed" },
+            { "name": "codemode", "status": "connected" },
+            { "name": "x", "status": "pending" },
+            { "status": "failed" },
+        ]);
+        assert_eq!(failed_mcp_servers(Some(&servers)), vec!["exponential".to_string()]);
+        assert!(failed_mcp_servers(None).is_empty());
+        assert_eq!(mcp_reconnect("exponential"), serde_json::json!({ "subtype": "mcp_reconnect", "serverName": "exponential" }));
     }
 }
