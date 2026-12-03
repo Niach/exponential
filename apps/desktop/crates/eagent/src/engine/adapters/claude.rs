@@ -1936,6 +1936,14 @@ impl ClaudeSession {
     /// [`Self::control_request`] with its own timeout (#FEED-253: the
     /// startup `initialize`, [`start_timeout`]).
     async fn control_request_within(&self, request: Value, timeout: Duration) -> Result<wire::ControlResp, Error> {
+        let sent = self.send_control_request(request)?;
+        self.control_answer(sent, timeout).await
+    }
+
+    /// The write half of [`Self::control_request_within`]: the request is on
+    /// the CLI's stdin when this returns (#FEED-337: a reconnect asked from
+    /// the frame handler goes out before the next frame is read).
+    fn send_control_request(&self, request: Value) -> Result<(String, flume::Receiver<wire::ControlResp>), Error> {
         let request_id = wire::new_request_id();
         let (tx, rx) = flume::bounded(1);
         self.lock().pending_control.insert(request_id.clone(), tx);
@@ -1943,6 +1951,15 @@ impl ClaudeSession {
             self.lock().pending_control.remove(&request_id);
             return Err(error);
         }
+        Ok((request_id, rx))
+    }
+
+    /// The answer half of [`Self::control_request_within`].
+    async fn control_answer(
+        &self,
+        (request_id, rx): (String, flume::Receiver<wire::ControlResp>),
+        timeout: Duration,
+    ) -> Result<wire::ControlResp, Error> {
         let response = match tokio::time::timeout(timeout, rx.recv_async()).await {
             Ok(Ok(response)) => response,
             Ok(Err(_)) | Err(_) => {
@@ -4995,10 +5012,19 @@ impl ClaudeSession {
                 continue;
             }
             log::warn!("engine: MCP server {server} failed to connect: reconnecting it");
+            // The first ask is written here, in the frame's own handling: a
+            // turn that ends on the next frame (a run torn down right after)
+            // still carries it.
+            let mut first = Some(self.send_control_request(wire::mcp_reconnect(&server)));
             let session = self.clone();
             let _ = cx.spawn(async move {
                 for attempt in 1..=MCP_RECONNECT_ATTEMPTS {
-                    match session.control_request(wire::mcp_reconnect(&server)).await {
+                    let answered = match first.take() {
+                        Some(Ok(sent)) => session.control_answer(sent, CONTROL_TIMEOUT).await,
+                        Some(Err(error)) => Err(error),
+                        None => session.control_request(wire::mcp_reconnect(&server)).await,
+                    };
+                    match answered {
                         Ok(_) => {
                             log::info!("engine: MCP server {server} reconnected (attempt {attempt})");
                             break;
