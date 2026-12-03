@@ -1,0 +1,131 @@
+# #EXP-2365: the cloud device guest image (apps/cloud-image). A
+# `cloud-image-v<version>` tag builds the guest kernel + rootfs, records
+# their digests in manifest.json, signs SHA256SUMS.txt (minisign, the
+# updater-feed action) and uploads everything to Object Storage under
+# cloud-images/<version>/, where the hosts (#EXP-2364) pull it.
+#
+# DRY RUN without the secrets (and always on workflow_dispatch unless
+# `upload` is ticked): the build, the digests and the signature check still
+# run, the upload only prints what it would put where. Nothing here runs on
+# pull requests (test.yml is the one PR gate); the guest helper's unit tests
+# run there with the rest of the desktop workspace.
+name: build-cloud-image
+
+on:
+  push:
+    tags: ["cloud-image-v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Image version (default: dispatch-<run number>)"
+        required: false
+        default: ""
+      upload:
+        description: "Upload to Object Storage (needs the secrets)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-cloud-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="${GITHUB_REF_NAME#cloud-image-v}"
+          else
+            version="${INPUT_VERSION:-dispatch-$GITHUB_RUN_NUMBER}"
+          fi
+          case "$version" in ''|*[!A-Za-z0-9._-]*) echo "bad version '$version'" >&2; exit 1 ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/apt-mirror
+      # The CLI's (build-cli.yml) + the kernel's build deps.
+      - name: System deps
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libssl-dev build-essential bc bison flex libelf-dev dwarves zstd
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # The CLI and the guest helper from THIS commit (the image is the
+      # unit that ships to cloud devices; the daemon inside never
+      # self-updates).
+      - name: Build the CLI + guest helper
+        env:
+          EXP_UPDATE_PUBKEY: ${{ vars.UPDATE_SIGNING_PUBKEY }}
+        run: |
+          cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
+            -p exp-cli -p cloud-guest
+
+      - name: Build the kernel + rootfs
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          apps/cloud-image/build.sh --version "$VERSION" \
+            --cli apps/desktop/target/release/exponential \
+            --guest apps/desktop/target/release/exponential-cloud-guest \
+            --out dist --work "$RUNNER_TEMP/cloud-image"
+          # The base ships compressed (the ext4 is sparse); the manifest
+          # keeps the digest of the uncompressed file the host verifies.
+          zstd -q -19 -T0 --rm dist/rootfs.ext4 -o dist/rootfs.ext4.zst
+
+      - name: Signed checksums
+        uses: ./.github/actions/updater-feed
+        with:
+          dir: dist
+          signing-key: ${{ secrets.CLOUD_IMAGE_SIGNING_KEY }}
+          public-key: ${{ vars.CLOUD_IMAGE_SIGNING_PUBKEY }}
+
+      - name: Upload to Object Storage (dry run without secrets)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          WANT_UPLOAD: ${{ github.ref_type == 'tag' || inputs.upload }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.CLOUD_IMAGE_S3_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CLOUD_IMAGE_S3_SECRET_KEY }}
+          S3_ENDPOINT: ${{ vars.CLOUD_IMAGE_S3_ENDPOINT }}
+          S3_BUCKET: ${{ vars.CLOUD_IMAGE_S3_BUCKET }}
+          AWS_DEFAULT_REGION: ${{ vars.CLOUD_IMAGE_S3_REGION || 'eu-central' }}
+        run: |
+          set -euo pipefail
+          prefix="cloud-images/$VERSION"
+          if [ "$WANT_UPLOAD" != true ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$S3_ENDPOINT" ] || [ -z "$S3_BUCKET" ]; then
+            echo "::warning::dry run: no upload (secrets or the upload switch missing)"
+            for file in dist/*; do echo "would upload $file → s3://\${S3_BUCKET:-<bucket>}/$prefix/$(basename "$file")"; done
+            exit 0
+          fi
+          # Never overwrite a published version: hosts pin by version + digest.
+          if aws --endpoint-url "$S3_ENDPOINT" s3 ls "s3://$S3_BUCKET/$prefix/manifest.json" >/dev/null 2>&1; then
+            echo "::error::$prefix already exists" >&2; exit 1
+          fi
+          aws --endpoint-url "$S3_ENDPOINT" s3 cp --recursive dist "s3://$S3_BUCKET/$prefix/"
+
+      - name: Summary
+        run: |
+          {
+            echo "### Cloud image ${{ steps.version.outputs.version }}"
+            echo '```json'; cat dist/manifest.json; echo '```'
+            echo '```'; cat dist/SHA256SUMS.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloud-image-${{ steps.version.outputs.version }}
+          path: dist/
+          retention-days: 14
