@@ -324,12 +324,15 @@ function jsonForm(type: string, v: unknown): unknown {
 type Param = { name: string; type: string }
 type Step = Record<string, unknown>
 
-/** A surface binding an action may read: `/p` bound to `records:<kind>` with at most sort, order, limit. */
+/** A surface binding an action may read: `/p` bound to `records:<kind>` with
+ *  at most sort, order, limit, or to a named query of that kind with at most
+ *  sort, limit and a current-month window (#VAPP-328). */
 interface SurfaceQuery {
   kind: string
-  sort: string
-  desc: boolean
+  orderBy: { field: string; desc: boolean }[]
   limit: number
+  /** The month view's date field: the rows of the current month only. */
+  month: string | null
 }
 
 /** What one action being converted collects. */
@@ -354,6 +357,10 @@ interface Ctx {
   addedFns: string[]
   /** The surface paths the last CEL slot read. */
   lastSurface: string[]
+  /** Format 6 kinds whose surface rows an action reads `.authorId` of (#VAPP-328). */
+  authorKinds: string[]
+  /** The optional fields per format 6 kind (a month window's null guard). */
+  optional: Record<string, string[]>
   counter: number
 }
 
@@ -701,12 +708,25 @@ function inAction(ctx: Ctx, at: string, params: Param[], convert: () => Step[] |
   ctx.scope = null
   if (!steps) return null
   const lets: Step[] = []
+  const reads = JSON.stringify(steps)
   for (const p of scope.surface) {
     const q = ctx.surface[p]
-    const sorted = (ctx.fields[q.kind] ?? []).includes(q.sort)
-    if (!sorted) warn(ctx, at, `surfaceOrder`, p)
-    lets.push({ op: `let`, name: `_d_${p}`, query: { kind: ctx.kinds[q.kind], ...(sorted ? { orderBy: [{ field: q.sort, desc: q.desc }] } : {}), limit: q.limit } })
+    const fields = ctx.fields[q.kind] ?? []
+    const orderBy = q.orderBy.filter((o) => fields.includes(o.field))
+    if (orderBy.length < q.orderBy.length) warn(ctx, at, `surfaceOrder`, p)
+    // The month view: the rows whose field starts with this month (`${month}` = the host's today).
+    let where: string | undefined
+    if (q.month) {
+      push(scope.inputs, `today`)
+      // `self.` so an action param of the field's name does not shadow it.
+      const f = `self.${q.month}`
+      where = `startsWith(text(${f}), formatDate(${scope.names.today}, "yyyy-MM"))`
+      if (ctx.optional[q.kind]?.includes(q.month)) where = `${f} != null && ${where}`
+    }
+    lets.push({ op: `let`, name: `_d_${p}`, query: { kind: ctx.kinds[q.kind], ...(where ? { where } : {}), ...(orderBy.length ? { orderBy } : {}), limit: q.limit } })
     warn(ctx, at, `surfaceQuery`, p)
+    // A row's author (a format 6 row key): the host fills the kind's `authorId` (#VAPP-328).
+    if (/\.authorId\b/.test(reads)) push(ctx.authorKinds, q.kind)
   }
   for (const name of scope.inputs) {
     params.push({ name: names[name], type: ACTION_INPUTS[name] })
@@ -790,8 +810,10 @@ function upstreamTools(v: unknown, out: Record<string, string[]>) {
 
 /** The surface bindings an action may read as a query: a one-segment path
  *  bound, in every template that binds it, to the same `records:<kind>` source
- *  with at most `sort`, `order`, `limit`. */
-function surfaceQueries(ctx: Ctx, templates: unknown): Record<string, SurfaceQuery> {
+ *  with at most `sort`, `order`, `limit`, or with only `query=<name>` naming a
+ *  query of that kind with at most `sort`, `limit` and `month: {field, key?}`
+ *  whose key is absent or `${month}` (the current month, #VAPP-328). */
+function surfaceQueries(ctx: Ctx, templates: unknown, queries: unknown): Record<string, SurfaceQuery> {
   const seen: Record<string, string | null> = {}
   if (isObject(templates))
     for (const t of Object.values(templates)) {
@@ -808,16 +830,50 @@ function surfaceQueries(ctx: Ctx, templates: unknown): Record<string, SurfaceQue
     const m = source && /^records:([a-z][a-z0-9_]*)(?:\?(.*))?$/s.exec(source)
     if (!m || !own(ctx.kinds, m[1])) continue
     const params = new URLSearchParams(m[2] ?? ``)
-    if ([...params.keys()].some((k) => k !== `sort` && k !== `order` && k !== `limit`)) continue
+    const keys = [...params.keys()]
+    if (keys.length === 1 && keys[0] === `query`) {
+      const q = namedQuery(ctx, m[1], isObject(queries) ? queries[params.get(`query`)!] : undefined)
+      if (q) out[p] = q
+      continue
+    }
+    if (keys.some((k) => k !== `sort` && k !== `order` && k !== `limit`)) continue
     const limit = Number(params.get(`limit`) ?? QUERY_LIMIT_DEFAULT)
     out[p] = {
       kind: m[1],
-      sort: params.get(`sort`) ?? `createdAt`,
-      desc: (params.get(`order`) ?? `desc`) !== `asc`,
+      orderBy: [{ field: params.get(`sort`) ?? `createdAt`, desc: (params.get(`order`) ?? `desc`) !== `asc` }],
       limit: Number.isInteger(limit) && limit >= 1 ? Math.min(limit, QUERY_LIMIT_MAX) : QUERY_LIMIT_DEFAULT,
+      month: null,
     }
   }
   return out
+}
+
+/** A named format 6 query (`queries.<name>`) a surface query keeps, or null. */
+function namedQuery(ctx: Ctx, kind: string, q: unknown): SurfaceQuery | null {
+  if (!isObject(q) || q.from !== kind || Object.keys(q).some((k) => ![`from`, `sort`, `limit`, `month`].includes(k))) return null
+  const orderBy: { field: string; desc: boolean }[] = []
+  if (q.sort !== undefined) {
+    const list = typeof q.sort === `string` ? [q.sort] : Array.isArray(q.sort) ? q.sort : null
+    if (!list) return null
+    for (const e of list) {
+      const [field, order] = typeof e === `string` ? [e, `asc`] : Array.isArray(e) && e.length <= 2 ? [e[0], e.length > 1 ? e[1] : `asc`] : [null, null]
+      if (typeof field !== `string` || (order !== `asc` && order !== `desc`)) return null
+      orderBy.push({ field, desc: order === `desc` })
+    }
+  } else orderBy.push({ field: `createdAt`, desc: true })
+  let limit = QUERY_LIMIT_DEFAULT
+  if (q.limit !== undefined) {
+    if (typeof q.limit !== `number` || !Number.isInteger(q.limit) || q.limit < 1) return null
+    limit = Math.min(q.limit, QUERY_LIMIT_MAX)
+  }
+  let month: string | null = null
+  if (q.month !== undefined) {
+    const v = q.month
+    if (!isObject(v) || Object.keys(v).some((k) => k !== `field` && k !== `key`) || typeof v.field !== `string` || !(ctx.fields[kind] ?? []).includes(v.field)) return null
+    if (v.key !== undefined && v.key !== `\${month}`) return null
+    month = v.field
+  }
+  return { kind, orderBy, limit, month }
 }
 
 /** A format 6 test row id → a format 7 record id (32 hex). */
@@ -1273,8 +1329,57 @@ export function typeFix(src: string, env: TypeEnv, expected: string | null, note
   return out + src.slice(last)
 }
 
+/** #VAPP-328: a Text param (a format 6 string without a format) that an
+ *  insert or update writes into a Date or DateTime field, as the whole value
+ *  or a `?:` branch, takes that field's type (its `?` kept): engine 1 has no
+ *  Text -> Date. Its empty-string checks (`x == ''`, `x != ''`) become null
+ *  checks: a host passes an empty optional Date as null (express-host.json
+ *  `hostArgs`). `paramRetyped`, detail `x: Text? → Date?`. */
+function retypeDateParams(ctx: Ctx, at: string, a: Action7, kinds: Record<string, Record<string, string>>) {
+  const param = (name: string) => a.params.find((p) => p.name === name && (p.type === `Text` || p.type === `Text?`))
+  const retyped = new Map<string, string>()
+  const kindOfTarget = (t: unknown) => {
+    const p = typeof t === `string` ? a.params.find((x) => x.name === t) : undefined
+    const m = p && /^Ref<([A-Za-z_][A-Za-z0-9_]*)>\??$/.exec(p.type)
+    return m ? m[1] : null
+  }
+  const visit = (steps: Step[]) => {
+    for (const s of steps) {
+      const kind = s.op === `insert` && typeof s.kind === `string` ? s.kind : s.op === `update` ? kindOfTarget(s.target) : null
+      if (kind && own(kinds, kind) && isObject(s.fields))
+        for (const [field, v] of Object.entries(s.fields)) {
+          const want = (kinds[kind][field] ?? ``).replace(/\?$/, ``)
+          if ((want !== `Date` && want !== `DateTime`) || typeof v !== `string`) continue
+          const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(v) ?? /\?\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(v)
+          for (const name of m ? m.slice(1).filter(Boolean) : []) {
+            const p = param(name)
+            if (p && !retyped.has(name)) retyped.set(name, `${p.type} → ${want}${p.type.endsWith(`?`) ? `?` : ``}`)
+          }
+        }
+      for (const key of [`steps`, `then`, `else`]) if (Array.isArray(s[key])) visit(s[key] as Step[])
+    }
+  }
+  visit(a.steps)
+  if (!retyped.size) return
+  for (const p of a.params) if (retyped.has(p.name)) p.type = retyped.get(p.name)!.split(` → `)[1]
+  const names = [...retyped.keys()].join(`|`)
+  const empty = new RegExp(`\\b(${names})\\s*(==|!=)\\s*(''|"")|(''|"")\\s*(==|!=)\\s*\\b(${names})\\b`, `g`)
+  const fixText = (v: unknown) => (typeof v === `string` ? v.replace(empty, (_m, a1, op1, _e1, _e2, op2, a2) => (a1 ? `${a1} ${op1} null` : `null ${op2} ${a2}`)) : v)
+  const walk = (steps: Step[]) => {
+    for (const s of steps) {
+      for (const key of [`expr`, `cond`, `in`]) if (typeof s[key] === `string`) s[key] = fixText(s[key])
+      for (const key of [`fields`, `args`]) if (isObject(s[key])) for (const [k, v] of Object.entries(s[key] as Record<string, unknown>)) (s[key] as Record<string, unknown>)[k] = fixText(v)
+      if (isObject(s.query) && typeof s.query.where === `string`) s.query.where = fixText(s.query.where)
+      for (const key of [`steps`, `then`, `else`]) if (Array.isArray(s[key])) walk(s[key] as Step[])
+    }
+  }
+  walk(a.steps)
+  warn(ctx, at, `paramRetyped`, [...retyped].map(([n, d]) => `${n}: ${d}`).join(`, `))
+}
+
 /** The typed rewrites over a converted action's steps (`celTyped` at `at`). */
 function typeFixAction(ctx: Ctx, at: string, a: Action7, kinds: Record<string, Record<string, string>>) {
+  retypeDateParams(ctx, at, a, kinds)
   const notes: string[] = []
   const vars: Record<string, string> = {}
   for (const p of a.params) vars[p.name] = p.type
@@ -1310,11 +1415,48 @@ function typeFixAction(ctx: Ctx, at: string, a: Action7, kinds: Record<string, R
 }
 
 
+/** #VAPP-328: a kind's format 6 `transitions` ({field, from, initial?, who?},
+ *  record-transitions.json) -> the invariant `<Kind>.<field>_transition`
+ *  {transition: {field, edges: [[from, to]] in key order}} on an enum field
+ *  holding every state. Engine 1 starts a record at the field's default: with
+ *  a default, format 6's initial states (`initial`, else the from-states no
+ *  edge enters, else every from-state) must be exactly it, else the issue
+ *  `transitions` (`initial`). What engine 1 has no form for and the records
+ *  service keeps enforcing from the format 6 kind until the cutover (initial
+ *  states without a default, `who`) = the warning `transitionsKept` (detail:
+ *  those keys). Any other shape = the issue `transitions`. */
+const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+function transitions7(ctx: Ctx, t: unknown, fields: Record<string, Record<string, unknown>>, kind7: string, at: string, invariants: unknown[]) {
+  if (!isObject(t) || typeof t.field !== `string` || !isObject(t.from) || Object.keys(t).some((k) => ![`field`, `from`, `initial`, `who`].includes(k))) return issue(ctx, at, `transitions`)
+  const f = fields[t.field]
+  const states = f && typeof f.type === `string` ? /^enum\((.*)\)\??$/.exec(f.type)?.[1].split(`, `) : undefined
+  if (!states) return issue(ctx, at, `transitions`, `field`)
+  const from = t.from as Record<string, unknown>
+  const edges: [string, string][] = []
+  for (const a of Object.keys(from).sort(byCodeUnit)) {
+    const next = from[a]
+    if (!Array.isArray(next) || !states.includes(a) || next.some((b) => typeof b !== `string` || !states.includes(b))) return issue(ctx, at, `transitions`, `states`)
+    for (const b of next as string[]) edges.push([a, b])
+  }
+  if (t.initial !== undefined && (!Array.isArray(t.initial) || !t.initial.length || t.initial.some((s) => typeof s !== `string` || !states.includes(s)))) return issue(ctx, at, `transitions`, `states`)
+  const entered = new Set(edges.map(([, b]) => b))
+  const fromStates = Object.keys(from).sort(byCodeUnit)
+  const initial = Array.isArray(t.initial) ? [...new Set(t.initial as string[])].sort(byCodeUnit) : fromStates.filter((s) => !entered.has(s)).length ? fromStates.filter((s) => !entered.has(s)) : fromStates
+  const kept: string[] = []
+  if (typeof f.default === `string`) {
+    if (initial.length !== 1 || initial[0] !== f.default) return issue(ctx, at, `transitions`, `initial`)
+  } else kept.push(`initial`)
+  if (t.who !== undefined) kept.push(`who`)
+  invariants.push({ name: `${kind7}.${t.field}_transition`, kind: kind7, transition: { field: t.field, edges } })
+  if (kept.length) warn(ctx, at, `transitionsKept`, kept.join(`, `))
+}
+
 /** Convert a format 6 package file (`{format: "exponential-app/1", app,
  *  package, records}`) or a bare format 6 package, with the app agent's
  *  `triggers` (agents.triggers, §7.1), to an unsigned format 7 envelope. */
 export function convertPackage6(input: { file?: unknown; package?: unknown; triggers?: unknown }): ConvertResult {
-  const ctx: Ctx = { issues: [], warnings: [], kinds: {}, fields: {}, ports: {}, portOrder: [], surface: {}, scope: null, lastSurface: [], counter: 0, addedFns: [] }
+  const ctx: Ctx = { issues: [], warnings: [], kinds: {}, fields: {}, ports: {}, portOrder: [], surface: {}, scope: null, lastSurface: [], authorKinds: [], optional: {}, counter: 0, addedFns: [] }
   const file = isObject(input.file) ? input.file : null
   const pkg = isObject(file?.package) ? (file!.package as Record<string, unknown>) : isObject(input.package) ? input.package : {}
   const app = isObject(file?.app) ? (file!.app as Record<string, unknown>) : {}
@@ -1343,12 +1485,13 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
       }
     }
     ctx.fields[kind] = Object.keys(fields)
+    ctx.optional[kind] = Object.entries(fields).filter(([, f]) => String(f.type).endsWith(`?`)).map(([n]) => n)
     const rec: Record<string, unknown> = { fields }
     for (const key of [`title`, `description`, `policy`]) if (k[key] !== undefined) rec[key] = k[key]
-    if (k.transitions !== undefined) issue(ctx, `${at}/transitions`, `transitions`)
+    if (k.transitions !== undefined) transitions7(ctx, k.transitions, fields, kind7, `${at}/transitions`, invariants)
     records[kind7] = rec
   }
-  ctx.surface = surfaceQueries(ctx, pkg.templates)
+  ctx.surface = surfaceQueries(ctx, pkg.templates, pkg.queries)
 
   // Ports from the capability manifest.
   if (Array.isArray(pkg.capabilities))
@@ -1461,6 +1604,16 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
       if (!steps) return
       addAction(typeof t.name === `string` && t.kind !== `event` && t.kind !== `webhook` ? t.name : `on_${i}`, at, { params, uses: usesOf(steps), on: [on], steps })
     })
+
+  // #VAPP-328: a kind whose surface rows an action reads `.authorId` of gets
+  // the host-filled field `authorId: Text?` (express-host.json: the row's
+  // author; never written back, never in the view's schema).
+  for (const kind of ctx.authorKinds) {
+    const rec = records[ctx.kinds[kind]] as { fields: Record<string, unknown> }
+    if (own(rec.fields, `authorId`)) continue
+    rec.fields.authorId = { type: `Text?` }
+    warn(ctx, `/records/${escape(kind)}`, `authorField`)
+  }
 
   // The typed rewrites: computed fields over their kind's fields, then the actions.
   const kindTypes: Record<string, Record<string, string>> = {}

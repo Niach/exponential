@@ -96,7 +96,7 @@ fn kind_names_and_dates() {
 fn args_cases() {
     let f = fixture();
     for c in cases(&f, "argsCases") {
-        let req = json!({ "body": f["body"], "action": c["action"], "args": c["args"] });
+        let req = json!({ "body": f["body"], "action": c["action"], "args": c["args"], "inputs": c.get("inputs").cloned().unwrap_or(Json::Null) });
         let got: Json = serde_json::from_str(&host::args_json(&req.to_string()).unwrap()).unwrap();
         assert_eq!(got, c["expect"], "{}", c["id"]);
     }

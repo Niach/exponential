@@ -9,7 +9,7 @@ describe(`express-host.json`, () => {
   for (const c of f.viewCases) test(`view ${c.id}`, () => expect(hostView(c.envelope) as unknown).toEqual(c.expect))
   for (const c of f.stateCases) test(`state ${c.id}`, () => expect(hostState({ body: f.body, rows: c.rows })).toEqual(c.expect))
   for (const c of f.changeCases) test(`changes ${c.id}`, () => expect(hostChanges({ app: f.app, body: f.body, rows: c.rows, post: c.post }) as unknown).toEqual(c.expect))
-  for (const c of f.argsCases) test(`args ${c.id}`, () => expect(hostArgs({ body: f.body, action: c.action, args: c.args })).toEqual(c.expect))
+  for (const c of f.argsCases) test(`args ${c.id}`, () => expect(hostArgs({ body: f.body, action: c.action, args: c.args, ...(c.inputs ? { inputs: c.inputs } : {}) })).toEqual(c.expect))
   for (const c of f.decCases) test(`decText ${c.number}`, () => expect(decText(c.number)).toBe(c.expect))
   for (const c of f.storedKindCases) test(`storedKind ${c.kind}`, () => expect(storedKind(c.kind, c.stored)).toBe(c.expect))
 })
