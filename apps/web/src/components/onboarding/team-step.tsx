@@ -112,7 +112,7 @@ export function TeamStep({
     if (preview) URL.revokeObjectURL(preview)
   }, [preview])
 
-  const origin = typeof window === `undefined` ? `` : window.location.origin
+  const origin = typeof window === `undefined` ? `` : window.location.host
   const copiesFrom = entry === `newTeam` && offered && copyFrom ? sourceTeamId : null
 
   const handleCreate = async (e?: React.FormEvent) => {
