@@ -193,6 +193,7 @@ import {
   MEMBER_READ_APP_SLUG,
 } from "./screenshot-demo"
 import { escapeReporterText } from "@/lib/reporter-text"
+import { genuiStoredText, legacyPlan, type PlanPage } from "@exp/domain-contract/plan-card"
 import { DEVICE_SANDBOX, SANDBOX_DOCTOR_KEY } from "@exp/domain-contract/device-sandbox"
 
 const TEAMMATES = [
@@ -1416,6 +1417,48 @@ async function seedSessionTree(ctx: {
     `4. Re-measure cold start on the Pixel 6a and the CI device.`,
     `5. Open the PR with the before/after numbers.`,
   ].join(`\n`)
+  const DEMO_CHAT_GENUI_PAGES: PlanPage[] = [
+    {
+      title: `The editor while it loads`,
+      text: `The board paints at once; the description field shows its text until the editor is ready.`,
+      pictures: [],
+      question: null,
+      type: `genui`,
+      surface: {
+        version: `1.0`,
+        root: {
+          id: `draft`,
+          component: `Stack`,
+          props: { gap: `md` },
+          children: [
+            {
+              id: `stats`,
+              component: `Grid`,
+              props: { columns: { base: 2 } },
+              children: [
+                { id: `before`, component: `StatTile`, props: { label: `Cold start before`, value: `740 ms`, tone: `warning` } },
+                { id: `after`, component: `StatTile`, props: { label: `After`, value: `410 ms`, delta: `−330 ms`, tone: `success` } },
+              ],
+            },
+            { id: `field`, component: `Row`, props: { title: `Description`, subtitle: `Plain text until the editor loads`, meta: `lazy`, icon: `file-text` } },
+            { id: `loading`, component: `Skeleton`, props: { rows: 2 } },
+            { id: `ship`, component: `Button`, props: { label: `Open the PR` } },
+          ],
+        },
+        data: null,
+      },
+      designSystem: { id: DEMO_DESIGN_SYSTEM_ID, name: `Invoice`, version: 1 },
+    },
+    { title: `Steps`, text: DEMO_CHAT_PLAN.split(`\n`).slice(2).join(`\n`), pictures: [], question: null },
+  ]
+  const DEMO_CHAT_GENUI_PLAN: MessageCard = {
+    kind: `plan`,
+    title: `Lazy-load the markdown editor`,
+    ...legacyPlan(`Lazy-load the markdown editor`, DEMO_CHAT_GENUI_PAGES),
+    pages: DEMO_CHAT_GENUI_PAGES.map((page) => (page.type === `genui` ? { ...page, text: genuiStoredText(page.text) } : page)),
+    pictures: [],
+    decision: null,
+  } as MessageCard
   // RESULTS TAB (results-tab.json, the `chat-results` view): APP-14's chat
   // keeps a settled history beside its waiting draft: a result with two
   // real pictures (the board's committed web + iOS shots) and an approved
@@ -1513,7 +1556,9 @@ async function seedSessionTree(ctx: {
         rootId: ids.coldStart,
         author: `agent`,
         authorSessionId: DEMO_SESSION_ID,
-        card: { kind: `plan`, plan: DEMO_CHAT_PLAN, decision: null },
+        // #EXP-2331 (plan-card.json GENUI PAGES): its first page is an
+        // inline genUI draft pinned to the Invoice design system v1.
+        card: DEMO_CHAT_GENUI_PLAN,
         at: minutesAgo(1),
       },
       // The other chats open on their request.
