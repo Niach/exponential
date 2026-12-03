@@ -40,6 +40,11 @@ public enum PlanCard {
         public static let cancel = "Cancel"
         /// #EXP-2324: the server's refusal over the answer strip's caps.
         public static let answerAttachmentsLimit = "Attach at most four pictures and four files"
+        /// #EXP-2331: the notice older clients read on a genui page; the
+        /// draft frame's caption without / with a pinned design system.
+        public static let genuiFallback = "_Update Exponential to see this page's live draft._"
+        public static let genuiDraft = "Draft"
+        public static let genuiDraftWith = "Draft · {name} v{version}"
 
         public static func stepLabel(step: Int, count: Int) -> String {
             stepLabel
@@ -81,6 +86,8 @@ public enum PlanCard {
         public static let stepBack = "plan-card-step-back"
         public static let stepNext = "plan-card-step-next"
         public static let decision = "plan-card-decision"
+        /// #EXP-2331: a genui page's draft frame.
+        public static let genui = "plan-card-genui"
     }
 
     /// NEW-6 (N-1) `stepper`: a PENDING plan with `minQuestions` or more
@@ -415,12 +422,62 @@ public struct PlanCardPage: Equatable, Sendable {
     public let text: String?
     public let pictures: [String]
     public let question: ChatPlanQuestion?
+    /// #EXP-2331: a genui page's draft + its pin (nil = a plain page).
+    public let genui: GenuiPage?
 
-    public init(title: String? = nil, text: String? = nil, pictures: [String] = [], question: ChatPlanQuestion? = nil) {
+    public init(
+        title: String? = nil, text: String? = nil, pictures: [String] = [], question: ChatPlanQuestion? = nil,
+        genui: GenuiPage? = nil
+    ) {
         self.title = title
         self.text = text
         self.pictures = pictures
         self.question = question
+        self.genui = genui
+    }
+}
+
+/// #EXP-2331 (plan-card.json GENUI PAGES): a genui page's surface and the
+/// design system version it renders with (pinned when the card was posted).
+public struct GenuiPage: Equatable, Sendable {
+    public let surface: CardSurface
+    /// nil = the default theme.
+    public let designSystem: GenuiPin?
+
+    public init(surface: CardSurface, designSystem: GenuiPin?) {
+        self.surface = surface
+        self.designSystem = designSystem
+    }
+
+    /// A stored page's draft (`type` genui, an object `surface` whose `root`
+    /// is an object), else nil (a plain page).
+    public static func parse(_ page: [String: Any]) -> GenuiPage? {
+        guard page["type"] as? String == "genui", let surface = CardSurface.parse(page["surface"]) else { return nil }
+        return GenuiPage(surface: surface, designSystem: GenuiPin.parse(page["designSystem"]))
+    }
+}
+
+/// #EXP-2331: the pinned design system version `{id, name, version}`.
+public struct GenuiPin: Equatable, Sendable, Hashable {
+    public let id: String
+    public let name: String?
+    public let version: Int
+
+    public init(id: String, name: String?, version: Int) {
+        self.id = id
+        self.name = name
+        self.version = version
+    }
+
+    /// A string non-empty `id` and an integer `version` >= 1, else nil.
+    public static func parse(_ raw: Any?) -> GenuiPin? {
+        guard let object = raw as? [String: Any], let id = object["id"] as? String, !id.isEmpty,
+              let number = object["version"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID()
+        else { return nil }
+        let value = number.doubleValue
+        guard value.rounded() == value, value >= 1, value <= Double(Int.max) else { return nil }
+        let name = (object["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return GenuiPin(id: id, name: name, version: Int(value))
     }
 }
 
@@ -469,6 +526,17 @@ extension PlanCard {
             return stored.compactMap { raw -> PlanCardPage? in
                 guard let page = raw as? [String: Any] else { return nil }
                 let question = page["question"].flatMap { ChatPlanQuestion.list([$0], pictures: pictures).first }
+                // #EXP-2331: a genui page keeps its surface (never dropped),
+                // its text loses the older clients' notice.
+                if let genui = GenuiPage.parse(page) {
+                    return PlanCardPage(
+                        title: trimmedOrNil(page["title"]),
+                        text: trimmedOrNil(withoutGenuiFallback(trimmedOrNil(page["text"]) ?? "")),
+                        pictures: labels(page["pictures"]),
+                        question: question,
+                        genui: genui
+                    )
+                }
                 let built = PlanCardPage(
                     title: trimmedOrNil(page["title"]),
                     text: trimmedOrNil(page["text"]),
@@ -504,6 +572,42 @@ extension PlanCard {
             pages.append(PlanCardPage(question: question))
         }
         return pages
+    }
+}
+
+extension PlanCard {
+    /// #EXP-2331 (`fallbackCases`): the text without the older clients'
+    /// `Copy.genuiFallback` paragraphs (split at `\n\n`, a part equal to the
+    /// notice once trimmed dropped, the rest rejoined).
+    public static func withoutGenuiFallback(_ text: String) -> String {
+        text.components(separatedBy: "\n\n")
+            .filter { $0.trimmingCharacters(in: .whitespacesAndNewlines) != Copy.genuiFallback }
+            .joined(separator: "\n\n")
+    }
+
+    /// #EXP-2331 (`genuiLabelCases`): the draft frame's caption.
+    public static func genuiLabel(_ pin: GenuiPin?) -> String {
+        guard let pin, let name = pin.name else { return Copy.genuiDraft }
+        return Copy.genuiDraftWith
+            .replacingOccurrences(of: "{name}", with: name)
+            .replacingOccurrences(of: "{version}", with: String(pin.version))
+    }
+
+    /// The legacy fields a paged plan keeps writing for old clients
+    /// (`legacyPlanCases`): the joined markdown (a genui page's blocks end
+    /// with the notice) and the questions in page order.
+    public static func legacyPlan(title: String?, pages: [PlanCardPage]) -> (plan: String, questions: [ChatPlanQuestion]) {
+        let texts = pages.compactMap { page -> String? in
+            var blocks: [String] = []
+            if let title = page.title { blocks.append("## \(title)") }
+            if let text = page.text { blocks.append(text) }
+            blocks += page.pictures.map { "![\($0)](\(uploadScheme)\($0))" }
+            if page.genui != nil { blocks.append(Copy.genuiFallback) }
+            return blocks.isEmpty ? nil : blocks.joined(separator: "\n\n")
+        }
+        let joined = texts.joined(separator: "\n\n")
+        let plan = joined.isEmpty ? (title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "") : joined
+        return (plan, pages.compactMap(\.question))
     }
 }
 

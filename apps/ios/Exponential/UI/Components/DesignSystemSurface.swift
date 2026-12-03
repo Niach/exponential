@@ -24,6 +24,8 @@ import SwiftUI
 struct DesignSystemSurface: View {
     /// The surface's ROOT node (the nested form).
     let root: CardJSON
+    /// #EXP-2331: the surface's data model (a plan page's `data`), nil = none.
+    var data: CardJSON? = nil
     /// The stamped eUI theme file (nil = the default theme).
     let theme: CardJSON?
     let mode: DesignSystems.Mode
@@ -33,13 +35,14 @@ struct DesignSystemSurface: View {
 
     /// The painter's key: one model per distinct root, theme, mode, density.
     private var buildKey: String {
-        [root.compactString, theme?.compactString ?? "", mode.rawValue, density].joined(separator: "\u{0}")
+        [root.compactString, data?.compactString ?? "", theme?.compactString ?? "", mode.rawValue, density].joined(separator: "\u{0}")
     }
 
     var body: some View {
         CiSurface(
             surfaceId: "ds-\(surfaceKey)",
             tree: root,
+            data: data?.objectValue ?? [:],
             theme: Self.handle(theme),
             mode: mode == .light ? .light : .dark,
             settings: SurfaceSettings(

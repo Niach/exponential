@@ -1091,7 +1091,8 @@ public enum SessionChatRow: Equatable, Sendable {
             return .plan(ChatPlanRow(
                 id: message.id,
                 sessionId: message.sessionId,
-                plan: card.plan ?? "",
+                // #EXP-2331: the older clients' genui notice never shows here.
+                plan: PlanCard.withoutGenuiFallback(card.plan ?? ""),
                 questions: card.questions,
                 surface: card.surface,
                 decision: card.decision,
@@ -1277,12 +1278,15 @@ public struct ChatPlanPage: Equatable, Sendable {
     public let pictures: [Picture]
     /// The id of the page's question (in the row's `questions`), else nil.
     public let questionId: String?
+    /// #EXP-2331: a genui page's draft + the design system it renders with.
+    public let genui: GenuiPage?
 
-    public init(title: String?, text: String?, pictures: [Picture] = [], questionId: String? = nil) {
+    public init(title: String?, text: String?, pictures: [Picture] = [], questionId: String? = nil, genui: GenuiPage? = nil) {
         self.title = title
         self.text = text
         self.pictures = pictures
         self.questionId = questionId
+        self.genui = genui
     }
 
     /// A plan card's stored pages (TS `pagedFields`): nil unless it has a
@@ -1294,7 +1298,8 @@ public struct ChatPlanPage: Equatable, Sendable {
                 title: page.title,
                 text: page.text,
                 pictures: page.pictures.map { Picture(label: $0, attachmentId: PlanCard.pictureFor(pictures, label: $0)) },
-                questionId: page.question?.id
+                questionId: page.question?.id,
+                genui: page.genui
             )
         }
     }
