@@ -289,7 +289,9 @@ fn failure(outcome: &str, f: Failure) -> Map<String, Json> {
 
 /// Run one action as a transaction (spec A6). The request:
 /// `{package, body, portKinds?, state, imports?: {binding: {package, body,
-/// state}}, invocation: {action, args, origin, now, rand, device, fuel?}}`
+/// state}}, invocation: {action, args, origin, now, rand, device, fuel?},
+/// screenForms?}` (`screenForms: true` = every outbox entry also carries
+/// `screenArgs`, express-host.json)
 /// (`imports` = the installed apps its `app` ports bind, spec A7); `ports`
 /// answers the `read`/`reserve` ops, named with the package that calls them.
 /// The answer is `{outcome: "committed", state, preRoot, postRoot,
@@ -320,8 +322,22 @@ pub fn run(request_json: &str, ports: &mut dyn PortHost) -> Result<String, Bad> 
     let inputs = |list: &[eengine_core::run::InputRecord]| -> Json {
         Json::Array(list.iter().map(|i| json!({ "port": i.port, "op": i.op, "hash": hex(&i.hash) })).collect())
     };
+    // #VAPP-337: `screenForms: true` = each entry also carries its args in
+    // the screens' JSON forms (`host::screen_value`: Dec a number, Ref a
+    // uuid), which the host applies for the `ui` port.
+    let screen_forms = req.get("screenForms") == Some(&Json::Bool(true));
     let outbox = |list: &[eengine_core::run::OutboxEntry]| -> Json {
-        Json::Array(list.iter().map(|o| json!({ "port": o.port, "op": o.op, "args": o.args, "key": o.key })).collect())
+        Json::Array(
+            list.iter()
+                .map(|o| {
+                    let mut e = json!({ "port": o.port, "op": o.op, "args": o.args, "key": o.key });
+                    if screen_forms {
+                        e["screenArgs"] = host::screen_value(&o.args_value);
+                    }
+                    e
+                })
+                .collect(),
+        )
     };
     Ok(match eengine_core::run::run(package, &body, &kinds, &state, &imports, &inv, ports) {
         Outcome::Committed(cm) => json!({

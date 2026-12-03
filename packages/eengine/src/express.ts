@@ -13,6 +13,9 @@ export type ExpressPorts = (port: string, op: string, args: unknown, pkg: string
 export type Diag = { code: string; path: string }
 export type CheckVerdict = { ok: true; warnings?: Diag[]; disabled?: string[] } | { errors: Diag[] } | { refused: Diag[] }
 export type Invocation = { action: string; args: Record<string, unknown>; origin: `gesture` | `trigger` | `agent` | `call`; now: string; rand: string; device: string; fuel?: number }
+/** One outbox entry; `screenArgs` (with `screenForms: true`) = the args in
+ *  the screens' JSON forms (express-host.json `screenCases`). */
+export type OutboxEntry = { port: string; op: string; args: unknown; key: string; screenArgs?: unknown }
 export type InputRecord = { port: string; op: string; hash: string }
 export type RunOutcome =
   | {
@@ -21,11 +24,11 @@ export type RunOutcome =
       preRoot: string
       postRoot: string
       argsHash: string
-      outbox: { port: string; op: string; args: unknown; key: string }[]
+      outbox: OutboxEntry[]
       inputs: InputRecord[]
       blobs: { hash: string; size: number; bytes: string }[]
       declassify: { field: string; labels: string[] }[]
-      imported: Record<string, { package: string; state: Record<string, Record<string, unknown>[]>; preRoot: string; postRoot: string; outbox: { port: string; op: string; args: unknown; key: string }[]; inputs?: InputRecord[] }>
+      imported: Record<string, { package: string; state: Record<string, Record<string, unknown>[]>; preRoot: string; postRoot: string; outbox: OutboxEntry[]; inputs?: InputRecord[] }>
     }
   | { outcome: `refused` | `rolledBack`; code: string; message?: string; path?: string; invariant?: string; field?: string; prepared?: InputRecord[] }
 
@@ -35,7 +38,7 @@ export type ExpressEngine = {
   load(pkg: unknown, hostPortKinds: string[]): { ok: true; kind: string; id: string } | { refused: string; detail?: string }
   parseIr(body: unknown): { ok: true } | { refused: `ir`; detail: string }
   check(request: { body: unknown; portKinds?: unknown; uses?: unknown; installed?: unknown; grants?: unknown }): CheckVerdict
-  run(request: { package: string; body: unknown; portKinds?: unknown; state: unknown; imports?: Record<string, { package: string; body: unknown; state: unknown }>; invocation: Invocation }, ports: ExpressPorts): RunOutcome
+  run(request: { package: string; body: unknown; portKinds?: unknown; state: unknown; imports?: Record<string, { package: string; body: unknown; state: unknown }>; invocation: Invocation; screenForms?: boolean }, ports: ExpressPorts): RunOutcome
   eval(request: { records?: unknown; expr: string; env?: Record<string, { type: string; value: unknown }> }): { value: unknown; type: string } | { error: string }
   decimal(a: string, op: `+` | `-` | `*` | `/` | `round`, b: string): { value: string } | { error: string }
   cveHex(tagged: unknown): string

@@ -151,7 +151,7 @@ public enum AppExpressHost {
     /// The engine request of one press (`{package, body, state, invocation}`).
     public static func runRequest(app: App, state: String, action: String, args: String, now: Date, rand: String, device: String) -> String {
         let invocation = "{\"action\":\(JSONRaw.string(action)),\"args\":\(args),\"origin\":\"gesture\",\"now\":\(JSONRaw.string(isoMillis(now))),\"rand\":\(JSONRaw.string(rand)),\"device\":\(JSONRaw.string(device))}"
-        return "{\"package\":\(JSONRaw.string(app.id)),\"body\":\(app.engineBody),\"state\":\(state),\"invocation\":\(invocation)}"
+        return "{\"package\":\(JSONRaw.string(app.id)),\"body\":\(app.engineBody),\"state\":\(state),\"invocation\":\(invocation),\"screenForms\":true}"
     }
 
     /// Run one press of `action` to its writes and effects. `args` = the
@@ -167,7 +167,7 @@ public enum AppExpressHost {
         let outcome: Outcome
         do {
             state = try engine.state("{\"body\":\(app.body),\"rows\":\(rowsJson)}")
-            hostArgs = try engine.args("{\"body\":\(app.body),\"action\":\(JSONRaw.string(action)),\"args\":\(args.isEmpty ? "{}" : args)}")
+            hostArgs = try engine.args("{\"body\":\(app.body),\"action\":\(JSONRaw.string(action)),\"args\":\(args.isEmpty ? "{}" : args),\"rows\":\(rowsJson)}")
             outcome = try engine.run(runRequest(app: app, state: state, action: action, args: hostArgs, now: now, rand: rand, device: device))
         } catch {
             return .failed("\(error)")
@@ -186,7 +186,8 @@ public enum AppExpressHost {
         var effects: [Effect] = []
         for entry in (JSONRaw.object(answer)?["outbox"] as? [[String: Any]]) ?? [] {
             guard let port = entry["port"] as? String, ui.contains(port) else { return .failed(portUnavailable) }
-            let args = (entry["args"] as? [String: Any]).flatMap(JSONRaw.text) ?? "{}"
+            // #VAPP-337: the screens' forms (a Dec a number, a Ref the stored uuid).
+            let args = ((entry["screenArgs"] ?? entry["args"]) as? [String: Any]).flatMap(JSONRaw.text) ?? "{}"
             effects.append(Effect(op: entry["op"] as? String ?? "", args: args))
         }
         let changes: String
