@@ -390,7 +390,7 @@ final class ExpAppHost {
         // the card; a destructive one and `harness_mcp` always ask), else the
         // consent card. #VAPP-340: a format 7 app's `exponential` calls pass it too.
         let grantAppId = appId
-        let allows = { @MainActor (name: String, args: [String: JSONValue]) async -> Bool in
+        let allows = { @MainActor @Sendable (name: String, args: [String: JSONValue]) async -> Bool in
             if AppActions.parseActionName(name) != nil,
                AppActions.grantAllows(grants ? await AppHostStore.grantedTools(appId: grantAppId, pool: pool) : [], name,
                                       args: args.compactMapValues { CardJSON(any: $0.any) }) {
@@ -563,7 +563,7 @@ final class ExpAppHost {
     static func express(
         app: AppExpressHost.App, action: String, call: FunctionCallInfo, appId: String?, accountId: String,
         pool: DatabasePool?, batch: @escaping HostFunction, host: ExponentialHost?,
-        allows: @escaping @MainActor (String, [String: JSONValue]) async -> Bool, actions: [String: HostFunction]
+        allows: @escaping @MainActor @Sendable (String, [String: JSONValue]) async -> Bool, actions: [String: HostFunction]
     ) async -> FunctionOutcome {
         func failed(_ message: String) -> FunctionOutcome {
             // FEED-301: a call that failed has toasted already.
@@ -578,7 +578,7 @@ final class ExpAppHost {
         let device = AppExpressRuntime.device
         let surfaceId = call.surfaceId
         let componentId = call.componentId
-        let run = { @MainActor (c: AppExpressHost.Call) async throws -> String in
+        let run = { @MainActor @Sendable (c: AppExpressHost.Call) async throws -> String in
             guard let function = actions[c.function] else { throw AppHostMcp.CallError(message: "portUnavailable") }
             let args = JSONValue.parse(c.args).object ?? [:]
             let result = try await function(args, SurfaceFunctionCall(surfaceId: surfaceId, componentId: componentId, name: c.function, args: args))
