@@ -1,0 +1,981 @@
+{
+  "$comment": "#EXP-2370 (for #EXP-2288, plan approved by Danny 2026-12-03): THE weekly limit of the Exponential AI account ×4, drawn INSIDE the composer's existing usage overlay (web `components/session-composer.tsx` usage popover + `components/weekly-usage-block.tsx`, desktop `ui::usage_sheet`, iOS `AgentUsageSheet`, Android `SessionUsageSheet`) and, once the week is used up, the existing inline Alert directly over the composer. Model = pure `weeklyUsageView(input)` (src/weekly-usage.ts; desktop `domain::weekly_usage`, iOS ExpCore `WeeklyUsage.swift`, Android `domain/WeeklyUsage.kt`); every mirror replays `cases` and compares the WHOLE expected value. INPUT: `now`, `utcOffsetMinutes` (the viewer's zone offset, for the reset line) and the FEED (`billing.weeklyUsage {sessionId}`, null = nothing to draw): {tier (`s` | `m`; anything else reads as `m`), gateway (this session's turns run on the Exponential AI account; false = an own Claude or Codex login on the device, never walled by this), periodStart (the plan's anchor), usage: {windowStart (the window the figures were counted in), limit (the week's allowance), models: [{id, label, used}]} or null}. Until the gateway meters real usage (#EXP-2287) the feed is a STUB: the server answers null unless `USAGE_WEEKLY_STUB` names one of `stubs` (the preset's feed with windowStart = the current window's start). VIEW = null when there is no feed, no figures or a limit ≤ 0. WINDOWS: the week is the 7-day step from periodStart holding now (floor: a now before the anchor lands in the week before it); resetsAt = that window's end; figures whose windowStart is before the current window's start belong to a week that is over and read as nothing used. MODELS: those with used > 0, most used first (ties by id); tone = `tones[rank]` (the SegmentedBar tones, `neutral` past the list). ROUNDING: used = the models' sum; blocked = used ≥ limit; percent = 100 when blocked, 0 when nothing was used, else floor(used × 100 / limit) held in 1…99 (a sliver reads 1%, nothing reads 100% before the limit); headline = `<percent>%`; severity = `danger` from `thresholds.danger`, `warning` from `thresholds.warning`, else `normal`. BAR = ONE SegmentedBar (web `@exp/ui` SegmentedBar, desktop `usage_sheet` segmented track, iOS/Android `SegmentedTrack`; the genUI `Meter` shape: one track, the empty rest = the track): a slice per model, percent of the WHOLE track = used × 100 / limit rounded to two decimals, clipped so the slices never pass 100 (the later slices shrink to what is left, never rescaled). ROWS (the legend under the bar, the context legend's row: swatch, label, trailing share): share = the model's part of what was used, integer percent by largest remainder so the rows sum to exactly 100% (ties to the earlier row). Under the rows the muted reset line `copy.resets` = `Resets <Sun…Sat> <HH:mm>` in the viewer's local time. The section header = `copy.title` with the headline trailing. Pointer: hovering a slice or a row shows that model's row details (label, share) and the reset line as the shared Tooltip; touch: a long-press does the same; the rows are always listed in the overlay, so nothing is ONLY in a tooltip. ALERT: blocked AND gateway = THE inline Alert (genUI `Alert` type `warning`: the warning glyph, `copy.alertTitle`, `detail`, then its buttons in a row, the first `secondary`, the rest `outline`; testId `testIds.alert`) at the composer's top edge, in the Dock band slot right above the composer (never inside the transcript); `detail` = the reset line on M, null on S; actions: S = `upgrade` (`copy.upgrade`, opens `upgradeUrl` until Creem sells it, #EXP-2286) then `ownAccount` (`copy.ownAccount`); every other tier = `ownAccount` alone. `ownAccount` = THE session account switch (the usage wall's AccountPicker, `useSessionAccountSwitch` / its ×4 twins): a pick resumes the session on that login. SEND: `sendDisabled` = blocked AND gateway: the composer's Send is disabled (Stop still stops a running turn); on an own login (gateway false) the bar may read 100% but there is no Alert and Send stays enabled. The overlay's trigger (the context ring) is unchanged; the weekly section sits FIRST in the overlay, above the context window block, with testId `testIds.section`.",
+  "copy": {
+    "title": "Weekly limit",
+    "alertTitle": "Weekly limit reached",
+    "upgrade": "Upgrade to M",
+    "ownAccount": "Use own account",
+    "resets": "Resets {day} {time}"
+  },
+  "testIds": {
+    "section": "weekly-usage",
+    "bar": "weekly-usage-bar",
+    "row": "weekly-usage-row",
+    "alert": "weekly-limit-alert"
+  },
+  "upgradeUrl": "https://exponential.at/pricing",
+  "tones": [
+    "blue",
+    "violet",
+    "teal",
+    "orange",
+    "pink",
+    "yellow",
+    "green"
+  ],
+  "thresholds": {
+    "warning": 75,
+    "danger": 95
+  },
+  "stubs": {
+    "s-blocked": {
+      "tier": "s",
+      "gateway": true,
+      "periodStart": "2026-11-30T08:00:00Z",
+      "usage": {
+        "windowStart": "2026-11-30T08:00:00Z",
+        "limit": 1000,
+        "models": [
+          {
+            "id": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "used": 720
+          },
+          {
+            "id": "deepseek-v4.1-flash",
+            "label": "DeepSeek V4.1 Flash",
+            "used": 280
+          }
+        ]
+      }
+    },
+    "m-blocked": {
+      "tier": "m",
+      "gateway": true,
+      "periodStart": "2026-11-30T08:00:00Z",
+      "usage": {
+        "windowStart": "2026-11-30T08:00:00Z",
+        "limit": 1000,
+        "models": [
+          {
+            "id": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "used": 720
+          },
+          {
+            "id": "deepseek-v4.1-flash",
+            "label": "DeepSeek V4.1 Flash",
+            "used": 280
+          }
+        ]
+      }
+    },
+    "s-partial": {
+      "tier": "s",
+      "gateway": true,
+      "periodStart": "2026-11-30T08:00:00Z",
+      "usage": {
+        "windowStart": "2026-11-30T08:00:00Z",
+        "limit": 1000,
+        "models": [
+          {
+            "id": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "used": 410
+          },
+          {
+            "id": "deepseek-v4.1-flash",
+            "label": "DeepSeek V4.1 Flash",
+            "used": 150
+          }
+        ]
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "S at the limit on the Exponential AI account: blocked, Upgrade to M + Use own account, Send disabled",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": {
+          "tier": "s",
+          "gateway": true,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-11-30T08:00:00Z",
+            "limit": 1000,
+            "models": [
+              {
+                "id": "deepseek-v4.1-flash",
+                "label": "DeepSeek V4.1 Flash",
+                "used": 280
+              },
+              {
+                "id": "glm-5.3-flash",
+                "label": "GLM-5.3-Flash",
+                "used": 720
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 100,
+        "headline": "100%",
+        "severity": "danger",
+        "bar": [
+          {
+            "key": "glm-5.3-flash",
+            "tone": "blue",
+            "percent": 72
+          },
+          {
+            "key": "deepseek-v4.1-flash",
+            "tone": "violet",
+            "percent": 28
+          }
+        ],
+        "rows": [
+          {
+            "key": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "tone": "blue",
+            "share": "72%"
+          },
+          {
+            "key": "deepseek-v4.1-flash",
+            "label": "DeepSeek V4.1 Flash",
+            "tone": "violet",
+            "share": "28%"
+          }
+        ],
+        "resetsAt": "2026-12-07T08:00:00.000Z",
+        "resets": "Resets Mon 09:00",
+        "blocked": true,
+        "alert": {
+          "title": "Weekly limit reached",
+          "detail": null,
+          "actions": [
+            {
+              "id": "upgrade",
+              "label": "Upgrade to M"
+            },
+            {
+              "id": "ownAccount",
+              "label": "Use own account"
+            }
+          ]
+        },
+        "sendDisabled": true
+      }
+    },
+    {
+      "name": "M at the limit: only Use own account, the reset time under the title",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": {
+          "tier": "m",
+          "gateway": true,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-11-30T08:00:00Z",
+            "limit": 1000,
+            "models": [
+              {
+                "id": "glm-5.3-flash",
+                "label": "GLM-5.3-Flash",
+                "used": 720
+              },
+              {
+                "id": "deepseek-v4.1-flash",
+                "label": "DeepSeek V4.1 Flash",
+                "used": 280
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 100,
+        "headline": "100%",
+        "severity": "danger",
+        "bar": [
+          {
+            "key": "glm-5.3-flash",
+            "tone": "blue",
+            "percent": 72
+          },
+          {
+            "key": "deepseek-v4.1-flash",
+            "tone": "violet",
+            "percent": 28
+          }
+        ],
+        "rows": [
+          {
+            "key": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "tone": "blue",
+            "share": "72%"
+          },
+          {
+            "key": "deepseek-v4.1-flash",
+            "label": "DeepSeek V4.1 Flash",
+            "tone": "violet",
+            "share": "28%"
+          }
+        ],
+        "resetsAt": "2026-12-07T08:00:00.000Z",
+        "resets": "Resets Mon 09:00",
+        "blocked": true,
+        "alert": {
+          "title": "Weekly limit reached",
+          "detail": "Resets Mon 09:00",
+          "actions": [
+            {
+              "id": "ownAccount",
+              "label": "Use own account"
+            }
+          ]
+        },
+        "sendDisabled": true
+      }
+    },
+    {
+      "name": "an unknown tier reads as M: no upgrade",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": 0,
+        "feed": {
+          "tier": "l",
+          "gateway": true,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-11-30T08:00:00Z",
+            "limit": 500,
+            "models": [
+              {
+                "id": "glm-5.3-flash",
+                "label": "GLM-5.3-Flash",
+                "used": 500
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 100,
+        "headline": "100%",
+        "severity": "danger",
+        "bar": [
+          {
+            "key": "glm-5.3-flash",
+            "tone": "blue",
+            "percent": 100
+          }
+        ],
+        "rows": [
+          {
+            "key": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "tone": "blue",
+            "share": "100%"
+          }
+        ],
+        "resetsAt": "2026-12-07T08:00:00.000Z",
+        "resets": "Resets Mon 08:00",
+        "blocked": true,
+        "alert": {
+          "title": "Weekly limit reached",
+          "detail": "Resets Mon 08:00",
+          "actions": [
+            {
+              "id": "ownAccount",
+              "label": "Use own account"
+            }
+          ]
+        },
+        "sendDisabled": true
+      }
+    },
+    {
+      "name": "at the limit on an own Claude login: the bar is full, no Alert, Send stays",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": {
+          "tier": "s",
+          "gateway": false,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-11-30T08:00:00Z",
+            "limit": 1000,
+            "models": [
+              {
+                "id": "glm-5.3-flash",
+                "label": "GLM-5.3-Flash",
+                "used": 1000
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 100,
+        "headline": "100%",
+        "severity": "danger",
+        "bar": [
+          {
+            "key": "glm-5.3-flash",
+            "tone": "blue",
+            "percent": 100
+          }
+        ],
+        "rows": [
+          {
+            "key": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "tone": "blue",
+            "share": "100%"
+          }
+        ],
+        "resetsAt": "2026-12-07T08:00:00.000Z",
+        "resets": "Resets Mon 09:00",
+        "blocked": true,
+        "alert": null,
+        "sendDisabled": false
+      }
+    },
+    {
+      "name": "over the limit: the slices clip at 100, the shares still sum to 100",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": {
+          "tier": "s",
+          "gateway": true,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-11-30T08:00:00Z",
+            "limit": 1000,
+            "models": [
+              {
+                "id": "glm-5.3-flash",
+                "label": "GLM-5.3-Flash",
+                "used": 900
+              },
+              {
+                "id": "deepseek-v4.1-flash",
+                "label": "DeepSeek V4.1 Flash",
+                "used": 300
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 100,
+        "headline": "100%",
+        "severity": "danger",
+        "bar": [
+          {
+            "key": "glm-5.3-flash",
+            "tone": "blue",
+            "percent": 90
+          },
+          {
+            "key": "deepseek-v4.1-flash",
+            "tone": "violet",
+            "percent": 10
+          }
+        ],
+        "rows": [
+          {
+            "key": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "tone": "blue",
+            "share": "75%"
+          },
+          {
+            "key": "deepseek-v4.1-flash",
+            "label": "DeepSeek V4.1 Flash",
+            "tone": "violet",
+            "share": "25%"
+          }
+        ],
+        "resetsAt": "2026-12-07T08:00:00.000Z",
+        "resets": "Resets Mon 09:00",
+        "blocked": true,
+        "alert": {
+          "title": "Weekly limit reached",
+          "detail": null,
+          "actions": [
+            {
+              "id": "upgrade",
+              "label": "Upgrade to M"
+            },
+            {
+              "id": "ownAccount",
+              "label": "Use own account"
+            }
+          ]
+        },
+        "sendDisabled": true
+      }
+    },
+    {
+      "name": "part used, three models: warning, a slice per model largest first",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": {
+          "tier": "s",
+          "gateway": true,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-11-30T08:00:00Z",
+            "limit": 10000,
+            "models": [
+              {
+                "id": "qwen-4-coder",
+                "label": "Qwen 4 Coder",
+                "used": 1200
+              },
+              {
+                "id": "glm-5.3-flash",
+                "label": "GLM-5.3-Flash",
+                "used": 5000
+              },
+              {
+                "id": "deepseek-v4.1-flash",
+                "label": "DeepSeek V4.1 Flash",
+                "used": 1850
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 80,
+        "headline": "80%",
+        "severity": "warning",
+        "bar": [
+          {
+            "key": "glm-5.3-flash",
+            "tone": "blue",
+            "percent": 50
+          },
+          {
+            "key": "deepseek-v4.1-flash",
+            "tone": "violet",
+            "percent": 18.5
+          },
+          {
+            "key": "qwen-4-coder",
+            "tone": "teal",
+            "percent": 12
+          }
+        ],
+        "rows": [
+          {
+            "key": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "tone": "blue",
+            "share": "62%"
+          },
+          {
+            "key": "deepseek-v4.1-flash",
+            "label": "DeepSeek V4.1 Flash",
+            "tone": "violet",
+            "share": "23%"
+          },
+          {
+            "key": "qwen-4-coder",
+            "label": "Qwen 4 Coder",
+            "tone": "teal",
+            "share": "15%"
+          }
+        ],
+        "resetsAt": "2026-12-07T08:00:00.000Z",
+        "resets": "Resets Mon 09:00",
+        "blocked": false,
+        "alert": null,
+        "sendDisabled": false
+      }
+    },
+    {
+      "name": "a sliver reads 1%, never 0% once anything was used",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": {
+          "tier": "m",
+          "gateway": true,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-11-30T08:00:00Z",
+            "limit": 100000,
+            "models": [
+              {
+                "id": "glm-5.3-flash",
+                "label": "GLM-5.3-Flash",
+                "used": 3
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 1,
+        "headline": "1%",
+        "severity": "normal",
+        "bar": [
+          {
+            "key": "glm-5.3-flash",
+            "tone": "blue",
+            "percent": 0
+          }
+        ],
+        "rows": [
+          {
+            "key": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "tone": "blue",
+            "share": "100%"
+          }
+        ],
+        "resetsAt": "2026-12-07T08:00:00.000Z",
+        "resets": "Resets Mon 09:00",
+        "blocked": false,
+        "alert": null,
+        "sendDisabled": false
+      }
+    },
+    {
+      "name": "999 of 1000 reads 99% (danger), never 100% before the limit",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": {
+          "tier": "s",
+          "gateway": true,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-11-30T08:00:00Z",
+            "limit": 1000,
+            "models": [
+              {
+                "id": "glm-5.3-flash",
+                "label": "GLM-5.3-Flash",
+                "used": 999
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 99,
+        "headline": "99%",
+        "severity": "danger",
+        "bar": [
+          {
+            "key": "glm-5.3-flash",
+            "tone": "blue",
+            "percent": 99.9
+          }
+        ],
+        "rows": [
+          {
+            "key": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "tone": "blue",
+            "share": "100%"
+          }
+        ],
+        "resetsAt": "2026-12-07T08:00:00.000Z",
+        "resets": "Resets Mon 09:00",
+        "blocked": false,
+        "alert": null,
+        "sendDisabled": false
+      }
+    },
+    {
+      "name": "three equal models: the shares sum to 100 by largest remainder, ties by id",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": {
+          "tier": "m",
+          "gateway": true,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-11-30T08:00:00Z",
+            "limit": 900,
+            "models": [
+              {
+                "id": "c-model",
+                "label": "C",
+                "used": 100
+              },
+              {
+                "id": "a-model",
+                "label": "A",
+                "used": 100
+              },
+              {
+                "id": "b-model",
+                "label": "B",
+                "used": 100
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 33,
+        "headline": "33%",
+        "severity": "normal",
+        "bar": [
+          {
+            "key": "a-model",
+            "tone": "blue",
+            "percent": 11.11
+          },
+          {
+            "key": "b-model",
+            "tone": "violet",
+            "percent": 11.11
+          },
+          {
+            "key": "c-model",
+            "tone": "teal",
+            "percent": 11.11
+          }
+        ],
+        "rows": [
+          {
+            "key": "a-model",
+            "label": "A",
+            "tone": "blue",
+            "share": "34%"
+          },
+          {
+            "key": "b-model",
+            "label": "B",
+            "tone": "violet",
+            "share": "33%"
+          },
+          {
+            "key": "c-model",
+            "label": "C",
+            "tone": "teal",
+            "share": "33%"
+          }
+        ],
+        "resetsAt": "2026-12-07T08:00:00.000Z",
+        "resets": "Resets Mon 09:00",
+        "blocked": false,
+        "alert": null,
+        "sendDisabled": false
+      }
+    },
+    {
+      "name": "a model with nothing used has no slice and no row",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": {
+          "tier": "m",
+          "gateway": true,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-11-30T08:00:00Z",
+            "limit": 1000,
+            "models": [
+              {
+                "id": "glm-5.3-flash",
+                "label": "GLM-5.3-Flash",
+                "used": 400
+              },
+              {
+                "id": "deepseek-v4.1-flash",
+                "label": "DeepSeek V4.1 Flash",
+                "used": 0
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 40,
+        "headline": "40%",
+        "severity": "normal",
+        "bar": [
+          {
+            "key": "glm-5.3-flash",
+            "tone": "blue",
+            "percent": 40
+          }
+        ],
+        "rows": [
+          {
+            "key": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "tone": "blue",
+            "share": "100%"
+          }
+        ],
+        "resetsAt": "2026-12-07T08:00:00.000Z",
+        "resets": "Resets Mon 09:00",
+        "blocked": false,
+        "alert": null,
+        "sendDisabled": false
+      }
+    },
+    {
+      "name": "figures from last week's window: a new week, nothing used, not blocked",
+      "input": {
+        "now": "2026-12-07T08:00:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": {
+          "tier": "s",
+          "gateway": true,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-11-30T08:00:00Z",
+            "limit": 1000,
+            "models": [
+              {
+                "id": "glm-5.3-flash",
+                "label": "GLM-5.3-Flash",
+                "used": 1000
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 0,
+        "headline": "0%",
+        "severity": "normal",
+        "bar": [],
+        "rows": [],
+        "resetsAt": "2026-12-14T08:00:00.000Z",
+        "resets": "Resets Mon 09:00",
+        "blocked": false,
+        "alert": null,
+        "sendDisabled": false
+      }
+    },
+    {
+      "name": "the window is the 7-day step from the anchor, weeks later",
+      "input": {
+        "now": "2026-12-24T07:59:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": {
+          "tier": "m",
+          "gateway": true,
+          "periodStart": "2026-11-02T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-12-21T08:00:00Z",
+            "limit": 1000,
+            "models": [
+              {
+                "id": "glm-5.3-flash",
+                "label": "GLM-5.3-Flash",
+                "used": 250
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 25,
+        "headline": "25%",
+        "severity": "normal",
+        "bar": [
+          {
+            "key": "glm-5.3-flash",
+            "tone": "blue",
+            "percent": 25
+          }
+        ],
+        "rows": [
+          {
+            "key": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "tone": "blue",
+            "share": "100%"
+          }
+        ],
+        "resetsAt": "2026-12-28T08:00:00.000Z",
+        "resets": "Resets Mon 09:00",
+        "blocked": false,
+        "alert": null,
+        "sendDisabled": false
+      }
+    },
+    {
+      "name": "the reset line is the viewer's local time, across a day boundary",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": -300,
+        "feed": {
+          "tier": "m",
+          "gateway": true,
+          "periodStart": "2026-11-30T02:30:00Z",
+          "usage": {
+            "windowStart": "2026-11-30T02:30:00Z",
+            "limit": 1000,
+            "models": [
+              {
+                "id": "glm-5.3-flash",
+                "label": "GLM-5.3-Flash",
+                "used": 1000
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 100,
+        "headline": "100%",
+        "severity": "danger",
+        "bar": [
+          {
+            "key": "glm-5.3-flash",
+            "tone": "blue",
+            "percent": 100
+          }
+        ],
+        "rows": [
+          {
+            "key": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "tone": "blue",
+            "share": "100%"
+          }
+        ],
+        "resetsAt": "2026-12-07T02:30:00.000Z",
+        "resets": "Resets Sun 21:30",
+        "blocked": true,
+        "alert": {
+          "title": "Weekly limit reached",
+          "detail": "Resets Sun 21:30",
+          "actions": [
+            {
+              "id": "ownAccount",
+              "label": "Use own account"
+            }
+          ]
+        },
+        "sendDisabled": true
+      }
+    },
+    {
+      "name": "now before the anchor lands in the week before it",
+      "input": {
+        "now": "2026-11-29T12:00:00Z",
+        "utcOffsetMinutes": 0,
+        "feed": {
+          "tier": "s",
+          "gateway": true,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-11-23T08:00:00Z",
+            "limit": 1000,
+            "models": [
+              {
+                "id": "glm-5.3-flash",
+                "label": "GLM-5.3-Flash",
+                "used": 100
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "title": "Weekly limit",
+        "percent": 10,
+        "headline": "10%",
+        "severity": "normal",
+        "bar": [
+          {
+            "key": "glm-5.3-flash",
+            "tone": "blue",
+            "percent": 10
+          }
+        ],
+        "rows": [
+          {
+            "key": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "tone": "blue",
+            "share": "100%"
+          }
+        ],
+        "resetsAt": "2026-11-30T08:00:00.000Z",
+        "resets": "Resets Mon 08:00",
+        "blocked": false,
+        "alert": null,
+        "sendDisabled": false
+      }
+    },
+    {
+      "name": "no feed (no plan, the stub off): nothing draws",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": null
+      },
+      "expected": null
+    },
+    {
+      "name": "a feed without figures: nothing draws",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": {
+          "tier": "s",
+          "gateway": true,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": null
+        }
+      },
+      "expected": null
+    },
+    {
+      "name": "a zero limit: nothing draws",
+      "input": {
+        "now": "2026-12-03T19:00:00Z",
+        "utcOffsetMinutes": 60,
+        "feed": {
+          "tier": "s",
+          "gateway": true,
+          "periodStart": "2026-11-30T08:00:00Z",
+          "usage": {
+            "windowStart": "2026-11-30T08:00:00Z",
+            "limit": 0,
+            "models": []
+          }
+        }
+      },
+      "expected": null
+    }
+  ]
+}

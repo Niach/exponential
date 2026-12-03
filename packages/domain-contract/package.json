@@ -30,6 +30,7 @@
     "./script-card": "./src/script-card.ts",
     "./home-greeting": "./src/home-greeting.ts",
     "./composer-send": "./src/composer-send.ts",
+    "./weekly-usage": "./src/weekly-usage.ts",
     "./issue-ref-menu": "./src/issue-ref-menu.ts",
     "./composer-attachments": "./src/composer-attachments.ts",
     "./message-delivery": "./src/message-delivery.ts",
