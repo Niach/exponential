@@ -885,6 +885,10 @@ pub(crate) fn decision_card(
                             body = body.child(card::surface_block(&message_id, surface, cx));
                         }
                     }
+                    // #EXP-2374: the page's own view, live but never answered.
+                    if let Some(raw) = page.surface.as_ref() {
+                        body = body.children(card::page_surface_block(&message_id, step, raw, !interactive, window, cx));
+                    }
                     if let Some(question) = page_question(&questions, page) {
                         body = body.child(question_block(
                             &message_id,
@@ -1004,6 +1008,169 @@ mod tests {
         assert_eq!(dock.label, "Needs you · Plan · Child");
         assert_eq!(dock.title, "Reduce cold start");
         assert_eq!(dock.meta.as_deref(), Some("4 pages · 1 question"), "the h1 intro, two sections, the question");
+    }
+
+    /// #EXP-2374: a paged plan with a page view, a multi question and a
+    /// declared picture no page shows (it joins the first page), plus one
+    /// picture whose load fails.
+    fn paged_card() -> serde_json::Value {
+        let surface = json!({ "version": "1.0", "root": { "id": "s", "component": "Stack", "children": [
+            { "id": "r1", "component": "Row", "props": { "title": "Pixel 6a", "subtitle": "Cold start 740 ms" }, "slots": { "trailing": { "id": "b1", "component": "Badge", "props": { "text": "Under target" } } } },
+            { "id": "r2", "component": "Row", "props": { "title": "Galaxy A54", "subtitle": "Measuring" }, "slots": { "trailing": { "id": "b2", "component": "Badge", "props": { "text": "Running" } } } }
+        ] } });
+        json!({
+            "kind": "plan",
+            "title": "Lazy-load the markdown editor",
+            "plan": "## Where we are\n\nCold start is down to 740 ms.",
+            "pictures": [
+                { "label": "desktop-cold-start", "attachmentId": "00000000-0000-4000-8000-0000000000a1", "width": null, "height": null },
+                { "label": "desktop-trace", "attachmentId": "00000000-0000-4000-8000-0000000000f2", "width": null, "height": null },
+                { "label": "desktop-unshown", "attachmentId": "00000000-0000-4000-8000-0000000000a3", "width": null, "height": null },
+            ],
+            "pages": [
+                { "title": "Where we are", "text": "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.", "pictures": ["desktop-cold-start", "desktop-trace"], "surface": surface, "question": null },
+                { "title": "Devices", "text": "The Galaxy A54 run is still going.", "pictures": [], "question": {
+                    "id": "q-devices", "prompt": "Which devices must pass before merge?", "multi": true, "custom": false, "options": [
+                        { "label": "Pixel 6a", "description": "CI device", "picture": null },
+                        { "label": "Galaxy A54", "description": "Slowest we support", "picture": null },
+                        { "label": "iPhone 13", "description": null, "picture": null },
+                    ] } },
+            ],
+            "surface": null, "decision": null, "fresh": null, "feedback": null, "answers": null, "surfaceData": null,
+        })
+    }
+
+    fn seed_message(id: &str, card: serde_json::Value, cx: &mut App) -> SessionChatRow {
+        use sync::collections::ShapeRow as _;
+        let message = domain::rows::MessageRow {
+            id: id.into(),
+            conversation_id: "c".into(),
+            session_id: "s".into(),
+            author_kind: Some("agent".into()),
+            card: Some(card),
+            ..Default::default()
+        };
+        let row = domain::session_tree::ask_card_row(&message).expect("a plan row");
+        if sync::Store::try_global(cx).is_none() {
+            let store = sync::Store::open(cx, None, None);
+            cx.set_global(store);
+        }
+        let messages = sync::Store::global(cx).collections().messages.clone();
+        messages.update(cx, |collection, cx| {
+            collection.seed(message.key(), message);
+            cx.notify();
+        });
+        row
+    }
+
+    #[gpui::test]
+    fn a_page_carries_its_view_and_the_unshown_picture(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let mut card = paged_card();
+            let view = card["pages"][0]["surface"].clone();
+            card["pages"].as_array_mut().unwrap().push(json!({ "title": null, "text": null, "pictures": [], "surface": view, "question": null }));
+            let row = seed_message("paged", card, cx);
+            let model = model_of(&row, cx);
+            assert_eq!(model.pages.len(), 3, "a page holding only a view keeps its step");
+            assert!(model.pages[2].surface.is_some() && model.pages[2].text.is_none());
+            assert!(model.pages[0].surface.is_some(), "the page view rides its page");
+            assert!(model.pages[1].surface.is_none());
+            let text = model.pages[0].text.as_deref().unwrap_or_default();
+            assert!(text.contains("](/api/attachments/00000000-0000-4000-8000-0000000000a3)"), "the unshown picture joins the first page: {text}");
+            assert!(model.questions[0].multi);
+        });
+    }
+
+    /// #EXP-2374 pictures: the band card and THE plan page HEADLESS (page 1:
+    /// its view, the mosaic with a failed and an unshown picture; page 2: a
+    /// multi question with two ticks). Run with
+    /// `EXP_PLAN_SHOTS=/tmp/plan cargo test -p ui -- --ignored plan_pages_gallery --nocapture`.
+    #[test]
+    #[ignore]
+    fn plan_pages_gallery() {
+        use gpui::{size, AppContext as _, HeadlessAppContext, Render};
+        let dir = std::env::var("EXP_PLAN_SHOTS").expect("EXP_PLAN_SHOTS = the output folder");
+
+        struct Shot {
+            id: String,
+            state: crate::plan_page::PlanPageState,
+            images: Entity<ImageCache>,
+        }
+        impl Render for Shot {
+            fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                let message = sync::Store::global(cx).collections().messages.read(cx).get(&self.id).cloned().expect("seeded");
+                let row = domain::session_tree::ask_card_row(&message).expect("a plan row");
+                let text = ChatText::default();
+                let card = crate::dock::sheet_host(|| decision_card(&row, None, &text, true, &self.images, window, cx));
+                let page = crate::plan_page::plan_page(
+                    crate::plan_page::PlanPageProps { row: &row, text: &text, images: &self.images, state: &self.state, answer: true },
+                    window,
+                    cx,
+                );
+                h_flex()
+                    .size_full()
+                    .items_start()
+                    .gap_4()
+                    .p_4()
+                    .bg(cx.theme().background)
+                    .child(div().w(px(560.)).flex_shrink_0().child(card))
+                    .child(
+                        div()
+                            .flex_1()
+                            .h_full()
+                            .rounded(px(16.))
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .bg(crate::dock::card_fill())
+                            .overflow_hidden()
+                            .child(page),
+                    )
+            }
+        }
+
+        let mut cx = HeadlessAppContext::with_platform(
+            crate::test_text_system(),
+            std::sync::Arc::new(gpui_component_assets::Assets),
+            gpui_platform::current_headless_renderer,
+        );
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        for (name, step, picks) in [("page-view-and-pictures", 0usize, &[][..]), ("multi-question", 1, &["Pixel 6a", "Galaxy A54"][..])] {
+            let id = format!("gallery-{name}");
+            cx.update(|cx| {
+                seed_message(&id, paged_card(), cx);
+                card::seed_draft(&id, step, &[("q-devices", picks)], cx);
+            });
+            let window = cx
+                .open_window(size(px(1480.), px(900.)), |_, cx| {
+                    let images = cx.new(|_| {
+                        // Two pictures land; `…f2` is never seeded, so its load fails.
+                        let mut cache = ImageCache::new(None);
+                        for (id, from, to) in [("a1", [99, 102, 241], [236, 72, 153]), ("a3", [16, 185, 129], [59, 130, 246])] {
+                            let bytes = crate::specimen_pictures::picture_png(from, to, 800, 500);
+                            cache.insert_bytes(format!("/api/attachments/00000000-0000-4000-8000-0000000000{id}"), "image/png", bytes);
+                        }
+                        cache
+                    });
+                    cx.new(|_| Shot { id: id.clone(), state: Default::default(), images })
+                })
+                .expect("a headless window");
+            for _ in 0..6 {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .expect("a frame draws");
+                cx.run_until_parked();
+            }
+            let shot = cx.capture_screenshot(window.into()).expect("a capture");
+            shot.save(format!("{dir}/desktop-{name}.png")).expect("saved");
+            eprintln!("{name}");
+        }
+        // The headless app's leak check would fail the views still alive.
+        std::mem::forget(cx);
     }
 
     #[gpui::test]

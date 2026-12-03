@@ -296,6 +296,7 @@ internal fun ColumnScope.PlanAskCard(
                                         modifier = Modifier.padding(top = PlanCard.Look.BLOCK_GAP.dp),
                                     )
                                 }
+                                PageSurfaces(row, inert = !live)
                             }
                             if (!stepped) blocks.forEach { block ->
                                 if (plan == null && block.options.isEmpty() && !block.custom) return@forEach
@@ -427,6 +428,7 @@ internal fun ColumnScope.PlanAskCard(
                                 modifier = Modifier.padding(top = PlanCard.Look.BLOCK_GAP.dp),
                             )
                         }
+                        PageSurfaces(row, inert = !live)
                     }
                     blocks.forEach { block ->
                         if (plan == null && block.options.isEmpty() && !block.custom) return@forEach
@@ -554,6 +556,18 @@ internal fun ColumnScope.PlanAskCard(
 }
 
 /** The answer on its way: the small spinner + `copy.answering`. */
+/** #EXP-2374: the pages' own views (the legacy body has no pages) in THE
+ *  card surface frame, after the card's: live, their data never answered. */
+@Composable
+private fun PageSurfaces(row: SessionTree.SessionChatRow, inert: Boolean) {
+    val pages = (row as? SessionTree.SessionChatRow.Plan)?.pages ?: (row as? SessionTree.SessionChatRow.Question)?.pages ?: return
+    pages.forEachIndexed { index, page ->
+        val surface = page.surface ?: return@forEachIndexed
+        val handle = remember(row.id, index) { CardSurfaceHandle() }
+        CardSurfaceView(surface, handle, inert = inert, modifier = Modifier.padding(top = PlanCard.Look.BLOCK_GAP.dp))
+    }
+}
+
 @Composable
 internal fun AnsweringLine() {
     Row(

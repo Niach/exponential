@@ -36,6 +36,9 @@ pub struct PlanPageCopy {
     pub row_prefix: String,
     /// #EXP-2322: a picture whose upload never landed (tile caption + inline marker).
     pub picture_pending: String,
+    /// #EXP-2374: THE pending tile's words for a picture whose load failed
+    /// (`<this>: <label or alt>`).
+    pub picture_failed: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
