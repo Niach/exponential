@@ -84,7 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       # EXP-566: the view-catalog drift gates + the store writer's tests.
       - name: Screenshot store tests
         run: bun run test:shots
@@ -167,7 +167,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - name: Site tests
         run: bun --filter @exp/site test
       - name: Build site
@@ -226,7 +226,7 @@ jobs:
           dir: apps/ede
       - uses: ./.github/actions/cargo-fetch
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       # #EDE-83: the lock's end-to-end tests against the REAL lock client
       # (`exponential-sealed lock`, a stub libpam.so.0 built with cc): a wrong
       # password stays locked, the right one unlocks, a stolen grant is
@@ -367,7 +367,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - name: Apply migrations from scratch
         # + the deferred contract steps (#ERR-1, apps/web/src/db/contract-steps.ts)
         # at once: no older release serves this database.
@@ -452,7 +452,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - name: Dev stack (Postgres, Electric, Garage, Caddy)
         run: |
           cp Caddyfile.example Caddyfile
@@ -523,7 +523,7 @@ jobs:
       # is. The pure-bun `web` job re-runs the merge and byte-compares the
       # notices; this proves the inventory it merges is still current.
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - name: Re-collect the Rust licence inventory
         run: bun run --filter @exp/licenses collect:rust
       - name: Fail if the committed inventory drifted
@@ -562,7 +562,7 @@ jobs:
           cargo build --locked -p enet-core --example relay_peer
           cargo install iroh-relay --version "$IROH_RELAY_VERSION" --features server --locked --root "$RUNNER_TEMP/iroh-relay"
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - name: Smoke
         working-directory: apps/web
         run: |
@@ -595,7 +595,7 @@ jobs:
           tool: wasm-bindgen@${{ env.WASM_BINDGEN_VERSION }}
       - run: scripts/build-eagent-wasm.sh
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - name: Replay
         working-directory: packages/eagent
         run: bun run test:wasm
@@ -625,7 +625,7 @@ jobs:
           tool: wasm-bindgen@${{ env.WASM_BINDGEN_VERSION }}
       - run: scripts/build-eengine-express-wasm.sh
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - name: Replay + size budget
         working-directory: packages/eengine
         run: bun run test:wasm
@@ -657,7 +657,7 @@ jobs:
       - run: cargo test --locked -p chat-store-wasm
         working-directory: apps/desktop
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - name: Web suites over the wasm
         working-directory: apps/web
         run: bunx vitest run --config vitest.config.ts src/lib/chat-store src/lib/perf/chat-store-open.test.ts
@@ -874,7 +874,7 @@ jobs:
       # graph (compose-bom and firebase-bom expand to artifacts
       # libs.versions.toml never names), so it needs a real gradle resolve.
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - name: Generate the Android licence report
         working-directory: apps/android
         run: ./gradlew licenseProductionReleaseReport --no-daemon
