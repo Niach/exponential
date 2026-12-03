@@ -29,7 +29,7 @@ import { toastRecordUndo } from "@/lib/apps/record-undo"
 import { appLinkPath, classifyAppLink, crossAppLink, isRoutedAppPath, issueTextLinks, LINK_NO_ACCESS } from "@/lib/app-link"
 import { useState, useSyncExternalStore } from "react"
 import { eq } from "@tanstack/react-db"
-import { ExponentialHost, isPrivateHost, readPointer } from "@exponential_app/eui"
+import { A2UI_VERSION, ExponentialHost, isPrivateHost, readPointer } from "@exponential_app/eui"
 import type { FunctionCallInfo, FunctionOutcome, HostFunction, HostOptions, MediaRequest, ParsedSource, SourceEmit, Transport } from "@exponential_app/eui"
 import { useHostStatus } from "@exponential_app/eui-react"
 import { Button, conceptIcon, CodeBlock, CodeBlockContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Prompt, appExtensionCatalog, toast } from "@exp/ui"
@@ -59,7 +59,7 @@ import { VIA_APP_HEADER, viaAppClaim, viaAppHeaderValue, type ViaAppClaim } from
 import { kindName7 } from "@exp/eengine/express-host"
 import { loadExpressEngine, webDevice } from "@/lib/apps/express-engine"
 import { expressApp, runExpressAction, type ExpressApp, type UiEffect } from "@/lib/apps/express-run"
-import { NAVIGATE_FUNCTION, RecordRefusal, actionCallName, kindTransitions, migrateRecord, packageMigrations, readableRows, type AppAccessLevel, type RecordMigration } from "@exponential_app/eui/host"
+import { ACTION_CALL_PREFIX, NAVIGATE_FUNCTION, RecordRefusal, actionCallName, kindTransitions, migrateRecord, packageMigrations, readableRows, type AppAccessLevel, type RecordMigration } from "@exponential_app/eui/host"
 import { trpcErrorCode, trpcErrorMessage } from "@/lib/trpc-error"
 import { grantableTools } from "@/lib/app-grants"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
@@ -653,6 +653,16 @@ export class AppHost extends ExponentialHost {
     const action = actionCallName(call.name)
     if (this.express && action !== null && this.express.actions.includes(action)) return this.express.run(call, action)
     return super.callFunction(call)
+  }
+  /** #VAPP-324 (docs/spec/apps.md A3 `screens`): `Event("name")` on a format 7
+   *  view, name one of its engine actions, runs that action (origin
+   *  `gesture`) like the press `actions_<name>` with the event's context, as
+   *  the desktop host routes it (eui-gpui `on_action`); nothing is sent. */
+  override action(event: Parameters<ExponentialHost[`action`]>[0]): ReturnType<ExponentialHost[`action`]> {
+    if (!this.express?.actions.includes(event.name)) return super.action(event)
+    const args = event.context && typeof event.context === `object` && !Array.isArray(event.context) ? event.context : {}
+    void this.callFunction({ surfaceId: event.surfaceId, componentId: event.componentId, name: `${ACTION_CALL_PREFIX}${event.name}`, args })
+    return { version: A2UI_VERSION, action: { name: event.name, surfaceId: event.surfaceId, sourceComponentId: event.componentId, timestamp: event.timestamp ?? new Date().toISOString(), context: args } } as ReturnType<ExponentialHost[`action`]>
   }
   override close(): void {
     this.express?.close()
