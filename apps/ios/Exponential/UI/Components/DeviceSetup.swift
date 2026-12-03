@@ -69,6 +69,9 @@ struct DeviceSetup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            // #EXP-2369: the cloud device's card comes first (none live until
+            // the seam has data, #EXP-2363).
+            CloudDeviceCreateCard()
             desktopCard
             serverCard
             runnerSwitches
