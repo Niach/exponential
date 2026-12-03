@@ -43,6 +43,13 @@ function row(state: CloudState): CloudDeviceRow {
     vmState: null,
     flags: {},
     authSessionId: null,
+    diskKeyCiphertext: null,
+    meterSeconds: 0,
+    meterEgressBytes: 0,
+    hostPeriodStart: null,
+    restorePending: false,
+    lastBackupAt: null,
+    backupDeferred: false,
     createdAt: new Date(`2026-12-01T00:00:00Z`),
     updatedAt: new Date(`2026-12-01T00:00:00Z`),
   }

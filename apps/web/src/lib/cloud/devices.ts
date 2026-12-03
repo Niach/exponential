@@ -10,7 +10,6 @@ import { TRPCError } from "@trpc/server"
 import { and, desc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm"
 import {
   CLOUD_DEVICE,
-  CLOUD_TIERS,
   cloudAction,
   hoursUsedUp,
   periodEnd,
@@ -23,6 +22,7 @@ import { cloudDeviceEvents, cloudDevices, cloudEntitlements, cloudHosts, cloudIm
 import type { db as Database } from "@/db/connection"
 import { isUniqueViolation } from "@/lib/trpc/db-errors"
 import { mintCloudInstallToken } from "@/lib/auth/cli-install-token"
+import { firstFit } from "@/lib/cloud/placement"
 
 type Tx = Parameters<Parameters<typeof Database.transaction>[0]>[0]
 
@@ -181,8 +181,6 @@ function refusalCopy(refusal: keyof typeof CLOUD_DEVICE.refusals): { code: strin
 
 // ── The SQL store ──────────────────────────────────────────────────────────
 
-const LIVE_ON_HOST: CloudState[] = [`creating`, `running`, `resetting`]
-
 /** The member's best active entitlement tier at `now` (null = none). */
 export async function activeEntitlementTier(db: Tx | typeof Database, userId: string, now: Date): Promise<CloudTier | null> {
   const rows = await db
@@ -205,13 +203,12 @@ export async function activeEntitlementTier(db: Tx | typeof Database, userId: st
   return best
 }
 
-/** Whether an active, fresh host has room for one more VM of `tier`: under
- *  its VM cap, the RAM of its booted VMs plus this one within its RAM, every
- *  placed disk plus this one within its disk. No hosts = no room (Queued). */
+/** Whether an active, fresh host has room for one more VM of `tier`
+ *  (placement.ts `firstFit`). No hosts = no room (Queued). */
 export async function hostHasRoom(db: Tx | typeof Database, tier: CloudTier, now: Date): Promise<boolean> {
   const fresh = new Date(now.getTime() - CLOUD_DEVICE.hostLostMinutes * 60_000)
   const hosts = await db
-    .select({ id: cloudHosts.id, capacity: cloudHosts.capacity, maxVms: cloudHosts.maxVms })
+    .select({ id: cloudHosts.id, name: cloudHosts.name, capacity: cloudHosts.capacity, maxVms: cloudHosts.maxVms })
     .from(cloudHosts)
     .where(and(eq(cloudHosts.status, `active`), gt(cloudHosts.lastSeenAt, fresh)))
   if (hosts.length === 0) return false
@@ -227,20 +224,7 @@ export async function hostHasRoom(db: Tx | typeof Database, tier: CloudTier, now
         ne(cloudDevices.state, `deleted`)
       )
     )
-  const want = CLOUD_TIERS[tier]
-  return hosts.some((host) => {
-    if (!host.capacity) return false
-    const mine = placed.filter((p) => p.hostId === host.id)
-    if (mine.length >= host.maxVms) return false
-    let ramMb = want.ramGb * 1024
-    let diskGb = want.diskGb
-    for (const p of mine) {
-      const t = CLOUD_TIERS[p.tier as CloudTier] ?? CLOUD_TIERS.s
-      diskGb += t.diskGb
-      if (LIVE_ON_HOST.includes(p.state as CloudState)) ramMb += t.ramGb * 1024
-    }
-    return ramMb <= host.capacity.ramMb && diskGb <= host.capacity.diskGb
-  })
+  return firstFit(hosts, placed, tier) !== null
 }
 
 /** The SQL store over one transaction (`FOR UPDATE` on the device row). */

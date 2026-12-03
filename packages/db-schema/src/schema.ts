@@ -2283,6 +2283,26 @@ export const cloudDevices = pgTable(
       .$type<Record<string, string | number | boolean>>()
       .notNull()
       .default(sql`'{}'::jsonb`),
+    // SERVER-ONLY (#EXP-2366, the scheduler's bookkeeping, lib/cloud/):
+    // the per-device LUKS key, sealed by the vault (`cloudDiskKeySlot`),
+    // handed to the host on create/resume/reset/backup/restore; a reset
+    // mints a new one, a delete clears it.
+    diskKeyCiphertext: text(`disk_key_ciphertext`),
+    // The host's period counters at its last report (running seconds,
+    // egress bytes): a report adds what grew since (a VM placed anew
+    // counts from 0), so hours survive a move to another host.
+    meterSeconds: bigint(`meter_seconds`, { mode: `number` }).notNull().default(0),
+    meterEgressBytes: bigint(`meter_egress_bytes`, { mode: `number` }).notNull().default(0),
+    // The period the host's counters are in; behind `period_start` = the
+    // host gets `newPeriod` (counters to 0, full speed again).
+    hostPeriodStart: timestamp(`host_period_start`, { withTimezone: true }),
+    // The host was lost: the next wake restores the newest backup on
+    // another host (`restoreBackup`; none = a reset).
+    restorePending: boolean(`restore_pending`).notNull().default(false),
+    // The newest finished backup (nightly, keep 7) and a `deferred:` one
+    // that runs after the next suspend.
+    lastBackupAt: timestamp(`last_backup_at`, { withTimezone: true }),
+    backupDeferred: boolean(`backup_deferred`).notNull().default(false),
     ...timestamps,
   },
   (table) => [
@@ -6027,6 +6047,13 @@ export const selectSyncedCloudDeviceSchema = createSelectSchema(cloudDevices).om
   flags: true,
   authSessionId: true,
   deletedAt: true,
+  diskKeyCiphertext: true,
+  meterSeconds: true,
+  meterEgressBytes: true,
+  hostPeriodStart: true,
+  restorePending: true,
+  lastBackupAt: true,
+  backupDeferred: true,
 })
 
 // ---------------------------------------------------------------------------

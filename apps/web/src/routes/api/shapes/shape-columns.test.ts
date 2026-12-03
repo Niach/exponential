@@ -135,7 +135,7 @@ describe(`repositories allowlist`, () => {
 
 describe(`cloud_devices allowlist`, () => {
   it(`keeps the host, the flags and the share mirror server-only (#EXP-2363)`, () => {
-    for (const column of [`host_id`, `flags`, `vm_state`, `shared_team_ids`, `deleted_at`, `auth_session_id`]) {
+    for (const column of [`host_id`, `flags`, `vm_state`, `shared_team_ids`, `deleted_at`, `auth_session_id`, `disk_key_ciphertext`, `meter_seconds`, `meter_egress_bytes`, `host_period_start`, `restore_pending`, `last_backup_at`, `backup_deferred`]) {
       expect(CLOUD_DEVICE_COLUMNS).not.toContain(column)
     }
     expect(CLOUD_DEVICE_COLUMNS).toContain(`state`)

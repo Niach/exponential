@@ -101,6 +101,8 @@ export interface WatchdogRun {
   /** #EXP-1616: eCode uploads never committed, swept from the bucket. */
   ecodeUploadsSwept: number
   ecodeSyncsQueued: number
+  /** #EXP-2366: host commands the cloud devices' scheduler sent this tick. */
+  cloudCommands: number
 }
 
 const LIVE = [`running`, `idle`] as const
@@ -993,6 +995,15 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> 
       .then((m) => m.runIssuePurgeSweep(now))
       .catch((err) => {
         console.error(`[watchdog] issue trash purge failed`, err)
+        return 0
+      }),
+    // #EXP-2366 (cloud-device.json): the cloud devices' reconcile: placement,
+    // idle suspend, host lost, accounting periods, nightly backups.
+    cloudCommands: await import(`@/lib/cloud/scheduler`)
+      .then((m) => m.cloudTick(now))
+      .then((r) => r.commands)
+      .catch((err) => {
+        console.error(`[watchdog] cloud scheduler failed`, err)
         return 0
       }),
   }
