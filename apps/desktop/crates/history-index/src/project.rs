@@ -107,13 +107,27 @@ pub struct Stats {
 }
 
 /// Mask the head of `text`: the first `HEAD_BYTES + MASK_SLACK_BYTES` bytes
-/// are masked, then cut to `HEAD_BYTES` on a char boundary.
+/// (backed up to the last separator, so no token is cut in half) are
+/// masked, then cut to `HEAD_BYTES` on a char boundary.
 pub fn masked_head(masker: &Masker, text: &str) -> (String, bool) {
-    let slice = cut(text, HEAD_BYTES + MASK_SLACK_BYTES);
+    let mut slice = cut(text, HEAD_BYTES + MASK_SLACK_BYTES);
+    if slice.len() < text.len() {
+        // Never end the slice inside a token: a secret or an email cut in
+        // half matches no pattern. Back up to the last separator.
+        if let Some(at) = slice.rfind(|c: char| c.is_whitespace() || matches!(c, '"' | ',' | ';' | '<' | '>' | '(' | ')')) {
+            if at >= HEAD_BYTES / 2 {
+                slice = &slice[..at];
+            }
+        }
+    }
     let masked = masker.mask(slice);
-    let head = cut(&masked, HEAD_BYTES);
-    let truncated = slice.len() < text.len() || head.len() < masked.len();
-    (head.to_string(), truncated)
+    let cut_head = cut(&masked, HEAD_BYTES);
+    let truncated = slice.len() < text.len() || cut_head.len() < masked.len();
+    // Masking can shrink the text, so the head may end on what was past the
+    // slice: a secret or an email the slice cut in half. Mask the head again
+    // (masked spans stay as they are) and cut once more.
+    let remasked = masker.mask(cut_head);
+    (cut(&remasked, HEAD_BYTES).to_string(), truncated)
 }
 
 fn cut(text: &str, max: usize) -> &str {
@@ -467,5 +481,18 @@ mod tests {
         assert!(truncated);
         assert!(head.len() <= HEAD_BYTES);
         assert_eq!(head.len() % 4, 0);
+    }
+
+    #[test]
+    fn a_secret_cut_by_the_slice_is_masked_in_the_head() {
+        // Masking shrinks the slice (a long token → `[redacted]`), so the head
+        // reaches past it, where the slice cut an email in half.
+        let masker = Masker::default();
+        let token = format!("sk-{}", "a1B2c3D4e5".repeat(30));
+        let filler = "x ".repeat((HEAD_BYTES + MASK_SLACK_BYTES - token.len() - 1 - 12) / 2);
+        let text = format!("{token} {filler}someone@example.org and more");
+        let (head, truncated) = masked_head(&masker, &text);
+        assert!(truncated || head.len() < text.len());
+        assert!(!head.contains("someone@"), "the email half survived");
     }
 }
