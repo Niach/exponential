@@ -170,11 +170,13 @@ export async function agentTurnComputerUse(
     target: boolean
     deviceId: string
     ownerId: string
+    /** #EXP-2231: the conversation runs in the sandbox: stored false. */
+    sandboxed?: boolean
   }
 ): Promise<boolean | undefined> {
   assertComputerUsePick(args)
   if (args.pick === undefined) return undefined
-  return gatedComputerUse(exec, args.pick, args.deviceId, args.ownerId)
+  return gatedComputerUse(exec, args.pick, args.deviceId, args.ownerId, args.sandboxed ?? false)
 }
 
 /** The value to STORE for a session on this device: a build without

@@ -1802,6 +1802,8 @@ async function messageAgent(
     const skillIds =
       input.skillIds === undefined ? undefined : await assertSkillsInTeam(tx, pickTeams, input.skillIds)
     // #FEED-316: the turn's Computer use pick = the conversation's; the roots it starts inherit it.
+    // #EXP-2231: never in the sandbox (FORBIDDEN over MCP, stored false else).
+    assertSandboxComputerUse({ sandboxed: session.sandboxed, pick: input.computerUse, viaMcp })
     const computerUse = await agentTurnComputerUse(tx, {
       pick: input.computerUse,
       viaMcp,
@@ -1809,6 +1811,7 @@ async function messageAgent(
       target: session.computerUse,
       deviceId: session.deviceId,
       ownerId: created?.ownerId ?? (await sessionDeviceOwner(session, tx)),
+      sandboxed: session.sandboxed,
     })
     if (mcpServerIds !== undefined || skillIds !== undefined || computerUse !== undefined) {
       await tx
