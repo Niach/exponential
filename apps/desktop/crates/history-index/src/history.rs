@@ -328,6 +328,22 @@ impl Matcher {
             Matcher::Regex(re) => re.is_match(text),
         }
     }
+
+    /// Terms: every term occurs where a word starts (the text's start, or
+    /// after a character that is not a letter or digit); a regex: never.
+    fn starts_words(&self, text: &str) -> bool {
+        match self {
+            Matcher::Terms(terms) => {
+                let hay = folded(text);
+                terms.iter().all(|t| {
+                    hay.windows(t.len())
+                        .enumerate()
+                        .any(|(i, w)| w == t.as_slice() && (i == 0 || !hay[i - 1].is_alphanumeric()))
+                })
+            }
+            Matcher::Regex(_) => false,
+        }
+    }
 }
 
 /// `snippet.cases`: the quote of `text` for `matcher`.
@@ -545,6 +561,8 @@ struct Hit {
     tool: Option<String>,
     quote: String,
     truncated: bool,
+    /// Found by the prefix pass (`match: "prefix"`).
+    prefix: bool,
 }
 
 impl Hit {
@@ -569,6 +587,9 @@ impl Hit {
         if self.truncated {
             o.insert("truncated".into(), json!(true));
         }
+        if self.prefix {
+            o.insert("match".into(), json!("prefix"));
+        }
         Value::Object(o)
     }
 }
@@ -581,6 +602,10 @@ enum TextFilter<'a> {
     /// FTS5 porter (`tool_calls_fts`): each term's words as a phrase over
     /// these columns narrow, a `LIKE` per term over `like_cols` decides.
     Porter(&'a str),
+    /// The prefix pass: each term's words as a porter phrase whose last word
+    /// is a prefix (`gpu*`) narrow, a `LIKE` per term and then a word start
+    /// per term ([`Check::WordStart`]) decide.
+    Prefix(&'a str),
     /// A LIKE over these columns (a query under 3 characters).
     Like(&'a [&'a str]),
     /// A regex, or terms inside one scope: scan newest first, the matcher
@@ -588,10 +613,33 @@ enum TextFilter<'a> {
     Scan,
 }
 
-/// Every term, as FTS5 phrases AND-ed under one column filter.
-fn fts_terms<S: AsRef<str>>(columns: &str, terms: &[S]) -> String {
-    let phrases: Vec<String> = terms.iter().map(|t| format!("\"{}\"", t.as_ref().replace('"', "\"\""))).collect();
+/// Every term, as FTS5 phrases AND-ed under one column filter; `prefix` =
+/// each phrase's last word a prefix (`"gpu"*`).
+fn fts_terms<S: AsRef<str>>(columns: &str, terms: &[S], prefix: bool) -> String {
+    let star = if prefix { "*" } else { "" };
+    let phrases: Vec<String> = terms.iter().map(|t| format!("\"{}\"{star}", t.as_ref().replace('"', "\"\""))).collect();
     format!("{columns} : ({})", phrases.join(" AND "))
+}
+
+/// What a row must pass in Rust before it is a hit.
+#[derive(Clone, Copy)]
+enum Check {
+    /// The SQL filter decided.
+    Sql,
+    /// A scan: the matcher decides.
+    Scan,
+    /// The prefix pass: every term starts a word.
+    WordStart,
+}
+
+impl Check {
+    fn keeps(self, matcher: Option<&Matcher>, text: &str) -> bool {
+        match self {
+            Check::Sql => true,
+            Check::Scan => matcher.is_some_and(|m| m.matches(text)),
+            Check::WordStart => matcher.is_some_and(|m| m.starts_words(text)),
+        }
+    }
 }
 
 /// A `LIKE` per term: every term in one of `cols`.
@@ -608,6 +656,7 @@ fn like_terms(cols: &[&str], terms: &[String], filters: &mut Vec<String>, params
 
 /// One part of the search: rows of `table`, `at` = `at_col`, text filtered
 /// over `text_cols`; `make` builds a hit from a row (None = not a hit).
+#[derive(Clone)]
 struct Part<'a> {
     from: &'a str,
     at_col: &'a str,
@@ -627,8 +676,9 @@ fn run_part(
     args: &Args,
     matcher: Option<&Matcher>,
     want: usize,
+    prefix: bool,
     part: Part<'_>,
-    make: &dyn Fn(&rusqlite::Row<'_>, Option<&Matcher>, bool) -> rusqlite::Result<Option<Hit>>,
+    make: &dyn Fn(&rusqlite::Row<'_>, Option<&Matcher>, Check) -> rusqlite::Result<Option<Hit>>,
 ) -> Result<(Vec<Hit>, bool), String> {
     use rusqlite::types::Value as V;
     let mut filters = vec!["s.session_id IN (SELECT session_id FROM temp.history_reach)".to_string()];
@@ -648,6 +698,7 @@ fn run_part(
     let text = match (&args.query, args.regex) {
         (None, _) => TextFilter::None,
         (Some(_), true) => TextFilter::Scan,
+        (Some(_), false) if prefix => TextFilter::Prefix(part.fts_cols),
         (Some(_), false) if part.porter && args.scoped() => TextFilter::Scan,
         (Some(_), false) if part.porter => TextFilter::Porter(part.fts_cols),
         (Some(_), false) if words.iter().all(|t| t.chars().count() >= 3) => TextFilter::Fts(part.fts_cols),
@@ -656,7 +707,7 @@ fn run_part(
     match &text {
         TextFilter::Fts(cols) => {
             filters.push(format!("x.id IN (SELECT rowid FROM main.{} WHERE {} MATCH ?)", part.fts_table, part.fts_table));
-            params.push(V::Text(fts_terms(cols, &words)));
+            params.push(V::Text(fts_terms(cols, &words, false)));
         }
         TextFilter::Porter(cols) => {
             // A term with no word in it (`==`) has no porter phrase: its
@@ -664,14 +715,25 @@ fn run_part(
             let worded: Vec<&String> = words.iter().filter(|t| t.chars().any(char::is_alphanumeric)).collect();
             if !worded.is_empty() {
                 filters.push(format!("x.id IN (SELECT rowid FROM main.{} WHERE {} MATCH ?)", part.fts_table, part.fts_table));
-                params.push(V::Text(fts_terms(cols, &worded)));
+                params.push(V::Text(fts_terms(cols, &worded, false)));
             }
+            like_terms(part.like_cols, &words, &mut filters, &mut params);
+        }
+        TextFilter::Prefix(cols) => {
+            let worded: Vec<&String> = words.iter().filter(|t| t.chars().any(char::is_alphanumeric)).collect();
+            filters.push(format!("x.id IN (SELECT rowid FROM main.{} WHERE {} MATCH ?)", part.fts_table, part.fts_table));
+            params.push(V::Text(fts_terms(cols, &worded, true)));
             like_terms(part.like_cols, &words, &mut filters, &mut params);
         }
         TextFilter::Like(cols) => like_terms(cols, &words, &mut filters, &mut params),
         TextFilter::None | TextFilter::Scan => {}
     }
-    let scan = matches!(text, TextFilter::Scan);
+    let check = match text {
+        TextFilter::Scan => Check::Scan,
+        TextFilter::Prefix(_) => Check::WordStart,
+        _ => Check::Sql,
+    };
+    let scan = !matches!(check, Check::Sql);
     let limit = if scan { String::new() } else { format!(" LIMIT {want}") };
     let sql = format!(
         "SELECT {} FROM {} JOIN main.sources s ON s.id = x.source_id WHERE {} ORDER BY {} DESC, x.id{limit}",
@@ -691,7 +753,7 @@ fn run_part(
                 break;
             }
         }
-        if let Some(hit) = make(row, matcher, scan).map_err(sql_err)? {
+        if let Some(hit) = make(row, matcher, check).map_err(sql_err)? {
             hits.push(hit);
             if hits.len() >= want {
                 break;
@@ -734,9 +796,9 @@ fn search(conn: &Connection, args: &Args, server: &Value) -> Result<Value, Strin
             like_cols: &["x.text"],
             porter: false,
         };
-        let (found, cap) = run_part(conn, args, matcher, want, part, &|r, m, scan| {
+        let (found, cap) = run_part(conn, args, matcher, want, false, part, &|r, m, check| {
             let text: String = r.get(6)?;
-            if scan && !m.is_some_and(|m| m.matches(&text)) {
+            if !check.keeps(m, &text) {
                 return Ok(None);
             }
             let kind: String = r.get(5)?;
@@ -750,6 +812,7 @@ fn search(conn: &Connection, args: &Args, server: &Value) -> Result<Value, Strin
                 tool: None,
                 quote: snippet(&text, m),
                 truncated: r.get::<_, i64>(7)? != 0,
+                prefix: false,
             }))
         })?;
         hits.extend(found);
@@ -771,38 +834,40 @@ fn search(conn: &Connection, args: &Args, server: &Value) -> Result<Value, Strin
         note = Some(SCOPE_NOTE);
     }
     let calls = calls && !tool_regex_refused;
+    let (mut call_extra, call_params) = tool_filter();
+    call_extra.push("x.line IS NOT NULL".into());
+    let call_part = Part {
+        from: "main.tool_calls x",
+        at_col: "x.at",
+        select: "x.id, s.session_id, s.subagent, x.at, x.name, x.input, x.input_truncated",
+        extra: call_extra,
+        extra_params: call_params,
+        fts_table: "tool_calls_fts",
+        fts_cols: "{name input}",
+        like_cols: &["x.name", "x.input"],
+        porter: true,
+    };
+    let call_hit = |r: &rusqlite::Row<'_>, m: Option<&Matcher>, check: Check| -> rusqlite::Result<Option<Hit>> {
+        let name: Option<String> = r.get(4)?;
+        let input: String = r.get::<_, Option<String>>(5)?.unwrap_or_default();
+        if !check.keeps(m, &format!("{}\n{input}", name.as_deref().unwrap_or(""))) {
+            return Ok(None);
+        }
+        Ok(Some(Hit {
+            row: Ref::Call(r.get(0)?),
+            session_id: r.get(1)?,
+            subagent: r.get(2)?,
+            at: r.get(3)?,
+            kind: "tool_call",
+            role: None,
+            tool: name,
+            quote: snippet(&input, m),
+            truncated: r.get::<_, i64>(6)? != 0,
+            prefix: matches!(check, Check::WordStart),
+        }))
+    };
     if calls {
-        let (mut extra, extra_params) = tool_filter();
-        extra.push("x.line IS NOT NULL".into());
-        let part = Part {
-            from: "main.tool_calls x",
-            at_col: "x.at",
-            select: "x.id, s.session_id, s.subagent, x.at, x.name, x.input, x.input_truncated",
-            extra,
-            extra_params,
-            fts_table: "tool_calls_fts",
-            fts_cols: "{name input}",
-            like_cols: &["x.name", "x.input"],
-            porter: true,
-        };
-        let (found, cap) = run_part(conn, args, matcher, want, part, &|r, m, scan| {
-            let name: Option<String> = r.get(4)?;
-            let input: String = r.get::<_, Option<String>>(5)?.unwrap_or_default();
-            if scan && !m.is_some_and(|m| m.matches(&format!("{}\n{input}", name.as_deref().unwrap_or("")))) {
-                return Ok(None);
-            }
-            Ok(Some(Hit {
-                row: Ref::Call(r.get(0)?),
-                session_id: r.get(1)?,
-                subagent: r.get(2)?,
-                at: r.get(3)?,
-                kind: "tool_call",
-                role: None,
-                tool: name,
-                quote: snippet(&input, m),
-                truncated: r.get::<_, i64>(6)? != 0,
-            }))
-        })?;
+        let (found, cap) = run_part(conn, args, matcher, want, false, call_part.clone(), &call_hit)?;
         hits.extend(found);
         capped |= cap;
     }
@@ -817,42 +882,67 @@ fn search(conn: &Connection, args: &Args, server: &Value) -> Result<Value, Strin
         note = Some(SCOPE_NOTE);
     }
     let results = results && !tool_regex_refused;
+    let (mut result_extra, result_params) = tool_filter();
+    result_extra.push("x.result IS NOT NULL".into());
+    let result_part = Part {
+        from: "main.tool_calls x",
+        at_col: "x.result_at",
+        select: "x.id, s.session_id, s.subagent, x.result_at, x.name, x.result, x.result_truncated",
+        extra: result_extra,
+        extra_params: result_params,
+        fts_table: "tool_calls_fts",
+        fts_cols: "result",
+        like_cols: &["x.result"],
+        porter: true,
+    };
+    let result_hit = |r: &rusqlite::Row<'_>, m: Option<&Matcher>, check: Check| -> rusqlite::Result<Option<Hit>> {
+        let text: String = r.get(5)?;
+        if !check.keeps(m, &text) {
+            return Ok(None);
+        }
+        Ok(Some(Hit {
+            row: Ref::Result(r.get(0)?),
+            session_id: r.get(1)?,
+            subagent: r.get(2)?,
+            at: r.get(3)?,
+            kind: "tool_result",
+            role: None,
+            tool: r.get(4)?,
+            quote: snippet(&text, m),
+            truncated: r.get::<_, i64>(6)? != 0,
+            prefix: matches!(check, Check::WordStart),
+        }))
+    };
     if results {
-        let (mut extra, extra_params) = tool_filter();
-        extra.push("x.result IS NOT NULL".into());
-        let part = Part {
-            from: "main.tool_calls x",
-            at_col: "x.result_at",
-            select: "x.id, s.session_id, s.subagent, x.result_at, x.name, x.result, x.result_truncated",
-            extra,
-            extra_params,
-            fts_table: "tool_calls_fts",
-            fts_cols: "result",
-            like_cols: &["x.result"],
-            porter: true,
-        };
-        let (found, cap) = run_part(conn, args, matcher, want, part, &|r, m, scan| {
-            let text: String = r.get(5)?;
-            if scan && !m.is_some_and(|m| m.matches(&text)) {
-                return Ok(None);
-            }
-            Ok(Some(Hit {
-                row: Ref::Result(r.get(0)?),
-                session_id: r.get(1)?,
-                subagent: r.get(2)?,
-                at: r.get(3)?,
-                kind: "tool_result",
-                role: None,
-                tool: r.get(4)?,
-                quote: snippet(&text, m),
-                truncated: r.get::<_, i64>(6)? != 0,
-            }))
-        })?;
+        let (found, cap) = run_part(conn, args, matcher, want, false, result_part.clone(), &result_hit)?;
         hits.extend(found);
         capped |= cap;
     }
 
-    hits.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.row.render().cmp(&b.row.render())));
+    let newest_first = |a: &Hit, b: &Hit| b.at.cmp(&a.at).then_with(|| a.row.render().cmp(&b.row.render()));
+    hits.sort_by(newest_first);
+
+    // The prefix pass: fewer exact hits than the limit = each term as a
+    // word's start in tool output, after every exact hit.
+    let worded = args.query.as_deref().map(terms).unwrap_or_default().iter().any(|t| t.chars().any(char::is_alphanumeric));
+    if hits.len() < limit && worded && !args.regex && !args.scoped() && (calls || results) {
+        let mut more_hits: Vec<Hit> = Vec::new();
+        if calls {
+            let (found, cap) = run_part(conn, args, matcher, want, true, call_part, &call_hit)?;
+            more_hits.extend(found);
+            capped |= cap;
+        }
+        if results {
+            let (found, cap) = run_part(conn, args, matcher, want, true, result_part, &result_hit)?;
+            more_hits.extend(found);
+            capped |= cap;
+        }
+        let exact: std::collections::HashSet<String> = hits.iter().map(|h| h.row.render()).collect();
+        more_hits.retain(|h| !exact.contains(&h.row.render()));
+        more_hits.sort_by(newest_first);
+        hits.extend(more_hits);
+    }
+
     let more = capped || hits.len() > limit;
     hits.truncate(limit);
     let mut out: Vec<Value> = hits.iter().map(Hit::json).collect();
