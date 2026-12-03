@@ -46,6 +46,17 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-ios-chats-no-freeze",
+    date: "2026-12-03",
+    title: "The iPhone Chats list no longer freezes",
+    summary: "On accounts with many chats, the iPhone app no longer freezes for seconds while it syncs or when you come back to it.",
+    body: r#"- **Chats list**: each row reads only its own chat's messages, so the list builds in milliseconds instead of seconds on a busy account.
+- **Coming back**: returning to the app after a while no longer stalls it while the changes since then arrive."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_IOS_CHATS_NO_FREEZE: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-end-spares-working-sessions",
     date: "2026-12-03",
     title: "Ending a session no longer stops its working children",
