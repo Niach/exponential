@@ -170,6 +170,7 @@ public final class SyncManager: @unchecked Sendable {
         "messages", "pull_requests", "pull_request_issues", "session_reads", "agents", "events", "prompts",
         "apps", "app_versions", "app_records", "pull_request_checks", "skills", "composer_drafts",
         "ci_runs", "ci_jobs", "sidebar_layout", "repositories", "merge_trains", "merge_train_events",
+        "design_systems", "design_system_versions", "design_system_defaults",
     ]
 
     /// #FEED-328 (team-leave.json): after the viewer's own leave succeeded,
