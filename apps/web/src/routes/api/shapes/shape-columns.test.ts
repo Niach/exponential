@@ -174,6 +174,7 @@ describe(`sessions allowlist`, () => {
     expect(DESIGN_SYSTEM_COLUMNS).toContain(`draft`)
     expect(SESSION_COLUMNS).not.toContain(`design_system_version_id`)
     expect(SESSION_COLUMNS).not.toContain(`design_system_pinned_at`)
+    expect(SESSION_COLUMNS).not.toContain(`design_system_id`)
   })
 
   it(`#EXP-1656: a skill's body stays server-only, an agent's pick syncs`, () => {

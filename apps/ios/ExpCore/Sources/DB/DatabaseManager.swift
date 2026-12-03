@@ -3660,7 +3660,54 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v123 (#EXP-2329, design-system-pages.json): the team's design
+        // systems, their published versions and the defaults (brand-new
+        // synced tables, no cursor yet).
+        migrator.registerMigration("v123_design_systems") { db in
+            try createDesignSystemTables(db)
+        }
+
         return migrator
+    }
+
+    /// #EXP-2329: the `design_systems` / `design_system_versions` /
+    /// `design_system_defaults` tables, mirroring the shape allowlists
+    /// (`/api/shapes/design-systems`, …); the draft as JSON text, published
+    /// documents never sync.
+    static func createDesignSystemTables(_ db: Database) throws {
+        try db.create(table: "design_systems", ifNotExists: true) { t in
+            t.primaryKey("id", .text)
+            t.column("team_id", .text).notNull().indexed()
+            t.column("name", .text).notNull().defaults(to: "")
+            t.column("description", .text).notNull().defaults(to: "")
+            t.column("draft", .text)
+            t.column("revision", .integer).notNull().defaults(to: 1)
+            t.column("published_version", .integer).notNull().defaults(to: 0)
+            t.column("created_by_id", .text)
+            t.column("updated_by_id", .text)
+            t.column("created_at", .text).notNull().defaults(to: "")
+            t.column("updated_at", .text).notNull().defaults(to: "")
+        }
+        try db.create(table: "design_system_versions", ifNotExists: true) { t in
+            t.primaryKey("id", .text)
+            t.column("design_system_id", .text).notNull().indexed()
+            t.column("team_id", .text).notNull().indexed()
+            t.column("number", .integer).notNull().defaults(to: 0)
+            t.column("note", .text)
+            t.column("published_by_id", .text)
+            t.column("created_at", .text).notNull().defaults(to: "")
+        }
+        try db.create(table: "design_system_defaults", ifNotExists: true) { t in
+            t.primaryKey("id", .text)
+            t.column("team_id", .text).notNull().indexed()
+            t.column("repository_id", .text)
+            t.column("state", .text).notNull().defaults(to: "")
+            t.column("design_system_id", .text)
+            t.column("version_id", .text)
+            t.column("set_by_id", .text)
+            t.column("created_at", .text).notNull().defaults(to: "")
+            t.column("updated_at", .text).notNull().defaults(to: "")
+        }
     }
 
     /// #EXP-2214: the `merge_trains` / `merge_train_events` tables, mirroring
@@ -4166,6 +4213,10 @@ public final class DatabaseManager: @unchecked Sendable {
             try db.execute(sql: "DELETE FROM prompts")
             // #EXP-1661: the team's skills.
             try db.execute(sql: "DELETE FROM skills")
+            // #EXP-2329: the team's design systems.
+            try db.execute(sql: "DELETE FROM design_system_defaults")
+            try db.execute(sql: "DELETE FROM design_system_versions")
+            try db.execute(sql: "DELETE FROM design_systems")
             try db.execute(sql: "DELETE FROM notifications")
             try db.execute(sql: "DELETE FROM issue_events")
             try db.execute(sql: "DELETE FROM issue_subscribers")

@@ -17,6 +17,9 @@ import com.exponential.app.data.db.AppRecordEntity
 import com.exponential.app.data.db.EventEntity
 import com.exponential.app.data.db.PromptEntity
 import com.exponential.app.data.db.SkillEntity
+import com.exponential.app.data.db.DesignSystemDefaultEntity
+import com.exponential.app.data.db.DesignSystemEntity
+import com.exponential.app.data.db.DesignSystemVersionEntity
 import com.exponential.app.data.db.RepositoryEntity
 import com.exponential.app.data.db.SidebarLayoutEntity
 import com.exponential.app.data.db.AttachmentEntity
@@ -448,6 +451,9 @@ class SyncManager @Inject constructor(
         val eventDao = db.eventDao()
         val promptDao = db.promptDao()
         val skillDao = db.skillDao()
+        val designSystemDao = db.designSystemDao()
+        val designSystemVersionDao = db.designSystemVersionDao()
+        val designSystemDefaultDao = db.designSystemDefaultDao()
         val appDao = db.appDao()
         val appVersionDao = db.appVersionDao()
         val appRecordDao = db.appRecordDao()
@@ -804,6 +810,36 @@ class SyncManager @Inject constructor(
                 onInsert = { skillDao.upsert(it) },
                 onDelete = { skillDao.deleteById(it.id) },
                 onRefetch = { skillDao.clear() },
+            ),
+            // #EXP-2329: the team design systems (draft included), their
+            // published versions (document-less) and the defaults, member-only
+            // by team. Optional: a server without the shapes 404s here alone.
+            launchShape(
+                shape = "design_systems", path = "/api/shapes/design-systems", tableName = "design_systems",
+                serializer = DesignSystemEntity.serializer(),
+                offsetDao = offsetDao, db = db, baseUrl = baseUrl, token = token,
+                reporter = reporter("design_systems", optional = true),
+                onInsert = { designSystemDao.upsert(it) },
+                onDelete = { designSystemDao.deleteById(it.id) },
+                onRefetch = { designSystemDao.clear() },
+            ),
+            launchShape(
+                shape = "design_system_versions", path = "/api/shapes/design-system-versions", tableName = "design_system_versions",
+                serializer = DesignSystemVersionEntity.serializer(),
+                offsetDao = offsetDao, db = db, baseUrl = baseUrl, token = token,
+                reporter = reporter("design_system_versions", optional = true),
+                onInsert = { designSystemVersionDao.upsert(it) },
+                onDelete = { designSystemVersionDao.deleteById(it.id) },
+                onRefetch = { designSystemVersionDao.clear() },
+            ),
+            launchShape(
+                shape = "design_system_defaults", path = "/api/shapes/design-system-defaults", tableName = "design_system_defaults",
+                serializer = DesignSystemDefaultEntity.serializer(),
+                offsetDao = offsetDao, db = db, baseUrl = baseUrl, token = token,
+                reporter = reporter("design_system_defaults", optional = true),
+                onInsert = { designSystemDefaultDao.upsert(it) },
+                onDelete = { designSystemDefaultDao.deleteById(it.id) },
+                onRefetch = { designSystemDefaultDao.clear() },
             ),
             // #EXP-1730 phase A: no `conversations` shape any more — messages
             // key by `messages.session_id`, the list reads `sessions.digest`.

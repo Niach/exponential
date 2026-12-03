@@ -2421,6 +2421,11 @@ export const sessions = pgTable(
       onDelete: `set null`,
     }),
     designSystemPinnedAt: timestamp(`design_system_pinned_at`, { withTimezone: true }),
+    // SERVER-ONLY (#EXP-2329, design-system-pages.json EDITOR CHAT): the
+    // design system this root is the viewer's EDITOR CHAT for (`sessions.send
+    // {designSystemId}`); its brief carries the editor section. Deleting the
+    // system leaves the chat as a plain one.
+    designSystemId: uuid(`design_system_id`).references((): AnyPgColumn => designSystems.id, { onDelete: `set null` }),
     // DEPRECATED (#NEW-49): read by nothing since `session_watches` took
     // the watched sessions over (migrated there); dropped in a later release
     // so an older image can still roll back onto this schema.
