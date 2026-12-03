@@ -17,7 +17,13 @@
  * each created. The stored rows are read back (`apps.records.list`, computed
  * fields included) and compared field by field (`rowDiff`). Nothing else
  * runs: no `call` step (MCP, toasts), and a format 7 port other than `ui`
- * answers `portUnavailable`, as on the web: no mail, no network.
+ * answers `portUnavailable` there: no mail, no network.
+ *
+ * #VAPP-340: first, every action that calls a port (`portActions`) is
+ * PLANNED on both paths (`portParity`: a Text param gets a uuid, nothing is
+ * committed and nothing is called) and the Exponential calls are compared
+ * (`callDiff`): a call one path makes and the other cannot (an unserved
+ * port), or an arg it maps differently, is a parity finding.
  */
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -26,7 +32,8 @@ import { runAction } from "@exponential_app/eui/host"
 import { expressEngine, type ExpressEngine, type ExpressWasm } from "@exp/eengine/express"
 import { kindName7 } from "@exp/eengine/express-host"
 import { expressApp, runExpressAction, type CommitWrite } from "@/lib/apps/express-run"
-import { PARITY_NOW, actionParams, mainActions, parityArgs, rowDiff, type ReadRow } from "@/lib/apps/express-parity"
+import { PARITY_NOW, actionParams, mainActions, parityArgs, portActions, portArgs, rowDiff, type ReadRow } from "@/lib/apps/express-parity"
+import { portParity, type PortPhase } from "@/lib/apps/express-port-parity"
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)
 
@@ -55,6 +62,8 @@ export interface SubmitResult {
   skipped?: string
   create?: SubmitPhase
   edit?: SubmitPhase
+  /** #VAPP-340: each port action's planned calls on both paths. */
+  ports?: PortPhase[]
   notes: string[]
 }
 
@@ -127,10 +136,18 @@ export async function submitParity(api: Api, page: Page, appId: string, me: stri
   const pkg6 = app.package
   const app7 = expressApp(app.express, app.expressHash ?? null)
   if (!app7) return { skipped: `apps.express does not load (hostView refuses it)`, notes }
-  const main = mainActions(app7.body)
-  if (!main.create) return { skipped: `no create action the check can fill (an insert whose params are scalars, enums or optional)`, notes }
   const actions6 = isObject(pkg6.actions) ? pkg6.actions : {}
-  const result: SubmitResult = { notes }
+  const ports: PortPhase[] = []
+  for (const { action, params } of portActions(app7.body)) {
+    if (!Object.hasOwn(actions6, action)) {
+      notes.push(`port action ${action}: format 6 has no such action`)
+      continue
+    }
+    ports.push(await portParity(await loadEngine(), pkg6, app7, appId, me, action, portArgs(params)))
+  }
+  const main = mainActions(app7.body)
+  if (!main.create) return { skipped: `no create action the check can fill (an insert whose params are scalars, enums or optional)`, ...(ports.length ? { ports } : {}), notes }
+  const result: SubmitResult = { notes, ...(ports.length ? { ports } : {}) }
   const missing = (action: string) => (Object.hasOwn(actions6, action) ? null : `format 6 has no action "${action}" (format 7 does)`)
   const createMissing = missing(main.create.action)
   if (createMissing) {

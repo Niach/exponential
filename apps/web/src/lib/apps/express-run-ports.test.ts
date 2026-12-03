@@ -13,6 +13,7 @@ import * as wasm from "@exp/eengine/wasm/eengine_express_wasm.js"
 import type { HostCall } from "@exp/eengine/express-host"
 import { expressApp, runExpressAction, type CommitWrite, type ExpressRunDeps } from "./express-run"
 import { engineFindings } from "./express-migrate/engine-check"
+import { LINEAR_SYNC_6 } from "./express-linear-sync.fixture"
 
 wasm.initSync({ module: readFileSync(resolve(__dirname, `../../../../../packages/eengine/wasm/eengine_express_wasm_bg.wasm`)) })
 const engine = expressEngine(wasm as unknown as ExpressWasm)
@@ -20,39 +21,9 @@ const engine = expressEngine(wasm as unknown as ExpressWasm)
 const APP = `0b5c9a52-6f43-4c1e-9a8e-2f7c2d1e3a41`
 const DEVICE = `4b3c2d1e-0f9a-4b8c-8d7e-6f5a4b3c2d1e`
 
-/** A format 6 package shaped like prod's linear-sync: one action, one Exponential call. */
-export const LINEAR_SYNC_6 = {
-  formatVersion: 6,
-  id: `acme.linear-sync`,
-  name: `Linear sync`,
-  version: `1.0.0`,
-  catalogId: `https://ui.exponential.at/catalogs/exponential-app/v1`,
-  templates: {},
-  functions: [`records_*`, `exponential_sessions_send`, `exponential_issues_list`],
-  records: { run: { schema: { type: `object`, properties: { device: { type: `string` } } } } },
-  actions: {
-    start: {
-      params: { type: `object`, required: [`device`], properties: { device: { type: `string` } } },
-      steps: [
-        { records_upsert: { kind: `run`, data: { device: `params.device` } } },
-        { call: `exponential_sessions_send`, args: { deviceId: `params.device`, text: `'Sync Linear now'` } },
-        { call: `harness_toast`, args: { message: `'Started'` } },
-      ],
-    },
-    count: {
-      params: { type: `object`, properties: {} },
-      steps: [
-        { call: `exponential_issues_list`, args: { search: `'sync'`, limit: 5 }, result: `found` },
-        { call: `exponential_issues_list`, args: { search: `'linear'`, limit: 5 }, result: `again` },
-        { call: `harness_toast`, args: { message: `'Counted'` } },
-      ],
-    },
-  },
-}
-
 function converted() {
   const c = convertPackage6({ package: LINEAR_SYNC_6 })
-  return { ...c, envelope: { ...c.envelope, hash: envelopeHash(c.envelope) } }
+  return { ...c, envelope: { ...c.envelope, hash: envelopeHash(c.envelope) } as Record<string, unknown> }
 }
 
 function harness(opts: { refuse?: string; callError?: string; serve?: boolean } = {}) {

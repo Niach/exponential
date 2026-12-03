@@ -183,3 +183,53 @@ export function rowDiff(six: ReadRow, seven: ReadRow, ignore: readonly string[] 
   }
   return out
 }
+
+// ─── port actions (#VAPP-340) ───────────────────────────────────────────────
+
+/** The id the port-action pass passes for a Text param: a uuid, as a screen
+ *  passes a device, member or issue id (the value format 6 sends on as is). */
+export const PARITY_UUID = `4b3c2d1e-0f9a-4b8c-8d7e-6f5a4b3c2d1e`
+
+/** The actions whose steps call a port that is neither `ui` nor `seq`
+ *  (declaration order), with their params, when the check can fill them. */
+export function portActions(body: unknown): { action: string; params: ParamSpec[] }[] {
+  const ports = isObject(body) && isObject(body.ports) ? body.ports : {}
+  const outside = (name: unknown) => typeof name === `string` && isObject(ports[name]) && ![`ui`, `seq`].includes(String((ports[name] as Record<string, unknown>).kind))
+  const actions = isObject(body) && isObject(body.actions) ? body.actions : {}
+  return shapes(body)
+    .filter((a) => {
+      const raw = actions[a.name]
+      return isObject(raw) && Array.isArray(raw.uses) && raw.uses.some(outside) && a.params.every((p) => fillable(p, {}))
+    })
+    .map((a) => ({ action: a.name, params: a.params }))
+}
+
+/** A port action's inputs: every param filled as the edit fills it, a Text
+ *  one with `PARITY_UUID` (an id a screen passes through to the call). */
+export function portArgs(params: readonly ParamSpec[], six?: unknown): Record<string, unknown> {
+  const out = parityArgs(params, `edit`, {}, six)
+  for (const p of params) if (bare(p.type) === `Text` && typeof out[p.name] === `string` && out[p.name]!.toString().startsWith(`Parity `)) out[p.name] = PARITY_UUID
+  return out
+}
+
+/** One call a runner made or planned: the function and its args. */
+export type ParityCall = { name: string; args: Record<string, unknown> }
+
+/** Every difference between the Exponential calls format 6 planned and
+ *  format 7 released, one line each (count, then per call the function and
+ *  each arg: absent vs null, the JSON type, the value). */
+export function callDiff(six: readonly ParityCall[], seven: readonly ParityCall[]): string[] {
+  const out: string[] = []
+  if (six.length !== seven.length) out.push(`calls: format 6 ${six.map((c) => c.name).join(`, `) || `none`} ≠ format 7 ${seven.map((c) => c.name).join(`, `) || `none`}`)
+  for (const [i, a] of six.entries()) {
+    const b = seven[i]
+    if (!b) break
+    if (a.name !== b.name) out.push(`call ${i + 1}: format 6 ${a.name} ≠ format 7 ${b.name}`)
+    for (const k of [...new Set([...Object.keys(a.args), ...Object.keys(b.args)])].sort()) {
+      const x = Object.hasOwn(a.args, k) ? a.args[k] : undefined
+      const y = Object.hasOwn(b.args, k) ? b.args[k] : undefined
+      if (!(x === undefined && y === undefined) && (x === undefined || y === undefined || !sameJson(x, y))) out.push(`call ${i + 1} ${a.name}.${k}: format 6 ${show(x)} ≠ format 7 ${show(y)}`)
+    }
+  }
+  return out
+}

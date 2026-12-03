@@ -44,7 +44,7 @@ bun scripts/express-flag-day.ts --apply --publish-held <app id|slug>,...  # publ
 - **Statuses:**
   - `migrate`: written, or would be.
   - `current`: already migrated.
-  - `held`: converted, but its actions lose something, the engine refuses it, or (#VAPP-328) the web renderer would show "This app needs an update" for it (the same package check, `express-migrate/renderer-check.ts`). It gets a draft only and stays unpublished on format 7 hosts; old clients keep running it. Its editor reworks it.
+  - `held`: converted, but its actions lose something, it declares a port no synced format 7 host serves (#VAPP-340: `portUnserved`; served are `ui` and `exponential`, express-host.json `servedKinds`), the engine refuses it, or (#VAPP-328) the web renderer would show "This app needs an update" for it (the same package check, `express-migrate/renderer-check.ts`). It gets a draft only and stays unpublished on format 7 hosts; old clients keep running it. Its editor reworks it.
   - `skip`: no version, or (#VAPP-328) a trashed app whose package predates format 6 (no `formatVersion`), noted as such.
   - `failed`: nothing is written for that app.
 - **Over the package cap (#VAPP-328):** the cap (`packageMaxBytes`, 131,072 B) is a write rule, and the migration is no one's write. So an app whose conversion grows past it is still `migrate`d and published whole; its line shows `overCap: <bytes>`, and no client checks the cap at load. Its next save by a person or an agent is refused with the cap's message until it is trimmed. Prod `arbeitsstunden` is one (134,539 B).
@@ -111,6 +111,7 @@ bun scripts/express-browser-check.ts run --base-url https://next.exponential.at 
     - format 6: eUI's `runAction` on `apps.package`;
     - format 7: the web host's `runExpressAction` on `apps.express`.
     - Each runner commits ONE `apps.records.batch`. No `call` step runs, and a format 7 port other than `ui` is `portUnavailable`, so nothing reaches mail or the network.
+  - **Port actions (#VAPP-340).** Before that, every action that calls a port other than `ui`/`seq` is PLANNED on both paths with the same inputs (a Text param gets a uuid, as a screen passes a device or issue id): format 6's `runAction` plan against format 7's runner with a recording gate. Nothing is committed and nothing is called. The Exponential calls each path would make are compared function by function and arg by arg (`callDiff`): a call only one path makes (a port no format 7 host serves) or an arg mapped differently (a uuid turned into hex) is a parity finding.
   - The rows are read back (`apps.records.list`, computed fields included) and compared field by field: kind, id shape, author, and per field absent vs null vs "", JSON type and value.
 - **Inputs** (`express-parity.ts` `parityArgs`):
   - The create leaves every optional Text or Date "" and every optional number null, as an empty form does.

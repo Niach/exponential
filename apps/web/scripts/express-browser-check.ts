@@ -537,7 +537,9 @@ async function runCheck(args: string[]): Promise<number> {
           if (s.skipped) a.result.notes.push(`submit: ${s.skipped}`)
           for (const n of s.notes) a.result.notes.push(`submit: ${n}`)
           for (const p of [s.create, s.edit]) if (p) for (const d of p.diff) a.result.findings.push({ formFactor: `submit`, step: `${p === s.create ? `create` : `edit`} ${p.action}`, kind: `parity`, detail: d })
-          console.log(s.skipped ? `skipped` : [s.create, s.edit].some((p) => p?.diff.length) ? `DIFFERS` : `same`)
+          // #VAPP-340: a port action's calls (format 6 planned vs format 7 released).
+          for (const p of s.ports ?? []) for (const d of p.diff) a.result.findings.push({ formFactor: `submit`, step: `port ${p.action}`, kind: `parity`, detail: d })
+          console.log([s.create, s.edit, ...(s.ports ?? [])].some((p) => p?.diff.length) ? `DIFFERS` : s.skipped ? `skipped` : `same`)
         } catch (error) {
           a.result.findings.push({ formFactor: `submit`, step: `submit`, kind: `parity`, detail: error instanceof Error ? error.message.split(`\n`)[0]! : String(error) })
           console.log(`error`)
