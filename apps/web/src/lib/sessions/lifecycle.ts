@@ -13,12 +13,14 @@ import type { TaskFailure } from "@/lib/sessions/task-watchers"
 import { busListeners, busReport, closeAskMirrorsOf, forgetWatched, REPORT_REASONS, type ListenerCopy, type ReportEndReason } from "@/lib/sessions/bus"
 import { lockSessionRows, lockTreeRows } from "@/lib/sessions/locks"
 import { isSealedBody, validSealedCard } from "@/lib/sessions/sealed"
-import { postAgentMessage, postMovedMessage, postSystemCard } from "@/lib/sessions/messages"
+import { insertMessage, postAgentMessage, postMovedMessage, postSystemCard } from "@/lib/sessions/messages"
 import type { Db, Tx } from "@/lib/sessions/tx"
 import { treeIsKeyed } from "@/lib/sessions/send"
 import { hostedByCondition, hostRowCondition, resolveSessionHost, sessionDeviceOwner } from "@/lib/sessions/host"
 import { getSteerRelayConfig, relayPostInterrupt, relayPostKill } from "@/lib/steer"
 import { contract } from "@exp/domain-contract"
+import { endLine, endSparedText, type EndActor, type EndCause } from "@exp/eagent/copy"
+import { sparedOnEnd } from "@exp/eagent/spare"
 import { trainEdge } from "@/lib/merge-train/edge"
 
 // EXP-1291/NEW-1: the session lifecycle — queued → running ⇄ idle → ended.
@@ -26,7 +28,9 @@ import { trainEdge } from "@/lib/merge-train/edge"
 // own `sessions_end`, the consent behind a hosted run going away) or when
 // its process is gone. A root's End ends its whole tree, deepest first,
 // each child reporting into its parent (and watchers) through the bus
-// before its row ends; a child's End ends only its subtree. Stop
+// before its row ends; a child's End ends only its subtree. #EXP-2335: an
+// End spares what is WORKING below it (eagent tree.json END) and every
+// row it ends says who ended it and why (its end line). Stop
 // interrupts the running TURN and leaves the session live. The DB row is
 // the durable signal (the device watches its sessions over Electric); the
 // relay frames (down the device's control socket) only kill latency. What
@@ -80,10 +84,29 @@ async function relayKills(targets: readonly KillTarget[], reason?: string): Prom
   }
 }
 
-/** Best-effort relay kills for rows already flipped to ended. */
-export async function relayKillSessionsBestEffort(sessionIds: string[]): Promise<void> {
+/** Best-effort relay kills for rows already flipped to ended. #EXP-2335:
+ *  `reasons` = each kill's short reason (the relay caps it at 32 chars;
+ *  never `deleted`, which makes a device drop what it holds). */
+export async function relayKillSessionsBestEffort(
+  sessionIds: string[],
+  reasons?: ReadonlyMap<string, string>
+): Promise<void> {
   if (sessionIds.length === 0 || !getSteerRelayConfig()) return
-  await relayKills(await killTargets(db, inArray(sessions.id, sessionIds)))
+  const targets = await killTargets(db, inArray(sessions.id, sessionIds))
+  if (!reasons?.size) return relayKills(targets)
+  // One fan-out per reason (an End has two: its named row and the rest).
+  const byReason = new Map<string | undefined, KillTarget[]>()
+  for (const target of targets) {
+    const reason = reasons.get(target.id)
+    byReason.set(reason, [...(byReason.get(reason) ?? []), target])
+  }
+  for (const [reason, group] of byReason) await relayKills(group, reason)
+}
+
+/** #EXP-2335: the kill reasons of an End's rows: `ended` for the named
+ *  session, `ended-with-<id8>` for a row that ended along with it. */
+export function endKillReasons(topId: string, endedIds: readonly string[]): Map<string, string> {
+  return new Map(endedIds.map((id) => [id, id === topId ? `ended` : `ended-with-${topId.slice(0, 8)}`]))
 }
 
 /** #EXP-2161: the kills of sessions whose device row is gone by now (read
@@ -100,11 +123,20 @@ export async function relayKillDeletedBestEffort(targets: readonly KillTarget[])
 }
 
 type TreeRow = Pick<Session, `id` | `parentId` | `depth` | `agentId`>
+/** #EXP-2335: what an End reads to spare the working rows. */
+type SubtreeRow = TreeRow & Pick<Session, `busy` | `subagentKey`>
 
 /** The session and every live descendant (a root = its whole tree),
  *  deepest first. */
-async function liveSubtree(tx: Tx, session: Pick<Session, `id` | `parentId`>): Promise<TreeRow[]> {
-  const fields = { id: sessions.id, parentId: sessions.parentId, depth: sessions.depth, agentId: sessions.agentId }
+async function liveSubtree(tx: Tx, session: Pick<Session, `id` | `parentId`>): Promise<SubtreeRow[]> {
+  const fields = {
+    id: sessions.id,
+    parentId: sessions.parentId,
+    depth: sessions.depth,
+    agentId: sessions.agentId,
+    busy: sessions.busy,
+    subagentKey: sessions.subagentKey,
+  }
   if (session.parentId === null) {
     return tx
       .select(fields)
@@ -118,12 +150,13 @@ async function liveSubtree(tx: Tx, session: Pick<Session, `id` | `parentId`>): P
       UNION ALL
       SELECT s.id FROM sessions s JOIN sub ON s.parent_id = sub.id
     )
-    SELECT s.id, s.parent_id AS "parentId", s.depth, s.agent_id AS "agentId"
+    SELECT s.id, s.parent_id AS "parentId", s.depth, s.agent_id AS "agentId",
+      s.busy, s.subagent_key AS "subagentKey"
     FROM sessions s JOIN sub ON sub.id = s.id
     WHERE s.status <> 'ended'
     ORDER BY s.depth DESC, s.created_at ASC
   `)
-  return result.rows as unknown as TreeRow[]
+  return result.rows as unknown as SubtreeRow[]
 }
 
 /** Flips rows to ended (never a persistent one: an agent's conversation,
@@ -144,8 +177,10 @@ export async function markEnded(tx: Tx, ids: string[]): Promise<string[]> {
 /**
  * Ends `rows` (deepest first, as `liveSubtree` orders them): each row that
  * flips posts its `session_ended` card and reports into its parent and
- * watchers (the bus), `summary` on the named session only. Returns the
- * ended ids.
+ * watchers (the bus), `summary` on the named session only. #EXP-2335: under
+ * an End (`cause`) a row without its own summary first gets its END LINE
+ * (who ended it and why, where its work is: eagent tree.json END), a server
+ * line its report carries too. Returns the ended ids.
  */
 export async function endRowsInTx(
   tx: Tx,
@@ -157,7 +192,9 @@ export async function endRowsInTx(
     sealedReport?: { card: MessageCard; copies?: readonly ListenerCopy[] } | null
   } | null,
   /** #NEW-147: why every row ends without its own report (emcp tasks.json `failures`). */
-  failure?: TaskFailure | null
+  failure?: TaskFailure | null,
+  /** #EXP-2335: the End behind these rows (who, which session, why). */
+  cause?: EndCause | null
 ): Promise<string[]> {
   const endedIds: string[] = []
   for (const row of rows) {
@@ -165,18 +202,6 @@ export async function endRowsInTx(
     const ended = await markEnded(tx, [row.id])
     if (ended.length === 0) continue
     endedIds.push(row.id)
-    await postSystemCard(tx, row.id, { kind: `event`, event: `session_ended`, sessionId: row.id })
-    await busReport(
-      tx,
-      row,
-      named?.id === row.id ? named.summary : null,
-      named?.id === row.id ? named.sealedReport : null,
-      failure
-    )
-    // NEW-2: the builtin `session.ended` event. #EXP-1409: the row syncs
-    // to the whole team, so a PRIVATE session's carries its ids only (its
-    // title is often the prompt); the full payload reaches only a trigger
-    // firing whose readers may see the session (`askHidden`).
     const [endedRow] = await tx
       .select({
         teamId: sessions.teamId,
@@ -185,10 +210,26 @@ export async function endRowsInTx(
         branch: sessions.branch,
         shared: sessions.shared,
         userId: sessions.userId,
+        subagentKey: sessions.subagentKey,
       })
       .from(sessions)
       .where(eq(sessions.id, row.id))
       .limit(1)
+    const own = named?.id === row.id ? named : null
+    // A summary a keyed tree dropped still counts as said (its caller gets
+    // SUMMARY_DROPPED_WARNING); a subagent row reports nowhere.
+    const said = !!own && (!!own.sealedReport || !!own.summary?.trim() || !!cause?.summarySealed)
+    const line =
+      cause && !said && endedRow && endedRow.subagentKey === null
+        ? endLine({ id: row.id, branch: endedRow.branch }, cause)
+        : null
+    if (line) await postMovedMessage(tx, row.id, line)
+    await postSystemCard(tx, row.id, { kind: `event`, event: `session_ended`, sessionId: row.id })
+    await busReport(tx, row, line ?? own?.summary ?? null, line ? null : (own?.sealedReport ?? null), failure)
+    // NEW-2: the builtin `session.ended` event. #EXP-1409: the row syncs
+    // to the whole team, so a PRIVATE session's carries its ids only (its
+    // title is often the prompt); the full payload reaches only a trigger
+    // firing whose readers may see the session (`askHidden`).
     if (endedRow) {
       // #EXP-1409: rootId first, the order migration 0200 and
       // `private-lines.ts` print, so a neutralised firing matches a fresh one.
@@ -298,8 +339,9 @@ function checkSealedReport(
 
 /** End: explicit and final (agents refuse: they idle, or are deleted). A
  *  root ends its tree deepest first, every child reporting into its parent
- *  before it goes. `summary` = the session's closing agent message (MCP
- *  `sessions_end`). */
+ *  before it goes; #EXP-2335: except a working descendant and the chain
+ *  above it (`sparedIds`), told to finish, push and end itself. `summary` =
+ *  the session's closing agent message (MCP `sessions_end`). */
 /** #FEED-192: the `warning` of an end whose plaintext summary was dropped. */
 export const SUMMARY_DROPPED_WARNING = `Ended. This chat is end-to-end encrypted, so the summary sent in clear was not stored.`
 
@@ -314,7 +356,10 @@ export async function endSession(args: {
   reportCopies?: ReadonlyArray<{ rootId: string; card: Record<string, unknown> }>
   /** #NEW-147: a person ended it (`killed`): its MCP tasks fail. */
   failure?: TaskFailure | null
-}): Promise<{ txid: number; endedIds: string[]; summaryDropped: boolean }> {
+  /** #EXP-2335: who ends it, as its end lines say (MCP: the calling
+   *  session); none = the person `userId`. */
+  endedBy?: EndActor | null
+}): Promise<{ txid: number; endedIds: string[]; sparedIds: string[]; summaryDropped: boolean }> {
   const sealedReport = args.sealedReport ? checkSealedReport(args.sealedReport, args.reportCopies) : null
   const session = await loadSessionForUser(args.userId, args.sessionId)
   await assertCanSteer(args.userId, session)
@@ -322,13 +367,14 @@ export async function endSession(args: {
     // #EXP-1849: an app's root is its agent's conversation now; an older
     // client still ends it when the member leaves the editor: a no-op.
     if (session.appId && session.parentId === null) {
-      return { txid: await db.transaction((tx) => generateTxId(tx)), endedIds: [], summaryDropped: false }
+      return { txid: await db.transaction((tx) => generateTxId(tx)), endedIds: [], sparedIds: [], summaryDropped: false }
     }
     throw new TRPCError({
       code: `BAD_REQUEST`,
       message: `An agent's conversation never ends; delete the agent in Settings → Agents`,
     })
   }
+  const actor = args.endedBy ?? (await personActor(args.userId))
   const result = await db.transaction(async (tx) => {
     const txid = await generateTxId(tx)
     // EXP-1458: a sealed tree's closing words ride the sealed report only.
@@ -356,16 +402,42 @@ export async function endSession(args: {
     // chat says why it ended (a plaintext one never joins a sealed report).
     const closingLine = sealedReport && closing && !isSealedBody(closing) ? null : closing
     if (live && closingLine && !summaryDropped) await postAgentMessage(tx, session, closingLine)
-    const endedIds = await endRowsInTx(tx, subtree, {
-      id: session.id,
-      summary: summaryDropped ? null : args.summary,
-      sealedReport,
-    }, args.failure)
-    return { txid, endedIds, summaryDropped }
+    // #EXP-2335 (eagent tree.json END): what works below it keeps running
+    // (an ended parent is a supported state: `endDeadSessionInTx`), told
+    // why and to finish, push and end itself; the rest ends with its line.
+    const spared = sparedOnEnd(subtree, session.id)
+    const cause: EndCause = {
+      top: { id: session.id, title: session.title },
+      actor,
+      // Never quoted out of a sealed tree: a sealed or dropped summary.
+      summary: summaryDropped || sealedReport || isSealedBody(closing) ? null : (closing ?? null),
+      summarySealed: summaryDropped || !!sealedReport || isSealedBody(closing),
+    }
+    const endedIds = await endRowsInTx(
+      tx,
+      subtree.filter((row) => !spared.has(row.id)),
+      { id: session.id, summary: summaryDropped ? null : args.summary, sealedReport },
+      args.failure,
+      cause
+    )
+    const sparedIds: string[] = []
+    for (const row of subtree) {
+      if (!spared.has(row.id) || row.subagentKey !== null || isPersistent(row)) continue
+      sparedIds.push(row.id)
+      // A WAKING server line: its device delivers it at the turn's edge.
+      await insertMessage(tx, row.id, { authorKind: `system`, body: endSparedText(row.busy, cause), consumedAt: null })
+    }
+    return { txid, endedIds, sparedIds, summaryDropped }
   })
-  await relayKillSessionsBestEffort(result.endedIds)
+  await relayKillSessionsBestEffort(result.endedIds, endKillReasons(session.id, result.endedIds))
   if (result.endedIds.length > 0) trainEdge(session.rootId)
   return result
+}
+
+/** #EXP-2335: the person `userId` as an end line names them. */
+async function personActor(userId: string): Promise<EndActor> {
+  const [person] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, userId)).limit(1)
+  return { kind: `person`, name: person?.name?.trim() || person?.email || `` }
 }
 
 /**
@@ -480,7 +552,7 @@ export type HostedEndReason = {
   deviceLabel: string
   /** `admin`: an instance admin reset the machine's key (FEED-159); the
    *  line names no one, as the admin is no teammate. */
-  cause: `unshared` | `removed` | `dropped` | `admin`
+  cause: `unshared` | `removed` | `dropped` | `admin` | `left`
 }
 
 /** FEED-154: the end reason a hosted run's Conversation (a server line) and
@@ -488,6 +560,8 @@ export type HostedEndReason = {
 export function hostedEndLine(actor: string, reason: Pick<HostedEndReason, `deviceLabel` | `cause`>): string {
   const machine = reason.deviceLabel
   if (reason.cause === `admin`) return `Ended: An instance admin reset ${machine}'s key, which removed its share with this team.`
+  // #EXP-2335: `actor` = the host, who left the team or was removed from it.
+  if (reason.cause === `left`) return `Ended: ${actor} is no longer in this team, so the machine this session ran on stopped being shared with it.`
   if (reason.cause === `removed`) return `Ended: ${actor} removed ${machine}, the machine this session ran on.`
   if (reason.cause === `dropped`) return `Ended: ${actor} removed ${machine}'s share with this team.`
   return `Ended: ${actor} stopped sharing ${machine} with this team.`

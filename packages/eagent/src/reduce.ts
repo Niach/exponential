@@ -10,6 +10,8 @@ import {
   askHiddenText,
   askText,
   blockedText,
+  endLine,
+  endSparedText,
   eventText,
   fill,
   prOpenedText,
@@ -26,7 +28,10 @@ import {
   offlineInputText,
   unresumedText,
   watchAtText,
+  type EndActor,
+  type EndCause,
 } from "./copy"
+import { sparedOnEnd } from "./spare"
 import type {
   Blocked,
   BlockedKind,
@@ -726,8 +731,14 @@ function liveSubtree(state: HubState, top: HubSession): HubSession[] {
 }
 
 /** Each row ends (never an agent's conversation), closes its ask mirrors, says `session_ended` on itself and
- *  reports into its parent and watchers; `named` carries the summary. */
-function endRows(ctx: Ctx, rows: HubSession[], named?: { id: string; summary: string | null; summarySealed: boolean }): string[] {
+ *  reports into its parent and watchers; `named` carries the summary. #EXP-2335: under an End (`cause`) a row
+ *  without its own summary first gets its end line (who ended it and why), which its report carries. */
+function endRows(
+  ctx: Ctx,
+  rows: HubSession[],
+  named?: { id: string; summary: string | null; summarySealed: boolean },
+  cause?: EndCause
+): string[] {
   const ended: string[] = []
   for (const row of rows) {
     if (row.agentId || !isLive(row)) continue
@@ -746,9 +757,14 @@ function endRows(ctx: Ctx, rows: HubSession[], named?: { id: string; summary: st
       if (m.card?.kind === `ask` && m.card.sessionId === row.id && !m.answered) m.answered = true
     }
     ended.push(row.id)
-    systemCard(ctx, row.id, { kind: `event`, event: `session_ended`, sessionId: row.id })
     const own = named?.id === row.id
-    busReport(ctx, row, own ? named!.summary : null, own ? named!.summarySealed : false)
+    // A summary the keyed tree dropped (`cause.summarySealed`) still counts as said; a subagent row reports nowhere.
+    const said = own && (named!.summarySealed || !!named!.summary?.trim() || !!cause?.summarySealed)
+    const line = cause && !said && !isSubagent(row) ? endLine(row, cause) : null
+    if (line) post(ctx, row.id, { authorKind: `system`, authorSessionId: null, body: line, card: null, sealed: false, waking: false })
+    systemCard(ctx, row.id, { kind: `event`, event: `session_ended`, sessionId: row.id })
+    if (line) busReport(ctx, row, line, false)
+    else busReport(ctx, row, own ? named!.summary : null, own ? named!.summarySealed : false)
   }
   // #EXP-1731: a subagent has no process of its own to kill (its parent's runs it).
   for (const id of ended) if (!isSubagent(ctx.state.sessions[id]!)) ctx.effects.push({ kind: `kill`, sessionId: id })
@@ -1350,11 +1366,27 @@ export function reduce(state: HubState, event: HubEvent): Outcome {
         // #FEED-192: ending never needs an encrypted body: a plaintext summary into a keyed tree is dropped, never stored.
         const plain = (data.summary as string | undefined)?.trim() && data.summarySealed !== true
         const dropped = plain && ctx.state.sessions[top.rootId]?.sealEpoch != null
-        const endedIds = endRows(ctx, liveSubtree(ctx.state, top), {
-          id: top.id,
-          summary: dropped ? null : ((data.summary as string | undefined) ?? null),
-          summarySealed: data.summarySealed === true,
-        })
+        const summary = dropped ? null : ((data.summary as string | undefined) ?? null)
+        // #EXP-2335: a working descendant (and the chain above it) is spared: it finishes its turn, then ends itself.
+        const subtree = liveSubtree(ctx.state, top)
+        const spared = sparedOnEnd(subtree, top.id)
+        const cause: EndCause = {
+          top: { id: top.id },
+          actor: (data.endedBy as EndActor | undefined) ?? null,
+          summary,
+          summarySealed: data.summarySealed === true || !!dropped,
+        }
+        const endedIds = endRows(
+          ctx,
+          subtree.filter((row) => !spared.has(row.id)),
+          { id: top.id, summary, summarySealed: data.summarySealed === true },
+          cause
+        )
+        for (const row of subtree) {
+          if (!spared.has(row.id) || isSubagent(row) || row.agentId) continue
+          const body = endSparedText(row.busy, cause)
+          post(ctx, row.id, { authorKind: `system`, authorSessionId: null, body, card: null, sealed: false, waking: true })
+        }
         result = { sessionId: top.id, endedIds }
         break
       }
