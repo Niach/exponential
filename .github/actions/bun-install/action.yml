@@ -1,0 +1,36 @@
+name: bun-install
+description: >-
+  `bun install --frozen-lockfile`, retried (#EXP-2360): the registry's
+  tarballs sometimes arrive truncated (`Integrity check failed for tarball`,
+  `couldn't unpack`, a different package each time, on GitHub-hosted runners
+  too), which turned the gate red and bounced whole merge trains. Up to
+  `attempts` tries; every retry starts from an EMPTY package cache of its own
+  (`BUN_INSTALL_CACHE_DIR` under the job's temp dir), so nothing a failed try
+  left behind is reused and a self-hosted runner's shared cache is never
+  wiped under a neighbouring job. Bun's integrity check stays as it is: a
+  tarball that fails it still fails the try.
+
+inputs:
+  attempts:
+    description: How many tries before the step fails.
+    default: '3'
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ATTEMPTS: ${{ inputs.attempts }}
+      run: |
+        set -uo pipefail
+        for attempt in $(seq 1 "$ATTEMPTS"); do
+          bun install --frozen-lockfile && exit 0
+          [ "$attempt" -lt "$ATTEMPTS" ] || break
+          cache="$RUNNER_TEMP/bun-install-cache-$attempt"
+          rm -rf "$cache" && mkdir -p "$cache"
+          export BUN_INSTALL_CACHE_DIR="$cache"
+          echo "::warning::bun install failed (try $attempt of $ATTEMPTS); retrying with an empty package cache"
+          sleep $((attempt * 10))
+        done
+        echo "::error::bun install failed $ATTEMPTS times"
+        exit 1

@@ -92,7 +92,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - run: bunx playwright install chromium || (sleep 20 && bunx playwright install chromium)
       - name: Catalog package tests (TS reference, host fixtures)
         run: bun run --filter @exponential_app/eui test
@@ -159,7 +159,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - run: bunx playwright install chromium || (sleep 20 && bunx playwright install chromium)
       - name: The primitives' stylesheets (React's, then Solid's byte-identical copy)
         run: bun run --filter @exponential_app/eui-react build:css && bun run --filter @exponential_app/eui-solid build:css
@@ -221,7 +221,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - run: bunx playwright install chromium || (sleep 20 && bunx playwright install chromium)
       - name: Element tests (jsdom)
         if: ${{ !inputs.conformance_only }}
@@ -768,7 +768,7 @@ jobs:
           done
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - uses: actions/download-artifact@v4
         with:
           pattern: conformance-*
@@ -793,7 +793,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - uses: actions/download-artifact@v4
         with:
           pattern: bench-*

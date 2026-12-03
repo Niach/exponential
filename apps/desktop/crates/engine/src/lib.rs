@@ -72,6 +72,7 @@ pub use eagent::engine::wall_resume;
 // interrupted, one that ignores the interrupt for `STALL_KILL_GRACE` ends the
 // run with a reason. Pure; the lifecycle ticker drives it.
 pub use eagent::engine::stall;
+pub use eagent::engine::stall_diag;
 // #FEED-296/#FEED-306: a start starved of memory, and the device's pressure
 // a failed start names.
 pub use eagent::engine::starved;

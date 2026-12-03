@@ -229,7 +229,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - name: Production build
         env:
           # The runner has node, so vite runs on it; the image's builder has only
@@ -269,7 +269,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - name: Apply migrations from scratch
         # + the deferred contract steps (#ERR-1, apps/web/src/db/contract-steps.ts)
         # at once: no older release serves this database.
@@ -814,7 +814,7 @@ jobs:
           dir: apps/ede
       - uses: ./.github/actions/cargo-fetch
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       # #EDE-83: the lock's end-to-end tests against the REAL lock client
       # (`exponential-sealed lock`, a stub libpam.so.0 built with cc): a wrong
       # password stays locked, the right one unlocks, a stolen grant is
@@ -856,7 +856,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - run: bun run test:shots
       - run: bun run shots:check
 
@@ -870,7 +870,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - run: bun test ./src && bunx tsc -p tsconfig.json --noEmit
         working-directory: packages/uicore
 
@@ -951,7 +951,7 @@ jobs:
         with:
           node-version: '24'
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - run: bun --filter @exp/site test
       - run: bun --filter @exp/site build
       - run: bunx playwright install chromium || (sleep 20 && bunx playwright install chromium)
@@ -1034,7 +1034,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - run: bun test ./src
         working-directory: packages/eengine
       - run: bun test ./src && bunx tsc --noEmit && bunx vite build
@@ -1050,7 +1050,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - run: bun test ./src
         working-directory: packages/domain-contract
       # #EXP-1941: Voice's contract too (the call seal's vectors replay on the
@@ -1091,7 +1091,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - run: bun --filter @exp/plugin-kit test
       - uses: actions/setup-node@v4
         with:
