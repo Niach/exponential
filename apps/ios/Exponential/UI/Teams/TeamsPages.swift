@@ -35,6 +35,12 @@ private struct ServerTeamRow: View {
     }
 }
 
+/// #EXP-2277: which team setup flow the Teams page opens.
+private struct TeamSetupStart: Identifiable {
+    let entry: TeamSetup.Entry
+    let id = UUID()
+}
+
 /// TEAMS: every member team's tree in one group; the header's + opens
 /// `teamsMenu`. With several servers signed in their teams follow, each
 /// naming its server; one of another server's activates it first.
@@ -50,8 +56,9 @@ struct TeamsView: View {
     @Environment(\.pushRoute) private var pushRoute
     @State private var loader: MultiAccountTeamLoader?
     @State private var menuOpen = false
-    @State private var setupPending = false
-    @State private var showTeamSetup = false
+    /// #EXP-2277: the team setup flow the menu or the empty state picked.
+    @State private var setupPending: TeamSetup.Entry?
+    @State private var teamSetup: TeamSetupStart?
     @State private var showCreateBoard = false
     @State private var gettingStarted = GettingStartedProgress()
 
@@ -75,7 +82,7 @@ struct TeamsView: View {
                     .padding(.top, 8)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else if teamState.teams.isEmpty, otherServers.isEmpty {
-                EmptyState(.noTeam, actionLabel: "Create or join a team") { showTeamSetup = true }
+                EmptyState(.noTeam, actionLabel: "Create or join a team") { teamSetup = TeamSetupStart(entry: .newTeam) }
             } else {
                 list
             }
@@ -87,9 +94,9 @@ struct TeamsView: View {
             }
         }
         .sheet(isPresented: $menuOpen, onDismiss: {
-            if setupPending {
-                setupPending = false
-                showTeamSetup = true
+            if let entry = setupPending {
+                setupPending = nil
+                teamSetup = TeamSetupStart(entry: entry)
             }
         }) {
             TeamMenuSheet(
@@ -102,15 +109,28 @@ struct TeamsView: View {
                         testId: item.rawValue
                     )
                 }
-            ) { _ in
-                // ONE create-or-join form answers both.
-                setupPending = true
+            ) { pick in
+                // New team = the newTeam flow; Join = its join step.
+                setupPending = pick == .newTeam ? .newTeam : .join
                 menuOpen = false
             }
         }
         // Its own node: one presentation per node.
-        .background {
-            Color.clear.sheet(isPresented: $showTeamSetup) { TeamSetupSheet() }
+        // #EXP-2277: the SAME full-screen flow as the first sign-up.
+        .fullScreenCover(item: $teamSetup) { start in
+            TeamSetupFlow(
+                model: TeamSetupModel(
+                    deps: deps,
+                    accountId: accountId,
+                    entry: start.entry,
+                    sourceTeamId: start.entry == .newTeam ? teamState.orderedTeams.first?.id : nil
+                ),
+                onClose: { teamSetup = nil }
+            ) { teamId in
+                teamSetup = nil
+                if let teamId { tree.revealTeam = teamId }
+            }
+            .environment(\.accountId, accountId)
         }
         .background {
             Color.clear.sheet(isPresented: $showCreateBoard) {
