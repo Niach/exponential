@@ -211,7 +211,11 @@ private fun SettingsConfirmDialog(
         when (confirm) {
             is SettingsConfirm.DeleteBoard -> viewModel.deleteBoard(confirm.board.id)
             is SettingsConfirm.DeleteLabel -> viewModel.deleteLabel(confirm.label.id)
-            is SettingsConfirm.RemoveMember -> viewModel.removeMember(confirm.row.member.id)
+            is SettingsConfirm.RemoveMember -> if (confirm.isSelf) {
+                viewModel.leaveTeam(confirm.row.member.id)
+            } else {
+                viewModel.removeMember(confirm.row.member.id)
+            }
             is SettingsConfirm.ChangeRole -> viewModel.updateRole(confirm.row.member.id, confirm.newRole)
             is SettingsConfirm.RemoveRepo -> viewModel.removeRepo(confirm.repo.id)
             is SettingsConfirm.DisconnectGithub -> viewModel.disconnectGithub()
@@ -240,6 +244,8 @@ fun TeamSettingsScreen(
     onBack: () -> Unit,
     /** #EXP-1616: a repository row opens its repo page. */
     onOpenRepo: (repositoryId: String) -> Unit = {},
+    /** #FEED-328: Leave team succeeded: leave the team's screens (`TeamLeave.LANDING`). */
+    onLeftTeam: () -> Unit = onBack,
     viewModel: TeamSettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -250,6 +256,10 @@ fun TeamSettingsScreen(
     FailedActionToast(state.transient, onShown = viewModel::consumeTransient)
     LaunchedEffect(state.teamDeleted) {
         if (state.teamDeleted) onBack()
+    }
+    val leftTeam by viewModel.leftTeam.collectAsStateWithLifecycle()
+    LaunchedEffect(leftTeam) {
+        if (leftTeam) onLeftTeam()
     }
 
     // Owner-only controls are HIDDEN for non-owners (full web parity) — the

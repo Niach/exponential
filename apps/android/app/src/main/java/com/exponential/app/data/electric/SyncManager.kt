@@ -7,9 +7,11 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import androidx.room.withTransaction
+import kotlinx.coroutines.cancelAndJoin
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.auth.SessionInvalidator
+import com.exponential.app.domain.TeamLeave
 import com.exponential.app.data.db.AgentDefinitionEntity
 import com.exponential.app.data.db.AppEntity
 import com.exponential.app.data.db.AppVersionEntity
@@ -100,8 +102,9 @@ class SyncManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
 
-    /** One account's 20 shape loops, plus the clients a [kick] has to reach. */
-    private class Pipeline(val jobs: List<Job>, val clients: List<ShapeClient<*>>)
+    /** One account's 20 shape loops, plus the clients a [kick] has to reach
+     *  and the tables they write ([forgetTeam]). */
+    private class Pipeline(val jobs: List<Job>, val clients: List<ShapeClient<*>>, val tables: List<String>)
 
     private val pipelines = mutableMapOf<String, Pipeline>()
 
@@ -360,6 +363,44 @@ class SyncManager @Inject constructor(
                 pipelines[accountId] = launchPipeline(accountId, db)
                 android.util.Log.i("SyncManager", "Launched shape pipeline (23 shapes) for $accountId")
             }
+        }
+    }
+
+    /**
+     * #FEED-328 (team-leave.json): the viewer LEFT [teamId] on [accountId].
+     * (1) Drop the team from the local store in one transaction
+     * ([TeamLeave.drops] over this account's synced tables: the `teams` row
+     * and every `team_id` row), so it leaves the team list, the sidebar and
+     * Needs you before any sync; (2) restart the account's pipeline: every
+     * team-scoped shape's where clause rotated with the membership, and a
+     * live hold would otherwise serve the old one for up to ~60 s. The
+     * fresh polls 400/409 and re-snapshot without the team. (A [kick] is not
+     * enough: a shape that just polled ignores it.)
+     */
+    suspend fun forgetTeam(accountId: String, teamId: String) {
+        val db = databaseHolder.database(forAccountId = accountId)
+        val tables = synchronized(lock) { pipelines[accountId]?.tables } ?: listOf("teams")
+        val sqlite = db.openHelper.writableDatabase
+        val drops = TeamLeave.drops(tables.map { TeamLeave.SyncedTable(it, schemaCache.of(sqlite, it).columns) })
+        db.withTransaction {
+            for (drop in drops) {
+                sqlite.execSQL("DELETE FROM \"${drop.table}\" WHERE \"${drop.column}\" = ?", arrayOf(teamId))
+            }
+        }
+        restartPipeline(accountId)
+    }
+
+    /** Cancel [accountId]'s shape loops (waiting for them to stop, so no old
+     *  batch lands after) and launch fresh ones; the cursors stay. */
+    private suspend fun restartPipeline(accountId: String) {
+        val old = synchronized(lock) { pipelines.remove(accountId) } ?: return
+        old.jobs.forEach { it.cancelAndJoin() }
+        synchronized(lock) {
+            // reconcile() may have relaunched it meanwhile, or signed it out.
+            if (accountId in pipelines) return
+            if (auth.accounts.value.none { it.id == accountId && it.token != null }) return
+            pipelines[accountId] = launchPipeline(accountId, databaseHolder.database(forAccountId = accountId))
+            android.util.Log.i("SyncManager", "Restarted shape pipeline for $accountId (team left)")
         }
     }
 
@@ -875,7 +916,7 @@ class SyncManager @Inject constructor(
                 onRefetch = { appRecordDao.clear() },
             ),
         )
-        return Pipeline(jobs = shapes.map { it.first }, clients = shapes.map { it.second })
+        return Pipeline(jobs = shapes.map { it.first }, clients = shapes.map { it.second }, tables = shapes.map { it.third })
     }
 
     private fun <T : Any> launchShape(
@@ -891,7 +932,7 @@ class SyncManager @Inject constructor(
         onInsert: suspend (T) -> Unit,
         onDelete: suspend (T) -> Unit,
         onRefetch: suspend () -> Unit,
-    ): Pair<Job, ShapeClient<*>> {
+    ): Triple<Job, ShapeClient<*>, String> {
         val shapeClient = ShapeClient(
             client = client,
             baseUrlProvider = baseUrl,
@@ -962,7 +1003,7 @@ class SyncManager @Inject constructor(
             runCatching { applyShapeRepairs(offsetDao, shape) }
                 .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             shapeClient.run()
-        } to shapeClient
+        }.let { Triple(it, shapeClient, tableName) }
     }
 }
 

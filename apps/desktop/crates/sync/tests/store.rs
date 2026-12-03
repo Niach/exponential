@@ -737,3 +737,67 @@ fn the_record_outbox_persists_in_order() {
     let acked = OutboxEntry { state: OutboxState::Acked, acked_at: Some("2026-11-03T10:00:05.000Z".into()), ..w2 };
     assert_eq!(got, vec![acked, w1]);
 }
+
+// ---------------------------------------------------------------------------
+// #FEED-328 leaving a team (team-leave.json)
+// ---------------------------------------------------------------------------
+
+fn ids_of(store: &ShapeStore, table: &str) -> Vec<String> {
+    let mut ids: Vec<String> = store
+        .read_all(shape_by_name(table).unwrap())
+        .unwrap()
+        .iter()
+        .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// Leave team drops, in one transaction, the `teams` row by `id` and every
+/// synced table's rows of that team by `team_id`; the other team's rows, the
+/// tables without `team_id` (users, issues), rows with no team and the local-only outbox
+/// stay; each table's dropped keys come back for the collections.
+#[test]
+fn drop_team_drops_the_left_teams_rows_and_keeps_the_rest() {
+    use domain::app_records::{OutboxCall, OutboxEntry, OutboxState};
+    let db = TempDb::new();
+    let store = db.open();
+    let put = |table: &str, rows: Vec<ShapeMessage>| store.apply_batch(shape_by_name(table).unwrap(), &rows, None).unwrap();
+    put("teams", vec![insert("t1", json!({"id": "t1", "name": "Left"})), insert("t2", json!({"id": "t2", "name": "Kept"}))]);
+    put("boards", vec![insert("b1", json!({"id": "b1", "team_id": "t1", "name": "B1"})), insert("b2", json!({"id": "b2", "team_id": "t2", "name": "B2"}))]);
+    put("issues", vec![insert("i1", json!({"id": "i1", "board_id": "b1", "team_id": "t1"})), insert("i2", json!({"id": "i2", "board_id": "b2", "team_id": "t2"}))]);
+    put("team_members", vec![insert("m1", json!({"id": "m1", "team_id": "t1", "user_id": "u1"})), insert("m2", json!({"id": "m2", "team_id": "t2", "user_id": "u1"}))]);
+    put("sessions", vec![insert("s1", json!({"id": "s1", "team_id": "t1"})), insert("s2", json!({"id": "s2", "team_id": "t2"}))]);
+    put("users", vec![insert("u1", json!({"id": "u1", "name": "Me"}))]);
+    put(
+        "issue_labels",
+        vec![ShapeMessage::Insert { key: RowKey::Pair("i1".into(), "l1".into()), value: json!({"issue_id": "i1", "label_id": "l1"}).as_object().unwrap().clone() }],
+    );
+    let entry = OutboxEntry { write_id: "w1".into(), app_id: "a1".into(), call: OutboxCall::Delete, writes: vec![], at: "2026-11-29T10:00:00.000Z".into(), state: OutboxState::Pending, acked_at: None };
+    store.outbox_push(&entry).unwrap();
+
+    let dropped = store.drop_team("t1").unwrap();
+    let dropped: Vec<(&str, Vec<RowKey>)> = dropped.into_iter().map(|(spec, keys)| (spec.name, keys)).collect();
+    assert_eq!(
+        dropped,
+        vec![
+            ("teams", vec![RowKey::Single("t1".into())]),
+            ("boards", vec![RowKey::Single("b1".into())]),
+            ("team_members", vec![RowKey::Single("m1".into())]),
+            ("sessions", vec![RowKey::Single("s1".into())]),
+        ]
+    );
+
+    assert_eq!(ids_of(&store, "teams"), vec!["t2"]);
+    assert_eq!(ids_of(&store, "boards"), vec!["b2"]);
+    // The local `issues` table has no `team_id` (board-scoped): the refetch drops them.
+    assert_eq!(ids_of(&store, "issues"), vec!["i1", "i2"]);
+    assert_eq!(ids_of(&store, "team_members"), vec!["m2"]);
+    assert_eq!(ids_of(&store, "sessions"), vec!["s2"]);
+    assert_eq!(ids_of(&store, "users"), vec!["u1"]);
+    assert_eq!(store.count(shape_by_name("issue_labels").unwrap()).unwrap(), 1);
+    assert_eq!(store.outbox_entries().unwrap(), vec![entry]);
+
+    // Leaving it again drops nothing.
+    assert!(store.drop_team("t1").unwrap().is_empty());
+}
