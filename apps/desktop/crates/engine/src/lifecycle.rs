@@ -1443,9 +1443,10 @@ fn tick_stall(
         crate::stall::StallAction::None => {}
         crate::stall::StallAction::Interrupt => {
             log::warn!(
-                "engine: session {} silent for {}s mid-turn — interrupting the stalled turn",
+                "engine: session {} silent for {}s mid-turn — interrupting the stalled turn ({})",
                 ctx.session_id,
-                silent.as_secs()
+                silent.as_secs(),
+                crate::stall_diag::diagnose(ctx.child_exit.pid()).detail
             );
             // Say it in the FEED, not just the log: the cancel otherwise
             // shows up as the turn simply stopping, and an unattended run
@@ -1459,10 +1460,19 @@ fn tick_stall(
             let _ = commands.send(EngineCommand::Interrupt);
         }
         crate::stall::StallAction::End => {
-            log::error!(
-                "engine: session {} still silent {}s after the interrupt — ending the run",
+            // #ERR-37: what the child was doing, as the breadcrumb right
+            // before the error; the error names the cause and no id, so
+            // GlitchTip groups one issue per cause.
+            let diagnosis = crate::stall_diag::diagnose(ctx.child_exit.pid());
+            log::warn!(
+                "engine: session {} silent {}s after the interrupt: {}",
                 ctx.session_id,
-                silent.as_secs()
+                silent.as_secs(),
+                diagnosis.detail
+            );
+            log::error!(
+                "engine: a run stayed silent after its stall interrupt ({}) — ending it",
+                diagnosis.cause.label()
             );
             ctx.set_failure(crate::stall::StallWatchdog::end_reason(silent));
             ctx.stalled.store(true, Ordering::SeqCst);
